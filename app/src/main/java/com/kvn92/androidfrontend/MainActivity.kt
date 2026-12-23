@@ -145,6 +145,12 @@ class MainActivity : ComponentActivity() {
                     onVirtualCommand = { command ->
                         container.inputRouter.emitVirtual(command)
                     },
+                    onLeftStickChange = { x, y ->
+                        container.inputRouter.updateVirtualLeftStick(x, y, lifecycleScope)
+                    },
+                    onRightStickChange = { x, y ->
+                        container.inputRouter.updateVirtualRightStick(x, y, lifecycleScope)
+                    },
                     modifier = Modifier
                         .fillMaxSize()
                         .safeDrawingPadding()

@@ -1,19 +1,39 @@
 package com.kvn92.androidfrontend.ui.screens
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import com.kvn92.androidfrontend.core.input.ControllerCommand
 import com.kvn92.androidfrontend.data.model.ActiveScreenMode
+import com.kvn92.androidfrontend.data.model.AynThorSpecs
 import com.kvn92.androidfrontend.ui.components.VirtualControllerStrip
+import com.kvn92.androidfrontend.ui.theme.LauncherColors
 
 /**
  * Root layout switcher supporting:
  * - SINGLE_LANDSCAPE: Full-screen Primary surface
  * - REAL_DUAL_DISPLAY: Primary surface (or swapped Companion surface when swapDisplays = true)
- * - SIMULATED_DUAL_PORTRAIT: 42% Primary / 38% shared Companion / 20% Virtual Controller strip
+ * - SIMULATED_DUAL_PORTRAIT: Exact AYN Thor physical screen proportions & scaled dp density:
+ *   Top 6.0" 16:9 (1920x1080 -> 853.33x480dp),
+ *   Middle 3.92" 31:27 (1240x1080 -> 472.38x411.43dp, 56.53% physical width),
+ *   Bottom full-width 1:1 AYN Thor virtual controller deck.
  */
 @Composable
 fun LauncherRootScaffold(
@@ -22,42 +42,89 @@ fun LauncherRootScaffold(
     primaryContent: @Composable (compact: Boolean, modifier: Modifier) -> Unit,
     companionContent: @Composable (modifier: Modifier) -> Unit,
     onVirtualCommand: (ControllerCommand) -> Unit,
+    onLeftStickChange: (Float, Float) -> Unit = { _, _ -> },
+    onRightStickChange: (Float, Float) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     when (activeMode) {
         ActiveScreenMode.SIMULATED_DUAL_PORTRAIT -> {
-            Column(modifier = modifier.fillMaxSize()) {
-                if (swapDisplays) {
-                    companionContent(
-                        Modifier
+            BoxWithConstraints(
+                modifier = modifier
+                    .fillMaxSize()
+                    .background(Color(0xFF06080C))
+            ) {
+                val dims = AynThorSpecs.solvePortraitSimulatorLayout(
+                    availableWidthDp = maxWidth.value,
+                    availableHeightDp = maxHeight.value
+                )
+                val baseDensity = LocalDensity.current
+
+                val topWidthPx = with(baseDensity) { dims.topWidthDp.dp.toPx() }
+                val topScaledDensity = Density(
+                    density = (topWidthPx / AynThorSpecs.TOP_LOGICAL_WIDTH_DP).coerceAtLeast(0.5f),
+                    fontScale = 1f
+                )
+
+                val bottomWidthPx = with(baseDensity) { dims.bottomWidthDp.dp.toPx() }
+                val bottomScaledDensity = Density(
+                    density = (bottomWidthPx / AynThorSpecs.BOTTOM_LOGICAL_WIDTH_DP).coerceAtLeast(0.5f),
+                    fontScale = 1f
+                )
+
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    // Top 6.0" 16:9 Screen Frame (scaled to 853.33x480dp AYN Thor logical viewport)
+                    Box(
+                        modifier = Modifier
+                            .width(dims.topWidthDp.dp)
+                            .height(dims.topHeightDp.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .border(1.dp, LauncherColors.BorderSubtle, RoundedCornerShape(8.dp))
+                    ) {
+                        CompositionLocalProvider(LocalDensity provides topScaledDensity) {
+                            if (swapDisplays) {
+                                companionContent(Modifier.fillMaxSize())
+                            } else {
+                                primaryContent(false, Modifier.fillMaxSize())
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    // Middle 3.92" 31:27 Screen Frame (56.53% of top width, scaled to 472.38x411.43dp)
+                    Box(
+                        modifier = Modifier
+                            .width(dims.bottomWidthDp.dp)
+                            .height(dims.bottomHeightDp.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .border(1.dp, LauncherColors.BorderSubtle, RoundedCornerShape(8.dp))
+                    ) {
+                        CompositionLocalProvider(LocalDensity provides bottomScaledDensity) {
+                            if (swapDisplays) {
+                                primaryContent(false, Modifier.fillMaxSize())
+                            } else {
+                                companionContent(Modifier.fillMaxSize())
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    // Full-width 1:1 AYN Thor Virtual Controller Deck
+                    VirtualControllerStrip(
+                        onCommand = onVirtualCommand,
+                        onLeftStickChange = onLeftStickChange,
+                        onRightStickChange = onRightStickChange,
+                        modifier = Modifier
                             .fillMaxWidth()
-                            .weight(0.42f)
-                    )
-                    primaryContent(
-                        true,
-                        Modifier
-                            .fillMaxWidth()
-                            .weight(0.38f)
-                    )
-                } else {
-                    primaryContent(
-                        true,
-                        Modifier
-                            .fillMaxWidth()
-                            .weight(0.42f)
-                    )
-                    companionContent(
-                        Modifier
-                            .fillMaxWidth()
-                            .weight(0.38f)
+                            .weight(1f)
                     )
                 }
-                VirtualControllerStrip(
-                    onCommand = onVirtualCommand,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(0.20f)
-                )
             }
         }
         ActiveScreenMode.REAL_DUAL_DISPLAY -> {

@@ -175,6 +175,82 @@ class HomeViewModel(
         }
     }
 
+    override fun onSecondaryAction(command: ControllerCommand) {
+        val state = _uiState.value
+        val count = rowItemCount(state, state.focusedRow)
+        when (command) {
+            ControllerCommand.RIGHT_STICK_UP -> onDirectionOrConfirm(ControllerCommand.MOVE_UP)
+            ControllerCommand.RIGHT_STICK_DOWN -> onDirectionOrConfirm(ControllerCommand.MOVE_DOWN)
+            ControllerCommand.RIGHT_STICK_LEFT -> onDirectionOrConfirm(ControllerCommand.MOVE_LEFT)
+            ControllerCommand.RIGHT_STICK_RIGHT -> onDirectionOrConfirm(ControllerCommand.MOVE_RIGHT)
+            ControllerCommand.LEFT_STICK_CLICK,
+            ControllerCommand.TRIGGER_L2 -> {
+                if (count == 0 || state.focusedCol <= 0) {
+                    haptics.boundaryThud()
+                } else {
+                    _uiState.update { it.copy(focusedCol = 0) }
+                    haptics.tick()
+                    publishCurrentFocus()
+                }
+            }
+            ControllerCommand.RIGHT_STICK_CLICK,
+            ControllerCommand.TRIGGER_R2 -> {
+                val last = (count - 1).coerceAtLeast(0)
+                if (count == 0 || state.focusedCol >= last) {
+                    haptics.boundaryThud()
+                } else {
+                    _uiState.update { it.copy(focusedCol = last) }
+                    haptics.tick()
+                    publishCurrentFocus()
+                }
+            }
+            ControllerCommand.ACTION_X -> {
+                haptics.confirm()
+                if (state.focusedRow == 0) {
+                    val appsSize = state.recentApps.size
+                    if (state.focusedCol < appsSize) {
+                        val app = state.recentApps[state.focusedCol]
+                        coordinator.postMessage("Package: ${app.shortcut.packageName}")
+                    } else {
+                        val game = state.recentGames.getOrNull(state.focusedCol - appsSize) ?: return
+                        onOpenConsoleInLibrary(game.consoleId)
+                        coordinator.selectHub(LauncherHub.LIBRARY)
+                    }
+                } else {
+                    val console = state.highlightedConsoles.getOrNull(state.focusedCol) ?: return
+                    onOpenConsoleInLibrary(console.id)
+                    coordinator.selectHub(LauncherHub.LIBRARY)
+                }
+            }
+            ControllerCommand.ACTION_Y -> {
+                if (state.focusedRow == 0 && state.focusedCol >= state.recentApps.size) {
+                    val gameIndex = state.focusedCol - state.recentApps.size
+                    val game = state.recentGames.getOrNull(gameIndex) ?: return
+                    haptics.confirm()
+                    if (game.isPreviewPlaceholder) {
+                        val toggled = !game.isFavorite
+                        _uiState.update { current ->
+                            current.copy(
+                                recentGames = current.recentGames.mapIndexed { idx, item ->
+                                    if (idx == gameIndex) item.copy(isFavorite = toggled) else item
+                                }
+                            )
+                        }
+                        coordinator.postMessage(
+                            if (toggled) "Pinned favorite on ${game.title}." else "Removed favorite on ${game.title}."
+                        )
+                    } else {
+                        viewModelScope.launch { gameDao.setFavorite(game.id, !game.isFavorite) }
+                    }
+                    publishCurrentFocus()
+                } else {
+                    haptics.boundaryThud()
+                }
+            }
+            else -> Unit
+        }
+    }
+
     fun focusAndActivateRecentApp(index: Int) {
         _uiState.update { it.copy(focusedRow = 0, focusedCol = index) }
         publishCurrentFocus()

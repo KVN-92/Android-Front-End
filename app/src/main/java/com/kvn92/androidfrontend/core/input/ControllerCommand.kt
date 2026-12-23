@@ -1,18 +1,29 @@
 package com.kvn92.androidfrontend.core.input
 
 /**
- * Hardware-agnostic navigation commands emitted identically by physical gamepads
- * and the portrait-mode Virtual Controller strip.
+ * Hardware-agnostic navigation commands emitted identically by physical AYN Thor /
+ * gamepad controls and the portrait-mode 1:1 Virtual Controller deck.
  */
 enum class ControllerCommand {
     MOVE_UP,
     MOVE_DOWN,
     MOVE_LEFT,
     MOVE_RIGHT,
+    RIGHT_STICK_UP,
+    RIGHT_STICK_DOWN,
+    RIGHT_STICK_LEFT,
+    RIGHT_STICK_RIGHT,
     CONFIRM,
     BACK,
+    ACTION_X,
+    ACTION_Y,
     PREV_HUB,
     NEXT_HUB,
+    TRIGGER_L2,
+    TRIGGER_R2,
+    LEFT_STICK_CLICK,
+    RIGHT_STICK_CLICK,
+    SELECT,
     TOGGLE_QUICK_PANEL,
     HOME
 }

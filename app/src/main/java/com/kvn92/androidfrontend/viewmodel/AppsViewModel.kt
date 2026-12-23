@@ -130,6 +130,42 @@ class AppsViewModel(
         }
     }
 
+    override fun onSecondaryAction(command: ControllerCommand) {
+        val state = _uiState.value
+        val count = state.filteredApps.size
+        when (command) {
+            ControllerCommand.RIGHT_STICK_UP -> onDirectionOrConfirm(ControllerCommand.MOVE_UP)
+            ControllerCommand.RIGHT_STICK_DOWN -> onDirectionOrConfirm(ControllerCommand.MOVE_DOWN)
+            ControllerCommand.RIGHT_STICK_LEFT -> onDirectionOrConfirm(ControllerCommand.MOVE_LEFT)
+            ControllerCommand.RIGHT_STICK_RIGHT -> onDirectionOrConfirm(ControllerCommand.MOVE_RIGHT)
+            ControllerCommand.TRIGGER_L2 -> selectFilter(AppsFilter.ALL)
+            ControllerCommand.TRIGGER_R2 -> selectFilter(AppsFilter.GAMES)
+            ControllerCommand.LEFT_STICK_CLICK -> jumpTo(0, count)
+            ControllerCommand.RIGHT_STICK_CLICK -> jumpTo((count - 1).coerceAtLeast(0), count)
+            ControllerCommand.ACTION_X -> {
+                val app = state.filteredApps.getOrNull(state.focusedIndex) ?: return
+                haptics.confirm()
+                coordinator.postMessage("Package: ${app.shortcut.packageName}")
+            }
+            ControllerCommand.ACTION_Y -> {
+                haptics.confirm()
+                refreshInstalledApps()
+                coordinator.postMessage("Refreshed installed apps.")
+            }
+            else -> Unit
+        }
+    }
+
+    private fun jumpTo(target: Int, count: Int) {
+        if (count == 0 || target == _uiState.value.focusedIndex) {
+            haptics.boundaryThud()
+            return
+        }
+        _uiState.update { it.copy(focusedIndex = target) }
+        haptics.tick()
+        publishCurrentFocus()
+    }
+
     fun onAppTapped(index: Int) {
         val app = _uiState.value.filteredApps.getOrNull(index) ?: return
         _uiState.update { it.copy(focusedIndex = index) }

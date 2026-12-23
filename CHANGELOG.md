@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [v0.1.0-alpha.3] - 2026-12-23
+
+- Updated portrait dual-screen testing mode to match the exact **AYN Thor** screen proportions and layout scaling: 6.0" `16:9` top screen and 3.92" `31:27` bottom screen scaled to the real 56.5% physical width ratio.
+- Rebuilt the bottom virtual controller to match the full **AYN Thor** layout: stacked `L2`/`L1` and `R1`/`R2` shoulders, draggable left and right cyan-ring analog joysticks with dedicated `L3`/`R3` click buttons (plus quick-tap center support), cross D-pad, `X`/`Y`/`A`/`B` diamond (Thor layout), `SELECT`, `START`, `AYN`, `Home`, and `Back` buttons.
+- Wired every physical and virtual button to the same actions across all launcher screens and the Quick Android Panel (including `X` to inspect/open, `Y` to favorite or refresh, `L2`/`R2` for filters/page steps/sliders, `L3`/`R3` to jump lists or sliders, `Select` for Settings, `AYN`/`Start` for the Quick Panel, and right stick for navigation or brightness/volume).
+- Replaced deprecated arrow icons in the D-pad with crisp drawn directional triangles.
+
 ## [v0.1.0-alpha.2] - 2026-12-23
 
 - Fixed a startup crash that caused the app to close immediately after opening on Samsung and other Android devices.

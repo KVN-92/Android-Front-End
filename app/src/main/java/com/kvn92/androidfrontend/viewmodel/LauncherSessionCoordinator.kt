@@ -17,6 +17,7 @@ import kotlinx.coroutines.launch
 
 interface HubInputHandler {
     fun onDirectionOrConfirm(command: ControllerCommand)
+    fun onSecondaryAction(command: ControllerCommand) {}
     fun onBack(): Boolean = false
     fun onHubActivated() {}
 }
@@ -135,6 +136,17 @@ class LauncherSessionCoordinator(
             return
         }
 
+        if (command == ControllerCommand.SELECT) {
+            if (_isQuickPanelOpen.value) {
+                setQuickPanelOpen(false)
+            } else if (_activeHub.value != LauncherHub.SETTINGS) {
+                selectHub(LauncherHub.SETTINGS)
+            } else {
+                selectHub(LauncherHub.HOME)
+            }
+            return
+        }
+
         // Trap background navigation while the slide-out Quick Android Panel is open.
         if (_isQuickPanelOpen.value) {
             handleQuickPanelCommand(command)
@@ -172,6 +184,19 @@ class LauncherSessionCoordinator(
             ControllerCommand.CONFIRM -> {
                 handlers[_activeHub.value]?.onDirectionOrConfirm(command)
             }
+            ControllerCommand.ACTION_X,
+            ControllerCommand.ACTION_Y,
+            ControllerCommand.TRIGGER_L2,
+            ControllerCommand.TRIGGER_R2,
+            ControllerCommand.LEFT_STICK_CLICK,
+            ControllerCommand.RIGHT_STICK_CLICK,
+            ControllerCommand.RIGHT_STICK_UP,
+            ControllerCommand.RIGHT_STICK_DOWN,
+            ControllerCommand.RIGHT_STICK_LEFT,
+            ControllerCommand.RIGHT_STICK_RIGHT -> {
+                handlers[_activeHub.value]?.onSecondaryAction(command)
+            }
+            ControllerCommand.SELECT,
             ControllerCommand.TOGGLE_QUICK_PANEL,
             ControllerCommand.HOME -> Unit
         }
@@ -216,6 +241,74 @@ class LauncherSessionCoordinator(
                     }
                     else -> haptics.boundaryThud()
                 }
+            }
+            ControllerCommand.TRIGGER_L2 -> {
+                when (index) {
+                    QUICK_ITEM_BRIGHTNESS -> {
+                        systemBridge.adjustBrightnessStep(-0.10f)
+                        haptics.tick()
+                    }
+                    QUICK_ITEM_VOLUME -> {
+                        systemBridge.adjustMediaVolumeStep(-1)
+                        haptics.tick()
+                    }
+                    else -> haptics.boundaryThud()
+                }
+            }
+            ControllerCommand.TRIGGER_R2 -> {
+                when (index) {
+                    QUICK_ITEM_BRIGHTNESS -> {
+                        systemBridge.adjustBrightnessStep(0.10f)
+                        haptics.tick()
+                    }
+                    QUICK_ITEM_VOLUME -> {
+                        systemBridge.adjustMediaVolumeStep(1)
+                        haptics.tick()
+                    }
+                    else -> haptics.boundaryThud()
+                }
+            }
+            ControllerCommand.LEFT_STICK_CLICK -> {
+                when (index) {
+                    QUICK_ITEM_BRIGHTNESS -> {
+                        systemBridge.setBrightnessFraction(0.25f)
+                        haptics.tick()
+                    }
+                    QUICK_ITEM_VOLUME -> {
+                        systemBridge.setMediaVolumeFraction(0.25f)
+                        haptics.tick()
+                    }
+                    else -> haptics.boundaryThud()
+                }
+            }
+            ControllerCommand.RIGHT_STICK_CLICK -> {
+                when (index) {
+                    QUICK_ITEM_BRIGHTNESS -> {
+                        systemBridge.setBrightnessFraction(0.75f)
+                        haptics.tick()
+                    }
+                    QUICK_ITEM_VOLUME -> {
+                        systemBridge.setMediaVolumeFraction(0.75f)
+                        haptics.tick()
+                    }
+                    else -> haptics.boundaryThud()
+                }
+            }
+            ControllerCommand.RIGHT_STICK_UP -> {
+                systemBridge.adjustBrightnessStep(0.06f)
+                haptics.tick()
+            }
+            ControllerCommand.RIGHT_STICK_DOWN -> {
+                systemBridge.adjustBrightnessStep(-0.06f)
+                haptics.tick()
+            }
+            ControllerCommand.RIGHT_STICK_LEFT -> {
+                systemBridge.adjustMediaVolumeStep(-1)
+                haptics.tick()
+            }
+            ControllerCommand.RIGHT_STICK_RIGHT -> {
+                systemBridge.adjustMediaVolumeStep(1)
+                haptics.tick()
             }
             ControllerCommand.CONFIRM -> {
                 haptics.confirm()

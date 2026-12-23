@@ -141,6 +141,38 @@ class SettingsViewModel(
         }
     }
 
+    override fun onSecondaryAction(command: ControllerCommand) {
+        val rows = SettingsRow.entries
+        val idx = _uiState.value.focusedIndex
+        when (command) {
+            ControllerCommand.RIGHT_STICK_UP -> onDirectionOrConfirm(ControllerCommand.MOVE_UP)
+            ControllerCommand.RIGHT_STICK_DOWN -> onDirectionOrConfirm(ControllerCommand.MOVE_DOWN)
+            ControllerCommand.RIGHT_STICK_LEFT -> onDirectionOrConfirm(ControllerCommand.MOVE_LEFT)
+            ControllerCommand.RIGHT_STICK_RIGHT -> onDirectionOrConfirm(ControllerCommand.MOVE_RIGHT)
+            ControllerCommand.LEFT_STICK_CLICK -> jumpTo(0)
+            ControllerCommand.RIGHT_STICK_CLICK -> jumpTo(rows.lastIndex)
+            ControllerCommand.TRIGGER_L2 -> jumpTo((idx - 3).coerceAtLeast(0))
+            ControllerCommand.TRIGGER_R2 -> jumpTo((idx + 3).coerceAtMost(rows.lastIndex))
+            ControllerCommand.ACTION_X -> cycleScreenMode(forward = true)
+            ControllerCommand.ACTION_Y -> {
+                haptics.confirm()
+                togglePreviewPlaceholders()
+                coordinator.postMessage("Toggled layout preview placeholders.")
+            }
+            else -> Unit
+        }
+    }
+
+    private fun jumpTo(target: Int) {
+        if (target == _uiState.value.focusedIndex) {
+            haptics.boundaryThud()
+            return
+        }
+        _uiState.update { it.copy(focusedIndex = target) }
+        haptics.tick()
+        publishCurrentFocus()
+    }
+
     fun activateRow(row: SettingsRow) {
         _uiState.update { it.copy(focusedIndex = row.ordinal) }
         haptics.confirm()

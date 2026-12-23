@@ -84,6 +84,43 @@ class StreamingViewModel(
         }
     }
 
+    override fun onSecondaryAction(command: ControllerCommand) {
+        val state = _uiState.value
+        val count = state.shortcuts.size
+        val pageStep = (state.columns.coerceAtLeast(1) * 2).coerceAtLeast(2)
+        when (command) {
+            ControllerCommand.RIGHT_STICK_UP -> onDirectionOrConfirm(ControllerCommand.MOVE_UP)
+            ControllerCommand.RIGHT_STICK_DOWN -> onDirectionOrConfirm(ControllerCommand.MOVE_DOWN)
+            ControllerCommand.RIGHT_STICK_LEFT -> onDirectionOrConfirm(ControllerCommand.MOVE_LEFT)
+            ControllerCommand.RIGHT_STICK_RIGHT -> onDirectionOrConfirm(ControllerCommand.MOVE_RIGHT)
+            ControllerCommand.LEFT_STICK_CLICK -> jumpTo(0, count)
+            ControllerCommand.RIGHT_STICK_CLICK -> jumpTo((count - 1).coerceAtLeast(0), count)
+            ControllerCommand.TRIGGER_L2 -> jumpTo((state.focusedIndex - pageStep).coerceAtLeast(0), count)
+            ControllerCommand.TRIGGER_R2 -> jumpTo((state.focusedIndex + pageStep).coerceAtMost((count - 1).coerceAtLeast(0)), count)
+            ControllerCommand.ACTION_X -> {
+                val shortcut = state.shortcuts.getOrNull(state.focusedIndex) ?: return
+                haptics.confirm()
+                coordinator.postMessage("${shortcut.providerName}: ${shortcut.packageName ?: "Pass 2 slot"}")
+            }
+            ControllerCommand.ACTION_Y -> {
+                haptics.confirm()
+                refreshClients()
+                coordinator.postMessage("Refreshed streaming clients.")
+            }
+            else -> Unit
+        }
+    }
+
+    private fun jumpTo(target: Int, count: Int) {
+        if (count == 0 || target == _uiState.value.focusedIndex) {
+            haptics.boundaryThud()
+            return
+        }
+        _uiState.update { it.copy(focusedIndex = target) }
+        haptics.tick()
+        publishCurrentFocus()
+    }
+
     fun onShortcutTapped(index: Int) {
         val shortcut = _uiState.value.shortcuts.getOrNull(index) ?: return
         _uiState.update { it.copy(focusedIndex = index) }
