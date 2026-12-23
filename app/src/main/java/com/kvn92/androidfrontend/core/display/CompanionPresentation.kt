@@ -1,0 +1,49 @@
+package com.kvn92.androidfrontend.core.display
+
+import android.app.Presentation
+import android.os.Bundle
+import android.view.Display
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.ComposeView
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.lifecycle.setViewTreeViewModelStoreOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+
+/**
+ * Fallback secondary-display window used when OEM restrictions prevent launching
+ * CompanionActivity directly onto the secondary display ID.
+ *
+ * Copies ViewTree owners from the host Activity before mounting ComposeView so
+ * Compose lifecycle and saved state operate without crashing.
+ */
+class CompanionPresentation(
+    private val hostActivity: ComponentActivity,
+    display: Display,
+    private val useOverlayWindowType: Boolean,
+    private val content: @Composable () -> Unit
+) : Presentation(hostActivity, display) {
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        if (useOverlayWindowType) {
+            window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+        }
+        window?.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN)
+
+        val decorView = window?.decorView
+        decorView?.setViewTreeLifecycleOwner(hostActivity)
+        decorView?.setViewTreeViewModelStoreOwner(hostActivity)
+        decorView?.setViewTreeSavedStateRegistryOwner(hostActivity)
+
+        val composeView = ComposeView(context).apply {
+            setViewTreeLifecycleOwner(hostActivity)
+            setViewTreeViewModelStoreOwner(hostActivity)
+            setViewTreeSavedStateRegistryOwner(hostActivity)
+            setContent(content)
+        }
+        setContentView(composeView)
+    }
+}

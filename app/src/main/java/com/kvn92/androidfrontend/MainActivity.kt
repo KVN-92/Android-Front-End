@@ -1,0 +1,235 @@
+package com.kvn92.androidfrontend
+
+import android.annotation.SuppressLint
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
+import android.os.Bundle
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import com.kvn92.androidfrontend.core.display.LauncherOrientationPolicy
+import com.kvn92.androidfrontend.data.model.ActiveScreenMode
+import com.kvn92.androidfrontend.ui.screens.LauncherRootScaffold
+import com.kvn92.androidfrontend.ui.theme.ConsoleLauncherTheme
+import com.kvn92.androidfrontend.viewmodel.SettingsUiEffect
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/**
+ * Primary display HOME launcher activity.
+ * Restores Companion screen on secondary display during start, resume, hot-plug,
+ * and every Home button press (onNewIntent / CATEGORY_HOME).
+ */
+class MainActivity : ComponentActivity() {
+    private val container get() = (application as ConsoleLauncherApp).container
+
+    private val defaultHomeLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        container.systemBridge.refreshStatus()
+    }
+
+    private val safFolderPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            container.systemBridge.persistSafFolderPermission(uri)
+            container.settingsViewModel.onRomFolderSelected(uri.toString())
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        container.dualScreenEngine.updateConfiguration(resources.configuration)
+        applyOrientationPolicy()
+
+        lifecycleScope.launch {
+            container.systemBridge.windowBrightnessOverride.collect { override ->
+                val attrs = window.attributes
+                attrs.screenBrightness = override ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                window.attributes = attrs
+            }
+        }
+
+        lifecycleScope.launch {
+            container.settingsViewModel.effects.collect { effect ->
+                when (effect) {
+                    SettingsUiEffect.RequestDefaultHomeRole -> {
+                        val roleIntent = container.systemBridge.createDefaultHomeRoleIntent()
+                        if (roleIntent != null) {
+                            runCatching { defaultHomeLauncher.launch(roleIntent) }
+                                .onFailure { container.systemBridge.openHomeSettingsFallback() }
+                        } else {
+                            container.systemBridge.openHomeSettingsFallback()
+                        }
+                    }
+                    SettingsUiEffect.LaunchSafFolderPicker -> {
+                        runCatching { safFolderPickerLauncher.launch(null) }
+                            .onFailure { container.sessionCoordinator.postMessage("Folder picker unavailable on this device.") }
+                    }
+                }
+            }
+        }
+
+        lifecycleScope.launch {
+            container.sessionCoordinator.homeRestoreEvents.collect { reason ->
+                ensureCompanion(reason)
+            }
+        }
+
+        lifecycleScope.launch {
+            var lastKey: Pair<ActiveScreenMode, Int?>? = null
+            container.dualScreenEngine.state.collect { displayState ->
+                applyOrientationPolicy()
+                val key = displayState.activeMode to displayState.secondaryDisplayId
+                if (key != lastKey) {
+                    lastKey = key
+                    if (displayState.activeMode == ActiveScreenMode.REAL_DUAL_DISPLAY) {
+                        ensureCompanion("Display Topology Update")
+                    }
+                }
+            }
+        }
+
+        setContent {
+            ConsoleLauncherTheme {
+                val displayState by container.dualScreenEngine.state.collectAsStateWithLifecycle()
+                var statusBanner by remember { mutableStateOf<String?>(null) }
+
+                LaunchedEffect(Unit) {
+                    container.sessionCoordinator.statusMessage.collect { msg ->
+                        statusBanner = msg
+                        delay(2800L)
+                        if (statusBanner == msg) statusBanner = null
+                    }
+                }
+
+                // Never allow Back to finish the Home launcher activity.
+                BackHandler(enabled = true) {
+                    container.inputRouter.emitSystemBack()
+                }
+
+                LauncherRootScaffold(
+                    activeMode = displayState.activeMode,
+                    swapDisplays = displayState.swapDisplays,
+                    primaryContent = { compact, mod ->
+                        BoundPrimarySurface(
+                            container = container,
+                            compact = compact,
+                            statusBanner = statusBanner,
+                            modifier = mod
+                        )
+                    },
+                    companionContent = { mod ->
+                        BoundCompanionSurface(
+                            container = container,
+                            modifier = mod
+                        )
+                    },
+                    onVirtualCommand = { command ->
+                        container.inputRouter.emitVirtual(command)
+                    },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .safeDrawingPadding()
+                )
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val isHomeIntent = intent.hasCategory(Intent.CATEGORY_HOME)
+        if (isHomeIntent) {
+            container.sessionCoordinator.requestHomeRestore("Hardware Home Intent")
+        } else {
+            ensureCompanion("Activity NewIntent")
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        container.systemBridge.refreshStatus()
+        container.dualScreenEngine.updateConfiguration(resources.configuration)
+        container.dualScreenEngine.refreshOverlayPermission()
+        container.appsViewModel.refreshInstalledApps()
+        container.streamingViewModel.refreshClients()
+        applyOrientationPolicy()
+        ensureCompanion("MainActivity Resume")
+    }
+
+    override fun onPause() {
+        super.onPause()
+        container.inputRouter.cancelAxisRepeat()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        container.dualScreenEngine.updateConfiguration(newConfig)
+        applyOrientationPolicy()
+    }
+
+    @SuppressLint("RestrictedApi")
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (container.inputRouter.onKeyEvent(event)) {
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (container.inputRouter.onGenericMotionEvent(event, lifecycleScope)) {
+            return true
+        }
+        return super.dispatchGenericMotionEvent(event)
+    }
+
+    private fun ensureCompanion(reason: String) {
+        container.dualScreenEngine.ensureCompanionOnSecondaryDisplay(
+            hostActivity = this,
+            reason = reason,
+            fallbackContent = {
+                ConsoleLauncherTheme {
+                    val state by container.dualScreenEngine.state.collectAsStateWithLifecycle()
+                    if (state.swapDisplays) {
+                        BoundPrimarySurface(
+                            container = container,
+                            compact = false,
+                            statusBanner = null
+                        )
+                    } else {
+                        BoundCompanionSurface(container = container)
+                    }
+                }
+            }
+        )
+    }
+
+    private fun applyOrientationPolicy() {
+        val desired = when (container.dualScreenEngine.resolveOrientationPolicy()) {
+            LauncherOrientationPolicy.SENSOR_LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            LauncherOrientationPolicy.PORTRAIT -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            LauncherOrientationPolicy.FREE_USER_SENSOR -> ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+        }
+        if (requestedOrientation != desired) {
+            requestedOrientation = desired
+        }
+    }
+}

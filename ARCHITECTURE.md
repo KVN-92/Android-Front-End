@@ -1,0 +1,92 @@
+# Architecture — Console Front-End
+
+**Package / Application ID:** `com.kvn92.androidfrontend`  
+**Stack:** Native Android, Kotlin, Jetpack Compose, Material 3 (skeleton), Room, Preferences DataStore, Coroutines / `StateFlow` / `SharedFlow`  
+**Targets:** AYN Thor (real dual-screen), Samsung phones in landscape, and portrait-mode simulated dual-screen testing on any Android phone (`minSdk 29`, `compileSdk 35`, `targetSdk 35`).
+
+---
+
+## 1. Strict MVVM & Rigid Module Boundaries
+
+This project uses a **single `:app` Gradle module** with strict package boundaries enforced under `com.kvn92.androidfrontend` and lightweight manual dependency injection (`core/di/AppContainer.kt`).
+
+```text
+app/src/main/java/com/kvn92/androidfrontend/
+├── ConsoleLauncherApp.kt         # Initializes AppContainer singleton
+├── MainActivity.kt               # Primary display host, HOME launcher, hardware input forwarding
+├── CompanionActivity.kt          # Secondary display Activity (own taskAffinity, singleTask)
+│
+├── data/                         # Plain models, local persistence, remote interface contracts
+│   ├── model/                    # Immutable data classes & enums (zero Android/framework imports)
+│   ├── local/                    # Room database, entities, DAOs, Preferences DataStore
+│   └── remote/                   # Pure interface stubs for Pass 2 (ZERO fake/hardcoded logic)
+│
+├── core/                         # Android platform engines & DI (no Compose screens)
+│   ├── display/                  # DisplayManager dual-screen engine, Presentation fallback, mode resolver
+│   ├── input/                    # Controller router (D-pad, sticks, A/B, LB/RB, Start, Home) & haptics
+│   ├── system/                   # PackageManager, battery, Wi-Fi/BT, clock, brightness/volume, settings intents
+│   └── di/                       # AppContainer & toggleable Pass 1 UI layout-preview catalog
+│
+├── viewmodel/                    # State holders: one ViewModel per hub + LauncherSessionCoordinator
+│
+└── ui/                           # Dumb Jetpack Compose views ONLY
+    ├── theme/                    # Color palette, typography, launcher theme
+    ├── components/               # Reusable FocusFrame, ConsoleFolderCard, GameBoxArtCard, QuickPanel, VirtualController
+    └── screens/                  # Hub screens, shared CompanionScreen, Primary/Root scaffolds
+```
+
+### Hard Dependency Rules
+1. **`ui/` is strictly passive (dumb views):**
+   - Compose screens and components render immutable `StateFlow` snapshots and invoke callbacks/lambdas only.
+   - `ui/` **must never** import `androidx.room`, `androidx.datastore`, `android.content.pm`, `android.hardware.display`, `java.io.File`, or `data.local`.
+2. **`viewmodel/` owns UI state and decoupled navigation:**
+   - Exposes immutable `StateFlow<UiState>` for rendering and one-shot `SharedFlow<UiEffect>` for side effects (e.g., launching Android system intents, opening SAF pickers, transient messages).
+   - Never holds references to `Activity`, `View`, or `Context`.
+3. **`core/` isolates Android OS APIs:**
+   - All `DisplayManager`, `Presentation`, `ActivityOptions.setLaunchDisplayId`, `PackageManager`, `AudioManager`, `Settings.System`, `RoleManager`, `Vibrator`, `KeyEvent`, and `MotionEvent` logic lives inside `core/` (with minimal lifecycle forwarding in `MainActivity` / `CompanionActivity`).
+   - Hardware controller inputs and virtual simulator controller inputs flow through the exact same `ControllerInputRouter` stream (`RoutedInputEvent`).
+4. **`data/remote/` stays pure contracts in Pass 1:**
+   - Remote client interfaces (`RommClient`, `RetroAchievementsClient`, `ArtworkScraper`, `ConsoleCatalog`, `AppUpdater`) declare clean contracts with no hardcoded fake network implementations.
+   - Toggleable Pass 1 layout-preview placeholder items live separately in `core/di/Pass1PreviewCatalog.kt` so they can be turned off in Settings and cleanly replaced in Pass 2.
+5. **Immutable state & Home-safe navigation:**
+   - `MainActivity` uses `launchMode="singleTask"`, `CATEGORY_HOME` + `CATEGORY_DEFAULT`, and intercepts `Back` / `B` without ever calling `finish()`.
+   - `Back` unwind order: close Quick Panel → close open Console subfolder → return from non-Home hub to `HOME` → consume cleanly at `HOME` root.
+   - Physical `KEYCODE_BUTTON_A` / `DPAD_CENTER` / `ENTER` always maps to `CONFIRM`; `KEYCODE_BUTTON_B` / `BACK` / `ESCAPE` always maps to `BACK`; `LB` / `RB` switch hubs; `Start` toggles the Quick Android Panel.
+
+---
+
+## 2. Pass Roadmap
+
+### Pass 1 — Core Foundation & Dual-Screen Engine (Build Now)
+- **Home launcher role:** `AndroidManifest.xml` configured with `CATEGORY_HOME`, `CATEGORY_DEFAULT`, `launchMode="singleTask"`, `QUERY_ALL_PACKAGES`, `REQUEST_INSTALL_PACKAGES`, `SYSTEM_ALERT_WINDOW`, and `WRITE_SETTINGS`.
+- **Real dual-screen + single-screen engine (`core/display/`):**
+  - Supports `AUTO` (default), `SINGLE_LANDSCAPE`, `REAL_DUAL_DISPLAY`, and `SIMULATED_DUAL_PORTRAIT`, plus a **Swap Primary & Companion Displays** toggle.
+  - Listens for secondary displays via `DisplayManager.DisplayListener`.
+  - Automatically opens and restores `CompanionActivity` on the secondary display (`ActivityOptions.setLaunchDisplayId()` in its own task affinity so Screen 2 persists when a game opens on Screen 1) with automatic `CompanionPresentation` fallback on launcher start, resume, hot-plug, and **Home** press (`onNewIntent` / `onResume` / `CATEGORY_HOME`).
+  - Orientation policy: `AUTO` locks sensor landscape with 2+ displays and allows free rotation on single-display phones (landscape = `SINGLE_LANDSCAPE`, portrait = `SIMULATED_DUAL_PORTRAIT`).
+  - Non-blocking readiness checks for Default Home role, overlay permission (`SYSTEM_ALERT_WINDOW`), and system brightness permission (`WRITE_SETTINGS`), shown with plain-English prompts only when needed or from Settings.
+- **Portrait dual-screen test simulator:** 42% Primary Screen / 38% shared interactive touch `CompanionScreen` / 20% testing-only `VirtualControllerStrip` (`D-Pad`, `A`, `B`, `LB`, `RB`, `Start`, `Home`).
+- **Controller input router (`core/input/`):** Unified `ControllerCommand` stream handling D-pad, left analog stick & hat axis (with deadzone hysteresis and hold-repeat), `A`/`B`, `LB`/`RB`, `Start`, `Back`, and `Home`, plus optional toggleable LRA haptic detents.
+- **Android system bridge (`core/system/`):** Installed app/game discovery and launching (`PackageManager`), streaming app auto-detection, live battery, Wi-Fi/Bluetooth status, clock, `AudioManager` media volume, brightness control (system write with window fallback), Android system settings/panel intents, and SAF ROM root folder URI picker persisted in DataStore.
+- **Local storage (`data/local/`):** Production-ready Room schema (`ConsoleEntity`, `GameEntity`, `EmulatorProfileEntity`, `AppShortcutEntity`, `StreamShortcutEntity`) and Preferences DataStore (`ScreenModePreference`, display swap, preview placeholders toggle, haptics toggle, SAF root URI, overlay prompt dismissal, last seen version/changelog).
+- **Quick Android Panel:** Lightweight slide-out blade (accessible from `Start` or top bar) with Wi-Fi, Bluetooth, brightness slider, volume slider, battery, clock, and System Settings.
+- **Reusable card slots & hub ViewModels:** `HomeViewModel`, `LibraryViewModel`, `AppsViewModel`, `StreamingViewModel`, `CompanionViewModel`, `SettingsViewModel` with reusable `ConsoleFolderCard` (hardware photo + logo + metadata preview slot) and `GameBoxArtCard` components.
+- **Pass 2 interface stubs (`data/remote/`):** Pure contracts for `RommClient`, `RetroAchievementsClient`, `ArtworkScraper`, `ConsoleCatalog`, and `AppUpdater`.
+- **CI, Pre-Release pipeline & permanent signing:** GitHub Actions workflows (`.github/workflows/ci.yml` and `.github/workflows/release.yml`), permanent release APK signing stored strictly in encrypted GitHub Actions Secrets, and automatic `versionCode` increment (`100 + GITHUB_RUN_NUMBER`) active from `v0.1.0-alpha.1` onward.
+
+### Pass 2 — Integrations, Emulators, Catalog & Updater (Later)
+- `RommClient` implementation: read-only Client API Token authentication, ROM discovery/downloads into the SAF folder, and artwork sync into local cache.
+- `RetroAchievementsClient` implementation: profile summary, game progress, and achievement feed.
+- `ArtworkScraper` implementation + offline image cache.
+- `EmulatorProfile` launch intents per console + persistent `lastPlayed`, `playTime`, and `isFavorite` tracking.
+- `ConsoleCatalog` implementation supplying rich hardware release year, manufacturer, bio, photo, and logo data.
+- JSON backup and restore of launcher settings, pins, profiles, and metadata.
+- `AppUpdater` implementation: in-app GitHub Releases self-updater client with post-update `CHANGELOG.md` dialog driven by `lastSeenVersionCode` / `lastSeenChangelogVersion`.
+
+### Pass 3 — Art-First Console UI Redesign (Later)
+- Strictly inside `ui/` (zero changes required to `data/`, `core/`, or `viewmodel/` contracts):
+  - Full art-first visual redesign, atmospheric backdrops, animated transitions, precision outer focus glows, custom typography/theme packs, and tactile console audio polish.
+
+---
+
+Before adding a feature, check ARCHITECTURE.md and keep each change inside the right layer and pass.

@@ -1,0 +1,245 @@
+package com.kvn92.androidfrontend.viewmodel
+
+import com.kvn92.androidfrontend.core.input.ControllerCommand
+import com.kvn92.androidfrontend.core.input.ControllerInputRouter
+import com.kvn92.androidfrontend.core.input.HapticFeedbackController
+import com.kvn92.androidfrontend.core.system.AndroidSystemBridge
+import com.kvn92.androidfrontend.data.model.FocusedItemPreview
+import com.kvn92.androidfrontend.data.model.LauncherHub
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+interface HubInputHandler {
+    fun onDirectionOrConfirm(command: ControllerCommand)
+    fun onBack(): Boolean = false
+    fun onHubActivated() {}
+}
+
+/**
+ * Coordinates top-level hub navigation, Quick Panel focus trapping, focused item
+ * mirroring to Screen 2 (Companion), and Home-restore lifecycle events.
+ */
+class LauncherSessionCoordinator(
+    private val inputRouter: ControllerInputRouter,
+    private val haptics: HapticFeedbackController,
+    private val systemBridge: AndroidSystemBridge,
+    scope: CoroutineScope
+) {
+    private val handlers = mutableMapOf<LauncherHub, HubInputHandler>()
+
+    private val _activeHub = MutableStateFlow(LauncherHub.HOME)
+    val activeHub: StateFlow<LauncherHub> = _activeHub.asStateFlow()
+
+    private val _isQuickPanelOpen = MutableStateFlow(false)
+    val isQuickPanelOpen: StateFlow<Boolean> = _isQuickPanelOpen.asStateFlow()
+
+    private val _quickPanelFocusedIndex = MutableStateFlow(0)
+    val quickPanelFocusedIndex: StateFlow<Int> = _quickPanelFocusedIndex.asStateFlow()
+
+    private val _focusedPreview = MutableStateFlow<FocusedItemPreview?>(null)
+    val focusedPreview: StateFlow<FocusedItemPreview?> = _focusedPreview.asStateFlow()
+
+    private val _statusMessage = MutableSharedFlow<String>(extraBufferCapacity = 16)
+    val statusMessage: SharedFlow<String> = _statusMessage.asSharedFlow()
+
+    private val _homeRestoreEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val homeRestoreEvents: SharedFlow<String> = _homeRestoreEvents.asSharedFlow()
+
+    private val _launchFocusedEvents = MutableSharedFlow<FocusedItemPreview>(extraBufferCapacity = 8)
+    val launchFocusedEvents: SharedFlow<FocusedItemPreview> = _launchFocusedEvents.asSharedFlow()
+
+    init {
+        scope.launch {
+            inputRouter.events.collect { routed ->
+                handleCommand(routed.command)
+            }
+        }
+    }
+
+    fun registerHandler(hub: LauncherHub, handler: HubInputHandler) {
+        handlers[hub] = handler
+        if (_activeHub.value == hub) {
+            handler.onHubActivated()
+        }
+    }
+
+    fun selectHub(hub: LauncherHub) {
+        if (_activeHub.value == hub) {
+            if (_isQuickPanelOpen.value) {
+                setQuickPanelOpen(false)
+            }
+            return
+        }
+        _isQuickPanelOpen.value = false
+        _activeHub.value = hub
+        haptics.tick()
+        handlers[hub]?.onHubActivated()
+    }
+
+    fun setQuickPanelOpen(open: Boolean) {
+        if (_isQuickPanelOpen.value == open) return
+        _isQuickPanelOpen.value = open
+        if (open) {
+            _quickPanelFocusedIndex.value = 0
+            systemBridge.refreshStatus()
+        }
+        haptics.panelSlide(opening = open)
+    }
+
+    fun toggleQuickPanel() = setQuickPanelOpen(!_isQuickPanelOpen.value)
+
+    fun setQuickPanelFocus(index: Int) {
+        _quickPanelFocusedIndex.value = index.coerceIn(0, QUICK_PANEL_ITEM_COUNT - 1)
+    }
+
+    fun publishFocusedPreview(preview: FocusedItemPreview) {
+        if (_activeHub.value == preview.hub || _focusedPreview.value == null) {
+            _focusedPreview.value = preview
+        }
+    }
+
+    fun postMessage(message: String) {
+        _statusMessage.tryEmit(message)
+    }
+
+    fun requestHomeRestore(reason: String) {
+        _isQuickPanelOpen.value = false
+        _activeHub.value = LauncherHub.HOME
+        handlers[LauncherHub.HOME]?.onHubActivated()
+        _homeRestoreEvents.tryEmit(reason)
+    }
+
+    fun requestLaunchFocused() {
+        val current = _focusedPreview.value ?: return
+        if (current.canLaunch) {
+            haptics.confirm()
+            _launchFocusedEvents.tryEmit(current)
+        }
+    }
+
+    private fun handleCommand(command: ControllerCommand) {
+        if (command == ControllerCommand.HOME) {
+            haptics.confirm()
+            requestHomeRestore("Virtual/Hardware Home")
+            return
+        }
+
+        if (command == ControllerCommand.TOGGLE_QUICK_PANEL) {
+            toggleQuickPanel()
+            return
+        }
+
+        // Trap background navigation while the slide-out Quick Android Panel is open.
+        if (_isQuickPanelOpen.value) {
+            handleQuickPanelCommand(command)
+            return
+        }
+
+        when (command) {
+            ControllerCommand.PREV_HUB -> {
+                _activeHub.value = _activeHub.value.previous()
+                haptics.tick()
+                handlers[_activeHub.value]?.onHubActivated()
+            }
+            ControllerCommand.NEXT_HUB -> {
+                _activeHub.value = _activeHub.value.next()
+                haptics.tick()
+                handlers[_activeHub.value]?.onHubActivated()
+            }
+            ControllerCommand.BACK -> {
+                val handledByHub = handlers[_activeHub.value]?.onBack() == true
+                if (handledByHub) {
+                    haptics.back()
+                } else if (_activeHub.value != LauncherHub.HOME) {
+                    _activeHub.value = LauncherHub.HOME
+                    haptics.back()
+                    handlers[LauncherHub.HOME]?.onHubActivated()
+                } else {
+                    // Never exit/finish the default Home launcher on Back at Home root.
+                    haptics.boundaryThud()
+                }
+            }
+            ControllerCommand.MOVE_UP,
+            ControllerCommand.MOVE_DOWN,
+            ControllerCommand.MOVE_LEFT,
+            ControllerCommand.MOVE_RIGHT,
+            ControllerCommand.CONFIRM -> {
+                handlers[_activeHub.value]?.onDirectionOrConfirm(command)
+            }
+            ControllerCommand.TOGGLE_QUICK_PANEL,
+            ControllerCommand.HOME -> Unit
+        }
+    }
+
+    private fun handleQuickPanelCommand(command: ControllerCommand) {
+        val index = _quickPanelFocusedIndex.value
+        when (command) {
+            ControllerCommand.BACK -> setQuickPanelOpen(false)
+            ControllerCommand.MOVE_UP -> {
+                val next = (index - 1).coerceAtLeast(0)
+                if (next == index) haptics.boundaryThud() else haptics.tick()
+                _quickPanelFocusedIndex.value = next
+            }
+            ControllerCommand.MOVE_DOWN -> {
+                val next = (index + 1).coerceAtMost(QUICK_PANEL_ITEM_COUNT - 1)
+                if (next == index) haptics.boundaryThud() else haptics.tick()
+                _quickPanelFocusedIndex.value = next
+            }
+            ControllerCommand.MOVE_LEFT -> {
+                when (index) {
+                    QUICK_ITEM_BRIGHTNESS -> {
+                        systemBridge.adjustBrightnessStep(-0.08f)
+                        haptics.tick()
+                    }
+                    QUICK_ITEM_VOLUME -> {
+                        systemBridge.adjustMediaVolumeStep(-1)
+                        haptics.tick()
+                    }
+                    else -> haptics.boundaryThud()
+                }
+            }
+            ControllerCommand.MOVE_RIGHT -> {
+                when (index) {
+                    QUICK_ITEM_BRIGHTNESS -> {
+                        systemBridge.adjustBrightnessStep(0.08f)
+                        haptics.tick()
+                    }
+                    QUICK_ITEM_VOLUME -> {
+                        systemBridge.adjustMediaVolumeStep(1)
+                        haptics.tick()
+                    }
+                    else -> haptics.boundaryThud()
+                }
+            }
+            ControllerCommand.CONFIRM -> {
+                haptics.confirm()
+                when (index) {
+                    QUICK_ITEM_WIFI -> systemBridge.openWifiPanel()
+                    QUICK_ITEM_BLUETOOTH -> systemBridge.openBluetoothSettings()
+                    QUICK_ITEM_BRIGHTNESS -> systemBridge.openWriteSettingsPermission()
+                    QUICK_ITEM_VOLUME -> systemBridge.adjustMediaVolumeStep(1)
+                    QUICK_ITEM_SETTINGS -> {
+                        setQuickPanelOpen(false)
+                        systemBridge.openSystemSettings()
+                    }
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    companion object {
+        const val QUICK_ITEM_WIFI = 0
+        const val QUICK_ITEM_BLUETOOTH = 1
+        const val QUICK_ITEM_BRIGHTNESS = 2
+        const val QUICK_ITEM_VOLUME = 3
+        const val QUICK_ITEM_SETTINGS = 4
+        const val QUICK_PANEL_ITEM_COUNT = 5
+    }
+}

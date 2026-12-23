@@ -1,0 +1,435 @@
+package com.kvn92.androidfrontend.core.system
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.role.RoleManager
+import android.bluetooth.BluetoothManager
+import android.content.BroadcastReceiver
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.media.AudioManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.Uri
+import android.net.wifi.WifiManager
+import android.os.BatteryManager
+import android.os.Build
+import android.provider.Settings
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.toBitmap
+import com.kvn92.androidfrontend.data.model.AppShortcut
+import com.kvn92.androidfrontend.data.model.StreamShortcut
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withContext
+import java.text.DateFormat
+import java.util.Date
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.roundToInt
+
+/**
+ * Isolates all Android OS system reads/writes: PackageManager app discovery and launching,
+ * streaming client detection, battery/Wi-Fi/Bluetooth/clock, volume, brightness,
+ * system settings intents, and persistable SAF folder URI grants.
+ */
+class AndroidSystemBridge(
+    private val context: Context
+) {
+    private val packageManager = context.packageManager
+    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val connectivityManager =
+        context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    private val wifiManager =
+        context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+    private val bluetoothManager =
+        context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+
+    private val iconCache = ConcurrentHashMap<String, ImageBitmap>()
+    private var receiverRegistered = false
+
+    private val _systemStatus = MutableStateFlow(readSnapshot())
+    val systemStatus: StateFlow<SystemStatusSnapshot> = _systemStatus.asStateFlow()
+
+    private val _windowBrightnessOverride = MutableStateFlow<Float?>(null)
+    val windowBrightnessOverride: StateFlow<Float?> = _windowBrightnessOverride.asStateFlow()
+
+    private val statusReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            refreshStatus()
+        }
+    }
+
+    fun startMonitoring() {
+        if (receiverRegistered) return
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_BATTERY_CHANGED)
+            addAction(Intent.ACTION_TIME_TICK)
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+            addAction("android.media.VOLUME_CHANGED_ACTION")
+            addAction(WifiManager.WIFI_STATE_CHANGED_ACTION)
+            addAction(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED)
+        }
+        ContextCompat.registerReceiver(
+            context,
+            statusReceiver,
+            filter,
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        receiverRegistered = true
+        refreshStatus()
+    }
+
+    fun stopMonitoring() {
+        if (!receiverRegistered) return
+        runCatching { context.unregisterReceiver(statusReceiver) }
+        receiverRegistered = false
+    }
+
+    fun refreshStatus() {
+        _systemStatus.value = readSnapshot()
+    }
+
+    suspend fun loadInstalledApps(
+        recentLaunchMap: Map<String, Long> = emptyMap(),
+        pinnedPackages: Set<String> = emptySet()
+    ): List<InstalledAppInfo> = withContext(Dispatchers.IO) {
+        val intent = Intent(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_LAUNCHER)
+        }
+        val resolveInfos = packageManager.queryIntentActivities(intent, 0)
+        val seenPackages = HashSet<String>()
+
+        resolveInfos
+            .asSequence()
+            .filter { it.activityInfo.packageName != context.packageName }
+            .filter { seenPackages.add(it.activityInfo.packageName) }
+            .map { info ->
+                val pkg = info.activityInfo.packageName
+                val appInfo = info.activityInfo.applicationInfo
+                val label = info.loadLabel(packageManager)?.toString()?.trim().orEmpty()
+                    .ifEmpty { pkg }
+                val isGame = isGameApplication(appInfo)
+                val icon = iconCache[pkg] ?: runCatching {
+                    info.loadIcon(packageManager).toBitmap(width = 96, height = 96).asImageBitmap()
+                }.getOrNull()?.also { bitmap ->
+                    iconCache[pkg] = bitmap
+                }
+
+                InstalledAppInfo(
+                    shortcut = AppShortcut(
+                        packageName = pkg,
+                        activityName = info.activityInfo.name,
+                        label = label,
+                        isGame = isGame,
+                        isPinnedToHome = pkg in pinnedPackages,
+                        lastLaunchedEpochMs = recentLaunchMap[pkg]
+                    ),
+                    icon = icon
+                )
+            }
+            .sortedBy { it.shortcut.label.lowercase() }
+            .toList()
+    }
+
+    suspend fun detectStreamingShortcuts(): List<StreamShortcut> = withContext(Dispatchers.IO) {
+        val knownClients = listOf(
+            Triple("moonlight", "Moonlight", "com.limelight"),
+            Triple("artemis", "Artemis (Apollo)", "com.limelight.noir"),
+            Triple("steam_link", "Steam Link", "com.valvesoftware.steamlink"),
+            Triple("pxplay", "PXPlay", "psplay.grill.com"),
+            Triple("ps_remote", "PS Remote Play", "com.playstation.remoteplay"),
+            Triple("xbox", "Xbox Cloud / Remote", "com.microsoft.xcloud"),
+            Triple("geforce_now", "GeForce NOW", "com.nvidia.geforcenow"),
+            Triple("parsec", "Parsec", "tv.parsec.client")
+        )
+
+        val detected = knownClients.mapNotNull { (id, label, pkg) ->
+            val installed = isPackageInstalled(pkg)
+            if (installed) {
+                StreamShortcut(
+                    id = id,
+                    label = label,
+                    providerName = label,
+                    packageName = pkg,
+                    hostHint = "Installed on device",
+                    isInstalled = true,
+                    isPlaceholder = false
+                )
+            } else {
+                null
+            }
+        }
+
+        val placeholders = listOf(
+            StreamShortcut(
+                id = "slot_moonlight",
+                label = "PC Stream (Moonlight)",
+                providerName = "Moonlight / Sunshine",
+                packageName = "com.limelight",
+                hostHint = "Install client or configure host in Pass 2",
+                isInstalled = false,
+                isPlaceholder = true
+            ),
+            StreamShortcut(
+                id = "slot_steam",
+                label = "Steam Remote Play",
+                providerName = "Steam Link",
+                packageName = "com.valvesoftware.steamlink",
+                hostHint = "Install Steam Link to launch directly",
+                isInstalled = false,
+                isPlaceholder = true
+            ),
+            StreamShortcut(
+                id = "slot_console",
+                label = "Console Remote Slot",
+                providerName = "Xbox / PlayStation",
+                packageName = null,
+                hostHint = "Placeholder slot for Pass 2 stream profiles",
+                isInstalled = false,
+                isPlaceholder = true
+            )
+        ).filter { placeholder ->
+            placeholder.packageName == null || detected.none { it.packageName == placeholder.packageName }
+        }
+
+        detected + placeholders
+    }
+
+    fun launchApp(packageName: String, activityName: String? = null): Boolean {
+        val intent = if (!activityName.isNullOrBlank()) {
+            Intent(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_LAUNCHER)
+                component = ComponentName(packageName, activityName)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        } else {
+            packageManager.getLaunchIntentForPackage(packageName)?.apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        } ?: return false
+
+        return runCatching {
+            context.startActivity(intent)
+            true
+        }.getOrDefault(false)
+    }
+
+    fun setMediaVolumeFraction(fraction: Float) {
+        val clamped = fraction.coerceIn(0f, 1f)
+        val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val targetStep = (clamped * max).roundToInt().coerceIn(0, max)
+        runCatching {
+            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, targetStep, 0)
+        }
+        refreshStatus()
+    }
+
+    fun adjustMediaVolumeStep(delta: Int) {
+        val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val current = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+        val target = (current + delta).coerceIn(0, max)
+        runCatching {
+            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+        }
+        refreshStatus()
+    }
+
+    /**
+     * Writes global system brightness when WRITE_SETTINGS is granted;
+     * otherwise updates window brightness fallback so the slider always reacts live.
+     */
+    fun setBrightnessFraction(fraction: Float) {
+        val clamped = fraction.coerceIn(0.05f, 1f)
+        if (Settings.System.canWrite(context)) {
+            val systemValue = (clamped * 255f).roundToInt().coerceIn(10, 255)
+            runCatching {
+                Settings.System.putInt(
+                    context.contentResolver,
+                    Settings.System.SCREEN_BRIGHTNESS_MODE,
+                    Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+                )
+                Settings.System.putInt(
+                    context.contentResolver,
+                    Settings.System.SCREEN_BRIGHTNESS,
+                    systemValue
+                )
+                _windowBrightnessOverride.value = null
+            }.onFailure {
+                _windowBrightnessOverride.value = clamped
+            }
+        } else {
+            _windowBrightnessOverride.value = clamped
+        }
+        _systemStatus.update {
+            it.copy(
+                brightnessFraction = clamped,
+                canWriteSystemSettings = Settings.System.canWrite(context)
+            )
+        }
+    }
+
+    fun adjustBrightnessStep(delta: Float) {
+        setBrightnessFraction(_systemStatus.value.brightnessFraction + delta)
+    }
+
+    fun openWifiPanel(): Boolean = startSettingsIntent(
+        primary = Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY),
+        fallback = Intent(Settings.ACTION_WIFI_SETTINGS)
+    )
+
+    fun openBluetoothSettings(): Boolean = startSettingsIntent(
+        primary = Intent(Settings.ACTION_BLUETOOTH_SETTINGS),
+        fallback = Intent(Settings.ACTION_SETTINGS)
+    )
+
+    fun openSystemSettings(): Boolean = startSettingsIntent(
+        primary = Intent(Settings.ACTION_SETTINGS)
+    )
+
+    fun openOverlayPermissionSettings(): Boolean = startSettingsIntent(
+        primary = Intent(
+            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+            Uri.parse("package:${context.packageName}")
+        ),
+        fallback = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION)
+    )
+
+    fun openWriteSettingsPermission(): Boolean = startSettingsIntent(
+        primary = Intent(
+            Settings.ACTION_MANAGE_WRITE_SETTINGS,
+            Uri.parse("package:${context.packageName}")
+        ),
+        fallback = Intent(Settings.ACTION_SETTINGS)
+    )
+
+    fun createDefaultHomeRoleIntent(): Intent? {
+        val roleManager = context.getSystemService(RoleManager::class.java)
+        return if (roleManager != null &&
+            roleManager.isRoleAvailable(RoleManager.ROLE_HOME) &&
+            !roleManager.isRoleHeld(RoleManager.ROLE_HOME)
+        ) {
+            roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME)
+        } else {
+            null
+        }
+    }
+
+    fun openHomeSettingsFallback(): Boolean = startSettingsIntent(
+        primary = Intent(Settings.ACTION_HOME_SETTINGS),
+        fallback = Intent(Settings.ACTION_SETTINGS)
+    )
+
+    fun persistSafFolderPermission(treeUri: Uri): Boolean = runCatching {
+        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        context.contentResolver.takePersistableUriPermission(treeUri, flags)
+        true
+    }.recoverCatching {
+        context.contentResolver.takePersistableUriPermission(
+            treeUri,
+            Intent.FLAG_GRANT_READ_URI_PERMISSION
+        )
+        true
+    }.getOrDefault(false)
+
+    private fun startSettingsIntent(primary: Intent, fallback: Intent? = null): Boolean {
+        primary.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val launched = runCatching {
+            context.startActivity(primary)
+            true
+        }.getOrDefault(false)
+        if (launched || fallback == null) return launched
+
+        fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return runCatching {
+            context.startActivity(fallback)
+            true
+        }.getOrDefault(false)
+    }
+
+    private fun isPackageInstalled(packageName: String): Boolean = runCatching {
+        packageManager.getLaunchIntentForPackage(packageName) != null
+    }.getOrDefault(false)
+
+    @Suppress("DEPRECATION")
+    private fun isGameApplication(appInfo: ApplicationInfo): Boolean {
+        if (appInfo.category == ApplicationInfo.CATEGORY_GAME) return true
+        return (appInfo.flags and ApplicationInfo.FLAG_IS_GAME) != 0
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun readSnapshot(): SystemStatusSnapshot {
+        val batteryIntent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val level = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val scale = batteryIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+        val batteryPct = if (level >= 0 && scale > 0) ((level * 100f) / scale).roundToInt() else 0
+        val status = batteryIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+        val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+            status == BatteryManager.BATTERY_STATUS_FULL
+
+        val wifiEnabled = runCatching { wifiManager?.isWifiEnabled == true }.getOrDefault(false)
+        val wifiConnected = runCatching {
+            val activeNetwork = connectivityManager.activeNetwork
+            val caps = activeNetwork?.let { connectivityManager.getNetworkCapabilities(it) }
+            caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+        }.getOrDefault(false)
+
+        val hasBtPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.BLUETOOTH_CONNECT
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+        val btEnabled = if (hasBtPermission) {
+            runCatching { bluetoothManager?.adapter?.isEnabled == true }.getOrDefault(false)
+        } else {
+            false
+        }
+
+        val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val curVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).coerceIn(0, maxVol)
+        val canWrite = Settings.System.canWrite(context)
+        val overrideBrightness = _windowBrightnessOverride.value
+        val brightnessFraction = overrideBrightness ?: runCatching {
+            Settings.System.getInt(
+                context.contentResolver,
+                Settings.System.SCREEN_BRIGHTNESS
+            ) / 255f
+        }.getOrDefault(0.5f).coerceIn(0.05f, 1f)
+
+        val isDefaultHome = runCatching {
+            val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+            val resolved = packageManager.resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)
+            resolved?.activityInfo?.packageName == context.packageName
+        }.getOrDefault(false)
+
+        val clockText = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date())
+
+        return SystemStatusSnapshot(
+            clockText = clockText,
+            batteryPercent = batteryPct,
+            isCharging = isCharging,
+            isWifiEnabled = wifiEnabled || wifiConnected,
+            isWifiConnected = wifiConnected,
+            isBluetoothEnabled = btEnabled,
+            hasBluetoothPermission = hasBtPermission,
+            mediaVolumeFraction = curVol.toFloat() / maxVol.toFloat(),
+            mediaVolumeStep = curVol,
+            mediaVolumeMax = maxVol,
+            brightnessFraction = brightnessFraction,
+            canWriteSystemSettings = canWrite,
+            isDefaultHomeLauncher = isDefaultHome
+        )
+    }
+}

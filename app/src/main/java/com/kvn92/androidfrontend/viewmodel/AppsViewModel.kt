@@ -1,0 +1,195 @@
+package com.kvn92.androidfrontend.viewmodel
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.kvn92.androidfrontend.core.input.ControllerCommand
+import com.kvn92.androidfrontend.core.input.HapticFeedbackController
+import com.kvn92.androidfrontend.core.system.AndroidSystemBridge
+import com.kvn92.androidfrontend.core.system.InstalledAppInfo
+import com.kvn92.androidfrontend.data.local.dao.ShortcutDao
+import com.kvn92.androidfrontend.data.local.entity.toEntity
+import com.kvn92.androidfrontend.data.model.FocusedItemPreview
+import com.kvn92.androidfrontend.data.model.LauncherHub
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+enum class AppsFilter(val label: String) {
+    ALL("All Apps"),
+    GAMES("Games Only")
+}
+
+data class AppsUiState(
+    val allApps: List<InstalledAppInfo> = emptyList(),
+    val filteredApps: List<InstalledAppInfo> = emptyList(),
+    val activeFilter: AppsFilter = AppsFilter.ALL,
+    val focusedIndex: Int = 0,
+    val columns: Int = 4,
+    val isLoading: Boolean = true
+)
+
+class AppsViewModel(
+    private val coordinator: LauncherSessionCoordinator,
+    private val haptics: HapticFeedbackController,
+    private val systemBridge: AndroidSystemBridge,
+    private val shortcutDao: ShortcutDao
+) : ViewModel(), HubInputHandler {
+
+    private val _uiState = MutableStateFlow(AppsUiState())
+    val uiState: StateFlow<AppsUiState> = _uiState.asStateFlow()
+
+    init {
+        coordinator.registerHandler(LauncherHub.APPS, this)
+        refreshInstalledApps()
+
+        viewModelScope.launch {
+            coordinator.launchFocusedEvents.collect { preview ->
+                if (preview.hub != LauncherHub.APPS) return@collect
+                val target = preview.launchTargetId ?: return@collect
+                if (target.startsWith("app:")) {
+                    val pkg = target.removePrefix("app:")
+                    val app = _uiState.value.allApps.firstOrNull { it.shortcut.packageName == pkg }
+                    if (app != null) launchApp(app)
+                }
+            }
+        }
+    }
+
+    fun refreshInstalledApps() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true) }
+            val existingShortcuts = shortcutDao.observeAppShortcuts().first()
+            val recentMap = existingShortcuts
+                .filter { it.lastLaunchedEpochMs != null }
+                .associate { it.packageName to (it.lastLaunchedEpochMs ?: 0L) }
+            val pinned = existingShortcuts
+                .filter { it.isPinnedToHome }
+                .map { it.packageName }
+                .toSet()
+
+            val apps = systemBridge.loadInstalledApps(
+                recentLaunchMap = recentMap,
+                pinnedPackages = pinned
+            )
+            _uiState.update { current ->
+                val filtered = applyFilter(apps, current.activeFilter)
+                current.copy(
+                    allApps = apps,
+                    filteredApps = filtered,
+                    focusedIndex = if (filtered.isNotEmpty()) current.focusedIndex.coerceIn(0, filtered.size - 1) else 0,
+                    isLoading = false
+                )
+            }
+            if (coordinator.activeHub.value == LauncherHub.APPS) {
+                publishCurrentFocus()
+            }
+        }
+    }
+
+    fun selectFilter(filter: AppsFilter) {
+        _uiState.update { current ->
+            val filtered = applyFilter(current.allApps, filter)
+            current.copy(
+                activeFilter = filter,
+                filteredApps = filtered,
+                focusedIndex = 0
+            )
+        }
+        haptics.tick()
+        publishCurrentFocus()
+    }
+
+    override fun onHubActivated() {
+        publishCurrentFocus()
+    }
+
+    override fun onDirectionOrConfirm(command: ControllerCommand) {
+        val state = _uiState.value
+        val count = state.filteredApps.size
+        if (count == 0) {
+            if (command != ControllerCommand.CONFIRM) haptics.boundaryThud()
+            return
+        }
+
+        val cols = state.columns.coerceAtLeast(1)
+        val idx = state.focusedIndex
+        when (command) {
+            ControllerCommand.MOVE_LEFT -> moveTo(idx - 1, count)
+            ControllerCommand.MOVE_RIGHT -> moveTo(idx + 1, count)
+            ControllerCommand.MOVE_UP -> moveTo(idx - cols, count)
+            ControllerCommand.MOVE_DOWN -> moveTo(idx + cols, count)
+            ControllerCommand.CONFIRM -> {
+                val app = state.filteredApps.getOrNull(idx) ?: return
+                haptics.confirm()
+                launchApp(app)
+            }
+            else -> Unit
+        }
+    }
+
+    fun onAppTapped(index: Int) {
+        val app = _uiState.value.filteredApps.getOrNull(index) ?: return
+        _uiState.update { it.copy(focusedIndex = index) }
+        publishCurrentFocus()
+        haptics.confirm()
+        launchApp(app)
+    }
+
+    private fun launchApp(app: InstalledAppInfo) {
+        val ok = systemBridge.launchApp(app.shortcut.packageName, app.shortcut.activityName)
+        if (ok) {
+            viewModelScope.launch {
+                shortcutDao.upsertAppShortcut(
+                    app.shortcut.copy(lastLaunchedEpochMs = System.currentTimeMillis()).toEntity()
+                )
+            }
+        } else {
+            coordinator.postMessage("Could not launch ${app.shortcut.label}.")
+        }
+    }
+
+    private fun moveTo(target: Int, count: Int) {
+        if (target !in 0 until count) {
+            haptics.boundaryThud()
+            return
+        }
+        _uiState.update { it.copy(focusedIndex = target) }
+        haptics.tick()
+        publishCurrentFocus()
+    }
+
+    private fun applyFilter(apps: List<InstalledAppInfo>, filter: AppsFilter): List<InstalledAppInfo> =
+        when (filter) {
+            AppsFilter.ALL -> apps
+            AppsFilter.GAMES -> apps.filter { it.shortcut.isGame }
+        }
+
+    private fun publishCurrentFocus() {
+        val state = _uiState.value
+        val app = state.filteredApps.getOrNull(state.focusedIndex)
+        coordinator.publishFocusedPreview(
+            if (app != null) {
+                FocusedItemPreview(
+                    hub = LauncherHub.APPS,
+                    title = app.shortcut.label,
+                    subtitle = if (app.shortcut.isGame) "Installed Android Game" else "Installed Android App",
+                    description = app.shortcut.packageName,
+                    badgeText = if (app.shortcut.isGame) "GAME" else "APP",
+                    canLaunch = true,
+                    launchTargetId = "app:${app.shortcut.packageName}"
+                )
+            } else {
+                FocusedItemPreview(
+                    hub = LauncherHub.APPS,
+                    title = "Apps",
+                    subtitle = if (state.activeFilter == AppsFilter.GAMES) "No games flagged" else "No launchable apps",
+                    description = "Installed Android apps appear here and launch directly from the launcher.",
+                    badgeText = "APPS"
+                )
+            }
+        )
+    }
+}

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Dual-screen handheld emblem -->
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M30,28h48c3.3,0 6,2.7 6,6v18c0,3.3 -2.7,6 -6,6H30c-3.3,0 -6,-2.7 -6,-6V34c0,-3.3 2.7,-6 6,-6z" />
+    <path
+        android:fillColor="#0B0E14"
+        android:pathData="M31,34h46v18H31z" />
+    <path
+        android:fillColor="#1E293B"
+        android:pathData="M24,62h60c2.2,0 4,1.8 4,4v12c0,3.3 -2.7,6 -6,6H26c-3.3,0 -6,-2.7 -6,-6V66c0,-2.2 1.8,-4 4,-4z" />
+    <path
+        android:fillColor="#F59E0B"
+        android:pathData="M39,68h2v4h4v2h-4v4h-2v-4h-4v-2h4z" />
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M68,70m-2.4,0a2.4,2.4 0,1 1,4.8 0a2.4,2.4 0,1 1,-4.8 0" />
+    <path
+        android:fillColor="#F59E0B"
+        android:pathData="M74,74m-2.4,0a2.4,2.4 0,1 1,4.8 0a2.4,2.4 0,1 1,-4.8 0" />
+    <path
+        android:fillColor="#1E293B"
+        android:pathData="M49,66h10v14H49z" />
+    <path
+        android:fillColor="#0B0E14"
+        android:pathData="M50,67h8v12H50z" />
+</vector>

@@ -1,0 +1,292 @@
+package com.kvn92.androidfrontend.core.display
+
+import android.app.ActivityOptions
+import android.content.Context
+import android.content.Intent
+import android.content.res.Configuration
+import android.hardware.display.DisplayManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.view.Display
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.Composable
+import com.kvn92.androidfrontend.CompanionActivity
+import com.kvn92.androidfrontend.data.local.LauncherPreferences
+import com.kvn92.androidfrontend.data.model.ActiveScreenMode
+import com.kvn92.androidfrontend.data.model.ScreenModePreference
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+
+/**
+ * Core dual-screen engine listening to DisplayManager, resolving ActiveScreenMode,
+ * and launching/restoring CompanionActivity (with CompanionPresentation fallback)
+ * onto the secondary display whenever the launcher starts, resumes, or handles Home.
+ */
+class DualScreenEngine(
+    private val context: Context
+) {
+    private val displayManager =
+        context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private var currentPreference: ScreenModePreference = ScreenModePreference.AUTO
+    private var swapDisplays: Boolean = false
+    private var overlayPromptDismissed: Boolean = false
+    private var currentIsPortrait: Boolean =
+        context.resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+
+    private var activePresentation: CompanionPresentation? = null
+    private var presentationDisplayId: Int? = null
+    private var companionActivityDisplayId: Int? = null
+    private var listenerRegistered: Boolean = false
+
+    private val _state = MutableStateFlow(DisplayEnvironmentState())
+    val state: StateFlow<DisplayEnvironmentState> = _state.asStateFlow()
+
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = refreshDisplayState()
+        override fun onDisplayRemoved(displayId: Int) {
+            if (presentationDisplayId == displayId) {
+                dismissPresentation()
+            }
+            if (companionActivityDisplayId == displayId) {
+                companionActivityDisplayId = null
+            }
+            refreshDisplayState()
+        }
+
+        override fun onDisplayChanged(displayId: Int) = refreshDisplayState()
+    }
+
+    fun startListening() {
+        if (listenerRegistered) return
+        displayManager.registerDisplayListener(displayListener, mainHandler)
+        listenerRegistered = true
+        refreshDisplayState()
+    }
+
+    fun stopListening() {
+        if (listenerRegistered) {
+            displayManager.unregisterDisplayListener(displayListener)
+            listenerRegistered = false
+        }
+        dismissPresentation()
+    }
+
+    fun updatePreferences(preferences: LauncherPreferences) {
+        currentPreference = preferences.screenModePreference
+        swapDisplays = preferences.swapDisplays
+        overlayPromptDismissed = preferences.overlayPromptDismissed
+        refreshDisplayState()
+        if (_state.value.activeMode != ActiveScreenMode.REAL_DUAL_DISPLAY) {
+            dismissPresentation()
+        }
+    }
+
+    fun updateConfiguration(configuration: Configuration) {
+        currentIsPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+        refreshDisplayState()
+    }
+
+    fun refreshOverlayPermission() {
+        refreshDisplayState()
+    }
+
+    fun onCompanionActivityStarted(displayId: Int) {
+        companionActivityDisplayId = displayId
+        dismissPresentation()
+        _state.update {
+            it.copy(
+                companionActivityActive = true,
+                presentationFallbackActive = false,
+                needsOverlayPermissionPrompt = false,
+                readinessMessage = null
+            )
+        }
+    }
+
+    fun onCompanionActivityStopped() {
+        companionActivityDisplayId = null
+        _state.update { it.copy(companionActivityActive = false) }
+    }
+
+    fun resolveOrientationPolicy(): LauncherOrientationPolicy =
+        ScreenModeResolver.resolveOrientationPolicy(
+            preference = currentPreference,
+            hasSecondaryDisplay = _state.value.hasSecondaryDisplay
+        )
+
+    fun refreshDisplayState() {
+        val displays = displayManager.displays.orEmpty()
+        val activeSecondary = displays.firstOrNull { display ->
+            display.displayId != Display.DEFAULT_DISPLAY && display.state != Display.STATE_OFF
+        }
+        val canDrawOverlays = Settings.canDrawOverlays(context)
+        val hasSecondary = activeSecondary != null
+        val activeMode = ScreenModeResolver.resolveActiveMode(
+            preference = currentPreference,
+            hasSecondaryDisplay = hasSecondary,
+            isPortrait = currentIsPortrait
+        )
+
+        val readinessMessage = when {
+            currentPreference == ScreenModePreference.REAL_DUAL_DISPLAY && !hasSecondary ->
+                "No secondary display is detected right now. Using single/simulated view until a second screen connects."
+            hasSecondary && !canDrawOverlays && !overlayPromptDismissed && _state.value.needsOverlayPermissionPrompt ->
+                "Allow Draw Over Other Apps if your device blocks launching the Companion window on the second screen."
+            else -> null
+        }
+
+        _state.update { previous ->
+            previous.copy(
+                preference = currentPreference,
+                activeMode = activeMode,
+                displayCount = displays.size.coerceAtLeast(1),
+                primaryDisplayId = Display.DEFAULT_DISPLAY,
+                secondaryDisplayId = activeSecondary?.displayId,
+                secondaryDisplayName = activeSecondary?.name,
+                isPortrait = currentIsPortrait,
+                swapDisplays = swapDisplays,
+                companionActivityActive = companionActivityDisplayId != null &&
+                    companionActivityDisplayId == activeSecondary?.displayId,
+                presentationFallbackActive = activePresentation?.isShowing == true &&
+                    presentationDisplayId == activeSecondary?.displayId,
+                canDrawOverlays = canDrawOverlays,
+                readinessMessage = readinessMessage,
+                needsOverlayPermissionPrompt = previous.needsOverlayPermissionPrompt &&
+                    hasSecondary && !canDrawOverlays && !overlayPromptDismissed
+            )
+        }
+    }
+
+    /**
+     * Ensures the Companion screen is visible on the secondary display.
+     * Attempts dedicated CompanionActivity launch first so Screen 2 stays alive
+     * when games open on Screen 1, then falls back to CompanionPresentation.
+     */
+    fun ensureCompanionOnSecondaryDisplay(
+        hostActivity: ComponentActivity,
+        reason: String,
+        fallbackContent: @Composable () -> Unit
+    ) {
+        refreshDisplayState()
+        val current = _state.value
+        val secondaryDisplayId = current.secondaryDisplayId
+
+        if (current.activeMode != ActiveScreenMode.REAL_DUAL_DISPLAY || secondaryDisplayId == null) {
+            dismissPresentation()
+            return
+        }
+
+        val secondaryDisplay = displayManager.getDisplay(secondaryDisplayId)
+        if (secondaryDisplay == null || secondaryDisplay.state == Display.STATE_OFF) {
+            dismissPresentation()
+            return
+        }
+
+        _state.update { it.copy(lastRestoreReason = reason) }
+
+        val launchedActivity = tryLaunchCompanionActivity(hostActivity, secondaryDisplay)
+        if (launchedActivity) {
+            dismissPresentation()
+            _state.update {
+                it.copy(
+                    needsOverlayPermissionPrompt = false,
+                    readinessMessage = null
+                )
+            }
+            return
+        }
+
+        // Fall back to Android Presentation when OEM restricts secondary Activity launches.
+        showPresentationFallback(hostActivity, secondaryDisplay, fallbackContent)
+    }
+
+    private fun tryLaunchCompanionActivity(
+        hostActivity: ComponentActivity,
+        secondaryDisplay: Display
+    ): Boolean {
+        val intent = Intent(hostActivity, CompanionActivity::class.java).apply {
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                    Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+            )
+        }
+
+        return runCatching {
+            val options = ActivityOptions.makeBasic()
+            options.setLaunchDisplayId(secondaryDisplay.displayId)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                options.setLaunchBounds(null)
+            }
+            hostActivity.startActivity(intent, options.toBundle())
+            true
+        }.getOrElse {
+            false
+        }
+    }
+
+    private fun showPresentationFallback(
+        hostActivity: ComponentActivity,
+        secondaryDisplay: Display,
+        fallbackContent: @Composable () -> Unit
+    ) {
+        if (activePresentation?.isShowing == true && presentationDisplayId == secondaryDisplay.displayId) {
+            return
+        }
+        dismissPresentation()
+
+        val canDrawOverlays = Settings.canDrawOverlays(context)
+        val shown = runCatching {
+            val presentation = CompanionPresentation(
+                hostActivity = hostActivity,
+                display = secondaryDisplay,
+                useOverlayWindowType = false,
+                content = fallbackContent
+            )
+            presentation.show()
+            activePresentation = presentation
+            presentationDisplayId = secondaryDisplay.displayId
+            true
+        }.recoverCatching {
+            if (!canDrawOverlays) throw it
+            val overlayPresentation = CompanionPresentation(
+                hostActivity = hostActivity,
+                display = secondaryDisplay,
+                useOverlayWindowType = true,
+                content = fallbackContent
+            )
+            overlayPresentation.show()
+            activePresentation = overlayPresentation
+            presentationDisplayId = secondaryDisplay.displayId
+            true
+        }.getOrDefault(false)
+
+        _state.update {
+            it.copy(
+                presentationFallbackActive = shown,
+                canDrawOverlays = canDrawOverlays,
+                needsOverlayPermissionPrompt = !shown && !canDrawOverlays && !overlayPromptDismissed,
+                readinessMessage = when {
+                    shown -> "Companion screen is running in fallback display mode."
+                    !canDrawOverlays && !overlayPromptDismissed ->
+                        "Your device blocked opening the second screen directly. Allow Draw Over Other Apps so the Companion screen can stay visible."
+                    else ->
+                        "Unable to open the second screen on this display. Check Android display settings."
+                }
+            )
+        }
+    }
+
+    fun dismissPresentation() {
+        runCatching { activePresentation?.dismiss() }
+        activePresentation = null
+        presentationDisplayId = null
+        _state.update { it.copy(presentationFallbackActive = false) }
+    }
+}

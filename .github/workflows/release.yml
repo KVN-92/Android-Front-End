@@ -1,0 +1,179 @@
+name: Android Pre-Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: 'Pre-release tag to build and publish (e.g. v0.1.0-alpha.2)'
+        required: true
+        default: 'v0.1.0-alpha.1'
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve release metadata
+        id: meta
+        env:
+          INPUT_TAG: ${{ inputs.tag_name }}
+        run: |
+          if [ -n "$INPUT_TAG" ]; then
+            TAG_NAME="$INPUT_TAG"
+          else
+            TAG_NAME="${GITHUB_REF_NAME}"
+          fi
+          VERSION_NAME="${TAG_NAME#v}"
+          VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))
+          APK_NAME="ConsoleFrontEnd-${TAG_NAME}.apk"
+
+          echo "tag_name=${TAG_NAME}" >> "$GITHUB_OUTPUT"
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "apk_name=${APK_NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Decode permanent release keystore
+        id: signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ] || [ -z "$ANDROID_KEY_ALIAS" ] || [ -z "$ANDROID_KEY_PASSWORD" ]; then
+            echo "::error::Missing one or more required Android signing secrets."
+            exit 1
+          fi
+          KEYSTORE_PATH="${RUNNER_TEMP}/release-keystore.jks"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_PATH"
+          echo "keystore_path=${KEYSTORE_PATH}" >> "$GITHUB_OUTPUT"
+
+      - name: Test, lint, and build signed release APK
+        env:
+          RELEASE_VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+          ANDROID_KEYSTORE_PATH: ${{ steps.signing.outputs.keystore_path }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./gradlew testDebugUnitTest lintDebug assembleRelease --no-daemon
+
+      - name: Package, verify signature, and compute SHA-256
+        id: artifact
+        env:
+          APK_NAME: ${{ steps.meta.outputs.apk_name }}
+        run: |
+          set -euo pipefail
+          BUILT_APK="app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$BUILT_APK" ]; then
+            echo "::error::Expected signed release APK not found at $BUILT_APK"
+            exit 1
+          fi
+
+          cp "$BUILT_APK" "$APK_NAME"
+
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -name apksigner -type f | sort -V | tail -n 1)
+          if [ -z "$APKSIGNER" ]; then
+            echo "::error::apksigner not found under $ANDROID_HOME/build-tools"
+            exit 1
+          fi
+          "$APKSIGNER" verify --verbose "$APK_NAME"
+
+          sha256sum "$APK_NAME" > "${APK_NAME}.sha256"
+          SHA256=$(awk '{print $1}' "${APK_NAME}.sha256")
+          echo "sha256=${SHA256}" >> "$GITHUB_OUTPUT"
+
+      - name: Generate release notes from CHANGELOG.md
+        env:
+          TAG_NAME: ${{ steps.meta.outputs.tag_name }}
+          VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+          VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+          SHA256: ${{ steps.artifact.outputs.sha256 }}
+          APK_NAME: ${{ steps.meta.outputs.apk_name }}
+        run: |
+          set -euo pipefail
+          NOTES_FILE="${RUNNER_TEMP}/release_notes.md"
+
+          extract_section() {
+            local heading="$1"
+            awk -v target="## [${heading}]" '
+              index($0, target) == 1 { capture = 1; next }
+              capture && /^## \[/ { exit }
+              capture { print }
+            ' CHANGELOG.md | sed -e '/./,$!d' -e :a -e '/^\n*$/{$d;N;ba' -e '}'
+          }
+
+          CHANGELOG_BODY=$(extract_section "$TAG_NAME" || true)
+          if [ -z "$CHANGELOG_BODY" ]; then
+            CHANGELOG_BODY=$(extract_section "Unreleased" || true)
+          fi
+          if [ -z "$CHANGELOG_BODY" ]; then
+            CHANGELOG_BODY="- Pre-release build ${TAG_NAME} for testing."
+          fi
+
+          cat > "$NOTES_FILE" <<EOF
+          ## What's New
+
+          ${CHANGELOG_BODY}
+
+          ## Install & Update Notes
+
+          - Install \`${APK_NAME}\` on Android 10+ (built for **AYN Thor dual-screen**, Samsung phones in landscape, and portrait dual-screen simulation on any phone).
+          - Signed with the permanent **Console Front-End** release key so future pre-releases and the Pass 2 in-app self-updater install directly over existing builds without uninstalling.
+
+          ## Build Details
+
+          - **Version:** \`${VERSION_NAME}\`
+          - **Version Code:** \`${VERSION_CODE}\`
+          - **Package ID:** \`com.kvn92.androidfrontend\`
+          - **SHA-256:** \`${SHA256}\`
+          EOF
+
+      - name: Publish GitHub Pre-Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ steps.meta.outputs.tag_name }}
+          APK_NAME: ${{ steps.meta.outputs.apk_name }}
+        run: |
+          set -euo pipefail
+          NOTES_FILE="${RUNNER_TEMP}/release_notes.md"
+          TITLE="Console Front-End ${TAG_NAME}"
+
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release edit "$TAG_NAME" \
+              --title "$TITLE" \
+              --notes-file "$NOTES_FILE" \
+              --prerelease
+            gh release upload "$TAG_NAME" "$APK_NAME" "${APK_NAME}.sha256" --clobber
+          else
+            gh release create "$TAG_NAME" "$APK_NAME" "${APK_NAME}.sha256" \
+              --title "$TITLE" \
+              --notes-file "$NOTES_FILE" \
+              --prerelease \
+              --target "$GITHUB_SHA"
+          fi
+
+      - name: Remove temporary keystore
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/release-keystore.jks"
