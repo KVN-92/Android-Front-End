@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [v0.1.0-alpha.4] - 2026-12-23
+
+- Enlarged all virtual controller buttons, triggers, D-pad directions, face buttons, system buttons, and analog joysticks to fill the controller deck and remove wasted empty space.
+
 ## [v0.1.0-alpha.3] - 2026-12-23
 
 - Updated portrait dual-screen testing mode to match the exact **AYN Thor** screen proportions and layout scaling: 6.0" `16:9` top screen and 3.92" `31:27` bottom screen scaled to the real 56.5% physical width ratio.

@@ -10,6 +10,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -51,6 +52,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.kvn92.androidfrontend.core.input.ControllerCommand
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
 import kotlin.math.hypot
@@ -58,13 +60,14 @@ import kotlin.math.roundToInt
 
 /**
  * 1:1 AYN Thor lower controller deck rendered below the simulated dual screens
- * in SIMULATED_DUAL_PORTRAIT mode.
+ * in SIMULATED_DUAL_PORTRAIT mode, sized dynamically via BoxWithConstraints
+ * to fill available deck space with comfortable touch targets.
  *
  * Physical layout matches AYN Thor hardware:
- * - Stacked L2/L1 (left) and R1/R2 (right) shoulder triggers along the hinge edge
- * - Left wing:  L3 pill + Left Analog Stick (cyan LED ring) + Select | Cross D-Pad | Home + speaker slit
- * - Center:     Raised sculpted chin bar with recessed dots flanking the AYN button
- * - Right wing: Start + X-top/Y-left/A-right/B-bottom diamond | Right Analog Stick (cyan LED ring) + R3 pill | Back/Return + speaker slit
+ * - Wide L2/L1 (left) and R1/R2 (right) shoulder triggers along the hinge edge
+ * - Left wing:  Left Analog Stick (cyan LED ring) with L3 & SELECT corner pills | Cross D-Pad
+ * - Right wing: X-top/Y-left/A-right/B-bottom diamond with START corner pill | Right Analog Stick (cyan LED ring) with R3 corner pill
+ * - Bottom bar: HOME button | sculpted AYN center button | BACK/Return button
  *
  * Emits the exact same ControllerCommand and stick vector inputs as real hardware.
  */
@@ -78,7 +81,7 @@ fun VirtualControllerStrip(
     val chassisSurface = Color(0xFF0E1219)
     val bezelLine = Color(0xFF232B3A)
 
-    Column(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(
@@ -87,185 +90,246 @@ fun VirtualControllerStrip(
                 )
             )
             .border(width = 1.dp, color = bezelLine)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.SpaceBetween
+            .padding(horizontal = 8.dp, vertical = 6.dp)
     ) {
-        // Top Shoulder / Trigger Hinge Bar (stacked L2/L1 on left, R1/R2 on right)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(34.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+        val shoulderBarHeight = (maxHeight * 0.13f).coerceIn(38.dp, 48.dp)
+        val bottomBarHeight = (maxHeight * 0.12f).coerceIn(36.dp, 46.dp)
+        val wingWidth = ((maxWidth - 20.dp) / 2f).coerceAtLeast(130.dp)
+        val slotHeight = ((maxHeight - shoulderBarHeight - bottomBarHeight - 20.dp) / 2f).coerceAtLeast(76.dp)
+        val clusterSize = minOf(wingWidth * 0.80f, slotHeight * 0.96f).coerceIn(88.dp, 146.dp)
+        val stickSize = minOf(wingWidth * 0.62f, slotHeight * 0.90f).coerceIn(76.dp, 118.dp)
+
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+            // Top Shoulder / Trigger Hinge Bar (wide L2/L1 on left, R1/R2 on right)
             Row(
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                ShoulderKey("L2", width = 48.dp, isTrigger = true) { onCommand(ControllerCommand.TRIGGER_L2) }
-                ShoulderKey("L1", width = 48.dp, isTrigger = false) { onCommand(ControllerCommand.PREV_HUB) }
-            }
-
-            // Clean sculpted hinge bar (no telemetry readout pill)
-            Box(
                 modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 10.dp)
-                    .height(6.dp)
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(Color(0xFF1A212E))
-                    .border(0.5.dp, Color(0xFF2E3749), RoundedCornerShape(3.dp))
-            )
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    .fillMaxWidth()
+                    .height(shoulderBarHeight),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
-            ) {
-                ShoulderKey("R1", width = 48.dp, isTrigger = false) { onCommand(ControllerCommand.NEXT_HUB) }
-                ShoulderKey("R2", width = 48.dp, isTrigger = true) { onCommand(ControllerCommand.TRIGGER_R2) }
-            }
-        }
-
-        // Main Control Deck (Left Wing | Center Chin | Right Wing)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .padding(top = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // Left Wing: Stick+L3+Select on top -> D-Pad middle -> Speaker+Home bottom
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight(),
-                verticalArrangement = Arrangement.SpaceBetween,
-                horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        StickClickPill("L3") { onCommand(ControllerCommand.LEFT_STICK_CLICK) }
-                    }
-
-                    AnalogThumbstick(
-                        size = 54.dp,
-                        onVectorChange = onLeftStickChange,
-                        onStickClick = { onCommand(ControllerCommand.LEFT_STICK_CLICK) }
-                    )
-
-                    SmallUtilityButton(
-                        label = "SEL",
-                        onClick = { onCommand(ControllerCommand.SELECT) }
-                    )
+                    ShoulderKey(
+                        label = "L2",
+                        isTrigger = true,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                    ) { onCommand(ControllerCommand.TRIGGER_L2) }
+                    ShoulderKey(
+                        label = "L1",
+                        isTrigger = false,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                    ) { onCommand(ControllerCommand.PREV_HUB) }
                 }
 
-                ThorDpad(
-                    onDirection = onCommand,
-                    size = 76.dp
+                // Compact sculpted hinge accent
+                Box(
+                    modifier = Modifier
+                        .width(16.dp)
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(Color(0xFF1A212E))
+                        .border(0.5.dp, Color(0xFF2E3749), RoundedCornerShape(3.dp))
                 )
 
                 Row(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    ShoulderKey(
+                        label = "R1",
+                        isTrigger = false,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                    ) { onCommand(ControllerCommand.NEXT_HUB) }
+                    ShoulderKey(
+                        label = "R2",
+                        isTrigger = true,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                    ) { onCommand(ControllerCommand.TRIGGER_R2) }
+                }
+            }
+
+            // Middle Main Controls Row (Left Wing | Right Wing — full width, no dead center column)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // Left Wing: Stick + L3/SELECT corner pills on top -> Cross D-Pad below
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                    ) {
+                        AnalogThumbstick(
+                            size = stickSize,
+                            onVectorChange = onLeftStickChange,
+                            onStickClick = { onCommand(ControllerCommand.LEFT_STICK_CLICK) },
+                            modifier = Modifier.align(Alignment.Center)
+                        )
+                        StickClickPill(
+                            label = "L3",
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .zIndex(1f)
+                                .width(46.dp)
+                                .height(34.dp)
+                        ) { onCommand(ControllerCommand.LEFT_STICK_CLICK) }
+                        UtilityPillButton(
+                            label = "SELECT",
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .zIndex(1f)
+                                .width(52.dp)
+                                .height(34.dp)
+                        ) { onCommand(ControllerCommand.SELECT) }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        ThorDpad(
+                            onDirection = onCommand,
+                            size = clusterSize
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                // Right Wing: X/Y/A/B Diamond + START corner pill on top -> Right Stick + R3 below
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                    ) {
+                        ThorAbxyDiamond(
+                            onCommand = onCommand,
+                            size = clusterSize,
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .padding(start = 14.dp)
+                        )
+                        UtilityPillButton(
+                            label = "START",
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .zIndex(1f)
+                                .width(50.dp)
+                                .height(34.dp)
+                        ) { onCommand(ControllerCommand.TOGGLE_QUICK_PANEL) }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                    ) {
+                        AnalogThumbstick(
+                            size = stickSize,
+                            onVectorChange = onRightStickChange,
+                            onStickClick = { onCommand(ControllerCommand.RIGHT_STICK_CLICK) },
+                            modifier = Modifier.align(Alignment.Center)
+                        )
+                        StickClickPill(
+                            label = "R3",
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .zIndex(1f)
+                                .width(46.dp)
+                                .height(34.dp)
+                        ) { onCommand(ControllerCommand.RIGHT_STICK_CLICK) }
+                    }
+                }
+            }
+
+            // Bottom System & Chin Bar (HOME | AYN | BACK)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(bottomBarHeight),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxHeight(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    SpeakerSlit()
-                    RoundIconButton(
+                    SystemIconPillButton(
+                        label = "HOME",
                         icon = Icons.Rounded.Home,
-                        contentDescription = "Home",
                         tint = LauncherColors.FocusCyan,
+                        modifier = Modifier
+                            .width(68.dp)
+                            .fillMaxHeight(),
                         onClick = { onCommand(ControllerCommand.HOME) }
                     )
+                    SpeakerSlit()
                 }
-            }
 
-            // Center Sculpted Chin Column (AYN center button)
-            Column(
-                modifier = Modifier
-                    .width(92.dp)
-                    .fillMaxHeight()
-                    .padding(horizontal = 6.dp),
-                verticalArrangement = Arrangement.Bottom,
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    modifier = Modifier.fillMaxHeight(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     ChinAccentDot()
-                    AynCenterButton { onCommand(ControllerCommand.TOGGLE_QUICK_PANEL) }
+                    AynCenterButton(
+                        modifier = Modifier
+                            .width(76.dp)
+                            .fillMaxHeight()
+                    ) { onCommand(ControllerCommand.TOGGLE_QUICK_PANEL) }
                     ChinAccentDot()
                 }
-            }
-
-            // Right Wing: Start+ABXY on top -> Right Stick+R3 middle -> Back+Speaker bottom
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight(),
-                verticalArrangement = Arrangement.SpaceBetween,
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    SmallUtilityButton(
-                        label = "ST",
-                        onClick = { onCommand(ControllerCommand.TOGGLE_QUICK_PANEL) }
-                    )
-
-                    ThorAbxyDiamond(
-                        onCommand = onCommand,
-                        size = 76.dp
-                    )
-
-                    Spacer(modifier = Modifier.width(12.dp))
-                }
 
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier.fillMaxHeight(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Spacer(modifier = Modifier.width(24.dp))
-                    AnalogThumbstick(
-                        size = 54.dp,
-                        onVectorChange = onRightStickChange,
-                        onStickClick = { onCommand(ControllerCommand.RIGHT_STICK_CLICK) }
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    StickClickPill("R3") { onCommand(ControllerCommand.RIGHT_STICK_CLICK) }
-                }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    RoundIconButton(
+                    SpeakerSlit()
+                    SystemIconPillButton(
+                        label = "BACK",
                         icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Back",
                         tint = LauncherColors.TextPrimary,
+                        modifier = Modifier
+                            .width(68.dp)
+                            .fillMaxHeight(),
                         onClick = { onCommand(ControllerCommand.BACK) }
                     )
-                    SpeakerSlit()
                 }
             }
         }
@@ -275,8 +339,8 @@ fun VirtualControllerStrip(
 @Composable
 private fun ShoulderKey(
     label: String,
-    width: Dp,
     isTrigger: Boolean,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -289,18 +353,19 @@ private fun ShoulderKey(
     val border = if (pressed) LauncherColors.FocusCyan else Color(0xFF333E52)
 
     Box(
-        modifier = Modifier
-            .width(width)
-            .height(if (isTrigger) 26.dp else 24.dp)
-            .clip(RoundedCornerShape(7.dp))
+        modifier = modifier
+            .clip(RoundedCornerShape(9.dp))
             .background(bg)
-            .border(1.dp, border, RoundedCornerShape(7.dp))
+            .border(1.2.dp, border, RoundedCornerShape(9.dp))
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold
+            ),
             color = if (pressed) LauncherColors.FocusCyan else LauncherColors.TextPrimary
         )
     }
@@ -309,103 +374,133 @@ private fun ShoulderKey(
 @Composable
 private fun StickClickPill(
     label: String,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
             .background(if (pressed) LauncherColors.FocusCyanSoft else Color(0xFF18202D))
             .border(
                 width = 1.dp,
-                color = if (pressed) LauncherColors.FocusCyan else Color(0xFF313C50),
-                shape = RoundedCornerShape(8.dp)
+                color = if (pressed) LauncherColors.FocusCyan else Color(0xFF334056),
+                shape = RoundedCornerShape(10.dp)
             )
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(horizontal = 7.dp, vertical = 4.dp),
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold
+            ),
             color = if (pressed) LauncherColors.FocusCyan else LauncherColors.TextSecondary
         )
     }
 }
 
 @Composable
-private fun SmallUtilityButton(
+private fun UtilityPillButton(
     label: String,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     Box(
-        modifier = Modifier
-            .size(26.dp)
-            .clip(CircleShape)
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
             .background(if (pressed) LauncherColors.FocusCyanSoft else Color(0xFF1A212E))
-            .border(1.dp, if (pressed) LauncherColors.FocusCyan else Color(0xFF333F54), CircleShape)
+            .border(
+                width = 1.dp,
+                color = if (pressed) LauncherColors.FocusCyan else Color(0xFF354258),
+                shape = RoundedCornerShape(10.dp)
+            )
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, fontWeight = FontWeight.Bold),
-            color = if (pressed) LauncherColors.FocusCyan else LauncherColors.TextSecondary
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold
+            ),
+            color = if (pressed) LauncherColors.FocusCyan else LauncherColors.TextSecondary,
+            maxLines = 1
         )
     }
 }
 
 @Composable
-private fun RoundIconButton(
+private fun SystemIconPillButton(
+    label: String,
     icon: ImageVector,
-    contentDescription: String,
     tint: Color,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    Box(
-        modifier = Modifier
-            .size(26.dp)
-            .clip(CircleShape)
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
             .background(if (pressed) LauncherColors.FocusCyanSoft else Color(0xFF1A212E))
-            .border(1.dp, if (pressed) LauncherColors.FocusCyan else Color(0xFF333F54), CircleShape)
+            .border(
+                width = 1.dp,
+                color = if (pressed) LauncherColors.FocusCyan else Color(0xFF354258),
+                shape = RoundedCornerShape(10.dp)
+            )
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
-        contentAlignment = Alignment.Center
+        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
             imageVector = icon,
-            contentDescription = contentDescription,
+            contentDescription = label,
             tint = if (pressed) LauncherColors.FocusCyan else tint,
-            modifier = Modifier.size(14.dp)
+            modifier = Modifier.size(16.dp)
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold
+            ),
+            color = if (pressed) LauncherColors.FocusCyan else LauncherColors.TextPrimary,
+            maxLines = 1
         )
     }
 }
 
 @Composable
-private fun AynCenterButton(onClick: () -> Unit) {
+private fun AynCenterButton(
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     Box(
-        modifier = Modifier
-            .width(44.dp)
-            .height(22.dp)
-            .clip(RoundedCornerShape(6.dp))
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
             .background(if (pressed) LauncherColors.FocusCyanSoft else Color(0xFF1A2230))
             .border(
-                width = 1.dp,
+                width = 1.2.dp,
                 color = if (pressed) LauncherColors.FocusCyan else Color(0xFF3A465D),
-                shape = RoundedCornerShape(6.dp)
+                shape = RoundedCornerShape(10.dp)
             )
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = "AYN",
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, letterSpacing = 1.sp, fontWeight = FontWeight.Bold),
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontSize = 12.sp,
+                letterSpacing = 1.2.sp,
+                fontWeight = FontWeight.Bold
+            ),
             color = if (pressed) LauncherColors.FocusCyan else LauncherColors.TextPrimary
         )
     }
@@ -415,7 +510,7 @@ private fun AynCenterButton(onClick: () -> Unit) {
 private fun ChinAccentDot() {
     Box(
         modifier = Modifier
-            .size(9.dp)
+            .size(8.dp)
             .clip(CircleShape)
             .background(Color(0xFF171E2A))
             .border(0.75.dp, Color(0xFF2D374A), CircleShape)
@@ -426,7 +521,7 @@ private fun ChinAccentDot() {
 private fun SpeakerSlit() {
     Box(
         modifier = Modifier
-            .width(34.dp)
+            .width(20.dp)
             .height(4.dp)
             .clip(RoundedCornerShape(2.dp))
             .background(Color(0xFF05070A))
@@ -516,13 +611,13 @@ private fun AnalogThumbstick(
             )
             drawCircle(
                 color = LauncherColors.FocusCyan.copy(alpha = if (isActive) 0.42f else 0.16f),
-                radius = radius * 0.84f,
-                style = Stroke(width = if (isActive) 6.dp.toPx() else 4.dp.toPx())
+                radius = radius * 0.85f,
+                style = Stroke(width = if (isActive) 7.dp.toPx() else 5.dp.toPx())
             )
             drawCircle(
                 color = LauncherColors.FocusCyan.copy(alpha = if (isActive) 0.95f else 0.55f),
-                radius = radius * 0.78f,
-                style = Stroke(width = 1.6.dp.toPx())
+                radius = radius * 0.79f,
+                style = Stroke(width = 1.8.dp.toPx())
             )
         }
 
@@ -538,7 +633,7 @@ private fun AnalogThumbstick(
                     )
                 )
                 .border(
-                    width = 1.5.dp,
+                    width = 1.8.dp,
                     color = if (isActive) LauncherColors.FocusCyan else Color(0xFF3A455A),
                     shape = CircleShape
                 )
@@ -551,7 +646,7 @@ private fun ThorDpad(
     onDirection: (ControllerCommand) -> Unit,
     size: Dp
 ) {
-    val armSize = size * 0.34f
+    val armSize = size * 0.36f
     Box(
         modifier = Modifier.size(size),
         contentAlignment = Alignment.Center
@@ -605,17 +700,17 @@ private fun DpadArm(
     Box(
         modifier = modifier
             .size(armSize)
-            .clip(RoundedCornerShape(6.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(if (pressed) LauncherColors.FocusCyanSoft else Color(0xFF1C2432))
             .border(
-                width = 1.dp,
-                color = if (pressed) LauncherColors.FocusCyan else Color(0xFF313D52),
-                shape = RoundedCornerShape(6.dp)
+                width = 1.2.dp,
+                color = if (pressed) LauncherColors.FocusCyan else Color(0xFF334056),
+                shape = RoundedCornerShape(8.dp)
             )
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Canvas(modifier = Modifier.size(10.dp)) {
+        Canvas(modifier = Modifier.size(15.dp)) {
             val w = this.size.width
             val h = this.size.height
             val path = Path().apply {
@@ -655,11 +750,12 @@ private fun DpadArm(
 @Composable
 private fun ThorAbxyDiamond(
     onCommand: (ControllerCommand) -> Unit,
-    size: Dp
+    size: Dp,
+    modifier: Modifier = Modifier
 ) {
-    val btnSize = size * 0.34f
+    val btnSize = size * 0.36f
     Box(
-        modifier = Modifier.size(size),
+        modifier = modifier.size(size),
         contentAlignment = Alignment.Center
     ) {
         FaceDiamondButton(
@@ -709,8 +805,8 @@ private fun FaceDiamondButton(
             .clip(CircleShape)
             .background(if (pressed) accent.copy(alpha = 0.28f) else Color(0xFF19202D))
             .border(
-                width = 1.4.dp,
-                color = if (pressed) accent else accent.copy(alpha = 0.72f),
+                width = 1.6.dp,
+                color = if (pressed) accent else accent.copy(alpha = 0.78f),
                 shape = CircleShape
             )
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
@@ -718,7 +814,10 @@ private fun FaceDiamondButton(
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+            style = MaterialTheme.typography.titleMedium.copy(
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold
+            ),
             color = if (pressed) Color.White else accent
         )
     }

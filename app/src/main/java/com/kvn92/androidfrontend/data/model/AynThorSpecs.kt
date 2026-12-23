@@ -43,7 +43,7 @@ object AynThorSpecs {
     const val TOP_LOGICAL_WIDTH_DP = 1920f / 2.25f       // 853.3333dp
     const val BOTTOM_LOGICAL_WIDTH_DP = 1240f / 2.625f   // 472.3810dp
 
-    const val MIN_CONTROLLER_DECK_HEIGHT_DP = 232f
+    const val MIN_CONTROLLER_DECK_HEIGHT_DP = 252f
     const val SCREEN_GAP_AND_BEZEL_DP = 14f
 
     fun solvePortraitSimulatorLayout(
