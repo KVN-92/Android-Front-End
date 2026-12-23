@@ -89,6 +89,10 @@ android {
         warningsAsErrors = false
         disable += listOf("GradleDependency", "NewerVersionAvailable")
     }
+
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
 }
 
 dependencies {

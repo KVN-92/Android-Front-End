@@ -228,8 +228,10 @@ class MainActivity : ComponentActivity() {
             LauncherOrientationPolicy.PORTRAIT -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
             LauncherOrientationPolicy.FREE_USER_SENSOR -> ActivityInfo.SCREEN_ORIENTATION_FULL_USER
         }
-        if (requestedOrientation != desired) {
-            requestedOrientation = desired
+        runCatching {
+            if (requestedOrientation != desired) {
+                requestedOrientation = desired
+            }
         }
     }
 }

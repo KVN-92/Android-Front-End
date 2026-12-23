@@ -30,14 +30,14 @@ class DualScreenEngine(
     private val context: Context
 ) {
     private val displayManager =
-        context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+        context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var currentPreference: ScreenModePreference = ScreenModePreference.AUTO
     private var swapDisplays: Boolean = false
     private var overlayPromptDismissed: Boolean = false
     private var currentIsPortrait: Boolean =
-        context.resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+        context.resources?.configuration?.orientation == Configuration.ORIENTATION_PORTRAIT
 
     private var activePresentation: CompanionPresentation? = null
     private var presentationDisplayId: Int? = null
@@ -64,14 +64,17 @@ class DualScreenEngine(
 
     fun startListening() {
         if (listenerRegistered) return
-        displayManager.registerDisplayListener(displayListener, mainHandler)
-        listenerRegistered = true
+        val dm = displayManager ?: return
+        runCatching {
+            dm.registerDisplayListener(displayListener, mainHandler)
+            listenerRegistered = true
+        }
         refreshDisplayState()
     }
 
     fun stopListening() {
         if (listenerRegistered) {
-            displayManager.unregisterDisplayListener(displayListener)
+            runCatching { displayManager?.unregisterDisplayListener(displayListener) }
             listenerRegistered = false
         }
         dismissPresentation()
@@ -121,11 +124,14 @@ class DualScreenEngine(
         )
 
     fun refreshDisplayState() {
-        val displays = displayManager.displays.orEmpty()
+        val displays = runCatching { displayManager?.displays.orEmpty() }.getOrDefault(emptyArray())
         val activeSecondary = displays.firstOrNull { display ->
-            display.displayId != Display.DEFAULT_DISPLAY && display.state != Display.STATE_OFF
+            display.displayId != Display.DEFAULT_DISPLAY &&
+                display.isValid &&
+                (display.flags and Display.FLAG_PRIVATE) == 0 &&
+                (display.state == Display.STATE_ON || display.state == Display.STATE_UNKNOWN)
         }
-        val canDrawOverlays = Settings.canDrawOverlays(context)
+        val canDrawOverlays = runCatching { Settings.canDrawOverlays(context) }.getOrDefault(false)
         val hasSecondary = activeSecondary != null
         val activeMode = ScreenModeResolver.resolveActiveMode(
             preference = currentPreference,
@@ -182,7 +188,7 @@ class DualScreenEngine(
             return
         }
 
-        val secondaryDisplay = displayManager.getDisplay(secondaryDisplayId)
+        val secondaryDisplay = runCatching { displayManager?.getDisplay(secondaryDisplayId) }.getOrNull()
         if (secondaryDisplay == null || secondaryDisplay.state == Display.STATE_OFF) {
             dismissPresentation()
             return
@@ -241,7 +247,7 @@ class DualScreenEngine(
         }
         dismissPresentation()
 
-        val canDrawOverlays = Settings.canDrawOverlays(context)
+        val canDrawOverlays = runCatching { Settings.canDrawOverlays(context) }.getOrDefault(false)
         val shown = runCatching {
             val presentation = CompanionPresentation(
                 hostActivity = hostActivity,

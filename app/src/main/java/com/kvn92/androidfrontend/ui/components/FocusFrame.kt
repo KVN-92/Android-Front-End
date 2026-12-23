@@ -46,7 +46,12 @@ fun FocusFrame(
 
     LaunchedEffect(focused) {
         if (focused) {
-            bringIntoViewRequester.bringIntoView()
+            try {
+                bringIntoViewRequester.bringIntoView()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+            }
         }
     }
 

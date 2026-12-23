@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [v0.1.0-alpha.2] - 2026-12-23
+
+- Fixed a startup crash that caused the app to close immediately after opening on Samsung and other Android devices.
+- Added extra startup safety checks around screen brightness, volume monitoring, orientation changes, and secondary display detection.
+
 ## [v0.1.0-alpha.1] - 2026-12-23
 
 - Added `ARCHITECTURE.md` mapping the app's strict layer rules and the Pass 1, Pass 2, and Pass 3 plan.

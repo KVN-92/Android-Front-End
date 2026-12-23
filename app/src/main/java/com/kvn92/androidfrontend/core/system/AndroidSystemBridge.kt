@@ -11,6 +11,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.database.ContentObserver
 import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -18,6 +19,8 @@ import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.BatteryManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -45,22 +48,24 @@ class AndroidSystemBridge(
     private val context: Context
 ) {
     private val packageManager = context.packageManager
-    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     private val connectivityManager =
-        context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
     private val wifiManager =
-        context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+        context.applicationContext?.getSystemService(Context.WIFI_SERVICE) as? WifiManager
     private val bluetoothManager =
         context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
 
     private val iconCache = ConcurrentHashMap<String, ImageBitmap>()
     private var receiverRegistered = false
+    private var settingsObserverRegistered = false
 
-    private val _systemStatus = MutableStateFlow(readSnapshot())
-    val systemStatus: StateFlow<SystemStatusSnapshot> = _systemStatus.asStateFlow()
-
+    // Must be initialized BEFORE _systemStatus because readSnapshot() reads its value.
     private val _windowBrightnessOverride = MutableStateFlow<Float?>(null)
     val windowBrightnessOverride: StateFlow<Float?> = _windowBrightnessOverride.asStateFlow()
+
+    private val _systemStatus = MutableStateFlow(readSnapshotSafely())
+    val systemStatus: StateFlow<SystemStatusSnapshot> = _systemStatus.asStateFlow()
 
     private val statusReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -68,35 +73,60 @@ class AndroidSystemBridge(
         }
     }
 
-    fun startMonitoring() {
-        if (receiverRegistered) return
-        val filter = IntentFilter().apply {
-            addAction(Intent.ACTION_BATTERY_CHANGED)
-            addAction(Intent.ACTION_TIME_TICK)
-            addAction(Intent.ACTION_TIME_CHANGED)
-            addAction(Intent.ACTION_TIMEZONE_CHANGED)
-            addAction("android.media.VOLUME_CHANGED_ACTION")
-            addAction(WifiManager.WIFI_STATE_CHANGED_ACTION)
-            addAction(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED)
+    private val settingsObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) {
+            refreshStatus()
         }
-        ContextCompat.registerReceiver(
-            context,
-            statusReceiver,
-            filter,
-            ContextCompat.RECEIVER_NOT_EXPORTED
-        )
-        receiverRegistered = true
+    }
+
+    fun startMonitoring() {
+        if (!receiverRegistered) {
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_BATTERY_CHANGED)
+                addAction(Intent.ACTION_TIME_TICK)
+                addAction(Intent.ACTION_TIME_CHANGED)
+                addAction(Intent.ACTION_TIMEZONE_CHANGED)
+                addAction(WifiManager.WIFI_STATE_CHANGED_ACTION)
+                addAction(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED)
+            }
+            receiverRegistered = runCatching {
+                ContextCompat.registerReceiver(
+                    context,
+                    statusReceiver,
+                    filter,
+                    ContextCompat.RECEIVER_NOT_EXPORTED
+                )
+                true
+            }.getOrDefault(false)
+        }
+
+        if (!settingsObserverRegistered) {
+            settingsObserverRegistered = runCatching {
+                context.contentResolver.registerContentObserver(
+                    Settings.System.CONTENT_URI,
+                    true,
+                    settingsObserver
+                )
+                true
+            }.getOrDefault(false)
+        }
+
         refreshStatus()
     }
 
     fun stopMonitoring() {
-        if (!receiverRegistered) return
-        runCatching { context.unregisterReceiver(statusReceiver) }
-        receiverRegistered = false
+        if (receiverRegistered) {
+            runCatching { context.unregisterReceiver(statusReceiver) }
+            receiverRegistered = false
+        }
+        if (settingsObserverRegistered) {
+            runCatching { context.contentResolver.unregisterContentObserver(settingsObserver) }
+            settingsObserverRegistered = false
+        }
     }
 
     fun refreshStatus() {
-        _systemStatus.value = readSnapshot()
+        _systemStatus.value = readSnapshotSafely()
     }
 
     suspend fun loadInstalledApps(
@@ -225,21 +255,23 @@ class AndroidSystemBridge(
     }
 
     fun setMediaVolumeFraction(fraction: Float) {
+        val manager = audioManager ?: return
         val clamped = fraction.coerceIn(0f, 1f)
-        val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val max = manager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
         val targetStep = (clamped * max).roundToInt().coerceIn(0, max)
         runCatching {
-            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, targetStep, 0)
+            manager.setStreamVolume(AudioManager.STREAM_MUSIC, targetStep, 0)
         }
         refreshStatus()
     }
 
     fun adjustMediaVolumeStep(delta: Int) {
-        val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-        val current = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+        val manager = audioManager ?: return
+        val max = manager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val current = manager.getStreamVolume(AudioManager.STREAM_MUSIC)
         val target = (current + delta).coerceIn(0, max)
         runCatching {
-            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+            manager.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
         }
         refreshStatus()
     }
@@ -366,9 +398,14 @@ class AndroidSystemBridge(
         return (appInfo.flags and ApplicationInfo.FLAG_IS_GAME) != 0
     }
 
+    private fun readSnapshotSafely(): SystemStatusSnapshot =
+        runCatching { readSnapshot() }.getOrElse { SystemStatusSnapshot() }
+
     @SuppressLint("MissingPermission")
     private fun readSnapshot(): SystemStatusSnapshot {
-        val batteryIntent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val batteryIntent = runCatching {
+            context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        }.getOrNull()
         val level = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
         val scale = batteryIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
         val batteryPct = if (level >= 0 && scale > 0) ((level * 100f) / scale).roundToInt() else 0
@@ -378,16 +415,18 @@ class AndroidSystemBridge(
 
         val wifiEnabled = runCatching { wifiManager?.isWifiEnabled == true }.getOrDefault(false)
         val wifiConnected = runCatching {
-            val activeNetwork = connectivityManager.activeNetwork
-            val caps = activeNetwork?.let { connectivityManager.getNetworkCapabilities(it) }
+            val activeNetwork = connectivityManager?.activeNetwork
+            val caps = activeNetwork?.let { connectivityManager?.getNetworkCapabilities(it) }
             caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
         }.getOrDefault(false)
 
         val hasBtPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.BLUETOOTH_CONNECT
-            ) == PackageManager.PERMISSION_GRANTED
+            runCatching {
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.BLUETOOTH_CONNECT
+                ) == PackageManager.PERMISSION_GRANTED
+            }.getOrDefault(false)
         } else {
             true
         }
@@ -397,9 +436,9 @@ class AndroidSystemBridge(
             false
         }
 
-        val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-        val curVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).coerceIn(0, maxVol)
-        val canWrite = Settings.System.canWrite(context)
+        val maxVol = audioManager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC)?.coerceAtLeast(1) ?: 15
+        val curVol = audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC)?.coerceIn(0, maxVol) ?: 0
+        val canWrite = runCatching { Settings.System.canWrite(context) }.getOrDefault(false)
         val overrideBrightness = _windowBrightnessOverride.value
         val brightnessFraction = overrideBrightness ?: runCatching {
             Settings.System.getInt(
