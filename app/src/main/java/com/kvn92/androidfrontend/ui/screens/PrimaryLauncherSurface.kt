@@ -14,10 +14,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import com.kvn92.androidfrontend.core.system.ChangelogSection
 import com.kvn92.androidfrontend.core.system.SystemStatusSnapshot
 import com.kvn92.androidfrontend.data.model.LauncherHub
 import com.kvn92.androidfrontend.ui.components.QuickAndroidPanelOverlay
 import com.kvn92.androidfrontend.ui.components.TopHubBar
+import com.kvn92.androidfrontend.ui.components.WhatsNewDialog
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
 import com.kvn92.androidfrontend.viewmodel.AppsFilter
 import com.kvn92.androidfrontend.viewmodel.AppsUiState
@@ -33,6 +35,7 @@ fun PrimaryLauncherSurface(
     systemStatus: SystemStatusSnapshot,
     isQuickPanelOpen: Boolean,
     quickPanelFocusedIndex: Int,
+    whatsNewSection: ChangelogSection?,
     statusBanner: String?,
     compact: Boolean,
     homeUiState: HomeUiState,
@@ -43,6 +46,7 @@ fun PrimaryLauncherSurface(
     onSelectHub: (LauncherHub) -> Unit,
     onOpenQuickPanel: () -> Unit,
     onDismissQuickPanel: () -> Unit,
+    onDismissWhatsNew: () -> Unit,
     onOpenWifi: () -> Unit,
     onOpenBluetooth: () -> Unit,
     onBrightnessChange: (Float) -> Unit,
@@ -60,6 +64,10 @@ fun PrimaryLauncherSurface(
     onAppsRefresh: () -> Unit,
     onStreamingItemClick: (Int) -> Unit,
     onSettingsRowClick: (SettingsRow) -> Unit,
+    onCycleEmulator: (String) -> Unit,
+    onDismissEmulatorDialog: () -> Unit,
+    onSaveSteamGridKey: (String) -> Unit,
+    onDismissSteamGridKeyDialog: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Box(
@@ -106,7 +114,11 @@ fun PrimaryLauncherSurface(
                     )
                     LauncherHub.SETTINGS -> SettingsScreen(
                         uiState = settingsUiState,
-                        onActivateRow = onSettingsRowClick
+                        onActivateRow = onSettingsRowClick,
+                        onCycleEmulator = onCycleEmulator,
+                        onDismissEmulatorDialog = onDismissEmulatorDialog,
+                        onSaveSteamGridKey = onSaveSteamGridKey,
+                        onDismissSteamGridKeyDialog = onDismissSteamGridKeyDialog
                     )
                 }
 
@@ -140,6 +152,13 @@ fun PrimaryLauncherSurface(
                 onRequestBrightnessPermission = onRequestBrightnessPermission,
                 onVolumeChange = onVolumeChange,
                 onOpenSystemSettings = onOpenSystemSettings
+            )
+        }
+
+        if (whatsNewSection != null) {
+            WhatsNewDialog(
+                section = whatsNewSection,
+                onDismiss = onDismissWhatsNew
             )
         }
     }

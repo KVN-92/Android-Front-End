@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.kvn92.androidfrontend.data.model.ScreenModePreference
@@ -30,7 +31,11 @@ data class LauncherPreferences(
     val romRootFolderUri: String? = null,
     val overlayPromptDismissed: Boolean = false,
     val lastSeenVersionCode: Int = 0,
-    val lastSeenChangelogVersion: String = ""
+    val lastSeenChangelogVersion: String = "",
+    val includePrereleases: Boolean = true,
+    val steamGridDbApiKey: String = "",
+    val lastRomScanEpochMs: Long = 0L,
+    val lastUpdateCheckEpochMs: Long = 0L
 )
 
 class LauncherPreferencesDataSource(context: Context) {
@@ -45,6 +50,10 @@ class LauncherPreferencesDataSource(context: Context) {
         val OVERLAY_PROMPT_DISMISSED = booleanPreferencesKey("overlay_prompt_dismissed")
         val LAST_SEEN_VERSION_CODE = intPreferencesKey("last_seen_version_code")
         val LAST_SEEN_CHANGELOG_VERSION = stringPreferencesKey("last_seen_changelog_version")
+        val INCLUDE_PRERELEASES = booleanPreferencesKey("include_prereleases")
+        val STEAMGRIDDB_API_KEY = stringPreferencesKey("steamgriddb_api_key")
+        val LAST_ROM_SCAN_EPOCH_MS = longPreferencesKey("last_rom_scan_epoch_ms")
+        val LAST_UPDATE_CHECK_EPOCH_MS = longPreferencesKey("last_update_check_epoch_ms")
     }
 
     val preferencesFlow: Flow<LauncherPreferences> = dataStore.data
@@ -64,7 +73,11 @@ class LauncherPreferencesDataSource(context: Context) {
                 romRootFolderUri = prefs[Keys.ROM_ROOT_FOLDER_URI],
                 overlayPromptDismissed = prefs[Keys.OVERLAY_PROMPT_DISMISSED] ?: false,
                 lastSeenVersionCode = prefs[Keys.LAST_SEEN_VERSION_CODE] ?: 0,
-                lastSeenChangelogVersion = prefs[Keys.LAST_SEEN_CHANGELOG_VERSION] ?: ""
+                lastSeenChangelogVersion = prefs[Keys.LAST_SEEN_CHANGELOG_VERSION] ?: "",
+                includePrereleases = prefs[Keys.INCLUDE_PRERELEASES] ?: true,
+                steamGridDbApiKey = prefs[Keys.STEAMGRIDDB_API_KEY] ?: "",
+                lastRomScanEpochMs = prefs[Keys.LAST_ROM_SCAN_EPOCH_MS] ?: 0L,
+                lastUpdateCheckEpochMs = prefs[Keys.LAST_UPDATE_CHECK_EPOCH_MS] ?: 0L
             )
         }
 
@@ -103,5 +116,28 @@ class LauncherPreferencesDataSource(context: Context) {
             it[Keys.LAST_SEEN_VERSION_CODE] = versionCode
             it[Keys.LAST_SEEN_CHANGELOG_VERSION] = versionName
         }
+    }
+
+    suspend fun setIncludePrereleases(enabled: Boolean) {
+        dataStore.edit { it[Keys.INCLUDE_PRERELEASES] = enabled }
+    }
+
+    suspend fun setSteamGridDbApiKey(apiKey: String) {
+        val trimmed = apiKey.trim()
+        dataStore.edit {
+            if (trimmed.isEmpty()) {
+                it.remove(Keys.STEAMGRIDDB_API_KEY)
+            } else {
+                it[Keys.STEAMGRIDDB_API_KEY] = trimmed
+            }
+        }
+    }
+
+    suspend fun setLastRomScanEpochMs(timestampMs: Long) {
+        dataStore.edit { it[Keys.LAST_ROM_SCAN_EPOCH_MS] = timestampMs }
+    }
+
+    suspend fun setLastUpdateCheckEpochMs(timestampMs: Long) {
+        dataStore.edit { it[Keys.LAST_UPDATE_CHECK_EPOCH_MS] = timestampMs }
     }
 }

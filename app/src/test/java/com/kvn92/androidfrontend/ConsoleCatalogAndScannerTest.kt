@@ -1,0 +1,71 @@
+package com.kvn92.androidfrontend
+
+import com.kvn92.androidfrontend.core.system.RomFilenameParser
+import com.kvn92.androidfrontend.data.remote.impl.BuiltInConsoleCatalog
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ConsoleCatalogAndScannerTest {
+
+    private val catalog = BuiltInConsoleCatalog()
+
+    @Test
+    fun catalogContainsAllTwentyPlatforms() {
+        val specs = catalog.allSpecs()
+        assertEquals(20, specs.size)
+        val expectedIds = setOf(
+            "nes", "snes", "n64", "gc", "wii", "wiiu", "switch",
+            "gb", "gbc", "gba", "nds", "3ds",
+            "psx", "ps2", "psp",
+            "sms", "genesis", "saturn", "dreamcast", "arcade"
+        )
+        assertEquals(expectedIds, specs.map { it.info.id }.toSet())
+    }
+
+    @Test
+    fun catalogResolvesCommonFolderAliases() {
+        assertEquals("snes", catalog.findByFolderName("SNES")?.info?.id)
+        assertEquals("snes", catalog.findByFolderName("Super Nintendo")?.info?.id)
+        assertEquals("snes", catalog.findByFolderName("sfc")?.info?.id)
+        assertEquals("psx", catalog.findByFolderName("ps1")?.info?.id)
+        assertEquals("psx", catalog.findByFolderName("PSX")?.info?.id)
+        assertEquals("nds", catalog.findByFolderName("nds")?.info?.id)
+        assertEquals("3ds", catalog.findByFolderName("3ds")?.info?.id)
+        assertEquals("gba", catalog.findByFolderName("gba")?.info?.id)
+        assertEquals("switch", catalog.findByFolderName("switch")?.info?.id)
+        assertEquals("genesis", catalog.findByFolderName("megadrive")?.info?.id)
+        assertEquals("gc", catalog.findByFolderName("GameCube")?.info?.id)
+        assertNotNull(catalog.getSpecById("dreamcast"))
+    }
+
+    @Test
+    fun romFilenameParserCleansTagsAndPreservesDiscNumber() {
+        assertEquals("Chrono Trigger", RomFilenameParser.cleanDisplayTitle("Chrono Trigger (USA) [!].sfc"))
+        assertEquals("Final Fantasy VII (Disc 1)", RomFilenameParser.cleanDisplayTitle("Final_Fantasy_VII (USA) (Disc 1).chd"))
+        assertEquals("Metroid Zero Mission", RomFilenameParser.cleanDisplayTitle("Metroid_Zero_Mission_(USA, Europe)_(Rev 1).gba"))
+    }
+
+    @Test
+    fun romFilenameParserFiltersMetadataAndBinWhenCuePresent() {
+        assertTrue(RomFilenameParser.shouldIgnoreFileName(".hidden.sfc", setOf("sfc")))
+        assertTrue(RomFilenameParser.shouldIgnoreFileName("game.srm", setOf("srm", "sfc")))
+        assertTrue(RomFilenameParser.shouldIgnoreFileName("cover.png", setOf("png", "iso")))
+        assertTrue(RomFilenameParser.shouldIgnoreFileName("track01.bin", setOf("bin", "cue")))
+        assertFalse(RomFilenameParser.shouldIgnoreFileName("game.cue", setOf("bin", "cue")))
+        assertFalse(RomFilenameParser.shouldIgnoreFileName("game.bin", setOf("bin")))
+    }
+
+    @Test
+    fun stableGameIdIsDeterministicAndUnique() {
+        val id1 = RomFilenameParser.stableGameId("snes", "snes/Chrono Trigger (USA).sfc")
+        val id2 = RomFilenameParser.stableGameId("snes", "SNES/chrono trigger (usa).sfc")
+        val id3 = RomFilenameParser.stableGameId("snes", "snes/EarthBound (USA).sfc")
+        assertEquals(id1, id2)
+        assertNotEquals(id1, id3)
+        assertTrue(id1.startsWith("snes_"))
+    }
+}

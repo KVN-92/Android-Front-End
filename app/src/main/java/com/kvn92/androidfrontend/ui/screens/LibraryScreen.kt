@@ -52,16 +52,25 @@ fun LibraryScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("Console Library", style = MaterialTheme.typography.titleLarge)
+                val statusLabel = when {
+                    uiState.hasScannedLibrary -> "${uiState.consoles.size} Systems"
+                    uiState.romRootFolderUri != null -> "SAF Folder Ready"
+                    else -> "Preview Slots"
+                }
                 Text(
-                    text = if (uiState.romRootFolderUri != null) "SAF Folder Ready" else "Pass 1 Slot View",
+                    text = statusLabel,
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (uiState.romRootFolderUri != null) LauncherColors.StatusGreen else LauncherColors.AccentAmber
+                    color = if (uiState.hasScannedLibrary || uiState.romRootFolderUri != null) {
+                        LauncherColors.StatusGreen
+                    } else {
+                        LauncherColors.AccentAmber
+                    }
                 )
             }
 
             if (uiState.consoles.isEmpty()) {
                 Text(
-                    text = "No console folders yet. Enable layout preview cards in Settings or connect RomM/SAF in Pass 2.",
+                    text = "No console folders yet. Select a ROM folder in Settings and tap Scan ROMs, or turn on Preview Placeholders.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = LauncherColors.TextMuted
                 )
@@ -85,35 +94,46 @@ fun LibraryScreen(
         } else {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(LauncherColors.SurfaceVariant)
-                        .border(1.dp, LauncherColors.BorderSubtle, RoundedCornerShape(8.dp))
-                        .clickable(onClick = onBackToConsoles)
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Back",
-                        tint = LauncherColors.FocusCyan,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text("Consoles [B]", style = MaterialTheme.typography.labelMedium, color = LauncherColors.TextPrimary)
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(LauncherColors.SurfaceVariant)
+                            .border(1.dp, LauncherColors.BorderSubtle, RoundedCornerShape(8.dp))
+                            .clickable(onClick = onBackToConsoles)
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back",
+                            tint = LauncherColors.FocusCyan,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text("Consoles [B]", style = MaterialTheme.typography.labelMedium, color = LauncherColors.TextPrimary)
+                    }
+
+                    Column {
+                        Text(selectedConsole.name, style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "${selectedConsole.manufacturer} • ${selectedConsole.releaseYear}",
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
                 }
 
-                Column {
-                    Text(selectedConsole.name, style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "${selectedConsole.manufacturer} • ${selectedConsole.releaseYear}",
-                        style = MaterialTheme.typography.labelSmall
-                    )
-                }
+                Text(
+                    text = "[A] Launch • [Y] Fav • [X] Art",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = LauncherColors.TextMuted
+                )
             }
 
             LazyVerticalGrid(

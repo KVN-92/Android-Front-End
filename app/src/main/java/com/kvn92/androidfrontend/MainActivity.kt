@@ -83,6 +83,9 @@ class MainActivity : ComponentActivity() {
                         runCatching { safFolderPickerLauncher.launch(null) }
                             .onFailure { container.sessionCoordinator.postMessage("Folder picker unavailable on this device.") }
                     }
+                    SettingsUiEffect.OpenUnknownSourcesSettings -> {
+                        container.appUpdater.openUnknownAppSourcesSettings()
+                    }
                 }
             }
         }
@@ -177,6 +180,13 @@ class MainActivity : ComponentActivity() {
         container.dualScreenEngine.refreshOverlayPermission()
         container.appsViewModel.refreshInstalledApps()
         container.streamingViewModel.refreshClients()
+        container.refreshEmulatorProfiles()
+        lifecycleScope.launch {
+            val minutes = container.playSessionTracker.finishActiveSessionIfAny()
+            if (minutes > 0) {
+                container.sessionCoordinator.postMessage("Saved +${minutes}m play time.")
+            }
+        }
         applyOrientationPolicy()
         ensureCompanion("MainActivity Resume")
     }

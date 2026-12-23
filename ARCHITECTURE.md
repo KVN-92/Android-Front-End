@@ -74,14 +74,17 @@ app/src/main/java/com/kvn92/androidfrontend/
 - **Pass 2 interface stubs (`data/remote/`):** Pure contracts for `RommClient`, `RetroAchievementsClient`, `ArtworkScraper`, `ConsoleCatalog`, and `AppUpdater`.
 - **CI, Pre-Release pipeline & permanent signing:** GitHub Actions workflows (`.github/workflows/ci.yml` and `.github/workflows/release.yml`), permanent release APK signing stored strictly in encrypted GitHub Actions Secrets, and automatic `versionCode` increment (`100 + GITHUB_RUN_NUMBER`) active from `v0.1.0-alpha.1` onward.
 
-### Pass 2 — Integrations, Emulators, Catalog & Updater (Later)
+### Pass 2A — Local Library, Catalog, Emulators, Artwork & Updater (Implemented in `v0.1.0-alpha.5`)
+- `BuiltInConsoleCatalog` (`data/remote/impl/`): curated 20-platform catalog with release year, manufacturer, bio, short name, SAF folder aliases, ROM extensions, and Libretro system names.
+- `SafRomScanner` (`core/system/`): scans the persisted SAF ROM root folder into Room (`consoles` and `games`), cleans display titles, skips multi-track `.bin` duplicates, and preserves favorites, play time, and cached artwork.
+- `EmulatorPresetCatalog`, `EmulatorLauncher` & `PlaySessionTracker` (`core/system/`): curated Android emulator presets with install auto-detection, per-console override picker, platform-specific launch intents with SAF read grants, persistent Room favorites, and automatic play-time tracking on return.
+- `ArtworkDiskCache` (`core/cache/`) & `LayeredArtworkScraper` (`data/remote/impl/`): offline-first cover/title artwork cache powered by Libretro Thumbnails public CDN and optional SteamGridDB API key, rendered via Coil `AsyncImage` in dumb `ui/` cards.
+- `GitHubAppUpdater` (`data/remote/impl/`) & `ChangelogParser` (`core/system/`): GitHub Releases self-updater with pre-release opt-in, download progress, SHA-256 verification, `FileProvider` install, and offline post-update `CHANGELOG.md` **What's New** dialog.
+
+### Pass 2B — Cloud Sync & Backup (Next)
 - `RommClient` implementation: read-only Client API Token authentication, ROM discovery/downloads into the SAF folder, and artwork sync into local cache.
 - `RetroAchievementsClient` implementation: profile summary, game progress, and achievement feed.
-- `ArtworkScraper` implementation + offline image cache.
-- `EmulatorProfile` launch intents per console + persistent `lastPlayed`, `playTime`, and `isFavorite` tracking.
-- `ConsoleCatalog` implementation supplying rich hardware release year, manufacturer, bio, photo, and logo data.
 - JSON backup and restore of launcher settings, pins, profiles, and metadata.
-- `AppUpdater` implementation: in-app GitHub Releases self-updater client with post-update `CHANGELOG.md` dialog driven by `lastSeenVersionCode` / `lastSeenChangelogVersion`.
 
 ### Pass 3 — Art-First Console UI Redesign (Later)
 - Strictly inside `ui/` (zero changes required to `data/`, `core/`, or `viewmodel/` contracts):

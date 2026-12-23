@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [v0.1.0-alpha.5] - 2026-12-23
+
+- Added a built-in catalog for 20 classic and modern gaming systems with release years, makers, descriptions, and common folder names.
+- Added local ROM folder scanning in Settings to find your games automatically, clean up filenames, avoid duplicate disc tracks, and keep your favorites, artwork, and play time across rescans.
+- Added built-in Android emulator profiles with automatic install detection, a per-console emulator picker in Settings, direct game launching from Home, Library, and the Companion screen, persistent favorites (`Y`), and automatic play-time tracking when you return to the launcher.
+- Added automatic cover and title artwork downloading saved offline on your device (with optional SteamGridDB API key support in Settings), on-demand cover lookup (`X`), live cache size display, and a clear-cache option.
+- Added an in-app GitHub Releases updater with an "Include Pre-Releases" toggle (on by default), download progress, checksum safety verification, and guided Android install permission handling.
+- Added a controller-friendly "What's New" dialog that appears once after updating using the bundled changelog and can be opened anytime from Settings.
+
 ## [v0.1.0-alpha.4] - 2026-12-23
 
 - Enlarged all virtual controller buttons, triggers, D-pad directions, face buttons, system buttons, and analog joysticks to fill the controller deck and remove wasted empty space.

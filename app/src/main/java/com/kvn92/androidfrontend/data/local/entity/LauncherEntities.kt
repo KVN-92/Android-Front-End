@@ -137,6 +137,17 @@ fun EmulatorProfileEntity.toModel(): EmulatorProfile = EmulatorProfile(
     isDefault = isDefault
 )
 
+fun EmulatorProfile.toEntity(): EmulatorProfileEntity = EmulatorProfileEntity(
+    id = id,
+    consoleId = consoleId,
+    displayName = displayName,
+    packageName = packageName,
+    activityName = activityName,
+    launchAction = launchAction,
+    extraArgsJson = extraArgsJson,
+    isDefault = isDefault
+)
+
 fun AppShortcutEntity.toModel(): AppShortcut = AppShortcut(
     packageName = packageName,
     activityName = activityName,

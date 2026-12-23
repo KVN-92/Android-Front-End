@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -21,13 +22,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.kvn92.androidfrontend.data.model.GameItem
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
 
 /**
- * Reusable vertical box-art card slot prepared for Pass 2 ArtworkScraper covers.
+ * Reusable vertical box-art card slot rendering cached/scraped artwork via Coil
+ * with a clean placeholder fallback when artwork is unavailable.
  */
 @Composable
 fun GameBoxArtCard(
@@ -57,7 +61,6 @@ fun GameBoxArtCard(
                             )
                         )
                     )
-                    .padding(8.dp)
             ) {
                 Icon(
                     imageVector = Icons.Rounded.AutoAwesomeMosaic,
@@ -69,10 +72,20 @@ fun GameBoxArtCard(
                         .align(Alignment.Center)
                 )
 
+                if (!game.boxArtUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = game.boxArtUrl,
+                        contentDescription = game.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+
                 if (game.isPreviewPlaceholder) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopStart)
+                            .padding(8.dp)
                             .clip(RoundedCornerShape(4.dp))
                             .background(LauncherColors.AccentAmberSoft)
                             .padding(horizontal = 5.dp, vertical = 2.dp)
@@ -91,8 +104,9 @@ fun GameBoxArtCard(
                         contentDescription = "Favorite",
                         tint = LauncherColors.AccentAmber,
                         modifier = Modifier
-                            .size(16.dp)
                             .align(Alignment.TopEnd)
+                            .padding(8.dp)
+                            .size(16.dp)
                     )
                 }
 
@@ -100,6 +114,7 @@ fun GameBoxArtCard(
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomStart)
+                            .padding(8.dp)
                             .clip(RoundedCornerShape(4.dp))
                             .background(LauncherColors.Background.copy(alpha = 0.85f))
                             .padding(horizontal = 6.dp, vertical = 2.dp)

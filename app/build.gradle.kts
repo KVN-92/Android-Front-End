@@ -93,6 +93,28 @@ android {
     testOptions {
         unitTests.isReturnDefaultValues = true
     }
+
+    val generatedChangelogAssetsDir = layout.buildDirectory.dir("generated/assets/changelog")
+    val syncChangelogAsset = tasks.register<Copy>("syncChangelogAsset") {
+        from(rootProject.file("CHANGELOG.md"))
+        into(generatedChangelogAssetsDir)
+    }
+
+    sourceSets {
+        getByName("main") {
+            assets.srcDir(generatedChangelogAssetsDir)
+        }
+    }
+
+    tasks.named("preBuild") {
+        dependsOn(syncChangelogAsset)
+    }
+    tasks.matching {
+        (it.name.startsWith("merge") && it.name.endsWith("Assets")) ||
+            it.name.contains("Lint")
+    }.configureEach {
+        dependsOn(syncChangelogAsset)
+    }
 }
 
 dependencies {
@@ -116,6 +138,9 @@ dependencies {
     ksp(libs.androidx.room.compiler)
 
     implementation(libs.androidx.datastore.preferences)
+    implementation(libs.androidx.documentfile)
+    implementation(libs.okhttp)
+    implementation(libs.coil.compose)
     implementation(libs.kotlinx.coroutines.android)
 
     testImplementation(libs.junit)

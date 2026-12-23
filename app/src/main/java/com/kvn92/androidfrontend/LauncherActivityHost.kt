@@ -22,6 +22,7 @@ fun BoundPrimarySurface(
     val activeHub by container.sessionCoordinator.activeHub.collectAsStateWithLifecycle()
     val isQuickPanelOpen by container.sessionCoordinator.isQuickPanelOpen.collectAsStateWithLifecycle()
     val quickPanelFocus by container.sessionCoordinator.quickPanelFocusedIndex.collectAsStateWithLifecycle()
+    val whatsNewSection by container.sessionCoordinator.whatsNewSection.collectAsStateWithLifecycle()
     val systemStatus by container.systemBridge.systemStatus.collectAsStateWithLifecycle()
 
     val homeState by container.homeViewModel.uiState.collectAsStateWithLifecycle()
@@ -35,6 +36,7 @@ fun BoundPrimarySurface(
         systemStatus = systemStatus,
         isQuickPanelOpen = isQuickPanelOpen,
         quickPanelFocusedIndex = quickPanelFocus,
+        whatsNewSection = whatsNewSection,
         statusBanner = statusBanner,
         compact = compact,
         homeUiState = homeState,
@@ -45,6 +47,7 @@ fun BoundPrimarySurface(
         onSelectHub = container.sessionCoordinator::selectHub,
         onOpenQuickPanel = container.sessionCoordinator::toggleQuickPanel,
         onDismissQuickPanel = { container.sessionCoordinator.setQuickPanelOpen(false) },
+        onDismissWhatsNew = container::dismissWhatsNew,
         onOpenWifi = { container.systemBridge.openWifiPanel() },
         onOpenBluetooth = { container.systemBridge.openBluetoothSettings() },
         onBrightnessChange = container.systemBridge::setBrightnessFraction,
@@ -62,6 +65,10 @@ fun BoundPrimarySurface(
         onAppsRefresh = container.appsViewModel::refreshInstalledApps,
         onStreamingItemClick = container.streamingViewModel::onShortcutTapped,
         onSettingsRowClick = container.settingsViewModel::activateRow,
+        onCycleEmulator = { consoleId -> container.settingsViewModel.cycleEmulatorForConsole(consoleId) },
+        onDismissEmulatorDialog = container.settingsViewModel::dismissEmulatorDialog,
+        onSaveSteamGridKey = container.settingsViewModel::saveSteamGridDbApiKey,
+        onDismissSteamGridKeyDialog = container.settingsViewModel::dismissSteamGridKeyDialog,
         modifier = modifier
     )
 }

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -20,8 +21,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.kvn92.androidfrontend.data.model.ConsoleInfo
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
 
@@ -46,7 +50,7 @@ fun ConsoleFolderCard(
         surfaceColor = LauncherColors.Surface
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            // Hardware Photo Slot (ready for Pass 2 ConsoleCatalog image loading)
+            // Hardware Photo Slot
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -59,7 +63,6 @@ fun ConsoleFolderCard(
                             )
                         )
                     )
-                    .padding(10.dp)
             ) {
                 Icon(
                     imageVector = Icons.Rounded.VideogameAsset,
@@ -69,10 +72,32 @@ fun ConsoleFolderCard(
                     modifier = Modifier.align(Alignment.Center)
                 )
 
+                if (!console.photoUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = console.photoUrl,
+                        contentDescription = console.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color.Black.copy(alpha = 0.35f),
+                                        Color.Black.copy(alpha = 0.1f)
+                                    )
+                                )
+                            )
+                    )
+                }
+
                 // Console Logo Slot (top-left)
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopStart)
+                        .padding(10.dp)
                         .clip(RoundedCornerShape(6.dp))
                         .background(LauncherColors.Background.copy(alpha = 0.85f))
                         .border(1.dp, LauncherColors.BorderSubtle, RoundedCornerShape(6.dp))
@@ -85,11 +110,12 @@ fun ConsoleFolderCard(
                     )
                 }
 
-                // Preview badge when showing Pass 1 layout slots
+                // Preview badge when showing layout slots
                 if (console.isPreviewPlaceholder) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
+                            .padding(10.dp)
                             .clip(RoundedCornerShape(6.dp))
                             .background(LauncherColors.AccentAmberSoft)
                             .padding(horizontal = 6.dp, vertical = 2.dp)

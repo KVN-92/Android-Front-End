@@ -5,14 +5,19 @@ import androidx.lifecycle.viewModelScope
 import com.kvn92.androidfrontend.core.di.Pass1PreviewCatalog
 import com.kvn92.androidfrontend.core.input.ControllerCommand
 import com.kvn92.androidfrontend.core.input.HapticFeedbackController
+import com.kvn92.androidfrontend.core.system.EmulatorLaunchResult
+import com.kvn92.androidfrontend.core.system.EmulatorLauncher
+import com.kvn92.androidfrontend.core.system.PlaySessionTracker
 import com.kvn92.androidfrontend.data.local.LauncherPreferencesDataSource
 import com.kvn92.androidfrontend.data.local.dao.ConsoleDao
+import com.kvn92.androidfrontend.data.local.dao.EmulatorProfileDao
 import com.kvn92.androidfrontend.data.local.dao.GameDao
 import com.kvn92.androidfrontend.data.local.entity.toModel
 import com.kvn92.androidfrontend.data.model.ConsoleInfo
 import com.kvn92.androidfrontend.data.model.FocusedItemPreview
 import com.kvn92.androidfrontend.data.model.GameItem
 import com.kvn92.androidfrontend.data.model.LauncherHub
+import com.kvn92.androidfrontend.data.remote.impl.LayeredArtworkScraper
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,7 +32,8 @@ data class LibraryUiState(
     val focusedIndex: Int = 0,
     val columns: Int = 3,
     val romRootFolderUri: String? = null,
-    val showPreviewPlaceholders: Boolean = true
+    val showPreviewPlaceholders: Boolean = true,
+    val hasScannedLibrary: Boolean = false
 )
 
 class LibraryViewModel(
@@ -35,10 +41,15 @@ class LibraryViewModel(
     private val haptics: HapticFeedbackController,
     private val consoleDao: ConsoleDao,
     private val gameDao: GameDao,
-    private val preferencesDataSource: LauncherPreferencesDataSource
+    private val emulatorProfileDao: EmulatorProfileDao,
+    private val preferencesDataSource: LauncherPreferencesDataSource,
+    private val emulatorLauncher: EmulatorLauncher,
+    private val playSessionTracker: PlaySessionTracker,
+    private val artworkScraper: LayeredArtworkScraper
 ) : ViewModel(), HubInputHandler {
 
     private var allGames: List<GameItem> = emptyList()
+    private var defaultEmulatorsByConsole: Map<String, String> = emptyMap()
     private val previewFavoriteOverrides = MutableStateFlow<Map<String, Boolean>>(emptyMap())
 
     private val _uiState = MutableStateFlow(LibraryUiState())
@@ -52,8 +63,16 @@ class LibraryViewModel(
                 consoleDao.observeAll(),
                 gameDao.observeAll(),
                 preferencesDataSource.preferencesFlow,
-                previewFavoriteOverrides
-            ) { dbConsoles, dbGames, prefs, favOverrides ->
+                previewFavoriteOverrides,
+                emulatorProfileDao.observeAll()
+            ) { dbConsoles, dbGames, prefs, favOverrides, profiles ->
+                defaultEmulatorsByConsole = profiles
+                    .groupBy { it.consoleId }
+                    .mapValues { (_, list) ->
+                        (list.firstOrNull { it.isDefault } ?: list.first()).displayName
+                    }
+
+                val hasScanned = dbConsoles.isNotEmpty() || dbGames.isNotEmpty()
                 val consoles = if (dbConsoles.isNotEmpty()) {
                     dbConsoles.map { it.toModel() }
                 } else if (prefs.showLayoutPreviewPlaceholders) {
@@ -72,8 +91,9 @@ class LibraryViewModel(
                     emptyList()
                 }
 
-                Triple(consoles, games, prefs)
-            }.collect { (consoles, games, prefs) ->
+                Triple(consoles, games, prefs to hasScanned)
+            }.collect { (consoles, games, meta) ->
+                val (prefs, hasScanned) = meta
                 allGames = games
                 val currentSelectedId = _uiState.value.selectedConsole?.id
                 val selected = consoles.firstOrNull { it.id == currentSelectedId }
@@ -88,12 +108,27 @@ class LibraryViewModel(
                         gamesInConsole = gamesForSelected,
                         focusedIndex = safeIndex,
                         romRootFolderUri = prefs.romRootFolderUri,
-                        showPreviewPlaceholders = prefs.showLayoutPreviewPlaceholders
+                        showPreviewPlaceholders = prefs.showLayoutPreviewPlaceholders,
+                        hasScannedLibrary = hasScanned
                     )
                 }
 
                 if (coordinator.activeHub.value == LauncherHub.LIBRARY) {
                     publishCurrentFocus()
+                }
+            }
+        }
+
+        viewModelScope.launch {
+            coordinator.launchFocusedEvents.collect { preview ->
+                if (preview.hub != LauncherHub.LIBRARY) return@collect
+                val target = preview.launchTargetId ?: return@collect
+                if (target.startsWith("game:")) {
+                    val gameId = target.removePrefix("game:")
+                    val game = allGames.firstOrNull { it.id == gameId } ?: return@collect
+                    launchGame(game)
+                } else if (target.startsWith("console:")) {
+                    openConsole(target.removePrefix("console:"))
                 }
             }
         }
@@ -156,14 +191,19 @@ class LibraryViewModel(
                     val console = state.consoles.getOrNull(state.focusedIndex) ?: return
                     openConsole(console.id)
                 } else {
-                    haptics.confirm()
-                    coordinator.postMessage("${state.selectedConsole.name}: ${state.selectedConsole.manufacturer} (${state.selectedConsole.releaseYear})")
+                    val game = state.gamesInConsole.getOrNull(state.focusedIndex) ?: return
+                    if (game.isPreviewPlaceholder) {
+                        haptics.confirm()
+                        coordinator.postMessage("${state.selectedConsole.name}: ${state.selectedConsole.manufacturer} (${state.selectedConsole.releaseYear})")
+                    } else {
+                        scrapeArtworkForSingleGame(game)
+                    }
                 }
             }
             ControllerCommand.ACTION_Y -> {
                 if (state.selectedConsole != null) {
                     val game = state.gamesInConsole.getOrNull(state.focusedIndex) ?: return
-                    activateGame(game)
+                    toggleFavorite(game)
                 } else {
                     haptics.boundaryThud()
                 }
@@ -225,16 +265,66 @@ class LibraryViewModel(
     private fun activateGame(game: GameItem) {
         haptics.confirm()
         if (game.isPreviewPlaceholder) {
+            toggleFavorite(game)
+        } else {
+            launchGame(game)
+        }
+    }
+
+    private fun toggleFavorite(game: GameItem) {
+        haptics.confirm()
+        if (game.isPreviewPlaceholder) {
             val nextFav = !game.isFavorite
             previewFavoriteOverrides.update { it + (game.id to nextFav) }
             coordinator.postMessage(
                 if (nextFav) "Pinned favorite on preview card." else "Removed favorite on preview card."
             )
         } else {
+            val nextFav = !game.isFavorite
             viewModelScope.launch {
-                gameDao.setFavorite(game.id, !game.isFavorite)
+                gameDao.setFavorite(game.id, nextFav)
             }
-            coordinator.postMessage("Emulator launching connects in Pass 2.")
+            coordinator.postMessage(
+                if (nextFav) "Added ${game.title} to favorites." else "Removed ${game.title} from favorites."
+            )
+        }
+    }
+
+    private fun scrapeArtworkForSingleGame(game: GameItem) {
+        haptics.confirm()
+        coordinator.postMessage("Looking up cover art for ${game.title}...")
+        viewModelScope.launch {
+            val (boxUri, heroUri) = artworkScraper.syncArtworkForGame(game)
+            if (boxUri != game.boxArtUrl || heroUri != game.heroArtUrl) {
+                gameDao.updateArtwork(game.id, boxUri, heroUri)
+                coordinator.postMessage(
+                    if (boxUri != null || heroUri != null) "Saved artwork for ${game.title}."
+                    else "No cover art found for ${game.title}."
+                )
+            } else if (boxUri != null || heroUri != null) {
+                coordinator.postMessage("Artwork is already cached for ${game.title}.")
+            } else {
+                coordinator.postMessage("No cover art found for ${game.title}.")
+            }
+        }
+    }
+
+    private fun launchGame(game: GameItem) {
+        viewModelScope.launch {
+            when (val result = emulatorLauncher.launchGame(game)) {
+                is EmulatorLaunchResult.Launched -> {
+                    playSessionTracker.onGameLaunched(game.id, game.title)
+                    coordinator.postMessage("Launching ${game.title} in ${result.emulatorName}...")
+                }
+                is EmulatorLaunchResult.NotInstalled -> {
+                    coordinator.postMessage(
+                        "Install ${result.suggestedEmulators.joinToString(" / ")} to play ${result.consoleName} games."
+                    )
+                }
+                is EmulatorLaunchResult.Failed -> {
+                    coordinator.postMessage(result.message)
+                }
+            }
         }
     }
 
@@ -262,7 +352,10 @@ class LibraryViewModel(
                     badgeText = it.shortName,
                     releaseYear = it.releaseYear,
                     manufacturer = it.manufacturer,
-                    canLaunch = false
+                    canLaunch = true,
+                    launchTargetId = "console:${it.id}",
+                    artUrl = it.photoUrl ?: it.logoUrl,
+                    emulatorLabel = defaultEmulatorsByConsole[it.id]
                 )
             }
         } else {
@@ -277,7 +370,10 @@ class LibraryViewModel(
                     releaseYear = it.releaseYear,
                     playTimeMinutes = it.playTimeMinutes,
                     isFavorite = it.isFavorite,
-                    canLaunch = false
+                    canLaunch = !it.isPreviewPlaceholder,
+                    launchTargetId = if (it.isPreviewPlaceholder) null else "game:${it.id}",
+                    artUrl = it.boxArtUrl ?: it.heroArtUrl,
+                    emulatorLabel = if (it.isPreviewPlaceholder) null else defaultEmulatorsByConsole[it.consoleId]
                 )
             }
         }
@@ -286,8 +382,8 @@ class LibraryViewModel(
             preview ?: FocusedItemPreview(
                 hub = LauncherHub.LIBRARY,
                 title = "ROM Library",
-                subtitle = if (state.romRootFolderUri != null) "Folder configured" else "Ready for Pass 2",
-                description = "Pick a ROM root folder in Settings or enable Pass 1 layout preview cards.",
+                subtitle = if (state.romRootFolderUri != null) "Folder configured" else "Choose a ROM folder",
+                description = "Pick a ROM root folder in Settings and tap Scan ROMs to fill your library.",
                 badgeText = "LIB"
             )
         )

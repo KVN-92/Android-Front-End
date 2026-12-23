@@ -9,8 +9,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -30,8 +32,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.kvn92.androidfrontend.data.model.LauncherHub
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
 import com.kvn92.androidfrontend.viewmodel.CompanionUiState
@@ -124,46 +128,112 @@ fun CompanionScreen(
                 .background(LauncherColors.Surface)
                 .border(1.dp, LauncherColors.BorderSubtle, RoundedCornerShape(12.dp))
                 .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.Top
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = preview?.title ?: "Ready",
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = preview?.subtitle ?: "Navigate on Screen 1 to inspect details here",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = LauncherColors.FocusCyan,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                if (!preview?.artUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = preview?.artUrl,
+                        contentDescription = preview?.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .width(56.dp)
+                            .height(72.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .border(1.dp, LauncherColors.BorderSubtle, RoundedCornerShape(8.dp))
                     )
                 }
-                preview?.badgeText?.let { badge ->
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(LauncherColors.SurfaceVariant)
-                            .padding(horizontal = 8.dp, vertical = 3.dp)
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(badge, style = MaterialTheme.typography.labelSmall, color = LauncherColors.AccentAmber)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = preview?.title ?: "Ready",
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = preview?.subtitle ?: "Navigate on Screen 1 to inspect details here",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = LauncherColors.FocusCyan,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        preview?.badgeText?.let { badge ->
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(LauncherColors.SurfaceVariant)
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            ) {
+                                Text(badge, style = MaterialTheme.typography.labelSmall, color = LauncherColors.AccentAmber)
+                            }
+                        }
+                    }
+
+                    Text(
+                        text = preview?.description ?: "Screen 2 mirrors metadata and quick touch controls while physical gamepad focus stays on Screen 1.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    if (!preview?.emulatorLabel.isNullOrBlank() || (preview?.playTimeMinutes ?: 0) > 0) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            preview?.emulatorLabel?.let { emu ->
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(5.dp))
+                                        .background(LauncherColors.FocusCyanSoft)
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = emu,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = LauncherColors.FocusCyan,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            val mins = preview?.playTimeMinutes ?: 0
+                            if (mins > 0) {
+                                val hours = mins / 60
+                                val rem = mins % 60
+                                val formatted = if (hours > 0) "${hours}h ${rem}m" else "${rem}m"
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(5.dp))
+                                        .background(LauncherColors.SurfaceVariant)
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = formatted,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = LauncherColors.AccentAmber
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
-
-            Text(
-                text = preview?.description ?: "Screen 2 mirrors metadata and quick touch controls while physical gamepad focus stays on Screen 1.",
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis
-            )
 
             if (preview?.canLaunch == true) {
                 Row(

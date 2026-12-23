@@ -6,9 +6,13 @@ import com.kvn92.androidfrontend.core.di.Pass1PreviewCatalog
 import com.kvn92.androidfrontend.core.input.ControllerCommand
 import com.kvn92.androidfrontend.core.input.HapticFeedbackController
 import com.kvn92.androidfrontend.core.system.AndroidSystemBridge
+import com.kvn92.androidfrontend.core.system.EmulatorLaunchResult
+import com.kvn92.androidfrontend.core.system.EmulatorLauncher
 import com.kvn92.androidfrontend.core.system.InstalledAppInfo
+import com.kvn92.androidfrontend.core.system.PlaySessionTracker
 import com.kvn92.androidfrontend.data.local.LauncherPreferencesDataSource
 import com.kvn92.androidfrontend.data.local.dao.ConsoleDao
+import com.kvn92.androidfrontend.data.local.dao.EmulatorProfileDao
 import com.kvn92.androidfrontend.data.local.dao.GameDao
 import com.kvn92.androidfrontend.data.local.dao.ShortcutDao
 import com.kvn92.androidfrontend.data.local.entity.toEntity
@@ -40,9 +44,14 @@ class HomeViewModel(
     private val consoleDao: ConsoleDao,
     private val gameDao: GameDao,
     private val shortcutDao: ShortcutDao,
+    private val emulatorProfileDao: EmulatorProfileDao,
     private val preferencesDataSource: LauncherPreferencesDataSource,
+    private val emulatorLauncher: EmulatorLauncher,
+    private val playSessionTracker: PlaySessionTracker,
     private val onOpenConsoleInLibrary: (String) -> Unit
 ) : ViewModel(), HubInputHandler {
+
+    private var defaultEmulatorsByConsole: Map<String, String> = emptyMap()
 
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
@@ -55,8 +64,15 @@ class HomeViewModel(
                 gameDao.observeAll(),
                 consoleDao.observeAll(),
                 shortcutDao.observeAppShortcuts(),
-                preferencesDataSource.preferencesFlow
-            ) { games, consoles, shortcuts, prefs ->
+                preferencesDataSource.preferencesFlow,
+                emulatorProfileDao.observeAll()
+            ) { games, consoles, shortcuts, prefs, profiles ->
+                defaultEmulatorsByConsole = profiles
+                    .groupBy { it.consoleId }
+                    .mapValues { (_, list) ->
+                        (list.firstOrNull { it.isDefault } ?: list.first()).displayName
+                    }
+
                 val recentMap = shortcuts
                     .filter { it.lastLaunchedEpochMs != null }
                     .associate { it.packageName to (it.lastLaunchedEpochMs ?: 0L) }
@@ -106,11 +122,17 @@ class HomeViewModel(
             coordinator.launchFocusedEvents.collect { preview ->
                 if (preview.hub != LauncherHub.HOME) return@collect
                 val target = preview.launchTargetId ?: return@collect
-                if (target.startsWith("app:")) {
-                    launchAppByPackage(target.removePrefix("app:"))
-                } else if (target.startsWith("console:")) {
-                    onOpenConsoleInLibrary(target.removePrefix("console:"))
-                    coordinator.selectHub(LauncherHub.LIBRARY)
+                when {
+                    target.startsWith("app:") -> launchAppByPackage(target.removePrefix("app:"))
+                    target.startsWith("game:") -> {
+                        val gameId = target.removePrefix("game:")
+                        val game = _uiState.value.recentGames.firstOrNull { it.id == gameId }
+                        if (game != null) launchGameItem(game)
+                    }
+                    target.startsWith("console:") -> {
+                        onOpenConsoleInLibrary(target.removePrefix("console:"))
+                        coordinator.selectHub(LauncherHub.LIBRARY)
+                    }
                 }
             }
         }
@@ -240,7 +262,11 @@ class HomeViewModel(
                             if (toggled) "Pinned favorite on ${game.title}." else "Removed favorite on ${game.title}."
                         )
                     } else {
-                        viewModelScope.launch { gameDao.setFavorite(game.id, !game.isFavorite) }
+                        val nextFav = !game.isFavorite
+                        viewModelScope.launch { gameDao.setFavorite(game.id, nextFav) }
+                        coordinator.postMessage(
+                            if (nextFav) "Added ${game.title} to favorites." else "Removed ${game.title} from favorites."
+                        )
                     }
                     publishCurrentFocus()
                 } else {
@@ -270,7 +296,7 @@ class HomeViewModel(
             coordinator.selectHub(LauncherHub.LIBRARY)
             coordinator.postMessage("Opening preview slot console folder in Library.")
         } else {
-            coordinator.postMessage("Emulator launching connects in Pass 2.")
+            launchGameItem(game)
         }
     }
 
@@ -299,7 +325,7 @@ class HomeViewModel(
                     onOpenConsoleInLibrary(game.consoleId)
                     coordinator.selectHub(LauncherHub.LIBRARY)
                 } else {
-                    coordinator.postMessage("Emulator launching connects in Pass 2.")
+                    launchGameItem(game)
                 }
             }
         } else {
@@ -307,6 +333,25 @@ class HomeViewModel(
             haptics.confirm()
             onOpenConsoleInLibrary(console.id)
             coordinator.selectHub(LauncherHub.LIBRARY)
+        }
+    }
+
+    private fun launchGameItem(game: GameItem) {
+        viewModelScope.launch {
+            when (val result = emulatorLauncher.launchGame(game)) {
+                is EmulatorLaunchResult.Launched -> {
+                    playSessionTracker.onGameLaunched(game.id, game.title)
+                    coordinator.postMessage("Launching ${game.title} in ${result.emulatorName}...")
+                }
+                is EmulatorLaunchResult.NotInstalled -> {
+                    coordinator.postMessage(
+                        "Install ${result.suggestedEmulators.joinToString(" / ")} to play ${result.consoleName} games."
+                    )
+                }
+                is EmulatorLaunchResult.Failed -> {
+                    coordinator.postMessage(result.message)
+                }
+            }
         }
     }
 
@@ -352,14 +397,16 @@ class HomeViewModel(
                     FocusedItemPreview(
                         hub = LauncherHub.HOME,
                         title = game.title,
-                        subtitle = if (game.isPreviewPlaceholder) "Pass 1 Box Art Slot" else "Library Game",
+                        subtitle = if (game.isPreviewPlaceholder) "Preview Box Art Slot" else "Library Game",
                         description = game.description,
                         badgeText = if (game.isPreviewPlaceholder) "PREVIEW" else "ROM",
                         releaseYear = game.releaseYear,
                         playTimeMinutes = game.playTimeMinutes,
                         isFavorite = game.isFavorite,
                         canLaunch = true,
-                        launchTargetId = "console:${game.consoleId}"
+                        launchTargetId = if (game.isPreviewPlaceholder) "console:${game.consoleId}" else "game:${game.id}",
+                        artUrl = game.boxArtUrl ?: game.heroArtUrl,
+                        emulatorLabel = if (game.isPreviewPlaceholder) null else defaultEmulatorsByConsole[game.consoleId]
                     )
                 } else null
             }
@@ -375,7 +422,9 @@ class HomeViewModel(
                     releaseYear = it.releaseYear,
                     manufacturer = it.manufacturer,
                     canLaunch = true,
-                    launchTargetId = "console:${it.id}"
+                    launchTargetId = "console:${it.id}",
+                    artUrl = it.photoUrl ?: it.logoUrl,
+                    emulatorLabel = defaultEmulatorsByConsole[it.id]
                 )
             }
         }
@@ -384,8 +433,8 @@ class HomeViewModel(
             preview ?: FocusedItemPreview(
                 hub = LauncherHub.HOME,
                 title = "Console Front-End",
-                subtitle = "Pass 1 Home Sanctuary",
-                description = "Launch apps from the Apps hub to pin recent items here, or enable preview cards in Settings.",
+                subtitle = "Home Sanctuary",
+                description = "Pick a ROM folder in Settings to populate your library, or launch Android apps from the Apps hub.",
                 badgeText = "HOME"
             )
         )

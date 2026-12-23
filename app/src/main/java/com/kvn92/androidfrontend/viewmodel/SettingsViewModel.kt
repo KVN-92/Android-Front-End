@@ -9,12 +9,23 @@ import com.kvn92.androidfrontend.core.display.DualScreenEngine
 import com.kvn92.androidfrontend.core.input.ControllerCommand
 import com.kvn92.androidfrontend.core.input.HapticFeedbackController
 import com.kvn92.androidfrontend.core.system.AndroidSystemBridge
+import com.kvn92.androidfrontend.core.system.ChangelogParser
+import com.kvn92.androidfrontend.core.system.EmulatorLauncher
+import com.kvn92.androidfrontend.core.system.SafRomScanner
 import com.kvn92.androidfrontend.core.system.SystemStatusSnapshot
 import com.kvn92.androidfrontend.data.local.LauncherPreferences
 import com.kvn92.androidfrontend.data.local.LauncherPreferencesDataSource
+import com.kvn92.androidfrontend.data.local.dao.EmulatorProfileDao
+import com.kvn92.androidfrontend.data.local.dao.GameDao
+import com.kvn92.androidfrontend.data.local.entity.EmulatorProfileEntity
+import com.kvn92.androidfrontend.data.local.entity.toModel
 import com.kvn92.androidfrontend.data.model.FocusedItemPreview
 import com.kvn92.androidfrontend.data.model.LauncherHub
 import com.kvn92.androidfrontend.data.model.ScreenModePreference
+import com.kvn92.androidfrontend.data.remote.impl.BuiltInConsoleCatalog
+import com.kvn92.androidfrontend.data.remote.impl.GitHubAppUpdater
+import com.kvn92.androidfrontend.data.remote.impl.LayeredArtworkScraper
+import com.kvn92.androidfrontend.data.remote.impl.UpdateFlowState
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -32,13 +43,39 @@ enum class SettingsRow(val title: String) {
     OVERLAY_PERMISSION("Second-Screen Overlay Permission"),
     BRIGHTNESS_PERMISSION("System Brightness Permission"),
     ROM_FOLDER("ROM Root Folder (SAF)"),
+    SCAN_ROMS("Scan ROM Folder"),
+    EMULATOR_PROFILES("Emulator Profiles"),
+    SCRAPE_ARTWORK("Sync / Scrape Missing Artwork"),
+    STEAMGRIDDB_KEY("SteamGridDB API Key"),
+    CLEAR_ARTWORK_CACHE("Clear Offline Artwork Cache"),
+    CHECK_UPDATES("Check for App Updates"),
+    INCLUDE_PRERELEASES("Include Pre-Releases"),
+    WHATS_NEW("What's New (Changelog)"),
     PREVIEW_CARDS("Show Layout Preview Placeholders"),
     HAPTICS("Controller Haptic Detents")
 }
 
+data class EmulatorOptionUi(
+    val profileId: String,
+    val displayName: String,
+    val packageName: String,
+    val isInstalled: Boolean
+)
+
+data class ConsoleEmulatorAssignment(
+    val consoleId: String,
+    val consoleName: String,
+    val shortName: String,
+    val selectedProfileId: String,
+    val selectedEmulatorName: String,
+    val isInstalled: Boolean,
+    val availableOptions: List<EmulatorOptionUi>
+)
+
 sealed interface SettingsUiEffect {
     data object RequestDefaultHomeRole : SettingsUiEffect
     data object LaunchSafFolderPicker : SettingsUiEffect
+    data object OpenUnknownSourcesSettings : SettingsUiEffect
 }
 
 data class SettingsUiState(
@@ -48,7 +85,17 @@ data class SettingsUiState(
     val focusedIndex: Int = 0,
     val versionName: String = BuildConfig.VERSION_NAME,
     val versionCode: Int = BuildConfig.VERSION_CODE,
-    val pass2ServicesConnected: Int = 0
+    val pass2ServicesConnected: Int = 0,
+    val isScanningRoms: Boolean = false,
+    val romScanSummary: String = "",
+    val isScrapingArtwork: Boolean = false,
+    val artworkStatus: String = "",
+    val artworkCacheLabel: String = "0 cached",
+    val updateState: UpdateFlowState = UpdateFlowState.Idle,
+    val consoleEmulatorRows: List<ConsoleEmulatorAssignment> = emptyList(),
+    val showEmulatorDialog: Boolean = false,
+    val emulatorDialogFocusedIndex: Int = 0,
+    val showSteamGridKeyDialog: Boolean = false
 )
 
 class SettingsViewModel(
@@ -57,7 +104,15 @@ class SettingsViewModel(
     private val systemBridge: AndroidSystemBridge,
     private val dualScreenEngine: DualScreenEngine,
     private val preferencesDataSource: LauncherPreferencesDataSource,
-    private val remoteServices: RemoteServicesRegistry
+    private val remoteServices: RemoteServicesRegistry,
+    private val consoleCatalog: BuiltInConsoleCatalog,
+    private val safRomScanner: SafRomScanner,
+    private val emulatorLauncher: EmulatorLauncher,
+    private val emulatorProfileDao: EmulatorProfileDao,
+    private val gameDao: GameDao,
+    private val artworkScraper: LayeredArtworkScraper,
+    private val appUpdater: GitHubAppUpdater,
+    private val changelogProvider: () -> String
 ) : ViewModel(), HubInputHandler {
 
     private val _uiState = MutableStateFlow(
@@ -75,16 +130,27 @@ class SettingsViewModel(
             combine(
                 preferencesDataSource.preferencesFlow,
                 dualScreenEngine.state,
-                systemBridge.systemStatus
-            ) { prefs, display, status ->
-                Triple(prefs, display, status)
-            }.collect { (prefs, display, status) ->
-                _uiState.update {
-                    it.copy(
-                        preferences = prefs,
-                        displayState = display,
-                        systemStatus = status,
-                        pass2ServicesConnected = remoteServices.connectedCount
+                systemBridge.systemStatus,
+                appUpdater.flowState,
+                emulatorProfileDao.observeAll()
+            ) { prefs, display, status, updateState, profiles ->
+                val assignments = buildEmulatorAssignments(profiles)
+                CombinedSettingsData(prefs, display, status, updateState, assignments)
+            }.collect { data ->
+                _uiState.update { current ->
+                    val safeEmuIdx = if (data.assignments.isNotEmpty()) {
+                        current.emulatorDialogFocusedIndex.coerceIn(0, data.assignments.lastIndex)
+                    } else {
+                        0
+                    }
+                    current.copy(
+                        preferences = data.prefs,
+                        displayState = data.display,
+                        systemStatus = data.status,
+                        pass2ServicesConnected = remoteServices.connectedCount,
+                        updateState = data.updateState,
+                        consoleEmulatorRows = data.assignments,
+                        emulatorDialogFocusedIndex = safeEmuIdx
                     )
                 }
                 if (coordinator.activeHub.value == LauncherHub.SETTINGS) {
@@ -92,17 +158,41 @@ class SettingsViewModel(
                 }
             }
         }
+
+        refreshArtworkCacheStats()
     }
 
     override fun onHubActivated() {
         systemBridge.refreshStatus()
         dualScreenEngine.refreshOverlayPermission()
+        refreshArtworkCacheStats()
         publishCurrentFocus()
     }
 
+    override fun onBack(): Boolean {
+        val state = _uiState.value
+        if (state.showEmulatorDialog) {
+            dismissEmulatorDialog()
+            return true
+        }
+        if (state.showSteamGridKeyDialog) {
+            dismissSteamGridKeyDialog()
+            return true
+        }
+        return false
+    }
+
     override fun onDirectionOrConfirm(command: ControllerCommand) {
+        val state = _uiState.value
+        if (state.showSteamGridKeyDialog) return
+
+        if (state.showEmulatorDialog) {
+            handleEmulatorDialogCommand(command)
+            return
+        }
+
         val rows = SettingsRow.entries
-        val idx = _uiState.value.focusedIndex
+        val idx = state.focusedIndex
         when (command) {
             ControllerCommand.MOVE_UP -> {
                 if (idx <= 0) {
@@ -142,8 +232,11 @@ class SettingsViewModel(
     }
 
     override fun onSecondaryAction(command: ControllerCommand) {
+        val state = _uiState.value
+        if (state.showEmulatorDialog || state.showSteamGridKeyDialog) return
+
         val rows = SettingsRow.entries
-        val idx = _uiState.value.focusedIndex
+        val idx = state.focusedIndex
         when (command) {
             ControllerCommand.RIGHT_STICK_UP -> onDirectionOrConfirm(ControllerCommand.MOVE_UP)
             ControllerCommand.RIGHT_STICK_DOWN -> onDirectionOrConfirm(ControllerCommand.MOVE_DOWN)
@@ -159,6 +252,29 @@ class SettingsViewModel(
                 togglePreviewPlaceholders()
                 coordinator.postMessage("Toggled layout preview placeholders.")
             }
+            else -> Unit
+        }
+    }
+
+    private fun handleEmulatorDialogCommand(command: ControllerCommand) {
+        val rows = _uiState.value.consoleEmulatorRows
+        if (rows.isEmpty()) return
+        val idx = _uiState.value.emulatorDialogFocusedIndex.coerceIn(0, rows.lastIndex)
+        when (command) {
+            ControllerCommand.MOVE_UP -> {
+                val next = (idx - 1).coerceAtLeast(0)
+                if (next == idx) haptics.boundaryThud() else haptics.tick()
+                _uiState.update { it.copy(emulatorDialogFocusedIndex = next) }
+            }
+            ControllerCommand.MOVE_DOWN -> {
+                val next = (idx + 1).coerceAtMost(rows.lastIndex)
+                if (next == idx) haptics.boundaryThud() else haptics.tick()
+                _uiState.update { it.copy(emulatorDialogFocusedIndex = next) }
+            }
+            ControllerCommand.MOVE_LEFT -> cycleEmulatorForConsole(rows[idx].consoleId, forward = false)
+            ControllerCommand.MOVE_RIGHT,
+            ControllerCommand.CONFIRM -> cycleEmulatorForConsole(rows[idx].consoleId, forward = true)
+            ControllerCommand.BACK -> dismissEmulatorDialog()
             else -> Unit
         }
     }
@@ -180,13 +296,17 @@ class SettingsViewModel(
             SettingsRow.SCREEN_MODE -> cycleScreenMode(forward = true)
             SettingsRow.SWAP_DISPLAYS -> toggleSwapDisplays()
             SettingsRow.DEFAULT_HOME -> _effects.tryEmit(SettingsUiEffect.RequestDefaultHomeRole)
-            SettingsRow.OVERLAY_PERMISSION -> {
-                systemBridge.openOverlayPermissionSettings()
-            }
-            SettingsRow.BRIGHTNESS_PERMISSION -> {
-                systemBridge.openWriteSettingsPermission()
-            }
+            SettingsRow.OVERLAY_PERMISSION -> systemBridge.openOverlayPermissionSettings()
+            SettingsRow.BRIGHTNESS_PERMISSION -> systemBridge.openWriteSettingsPermission()
             SettingsRow.ROM_FOLDER -> _effects.tryEmit(SettingsUiEffect.LaunchSafFolderPicker)
+            SettingsRow.SCAN_ROMS -> scanRomFolder()
+            SettingsRow.EMULATOR_PROFILES -> _uiState.update { it.copy(showEmulatorDialog = true) }
+            SettingsRow.SCRAPE_ARTWORK -> scrapeMissingArtwork()
+            SettingsRow.STEAMGRIDDB_KEY -> _uiState.update { it.copy(showSteamGridKeyDialog = true) }
+            SettingsRow.CLEAR_ARTWORK_CACHE -> clearArtworkCache()
+            SettingsRow.CHECK_UPDATES -> handleCheckOrInstallUpdate()
+            SettingsRow.INCLUDE_PRERELEASES -> toggleIncludePrereleases()
+            SettingsRow.WHATS_NEW -> openWhatsNew()
             SettingsRow.PREVIEW_CARDS -> togglePreviewPlaceholders()
             SettingsRow.HAPTICS -> toggleHaptics()
         }
@@ -207,6 +327,16 @@ class SettingsViewModel(
         }
     }
 
+    fun toggleIncludePrereleases() {
+        val next = !_uiState.value.preferences.includePrereleases
+        viewModelScope.launch {
+            preferencesDataSource.setIncludePrereleases(next)
+        }
+        coordinator.postMessage(
+            if (next) "Pre-release updates enabled." else "Switched to stable releases only."
+        )
+    }
+
     fun togglePreviewPlaceholders() {
         val next = !_uiState.value.preferences.showLayoutPreviewPlaceholders
         viewModelScope.launch {
@@ -225,13 +355,205 @@ class SettingsViewModel(
         if (uriString.isNullOrBlank()) return
         viewModelScope.launch {
             preferencesDataSource.setRomRootFolderUri(uriString)
+            coordinator.postMessage("ROM folder saved. Scanning games...")
+            scanRomFolder()
         }
-        coordinator.postMessage("Saved ROM root folder for Pass 2.")
+    }
+
+    fun scanRomFolder() {
+        if (_uiState.value.isScanningRoms) return
+        _uiState.update { it.copy(isScanningRoms = true, romScanSummary = "Scanning...") }
+        viewModelScope.launch {
+            safRomScanner.scanConfiguredFolder()
+                .onSuccess { result ->
+                    val summary = "${result.gamesFound} games across ${result.consolesFound} systems"
+                    _uiState.update { it.copy(isScanningRoms = false, romScanSummary = summary) }
+                    coordinator.postMessage("Scan complete: $summary.")
+                    if (result.newlyAddedGames > 0) {
+                        scrapeMissingArtwork()
+                    }
+                }
+                .onFailure { err ->
+                    val msg = err.message ?: "ROM scan failed."
+                    _uiState.update { it.copy(isScanningRoms = false, romScanSummary = msg) }
+                    coordinator.postMessage(msg)
+                }
+        }
+    }
+
+    fun scrapeMissingArtwork() {
+        if (_uiState.value.isScrapingArtwork) return
+        viewModelScope.launch {
+            val games = gameDao.getAllOnce().map { it.toModel() }
+            if (games.isEmpty()) {
+                coordinator.postMessage("Scan your ROM folder first before syncing cover art.")
+                return@launch
+            }
+            _uiState.update { it.copy(isScrapingArtwork = true, artworkStatus = "0/${games.size}") }
+            val summary = artworkScraper.scrapeMissingForGames(
+                games = games,
+                onGameUpdated = { gameId, boxUri, heroUri ->
+                    gameDao.updateArtwork(gameId, boxUri, heroUri)
+                },
+                onProgress = { completed, total ->
+                    _uiState.update { it.copy(artworkStatus = "$completed/$total") }
+                }
+            )
+            _uiState.update {
+                it.copy(
+                    isScrapingArtwork = false,
+                    artworkStatus = "Updated ${summary.updated}/${summary.processed}"
+                )
+            }
+            refreshArtworkCacheStats()
+            coordinator.postMessage("Artwork sync finished (${summary.updated} updated).")
+        }
+    }
+
+    fun clearArtworkCache() {
+        viewModelScope.launch {
+            artworkScraper.clearOfflineCache()
+            val games = gameDao.getAllOnce()
+            games.forEach { game ->
+                val clearedBox = if (game.boxArtUrl?.startsWith("file://") == true) null else game.boxArtUrl
+                val clearedHero = if (game.heroArtUrl?.startsWith("file://") == true) null else game.heroArtUrl
+                if (clearedBox != game.boxArtUrl || clearedHero != game.heroArtUrl) {
+                    gameDao.updateArtwork(game.id, clearedBox, clearedHero)
+                }
+            }
+            refreshArtworkCacheStats()
+            _uiState.update { it.copy(artworkStatus = "Cache cleared") }
+            coordinator.postMessage("Offline artwork cache cleared.")
+        }
+    }
+
+    fun cycleEmulatorForConsole(consoleId: String, forward: Boolean = true) {
+        val row = _uiState.value.consoleEmulatorRows.firstOrNull { it.consoleId == consoleId } ?: return
+        val options = row.availableOptions
+        if (options.size <= 1) {
+            haptics.boundaryThud()
+            return
+        }
+        val currentIdx = options.indexOfFirst { it.profileId == row.selectedProfileId }.coerceAtLeast(0)
+        val nextIdx = if (forward) (currentIdx + 1) % options.size else (currentIdx - 1 + options.size) % options.size
+        val nextOption = options[nextIdx]
+        haptics.tick()
+        viewModelScope.launch {
+            emulatorProfileDao.setDefaultForConsole(consoleId, nextOption.profileId)
+        }
+    }
+
+    fun dismissEmulatorDialog() {
+        _uiState.update { it.copy(showEmulatorDialog = false) }
+    }
+
+    fun saveSteamGridDbApiKey(apiKey: String) {
+        viewModelScope.launch {
+            preferencesDataSource.setSteamGridDbApiKey(apiKey)
+        }
+        _uiState.update { it.copy(showSteamGridKeyDialog = false) }
+        coordinator.postMessage(
+            if (apiKey.isBlank()) "SteamGridDB API key cleared." else "SteamGridDB API key saved."
+        )
+    }
+
+    fun dismissSteamGridKeyDialog() {
+        _uiState.update { it.copy(showSteamGridKeyDialog = false) }
+    }
+
+    fun handleCheckOrInstallUpdate() {
+        val current = _uiState.value.updateState
+        viewModelScope.launch {
+            when (current) {
+                is UpdateFlowState.UpdateAvailable -> {
+                    appUpdater.downloadUpdateApk(current.info.apkDownloadUrl)
+                        .onSuccess { localPath ->
+                            appUpdater.triggerInstall(localPath)
+                                .onFailure {
+                                    if (appUpdater.flowState.value is UpdateFlowState.NeedsInstallPermission) {
+                                        _effects.tryEmit(SettingsUiEffect.OpenUnknownSourcesSettings)
+                                    }
+                                }
+                        }
+                }
+                is UpdateFlowState.ReadyToInstall -> {
+                    appUpdater.triggerInstall(current.localApkPath)
+                }
+                is UpdateFlowState.NeedsInstallPermission -> {
+                    if (appUpdater.canRequestPackageInstalls()) {
+                        appUpdater.triggerInstall(current.localApkPath)
+                    } else {
+                        _effects.tryEmit(SettingsUiEffect.OpenUnknownSourcesSettings)
+                        coordinator.postMessage("Enable 'Install unknown apps', then tap Update again.")
+                    }
+                }
+                is UpdateFlowState.Downloading,
+                is UpdateFlowState.Verifying,
+                is UpdateFlowState.Checking -> Unit
+                else -> {
+                    appUpdater.checkForUpdate(BuildConfig.VERSION_CODE)
+                        .onSuccess { release ->
+                            if (release == null) {
+                                coordinator.postMessage("You're up to date (v${BuildConfig.VERSION_NAME}).")
+                            } else {
+                                coordinator.postMessage("Update v${release.versionName} ready. Tap again to download.")
+                            }
+                        }
+                        .onFailure { err ->
+                            coordinator.postMessage(err.message ?: "Could not check for updates.")
+                        }
+                }
+            }
+        }
+    }
+
+    fun openWhatsNew() {
+        val markdown = changelogProvider()
+        val section = ChangelogParser.findSectionForVersion(markdown, BuildConfig.VERSION_NAME)
+        if (section != null) {
+            coordinator.showWhatsNew(section)
+        } else {
+            coordinator.postMessage("No changelog notes found for v${BuildConfig.VERSION_NAME}.")
+        }
     }
 
     fun dismissOverlayPrompt() {
         viewModelScope.launch {
             preferencesDataSource.setOverlayPromptDismissed(true)
+        }
+    }
+
+    private fun refreshArtworkCacheStats() {
+        viewModelScope.launch {
+            val stats = artworkScraper.cacheStats()
+            _uiState.update { it.copy(artworkCacheLabel = stats.formatLabel()) }
+        }
+    }
+
+    private fun buildEmulatorAssignments(profiles: List<EmulatorProfileEntity>): List<ConsoleEmulatorAssignment> {
+        val byConsole = profiles.groupBy { it.consoleId }
+        return consoleCatalog.allSpecs().mapNotNull { spec ->
+            val consoleProfiles = byConsole[spec.info.id].orEmpty()
+            if (consoleProfiles.isEmpty()) return@mapNotNull null
+            val options = consoleProfiles.map { entity ->
+                EmulatorOptionUi(
+                    profileId = entity.id,
+                    displayName = entity.displayName,
+                    packageName = entity.packageName,
+                    isInstalled = emulatorLauncher.isPackageInstalled(entity.packageName)
+                )
+            }
+            val selectedEntity = consoleProfiles.firstOrNull { it.isDefault } ?: consoleProfiles.first()
+            val selectedOpt = options.firstOrNull { it.profileId == selectedEntity.id } ?: options.first()
+            ConsoleEmulatorAssignment(
+                consoleId = spec.info.id,
+                consoleName = spec.info.name,
+                shortName = spec.info.shortName,
+                selectedProfileId = selectedOpt.profileId,
+                selectedEmulatorName = selectedOpt.displayName,
+                isInstalled = selectedOpt.isInstalled,
+                availableOptions = options
+            )
         }
     }
 
@@ -255,7 +577,19 @@ class SettingsViewModel(
             }
             SettingsRow.OVERLAY_PERMISSION -> "Only needed if your device blocks launching the Companion window on the second screen."
             SettingsRow.BRIGHTNESS_PERMISSION -> "Allows Quick Panel to adjust system-wide brightness instead of window-only brightness."
-            SettingsRow.ROM_FOLDER -> state.preferences.romRootFolderUri ?: "Not selected yet. Pick a folder now to prepare for Pass 2."
+            SettingsRow.ROM_FOLDER -> state.preferences.romRootFolderUri ?: "Pick a root ROM folder containing system subfolders (e.g., snes, psx, gba)."
+            SettingsRow.SCAN_ROMS -> state.romScanSummary.ifBlank { "Scan your chosen ROM folder into the launcher library." }
+            SettingsRow.EMULATOR_PROFILES -> "Choose which installed emulator launches each console platform."
+            SettingsRow.SCRAPE_ARTWORK -> "Fetch missing box art and title art from Libretro Thumbnails (and optional SteamGridDB)."
+            SettingsRow.STEAMGRIDDB_KEY -> if (state.preferences.steamGridDbApiKey.isNotBlank()) {
+                "Optional API key configured for SteamGridDB hero & box artwork."
+            } else {
+                "Optional: add a SteamGridDB API key for additional hero banners and covers."
+            }
+            SettingsRow.CLEAR_ARTWORK_CACHE -> "Remove locally cached artwork images (${state.artworkCacheLabel})."
+            SettingsRow.CHECK_UPDATES -> "Check GitHub Releases for a newer signed Console Front-End APK."
+            SettingsRow.INCLUDE_PRERELEASES -> "Include alpha pre-release builds when checking for updates."
+            SettingsRow.WHATS_NEW -> "Read release notes for v${state.versionName} offline anytime."
             SettingsRow.PREVIEW_CARDS -> "Toggle local UI layout-preview Console and Game slots on Home and Library."
             SettingsRow.HAPTICS -> "Subtle controller micro-detents on D-pad movement and button presses."
         }
@@ -270,4 +604,12 @@ class SettingsViewModel(
             )
         )
     }
+
+    private data class CombinedSettingsData(
+        val prefs: LauncherPreferences,
+        val display: DisplayEnvironmentState,
+        val status: SystemStatusSnapshot,
+        val updateState: UpdateFlowState,
+        val assignments: List<ConsoleEmulatorAssignment>
+    )
 }

@@ -4,6 +4,7 @@ import com.kvn92.androidfrontend.core.input.ControllerCommand
 import com.kvn92.androidfrontend.core.input.ControllerInputRouter
 import com.kvn92.androidfrontend.core.input.HapticFeedbackController
 import com.kvn92.androidfrontend.core.system.AndroidSystemBridge
+import com.kvn92.androidfrontend.core.system.ChangelogSection
 import com.kvn92.androidfrontend.data.model.FocusedItemPreview
 import com.kvn92.androidfrontend.data.model.LauncherHub
 import kotlinx.coroutines.CoroutineScope
@@ -45,6 +46,12 @@ class LauncherSessionCoordinator(
 
     private val _focusedPreview = MutableStateFlow<FocusedItemPreview?>(null)
     val focusedPreview: StateFlow<FocusedItemPreview?> = _focusedPreview.asStateFlow()
+
+    private val _whatsNewSection = MutableStateFlow<ChangelogSection?>(null)
+    val whatsNewSection: StateFlow<ChangelogSection?> = _whatsNewSection.asStateFlow()
+
+    private val _whatsNewDismissedEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+    val whatsNewDismissedEvents: SharedFlow<Unit> = _whatsNewDismissedEvents.asSharedFlow()
 
     private val _statusMessage = MutableSharedFlow<String>(extraBufferCapacity = 16)
     val statusMessage: SharedFlow<String> = _statusMessage.asSharedFlow()
@@ -124,7 +131,33 @@ class LauncherSessionCoordinator(
         }
     }
 
+    fun showWhatsNew(section: ChangelogSection) {
+        _isQuickPanelOpen.value = false
+        _whatsNewSection.value = section
+    }
+
+    fun dismissWhatsNew() {
+        if (_whatsNewSection.value == null) return
+        _whatsNewSection.value = null
+        _whatsNewDismissedEvents.tryEmit(Unit)
+    }
+
     private fun handleCommand(command: ControllerCommand) {
+        if (_whatsNewSection.value != null) {
+            when (command) {
+                ControllerCommand.CONFIRM -> {
+                    haptics.confirm()
+                    dismissWhatsNew()
+                }
+                ControllerCommand.BACK -> {
+                    haptics.back()
+                    dismissWhatsNew()
+                }
+                else -> Unit
+            }
+            return
+        }
+
         if (command == ControllerCommand.HOME) {
             haptics.confirm()
             requestHomeRestore("Virtual/Hardware Home")

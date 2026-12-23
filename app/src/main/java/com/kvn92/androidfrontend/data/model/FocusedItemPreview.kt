@@ -14,5 +14,7 @@ data class FocusedItemPreview(
     val playTimeMinutes: Int = 0,
     val isFavorite: Boolean = false,
     val canLaunch: Boolean = false,
-    val launchTargetId: String? = null
+    val launchTargetId: String? = null,
+    val artUrl: String? = null,
+    val emulatorLabel: String? = null
 )
