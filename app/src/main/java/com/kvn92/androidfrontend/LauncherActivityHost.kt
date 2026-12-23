@@ -69,6 +69,10 @@ fun BoundPrimarySurface(
         onDismissEmulatorDialog = container.settingsViewModel::dismissEmulatorDialog,
         onSaveSteamGridKey = container.settingsViewModel::saveSteamGridDbApiKey,
         onDismissSteamGridKeyDialog = container.settingsViewModel::dismissSteamGridKeyDialog,
+        onSaveRommConfig = container.settingsViewModel::saveRommConfig,
+        onDismissRommDialog = container.settingsViewModel::dismissRommDialog,
+        onSaveRaConfig = container.settingsViewModel::saveRetroAchievementsConfig,
+        onDismissRaDialog = container.settingsViewModel::dismissRaDialog,
         modifier = modifier
     )
 }

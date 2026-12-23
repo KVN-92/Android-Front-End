@@ -35,7 +35,13 @@ data class LauncherPreferences(
     val includePrereleases: Boolean = true,
     val steamGridDbApiKey: String = "",
     val lastRomScanEpochMs: Long = 0L,
-    val lastUpdateCheckEpochMs: Long = 0L
+    val lastUpdateCheckEpochMs: Long = 0L,
+    val rommBaseUrl: String = "",
+    val rommApiToken: String = "",
+    val lastRommSyncEpochMs: Long = 0L,
+    val raUsername: String = "",
+    val raApiKey: String = "",
+    val lastRaSyncEpochMs: Long = 0L
 )
 
 class LauncherPreferencesDataSource(context: Context) {
@@ -54,6 +60,12 @@ class LauncherPreferencesDataSource(context: Context) {
         val STEAMGRIDDB_API_KEY = stringPreferencesKey("steamgriddb_api_key")
         val LAST_ROM_SCAN_EPOCH_MS = longPreferencesKey("last_rom_scan_epoch_ms")
         val LAST_UPDATE_CHECK_EPOCH_MS = longPreferencesKey("last_update_check_epoch_ms")
+        val ROMM_BASE_URL = stringPreferencesKey("romm_base_url")
+        val ROMM_API_TOKEN = stringPreferencesKey("romm_api_token")
+        val LAST_ROMM_SYNC_EPOCH_MS = longPreferencesKey("last_romm_sync_epoch_ms")
+        val RA_USERNAME = stringPreferencesKey("ra_username")
+        val RA_API_KEY = stringPreferencesKey("ra_api_key")
+        val LAST_RA_SYNC_EPOCH_MS = longPreferencesKey("last_ra_sync_epoch_ms")
     }
 
     val preferencesFlow: Flow<LauncherPreferences> = dataStore.data
@@ -77,7 +89,13 @@ class LauncherPreferencesDataSource(context: Context) {
                 includePrereleases = prefs[Keys.INCLUDE_PRERELEASES] ?: true,
                 steamGridDbApiKey = prefs[Keys.STEAMGRIDDB_API_KEY] ?: "",
                 lastRomScanEpochMs = prefs[Keys.LAST_ROM_SCAN_EPOCH_MS] ?: 0L,
-                lastUpdateCheckEpochMs = prefs[Keys.LAST_UPDATE_CHECK_EPOCH_MS] ?: 0L
+                lastUpdateCheckEpochMs = prefs[Keys.LAST_UPDATE_CHECK_EPOCH_MS] ?: 0L,
+                rommBaseUrl = prefs[Keys.ROMM_BASE_URL] ?: "",
+                rommApiToken = prefs[Keys.ROMM_API_TOKEN] ?: "",
+                lastRommSyncEpochMs = prefs[Keys.LAST_ROMM_SYNC_EPOCH_MS] ?: 0L,
+                raUsername = prefs[Keys.RA_USERNAME] ?: "",
+                raApiKey = prefs[Keys.RA_API_KEY] ?: "",
+                lastRaSyncEpochMs = prefs[Keys.LAST_RA_SYNC_EPOCH_MS] ?: 0L
             )
         }
 
@@ -139,5 +157,31 @@ class LauncherPreferencesDataSource(context: Context) {
 
     suspend fun setLastUpdateCheckEpochMs(timestampMs: Long) {
         dataStore.edit { it[Keys.LAST_UPDATE_CHECK_EPOCH_MS] = timestampMs }
+    }
+
+    suspend fun setRommConfig(baseUrl: String, apiToken: String) {
+        val cleanUrl = baseUrl.trim()
+        val cleanToken = apiToken.trim()
+        dataStore.edit {
+            if (cleanUrl.isEmpty()) it.remove(Keys.ROMM_BASE_URL) else it[Keys.ROMM_BASE_URL] = cleanUrl
+            if (cleanToken.isEmpty()) it.remove(Keys.ROMM_API_TOKEN) else it[Keys.ROMM_API_TOKEN] = cleanToken
+        }
+    }
+
+    suspend fun setLastRommSyncEpochMs(timestampMs: Long) {
+        dataStore.edit { it[Keys.LAST_ROMM_SYNC_EPOCH_MS] = timestampMs }
+    }
+
+    suspend fun setRetroAchievementsConfig(username: String, apiKey: String) {
+        val cleanUser = username.trim()
+        val cleanKey = apiKey.trim()
+        dataStore.edit {
+            if (cleanUser.isEmpty()) it.remove(Keys.RA_USERNAME) else it[Keys.RA_USERNAME] = cleanUser
+            if (cleanKey.isEmpty()) it.remove(Keys.RA_API_KEY) else it[Keys.RA_API_KEY] = cleanKey
+        }
+    }
+
+    suspend fun setLastRaSyncEpochMs(timestampMs: Long) {
+        dataStore.edit { it[Keys.LAST_RA_SYNC_EPOCH_MS] = timestampMs }
     }
 }

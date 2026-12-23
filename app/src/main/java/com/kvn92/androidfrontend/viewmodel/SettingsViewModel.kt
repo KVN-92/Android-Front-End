@@ -1,5 +1,6 @@
 package com.kvn92.androidfrontend.viewmodel
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kvn92.androidfrontend.BuildConfig
@@ -11,10 +12,12 @@ import com.kvn92.androidfrontend.core.input.HapticFeedbackController
 import com.kvn92.androidfrontend.core.system.AndroidSystemBridge
 import com.kvn92.androidfrontend.core.system.ChangelogParser
 import com.kvn92.androidfrontend.core.system.EmulatorLauncher
+import com.kvn92.androidfrontend.core.system.LauncherBackupManager
 import com.kvn92.androidfrontend.core.system.SafRomScanner
 import com.kvn92.androidfrontend.core.system.SystemStatusSnapshot
 import com.kvn92.androidfrontend.data.local.LauncherPreferences
 import com.kvn92.androidfrontend.data.local.LauncherPreferencesDataSource
+import com.kvn92.androidfrontend.data.local.dao.ConsoleDao
 import com.kvn92.androidfrontend.data.local.dao.EmulatorProfileDao
 import com.kvn92.androidfrontend.data.local.dao.GameDao
 import com.kvn92.androidfrontend.data.local.entity.EmulatorProfileEntity
@@ -24,6 +27,8 @@ import com.kvn92.androidfrontend.data.model.LauncherHub
 import com.kvn92.androidfrontend.data.model.ScreenModePreference
 import com.kvn92.androidfrontend.data.remote.impl.BuiltInConsoleCatalog
 import com.kvn92.androidfrontend.data.remote.impl.GitHubAppUpdater
+import com.kvn92.androidfrontend.data.remote.impl.HttpRetroAchievementsClient
+import com.kvn92.androidfrontend.data.remote.impl.HttpRommClient
 import com.kvn92.androidfrontend.data.remote.impl.LayeredArtworkScraper
 import com.kvn92.androidfrontend.data.remote.impl.UpdateFlowState
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -45,9 +50,14 @@ enum class SettingsRow(val title: String) {
     ROM_FOLDER("ROM Root Folder (SAF)"),
     SCAN_ROMS("Scan ROM Folder"),
     EMULATOR_PROFILES("Emulator Profiles"),
+    ROMM_SERVER("RomM Server & Token"),
+    ROMM_SYNC("Sync RomM Library"),
+    RETRO_ACHIEVEMENTS("RetroAchievements Account"),
     SCRAPE_ARTWORK("Sync / Scrape Missing Artwork"),
     STEAMGRIDDB_KEY("SteamGridDB API Key"),
     CLEAR_ARTWORK_CACHE("Clear Offline Artwork Cache"),
+    BACKUP_EXPORT("Export Backup (JSON)"),
+    BACKUP_RESTORE("Restore Backup (JSON)"),
     CHECK_UPDATES("Check for App Updates"),
     INCLUDE_PRERELEASES("Include Pre-Releases"),
     WHATS_NEW("What's New (Changelog)"),
@@ -76,6 +86,8 @@ sealed interface SettingsUiEffect {
     data object RequestDefaultHomeRole : SettingsUiEffect
     data object LaunchSafFolderPicker : SettingsUiEffect
     data object OpenUnknownSourcesSettings : SettingsUiEffect
+    data class LaunchBackupExport(val suggestedFileName: String) : SettingsUiEffect
+    data object LaunchBackupImport : SettingsUiEffect
 }
 
 data class SettingsUiState(
@@ -88,6 +100,10 @@ data class SettingsUiState(
     val pass2ServicesConnected: Int = 0,
     val isScanningRoms: Boolean = false,
     val romScanSummary: String = "",
+    val isSyncingRomm: Boolean = false,
+    val rommStatus: String = "",
+    val raStatus: String = "",
+    val backupStatus: String = "",
     val isScrapingArtwork: Boolean = false,
     val artworkStatus: String = "",
     val artworkCacheLabel: String = "0 cached",
@@ -95,7 +111,9 @@ data class SettingsUiState(
     val consoleEmulatorRows: List<ConsoleEmulatorAssignment> = emptyList(),
     val showEmulatorDialog: Boolean = false,
     val emulatorDialogFocusedIndex: Int = 0,
-    val showSteamGridKeyDialog: Boolean = false
+    val showSteamGridKeyDialog: Boolean = false,
+    val showRommDialog: Boolean = false,
+    val showRaDialog: Boolean = false
 )
 
 class SettingsViewModel(
@@ -109,9 +127,13 @@ class SettingsViewModel(
     private val safRomScanner: SafRomScanner,
     private val emulatorLauncher: EmulatorLauncher,
     private val emulatorProfileDao: EmulatorProfileDao,
+    private val consoleDao: ConsoleDao,
     private val gameDao: GameDao,
     private val artworkScraper: LayeredArtworkScraper,
     private val appUpdater: GitHubAppUpdater,
+    private val rommClient: HttpRommClient,
+    private val retroAchievementsClient: HttpRetroAchievementsClient,
+    private val backupManager: LauncherBackupManager,
     private val changelogProvider: () -> String
 ) : ViewModel(), HubInputHandler {
 
@@ -159,6 +181,15 @@ class SettingsViewModel(
             }
         }
 
+        viewModelScope.launch {
+            retroAchievementsClient.profileFeed.collect { feed ->
+                if (feed != null) {
+                    val rankPart = feed.rank?.let { " • Rank #$it" }.orEmpty()
+                    _uiState.update { it.copy(raStatus = "${feed.username} • ${feed.totalPoints} pts$rankPart") }
+                }
+            }
+        }
+
         refreshArtworkCacheStats()
     }
 
@@ -179,12 +210,20 @@ class SettingsViewModel(
             dismissSteamGridKeyDialog()
             return true
         }
+        if (state.showRommDialog) {
+            dismissRommDialog()
+            return true
+        }
+        if (state.showRaDialog) {
+            dismissRaDialog()
+            return true
+        }
         return false
     }
 
     override fun onDirectionOrConfirm(command: ControllerCommand) {
         val state = _uiState.value
-        if (state.showSteamGridKeyDialog) return
+        if (state.showSteamGridKeyDialog || state.showRommDialog || state.showRaDialog) return
 
         if (state.showEmulatorDialog) {
             handleEmulatorDialogCommand(command)
@@ -233,7 +272,7 @@ class SettingsViewModel(
 
     override fun onSecondaryAction(command: ControllerCommand) {
         val state = _uiState.value
-        if (state.showEmulatorDialog || state.showSteamGridKeyDialog) return
+        if (state.showEmulatorDialog || state.showSteamGridKeyDialog || state.showRommDialog || state.showRaDialog) return
 
         val rows = SettingsRow.entries
         val idx = state.focusedIndex
@@ -301,9 +340,16 @@ class SettingsViewModel(
             SettingsRow.ROM_FOLDER -> _effects.tryEmit(SettingsUiEffect.LaunchSafFolderPicker)
             SettingsRow.SCAN_ROMS -> scanRomFolder()
             SettingsRow.EMULATOR_PROFILES -> _uiState.update { it.copy(showEmulatorDialog = true) }
+            SettingsRow.ROMM_SERVER -> _uiState.update { it.copy(showRommDialog = true) }
+            SettingsRow.ROMM_SYNC -> syncRommLibrary()
+            SettingsRow.RETRO_ACHIEVEMENTS -> _uiState.update { it.copy(showRaDialog = true) }
             SettingsRow.SCRAPE_ARTWORK -> scrapeMissingArtwork()
             SettingsRow.STEAMGRIDDB_KEY -> _uiState.update { it.copy(showSteamGridKeyDialog = true) }
             SettingsRow.CLEAR_ARTWORK_CACHE -> clearArtworkCache()
+            SettingsRow.BACKUP_EXPORT -> _effects.tryEmit(
+                SettingsUiEffect.LaunchBackupExport("console-frontend-backup.json")
+            )
+            SettingsRow.BACKUP_RESTORE -> _effects.tryEmit(SettingsUiEffect.LaunchBackupImport)
             SettingsRow.CHECK_UPDATES -> handleCheckOrInstallUpdate()
             SettingsRow.INCLUDE_PRERELEASES -> toggleIncludePrereleases()
             SettingsRow.WHATS_NEW -> openWhatsNew()
@@ -381,12 +427,138 @@ class SettingsViewModel(
         }
     }
 
+    fun saveRommConfig(baseUrl: String, apiToken: String) {
+        val trimmedUrl = baseUrl.trim()
+        val trimmedToken = apiToken.trim()
+        _uiState.update { it.copy(showRommDialog = false) }
+        viewModelScope.launch {
+            preferencesDataSource.setRommConfig(trimmedUrl, trimmedToken)
+            rommClient.configure(trimmedUrl, trimmedToken)
+            if (trimmedUrl.isBlank()) {
+                _uiState.update { it.copy(rommStatus = "Cleared") }
+                coordinator.postMessage("RomM server configuration cleared.")
+                return@launch
+            }
+            _uiState.update { it.copy(rommStatus = "Testing connection...") }
+            rommClient.ping()
+                .onSuccess {
+                    _uiState.update { it.copy(rommStatus = "Connected") }
+                    coordinator.postMessage("Connected to RomM server!")
+                }
+                .onFailure { err ->
+                    val msg = err.message ?: "Could not reach RomM server."
+                    _uiState.update { it.copy(rommStatus = msg) }
+                    coordinator.postMessage(msg)
+                }
+        }
+    }
+
+    fun dismissRommDialog() {
+        _uiState.update { it.copy(showRommDialog = false) }
+    }
+
+    fun syncRommLibrary() {
+        if (_uiState.value.isSyncingRomm) return
+        val prefs = _uiState.value.preferences
+        if (prefs.rommBaseUrl.isBlank()) {
+            _uiState.update { it.copy(showRommDialog = true) }
+            return
+        }
+        _uiState.update { it.copy(isSyncingRomm = true, rommStatus = "Starting sync...") }
+        viewModelScope.launch {
+            rommClient.configure(prefs.rommBaseUrl, prefs.rommApiToken)
+            rommClient.syncLibraryToRoom(
+                consoleDao = consoleDao,
+                gameDao = gameDao,
+                onProgress = { msg -> _uiState.update { it.copy(rommStatus = msg) } }
+            ).onSuccess { summary ->
+                val text = "${summary.romsSynced} ROMs across ${summary.platformsSynced} platforms (${summary.coversCached} covers cached)"
+                _uiState.update { it.copy(isSyncingRomm = false, rommStatus = text) }
+                refreshArtworkCacheStats()
+                coordinator.postMessage("RomM synced: ${summary.romsSynced} ROMs.")
+            }.onFailure { err ->
+                val msg = err.message ?: "RomM sync failed."
+                _uiState.update { it.copy(isSyncingRomm = false, rommStatus = msg) }
+                coordinator.postMessage(msg)
+            }
+        }
+    }
+
+    fun saveRetroAchievementsConfig(username: String, apiKey: String) {
+        val cleanUser = username.trim()
+        val cleanKey = apiKey.trim()
+        _uiState.update { it.copy(showRaDialog = false) }
+        viewModelScope.launch {
+            preferencesDataSource.setRetroAchievementsConfig(cleanUser, cleanKey)
+            retroAchievementsClient.configure(cleanUser, cleanKey)
+            if (cleanUser.isBlank() || cleanKey.isBlank()) {
+                _uiState.update { it.copy(raStatus = "Not connected") }
+                coordinator.postMessage("RetroAchievements account cleared.")
+                return@launch
+            }
+            _uiState.update { it.copy(raStatus = "Syncing profile...") }
+            retroAchievementsClient.fetchUserSummary()
+                .onSuccess { summary ->
+                    val rankText = summary.rank?.let { " • #$it" }.orEmpty()
+                    _uiState.update { it.copy(raStatus = "${summary.username} • ${summary.totalPoints} pts$rankText") }
+                    coordinator.postMessage("Signed in to RetroAchievements as ${summary.username}.")
+                }
+                .onFailure { err ->
+                    val msg = err.message ?: "RetroAchievements sync failed."
+                    _uiState.update { it.copy(raStatus = msg) }
+                    coordinator.postMessage(msg)
+                }
+        }
+    }
+
+    fun dismissRaDialog() {
+        _uiState.update { it.copy(showRaDialog = false) }
+    }
+
+    fun onExportBackupUriSelected(uriString: String?) {
+        if (uriString.isNullOrBlank()) return
+        val uri = runCatching { Uri.parse(uriString) }.getOrNull() ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(backupStatus = "Exporting...") }
+            backupManager.exportToUri(uri)
+                .onSuccess { summary ->
+                    val text = "Saved ${summary.gameCount} games, ${summary.emulatorDefaultCount} emulators"
+                    _uiState.update { it.copy(backupStatus = text) }
+                    coordinator.postMessage("Backup exported successfully.")
+                }
+                .onFailure { err ->
+                    val msg = err.message ?: "Backup export failed."
+                    _uiState.update { it.copy(backupStatus = msg) }
+                    coordinator.postMessage(msg)
+                }
+        }
+    }
+
+    fun onRestoreBackupUriSelected(uriString: String?) {
+        if (uriString.isNullOrBlank()) return
+        val uri = runCatching { Uri.parse(uriString) }.getOrNull() ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(backupStatus = "Restoring...") }
+            backupManager.restoreFromUri(uri)
+                .onSuccess { summary ->
+                    val text = "Restored ${summary.gamesUpdated} games, ${summary.emulatorDefaultsRestored} emulators"
+                    _uiState.update { it.copy(backupStatus = text) }
+                    coordinator.postMessage("Backup restored ($text).")
+                }
+                .onFailure { err ->
+                    val msg = err.message ?: "Backup restore failed."
+                    _uiState.update { it.copy(backupStatus = msg) }
+                    coordinator.postMessage(msg)
+                }
+        }
+    }
+
     fun scrapeMissingArtwork() {
         if (_uiState.value.isScrapingArtwork) return
         viewModelScope.launch {
             val games = gameDao.getAllOnce().map { it.toModel() }
             if (games.isEmpty()) {
-                coordinator.postMessage("Scan your ROM folder first before syncing cover art.")
+                coordinator.postMessage("Scan your ROM folder or sync RomM first.")
                 return@launch
             }
             _uiState.update { it.copy(isScrapingArtwork = true, artworkStatus = "0/${games.size}") }
@@ -580,6 +752,9 @@ class SettingsViewModel(
             SettingsRow.ROM_FOLDER -> state.preferences.romRootFolderUri ?: "Pick a root ROM folder containing system subfolders (e.g., snes, psx, gba)."
             SettingsRow.SCAN_ROMS -> state.romScanSummary.ifBlank { "Scan your chosen ROM folder into the launcher library." }
             SettingsRow.EMULATOR_PROFILES -> "Choose which installed emulator launches each console platform."
+            SettingsRow.ROMM_SERVER -> state.preferences.rommBaseUrl.ifBlank { "Enter your self-hosted RomM URL and read-only Client API Token." }
+            SettingsRow.ROMM_SYNC -> state.rommStatus.ifBlank { "Sync platforms, metadata, and offline covers from your RomM server." }
+            SettingsRow.RETRO_ACHIEVEMENTS -> state.raStatus.ifBlank { "Sign in with your RetroAchievements username and Web API key." }
             SettingsRow.SCRAPE_ARTWORK -> "Fetch missing box art and title art from Libretro Thumbnails (and optional SteamGridDB)."
             SettingsRow.STEAMGRIDDB_KEY -> if (state.preferences.steamGridDbApiKey.isNotBlank()) {
                 "Optional API key configured for SteamGridDB hero & box artwork."
@@ -587,6 +762,8 @@ class SettingsViewModel(
                 "Optional: add a SteamGridDB API key for additional hero banners and covers."
             }
             SettingsRow.CLEAR_ARTWORK_CACHE -> "Remove locally cached artwork images (${state.artworkCacheLabel})."
+            SettingsRow.BACKUP_EXPORT -> "Save settings, emulator picks, favorites, and play time as JSON (API keys excluded)."
+            SettingsRow.BACKUP_RESTORE -> "Restore a saved JSON backup without overwriting your API keys."
             SettingsRow.CHECK_UPDATES -> "Check GitHub Releases for a newer signed Console Front-End APK."
             SettingsRow.INCLUDE_PRERELEASES -> "Include alpha pre-release builds when checking for updates."
             SettingsRow.WHATS_NEW -> "Read release notes for v${state.versionName} offline anytime."

@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [v0.1.0-alpha.6] - 2026-12-23
+
+- Added **RomM** server integration using a read-only Client API Token: test and save your server in Settings, sync systems, descriptions, and offline cover artwork, and see cloud-hosted games marked with a `CLOUD` badge.
+- Added one-tap **Download & Play** for RomM cloud games from Home, Library, and the Companion screen, saving downloaded games into your chosen ROM folder and keeping them safe across local rescans.
+- Added **RetroAchievements** account syncing in Settings to display your username, points, rank, latest achievement, and matching game progress right on the Companion screen.
+- Added **JSON backup export and restore** in Settings so you can safely save and restore your display preferences, emulator picks, pinned apps, favorites, and play time (private API keys and tokens are never included in backups).
+- Completed all 5/5 Pass 2 service integrations (`RomM`, `RetroAchievements`, `Artwork`, `Catalog`, and `Updater`).
+
 ## [v0.1.0-alpha.5] - 2026-12-23
 
 - Added a built-in catalog for 20 classic and modern gaming systems with release years, makers, descriptions, and common folder names.

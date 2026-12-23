@@ -10,12 +10,15 @@ import com.kvn92.androidfrontend.core.system.AndroidSystemBridge
 import com.kvn92.androidfrontend.core.system.ChangelogParser
 import com.kvn92.androidfrontend.core.system.EmulatorLauncher
 import com.kvn92.androidfrontend.core.system.EmulatorPresetCatalog
+import com.kvn92.androidfrontend.core.system.LauncherBackupManager
 import com.kvn92.androidfrontend.core.system.PlaySessionTracker
 import com.kvn92.androidfrontend.core.system.SafRomScanner
 import com.kvn92.androidfrontend.data.local.LauncherDatabase
 import com.kvn92.androidfrontend.data.local.LauncherPreferencesDataSource
 import com.kvn92.androidfrontend.data.remote.impl.BuiltInConsoleCatalog
 import com.kvn92.androidfrontend.data.remote.impl.GitHubAppUpdater
+import com.kvn92.androidfrontend.data.remote.impl.HttpRetroAchievementsClient
+import com.kvn92.androidfrontend.data.remote.impl.HttpRommClient
 import com.kvn92.androidfrontend.data.remote.impl.LayeredArtworkScraper
 import com.kvn92.androidfrontend.viewmodel.AppsViewModel
 import com.kvn92.androidfrontend.viewmodel.CompanionViewModel
@@ -60,10 +63,22 @@ class AppContainer(context: Context) {
         httpClient = httpClient,
         preferencesDataSource = preferencesDataSource
     )
+    val rommClient = HttpRommClient(
+        context = appContext,
+        httpClient = httpClient,
+        diskCache = artworkDiskCache,
+        consoleCatalog = consoleCatalog,
+        preferencesDataSource = preferencesDataSource
+    )
+    val retroAchievementsClient = HttpRetroAchievementsClient(
+        httpClient = httpClient,
+        preferencesDataSource = preferencesDataSource
+    )
 
-    // Pass 2A connects ConsoleCatalog, ArtworkScraper, and AppUpdater (3/5).
-    // RommClient and RetroAchievementsClient stay null until Pass 2B.
+    // Pass 2B completes all 5/5 remote service integrations.
     val remoteServicesRegistry = RemoteServicesRegistry(
+        rommClient = rommClient,
+        retroAchievementsClient = retroAchievementsClient,
         artworkScraper = artworkScraper,
         consoleCatalog = consoleCatalog,
         appUpdater = appUpdater
@@ -89,6 +104,13 @@ class AppContainer(context: Context) {
     val playSessionTracker = PlaySessionTracker(
         gameDao = database.gameDao()
     )
+    val backupManager = LauncherBackupManager(
+        context = appContext,
+        preferencesDataSource = preferencesDataSource,
+        gameDao = database.gameDao(),
+        emulatorProfileDao = database.emulatorProfileDao(),
+        shortcutDao = database.shortcutDao()
+    )
 
     val sessionCoordinator = LauncherSessionCoordinator(
         inputRouter = inputRouter,
@@ -107,7 +129,9 @@ class AppContainer(context: Context) {
             preferencesDataSource = preferencesDataSource,
             emulatorLauncher = emulatorLauncher,
             playSessionTracker = playSessionTracker,
-            artworkScraper = artworkScraper
+            artworkScraper = artworkScraper,
+            rommClient = rommClient,
+            retroAchievementsClient = retroAchievementsClient
         )
     }
 
@@ -123,6 +147,8 @@ class AppContainer(context: Context) {
             preferencesDataSource = preferencesDataSource,
             emulatorLauncher = emulatorLauncher,
             playSessionTracker = playSessionTracker,
+            rommClient = rommClient,
+            retroAchievementsClient = retroAchievementsClient,
             onOpenConsoleInLibrary = { consoleId -> libraryViewModel.openConsole(consoleId) }
         )
     }
@@ -148,7 +174,8 @@ class AppContainer(context: Context) {
         CompanionViewModel(
             coordinator = sessionCoordinator,
             systemBridge = systemBridge,
-            dualScreenEngine = dualScreenEngine
+            dualScreenEngine = dualScreenEngine,
+            retroAchievementsClient = retroAchievementsClient
         )
     }
 
@@ -164,9 +191,13 @@ class AppContainer(context: Context) {
             safRomScanner = safRomScanner,
             emulatorLauncher = emulatorLauncher,
             emulatorProfileDao = database.emulatorProfileDao(),
+            consoleDao = database.consoleDao(),
             gameDao = database.gameDao(),
             artworkScraper = artworkScraper,
             appUpdater = appUpdater,
+            rommClient = rommClient,
+            retroAchievementsClient = retroAchievementsClient,
+            backupManager = backupManager,
             changelogProvider = { ChangelogParser.readBundledChangelog(appContext) }
         )
     }
@@ -186,9 +217,20 @@ class AppContainer(context: Context) {
 
     init {
         appScope.launch {
+            var didAttemptInitialRaSync = false
             preferencesDataSource.preferencesFlow.collect { prefs ->
                 haptics.enabled = prefs.hapticsEnabled
                 dualScreenEngine.updatePreferences(prefs)
+                rommClient.configure(prefs.rommBaseUrl, prefs.rommApiToken)
+                retroAchievementsClient.configure(prefs.raUsername, prefs.raApiKey)
+
+                if (!didAttemptInitialRaSync &&
+                    prefs.raUsername.isNotBlank() &&
+                    prefs.raApiKey.isNotBlank()
+                ) {
+                    didAttemptInitialRaSync = true
+                    launch { retroAchievementsClient.fetchUserSummary() }
+                }
             }
         }
 
@@ -206,7 +248,6 @@ class AppContainer(context: Context) {
         appScope.launch {
             val prefs = preferencesDataSource.preferencesFlow.first()
             if (prefs.lastSeenVersionCode == 0) {
-                // Fresh install: silently record current version without popping an upgrade dialog.
                 preferencesDataSource.markVersionSeen(
                     versionCode = BuildConfig.VERSION_CODE,
                     versionName = BuildConfig.VERSION_NAME

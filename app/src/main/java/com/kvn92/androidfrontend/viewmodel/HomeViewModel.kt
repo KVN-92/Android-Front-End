@@ -21,10 +21,15 @@ import com.kvn92.androidfrontend.data.model.ConsoleInfo
 import com.kvn92.androidfrontend.data.model.FocusedItemPreview
 import com.kvn92.androidfrontend.data.model.GameItem
 import com.kvn92.androidfrontend.data.model.LauncherHub
+import com.kvn92.androidfrontend.data.remote.impl.HttpRetroAchievementsClient
+import com.kvn92.androidfrontend.data.remote.impl.HttpRommClient
+import com.kvn92.androidfrontend.data.remote.impl.RetroAchievementsJsonParser
+import com.kvn92.androidfrontend.data.remote.impl.RommJsonParser
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -48,6 +53,8 @@ class HomeViewModel(
     private val preferencesDataSource: LauncherPreferencesDataSource,
     private val emulatorLauncher: EmulatorLauncher,
     private val playSessionTracker: PlaySessionTracker,
+    private val rommClient: HttpRommClient,
+    private val retroAchievementsClient: HttpRetroAchievementsClient,
     private val onOpenConsoleInLibrary: (String) -> Unit
 ) : ViewModel(), HubInputHandler {
 
@@ -112,6 +119,14 @@ class HomeViewModel(
                 val rowCount = rowItemCount(merged, safeRow)
                 val safeCol = if (rowCount > 0) merged.focusedCol.coerceIn(0, rowCount - 1) else 0
                 _uiState.value = merged.copy(focusedRow = safeRow, focusedCol = safeCol)
+                if (coordinator.activeHub.value == LauncherHub.HOME) {
+                    publishCurrentFocus()
+                }
+            }
+        }
+
+        viewModelScope.launch {
+            retroAchievementsClient.profileFeed.collect {
                 if (coordinator.activeHub.value == LauncherHub.HOME) {
                     publishCurrentFocus()
                 }
@@ -338,10 +353,33 @@ class HomeViewModel(
 
     private fun launchGameItem(game: GameItem) {
         viewModelScope.launch {
-            when (val result = emulatorLauncher.launchGame(game)) {
+            val gameToLaunch = if (game.romUri?.startsWith("romm://") == true) {
+                val targetRoot = preferencesDataSource.preferencesFlow.first().romRootFolderUri
+                if (targetRoot.isNullOrBlank()) {
+                    coordinator.postMessage("Select a ROM root folder in Settings before downloading from RomM.")
+                    return@launch
+                }
+                val parsed = RommJsonParser.parseCloudRomUri(game.romUri)
+                if (parsed == null) {
+                    coordinator.postMessage("Invalid RomM link for ${game.title}.")
+                    return@launch
+                }
+                coordinator.postMessage("Downloading ${game.title} from RomM...")
+                val localUri = rommClient.downloadRom(parsed.first, targetRoot)
+                    .getOrElse { err ->
+                        coordinator.postMessage(err.message ?: "Could not download ${game.title}.")
+                        return@launch
+                    }
+                gameDao.updateRomUri(game.id, localUri)
+                game.copy(romUri = localUri)
+            } else {
+                game
+            }
+
+            when (val result = emulatorLauncher.launchGame(gameToLaunch)) {
                 is EmulatorLaunchResult.Launched -> {
-                    playSessionTracker.onGameLaunched(game.id, game.title)
-                    coordinator.postMessage("Launching ${game.title} in ${result.emulatorName}...")
+                    playSessionTracker.onGameLaunched(gameToLaunch.id, gameToLaunch.title)
+                    coordinator.postMessage("Launching ${gameToLaunch.title} in ${result.emulatorName}...")
                 }
                 is EmulatorLaunchResult.NotInstalled -> {
                     coordinator.postMessage(
@@ -394,19 +432,26 @@ class HomeViewModel(
             } else {
                 val game = state.recentGames.getOrNull(state.focusedCol - appsSize)
                 if (game != null) {
+                    val isCloud = game.romUri?.startsWith("romm://") == true
+                    val raMatch = RetroAchievementsJsonParser.findMatchingRecentGame(
+                        retroAchievementsClient.profileFeed.value,
+                        game.title
+                    )
                     FocusedItemPreview(
                         hub = LauncherHub.HOME,
                         title = game.title,
-                        subtitle = if (game.isPreviewPlaceholder) "Preview Box Art Slot" else "Library Game",
+                        subtitle = if (game.isPreviewPlaceholder) "Preview Box Art Slot" else if (isCloud) "RomM Cloud Game" else "Library Game",
                         description = game.description,
-                        badgeText = if (game.isPreviewPlaceholder) "PREVIEW" else "ROM",
+                        badgeText = if (game.isPreviewPlaceholder) "PREVIEW" else if (isCloud) "CLOUD" else "ROM",
                         releaseYear = game.releaseYear,
                         playTimeMinutes = game.playTimeMinutes,
                         isFavorite = game.isFavorite,
                         canLaunch = true,
                         launchTargetId = if (game.isPreviewPlaceholder) "console:${game.consoleId}" else "game:${game.id}",
                         artUrl = game.boxArtUrl ?: game.heroArtUrl,
-                        emulatorLabel = if (game.isPreviewPlaceholder) null else defaultEmulatorsByConsole[game.consoleId]
+                        emulatorLabel = if (game.isPreviewPlaceholder) null else defaultEmulatorsByConsole[game.consoleId],
+                        achievementLabel = raMatch?.let { "RA ${it.unlockedCount}/${it.totalCount}" },
+                        isCloudOnlyRom = isCloud
                     )
                 } else null
             }
@@ -434,7 +479,7 @@ class HomeViewModel(
                 hub = LauncherHub.HOME,
                 title = "Console Front-End",
                 subtitle = "Home Sanctuary",
-                description = "Pick a ROM folder in Settings to populate your library, or launch Android apps from the Apps hub.",
+                description = "Pick a ROM folder or connect RomM in Settings to populate your library.",
                 badgeText = "HOME"
             )
         )

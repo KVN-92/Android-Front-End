@@ -16,5 +16,7 @@ data class FocusedItemPreview(
     val canLaunch: Boolean = false,
     val launchTargetId: String? = null,
     val artUrl: String? = null,
-    val emulatorLabel: String? = null
+    val emulatorLabel: String? = null,
+    val achievementLabel: String? = null,
+    val isCloudOnlyRom: Boolean = false
 )

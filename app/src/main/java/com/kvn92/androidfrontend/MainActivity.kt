@@ -53,6 +53,22 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val backupExportLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            container.settingsViewModel.onExportBackupUriSelected(uri.toString())
+        }
+    }
+
+    private val backupImportLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            container.settingsViewModel.onRestoreBackupUriSelected(uri.toString())
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -85,6 +101,14 @@ class MainActivity : ComponentActivity() {
                     }
                     SettingsUiEffect.OpenUnknownSourcesSettings -> {
                         container.appUpdater.openUnknownAppSourcesSettings()
+                    }
+                    is SettingsUiEffect.LaunchBackupExport -> {
+                        runCatching { backupExportLauncher.launch(effect.suggestedFileName) }
+                            .onFailure { container.sessionCoordinator.postMessage("Backup file picker unavailable.") }
+                    }
+                    SettingsUiEffect.LaunchBackupImport -> {
+                        runCatching { backupImportLauncher.launch(arrayOf("application/json", "*/*")) }
+                            .onFailure { container.sessionCoordinator.postMessage("Backup file picker unavailable.") }
                     }
                 }
             }

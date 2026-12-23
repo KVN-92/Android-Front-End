@@ -17,11 +17,16 @@ import com.kvn92.androidfrontend.data.model.ConsoleInfo
 import com.kvn92.androidfrontend.data.model.FocusedItemPreview
 import com.kvn92.androidfrontend.data.model.GameItem
 import com.kvn92.androidfrontend.data.model.LauncherHub
+import com.kvn92.androidfrontend.data.remote.impl.HttpRetroAchievementsClient
+import com.kvn92.androidfrontend.data.remote.impl.HttpRommClient
 import com.kvn92.androidfrontend.data.remote.impl.LayeredArtworkScraper
+import com.kvn92.androidfrontend.data.remote.impl.RetroAchievementsJsonParser
+import com.kvn92.androidfrontend.data.remote.impl.RommJsonParser
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -45,7 +50,9 @@ class LibraryViewModel(
     private val preferencesDataSource: LauncherPreferencesDataSource,
     private val emulatorLauncher: EmulatorLauncher,
     private val playSessionTracker: PlaySessionTracker,
-    private val artworkScraper: LayeredArtworkScraper
+    private val artworkScraper: LayeredArtworkScraper,
+    private val rommClient: HttpRommClient,
+    private val retroAchievementsClient: HttpRetroAchievementsClient
 ) : ViewModel(), HubInputHandler {
 
     private var allGames: List<GameItem> = emptyList()
@@ -113,6 +120,14 @@ class LibraryViewModel(
                     )
                 }
 
+                if (coordinator.activeHub.value == LauncherHub.LIBRARY) {
+                    publishCurrentFocus()
+                }
+            }
+        }
+
+        viewModelScope.launch {
+            retroAchievementsClient.profileFeed.collect {
                 if (coordinator.activeHub.value == LauncherHub.LIBRARY) {
                     publishCurrentFocus()
                 }
@@ -311,10 +326,33 @@ class LibraryViewModel(
 
     private fun launchGame(game: GameItem) {
         viewModelScope.launch {
-            when (val result = emulatorLauncher.launchGame(game)) {
+            val gameToLaunch = if (game.romUri?.startsWith("romm://") == true) {
+                val targetRoot = preferencesDataSource.preferencesFlow.first().romRootFolderUri
+                if (targetRoot.isNullOrBlank()) {
+                    coordinator.postMessage("Select a ROM root folder in Settings before downloading from RomM.")
+                    return@launch
+                }
+                val parsed = RommJsonParser.parseCloudRomUri(game.romUri)
+                if (parsed == null) {
+                    coordinator.postMessage("Invalid RomM link for ${game.title}.")
+                    return@launch
+                }
+                coordinator.postMessage("Downloading ${game.title} from RomM...")
+                val localUri = rommClient.downloadRom(parsed.first, targetRoot)
+                    .getOrElse { err ->
+                        coordinator.postMessage(err.message ?: "Could not download ${game.title}.")
+                        return@launch
+                    }
+                gameDao.updateRomUri(game.id, localUri)
+                game.copy(romUri = localUri)
+            } else {
+                game
+            }
+
+            when (val result = emulatorLauncher.launchGame(gameToLaunch)) {
                 is EmulatorLaunchResult.Launched -> {
-                    playSessionTracker.onGameLaunched(game.id, game.title)
-                    coordinator.postMessage("Launching ${game.title} in ${result.emulatorName}...")
+                    playSessionTracker.onGameLaunched(gameToLaunch.id, gameToLaunch.title)
+                    coordinator.postMessage("Launching ${gameToLaunch.title} in ${result.emulatorName}...")
                 }
                 is EmulatorLaunchResult.NotInstalled -> {
                     coordinator.postMessage(
@@ -361,19 +399,26 @@ class LibraryViewModel(
         } else {
             val game = state.gamesInConsole.getOrNull(state.focusedIndex)
             game?.let {
+                val isCloud = it.romUri?.startsWith("romm://") == true
+                val raMatch = RetroAchievementsJsonParser.findMatchingRecentGame(
+                    retroAchievementsClient.profileFeed.value,
+                    it.title
+                )
                 FocusedItemPreview(
                     hub = LauncherHub.LIBRARY,
                     title = it.title,
-                    subtitle = selected.name,
+                    subtitle = if (isCloud) "${selected.name} • RomM Cloud" else selected.name,
                     description = it.description,
-                    badgeText = if (it.isPreviewPlaceholder) "SLOT" else selected.shortName,
+                    badgeText = if (it.isPreviewPlaceholder) "SLOT" else if (isCloud) "CLOUD" else selected.shortName,
                     releaseYear = it.releaseYear,
                     playTimeMinutes = it.playTimeMinutes,
                     isFavorite = it.isFavorite,
                     canLaunch = !it.isPreviewPlaceholder,
                     launchTargetId = if (it.isPreviewPlaceholder) null else "game:${it.id}",
                     artUrl = it.boxArtUrl ?: it.heroArtUrl,
-                    emulatorLabel = if (it.isPreviewPlaceholder) null else defaultEmulatorsByConsole[it.consoleId]
+                    emulatorLabel = if (it.isPreviewPlaceholder) null else defaultEmulatorsByConsole[it.consoleId],
+                    achievementLabel = raMatch?.let { m -> "RA ${m.unlockedCount}/${m.totalCount}" },
+                    isCloudOnlyRom = isCloud
                 )
             }
         }
@@ -383,7 +428,7 @@ class LibraryViewModel(
                 hub = LauncherHub.LIBRARY,
                 title = "ROM Library",
                 subtitle = if (state.romRootFolderUri != null) "Folder configured" else "Choose a ROM folder",
-                description = "Pick a ROM root folder in Settings and tap Scan ROMs to fill your library.",
+                description = "Pick a ROM root folder or sync RomM in Settings to fill your library.",
                 badgeText = "LIB"
             )
         )

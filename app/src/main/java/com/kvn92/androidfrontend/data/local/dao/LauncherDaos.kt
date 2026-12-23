@@ -58,6 +58,17 @@ interface GameDao {
     @Query("UPDATE games SET boxArtUrl = :boxArtUrl, heroArtUrl = :heroArtUrl WHERE id = :gameId")
     suspend fun updateArtwork(gameId: String, boxArtUrl: String?, heroArtUrl: String?)
 
+    @Query("UPDATE games SET romUri = :romUri WHERE id = :gameId")
+    suspend fun updateRomUri(gameId: String, romUri: String?)
+
+    @Query("UPDATE games SET isFavorite = :isFavorite, playTimeMinutes = :playTimeMinutes, lastPlayedEpochMs = :lastPlayedEpochMs WHERE id = :gameId")
+    suspend fun restoreUserProgress(
+        gameId: String,
+        isFavorite: Boolean,
+        playTimeMinutes: Int,
+        lastPlayedEpochMs: Long?
+    )
+
     @Query("DELETE FROM games WHERE id NOT IN (:keepIds)")
     suspend fun deleteNotIn(keepIds: List<String>)
 
@@ -88,8 +99,14 @@ interface ShortcutDao {
     @Query("SELECT * FROM app_shortcuts ORDER BY lastLaunchedEpochMs DESC, label ASC")
     fun observeAppShortcuts(): Flow<List<AppShortcutEntity>>
 
+    @Query("SELECT * FROM app_shortcuts")
+    suspend fun getAppShortcutsOnce(): List<AppShortcutEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAppShortcut(shortcut: AppShortcutEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAppShortcuts(shortcuts: List<AppShortcutEntity>)
 
     @Query("UPDATE app_shortcuts SET lastLaunchedEpochMs = :timestampMs WHERE packageName = :packageName")
     suspend fun recordAppLaunch(packageName: String, timestampMs: Long)

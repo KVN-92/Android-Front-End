@@ -31,6 +31,13 @@ class PlaySessionTrackerTest {
             lastLaunchedTs = timestampMs
         }
         override suspend fun updateArtwork(gameId: String, boxArtUrl: String?, heroArtUrl: String?) = Unit
+        override suspend fun updateRomUri(gameId: String, romUri: String?) = Unit
+        override suspend fun restoreUserProgress(
+            gameId: String,
+            isFavorite: Boolean,
+            playTimeMinutes: Int,
+            lastPlayedEpochMs: Long?
+        ) = Unit
         override suspend fun deleteNotIn(keepIds: List<String>) = Unit
         override suspend fun deleteAll() = Unit
     }

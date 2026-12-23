@@ -96,6 +96,21 @@ fun GameBoxArtCard(
                             color = LauncherColors.AccentAmber
                         )
                     }
+                } else if (game.romUri?.startsWith("romm://") == true) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(8.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(LauncherColors.FocusCyanSoft)
+                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = "CLOUD",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = LauncherColors.FocusCyan
+                        )
+                    }
                 }
 
                 if (game.isFavorite) {

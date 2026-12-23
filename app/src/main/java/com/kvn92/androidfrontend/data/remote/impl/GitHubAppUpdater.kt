@@ -6,6 +6,7 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.kvn92.androidfrontend.BuildConfig
+import com.kvn92.androidfrontend.core.json.SimpleJson
 import com.kvn92.androidfrontend.data.local.LauncherPreferencesDataSource
 import com.kvn92.androidfrontend.data.remote.AppUpdater
 import com.kvn92.androidfrontend.data.remote.ReleaseUpdateInfo
@@ -105,7 +106,7 @@ object GitHubReleaseParser {
         currentVersionCode: Int,
         currentVersionName: String
     ): ParsedReleaseCandidate? {
-        val parsed = SimpleJsonReader(jsonArrayText).parseValue() as? List<*> ?: return null
+        val parsed = SimpleJson.parse(jsonArrayText) as? List<*> ?: return null
         for (item in parsed) {
             val obj = item as? Map<String, Any?> ?: continue
             if (obj["draft"] == true) continue
@@ -152,136 +153,6 @@ object GitHubReleaseParser {
             )
         }
         return null
-    }
-}
-
-private class SimpleJsonReader(private val input: String) {
-    private var index = 0
-
-    fun parseValue(): Any? {
-        skipWhitespace()
-        if (index >= input.length) return null
-        return when (input[index]) {
-            '{' -> parseObject()
-            '[' -> parseArray()
-            '"' -> parseString()
-            't' -> parseLiteral("true", true)
-            'f' -> parseLiteral("false", false)
-            'n' -> parseLiteral("null", null)
-            else -> parseNumber()
-        }
-    }
-
-    private fun parseObject(): Map<String, Any?> {
-        val map = LinkedHashMap<String, Any?>()
-        index++ // '{'
-        skipWhitespace()
-        if (index < input.length && input[index] == '}') {
-            index++
-            return map
-        }
-        while (index < input.length) {
-            skipWhitespace()
-            if (index >= input.length || input[index] != '"') break
-            val key = parseString()
-            skipWhitespace()
-            if (index < input.length && input[index] == ':') index++
-            map[key] = parseValue()
-            skipWhitespace()
-            if (index < input.length && input[index] == ',') {
-                index++
-            } else if (index < input.length && input[index] == '}') {
-                index++
-                break
-            } else {
-                break
-            }
-        }
-        return map
-    }
-
-    private fun parseArray(): List<Any?> {
-        val list = mutableListOf<Any?>()
-        index++ // '['
-        skipWhitespace()
-        if (index < input.length && input[index] == ']') {
-            index++
-            return list
-        }
-        while (index < input.length) {
-            list.add(parseValue())
-            skipWhitespace()
-            if (index < input.length && input[index] == ',') {
-                index++
-            } else if (index < input.length && input[index] == ']') {
-                index++
-                break
-            } else {
-                break
-            }
-        }
-        return list
-    }
-
-    private fun parseString(): String {
-        val sb = StringBuilder()
-        index++ // '"'
-        while (index < input.length) {
-            val ch = input[index++]
-            when (ch) {
-                '"' -> return sb.toString()
-                '\\' -> {
-                    if (index >= input.length) break
-                    when (val esc = input[index++]) {
-                        '"', '\\', '/' -> sb.append(esc)
-                        'b' -> sb.append('\b')
-                        'f' -> sb.append('\u000C')
-                        'n' -> sb.append('\n')
-                        'r' -> sb.append('\r')
-                        't' -> sb.append('\t')
-                        'u' -> {
-                            if (index + 4 <= input.length) {
-                                val hex = input.substring(index, index + 4)
-                                hex.toIntOrNull(16)?.let { sb.append(it.toChar()) }
-                                index += 4
-                            }
-                        }
-                        else -> sb.append(esc)
-                    }
-                }
-                else -> sb.append(ch)
-            }
-        }
-        return sb.toString()
-    }
-
-    private fun parseLiteral(expected: String, value: Any?): Any? {
-        return if (input.startsWith(expected, startIndex = index)) {
-            index += expected.length
-            value
-        } else {
-            index = input.length
-            null
-        }
-    }
-
-    private fun parseNumber(): Number? {
-        val start = index
-        while (index < input.length && input[index] in "-+0123456789.eE") {
-            index++
-        }
-        if (index == start) {
-            index++
-            return null
-        }
-        val token = input.substring(start, index)
-        return token.toLongOrNull() ?: token.toDoubleOrNull()
-    }
-
-    private fun skipWhitespace() {
-        while (index < input.length && input[index].isWhitespace()) {
-            index++
-        }
     }
 }
 

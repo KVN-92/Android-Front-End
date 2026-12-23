@@ -191,6 +191,26 @@ class SafRomScanner(
             }
         }
 
+        val existingConsolesById = consoleDao.getAllOnce().associateBy { it.id }
+
+        // Keep cloud-only RomM entries so local SAF rescans never wipe synced server titles.
+        for (existing in existingGames) {
+            if (existing.romUri?.startsWith("romm://") == true && existing.id !in discoveredGames) {
+                discoveredGames[existing.id] = existing
+                if (existing.consoleId !in discoveredConsoles) {
+                    existingConsolesById[existing.consoleId]?.let { existingConsole ->
+                        discoveredConsoles[existing.consoleId] = existingConsole
+                    }
+                }
+            }
+        }
+
+        // Recompute console game counts across both local SAF and preserved RomM cloud entries.
+        val gameCountsByConsole = discoveredGames.values.groupingBy { it.consoleId }.eachCount()
+        val updatedConsoles = discoveredConsoles.mapValues { (id, console) ->
+            console.copy(gameCount = gameCountsByConsole[id] ?: console.gameCount)
+        }
+
         if (discoveredGames.isEmpty()) {
             gameDao.deleteAll()
         } else {
@@ -198,18 +218,18 @@ class SafRomScanner(
             gameDao.deleteNotIn(discoveredGames.keys.toList())
         }
 
-        if (discoveredConsoles.isEmpty()) {
+        if (updatedConsoles.isEmpty()) {
             consoleDao.deleteAll()
         } else {
-            consoleDao.upsertAll(discoveredConsoles.values.toList())
-            consoleDao.deleteNotIn(discoveredConsoles.keys.toList())
+            consoleDao.upsertAll(updatedConsoles.values.toList())
+            consoleDao.deleteNotIn(updatedConsoles.keys.toList())
         }
 
         preferencesDataSource.setLastRomScanEpochMs(System.currentTimeMillis())
 
         Result.success(
             RomScanResult(
-                consolesFound = discoveredConsoles.size,
+                consolesFound = updatedConsoles.size,
                 gamesFound = discoveredGames.size,
                 newlyAddedGames = newlyAddedCount,
                 skippedFolders = skippedFolders

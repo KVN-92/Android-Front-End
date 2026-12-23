@@ -81,12 +81,13 @@ app/src/main/java/com/kvn92/androidfrontend/
 - `ArtworkDiskCache` (`core/cache/`) & `LayeredArtworkScraper` (`data/remote/impl/`): offline-first cover/title artwork cache powered by Libretro Thumbnails public CDN and optional SteamGridDB API key, rendered via Coil `AsyncImage` in dumb `ui/` cards.
 - `GitHubAppUpdater` (`data/remote/impl/`) & `ChangelogParser` (`core/system/`): GitHub Releases self-updater with pre-release opt-in, download progress, SHA-256 verification, `FileProvider` install, and offline post-update `CHANGELOG.md` **What's New** dialog.
 
-### Pass 2B — Cloud Sync & Backup (Next)
-- `RommClient` implementation: read-only Client API Token authentication, ROM discovery/downloads into the SAF folder, and artwork sync into local cache.
-- `RetroAchievementsClient` implementation: profile summary, game progress, and achievement feed.
-- JSON backup and restore of launcher settings, pins, profiles, and metadata.
+### Pass 2B — Cloud Sync & Backup (Implemented in `v0.1.0-alpha.6`)
+- `SimpleJson` (`core/json/`): shared pure-Kotlin JSON parser/serializer used identically on Android runtime and JVM unit tests.
+- `HttpRommClient` (`data/remote/impl/`): read-only Client API Token authentication (`Authorization: Bearer rmm_...`), platform & paginated ROM sync (`v3`/`v4`/`v5` compatible), authenticated offline cover caching, and on-demand ROM downloads into the SAF folder.
+- `HttpRetroAchievementsClient` (`data/remote/impl/`) & `RetroAchievementsModels` (`data/model/`): Web API profile summary, rank, points, recently played games, and unlocked achievement progress shown on the Companion screen.
+- `LauncherBackupManager` & `LauncherBackupCodec` (`core/system/`): secret-free SAF JSON export/import of launcher settings, emulator defaults, pinned shortcuts, favorites, and play time (API keys and tokens excluded).
 
-### Pass 3 — Art-First Console UI Redesign (Later)
+### Pass 3 — Art-First Console UI Redesign (Next)
 - Strictly inside `ui/` (zero changes required to `data/`, `core/`, or `viewmodel/` contracts):
   - Full art-first visual redesign, atmospheric backdrops, animated transitions, precision outer focus glows, custom typography/theme packs, and tactile console audio polish.
 

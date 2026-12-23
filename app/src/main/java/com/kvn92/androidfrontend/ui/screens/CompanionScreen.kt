@@ -191,7 +191,10 @@ fun CompanionScreen(
                         overflow = TextOverflow.Ellipsis
                     )
 
-                    if (!preview?.emulatorLabel.isNullOrBlank() || (preview?.playTimeMinutes ?: 0) > 0) {
+                    if (!preview?.emulatorLabel.isNullOrBlank() ||
+                        (preview?.playTimeMinutes ?: 0) > 0 ||
+                        !preview?.achievementLabel.isNullOrBlank()
+                    ) {
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -209,6 +212,21 @@ fun CompanionScreen(
                                         color = LauncherColors.FocusCyan,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            preview?.achievementLabel?.let { ach ->
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(5.dp))
+                                        .background(LauncherColors.AccentAmberSoft)
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = ach,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = LauncherColors.AccentAmber,
+                                        maxLines = 1
                                     )
                                 }
                             }
@@ -235,6 +253,41 @@ fun CompanionScreen(
                 }
             }
 
+            uiState.raProfileFeed?.let { ra ->
+                val rankPart = ra.rank?.let { " • #$it" }.orEmpty()
+                val latestAch = ra.recentAchievements.firstOrNull()
+                val subtitleLine = if (latestAch != null) {
+                    "Latest: ${latestAch.title} (${latestAch.points}p)"
+                } else {
+                    ra.motto.ifBlank { "RetroAchievements synced" }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(LauncherColors.BackgroundElevated)
+                        .border(1.dp, LauncherColors.BorderSubtle, RoundedCornerShape(7.dp))
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "RA: ${ra.username} • ${ra.totalPoints} pts$rankPart",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = LauncherColors.AccentAmber,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = subtitleLine,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = LauncherColors.TextMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 8.dp)
+                    )
+                }
+            }
+
             if (preview?.canLaunch == true) {
                 Row(
                     modifier = Modifier
@@ -252,7 +305,7 @@ fun CompanionScreen(
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
-                        text = "Open / Launch",
+                        text = if (preview.isCloudOnlyRom) "Download & Play" else "Open / Launch",
                         style = MaterialTheme.typography.labelMedium,
                         color = LauncherColors.Background
                     )

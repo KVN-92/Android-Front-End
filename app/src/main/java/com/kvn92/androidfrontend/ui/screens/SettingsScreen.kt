@@ -48,6 +48,10 @@ fun SettingsScreen(
     onDismissEmulatorDialog: () -> Unit,
     onSaveSteamGridKey: (String) -> Unit,
     onDismissSteamGridKeyDialog: () -> Unit,
+    onSaveRommConfig: (String, String) -> Unit,
+    onDismissRommDialog: () -> Unit,
+    onSaveRaConfig: (String, String) -> Unit,
+    onDismissRaDialog: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Box(modifier = modifier.fillMaxSize()) {
@@ -65,7 +69,7 @@ fun SettingsScreen(
             ) {
                 Text("Settings", style = MaterialTheme.typography.titleLarge)
                 Text(
-                    text = "Pass 2A • v${uiState.versionName} (${uiState.versionCode})",
+                    text = "Pass 2 • v${uiState.versionName} (${uiState.versionCode})",
                     style = MaterialTheme.typography.labelSmall,
                     color = LauncherColors.TextMuted
                 )
@@ -124,6 +128,25 @@ fun SettingsScreen(
                             installedCount > 0
                         )
                     }
+                    SettingsRow.ROMM_SERVER -> Triple(
+                        if (uiState.preferences.rommBaseUrl.isNotBlank()) "Configured" else "Configure",
+                        uiState.preferences.rommBaseUrl.ifBlank { "Connect your self-hosted RomM server with a read-only API token." },
+                        uiState.preferences.rommBaseUrl.isNotBlank()
+                    )
+                    SettingsRow.ROMM_SYNC -> Triple(
+                        if (uiState.isSyncingRomm) "Syncing..." else "Sync Now",
+                        uiState.rommStatus.ifBlank { "Pull platforms, game descriptions, and offline covers from RomM." },
+                        uiState.preferences.rommBaseUrl.isNotBlank() && !uiState.isSyncingRomm
+                    )
+                    SettingsRow.RETRO_ACHIEVEMENTS -> Triple(
+                        if (uiState.preferences.raUsername.isNotBlank() && uiState.preferences.raApiKey.isNotBlank()) {
+                            "Signed In"
+                        } else {
+                            "Connect"
+                        },
+                        uiState.raStatus.ifBlank { "Show points, rank, and unlocked counts on the Companion screen." },
+                        uiState.preferences.raUsername.isNotBlank()
+                    )
                     SettingsRow.SCRAPE_ARTWORK -> Triple(
                         if (uiState.isScrapingArtwork) uiState.artworkStatus else "Sync Art",
                         uiState.artworkStatus.ifBlank { "Fetch missing box art from Libretro Thumbnails & optional SteamGridDB." },
@@ -142,6 +165,16 @@ fun SettingsScreen(
                         uiState.artworkCacheLabel,
                         "Delete locally saved cover and title artwork files.",
                         false
+                    )
+                    SettingsRow.BACKUP_EXPORT -> Triple(
+                        "Export",
+                        uiState.backupStatus.ifBlank { "Save settings, emulator picks, favorites, and play time as JSON (no API keys)." },
+                        true
+                    )
+                    SettingsRow.BACKUP_RESTORE -> Triple(
+                        "Restore",
+                        "Import a saved JSON backup without overwriting your API keys.",
+                        true
                     )
                     SettingsRow.CHECK_UPDATES -> describeUpdateRow(uiState.updateState)
                     SettingsRow.INCLUDE_PRERELEASES -> Triple(
@@ -201,7 +234,7 @@ fun SettingsScreen(
             }
 
             Text(
-                text = "Pass 2 services connected: ${uiState.pass2ServicesConnected}/5 (Catalog, Artwork, Updater live; RomM & RetroAchievements in Pass 2B).",
+                text = "Pass 2 services connected: ${uiState.pass2ServicesConnected}/5 (RomM, RetroAchievements, Artwork, Catalog, Updater).",
                 style = MaterialTheme.typography.labelSmall,
                 color = LauncherColors.TextMuted,
                 modifier = Modifier.padding(top = 4.dp)
@@ -222,6 +255,24 @@ fun SettingsScreen(
                 initialKey = uiState.preferences.steamGridDbApiKey,
                 onSave = onSaveSteamGridKey,
                 onDismiss = onDismissSteamGridKeyDialog
+            )
+        }
+
+        if (uiState.showRommDialog) {
+            RommConfigDialog(
+                initialUrl = uiState.preferences.rommBaseUrl,
+                initialToken = uiState.preferences.rommApiToken,
+                onSave = onSaveRommConfig,
+                onDismiss = onDismissRommDialog
+            )
+        }
+
+        if (uiState.showRaDialog) {
+            RetroAchievementsDialog(
+                initialUsername = uiState.preferences.raUsername,
+                initialApiKey = uiState.preferences.raApiKey,
+                onSave = onSaveRaConfig,
+                onDismiss = onDismissRaDialog
             )
         }
     }
@@ -400,6 +451,114 @@ private fun SteamGridKeyDialog(
             Row {
                 if (initialKey.isNotBlank()) {
                     TextButton(onClick = { onSave("") }) {
+                        Text("Clear")
+                    }
+                }
+                TextButton(onClick = onDismiss) {
+                    Text("Cancel")
+                }
+            }
+        }
+    )
+}
+
+@Composable
+private fun RommConfigDialog(
+    initialUrl: String,
+    initialToken: String,
+    onSave: (String, String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var draftUrl by remember(initialUrl) { mutableStateOf(initialUrl) }
+    var draftToken by remember(initialToken) { mutableStateOf(initialToken) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("RomM Server & API Token") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Enter your self-hosted RomM address and a read-only Client API Token (starts with rmm_).",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                OutlinedTextField(
+                    value = draftUrl,
+                    onValueChange = { draftUrl = it },
+                    label = { Text("Server URL (https://romm.example.com)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = draftToken,
+                    onValueChange = { draftToken = it },
+                    label = { Text("Read-Only Client API Token") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(draftUrl, draftToken) }) {
+                Text("Test & Save")
+            }
+        },
+        dismissButton = {
+            Row {
+                if (initialUrl.isNotBlank() || initialToken.isNotBlank()) {
+                    TextButton(onClick = { onSave("", "") }) {
+                        Text("Clear")
+                    }
+                }
+                TextButton(onClick = onDismiss) {
+                    Text("Cancel")
+                }
+            }
+        }
+    )
+}
+
+@Composable
+private fun RetroAchievementsDialog(
+    initialUsername: String,
+    initialApiKey: String,
+    onSave: (String, String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var draftUser by remember(initialUsername) { mutableStateOf(initialUsername) }
+    var draftKey by remember(initialApiKey) { mutableStateOf(initialApiKey) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("RetroAchievements Account") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Connect your RetroAchievements username and Web API key to display points, rank, and game progress on the Companion screen.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                OutlinedTextField(
+                    value = draftUser,
+                    onValueChange = { draftUser = it },
+                    label = { Text("Username") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = draftKey,
+                    onValueChange = { draftKey = it },
+                    label = { Text("Web API Key") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(draftUser, draftKey) }) {
+                Text("Save & Sync")
+            }
+        },
+        dismissButton = {
+            Row {
+                if (initialUsername.isNotBlank() || initialApiKey.isNotBlank()) {
+                    TextButton(onClick = { onSave("", "") }) {
                         Text("Clear")
                     }
                 }

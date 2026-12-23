@@ -8,6 +8,8 @@ import com.kvn92.androidfrontend.core.system.AndroidSystemBridge
 import com.kvn92.androidfrontend.core.system.SystemStatusSnapshot
 import com.kvn92.androidfrontend.data.model.FocusedItemPreview
 import com.kvn92.androidfrontend.data.model.LauncherHub
+import com.kvn92.androidfrontend.data.model.RetroAchievementsProfileFeed
+import com.kvn92.androidfrontend.data.remote.impl.HttpRetroAchievementsClient
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -18,7 +20,8 @@ data class CompanionUiState(
     val focusedPreview: FocusedItemPreview? = null,
     val systemStatus: SystemStatusSnapshot = SystemStatusSnapshot(),
     val displayState: DisplayEnvironmentState = DisplayEnvironmentState(),
-    val isQuickPanelOpen: Boolean = false
+    val isQuickPanelOpen: Boolean = false,
+    val raProfileFeed: RetroAchievementsProfileFeed? = null
 )
 
 /**
@@ -28,10 +31,11 @@ data class CompanionUiState(
 class CompanionViewModel(
     private val coordinator: LauncherSessionCoordinator,
     private val systemBridge: AndroidSystemBridge,
-    private val dualScreenEngine: DualScreenEngine
+    private val dualScreenEngine: DualScreenEngine,
+    retroAchievementsClient: HttpRetroAchievementsClient
 ) : ViewModel() {
 
-    val uiState: StateFlow<CompanionUiState> = combine(
+    private val coreState = combine(
         coordinator.activeHub,
         coordinator.focusedPreview,
         systemBridge.systemStatus,
@@ -45,6 +49,13 @@ class CompanionViewModel(
             displayState = display,
             isQuickPanelOpen = quickPanelOpen
         )
+    }
+
+    val uiState: StateFlow<CompanionUiState> = combine(
+        coreState,
+        retroAchievementsClient.profileFeed
+    ) { core, feed ->
+        core.copy(raProfileFeed = feed)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.Eagerly,

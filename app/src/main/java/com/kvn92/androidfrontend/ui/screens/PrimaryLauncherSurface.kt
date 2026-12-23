@@ -68,6 +68,10 @@ fun PrimaryLauncherSurface(
     onDismissEmulatorDialog: () -> Unit,
     onSaveSteamGridKey: (String) -> Unit,
     onDismissSteamGridKeyDialog: () -> Unit,
+    onSaveRommConfig: (String, String) -> Unit,
+    onDismissRommDialog: () -> Unit,
+    onSaveRaConfig: (String, String) -> Unit,
+    onDismissRaDialog: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Box(
@@ -118,7 +122,11 @@ fun PrimaryLauncherSurface(
                         onCycleEmulator = onCycleEmulator,
                         onDismissEmulatorDialog = onDismissEmulatorDialog,
                         onSaveSteamGridKey = onSaveSteamGridKey,
-                        onDismissSteamGridKeyDialog = onDismissSteamGridKeyDialog
+                        onDismissSteamGridKeyDialog = onDismissSteamGridKeyDialog,
+                        onSaveRommConfig = onSaveRommConfig,
+                        onDismissRommDialog = onDismissRommDialog,
+                        onSaveRaConfig = onSaveRaConfig,
+                        onDismissRaDialog = onDismissRaDialog
                     )
                 }
 
