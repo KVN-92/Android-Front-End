@@ -7,8 +7,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -102,6 +105,13 @@ class ControllerInputRouter(
     private val _events = MutableSharedFlow<RoutedInputEvent>(extraBufferCapacity = 64)
     val events: SharedFlow<RoutedInputEvent> = _events.asSharedFlow()
 
+    private val _controllerActivityPulse = MutableStateFlow(0L)
+    val controllerActivityPulse: StateFlow<Long> = _controllerActivityPulse.asStateFlow()
+
+    private fun pulseControllerActivity() {
+        _controllerActivityPulse.value = _controllerActivityPulse.value + 1L
+    }
+
     @Volatile
     var swapFaceButtons: Boolean = false
 
@@ -163,6 +173,7 @@ class ControllerInputRouter(
         scope: CoroutineScope? = null
     ): Boolean {
         if (isRelease) {
+            pulseControllerActivity()
             if (activeHeldKeyCommand == command) {
                 keyHoldRepeatJob?.cancel()
                 keyHoldRepeatJob = null
@@ -264,6 +275,7 @@ class ControllerInputRouter(
     }
 
     fun onVirtualButtonRelease(command: ControllerCommand) {
+        pulseControllerActivity()
         if (activeVirtualHoldCommand == command) {
             virtualHoldRepeatJob?.cancel()
             virtualHoldRepeatJob = null
@@ -314,8 +326,12 @@ class ControllerInputRouter(
         source: InputSource,
         isAnalogStick: Boolean
     ) {
-        leftStickDeflection = maxOf(abs(x), abs(y)).coerceIn(0f, 1f)
+        val deflection = maxOf(abs(x), abs(y)).coerceIn(0f, 1f)
+        leftStickDeflection = deflection
         leftStickIsAnalog = isAnalogStick
+        if (deflection > 0.22f) {
+            pulseControllerActivity()
+        }
         val resolved = resolveAxisDirection(
             x = x,
             y = y,
@@ -362,7 +378,11 @@ class ControllerInputRouter(
         scope: CoroutineScope,
         source: InputSource
     ) {
-        rightStickDeflection = maxOf(abs(x), abs(y)).coerceIn(0f, 1f)
+        val deflection = maxOf(abs(x), abs(y)).coerceIn(0f, 1f)
+        rightStickDeflection = deflection
+        if (deflection > 0.22f) {
+            pulseControllerActivity()
+        }
         val resolved = resolveRightStickDirection(
             x = x,
             y = y,
@@ -409,6 +429,9 @@ class ControllerInputRouter(
         source: InputSource,
         scope: CoroutineScope
     ) {
+        if (l2Value > 0.22f || r2Value > 0.22f) {
+            pulseControllerActivity()
+        }
         if (!l2Latched && l2Value >= AXIS_ACTIVATE_THRESHOLD) {
             l2Latched = true
             if (emitHardware(ControllerCommand.TRIGGER_L2, source, isRepeat = false)) {
@@ -515,6 +538,7 @@ class ControllerInputRouter(
         source: InputSource,
         isRepeat: Boolean = false
     ) {
+        pulseControllerActivity()
         _events.tryEmit(
             RoutedInputEvent(
                 command = command,

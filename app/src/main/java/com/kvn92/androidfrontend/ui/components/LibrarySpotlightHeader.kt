@@ -67,7 +67,7 @@ fun LibrarySpotlightHeader(
             .clip(RoundedCornerShape(12.dp))
             .background(theme.glassSurface.copy(alpha = 0.86f))
             .border(1.dp, accentColor.copy(alpha = 0.34f), RoundedCornerShape(12.dp))
-            .padding(start = 10.dp, end = 122.dp, top = 6.dp, bottom = 6.dp),
+            .padding(horizontal = 10.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

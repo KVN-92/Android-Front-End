@@ -125,7 +125,7 @@ fun LibraryScreen(
     }
     val reduceMotion = LocalReduceMotion.current
     val showRightBar = uiState.isInDetailView && uiState.alphabetBar.visible
-    val bottomPadding = if (showFloatingPrompts) 34.dp else 8.dp
+    val bottomPadding = 8.dp
 
     CompositionLocalProvider(LocalPlatformStyle provides activeStyle) {
         AnimatedContent(
@@ -233,7 +233,7 @@ private fun LibraryLandingContent(
                 text = "CONTINUE PLAYING",
                 style = MaterialTheme.typography.labelSmall,
                 color = if (uiState.landingSection == LibraryLandingSection.CONTINUE_PLAYING) activeAccent else LauncherColors.TextMuted,
-                modifier = Modifier.padding(start = 4.dp, end = 122.dp)
+                modifier = Modifier.padding(horizontal = 4.dp)
             )
             Row(
                 modifier = Modifier
@@ -263,7 +263,7 @@ private fun LibraryLandingContent(
             text = "COLLECTIONS",
             style = MaterialTheme.typography.labelSmall,
             color = if (uiState.landingSection == LibraryLandingSection.COLLECTIONS) activeAccent else LauncherColors.TextMuted,
-            modifier = Modifier.padding(start = 4.dp, end = if (hasContinue) 4.dp else 122.dp)
+            modifier = Modifier.padding(horizontal = 4.dp)
         )
         LazyRow(
             state = collectionsRowState,

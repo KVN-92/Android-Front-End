@@ -2,13 +2,19 @@ package com.kvn92.androidfrontend
 
 import com.kvn92.androidfrontend.core.system.InstalledAppInfo
 import com.kvn92.androidfrontend.data.model.AppShortcut
+import com.kvn92.androidfrontend.data.model.FloatingPromptMode
+import com.kvn92.androidfrontend.data.model.FloatingPromptOrder
 import com.kvn92.androidfrontend.data.model.GameItem
 import com.kvn92.androidfrontend.data.model.RecentRaGame
+import com.kvn92.androidfrontend.data.model.SettingsPaneFocus
 import com.kvn92.androidfrontend.data.model.TrophyRoomMatcher
 import com.kvn92.androidfrontend.viewmodel.RommViewModel
 import com.kvn92.androidfrontend.viewmodel.SettingsCategory
 import com.kvn92.androidfrontend.viewmodel.SettingsRow
+import com.kvn92.androidfrontend.viewmodel.SettingsSubSectionId
+import com.kvn92.androidfrontend.viewmodel.SettingsUiState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -17,7 +23,22 @@ class UiPass4HubsAndSettingsTest {
 
     @Test
     fun settingsCategoriesPartitionAllRowsExactlyOnce() {
-        assertEquals(6, SettingsCategory.entries.size)
+        assertEquals(
+            listOf(
+                SettingsCategory.APPEARANCE_AUDIO,
+                SettingsCategory.DISPLAY_CONTROLS,
+                SettingsCategory.LIBRARY_EMULATORS,
+                SettingsCategory.CLOUD_SERVICES,
+                SettingsCategory.BACKUPS_SAVES,
+                SettingsCategory.SYSTEM_UPDATES
+            ),
+            SettingsCategory.entries
+        )
+
+        val allSections = SettingsCategory.entries.flatMap { it.sections }
+        assertEquals(SettingsSubSectionId.entries.size, allSections.size)
+        assertTrue(allSections.all { it.rows.isNotEmpty() })
+
         val flattened = SettingsCategory.entries.flatMap { it.rows }
         assertEquals(43, SettingsRow.entries.size)
         assertEquals(SettingsRow.entries.size, flattened.size)
@@ -26,8 +47,84 @@ class UiPass4HubsAndSettingsTest {
 
         for (row in SettingsRow.entries) {
             val category = SettingsCategory.categoryForRow(row)
+            val section = SettingsCategory.subSectionForRow(row)
             assertTrue("Expected $row in ${category.name}", row in category.rows)
+            assertTrue("Expected $row in ${section.id.name}", row in section.rows)
         }
+
+        // Verify relocated settings
+        assertEquals(SettingsCategory.DISPLAY_CONTROLS, SettingsCategory.categoryForRow(SettingsRow.HAPTICS))
+        assertEquals(SettingsSubSectionId.CONTROLLER_HAPTICS, SettingsCategory.subSectionForRow(SettingsRow.HAPTICS).id)
+        assertEquals(SettingsCategory.LIBRARY_EMULATORS, SettingsCategory.categoryForRow(SettingsRow.SCREENSCRAPER_ACCOUNT))
+        assertEquals(SettingsSubSectionId.ARTWORK_SCRAPERS, SettingsCategory.subSectionForRow(SettingsRow.SCREENSCRAPER_ACCOUNT).id)
+        assertEquals(SettingsCategory.LIBRARY_EMULATORS, SettingsCategory.categoryForRow(SettingsRow.STEAMGRIDDB_KEY))
+        assertEquals(SettingsCategory.LIBRARY_EMULATORS, SettingsCategory.categoryForRow(SettingsRow.EMULATOR_PROFILES))
+        assertEquals(SettingsSubSectionId.EMULATORS, SettingsCategory.subSectionForRow(SettingsRow.EMULATOR_PROFILES).id)
+        assertEquals(SettingsCategory.BACKUPS_SAVES, SettingsCategory.categoryForRow(SettingsRow.BACKUP_EXPORT))
+        assertEquals(SettingsCategory.BACKUPS_SAVES, SettingsCategory.categoryForRow(SettingsRow.SAVE_FOLDERS))
+    }
+
+    @Test
+    fun settingsDefaultsToExpandedRailFocus() {
+        val state = SettingsUiState()
+        assertEquals(SettingsPaneFocus.RAIL, state.paneFocus)
+        assertEquals(SettingsCategory.APPEARANCE_AUDIO, state.selectedCategory)
+        assertEquals(SettingsRow.THEME_PACK, state.focusedRow)
+    }
+
+    @Test
+    fun floatingPromptModeSupportsAllFiveOptionsAndLegacyMigration() {
+        assertEquals(5, FloatingPromptMode.entries.size)
+        assertEquals(500L, FloatingPromptMode.IDLE_500MS.idleDelayMs)
+        assertEquals(800L, FloatingPromptMode.IDLE_800MS.idleDelayMs)
+        assertEquals(1000L, FloatingPromptMode.IDLE_1000MS.idleDelayMs)
+        assertEquals(0L, FloatingPromptMode.ALWAYS_ON.idleDelayMs)
+        assertNull(FloatingPromptMode.OFF.idleDelayMs)
+        assertFalse(FloatingPromptMode.OFF.enabled)
+
+        assertEquals(FloatingPromptMode.IDLE_500MS, FloatingPromptMode.fromStored(null, legacyEnabled = true))
+        assertEquals(FloatingPromptMode.OFF, FloatingPromptMode.fromStored(null, legacyEnabled = false))
+        assertEquals(FloatingPromptMode.IDLE_800MS, FloatingPromptMode.fromStored("IDLE_800MS", legacyEnabled = false))
+        assertEquals(FloatingPromptMode.ALWAYS_ON, FloatingPromptMode.fromStored("always_on", legacyEnabled = true))
+    }
+
+    @Test
+    fun floatingPromptOrderEnforcesFixedLeftAndRightOrderAndHidesUnused() {
+        val (leftAll, rightAll) = FloatingPromptOrder.orderPrompts(
+            mapOf(
+                "A" to "Play",
+                "L3" to "Search",
+                "START" to "Guide",
+                "B" to "Back",
+                "LT/RT" to "A–Z",
+                "Y" to "Fav",
+                "SELECT" to "Settings",
+                "R3" to "Jump",
+                "LB/RB" to "Sort",
+                "X" to "Options"
+            )
+        )
+        assertEquals(
+            listOf("LT/RT" to "A–Z", "LB/RB" to "Sort", "SELECT" to "Settings", "L3" to "Search"),
+            leftAll
+        )
+        assertEquals(
+            listOf("START" to "Guide", "R3" to "Jump", "Y" to "Fav", "X" to "Options", "B" to "Back", "A" to "Play"),
+            rightAll
+        )
+
+        val (leftPartial, rightPartial) = FloatingPromptOrder.orderPrompts(
+            mapOf(
+                "A" to "Change",
+                "B" to "Categories",
+                "START" to "Guide"
+            )
+        )
+        assertTrue(leftPartial.isEmpty())
+        assertEquals(
+            listOf("START" to "Guide", "B" to "Categories", "A" to "Change"),
+            rightPartial
+        )
     }
 
     @Test

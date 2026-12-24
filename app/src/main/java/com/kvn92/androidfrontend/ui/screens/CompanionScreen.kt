@@ -37,6 +37,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.ViewQuilt
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.BatteryChargingFull
+import androidx.compose.material.icons.rounded.BatteryStd
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -225,6 +227,15 @@ fun CompanionScreen(
                 .padding(horizontal = 9.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
+            // Dual-Screen Clock & Battery Vitals Strip
+            CompanionVitalsStrip(
+                hubLabel = uiState.activeHub.label,
+                clockText = uiState.systemStatus.clockText,
+                batteryPercent = uiState.systemStatus.batteryPercent,
+                isCharging = uiState.systemStatus.isCharging,
+                accent = accent
+            )
+
             // Live In-Game Strip
             uiState.activeSession?.let { session ->
                 LiveInGameStrip(
@@ -2571,3 +2582,84 @@ private fun DeskActionPill(
         )
     }
 }
+
+@Composable
+private fun CompanionVitalsStrip(
+    hubLabel: String,
+    clockText: String,
+    batteryPercent: Int,
+    isCharging: Boolean,
+    accent: Color
+) {
+    val batteryColor = when {
+        isCharging -> LauncherColors.StatusGreen
+        batteryPercent <= 15 -> LauncherColors.StatusRed
+        batteryPercent <= 25 -> LauncherColors.AccentAmber
+        else -> LauncherColors.TextSecondary
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 1.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(accent)
+            )
+            Text(
+                text = hubLabel,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = CollectorDisplayFontFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.4.sp
+                ),
+                color = LauncherColors.TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = clockText,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = CollectorHudMonoFontFamily,
+                    fontSize = 10.sp
+                ),
+                color = LauncherColors.TextPrimary.copy(alpha = 0.85f),
+                maxLines = 1
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = if (isCharging) Icons.Rounded.BatteryChargingFull else Icons.Rounded.BatteryStd,
+                    contentDescription = "Battery",
+                    tint = batteryColor,
+                    modifier = Modifier.size(12.dp)
+                )
+                Text(
+                    text = if (batteryPercent > 0) "$batteryPercent%" else "--%",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = CollectorHudMonoFontFamily,
+                        fontSize = 10.sp
+                    ),
+                    color = batteryColor,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+

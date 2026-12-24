@@ -23,6 +23,7 @@ import com.kvn92.androidfrontend.data.local.entity.EmulatorProfileEntity
 import com.kvn92.androidfrontend.data.model.AppLaunchScreen
 import com.kvn92.androidfrontend.data.model.CompanionGameDimMode
 import com.kvn92.androidfrontend.data.model.ConsoleThemePack
+import com.kvn92.androidfrontend.data.model.FloatingPromptMode
 import com.kvn92.androidfrontend.data.model.GamePlayStatus
 import com.kvn92.androidfrontend.data.model.LayoutDensityPreset
 import com.kvn92.androidfrontend.data.model.RomDownloadTarget
@@ -56,7 +57,8 @@ data class BackupPreferencesSnapshot(
     val swapFaceButtons: Boolean = false,
     val screenScraperUsername: String = "",
     val reduceMotion: Boolean = false,
-    val showFloatingPrompts: Boolean = true
+    val showFloatingPrompts: Boolean = true,
+    val floatingPromptMode: String = if (showFloatingPrompts) FloatingPromptMode.IDLE_500MS.name else FloatingPromptMode.OFF.name
 )
 
 data class BackupGameMetadata(
@@ -176,7 +178,8 @@ object LauncherBackupCodec {
                 "swapFaceButtons" to payload.preferences.swapFaceButtons,
                 "screenScraperUsername" to payload.preferences.screenScraperUsername,
                 "reduceMotion" to payload.preferences.reduceMotion,
-                "showFloatingPrompts" to payload.preferences.showFloatingPrompts
+                "showFloatingPrompts" to payload.preferences.showFloatingPrompts,
+                "floatingPromptMode" to payload.preferences.floatingPromptMode
             ),
             "emulatorDefaults" to payload.emulatorDefaults,
             "games" to payload.games.map { game ->
@@ -277,7 +280,14 @@ object LauncherBackupCodec {
             swapFaceButtons = prefsObj.boolVal("swapFaceButtons") ?: false,
             screenScraperUsername = prefsObj.str("screenScraperUsername").orEmpty(),
             reduceMotion = prefsObj.boolVal("reduceMotion") ?: false,
-            showFloatingPrompts = prefsObj.boolVal("showFloatingPrompts") ?: true
+            showFloatingPrompts = FloatingPromptMode.fromStored(
+                name = prefsObj.str("floatingPromptMode"),
+                legacyEnabled = prefsObj.boolVal("showFloatingPrompts")
+            ).enabled,
+            floatingPromptMode = FloatingPromptMode.fromStored(
+                name = prefsObj.str("floatingPromptMode"),
+                legacyEnabled = prefsObj.boolVal("showFloatingPrompts")
+            ).name
         )
 
         val emulatorDefaults = root.obj("emulatorDefaults")
@@ -475,7 +485,11 @@ class LauncherBackupManager(
                 preferencesDataSource.setCompanionGameDimMode(restoredDimMode)
                 preferencesDataSource.setSwapFaceButtons(payload.preferences.swapFaceButtons)
                 preferencesDataSource.setReduceMotion(payload.preferences.reduceMotion)
-                preferencesDataSource.setShowFloatingPrompts(payload.preferences.showFloatingPrompts)
+                val restoredPromptMode = FloatingPromptMode.fromStored(
+                    name = payload.preferences.floatingPromptMode,
+                    legacyEnabled = payload.preferences.showFloatingPrompts
+                )
+                preferencesDataSource.setFloatingPromptMode(restoredPromptMode)
 
                 if (existingPrefs.rommBaseUrl.isBlank() && payload.preferences.rommBaseUrl.isNotBlank()) {
                     preferencesDataSource.setRommConfig(payload.preferences.rommBaseUrl, existingPrefs.rommApiToken)
@@ -669,7 +683,8 @@ class LauncherBackupManager(
                 swapFaceButtons = prefs.swapFaceButtons,
                 screenScraperUsername = prefs.screenScraperUsername,
                 reduceMotion = prefs.reduceMotion,
-                showFloatingPrompts = prefs.showFloatingPrompts
+                showFloatingPrompts = prefs.floatingPromptMode.enabled,
+                floatingPromptMode = prefs.floatingPromptMode.name
             ),
             emulatorDefaults = emulatorDefaults,
             games = games.map { game ->

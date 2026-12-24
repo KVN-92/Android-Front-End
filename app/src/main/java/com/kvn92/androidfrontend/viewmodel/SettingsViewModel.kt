@@ -39,6 +39,7 @@ import com.kvn92.androidfrontend.data.model.BulkScrapeQueueState
 import com.kvn92.androidfrontend.data.model.CompanionGameDimMode
 import com.kvn92.androidfrontend.data.model.ConsoleThemePack
 import com.kvn92.androidfrontend.data.model.EmulatorProfile
+import com.kvn92.androidfrontend.data.model.FloatingPromptMode
 import com.kvn92.androidfrontend.data.model.FocusedItemPreview
 import com.kvn92.androidfrontend.data.model.LauncherHub
 import com.kvn92.androidfrontend.data.model.LayoutDensityPreset
@@ -121,87 +122,193 @@ enum class SettingsRow(val title: String) {
     HAPTICS("Controller Haptic Detents")
 }
 
+enum class SettingsSubSectionId {
+    VISUALS_LAYOUT,
+    AUDIO_MUSIC,
+    SCREENS_LAYOUT,
+    CONTROLLER_HAPTICS,
+    ROM_FOLDERS_SCANNING,
+    ARTWORK_SCRAPERS,
+    EMULATORS,
+    ROMM_CLOUD,
+    RETRO_ACHIEVEMENTS,
+    LAUNCHER_CONFIG,
+    SAVE_SNAPSHOTS,
+    PERMISSIONS_LAUNCHER,
+    UPDATES_ABOUT
+}
+
+data class SettingsSubSection(
+    val id: SettingsSubSectionId,
+    val title: String,
+    val rows: List<SettingsRow>
+)
+
 enum class SettingsCategory(
     val label: String,
-    val rows: List<SettingsRow>
+    val sections: List<SettingsSubSection>
 ) {
-    DISPLAY(
-        label = "Display & Input",
-        rows = listOf(
-            SettingsRow.SCREEN_MODE,
-            SettingsRow.SWAP_DISPLAYS,
-            SettingsRow.IMMERSIVE_MODE,
-            SettingsRow.APP_LAUNCH_SCREEN,
-            SettingsRow.COMPANION_GAME_DIM,
-            SettingsRow.SWAP_FACE_BUTTONS
+    APPEARANCE_AUDIO(
+        label = "Appearance & Audio",
+        sections = listOf(
+            SettingsSubSection(
+                id = SettingsSubSectionId.VISUALS_LAYOUT,
+                title = "Visuals & Layout",
+                rows = listOf(
+                    SettingsRow.THEME_PACK,
+                    SettingsRow.LAYOUT_DENSITY,
+                    SettingsRow.CUSTOM_WALLPAPER,
+                    SettingsRow.FLOATING_PROMPTS,
+                    SettingsRow.REDUCE_MOTION
+                )
+            ),
+            SettingsSubSection(
+                id = SettingsSubSectionId.AUDIO_MUSIC,
+                title = "Audio & Music",
+                rows = listOf(
+                    SettingsRow.UI_SOUND_PACK,
+                    SettingsRow.UI_SFX_VOLUME,
+                    SettingsRow.AMBIENT_BGM,
+                    SettingsRow.AMBIENT_BGM_VOLUME,
+                    SettingsRow.AMBIENT_BGM_FOLDER
+                )
+            )
         )
     ),
-    LIBRARY_STORAGE(
-        label = "Library & Storage",
-        rows = listOf(
-            SettingsRow.STORAGE_ACCESS,
-            SettingsRow.ROM_FOLDER,
-            SettingsRow.SECONDARY_ROM_FOLDER,
-            SettingsRow.ROM_DOWNLOAD_TARGET,
-            SettingsRow.SCAN_ROMS,
-            SettingsRow.ARTWORK_FOLDER,
-            SettingsRow.SCRAPE_ARTWORK,
-            SettingsRow.CLEAR_ARTWORK_CACHE,
-            SettingsRow.BACKUP_EXPORT,
-            SettingsRow.BACKUP_RESTORE,
-            SettingsRow.SAVE_FOLDERS,
-            SettingsRow.SAVE_SNAPSHOT_EXPORT,
-            SettingsRow.SAVE_SNAPSHOT_RESTORE
+    DISPLAY_CONTROLS(
+        label = "Display & Controls",
+        sections = listOf(
+            SettingsSubSection(
+                id = SettingsSubSectionId.SCREENS_LAYOUT,
+                title = "Screens & Layout",
+                rows = listOf(
+                    SettingsRow.SCREEN_MODE,
+                    SettingsRow.SWAP_DISPLAYS,
+                    SettingsRow.IMMERSIVE_MODE,
+                    SettingsRow.APP_LAUNCH_SCREEN,
+                    SettingsRow.COMPANION_GAME_DIM
+                )
+            ),
+            SettingsSubSection(
+                id = SettingsSubSectionId.CONTROLLER_HAPTICS,
+                title = "Controller & Haptics",
+                rows = listOf(
+                    SettingsRow.SWAP_FACE_BUTTONS,
+                    SettingsRow.HAPTICS
+                )
+            )
         )
     ),
-    EMULATORS(
-        label = "Emulators",
-        rows = listOf(
-            SettingsRow.EMULATOR_PROFILES
+    LIBRARY_EMULATORS(
+        label = "Library & Emulators",
+        sections = listOf(
+            SettingsSubSection(
+                id = SettingsSubSectionId.ROM_FOLDERS_SCANNING,
+                title = "ROM Folders & Scanning",
+                rows = listOf(
+                    SettingsRow.STORAGE_ACCESS,
+                    SettingsRow.ROM_FOLDER,
+                    SettingsRow.SECONDARY_ROM_FOLDER,
+                    SettingsRow.ROM_DOWNLOAD_TARGET,
+                    SettingsRow.SCAN_ROMS
+                )
+            ),
+            SettingsSubSection(
+                id = SettingsSubSectionId.ARTWORK_SCRAPERS,
+                title = "Artwork & Scrapers",
+                rows = listOf(
+                    SettingsRow.ARTWORK_FOLDER,
+                    SettingsRow.SCRAPE_ARTWORK,
+                    SettingsRow.SCREENSCRAPER_ACCOUNT,
+                    SettingsRow.STEAMGRIDDB_KEY,
+                    SettingsRow.CLEAR_ARTWORK_CACHE
+                )
+            ),
+            SettingsSubSection(
+                id = SettingsSubSectionId.EMULATORS,
+                title = "Emulators",
+                rows = listOf(
+                    SettingsRow.EMULATOR_PROFILES
+                )
+            )
         )
     ),
-    CLOUD_TROPHIES(
-        label = "Cloud & Trophies",
-        rows = listOf(
-            SettingsRow.ROMM_SERVER,
-            SettingsRow.ROMM_SYNC,
-            SettingsRow.RETRO_ACHIEVEMENTS,
-            SettingsRow.SCREENSCRAPER_ACCOUNT,
-            SettingsRow.STEAMGRIDDB_KEY
+    CLOUD_SERVICES(
+        label = "Cloud & Services",
+        sections = listOf(
+            SettingsSubSection(
+                id = SettingsSubSectionId.ROMM_CLOUD,
+                title = "RomM Cloud Library",
+                rows = listOf(
+                    SettingsRow.ROMM_SERVER,
+                    SettingsRow.ROMM_SYNC
+                )
+            ),
+            SettingsSubSection(
+                id = SettingsSubSectionId.RETRO_ACHIEVEMENTS,
+                title = "RetroAchievements",
+                rows = listOf(
+                    SettingsRow.RETRO_ACHIEVEMENTS
+                )
+            )
         )
     ),
-    THEME_SOUND(
-        label = "Theme & Sound",
-        rows = listOf(
-            SettingsRow.THEME_PACK,
-            SettingsRow.LAYOUT_DENSITY,
-            SettingsRow.REDUCE_MOTION,
-            SettingsRow.FLOATING_PROMPTS,
-            SettingsRow.CUSTOM_WALLPAPER,
-            SettingsRow.UI_SOUND_PACK,
-            SettingsRow.UI_SFX_VOLUME,
-            SettingsRow.AMBIENT_BGM,
-            SettingsRow.AMBIENT_BGM_VOLUME,
-            SettingsRow.AMBIENT_BGM_FOLDER,
-            SettingsRow.HAPTICS
+    BACKUPS_SAVES(
+        label = "Backups & Saves",
+        sections = listOf(
+            SettingsSubSection(
+                id = SettingsSubSectionId.LAUNCHER_CONFIG,
+                title = "Launcher Configuration",
+                rows = listOf(
+                    SettingsRow.BACKUP_EXPORT,
+                    SettingsRow.BACKUP_RESTORE
+                )
+            ),
+            SettingsSubSection(
+                id = SettingsSubSectionId.SAVE_SNAPSHOTS,
+                title = "Emulator Save Snapshots",
+                rows = listOf(
+                    SettingsRow.SAVE_FOLDERS,
+                    SettingsRow.SAVE_SNAPSHOT_EXPORT,
+                    SettingsRow.SAVE_SNAPSHOT_RESTORE
+                )
+            )
         )
     ),
     SYSTEM_UPDATES(
         label = "System & Updates",
-        rows = listOf(
-            SettingsRow.PERMISSIONS_CHECKLIST,
-            SettingsRow.DEFAULT_HOME,
-            SettingsRow.OVERLAY_PERMISSION,
-            SettingsRow.BRIGHTNESS_PERMISSION,
-            SettingsRow.CHECK_UPDATES,
-            SettingsRow.INCLUDE_PRERELEASES,
-            SettingsRow.WHATS_NEW
+        sections = listOf(
+            SettingsSubSection(
+                id = SettingsSubSectionId.PERMISSIONS_LAUNCHER,
+                title = "Permissions & Launcher",
+                rows = listOf(
+                    SettingsRow.PERMISSIONS_CHECKLIST,
+                    SettingsRow.DEFAULT_HOME,
+                    SettingsRow.OVERLAY_PERMISSION,
+                    SettingsRow.BRIGHTNESS_PERMISSION
+                )
+            ),
+            SettingsSubSection(
+                id = SettingsSubSectionId.UPDATES_ABOUT,
+                title = "Updates & About",
+                rows = listOf(
+                    SettingsRow.CHECK_UPDATES,
+                    SettingsRow.INCLUDE_PRERELEASES,
+                    SettingsRow.WHATS_NEW
+                )
+            )
         )
     );
+
+    val rows: List<SettingsRow>
+        get() = sections.flatMap { it.rows }
 
     companion object {
         fun categoryForRow(row: SettingsRow): SettingsCategory =
             entries.first { row in it.rows }
+
+        fun subSectionForRow(row: SettingsRow): SettingsSubSection =
+            categoryForRow(row).sections.first { row in it.rows }
     }
 }
 
@@ -245,9 +352,9 @@ data class SettingsUiState(
     val displayState: DisplayEnvironmentState = DisplayEnvironmentState(),
     val systemStatus: SystemStatusSnapshot = SystemStatusSnapshot(),
     val permissionsReadiness: PermissionsReadinessSnapshot = PermissionsReadinessSnapshot(emptyList()),
-    val focusedIndex: Int = 0,
-    val selectedCategory: SettingsCategory = SettingsCategory.DISPLAY,
-    val paneFocus: SettingsPaneFocus = SettingsPaneFocus.CONTENT,
+    val focusedIndex: Int = SettingsRow.THEME_PACK.ordinal,
+    val selectedCategory: SettingsCategory = SettingsCategory.APPEARANCE_AUDIO,
+    val paneFocus: SettingsPaneFocus = SettingsPaneFocus.RAIL,
     val versionName: String = BuildConfig.VERSION_NAME,
     val versionCode: Int = BuildConfig.VERSION_CODE,
     val pass2ServicesConnected: Int = 0,
@@ -279,7 +386,7 @@ data class SettingsUiState(
     val showWallpaperModal: Boolean = false
 ) {
     val focusedRow: SettingsRow
-        get() = SettingsRow.entries.getOrElse(focusedIndex) { SettingsRow.SCREEN_MODE }
+        get() = SettingsRow.entries.getOrElse(focusedIndex) { SettingsRow.THEME_PACK }
 
     val hasOpenModal: Boolean
         get() = showEmulatorDialog || showCustomEmulatorDialog || showScreenScraperDialog ||
@@ -437,6 +544,9 @@ class SettingsViewModel(
     }
 
     override fun onHubActivated() {
+        if (!_uiState.value.hasOpenModal) {
+            _uiState.update { it.copy(paneFocus = SettingsPaneFocus.RAIL) }
+        }
         systemBridge.refreshStatus()
         dualScreenEngine.refreshOverlayPermission()
         refreshArtworkCacheStats()
@@ -484,6 +594,7 @@ class SettingsViewModel(
         if (state.paneFocus == SettingsPaneFocus.CONTENT) {
             _uiState.update { it.copy(paneFocus = SettingsPaneFocus.RAIL) }
             haptics.back()
+            publishCurrentFocus()
             return true
         }
         return false
@@ -519,13 +630,24 @@ class SettingsViewModel(
                         selectCategory(categories[catIdx + 1], focusContent = false)
                     }
                 }
-                ControllerCommand.MOVE_RIGHT,
                 ControllerCommand.CONFIRM -> {
-                    _uiState.update { it.copy(paneFocus = SettingsPaneFocus.CONTENT) }
-                    if (command == ControllerCommand.CONFIRM) haptics.confirm() else haptics.tick()
+                    _uiState.update { current ->
+                        val catRows = current.selectedCategory.rows
+                        val validIdx = if (current.focusedRow in catRows) {
+                            current.focusedIndex
+                        } else {
+                            catRows.first().ordinal
+                        }
+                        current.copy(
+                            focusedIndex = validIdx,
+                            paneFocus = SettingsPaneFocus.CONTENT
+                        )
+                    }
+                    haptics.confirm()
                     publishCurrentFocus()
                 }
-                ControllerCommand.MOVE_LEFT -> haptics.boundaryThud()
+                ControllerCommand.MOVE_LEFT,
+                ControllerCommand.MOVE_RIGHT -> haptics.boundaryThud()
                 else -> Unit
             }
             return
@@ -560,9 +682,7 @@ class SettingsViewModel(
                 if (canRowStepHorizontally(activeRow, state) || hasCustomFolderOverride(activeRow)) {
                     handleHorizontalStep(activeRow, forward = false)
                 } else {
-                    _uiState.update { it.copy(paneFocus = SettingsPaneFocus.RAIL) }
-                    haptics.tick()
-                    publishCurrentFocus()
+                    haptics.boundaryThud()
                 }
             }
             ControllerCommand.MOVE_RIGHT -> handleHorizontalStep(activeRow, forward = true)
@@ -578,10 +698,10 @@ class SettingsViewModel(
             current.copy(
                 selectedCategory = category,
                 focusedIndex = if (keepCurrentRow) current.focusedIndex else firstRow.ordinal,
-                paneFocus = if (focusContent) SettingsPaneFocus.CONTENT else current.paneFocus
+                paneFocus = if (focusContent) SettingsPaneFocus.CONTENT else SettingsPaneFocus.RAIL
             )
         }
-        haptics.tick()
+        if (focusContent) haptics.confirm() else haptics.tick()
         publishCurrentFocus()
     }
 
@@ -611,6 +731,7 @@ class SettingsViewModel(
             SettingsRow.COMPANION_GAME_DIM -> cycleCompanionGameDimMode(forward)
             SettingsRow.THEME_PACK -> cycleThemePack(forward)
             SettingsRow.LAYOUT_DENSITY -> cycleLayoutDensity(forward)
+            SettingsRow.FLOATING_PROMPTS -> cycleFloatingPromptMode(forward)
             SettingsRow.UI_SOUND_PACK -> cycleUiSoundPack(forward)
             SettingsRow.UI_SFX_VOLUME -> setUiSfxVolume(_uiState.value.preferences.uiSfxVolume + delta)
             SettingsRow.AMBIENT_BGM_VOLUME -> setAmbientBgmVolume(_uiState.value.preferences.ambientBgmVolume + delta)
@@ -638,12 +759,12 @@ class SettingsViewModel(
             ControllerCommand.RIGHT_STICK_DOWN -> onDirectionOrConfirm(ControllerCommand.MOVE_DOWN)
             ControllerCommand.RIGHT_STICK_LEFT -> onDirectionOrConfirm(ControllerCommand.MOVE_LEFT)
             ControllerCommand.RIGHT_STICK_RIGHT -> onDirectionOrConfirm(ControllerCommand.MOVE_RIGHT)
-            ControllerCommand.LEFT_STICK_CLICK -> jumpTo(catRows.first().ordinal)
-            ControllerCommand.RIGHT_STICK_CLICK -> jumpTo(catRows.last().ordinal)
-            ControllerCommand.PREV_HUB -> cycleCategory(forward = false)
-            ControllerCommand.NEXT_HUB -> cycleCategory(forward = true)
-            ControllerCommand.TRIGGER_L2 -> jumpTo(catRows.first().ordinal)
-            ControllerCommand.TRIGGER_R2 -> jumpTo(catRows.last().ordinal)
+            ControllerCommand.LEFT_STICK_CLICK -> if (state.paneFocus == SettingsPaneFocus.CONTENT) jumpTo(catRows.first().ordinal)
+            ControllerCommand.RIGHT_STICK_CLICK -> if (state.paneFocus == SettingsPaneFocus.CONTENT) jumpTo(catRows.last().ordinal)
+            ControllerCommand.PREV_HUB -> if (state.paneFocus == SettingsPaneFocus.RAIL) cycleCategory(forward = false)
+            ControllerCommand.NEXT_HUB -> if (state.paneFocus == SettingsPaneFocus.RAIL) cycleCategory(forward = true)
+            ControllerCommand.TRIGGER_L2 -> if (state.paneFocus == SettingsPaneFocus.CONTENT) jumpTo(catRows.first().ordinal)
+            ControllerCommand.TRIGGER_R2 -> if (state.paneFocus == SettingsPaneFocus.CONTENT) jumpTo(catRows.last().ordinal)
             ControllerCommand.ACTION_X -> {
                 val focusedRow = state.focusedRow
                 if (hasCustomFolderOverride(focusedRow)) {
@@ -760,7 +881,7 @@ class SettingsViewModel(
             SettingsRow.THEME_PACK -> cycleThemePack(forward = true)
             SettingsRow.LAYOUT_DENSITY -> cycleLayoutDensity(forward = true)
             SettingsRow.REDUCE_MOTION -> toggleReduceMotion()
-            SettingsRow.FLOATING_PROMPTS -> toggleFloatingPrompts()
+            SettingsRow.FLOATING_PROMPTS -> cycleFloatingPromptMode(forward = true)
             SettingsRow.CUSTOM_WALLPAPER -> _uiState.update { it.copy(showWallpaperModal = true) }
             SettingsRow.UI_SOUND_PACK -> cycleUiSoundPack(forward = true)
             SettingsRow.UI_SFX_VOLUME -> setUiSfxVolume(
@@ -848,14 +969,18 @@ class SettingsViewModel(
         )
     }
 
-    fun toggleFloatingPrompts() {
-        val next = !_uiState.value.preferences.showFloatingPrompts
+    fun cycleFloatingPromptMode(forward: Boolean = true) {
+        val modes = FloatingPromptMode.entries
+        val idx = modes.indexOf(_uiState.value.preferences.floatingPromptMode).coerceAtLeast(0)
+        val next = if (forward) modes[(idx + 1) % modes.size] else modes[(idx - 1 + modes.size) % modes.size]
         viewModelScope.launch {
-            preferencesDataSource.setShowFloatingPrompts(next)
+            preferencesDataSource.setFloatingPromptMode(next)
         }
-        coordinator.postMessage(
-            if (next) "Floating button prompts shown." else "Floating button prompts hidden."
-        )
+        coordinator.postMessage("Button glyph prompts: ${next.label}.")
+    }
+
+    fun toggleFloatingPrompts() {
+        cycleFloatingPromptMode(forward = true)
     }
 
     fun toggleIncludePrereleases() {
@@ -1785,8 +1910,11 @@ class SettingsViewModel(
         )
     }
 
-    private fun resolveRowCategory(row: SettingsRow): String =
-        SettingsCategory.categoryForRow(row).label.uppercase()
+    private fun resolveRowCategory(row: SettingsRow): String {
+        val category = SettingsCategory.categoryForRow(row)
+        val section = SettingsCategory.subSectionForRow(row)
+        return "${category.label} • ${section.title}".uppercase()
+    }
 
     private fun canRowStepHorizontally(row: SettingsRow, state: SettingsUiState): Boolean = when (row) {
         SettingsRow.SCREEN_MODE,
@@ -1794,6 +1922,7 @@ class SettingsViewModel(
         SettingsRow.COMPANION_GAME_DIM,
         SettingsRow.THEME_PACK,
         SettingsRow.LAYOUT_DENSITY,
+        SettingsRow.FLOATING_PROMPTS,
         SettingsRow.UI_SOUND_PACK,
         SettingsRow.UI_SFX_VOLUME,
         SettingsRow.AMBIENT_BGM_VOLUME,
@@ -1854,7 +1983,7 @@ class SettingsViewModel(
         SettingsRow.THEME_PACK -> state.preferences.themePack.displayName
         SettingsRow.LAYOUT_DENSITY -> state.preferences.layoutDensity.displayName
         SettingsRow.REDUCE_MOTION -> if (state.preferences.reduceMotion) "On" else "Off"
-        SettingsRow.FLOATING_PROMPTS -> if (state.preferences.showFloatingPrompts) "Shown" else "Hidden"
+        SettingsRow.FLOATING_PROMPTS -> state.preferences.floatingPromptMode.label
         SettingsRow.CUSTOM_WALLPAPER -> if (state.preferences.customWallpaperUri != null) "Active" else "Default"
         SettingsRow.UI_SOUND_PACK -> state.preferences.uiSoundPack.displayName
         SettingsRow.UI_SFX_VOLUME -> "${(state.preferences.uiSfxVolume * 100).toInt()}%"

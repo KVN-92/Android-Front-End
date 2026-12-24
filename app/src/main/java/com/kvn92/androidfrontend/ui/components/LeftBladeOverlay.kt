@@ -92,7 +92,8 @@ fun LeftBladeOverlay(
     onToggleAppsFilter: () -> Unit,
     modifier: Modifier = Modifier,
     activeDownloadsCount: Int = 0,
-    permissionsMissingCount: Int = 0
+    permissionsMissingCount: Int = 0,
+    showClockAndBattery: Boolean = true
 ) {
     val accent = LocalPlatformStyle.current.primaryAccent
     val theme = LocalConsoleTheme.current
@@ -148,7 +149,8 @@ fun LeftBladeOverlay(
         ) {
             BladeVitalsHeader(
                 systemStatus = systemStatus,
-                accent = accent
+                accent = accent,
+                showClockAndBattery = showClockAndBattery
             )
 
             // Segmented blade switcher: LT  [Pages | Quick]  RT
@@ -263,7 +265,8 @@ fun LeftBladeOverlay(
 @Composable
 private fun BladeVitalsHeader(
     systemStatus: SystemStatusSnapshot,
-    accent: Color
+    accent: Color,
+    showClockAndBattery: Boolean = true
 ) {
     val batteryColor = when {
         systemStatus.isCharging -> LauncherColors.StatusGreen
@@ -278,12 +281,12 @@ private fun BladeVitalsHeader(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            text = systemStatus.clockText,
+            text = if (showClockAndBattery) systemStatus.clockText else "GUIDE",
             style = MaterialTheme.typography.titleLarge.copy(
                 fontFamily = CollectorHudMonoFontFamily,
                 fontWeight = FontWeight.Bold
             ),
-            color = LauncherColors.TextPrimary
+            color = if (showClockAndBattery) LauncherColors.TextPrimary else accent
         )
 
         Row(
@@ -313,23 +316,25 @@ private fun BladeVitalsHeader(
                     )
                 }
             }
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = if (systemStatus.isCharging) Icons.Rounded.BatteryChargingFull else Icons.Rounded.BatteryStd,
-                    contentDescription = "Battery",
-                    tint = batteryColor,
-                    modifier = Modifier.size(16.dp)
-                )
-                Text(
-                    text = "${systemStatus.batteryPercent}%",
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontFamily = CollectorHudMonoFontFamily
-                    ),
-                    color = batteryColor
-                )
+            if (showClockAndBattery) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = if (systemStatus.isCharging) Icons.Rounded.BatteryChargingFull else Icons.Rounded.BatteryStd,
+                        contentDescription = "Battery",
+                        tint = batteryColor,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "${systemStatus.batteryPercent}%",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = CollectorHudMonoFontFamily
+                        ),
+                        color = batteryColor
+                    )
+                }
             }
         }
     }

@@ -348,8 +348,8 @@ fun ConsolePulsingLoader(
 }
 
 /**
- * Console-tinted floating prompt pills anchored cleanly in the bottom-left and bottom-right corners
- * (no full-width bottom bar). Honors LocalSwapFaceButtons via ControllerGlyph.
+ * Borderless standalone theme-accented controller glyphs anchored in the far bottom-left
+ * and far bottom-right corners (no bar or pill container). Honors LocalSwapFaceButtons via ControllerGlyph.
  */
 @Composable
 fun ConsoleFloatingPromptBar(
@@ -358,40 +358,39 @@ fun ConsoleFloatingPromptBar(
     accentColor: Color,
     modifier: Modifier = Modifier
 ) {
-    val theme = LocalConsoleTheme.current
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (leftPrompts.isNotEmpty()) {
-            PromptPillGroup(prompts = leftPrompts, accentColor = accentColor, surfaceColor = theme.glassSurfaceStrong)
+            StandalonePromptGroup(prompts = leftPrompts, accentColor = accentColor)
         } else {
             Box(modifier = Modifier.size(1.dp))
         }
         if (rightPrompts.isNotEmpty()) {
-            PromptPillGroup(prompts = rightPrompts, accentColor = accentColor, surfaceColor = theme.glassSurfaceStrong)
+            StandalonePromptGroup(prompts = rightPrompts, accentColor = accentColor)
         }
     }
 }
 
 @Composable
-private fun PromptPillGroup(
+private fun StandalonePromptGroup(
     prompts: List<Pair<String, String>>,
-    accentColor: Color,
-    surfaceColor: Color
+    accentColor: Color
 ) {
     Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(surfaceColor.copy(alpha = 0.90f))
-            .border(1.dp, accentColor.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
-            .padding(horizontal = 10.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(9.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         prompts.forEach { (button, label) ->
-            ControllerGlyph(button = button, actionLabel = label, tint = accentColor)
+            ControllerGlyph(
+                button = button,
+                actionLabel = label,
+                tint = accentColor,
+                uniformThemeAccent = true,
+                dropShadow = true
+            )
         }
     }
 }

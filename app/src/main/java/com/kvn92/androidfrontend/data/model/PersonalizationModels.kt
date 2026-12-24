@@ -22,6 +22,56 @@ enum class UiSoundPack(val displayName: String, val description: String) {
 }
 
 /**
+ * Visibility and idle reveal timing for the standalone bottom controller glyphs.
+ */
+enum class FloatingPromptMode(
+    val label: String,
+    val idleDelayMs: Long?,
+    val enabled: Boolean
+) {
+    IDLE_500MS("0.5s", 500L, true),
+    IDLE_800MS("0.8s", 800L, true),
+    IDLE_1000MS("1s", 1000L, true),
+    ALWAYS_ON("Always On", 0L, true),
+    OFF("Off", null, false);
+
+    companion object {
+        fun fromStored(name: String?, legacyEnabled: Boolean? = null): FloatingPromptMode {
+            if (!name.isNullOrBlank()) {
+                entries.firstOrNull { it.name.equals(name.trim(), ignoreCase = true) }?.let { return it }
+            }
+            return if (legacyEnabled == false) OFF else IDLE_500MS
+        }
+    }
+}
+
+/**
+ * Enforces the fixed left-to-right bottom controller glyph order across every screen:
+ * - Far bottom-left:  LT/RT, LB/RB, Select, L3
+ * - Far bottom-right: Start, R3, Y, X, B, A
+ * Unused buttons are omitted while preserving exact canonical order and one-word labels.
+ */
+object FloatingPromptOrder {
+    val LEFT_SLOTS: List<String> = listOf("LT/RT", "LB/RB", "SELECT", "L3")
+    val RIGHT_SLOTS: List<String> = listOf("START", "R3", "Y", "X", "B", "A")
+
+    fun orderPrompts(
+        actionsByButton: Map<String, String>
+    ): Pair<List<Pair<String, String>>, List<Pair<String, String>>> {
+        val normalized = actionsByButton.entries.associate { (k, v) ->
+            k.trim().uppercase() to v.trim()
+        }
+        val left = LEFT_SLOTS.mapNotNull { slot ->
+            normalized[slot]?.takeIf { it.isNotBlank() }?.let { slot to it }
+        }
+        val right = RIGHT_SLOTS.mapNotNull { slot ->
+            normalized[slot]?.takeIf { it.isNotBlank() }?.let { slot to it }
+        }
+        return left to right
+    }
+}
+
+/**
  * Density presets controlling grid columns and Home shelf card sizing.
  */
 enum class LayoutDensityPreset(

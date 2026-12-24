@@ -1,12 +1,25 @@
 package com.kvn92.androidfrontend.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -57,6 +71,7 @@ import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -66,8 +81,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -98,14 +117,39 @@ import com.kvn92.androidfrontend.ui.components.SaveFoldersModal
 import com.kvn92.androidfrontend.ui.components.ScraperQueueModal
 import com.kvn92.androidfrontend.ui.components.StylizedPageTitle
 import com.kvn92.androidfrontend.ui.components.consoleClickable
+import com.kvn92.androidfrontend.ui.theme.CollectorDisplayFontFamily
 import com.kvn92.androidfrontend.ui.theme.CollectorHudMonoFontFamily
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
 import com.kvn92.androidfrontend.ui.theme.LocalConsoleTheme
 import com.kvn92.androidfrontend.ui.theme.LocalPlatformStyle
+import com.kvn92.androidfrontend.ui.theme.LocalReduceMotion
 import com.kvn92.androidfrontend.viewmodel.ConsoleEmulatorAssignment
 import com.kvn92.androidfrontend.viewmodel.SettingsCategory
 import com.kvn92.androidfrontend.viewmodel.SettingsRow
+import com.kvn92.androidfrontend.viewmodel.SettingsSubSection
+import com.kvn92.androidfrontend.viewmodel.SettingsSubSectionId
 import com.kvn92.androidfrontend.viewmodel.SettingsUiState
+
+private sealed interface SettingsPaneItem {
+    val key: String
+
+    data class SectionHeader(
+        val section: SettingsSubSection,
+        val isFirst: Boolean
+    ) : SettingsPaneItem {
+        override val key: String = "header_${section.id.name}"
+    }
+
+    data class OptionRow(
+        val row: SettingsRow
+    ) : SettingsPaneItem {
+        override val key: String = "row_${row.name}"
+    }
+
+    data object EmulatorReadiness : SettingsPaneItem {
+        override val key: String = "emulators_readiness_inline"
+    }
+}
 
 @Composable
 fun SettingsScreen(
@@ -153,128 +197,133 @@ fun SettingsScreen(
 ) {
     val theme = LocalConsoleTheme.current
     val accent = LocalPlatformStyle.current.primaryAccent
+    val reduceMotion = LocalReduceMotion.current
     val isOled = theme.pack == ConsoleThemePack.OLED_PITCH_BLACK
-    val categoryRows = uiState.selectedCategory.rows
-    val focusedCategoryIdx = categoryRows.indexOf(uiState.focusedRow).coerceAtLeast(0)
+    val isRailExpanded = uiState.paneFocus == SettingsPaneFocus.RAIL
+    val paneItems = remember(uiState.selectedCategory) {
+        buildList {
+            uiState.selectedCategory.sections.forEachIndexed { sectionIndex, section ->
+                add(SettingsPaneItem.SectionHeader(section = section, isFirst = sectionIndex == 0))
+                section.rows.forEach { row ->
+                    add(SettingsPaneItem.OptionRow(row = row))
+                }
+                if (section.id == SettingsSubSectionId.EMULATORS) {
+                    add(SettingsPaneItem.EmulatorReadiness)
+                }
+            }
+        }
+    }
+    val focusedItemIdx = paneItems.indexOfFirst { item ->
+        item is SettingsPaneItem.OptionRow && item.row == uiState.focusedRow
+    }.coerceAtLeast(0)
+    val scrollTargetIdx = if (focusedItemIdx == 1) 0 else focusedItemIdx
     val contentListState = rememberLazyListState()
     KeepListItemVisible(
         state = contentListState,
-        focusedIndex = focusedCategoryIdx
+        focusedIndex = scrollTargetIdx
     )
 
     val missingPermsCount = (uiState.permissionsReadiness.totalCount - uiState.permissionsReadiness.grantedCount)
         .coerceAtLeast(0)
     val installedEmulatorsCount = uiState.consoleEmulatorRows.count { it.isInstalled }
     val totalEmulatorsCount = uiState.consoleEmulatorRows.size
+    val animDurationMs = if (reduceMotion) 0 else 200
+
+    val expandedContentAlpha by animateFloatAsState(
+        targetValue = if (isRailExpanded) 1f else 0f,
+        animationSpec = tween(durationMillis = animDurationMs, easing = FastOutSlowInEasing),
+        label = "settingsRailExpandedAlpha"
+    )
+    val rightPaneAlpha by animateFloatAsState(
+        targetValue = if (isRailExpanded) 0.52f else 1f,
+        animationSpec = tween(durationMillis = animDurationMs, easing = FastOutSlowInEasing),
+        label = "settingsRightPaneAlpha"
+    )
 
     Box(modifier = modifier.fillMaxSize()) {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(
-                    start = 16.dp,
-                    end = 16.dp,
-                    top = 8.dp,
-                    bottom = if (showFloatingPrompts) 34.dp else 8.dp
-                ),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier.fillMaxSize()
         ) {
-            StylizedPageTitle(
-                title = "Settings",
-                accentColor = accent,
-                modifier = Modifier.padding(end = 106.dp),
-                trailing = {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(accent.copy(alpha = 0.16f))
-                                .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(999.dp))
-                                .padding(horizontal = 8.dp, vertical = 2.dp)
-                        ) {
-                            Text(
-                                text = "${uiState.permissionsReadiness.grantedCount}/${uiState.permissionsReadiness.totalCount} READY",
-                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = CollectorHudMonoFontFamily),
-                                color = accent
-                            )
-                        }
-                        Text(
-                            text = "v${uiState.versionName} (${uiState.versionCode})",
-                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = CollectorHudMonoFontFamily),
-                            color = LauncherColors.TextMuted
-                        )
-                    }
-                }
-            )
-
-            uiState.displayState.readinessMessage?.let { message ->
-                Text(
-                    text = message,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = LauncherColors.AccentAmber,
-                    modifier = Modifier.padding(horizontal = 2.dp)
-                )
-            }
-
-            // Two-Pane Console System Menu
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                // Left Category Rail (178.dp)
-                Column(
-                    modifier = Modifier
-                        .width(178.dp)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(13.dp))
-                        .background(if (isOled) Color(0xFF040609) else theme.glassSurfaceStrong.copy(alpha = 0.90f))
-                        .border(1.dp, theme.glassBorder, RoundedCornerShape(13.dp))
-                        .padding(horizontal = 8.dp, vertical = 9.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 2.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        ControllerGlyph(button = "LB", tint = accent)
-                        Text(
-                            text = "CATEGORIES",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = CollectorHudMonoFontFamily,
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = LauncherColors.TextMuted
-                        )
-                        ControllerGlyph(button = "RB", tint = accent)
+                StylizedPageTitle(
+                    title = "Settings",
+                    accentColor = accent,
+                    trailing = {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(accent.copy(alpha = 0.16f))
+                                    .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(999.dp))
+                                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = "${uiState.permissionsReadiness.grantedCount}/${uiState.permissionsReadiness.totalCount} READY",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = CollectorHudMonoFontFamily),
+                                    color = accent
+                                )
+                            }
+                            Text(
+                                text = "v${uiState.versionName} (${uiState.versionCode})",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = CollectorHudMonoFontFamily),
+                                color = LauncherColors.TextMuted
+                            )
+                        }
                     }
+                )
 
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(1.dp)
-                            .background(theme.glassBorder)
+                uiState.displayState.readinessMessage?.let { message ->
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LauncherColors.AccentAmber,
+                        modifier = Modifier.padding(horizontal = 2.dp)
                     )
+                }
+            }
 
+            // Borderless Two-Pane Console System Menu (flush left & extending to bottom screen edge)
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            ) {
+                val expandedRailWidth = maxWidth * 0.30f
+                val collapsedRailWidth = maxOf(maxWidth * 0.10f, 48.dp)
+                val railWidth by animateDpAsState(
+                    targetValue = if (isRailExpanded) expandedRailWidth else collapsedRailWidth,
+                    animationSpec = tween(durationMillis = animDurationMs, easing = FastOutSlowInEasing),
+                    label = "settingsRailWidth"
+                )
+                val dividerColor = if (isOled) {
+                    LauncherColors.TextPrimary.copy(alpha = 0.48f)
+                } else {
+                    LauncherColors.TextPrimary.copy(alpha = 0.40f)
+                }
+
+                Row(modifier = Modifier.fillMaxSize()) {
+                    // Left Categories Rail: transparent over backdrop, flush left, borderless, full height to bottom edge
                     Column(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
+                            .width(railWidth)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState())
+                            .padding(top = 6.dp, bottom = 12.dp)
+                            .testTag("settings_category_rail"),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         SettingsCategory.entries.forEach { category ->
                             val selected = category == uiState.selectedCategory
-                            val railFocused = selected && uiState.paneFocus == SettingsPaneFocus.RAIL
                             val statusChip: Pair<String, Color>? = when (category) {
-                                SettingsCategory.EMULATORS -> "$installedEmulatorsCount/$totalEmulatorsCount" to
+                                SettingsCategory.LIBRARY_EMULATORS -> "$installedEmulatorsCount/$totalEmulatorsCount" to
                                     if (installedEmulatorsCount > 0) LauncherColors.StatusGreen else LauncherColors.AccentAmber
                                 SettingsCategory.SYSTEM_UPDATES -> if (!uiState.permissionsReadiness.allEssentialGranted && missingPermsCount > 0) {
                                     "${missingPermsCount}!" to LauncherColors.AccentAmber
@@ -283,69 +332,111 @@ fun SettingsScreen(
                                 }
                                 else -> null
                             }
-                            val showConnectedDot = category == SettingsCategory.CLOUD_TROPHIES && uiState.pass2ServicesConnected > 0
+                            val showConnectedDot = category == SettingsCategory.CLOUD_SERVICES && uiState.pass2ServicesConnected > 0
 
-                            FocusFrame(
-                                focused = railFocused,
-                                onClick = { onSelectCategory(category, true) },
-                                cornerRadius = 9.dp,
-                                accentColor = accent,
-                                surfaceColor = when {
-                                    selected -> accent.copy(alpha = 0.16f)
-                                    else -> Color.Transparent
-                                },
-                                focusedScale = 1.015f,
-                                unfocusedAlpha = if (selected) 1f else 0.88f,
-                                modifier = Modifier.fillMaxWidth()
+                            val targetIconSize = when {
+                                isRailExpanded -> 18.dp
+                                selected -> 28.dp
+                                else -> 22.dp
+                            }
+                            val iconSize by animateDpAsState(
+                                targetValue = targetIconSize,
+                                animationSpec = tween(durationMillis = animDurationMs, easing = FastOutSlowInEasing),
+                                label = "settingsCategoryIconSize_${category.name}"
+                            )
+
+                            val rowHighlightModifier = if (selected && expandedContentAlpha > 0.01f) {
+                                Modifier.background(
+                                    Brush.horizontalGradient(
+                                        colorStops = arrayOf(
+                                            0.0f to accent.copy(alpha = 0.62f * expandedContentAlpha),
+                                            0.42f to accent.copy(alpha = 0.28f * expandedContentAlpha),
+                                            0.80f to accent.copy(alpha = 0.07f * expandedContentAlpha),
+                                            1.0f to Color.Transparent
+                                        )
+                                    )
+                                )
+                            } else {
+                                Modifier
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .then(rowHighlightModifier)
+                                    .consoleClickable(
+                                        onClick = {
+                                            // In 30% expanded mode: tap selects & enters (collapses to 10%).
+                                            // In 10% collapsed mode: tap selects & expands menu back to 30%.
+                                            onSelectCategory(category, isRailExpanded)
+                                        }
+                                    )
+                                    .testTag("settings_category_${category.name.lowercase()}"),
+                                contentAlignment = Alignment.CenterStart
                             ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 8.dp, vertical = 8.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
+                                if (expandedContentAlpha > 0.02f) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .graphicsLayer { alpha = expandedContentAlpha }
+                                            .padding(start = 16.dp, end = 12.dp, top = 11.dp, bottom = 11.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = settingsCategoryIcon(category),
+                                            contentDescription = category.label,
+                                            tint = if (selected) accent else LauncherColors.TextSecondary,
+                                            modifier = Modifier.size(iconSize)
+                                        )
+                                        Text(
+                                            text = category.label,
+                                            style = MaterialTheme.typography.titleSmall.copy(
+                                                fontSize = 13.sp,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                            ),
+                                            color = if (selected) LauncherColors.TextPrimary else LauncherColors.TextSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        if (statusChip != null) {
+                                            Text(
+                                                text = statusChip.first,
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontFamily = CollectorHudMonoFontFamily,
+                                                    fontSize = 9.5.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                ),
+                                                color = statusChip.second,
+                                                maxLines = 1
+                                            )
+                                        } else if (showConnectedDot) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(6.dp)
+                                                    .clip(CircleShape)
+                                                    .background(LauncherColors.StatusGreen)
+                                            )
+                                        }
+                                    }
+                                }
+
+                                val collapsedIconAlpha = 1f - expandedContentAlpha
+                                if (collapsedIconAlpha > 0.02f) {
                                     Box(
                                         modifier = Modifier
-                                            .width(2.5.dp)
-                                            .height(16.dp)
-                                            .clip(RoundedCornerShape(999.dp))
-                                            .background(if (selected) accent else Color.Transparent)
-                                    )
-                                    Icon(
-                                        imageVector = settingsCategoryIcon(category),
-                                        contentDescription = null,
-                                        tint = if (selected) accent else LauncherColors.TextSecondary,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                    Text(
-                                        text = category.label,
-                                        style = MaterialTheme.typography.labelMedium.copy(
-                                            fontSize = 11.sp,
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                        ),
-                                        color = if (selected) LauncherColors.TextPrimary else LauncherColors.TextSecondary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    if (statusChip != null) {
-                                        Text(
-                                            text = statusChip.first,
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontFamily = CollectorHudMonoFontFamily,
-                                                fontSize = 9.sp,
-                                                fontWeight = FontWeight.Bold
-                                            ),
-                                            color = statusChip.second,
-                                            maxLines = 1
-                                        )
-                                    } else if (showConnectedDot) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(6.dp)
-                                                .clip(CircleShape)
-                                                .background(LauncherColors.StatusGreen)
+                                            .fillMaxWidth()
+                                            .graphicsLayer { alpha = collapsedIconAlpha }
+                                            .padding(vertical = 8.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = settingsCategoryIcon(category),
+                                            contentDescription = category.label,
+                                            tint = if (selected) accent else LauncherColors.TextSecondary.copy(alpha = 0.56f),
+                                            modifier = Modifier.size(iconSize)
                                         )
                                     }
                                 }
@@ -353,103 +444,58 @@ fun SettingsScreen(
                         }
                     }
 
+                    // Crisp 2dp Solid High-Contrast Dividing Edge spanning down to bottom screen edge
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(7.dp))
-                            .background(theme.backgroundElevated.copy(alpha = 0.72f))
-                            .border(0.8.dp, theme.glassBorder, RoundedCornerShape(7.dp))
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "v${uiState.versionName}",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = CollectorHudMonoFontFamily,
-                                fontSize = 9.5.sp
-                            ),
-                            color = LauncherColors.TextMuted,
-                            maxLines = 1
-                        )
-                    }
-                }
+                            .width(2.dp)
+                            .fillMaxHeight()
+                            .background(dividerColor)
+                            .testTag("settings_rail_divider")
+                    )
 
-                // Right Content Pane
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = uiState.selectedCategory.label.uppercase(),
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = CollectorHudMonoFontFamily,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = accent
-                        )
-                        Text(
-                            text = "${categoryRows.size} ${if (categoryRows.size == 1) "OPTION" else "OPTIONS"}",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = CollectorHudMonoFontFamily,
-                                fontSize = 9.5.sp
-                            ),
-                            color = LauncherColors.TextMuted
-                        )
-                    }
-
+                    // Right Content Pane (flush against the 2dp rail divider, borderless pure-text rows & icon-led sub-categories)
                     LazyColumn(
                         state = contentListState,
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        contentPadding = PaddingValues(bottom = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .graphicsLayer { alpha = rightPaneAlpha }
+                            .testTag("settings_content_pane"),
+                        contentPadding = PaddingValues(top = 4.dp, bottom = 18.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        itemsIndexed(categoryRows, key = { _, row -> row.name }) { _, row ->
-                            val isRowFocused = uiState.paneFocus == SettingsPaneFocus.CONTENT &&
-                                uiState.focusedRow == row
-                            SettingsOptionRow(
-                                row = row,
-                                uiState = uiState,
-                                focused = isRowFocused,
-                                accent = accent,
-                                onActivate = { onActivateRow(row) },
-                                onStep = { forward -> onStepRow(row, forward) },
-                                onResetCustomFolder = { onResetCustomFolder(row) }
-                            )
-                        }
-
-                        if (uiState.selectedCategory == SettingsCategory.EMULATORS) {
-                            item(key = "emulators_readiness_card") {
-                                EmulatorReadinessCard(
-                                    rows = uiState.consoleEmulatorRows,
-                                    customEmulators = uiState.customEmulators,
-                                    accent = accent,
-                                    onManageProfiles = { onActivateRow(SettingsRow.EMULATOR_PROFILES) },
-                                    onAddCustomEmulator = onOpenCustomEmulatorDialog
-                                )
+                        items(paneItems, key = { it.key }) { item ->
+                            when (item) {
+                                is SettingsPaneItem.SectionHeader -> {
+                                    SettingsSubCategoryHeader(
+                                        section = item.section,
+                                        isFirst = item.isFirst,
+                                        accent = accent
+                                    )
+                                }
+                                is SettingsPaneItem.OptionRow -> {
+                                    val isRowFocused = uiState.paneFocus == SettingsPaneFocus.CONTENT &&
+                                        uiState.focusedRow == item.row
+                                    SettingsOptionRow(
+                                        row = item.row,
+                                        uiState = uiState,
+                                        focused = isRowFocused,
+                                        accent = accent,
+                                        onActivate = { onActivateRow(item.row) },
+                                        onStep = { forward -> onStepRow(item.row, forward) },
+                                        onResetCustomFolder = { onResetCustomFolder(item.row) }
+                                    )
+                                }
+                                SettingsPaneItem.EmulatorReadiness -> {
+                                    BorderlessEmulatorReadiness(
+                                        rows = uiState.consoleEmulatorRows,
+                                        customEmulators = uiState.customEmulators,
+                                        accent = accent,
+                                        onManageProfiles = { onActivateRow(SettingsRow.EMULATOR_PROFILES) },
+                                        onAddCustomEmulator = onOpenCustomEmulatorDialog
+                                    )
+                                }
                             }
-                        }
-
-                        item(key = "settings_pane_footer") {
-                            Text(
-                                text = "Permissions: ${uiState.permissionsReadiness.grantedCount}/${uiState.permissionsReadiness.totalCount} • Services: ${uiState.pass2ServicesConnected}/5",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = CollectorHudMonoFontFamily,
-                                    fontSize = 10.sp
-                                ),
-                                color = LauncherColors.TextMuted,
-                                modifier = Modifier.padding(top = 6.dp, start = 4.dp)
-                            )
                         }
                     }
                 }
@@ -550,6 +596,63 @@ fun SettingsScreen(
 }
 
 @Composable
+private fun SettingsSubCategoryHeader(
+    section: SettingsSubSection,
+    isFirst: Boolean,
+    accent: Color
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = if (isFirst) 6.dp else 20.dp, bottom = 4.dp)
+            .testTag("settings_subsection_${section.id.name.lowercase()}")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 18.dp, end = 20.dp, bottom = 7.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = settingsSubSectionIcon(section.id),
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                text = section.title.uppercase(),
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontFamily = CollectorDisplayFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    letterSpacing = 1.1.sp
+                ),
+                color = accent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        // Crisp 1dp gradient underline flush against the 2dp rail divider on the left
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(
+                    Brush.horizontalGradient(
+                        colorStops = arrayOf(
+                            0.0f to accent.copy(alpha = 0.88f),
+                            0.42f to accent.copy(alpha = 0.34f),
+                            0.82f to LauncherColors.TextPrimary.copy(alpha = 0.12f),
+                            1.0f to Color.Transparent
+                        )
+                    )
+                )
+        )
+    }
+}
+
+@Composable
 private fun SettingsOptionRow(
     row: SettingsRow,
     uiState: SettingsUiState,
@@ -560,6 +663,16 @@ private fun SettingsOptionRow(
     onResetCustomFolder: () -> Unit
 ) {
     val theme = LocalConsoleTheme.current
+    val reduceMotion = LocalReduceMotion.current
+    val isOled = theme.pack == ConsoleThemePack.OLED_PITCH_BLACK
+    val animDurationMs = if (reduceMotion) 0 else 180
+
+    val focusProgress by animateFloatAsState(
+        targetValue = if (focused) 1f else 0f,
+        animationSpec = tween(durationMillis = animDurationMs, easing = FastOutSlowInEasing),
+        label = "settingsRowFocusProgress_${row.name}"
+    )
+
     val hasCustomOverride = when (row) {
         SettingsRow.ROM_FOLDER -> !uiState.preferences.romRootFolderUri.isNullOrBlank()
         SettingsRow.SECONDARY_ROM_FOLDER -> !uiState.preferences.secondaryRomFolderUri.isNullOrBlank()
@@ -569,13 +682,12 @@ private fun SettingsOptionRow(
     }
 
     val (valueText, detailText, okTint) = describeSettingsRow(row, uiState)
-    val pillColor = if (okTint) LauncherColors.FocusCyan else LauncherColors.AccentAmber
+    val valueTint = if (okTint) LauncherColors.FocusCyan else LauncherColors.AccentAmber
 
     val switchChecked: Boolean? = when (row) {
         SettingsRow.SWAP_DISPLAYS -> uiState.preferences.swapDisplays
         SettingsRow.IMMERSIVE_MODE -> uiState.preferences.immersiveModeEnabled
         SettingsRow.REDUCE_MOTION -> uiState.preferences.reduceMotion
-        SettingsRow.FLOATING_PROMPTS -> uiState.preferences.showFloatingPrompts
         SettingsRow.AMBIENT_BGM -> uiState.preferences.ambientBgmEnabled
         SettingsRow.INCLUDE_PRERELEASES -> uiState.preferences.includePrereleases
         SettingsRow.HAPTICS -> uiState.preferences.hapticsEnabled
@@ -589,6 +701,7 @@ private fun SettingsOptionRow(
         SettingsRow.SWAP_FACE_BUTTONS,
         SettingsRow.THEME_PACK,
         SettingsRow.LAYOUT_DENSITY,
+        SettingsRow.FLOATING_PROMPTS,
         SettingsRow.UI_SOUND_PACK,
         SettingsRow.UI_SFX_VOLUME,
         SettingsRow.AMBIENT_BGM_VOLUME -> true
@@ -602,7 +715,7 @@ private fun SettingsOptionRow(
         else -> null
     }
 
-    val useMonoCapsule = row in setOf(
+    val useMonoValue = row in setOf(
         SettingsRow.EMULATOR_PROFILES,
         SettingsRow.CLEAR_ARTWORK_CACHE,
         SettingsRow.SAVE_FOLDERS,
@@ -611,96 +724,188 @@ private fun SettingsOptionRow(
         SettingsRow.CHECK_UPDATES
     )
 
-    FocusFrame(
-        focused = focused,
-        onClick = onActivate,
-        cornerRadius = 11.dp,
-        accentColor = accent,
-        surfaceColor = theme.glassSurface,
-        focusedScale = 1.012f,
-        unfocusedAlpha = 0.94f
+    val rowBgAlpha = (if (isOled) 0.16f else 0.12f) * focusProgress
+    val popShiftPx = with(LocalDensity.current) {
+        (if (reduceMotion) 0.dp else (4f * focusProgress).dp).toPx()
+    }
+    val titleFontSize = (14f + 2.5f * focusProgress).sp
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .background(if (rowBgAlpha > 0.002f) accent.copy(alpha = rowBgAlpha) else Color.Transparent)
+            .consoleClickable(onClick = onActivate)
+            .padding(start = 18.dp, end = 20.dp, top = if (focused) 11.dp else 9.dp, bottom = if (focused) 11.dp else 9.dp)
+            .testTag("settings_row_${row.name.lowercase()}")
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 11.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                modifier = Modifier
-                    .size(30.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(theme.surfaceVariant.copy(alpha = 0.9f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = settingsRowIcon(row),
-                    contentDescription = null,
-                    tint = if (focused) accent else LauncherColors.TextSecondary,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-
             Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
+                modifier = Modifier
+                    .weight(1f)
+                    .graphicsLayer { translationX = popShiftPx },
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Text(row.title, style = MaterialTheme.typography.titleSmall)
                 Text(
-                    text = detailText,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = LauncherColors.TextSecondary,
-                    maxLines = 2,
+                    text = row.title,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontFamily = CollectorDisplayFontFamily,
+                        fontSize = titleFontSize,
+                        fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium
+                    ),
+                    color = if (focused) LauncherColors.TextPrimary else LauncherColors.TextPrimary.copy(alpha = 0.84f),
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+
+                AnimatedVisibility(
+                    visible = focused,
+                    enter = if (reduceMotion) {
+                        EnterTransition.None
+                    } else {
+                        expandVertically(tween(animDurationMs, easing = FastOutSlowInEasing)) +
+                            fadeIn(tween(animDurationMs))
+                    },
+                    exit = if (reduceMotion) {
+                        ExitTransition.None
+                    } else {
+                        shrinkVertically(tween(140)) + fadeOut(tween(110))
+                    }
+                ) {
+                    Text(
+                        text = detailText,
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp
+                        ),
+                        color = LauncherColors.TextSecondary.copy(alpha = 0.96f),
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
                 if (inlineProgress != null) {
                     ConsoleSegmentedBar(
                         progress = inlineProgress,
-                        accentColor = accent,
+                        accentColor = if (focused) accent else accent.copy(alpha = 0.65f),
                         segments = 16,
-                        height = 5.dp,
+                        height = if (focused) 6.dp else 5.dp,
                         modifier = Modifier
-                            .fillMaxWidth(0.75f)
-                            .padding(top = 1.dp)
+                            .fillMaxWidth(0.72f)
+                            .padding(top = 2.dp)
                     )
                 }
             }
 
             if (hasCustomOverride) {
-                ConsoleActionPillButton(
-                    label = "Reset",
-                    accentColor = accent,
-                    onClick = onResetCustomFolder
-                )
-            }
-
-            when {
-                switchChecked != null -> ConsoleMechanicalSwitch(
-                    checked = switchChecked,
-                    accentColor = accent
-                )
-                isStepperRow -> ConsoleValueStepper(
-                    valueText = valueText,
-                    focused = focused,
-                    accentColor = accent,
-                    onStepPrev = { onStep(false) },
-                    onStepNext = { onStep(true) }
-                )
-                else -> Box(
+                Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(pillColor.copy(alpha = 0.14f))
-                        .border(1.dp, pillColor.copy(alpha = 0.48f), RoundedCornerShape(999.dp))
-                        .padding(horizontal = 9.dp, vertical = 3.dp)
+                        .minimumInteractiveComponentSize()
+                        .consoleClickable(onClick = onResetCustomFolder)
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                    contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = valueText,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = if (useMonoCapsule) CollectorHudMonoFontFamily else MaterialTheme.typography.labelSmall.fontFamily
+                        text = "Reset",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = CollectorDisplayFontFamily,
+                            fontWeight = FontWeight.SemiBold
                         ),
-                        color = pillColor,
-                        maxLines = 1
+                        color = LauncherColors.AccentAmber
+                    )
+                }
+            }
+
+            // Borderless inline right-side controls
+            when {
+                switchChecked != null -> {
+                    val activeColor = if (switchChecked) accent else LauncherColors.TextMuted
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(if (focused) 8.dp else 7.dp)
+                                .clip(CircleShape)
+                                .background(if (switchChecked) activeColor else Color.White.copy(alpha = 0.24f))
+                        )
+                        Text(
+                            text = if (switchChecked) "ON" else "OFF",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontFamily = CollectorHudMonoFontFamily,
+                                fontSize = if (focused) 12.5.sp else 11.5.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = if (switchChecked) activeColor else LauncherColors.TextMuted,
+                            maxLines = 1
+                        )
+                    }
+                }
+                isStepperRow -> {
+                    val arrowColor = if (focused) accent else LauncherColors.TextMuted.copy(alpha = 0.45f)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .consoleClickable { onStep(false) }
+                                .padding(horizontal = 6.dp, vertical = 4.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "◄",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontSize = if (focused) 12.sp else 10.5.sp
+                                ),
+                                color = arrowColor
+                            )
+                        }
+                        Text(
+                            text = valueText,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontFamily = CollectorDisplayFontFamily,
+                                fontSize = if (focused) 14.sp else 12.5.sp,
+                                fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium
+                            ),
+                            color = if (focused) LauncherColors.TextPrimary else LauncherColors.TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Box(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .consoleClickable { onStep(true) }
+                                .padding(horizontal = 6.dp, vertical = 4.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "►",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontSize = if (focused) 12.sp else 10.5.sp
+                                ),
+                                color = arrowColor
+                            )
+                        }
+                    }
+                }
+                else -> {
+                    Text(
+                        text = valueText,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = if (useMonoValue) CollectorHudMonoFontFamily else CollectorDisplayFontFamily,
+                            fontSize = if (focused) 13.5.sp else 12.sp,
+                            fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium
+                        ),
+                        color = if (focused) valueTint else valueTint.copy(alpha = 0.82f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -709,27 +914,23 @@ private fun SettingsOptionRow(
 }
 
 @Composable
-private fun EmulatorReadinessCard(
+private fun BorderlessEmulatorReadiness(
     rows: List<ConsoleEmulatorAssignment>,
     customEmulators: List<EmulatorProfile>,
     accent: Color,
     onManageProfiles: () -> Unit,
     onAddCustomEmulator: () -> Unit
 ) {
-    val theme = LocalConsoleTheme.current
     val installedCount = rows.count { it.isInstalled }
     val totalCount = rows.size
     val progress = if (totalCount > 0) installedCount.toFloat() / totalCount.toFloat() else 0f
     val sampleReady = rows.filter { it.isInstalled }.take(6)
+    val statusColor = if (installedCount > 0) LauncherColors.StatusGreen else LauncherColors.AccentAmber
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 4.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(theme.glassSurfaceStrong)
-            .border(1.dp, theme.glassBorder, RoundedCornerShape(12.dp))
-            .padding(12.dp),
+            .padding(start = 18.dp, end = 20.dp, top = 8.dp, bottom = 6.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(
@@ -737,36 +938,27 @@ private fun EmulatorReadinessCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "EMULATOR READINESS",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = CollectorHudMonoFontFamily,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = accent
-                )
-                Text(
-                    text = "$installedCount of $totalCount systems have a detected Android emulator.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = LauncherColors.TextSecondary
-                )
-            }
+            Text(
+                text = "$installedCount of $totalCount systems have a detected Android emulator",
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                color = LauncherColors.TextSecondary,
+                modifier = Modifier.weight(1f)
+            )
             Text(
                 text = "${(progress * 100).toInt()}%",
-                style = MaterialTheme.typography.titleMedium.copy(
+                style = MaterialTheme.typography.titleSmall.copy(
                     fontFamily = CollectorHudMonoFontFamily,
                     fontWeight = FontWeight.Bold
                 ),
-                color = if (installedCount > 0) LauncherColors.StatusGreen else LauncherColors.AccentAmber
+                color = statusColor
             )
         }
 
         ConsoleSegmentedBar(
             progress = progress,
-            accentColor = if (installedCount > 0) LauncherColors.StatusGreen else LauncherColors.AccentAmber,
+            accentColor = statusColor,
             segments = 20,
-            height = 7.dp,
+            height = 6.dp,
             modifier = Modifier.fillMaxWidth()
         )
 
@@ -779,7 +971,7 @@ private fun EmulatorReadinessCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.weight(1f)
                         ) {
@@ -791,8 +983,8 @@ private fun EmulatorReadinessCard(
                             )
                             Text(
                                 text = "${entry.shortName} • ${entry.consoleName}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = LauncherColors.TextPrimary,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = LauncherColors.TextPrimary.copy(alpha = 0.88f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -808,8 +1000,8 @@ private fun EmulatorReadinessCard(
             }
         } else {
             Text(
-                text = "Install emulators (e.g., RetroArch, DuckStation, Dolphin) or link custom apps below.",
-                style = MaterialTheme.typography.labelSmall,
+                text = "Install emulators (e.g. RetroArch, DuckStation, Dolphin) or link custom apps below.",
+                style = MaterialTheme.typography.bodySmall,
                 color = LauncherColors.TextMuted
             )
         }
@@ -824,20 +1016,41 @@ private fun EmulatorReadinessCard(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            horizontalArrangement = Arrangement.spacedBy(18.dp, Alignment.End),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            ConsoleActionPillButton(
-                label = "Manage All",
-                accentColor = accent,
-                onClick = onManageProfiles
-            )
-            ConsoleActionPillButton(
-                label = "+ Add Custom Emulator",
-                accentColor = accent,
-                primary = true,
-                onClick = onAddCustomEmulator
-            )
+            Box(
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .consoleClickable(onClick = onManageProfiles)
+                    .padding(horizontal = 4.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Manage All",
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFamily = CollectorDisplayFontFamily,
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    color = LauncherColors.TextSecondary
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .consoleClickable(onClick = onAddCustomEmulator)
+                    .padding(horizontal = 4.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "+ Add Custom Emulator",
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFamily = CollectorDisplayFontFamily,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = accent
+                )
+            }
         }
     }
 }
@@ -1075,9 +1288,9 @@ private fun describeSettingsRow(row: SettingsRow, uiState: SettingsUiState): Tri
         uiState.preferences.reduceMotion
     )
     SettingsRow.FLOATING_PROMPTS -> Triple(
-        if (uiState.preferences.showFloatingPrompts) "On" else "Off",
-        "Show subtle floating button hints at the bottom edge of screens.",
-        uiState.preferences.showFloatingPrompts
+        uiState.preferences.floatingPromptMode.label,
+        "Idle delay before borderless bottom button glyphs fade in (0.5s, 0.8s, 1s, Always On, or Off).",
+        uiState.preferences.floatingPromptMode.enabled
     )
     SettingsRow.CUSTOM_WALLPAPER -> Triple(
         if (uiState.preferences.customWallpaperUri != null) "Active" else "Theme",
@@ -1153,58 +1366,28 @@ private fun describeSettingsRow(row: SettingsRow, uiState: SettingsUiState): Tri
 }
 
 private fun settingsCategoryIcon(category: SettingsCategory): ImageVector = when (category) {
-    SettingsCategory.DISPLAY -> Icons.Rounded.DisplaySettings
-    SettingsCategory.LIBRARY_STORAGE -> Icons.Rounded.FolderSpecial
-    SettingsCategory.EMULATORS -> Icons.Rounded.SportsEsports
-    SettingsCategory.CLOUD_TROPHIES -> Icons.Rounded.CloudSync
-    SettingsCategory.THEME_SOUND -> Icons.Rounded.Palette
+    SettingsCategory.APPEARANCE_AUDIO -> Icons.Rounded.Palette
+    SettingsCategory.DISPLAY_CONTROLS -> Icons.Rounded.DisplaySettings
+    SettingsCategory.LIBRARY_EMULATORS -> Icons.Rounded.FolderSpecial
+    SettingsCategory.CLOUD_SERVICES -> Icons.Rounded.CloudSync
+    SettingsCategory.BACKUPS_SAVES -> Icons.Rounded.Backup
     SettingsCategory.SYSTEM_UPDATES -> Icons.Rounded.SystemUpdate
 }
 
-private fun settingsRowIcon(row: SettingsRow): ImageVector = when (row) {
-    SettingsRow.SCREEN_MODE -> Icons.Rounded.DisplaySettings
-    SettingsRow.SWAP_DISPLAYS -> Icons.Rounded.SwapHoriz
-    SettingsRow.IMMERSIVE_MODE -> Icons.Rounded.Fullscreen
-    SettingsRow.APP_LAUNCH_SCREEN -> Icons.Rounded.DisplaySettings
-    SettingsRow.COMPANION_GAME_DIM -> Icons.Rounded.BrightnessMedium
-    SettingsRow.DEFAULT_HOME -> Icons.Rounded.Home
-    SettingsRow.OVERLAY_PERMISSION -> Icons.Rounded.Layers
-    SettingsRow.BRIGHTNESS_PERMISSION -> Icons.Rounded.BrightnessMedium
-    SettingsRow.STORAGE_ACCESS -> Icons.Rounded.FolderSpecial
-    SettingsRow.ROM_FOLDER -> Icons.Rounded.FolderOpen
-    SettingsRow.SECONDARY_ROM_FOLDER -> Icons.Rounded.Storage
-    SettingsRow.ROM_DOWNLOAD_TARGET -> Icons.Rounded.CloudSync
-    SettingsRow.SCAN_ROMS -> Icons.Rounded.Search
-    SettingsRow.ARTWORK_FOLDER -> Icons.Rounded.PhotoLibrary
-    SettingsRow.EMULATOR_PROFILES -> Icons.Rounded.SportsEsports
-    SettingsRow.ROMM_SERVER -> Icons.Rounded.Storage
-    SettingsRow.ROMM_SYNC -> Icons.Rounded.CloudSync
-    SettingsRow.RETRO_ACHIEVEMENTS -> Icons.Rounded.EmojiEvents
-    SettingsRow.SCRAPE_ARTWORK -> Icons.Rounded.Collections
-    SettingsRow.SCREENSCRAPER_ACCOUNT -> Icons.Rounded.Key
-    SettingsRow.STEAMGRIDDB_KEY -> Icons.Rounded.Key
-    SettingsRow.CLEAR_ARTWORK_CACHE -> Icons.Rounded.DeleteSweep
-    SettingsRow.BACKUP_EXPORT -> Icons.Rounded.Backup
-    SettingsRow.BACKUP_RESTORE -> Icons.Rounded.Restore
-    SettingsRow.SAVE_FOLDERS -> Icons.Rounded.Save
-    SettingsRow.SAVE_SNAPSHOT_EXPORT -> Icons.Rounded.Backup
-    SettingsRow.SAVE_SNAPSHOT_RESTORE -> Icons.Rounded.Restore
-    SettingsRow.THEME_PACK -> Icons.Rounded.Palette
-    SettingsRow.LAYOUT_DENSITY -> Icons.Rounded.GridView
-    SettingsRow.REDUCE_MOTION -> Icons.Rounded.Tune
-    SettingsRow.FLOATING_PROMPTS -> Icons.Rounded.SportsEsports
-    SettingsRow.CUSTOM_WALLPAPER -> Icons.Rounded.Wallpaper
-    SettingsRow.UI_SOUND_PACK -> Icons.Rounded.MusicNote
-    SettingsRow.UI_SFX_VOLUME -> Icons.AutoMirrored.Rounded.VolumeUp
-    SettingsRow.AMBIENT_BGM -> Icons.Rounded.MusicNote
-    SettingsRow.AMBIENT_BGM_VOLUME -> Icons.AutoMirrored.Rounded.VolumeUp
-    SettingsRow.AMBIENT_BGM_FOLDER -> Icons.Rounded.FolderOpen
-    SettingsRow.PERMISSIONS_CHECKLIST -> Icons.Rounded.CheckCircle
-    SettingsRow.CHECK_UPDATES -> Icons.Rounded.SystemUpdate
-    SettingsRow.INCLUDE_PRERELEASES -> Icons.Rounded.NewReleases
-    SettingsRow.WHATS_NEW -> Icons.Rounded.AutoAwesome
-    SettingsRow.SWAP_FACE_BUTTONS -> Icons.Rounded.SportsEsports
-    SettingsRow.HAPTICS -> Icons.Rounded.Vibration
+private fun settingsSubSectionIcon(sectionId: SettingsSubSectionId): ImageVector = when (sectionId) {
+    SettingsSubSectionId.VISUALS_LAYOUT -> Icons.Rounded.Palette
+    SettingsSubSectionId.AUDIO_MUSIC -> Icons.AutoMirrored.Rounded.VolumeUp
+    SettingsSubSectionId.SCREENS_LAYOUT -> Icons.Rounded.DisplaySettings
+    SettingsSubSectionId.CONTROLLER_HAPTICS -> Icons.Rounded.SportsEsports
+    SettingsSubSectionId.ROM_FOLDERS_SCANNING -> Icons.Rounded.FolderOpen
+    SettingsSubSectionId.ARTWORK_SCRAPERS -> Icons.Rounded.PhotoLibrary
+    SettingsSubSectionId.EMULATORS -> Icons.Rounded.Tune
+    SettingsSubSectionId.ROMM_CLOUD -> Icons.Rounded.CloudSync
+    SettingsSubSectionId.RETRO_ACHIEVEMENTS -> Icons.Rounded.EmojiEvents
+    SettingsSubSectionId.LAUNCHER_CONFIG -> Icons.Rounded.Backup
+    SettingsSubSectionId.SAVE_SNAPSHOTS -> Icons.Rounded.Save
+    SettingsSubSectionId.PERMISSIONS_LAUNCHER -> Icons.Rounded.CheckCircle
+    SettingsSubSectionId.UPDATES_ABOUT -> Icons.Rounded.SystemUpdate
 }
 
 private fun describeUpdateRow(state: UpdateFlowState): Triple<String, String, Boolean> = when (state) {

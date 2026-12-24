@@ -88,15 +88,14 @@ fun RommScreen(
                 start = 16.dp,
                 end = if (uiState.alphabetBar.visible) 6.dp else 16.dp,
                 top = 8.dp,
-                bottom = if (showFloatingPrompts) 34.dp else 8.dp
+                bottom = 8.dp
             ),
         verticalArrangement = Arrangement.spacedBy(7.dp)
     ) {
-        // Header with top-right WhisperSystemVitals clearance
         StylizedPageTitle(
             title = "RomM",
             accentColor = accent,
-            modifier = Modifier.padding(end = if (uiState.alphabetBar.visible) 116.dp else 106.dp),
+            modifier = Modifier.padding(end = if (uiState.alphabetBar.visible) 10.dp else 0.dp),
             trailing = {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(7.dp),

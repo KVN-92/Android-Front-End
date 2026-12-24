@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kvn92.androidfrontend.core.di.AppContainer
+import com.kvn92.androidfrontend.data.model.ActiveScreenMode
 import com.kvn92.androidfrontend.ui.screens.CompanionScreen
 import com.kvn92.androidfrontend.ui.screens.PrimaryLauncherSurface
 
@@ -31,6 +32,7 @@ fun BoundPrimarySurface(
     val launchIgnition by container.sessionCoordinator.launchIgnition.collectAsStateWithLifecycle()
     val searchOverlayFocusedIndex by container.sessionCoordinator.searchOverlayFocusedIndex.collectAsStateWithLifecycle()
     val systemStatus by container.systemBridge.systemStatus.collectAsStateWithLifecycle()
+    val controllerActivityPulse by container.inputRouter.controllerActivityPulse.collectAsStateWithLifecycle()
 
     val libraryState by container.libraryViewModel.uiState.collectAsStateWithLifecycle()
     val appsState by container.appsViewModel.uiState.collectAsStateWithLifecycle()
@@ -61,6 +63,8 @@ fun BoundPrimarySurface(
         raUiState = raState,
         downloadsUiState = downloadsState,
         settingsUiState = settingsState,
+        controllerActivityPulse = controllerActivityPulse,
+        isSingleScreenMode = settingsState.displayState.activeMode == ActiveScreenMode.SINGLE_LANDSCAPE,
         isSearchOverlayOpen = companionState.isSearchOverlayOpen,
         searchQuery = companionState.searchQuery,
         searchResults = companionState.searchResults,

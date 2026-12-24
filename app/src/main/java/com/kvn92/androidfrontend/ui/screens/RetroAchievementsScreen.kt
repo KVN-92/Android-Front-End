@@ -142,14 +142,13 @@ private fun RetroAchievementsTrophyRoomPage(
                 start = 16.dp,
                 end = 16.dp,
                 top = 8.dp,
-                bottom = if (showFloatingPrompts) 34.dp else 8.dp
+                bottom = 8.dp
             ),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         StylizedPageTitle(
             title = "RetroAchievements",
             accentColor = accent,
-            modifier = Modifier.padding(end = 106.dp),
             trailing = {
                 if (uiState.isConfigured) {
                     Row(
@@ -567,15 +566,12 @@ private fun RetroAchievementsChecklistPage(
                 start = 16.dp,
                 end = 16.dp,
                 top = 8.dp,
-                bottom = if (showFloatingPrompts) 34.dp else 8.dp
+                bottom = 8.dp
             ),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Checklist Header with top-right vitals clearance
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(end = 106.dp),
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {

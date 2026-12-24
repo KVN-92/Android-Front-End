@@ -88,14 +88,13 @@ fun DownloadsScreen(
                 start = 16.dp,
                 end = 16.dp,
                 top = 8.dp,
-                bottom = if (showFloatingPrompts) 34.dp else 8.dp
+                bottom = 8.dp
             ),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         StylizedPageTitle(
             title = "Downloads",
             accentColor = accent,
-            modifier = Modifier.padding(end = 106.dp),
             trailing = {
                 Text(
                     text = "${uiState.localGamesCount} local • ${uiState.cloudGamesCount} cloud",

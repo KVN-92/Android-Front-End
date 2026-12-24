@@ -14,6 +14,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.kvn92.androidfrontend.data.model.AppLaunchScreen
 import com.kvn92.androidfrontend.data.model.CompanionGameDimMode
 import com.kvn92.androidfrontend.data.model.ConsoleThemePack
+import com.kvn92.androidfrontend.data.model.FloatingPromptMode
 import com.kvn92.androidfrontend.data.model.LayoutDensityPreset
 import com.kvn92.androidfrontend.data.model.RomDownloadTarget
 import com.kvn92.androidfrontend.data.model.ScreenModePreference
@@ -71,6 +72,7 @@ data class LauncherPreferences(
     val swapFaceButtons: Boolean = false,
     val reduceMotion: Boolean = false,
     val showFloatingPrompts: Boolean = true,
+    val floatingPromptMode: FloatingPromptMode = if (showFloatingPrompts) FloatingPromptMode.IDLE_500MS else FloatingPromptMode.OFF,
     val permissionsSetupCompleted: Boolean = false,
     val bluetoothPermissionAsked: Boolean = false,
     val notificationsPermissionAsked: Boolean = false
@@ -120,6 +122,7 @@ class LauncherPreferencesDataSource(context: Context) {
         val SWAP_FACE_BUTTONS = booleanPreferencesKey("swap_face_buttons")
         val REDUCE_MOTION = booleanPreferencesKey("reduce_motion")
         val SHOW_FLOATING_PROMPTS = booleanPreferencesKey("show_floating_prompts")
+        val FLOATING_PROMPT_MODE = stringPreferencesKey("floating_prompt_mode")
         val PERMISSIONS_SETUP_COMPLETED = booleanPreferencesKey("permissions_setup_completed")
         val BLUETOOTH_PERMISSION_ASKED = booleanPreferencesKey("bluetooth_permission_asked")
         val NOTIFICATIONS_PERMISSION_ASKED = booleanPreferencesKey("notifications_permission_asked")
@@ -151,6 +154,10 @@ class LauncherPreferencesDataSource(context: Context) {
             val dimModeName = prefs[Keys.COMPANION_GAME_DIM_MODE]
             val parsedDimMode = CompanionGameDimMode.entries.firstOrNull { it.name == dimModeName }
                 ?: CompanionGameDimMode.BLACKOUT
+            val parsedPromptMode = FloatingPromptMode.fromStored(
+                name = prefs[Keys.FLOATING_PROMPT_MODE],
+                legacyEnabled = prefs[Keys.SHOW_FLOATING_PROMPTS]
+            )
 
             LauncherPreferences(
                 screenModePreference = parsedMode,
@@ -192,7 +199,8 @@ class LauncherPreferencesDataSource(context: Context) {
                 companionGameDimMode = parsedDimMode,
                 swapFaceButtons = prefs[Keys.SWAP_FACE_BUTTONS] ?: false,
                 reduceMotion = prefs[Keys.REDUCE_MOTION] ?: false,
-                showFloatingPrompts = prefs[Keys.SHOW_FLOATING_PROMPTS] ?: true,
+                showFloatingPrompts = parsedPromptMode.enabled,
+                floatingPromptMode = parsedPromptMode,
                 permissionsSetupCompleted = prefs[Keys.PERMISSIONS_SETUP_COMPLETED] ?: false,
                 bluetoothPermissionAsked = prefs[Keys.BLUETOOTH_PERMISSION_ASKED] ?: false,
                 notificationsPermissionAsked = prefs[Keys.NOTIFICATIONS_PERMISSION_ASKED] ?: false
@@ -228,7 +236,18 @@ class LauncherPreferencesDataSource(context: Context) {
     }
 
     suspend fun setShowFloatingPrompts(enabled: Boolean) {
-        dataStore.edit { it[Keys.SHOW_FLOATING_PROMPTS] = enabled }
+        dataStore.edit {
+            val mode = if (enabled) FloatingPromptMode.IDLE_500MS else FloatingPromptMode.OFF
+            it[Keys.SHOW_FLOATING_PROMPTS] = enabled
+            it[Keys.FLOATING_PROMPT_MODE] = mode.name
+        }
+    }
+
+    suspend fun setFloatingPromptMode(mode: FloatingPromptMode) {
+        dataStore.edit {
+            it[Keys.FLOATING_PROMPT_MODE] = mode.name
+            it[Keys.SHOW_FLOATING_PROMPTS] = mode.enabled
+        }
     }
 
     suspend fun setPermissionsSetupCompleted(completed: Boolean) {

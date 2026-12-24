@@ -100,7 +100,7 @@ fun AppsScreen(
                 start = 14.dp,
                 end = if (uiState.alphabetBar.visible) 6.dp else 14.dp,
                 top = 8.dp,
-                bottom = if (showFloatingPrompts) 34.dp else 8.dp
+                bottom = 8.dp
             )
     ) {
         Column(

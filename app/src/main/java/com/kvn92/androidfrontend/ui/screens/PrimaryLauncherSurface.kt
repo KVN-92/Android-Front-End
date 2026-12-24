@@ -4,6 +4,8 @@ import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -27,6 +29,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -35,7 +38,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.kvn92.androidfrontend.core.system.ChangelogSection
 import com.kvn92.androidfrontend.core.system.InstalledAppInfo
@@ -45,6 +51,8 @@ import com.kvn92.androidfrontend.data.model.ActionDrawerTab
 import com.kvn92.androidfrontend.data.model.AppLaunchScreen
 import com.kvn92.androidfrontend.data.model.CompanionTrophyFilter
 import com.kvn92.androidfrontend.data.model.DiscEntry
+import com.kvn92.androidfrontend.data.model.FloatingPromptMode
+import com.kvn92.androidfrontend.data.model.FloatingPromptOrder
 import com.kvn92.androidfrontend.data.model.GameItem
 import com.kvn92.androidfrontend.data.model.GamePlayStatus
 import com.kvn92.androidfrontend.data.model.GameTextEditField
@@ -71,8 +79,8 @@ import com.kvn92.androidfrontend.ui.components.LeftBladeOverlay
 import com.kvn92.androidfrontend.ui.components.PermissionsSetupOverlay
 import com.kvn92.androidfrontend.ui.components.SearchOverlayDialog
 import com.kvn92.androidfrontend.ui.components.WhatsNewDialog
-import com.kvn92.androidfrontend.ui.components.WhisperSystemVitals
 import com.kvn92.androidfrontend.ui.components.consoleClickable
+import kotlinx.coroutines.delay
 import com.kvn92.androidfrontend.ui.theme.ConsolePlatformPalette
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
 import com.kvn92.androidfrontend.ui.theme.LocalConsoleTheme
@@ -104,6 +112,8 @@ fun PrimaryLauncherSurface(
     raUiState: RetroAchievementsUiState,
     downloadsUiState: DownloadsUiState,
     settingsUiState: SettingsUiState,
+    controllerActivityPulse: Long = 0L,
+    isSingleScreenMode: Boolean = true,
     isPermissionsChecklistOpen: Boolean = false,
     permissionsChecklistIsFirstRun: Boolean = false,
     permissionsChecklistFocusedIndex: Int = 0,
@@ -402,8 +412,83 @@ fun PrimaryLauncherSurface(
         settingsUiState.hasOpenModal ||
         launchIgnition != null
 
+    val promptMode = settingsUiState.preferences.floatingPromptMode
+    var isTouchMode by remember { mutableStateOf(false) }
+    var lastHandledControllerPulse by remember { mutableLongStateOf(controllerActivityPulse) }
+    var promptsIdleVisible by remember { mutableStateOf(false) }
+
+    LaunchedEffect(controllerActivityPulse) {
+        if (controllerActivityPulse != lastHandledControllerPulse) {
+            lastHandledControllerPulse = controllerActivityPulse
+            if (isTouchMode) {
+                isTouchMode = false
+            }
+        }
+    }
+
+    LaunchedEffect(
+        promptMode,
+        controllerActivityPulse,
+        isTouchMode,
+        activeHub,
+        hasModalOpen,
+        settingsUiState.paneFocus,
+        libraryUiState.isInDetailView,
+        libraryUiState.landingSection,
+        raUiState.selectedGame?.gameId
+    ) {
+        if (!promptMode.enabled || hasModalOpen || isTouchMode) {
+            promptsIdleVisible = false
+        } else if (promptMode == FloatingPromptMode.ALWAYS_ON) {
+            promptsIdleVisible = true
+        } else {
+            promptsIdleVisible = false
+            delay(promptMode.idleDelayMs ?: 500L)
+            promptsIdleVisible = true
+        }
+    }
+
+    val promptAlpha by animateFloatAsState(
+        targetValue = if (promptsIdleVisible) 1f else 0f,
+        animationSpec = tween(
+            durationMillis = when {
+                reduceMotion -> 0
+                promptsIdleVisible -> 1200
+                else -> 250
+            },
+            easing = FastOutSlowInEasing
+        ),
+        label = "floatingPromptAlpha"
+    )
+    val promptDriftDp by animateDpAsState(
+        targetValue = if (promptsIdleVisible || reduceMotion) 0.dp else 8.dp,
+        animationSpec = tween(
+            durationMillis = when {
+                reduceMotion -> 0
+                promptsIdleVisible -> 1200
+                else -> 250
+            },
+            easing = FastOutSlowInEasing
+        ),
+        label = "floatingPromptDrift"
+    )
+    val promptDriftPx = with(LocalDensity.current) { promptDriftDp.toPx() }
+
     CompositionLocalProvider(LocalPlatformStyle provides activeStyle) {
-        Box(modifier = modifier.fillMaxSize()) {
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            if (event.changes.any { it.pressed }) {
+                                isTouchMode = true
+                            }
+                        }
+                    }
+                }
+        ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -548,32 +633,27 @@ fun PrimaryLauncherSurface(
                     }
                 }
 
-                if (!isQuickPanelOpen && !isPermissionsChecklistOpen && whatsNewSection == null && launchIgnition == null) {
-                    WhisperSystemVitals(
-                        clockText = systemStatus.clockText,
-                        batteryPercent = systemStatus.batteryPercent,
-                        isCharging = systemStatus.isCharging,
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(top = 6.dp, end = 12.dp)
-                    )
-                }
-
-                if (settingsUiState.preferences.showFloatingPrompts && !hasModalOpen) {
+                if (promptAlpha > 0.005f) {
                     val (leftPrompts, rightPrompts) = resolveFloatingPrompts(
                         activeHub = activeHub,
                         libraryUiState = libraryUiState,
                         raUiState = raUiState,
                         settingsUiState = settingsUiState
                     )
-                    ConsoleFloatingPromptBar(
-                        leftPrompts = leftPrompts,
-                        rightPrompts = rightPrompts,
-                        accentColor = activeStyle.primaryAccent,
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                    )
+                    if (leftPrompts.isNotEmpty() || rightPrompts.isNotEmpty()) {
+                        ConsoleFloatingPromptBar(
+                            leftPrompts = leftPrompts,
+                            rightPrompts = rightPrompts,
+                            accentColor = activeStyle.primaryAccent,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(horizontal = 14.dp, vertical = 8.dp)
+                                .graphicsLayer {
+                                    alpha = promptAlpha
+                                    translationY = promptDriftPx
+                                }
+                        )
+                    }
                 }
 
                 AnimatedVisibility(
@@ -583,7 +663,7 @@ fun PrimaryLauncherSurface(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .padding(
-                            bottom = if (settingsUiState.preferences.showFloatingPrompts && !hasModalOpen) 38.dp else 12.dp
+                            bottom = if (promptMode.enabled && !hasModalOpen) 38.dp else 12.dp
                         )
                 ) {
                     Box(
@@ -805,7 +885,8 @@ fun PrimaryLauncherSurface(
                     permissionsMissingCount = (
                         settingsUiState.permissionsReadiness.totalCount -
                             settingsUiState.permissionsReadiness.grantedCount
-                        ).coerceAtLeast(0)
+                        ).coerceAtLeast(0),
+                    showClockAndBattery = isSingleScreenMode
                 )
             }
 
@@ -854,38 +935,85 @@ private fun resolveFloatingPrompts(
     libraryUiState: LibraryUiState,
     raUiState: RetroAchievementsUiState,
     settingsUiState: SettingsUiState
-): Pair<List<Pair<String, String>>, List<Pair<String, String>>> = when (activeHub) {
-    LauncherHub.LIBRARY -> when {
-        libraryUiState.isInDetailView ->
-            listOf("A" to "Play", "X" to "Options", "Y" to "Fav", "B" to "Back") to
-                listOf("LB/RB" to "Sort", "LT/RT" to "A–Z", "START" to "Guide")
-        libraryUiState.landingSection == LibraryLandingSection.CONTINUE_PLAYING ->
-            listOf("A" to "Play", "X" to "Options", "Y" to "Fav", "L3" to "Search") to
-                listOf("START" to "Guide", "SELECT" to "Settings")
-        else ->
-            listOf("A" to "Open", "L3" to "Search") to
-                listOf("START" to "Guide", "SELECT" to "Settings")
+): Pair<List<Pair<String, String>>, List<Pair<String, String>>> {
+    val actions: Map<String, String> = when (activeHub) {
+        LauncherHub.LIBRARY -> when {
+            libraryUiState.isInDetailView -> mapOf(
+                "LT/RT" to "A–Z",
+                "LB/RB" to "Sort",
+                "L3" to "Search",
+                "START" to "Guide",
+                "Y" to "Fav",
+                "X" to "Options",
+                "B" to "Back",
+                "A" to "Play"
+            )
+            libraryUiState.landingSection == LibraryLandingSection.CONTINUE_PLAYING -> mapOf(
+                "SELECT" to "Settings",
+                "L3" to "Search",
+                "START" to "Guide",
+                "Y" to "Fav",
+                "X" to "Options",
+                "A" to "Play"
+            )
+            else -> mapOf(
+                "SELECT" to "Settings",
+                "L3" to "Search",
+                "START" to "Guide",
+                "A" to "Open"
+            )
+        }
+        LauncherHub.APPS -> mapOf(
+            "LT/RT" to "A–Z",
+            "START" to "Guide",
+            "X" to "Options",
+            "B" to "Back",
+            "A" to "Launch"
+        )
+        LauncherHub.ROMM -> mapOf(
+            "LB/RB" to "System",
+            "START" to "Guide",
+            "Y" to "Sync",
+            "X" to "Select",
+            "A" to "Queue"
+        )
+        LauncherHub.RETRO_ACHIEVEMENTS -> if (raUiState.selectedGame != null) {
+            mapOf(
+                "LB/RB" to "Filter",
+                "START" to "Guide",
+                "Y" to "Refresh",
+                "B" to "Back"
+            )
+        } else {
+            mapOf(
+                "START" to "Guide",
+                "Y" to "Refresh",
+                "B" to "Back",
+                "A" to "Open"
+            )
+        }
+        LauncherHub.DOWNLOADS -> mapOf(
+            "START" to "Guide",
+            "X" to "Cancel",
+            "B" to "Back",
+            "A" to "Pause"
+        )
+        LauncherHub.SETTINGS -> if (settingsUiState.paneFocus == SettingsPaneFocus.RAIL) {
+            mapOf(
+                "LB/RB" to "Category",
+                "START" to "Guide",
+                "B" to "Back",
+                "A" to "Enter"
+            )
+        } else {
+            mapOf(
+                "START" to "Guide",
+                "B" to "Categories",
+                "A" to "Change"
+            )
+        }
     }
-    LauncherHub.APPS -> listOf("A" to "Launch", "X" to "Options", "B" to "Back") to
-        listOf("LT/RT" to "A–Z", "START" to "Guide")
-    LauncherHub.ROMM -> listOf("A" to "Queue", "X" to "Select", "Y" to "Sync") to
-        listOf("LB/RB" to "System", "START" to "Guide")
-    LauncherHub.RETRO_ACHIEVEMENTS -> if (raUiState.selectedGame != null) {
-        listOf("Y" to "Refresh", "B" to "Trophy Room") to
-            listOf("LB/RB" to "Filter", "START" to "Guide")
-    } else {
-        listOf("A" to "Checklist", "Y" to "Refresh", "B" to "Back") to
-            listOf("START" to "Guide")
-    }
-    LauncherHub.DOWNLOADS -> listOf("A" to "Pause/Resume", "X" to "Cancel", "B" to "Back") to
-        listOf("START" to "Guide")
-    LauncherHub.SETTINGS -> if (settingsUiState.paneFocus == SettingsPaneFocus.RAIL) {
-        listOf("A" to "Enter", "B" to "Back") to
-            listOf("LB/RB" to "Category", "START" to "Guide")
-    } else {
-        listOf("A" to "Change", "◀▶" to "Step", "B" to "Categories") to
-            listOf("LB/RB" to "Category", "START" to "Guide")
-    }
+    return FloatingPromptOrder.orderPrompts(actions)
 }
 
 private fun resolveActiveAtmosphere(
