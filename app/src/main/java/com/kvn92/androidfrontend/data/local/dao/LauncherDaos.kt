@@ -81,6 +81,21 @@ interface GameDao {
     @Query("UPDATE games SET boxArtUrl = :boxArtUrl, heroArtUrl = :heroArtUrl WHERE id = :gameId")
     suspend fun updateArtwork(gameId: String, boxArtUrl: String?, heroArtUrl: String?)
 
+    @Query(
+        "UPDATE games SET boxArtUrl = :boxArtUrl, heroArtUrl = :heroArtUrl, " +
+            "clearLogoUrl = :clearLogoUrl, screenshotUrl = :screenshotUrl WHERE id = :gameId"
+    )
+    suspend fun updateExtendedArtwork(
+        gameId: String,
+        boxArtUrl: String?,
+        heroArtUrl: String?,
+        clearLogoUrl: String?,
+        screenshotUrl: String?
+    )
+
+    @Query("UPDATE games SET videoUriOverride = :videoUri WHERE id = :gameId")
+    suspend fun setVideoOverride(gameId: String, videoUri: String?)
+
     @Query("UPDATE games SET romUri = :romUri WHERE id = :gameId")
     suspend fun updateRomUri(gameId: String, romUri: String?)
 

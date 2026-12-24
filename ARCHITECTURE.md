@@ -104,9 +104,13 @@ app/src/main/java/com/kvn92/androidfrontend/
 - `LauncherBackupManager` (`core/system/`): upgraded to **schema v2** (backwards-compatible with v1 backups; includes collections, custom emulators, app play time, and per-game metadata; API keys and tokens excluded).
 - `CompanionScreen` (`ui/screens/`): live In-Game session banner with Home return and 6 touch tabs (`Desk`, `Trophies`, `Guide`, `Search`, `Notes`, `Quick`).
 
-### Pass 4B — Richer Media, Themes/Soundscapes & Save Backup (Next)
-- Clear logos, screenshots/fanart, cancellable bulk scrape queue, local image picker, and Hero Stage video preview snaps (`videos/`).
-- Built-in theme packs, UI sound packs & SFX volume slider, opt-in Ambient BGM loop, layout density presets, and SAF save folder ZIP snapshots.
+### Pass 4B — Richer Media, Themes/Soundscapes & Save Backup (Implemented in `v0.1.0-alpha.9`)
+- Additive Room migration `v2 → v3` (`LauncherDatabase.MIGRATION_2_3`) adding nullable `clearLogoUrl`, `screenshotUrl`, and `videoUriOverride` columns on `games`.
+- Extended `ArtworkDiskCache` (`core/cache/`) with `custom_` file protection (never overwritten by bulk refresh or deleted by default cache clear), stream import, and per-key deletion; upgraded `LayeredArtworkScraper` (`data/remote/impl/`) with clear logos (optional SteamGridDB), screenshots (`Named_Snaps`), `SimpleJson`-backed `SteamGridJsonParser`, and a cancellable bulk scrape queue (`BulkScrapeQueueState`).
+- `VideoSnapResolver` (`core/system/`) & `HeroVideoSnapPlayer` (`ui/components/`): dwell-delayed muted looping Hero Stage video preview snaps from `videos/` or per-game SAF overrides.
+- Built-in theme packs (`ConsoleThemePack` / `ConsoleThemeCatalog` / `LocalConsoleTheme` in `ui/theme/`): *Obsidian Glass*, *XMB Silk Wave*, *Handheld Minimal*, *Retro CRT Glow*, and *OLED Pitch Black*, applied consistently across Primary and Companion screens alongside `LayoutDensityPreset`, `HeroStageMode`, and custom fallback wallpaper.
+- Procedural sound packs (`UiSoundPack` in `ui/audio/ConsoleSoundEffects.kt`) with independent SFX volume control, plus opt-in `AmbientBgmController` (`core/audio/`, **off by default**, seamless integer-cycle synth pad loop or SAF music folder, auto-paused on game launch / `onPause`).
+- `SaveSnapshotManager` (`core/system/`): SAF emulator save folder registry, timestamped ZIP snapshot export/restore with optional bundled `launcher_backup.json` (schema v2 with backwards-compatible v1 and `alpha.8` v2 decoding, zero secrets), and strict Zip-Slip path sanitization.
 
 ---
 

@@ -6,6 +6,7 @@ import com.kvn92.androidfrontend.BuildConfig
 import com.kvn92.androidfrontend.core.json.SimpleJson
 import com.kvn92.androidfrontend.core.json.arr
 import com.kvn92.androidfrontend.core.json.boolVal
+import com.kvn92.androidfrontend.core.json.doubleVal
 import com.kvn92.androidfrontend.core.json.intVal
 import com.kvn92.androidfrontend.core.json.longVal
 import com.kvn92.androidfrontend.core.json.obj
@@ -19,7 +20,11 @@ import com.kvn92.androidfrontend.data.local.entity.AppShortcutEntity
 import com.kvn92.androidfrontend.data.local.entity.CollectionEntity
 import com.kvn92.androidfrontend.data.local.entity.CollectionItemEntity
 import com.kvn92.androidfrontend.data.local.entity.EmulatorProfileEntity
+import com.kvn92.androidfrontend.data.model.ConsoleThemePack
+import com.kvn92.androidfrontend.data.model.HeroStageMode
+import com.kvn92.androidfrontend.data.model.LayoutDensityPreset
 import com.kvn92.androidfrontend.data.model.ScreenModePreference
+import com.kvn92.androidfrontend.data.model.UiSoundPack
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -31,7 +36,15 @@ data class BackupPreferencesSnapshot(
     val hapticsEnabled: Boolean,
     val includePrereleases: Boolean,
     val rommBaseUrl: String,
-    val raUsername: String
+    val raUsername: String,
+    val themePack: String = ConsoleThemePack.OBSIDIAN_GLASS.name,
+    val uiSoundPack: String = UiSoundPack.OBSIDIAN_TACTILE.name,
+    val uiSfxVolume: Float = 0.80f,
+    val ambientBgmEnabled: Boolean = false,
+    val ambientBgmVolume: Float = 0.35f,
+    val layoutDensity: String = LayoutDensityPreset.BALANCED.name,
+    val heroStageMode: String = HeroStageMode.FULL.name,
+    val bundleSavesWithBackup: Boolean = true
 )
 
 data class BackupGameMetadata(
@@ -128,7 +141,15 @@ object LauncherBackupCodec {
                 "hapticsEnabled" to payload.preferences.hapticsEnabled,
                 "includePrereleases" to payload.preferences.includePrereleases,
                 "rommBaseUrl" to payload.preferences.rommBaseUrl,
-                "raUsername" to payload.preferences.raUsername
+                "raUsername" to payload.preferences.raUsername,
+                "themePack" to payload.preferences.themePack,
+                "uiSoundPack" to payload.preferences.uiSoundPack,
+                "uiSfxVolume" to payload.preferences.uiSfxVolume.toDouble(),
+                "ambientBgmEnabled" to payload.preferences.ambientBgmEnabled,
+                "ambientBgmVolume" to payload.preferences.ambientBgmVolume.toDouble(),
+                "layoutDensity" to payload.preferences.layoutDensity,
+                "heroStageMode" to payload.preferences.heroStageMode,
+                "bundleSavesWithBackup" to payload.preferences.bundleSavesWithBackup
             ),
             "emulatorDefaults" to payload.emulatorDefaults,
             "games" to payload.games.map { game ->
@@ -206,7 +227,15 @@ object LauncherBackupCodec {
             hapticsEnabled = prefsObj.boolVal("hapticsEnabled") ?: true,
             includePrereleases = prefsObj.boolVal("includePrereleases") ?: true,
             rommBaseUrl = prefsObj.str("rommBaseUrl").orEmpty(),
-            raUsername = prefsObj.str("raUsername").orEmpty()
+            raUsername = prefsObj.str("raUsername").orEmpty(),
+            themePack = prefsObj.str("themePack") ?: ConsoleThemePack.OBSIDIAN_GLASS.name,
+            uiSoundPack = prefsObj.str("uiSoundPack") ?: UiSoundPack.OBSIDIAN_TACTILE.name,
+            uiSfxVolume = (prefsObj.doubleVal("uiSfxVolume")?.toFloat() ?: 0.80f).coerceIn(0f, 1f),
+            ambientBgmEnabled = prefsObj.boolVal("ambientBgmEnabled") ?: false,
+            ambientBgmVolume = (prefsObj.doubleVal("ambientBgmVolume")?.toFloat() ?: 0.35f).coerceIn(0f, 1f),
+            layoutDensity = prefsObj.str("layoutDensity") ?: LayoutDensityPreset.BALANCED.name,
+            heroStageMode = prefsObj.str("heroStageMode") ?: HeroStageMode.FULL.name,
+            bundleSavesWithBackup = prefsObj.boolVal("bundleSavesWithBackup") ?: true
         )
 
         val emulatorDefaults = root.obj("emulatorDefaults")
@@ -313,102 +342,20 @@ class LauncherBackupManager(
     private val shortcutDao: ShortcutDao,
     private val collectionDao: CollectionDao
 ) {
+    suspend fun buildBackupJsonString(): String = withContext(Dispatchers.IO) {
+        LauncherBackupCodec.encode(buildPayload().first)
+    }
+
     suspend fun exportToUri(targetUri: Uri): Result<BackupExportSummary> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val prefs = preferencesDataSource.preferencesFlow.first()
-                val games = gameDao.getAllOnce()
-                val profiles = emulatorProfileDao.getAllOnce()
-                val shortcuts = shortcutDao.getAppShortcutsOnce()
-                val collections = collectionDao.getCollectionsOnce()
-                val collectionItems = collectionDao.getAllItemsOnce().groupBy { it.collectionId }
-
-                val emulatorDefaults = profiles
-                    .filter { it.isDefault }
-                    .associate { it.consoleId to it.id }
-
-                val customEmulators = profiles
-                    .filter { it.isCustom }
-                    .map { emu ->
-                        BackupCustomEmulator(
-                            id = emu.id,
-                            consoleId = emu.consoleId,
-                            displayName = emu.displayName,
-                            packageName = emu.packageName,
-                            activityName = emu.activityName,
-                            launchAction = emu.launchAction,
-                            extraArgsJson = emu.extraArgsJson,
-                            isDefault = emu.isDefault
-                        )
-                    }
-
-                val payload = LauncherBackupPayload(
-                    schemaVersion = LauncherBackupPayload.CURRENT_SCHEMA_VERSION,
-                    exportedAtEpochMs = System.currentTimeMillis(),
-                    appVersionName = BuildConfig.VERSION_NAME,
-                    preferences = BackupPreferencesSnapshot(
-                        screenMode = prefs.screenModePreference.name,
-                        swapDisplays = prefs.swapDisplays,
-                        showPreviewPlaceholders = prefs.showLayoutPreviewPlaceholders,
-                        hapticsEnabled = prefs.hapticsEnabled,
-                        includePrereleases = prefs.includePrereleases,
-                        rommBaseUrl = prefs.rommBaseUrl,
-                        raUsername = prefs.raUsername
-                    ),
-                    emulatorDefaults = emulatorDefaults,
-                    games = games.map { game ->
-                        BackupGameMetadata(
-                            id = game.id,
-                            consoleId = game.consoleId,
-                            title = game.title,
-                            isFavorite = game.isFavorite,
-                            playTimeMinutes = game.playTimeMinutes,
-                            lastPlayedEpochMs = game.lastPlayedEpochMs,
-                            description = game.description,
-                            releaseYear = game.releaseYear,
-                            customTitle = game.customTitle,
-                            isHidden = game.isHidden,
-                            overrideEmulatorProfileId = game.overrideEmulatorProfileId,
-                            overrideRetroArchCore = game.overrideRetroArchCore,
-                            raGameIdOverride = game.raGameIdOverride,
-                            notes = game.notes
-                        )
-                    },
-                    appShortcuts = shortcuts.map { shortcut ->
-                        BackupAppShortcut(
-                            packageName = shortcut.packageName,
-                            activityName = shortcut.activityName,
-                            label = shortcut.label,
-                            isGame = shortcut.isGame,
-                            isPinnedToHome = shortcut.isPinnedToHome,
-                            lastLaunchedEpochMs = shortcut.lastLaunchedEpochMs,
-                            playTimeMinutes = shortcut.playTimeMinutes
-                        )
-                    },
-                    collections = collections.map { col ->
-                        BackupCollection(
-                            id = col.id,
-                            name = col.name,
-                            isPinnedToHome = col.isPinnedToHome,
-                            createdAtEpochMs = col.createdAtEpochMs,
-                            itemKeys = collectionItems[col.id].orEmpty().map { it.itemKey }
-                        )
-                    },
-                    customEmulators = customEmulators
-                )
-
+                val (payload, summary) = buildPayload()
                 val json = LauncherBackupCodec.encode(payload)
                 context.contentResolver.openOutputStream(targetUri)?.use { output ->
                     output.write(json.toByteArray(Charsets.UTF_8))
                     output.flush()
                 } ?: error("Could not write backup file to the selected location.")
-
-                BackupExportSummary(
-                    gameCount = payload.games.size,
-                    emulatorDefaultCount = payload.emulatorDefaults.size,
-                    shortcutCount = payload.appShortcuts.size,
-                    collectionCount = payload.collections.size
-                )
+                summary
             }
         }
 
@@ -418,7 +365,13 @@ class LauncherBackupManager(
                 val jsonText = context.contentResolver.openInputStream(sourceUri)?.bufferedReader(Charsets.UTF_8)
                     ?.use { it.readText() }
                     ?: error("Could not read the selected backup file.")
+                restoreFromJsonString(jsonText).getOrThrow()
+            }
+        }
 
+    suspend fun restoreFromJsonString(jsonText: String): Result<BackupRestoreSummary> =
+        withContext(Dispatchers.IO) {
+            runCatching {
                 val payload = LauncherBackupCodec.decode(jsonText).getOrThrow()
 
                 // Restore non-secret preferences without overwriting saved API keys or tokens.
@@ -426,11 +379,33 @@ class LauncherBackupManager(
                 val restoredMode = ScreenModePreference.entries.firstOrNull {
                     it.name == payload.preferences.screenMode
                 } ?: existingPrefs.screenModePreference
+                val restoredTheme = ConsoleThemePack.entries.firstOrNull {
+                    it.name == payload.preferences.themePack
+                } ?: existingPrefs.themePack
+                val restoredSound = UiSoundPack.entries.firstOrNull {
+                    it.name == payload.preferences.uiSoundPack
+                } ?: existingPrefs.uiSoundPack
+                val restoredDensity = LayoutDensityPreset.entries.firstOrNull {
+                    it.name == payload.preferences.layoutDensity
+                } ?: existingPrefs.layoutDensity
+                val restoredHero = HeroStageMode.entries.firstOrNull {
+                    it.name == payload.preferences.heroStageMode
+                } ?: existingPrefs.heroStageMode
+
                 preferencesDataSource.setScreenModePreference(restoredMode)
                 preferencesDataSource.setSwapDisplays(payload.preferences.swapDisplays)
                 preferencesDataSource.setShowLayoutPreviewPlaceholders(payload.preferences.showPreviewPlaceholders)
                 preferencesDataSource.setHapticsEnabled(payload.preferences.hapticsEnabled)
                 preferencesDataSource.setIncludePrereleases(payload.preferences.includePrereleases)
+                preferencesDataSource.setThemePack(restoredTheme)
+                preferencesDataSource.setUiSoundPack(restoredSound)
+                preferencesDataSource.setUiSfxVolume(payload.preferences.uiSfxVolume)
+                preferencesDataSource.setAmbientBgmEnabled(payload.preferences.ambientBgmEnabled)
+                preferencesDataSource.setAmbientBgmVolume(payload.preferences.ambientBgmVolume)
+                preferencesDataSource.setLayoutDensity(restoredDensity)
+                preferencesDataSource.setHeroStageMode(restoredHero)
+                preferencesDataSource.setBundleSavesWithBackup(payload.preferences.bundleSavesWithBackup)
+
                 if (existingPrefs.rommBaseUrl.isBlank() && payload.preferences.rommBaseUrl.isNotBlank()) {
                     preferencesDataSource.setRommConfig(payload.preferences.rommBaseUrl, existingPrefs.rommApiToken)
                 }
@@ -550,6 +525,105 @@ class LauncherBackupManager(
                 )
             }
         }
+
+    private suspend fun buildPayload(): Pair<LauncherBackupPayload, BackupExportSummary> {
+        val prefs = preferencesDataSource.preferencesFlow.first()
+        val games = gameDao.getAllOnce()
+        val profiles = emulatorProfileDao.getAllOnce()
+        val shortcuts = shortcutDao.getAppShortcutsOnce()
+        val collections = collectionDao.getCollectionsOnce()
+        val collectionItems = collectionDao.getAllItemsOnce().groupBy { it.collectionId }
+
+        val emulatorDefaults = profiles
+            .filter { it.isDefault }
+            .associate { it.consoleId to it.id }
+
+        val customEmulators = profiles
+            .filter { it.isCustom }
+            .map { emu ->
+                BackupCustomEmulator(
+                    id = emu.id,
+                    consoleId = emu.consoleId,
+                    displayName = emu.displayName,
+                    packageName = emu.packageName,
+                    activityName = emu.activityName,
+                    launchAction = emu.launchAction,
+                    extraArgsJson = emu.extraArgsJson,
+                    isDefault = emu.isDefault
+                )
+            }
+
+        val payload = LauncherBackupPayload(
+            schemaVersion = LauncherBackupPayload.CURRENT_SCHEMA_VERSION,
+            exportedAtEpochMs = System.currentTimeMillis(),
+            appVersionName = BuildConfig.VERSION_NAME,
+            preferences = BackupPreferencesSnapshot(
+                screenMode = prefs.screenModePreference.name,
+                swapDisplays = prefs.swapDisplays,
+                showPreviewPlaceholders = prefs.showLayoutPreviewPlaceholders,
+                hapticsEnabled = prefs.hapticsEnabled,
+                includePrereleases = prefs.includePrereleases,
+                rommBaseUrl = prefs.rommBaseUrl,
+                raUsername = prefs.raUsername,
+                themePack = prefs.themePack.name,
+                uiSoundPack = prefs.uiSoundPack.name,
+                uiSfxVolume = prefs.uiSfxVolume,
+                ambientBgmEnabled = prefs.ambientBgmEnabled,
+                ambientBgmVolume = prefs.ambientBgmVolume,
+                layoutDensity = prefs.layoutDensity.name,
+                heroStageMode = prefs.heroStageMode.name,
+                bundleSavesWithBackup = prefs.bundleSavesWithBackup
+            ),
+            emulatorDefaults = emulatorDefaults,
+            games = games.map { game ->
+                BackupGameMetadata(
+                    id = game.id,
+                    consoleId = game.consoleId,
+                    title = game.title,
+                    isFavorite = game.isFavorite,
+                    playTimeMinutes = game.playTimeMinutes,
+                    lastPlayedEpochMs = game.lastPlayedEpochMs,
+                    description = game.description,
+                    releaseYear = game.releaseYear,
+                    customTitle = game.customTitle,
+                    isHidden = game.isHidden,
+                    overrideEmulatorProfileId = game.overrideEmulatorProfileId,
+                    overrideRetroArchCore = game.overrideRetroArchCore,
+                    raGameIdOverride = game.raGameIdOverride,
+                    notes = game.notes
+                )
+            },
+            appShortcuts = shortcuts.map { shortcut ->
+                BackupAppShortcut(
+                    packageName = shortcut.packageName,
+                    activityName = shortcut.activityName,
+                    label = shortcut.label,
+                    isGame = shortcut.isGame,
+                    isPinnedToHome = shortcut.isPinnedToHome,
+                    lastLaunchedEpochMs = shortcut.lastLaunchedEpochMs,
+                    playTimeMinutes = shortcut.playTimeMinutes
+                )
+            },
+            collections = collections.map { col ->
+                BackupCollection(
+                    id = col.id,
+                    name = col.name,
+                    isPinnedToHome = col.isPinnedToHome,
+                    createdAtEpochMs = col.createdAtEpochMs,
+                    itemKeys = collectionItems[col.id].orEmpty().map { it.itemKey }
+                )
+            },
+            customEmulators = customEmulators
+        )
+
+        val summary = BackupExportSummary(
+            gameCount = payload.games.size,
+            emulatorDefaultCount = payload.emulatorDefaults.size,
+            shortcutCount = payload.appShortcuts.size,
+            collectionCount = payload.collections.size
+        )
+        return payload to summary
+    }
 
     private fun normalizeKey(raw: String): String =
         raw.lowercase().replace(Regex("[^a-z0-9]"), "")

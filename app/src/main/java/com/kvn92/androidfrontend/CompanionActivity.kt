@@ -45,7 +45,8 @@ class CompanionActivity : ComponentActivity() {
         }
 
         setContent {
-            ConsoleLauncherTheme {
+            val settingsState by container.settingsViewModel.uiState.collectAsStateWithLifecycle()
+            ConsoleLauncherTheme(themePack = settingsState.preferences.themePack) {
                 val displayState by container.dualScreenEngine.state.collectAsStateWithLifecycle()
 
                 BackHandler(enabled = true) {

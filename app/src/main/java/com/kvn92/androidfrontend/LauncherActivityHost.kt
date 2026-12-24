@@ -90,6 +90,9 @@ fun BoundPrimarySurface(
         onGameMenuToggleCollection = container.libraryViewModel::toggleGameInCollection,
         onGameMenuScrapeArt = container.libraryViewModel::scrapeArtworkForSingleGame,
         onGameMenuAttachGuide = container.libraryViewModel::requestPickGuideForGame,
+        onGameMenuPickLocalArt = container.libraryViewModel::requestPickLocalArtwork,
+        onGameMenuPickVideoSnap = container.libraryViewModel::requestPickVideoSnap,
+        onGameMenuResetCustomMedia = container.libraryViewModel::resetCustomMedia,
         onGameMenuSaveTitle = container.libraryViewModel::setGameCustomTitle,
         onGameMenuSaveRaId = container.libraryViewModel::setGameRaIdOverride,
         onGameMenuSaveNotes = container.libraryViewModel::setGameNotes,
@@ -118,6 +121,18 @@ fun BoundPrimarySurface(
         onDismissRommDialog = container.settingsViewModel::dismissRommDialog,
         onSaveRaConfig = container.settingsViewModel::saveRetroAchievementsConfig,
         onDismissRaDialog = container.settingsViewModel::dismissRaDialog,
+        onStartScrapeQueue = container.settingsViewModel::startScrapeQueue,
+        onCancelScrapeQueue = container.settingsViewModel::cancelScrapeQueue,
+        onDismissScrapeQueueModal = container.settingsViewModel::dismissScraperQueueModal,
+        onAddSaveFolder = container.settingsViewModel::requestAddSaveFolder,
+        onRemoveSaveFolder = container.settingsViewModel::removeSaveFolder,
+        onToggleBundleSavesWithBackup = container.settingsViewModel::toggleBundleSavesWithBackup,
+        onExportSaveSnapshot = container.settingsViewModel::requestExportSaveSnapshot,
+        onRestoreSaveSnapshot = container.settingsViewModel::requestRestoreSaveSnapshot,
+        onDismissSaveFoldersModal = container.settingsViewModel::dismissSaveFoldersModal,
+        onPickCustomWallpaper = container.settingsViewModel::requestPickCustomWallpaper,
+        onClearCustomWallpaper = container.settingsViewModel::clearCustomWallpaper,
+        onDismissWallpaperModal = container.settingsViewModel::dismissWallpaperModal,
         modifier = modifier
     )
 }

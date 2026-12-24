@@ -6,11 +6,16 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.kvn92.androidfrontend.data.model.ConsoleThemePack
+import com.kvn92.androidfrontend.data.model.HeroStageMode
+import com.kvn92.androidfrontend.data.model.LayoutDensityPreset
 import com.kvn92.androidfrontend.data.model.ScreenModePreference
+import com.kvn92.androidfrontend.data.model.UiSoundPack
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
@@ -41,7 +46,18 @@ data class LauncherPreferences(
     val lastRommSyncEpochMs: Long = 0L,
     val raUsername: String = "",
     val raApiKey: String = "",
-    val lastRaSyncEpochMs: Long = 0L
+    val lastRaSyncEpochMs: Long = 0L,
+    val themePack: ConsoleThemePack = ConsoleThemePack.OBSIDIAN_GLASS,
+    val uiSoundPack: UiSoundPack = UiSoundPack.OBSIDIAN_TACTILE,
+    val uiSfxVolume: Float = 0.80f,
+    val ambientBgmEnabled: Boolean = false,
+    val ambientBgmVolume: Float = 0.35f,
+    val ambientBgmFolderUri: String? = null,
+    val layoutDensity: LayoutDensityPreset = LayoutDensityPreset.BALANCED,
+    val heroStageMode: HeroStageMode = HeroStageMode.FULL,
+    val customWallpaperUri: String? = null,
+    val saveFolderEntriesJson: String = "[]",
+    val bundleSavesWithBackup: Boolean = true
 )
 
 class LauncherPreferencesDataSource(context: Context) {
@@ -66,6 +82,17 @@ class LauncherPreferencesDataSource(context: Context) {
         val RA_USERNAME = stringPreferencesKey("ra_username")
         val RA_API_KEY = stringPreferencesKey("ra_api_key")
         val LAST_RA_SYNC_EPOCH_MS = longPreferencesKey("last_ra_sync_epoch_ms")
+        val THEME_PACK = stringPreferencesKey("theme_pack")
+        val UI_SOUND_PACK = stringPreferencesKey("ui_sound_pack")
+        val UI_SFX_VOLUME = floatPreferencesKey("ui_sfx_volume")
+        val AMBIENT_BGM_ENABLED = booleanPreferencesKey("ambient_bgm_enabled")
+        val AMBIENT_BGM_VOLUME = floatPreferencesKey("ambient_bgm_volume")
+        val AMBIENT_BGM_FOLDER_URI = stringPreferencesKey("ambient_bgm_folder_uri")
+        val LAYOUT_DENSITY = stringPreferencesKey("layout_density")
+        val HERO_STAGE_MODE = stringPreferencesKey("hero_stage_mode")
+        val CUSTOM_WALLPAPER_URI = stringPreferencesKey("custom_wallpaper_uri")
+        val SAVE_FOLDER_ENTRIES_JSON = stringPreferencesKey("save_folder_entries_json")
+        val BUNDLE_SAVES_WITH_BACKUP = booleanPreferencesKey("bundle_saves_with_backup")
     }
 
     val preferencesFlow: Flow<LauncherPreferences> = dataStore.data
@@ -76,6 +103,18 @@ class LauncherPreferencesDataSource(context: Context) {
             val modeName = prefs[Keys.SCREEN_MODE]
             val parsedMode = ScreenModePreference.entries.firstOrNull { it.name == modeName }
                 ?: ScreenModePreference.AUTO
+            val themeName = prefs[Keys.THEME_PACK]
+            val parsedTheme = ConsoleThemePack.entries.firstOrNull { it.name == themeName }
+                ?: ConsoleThemePack.OBSIDIAN_GLASS
+            val soundName = prefs[Keys.UI_SOUND_PACK]
+            val parsedSound = UiSoundPack.entries.firstOrNull { it.name == soundName }
+                ?: UiSoundPack.OBSIDIAN_TACTILE
+            val densityName = prefs[Keys.LAYOUT_DENSITY]
+            val parsedDensity = LayoutDensityPreset.entries.firstOrNull { it.name == densityName }
+                ?: LayoutDensityPreset.BALANCED
+            val heroName = prefs[Keys.HERO_STAGE_MODE]
+            val parsedHero = HeroStageMode.entries.firstOrNull { it.name == heroName }
+                ?: HeroStageMode.FULL
 
             LauncherPreferences(
                 screenModePreference = parsedMode,
@@ -95,7 +134,18 @@ class LauncherPreferencesDataSource(context: Context) {
                 lastRommSyncEpochMs = prefs[Keys.LAST_ROMM_SYNC_EPOCH_MS] ?: 0L,
                 raUsername = prefs[Keys.RA_USERNAME] ?: "",
                 raApiKey = prefs[Keys.RA_API_KEY] ?: "",
-                lastRaSyncEpochMs = prefs[Keys.LAST_RA_SYNC_EPOCH_MS] ?: 0L
+                lastRaSyncEpochMs = prefs[Keys.LAST_RA_SYNC_EPOCH_MS] ?: 0L,
+                themePack = parsedTheme,
+                uiSoundPack = parsedSound,
+                uiSfxVolume = (prefs[Keys.UI_SFX_VOLUME] ?: 0.80f).coerceIn(0f, 1f),
+                ambientBgmEnabled = prefs[Keys.AMBIENT_BGM_ENABLED] ?: false,
+                ambientBgmVolume = (prefs[Keys.AMBIENT_BGM_VOLUME] ?: 0.35f).coerceIn(0f, 1f),
+                ambientBgmFolderUri = prefs[Keys.AMBIENT_BGM_FOLDER_URI],
+                layoutDensity = parsedDensity,
+                heroStageMode = parsedHero,
+                customWallpaperUri = prefs[Keys.CUSTOM_WALLPAPER_URI],
+                saveFolderEntriesJson = prefs[Keys.SAVE_FOLDER_ENTRIES_JSON] ?: "[]",
+                bundleSavesWithBackup = prefs[Keys.BUNDLE_SAVES_WITH_BACKUP] ?: true
             )
         }
 
@@ -183,5 +233,61 @@ class LauncherPreferencesDataSource(context: Context) {
 
     suspend fun setLastRaSyncEpochMs(timestampMs: Long) {
         dataStore.edit { it[Keys.LAST_RA_SYNC_EPOCH_MS] = timestampMs }
+    }
+
+    suspend fun setThemePack(themePack: ConsoleThemePack) {
+        dataStore.edit { it[Keys.THEME_PACK] = themePack.name }
+    }
+
+    suspend fun setUiSoundPack(soundPack: UiSoundPack) {
+        dataStore.edit { it[Keys.UI_SOUND_PACK] = soundPack.name }
+    }
+
+    suspend fun setUiSfxVolume(volume: Float) {
+        dataStore.edit { it[Keys.UI_SFX_VOLUME] = volume.coerceIn(0f, 1f) }
+    }
+
+    suspend fun setAmbientBgmEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.AMBIENT_BGM_ENABLED] = enabled }
+    }
+
+    suspend fun setAmbientBgmVolume(volume: Float) {
+        dataStore.edit { it[Keys.AMBIENT_BGM_VOLUME] = volume.coerceIn(0f, 1f) }
+    }
+
+    suspend fun setAmbientBgmFolderUri(uri: String?) {
+        dataStore.edit {
+            if (uri.isNullOrBlank()) {
+                it.remove(Keys.AMBIENT_BGM_FOLDER_URI)
+            } else {
+                it[Keys.AMBIENT_BGM_FOLDER_URI] = uri
+            }
+        }
+    }
+
+    suspend fun setLayoutDensity(preset: LayoutDensityPreset) {
+        dataStore.edit { it[Keys.LAYOUT_DENSITY] = preset.name }
+    }
+
+    suspend fun setHeroStageMode(mode: HeroStageMode) {
+        dataStore.edit { it[Keys.HERO_STAGE_MODE] = mode.name }
+    }
+
+    suspend fun setCustomWallpaperUri(uri: String?) {
+        dataStore.edit {
+            if (uri.isNullOrBlank()) {
+                it.remove(Keys.CUSTOM_WALLPAPER_URI)
+            } else {
+                it[Keys.CUSTOM_WALLPAPER_URI] = uri
+            }
+        }
+    }
+
+    suspend fun setSaveFolderEntriesJson(json: String) {
+        dataStore.edit { it[Keys.SAVE_FOLDER_ENTRIES_JSON] = json.ifBlank { "[]" } }
+    }
+
+    suspend fun setBundleSavesWithBackup(enabled: Boolean) {
+        dataStore.edit { it[Keys.BUNDLE_SAVES_WITH_BACKUP] = enabled }
     }
 }

@@ -27,7 +27,15 @@ class BackupCodecTest {
                 hapticsEnabled = true,
                 includePrereleases = true,
                 rommBaseUrl = "https://romm.example.com",
-                raUsername = "PlayerOne"
+                raUsername = "PlayerOne",
+                themePack = "OLED_PITCH_BLACK",
+                uiSoundPack = "GLASS_CHIME",
+                uiSfxVolume = 0.65f,
+                ambientBgmEnabled = true,
+                ambientBgmVolume = 0.25f,
+                layoutDensity = "COMPACT",
+                heroStageMode = "COMPACT",
+                bundleSavesWithBackup = false
             ),
             emulatorDefaults = mapOf("snes" to "snes_ra64", "psx" to "custom_psx_1"),
             games = listOf(
@@ -128,8 +136,48 @@ class BackupCodecTest {
         assertEquals(1, decoded.schemaVersion)
         assertEquals("Super Metroid", decoded.games.single().title)
         assertEquals("", decoded.games.single().notes)
+        assertEquals("OBSIDIAN_GLASS", decoded.preferences.themePack)
+        assertFalse(decoded.preferences.ambientBgmEnabled)
+        assertEquals("BALANCED", decoded.preferences.layoutDensity)
+        assertEquals("FULL", decoded.preferences.heroStageMode)
         assertTrue(decoded.collections.isEmpty())
         assertTrue(decoded.customEmulators.isEmpty())
+    }
+
+    @Test
+    fun decodesAlpha8V2BackupWithoutPass4BFieldsCleanly() {
+        val alpha8Json = """
+            {
+              "schemaVersion": 2,
+              "exportedAtEpochMs": 1766525000000,
+              "appVersionName": "0.1.0-alpha.8",
+              "preferences": {
+                "screenMode": "REAL_DUAL_DISPLAY",
+                "swapDisplays": false,
+                "showPreviewPlaceholders": false,
+                "hapticsEnabled": true,
+                "includePrereleases": true,
+                "rommBaseUrl": "",
+                "raUsername": ""
+              },
+              "emulatorDefaults": {},
+              "games": [],
+              "appShortcuts": [],
+              "collections": [],
+              "customEmulators": []
+            }
+        """.trimIndent()
+
+        val decoded = LauncherBackupCodec.decode(alpha8Json).getOrThrow()
+        assertEquals(2, decoded.schemaVersion)
+        assertEquals("OBSIDIAN_GLASS", decoded.preferences.themePack)
+        assertEquals("OBSIDIAN_TACTILE", decoded.preferences.uiSoundPack)
+        assertEquals(0.80f, decoded.preferences.uiSfxVolume, 0.001f)
+        assertFalse(decoded.preferences.ambientBgmEnabled)
+        assertEquals(0.35f, decoded.preferences.ambientBgmVolume, 0.001f)
+        assertEquals("BALANCED", decoded.preferences.layoutDensity)
+        assertEquals("FULL", decoded.preferences.heroStageMode)
+        assertTrue(decoded.preferences.bundleSavesWithBackup)
     }
 
     @Test

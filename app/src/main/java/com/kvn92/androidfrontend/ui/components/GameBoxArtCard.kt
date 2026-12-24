@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -50,7 +51,8 @@ fun GameBoxArtCard(
     modifier: Modifier = Modifier,
     discCount: Int = 1,
     isBatchSelected: Boolean = false,
-    showBatchCheckbox: Boolean = false
+    showBatchCheckbox: Boolean = false,
+    artHeight: Dp = 118.dp
 ) {
     val style = ConsolePlatformPalette.forConsoleId(game.consoleId)
     val labelTitle = game.displayTitle
@@ -74,7 +76,7 @@ fun GameBoxArtCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(118.dp)
+                    .height(artHeight)
                     .background(
                         Brush.linearGradient(
                             colors = listOf(

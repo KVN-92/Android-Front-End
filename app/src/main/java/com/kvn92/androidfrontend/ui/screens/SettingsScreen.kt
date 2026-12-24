@@ -27,11 +27,15 @@ import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.DisplaySettings
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NewReleases
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Storage
@@ -39,6 +43,8 @@ import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -57,9 +63,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.kvn92.androidfrontend.data.model.ScrapeQueueMode
 import com.kvn92.androidfrontend.data.remote.impl.UpdateFlowState
 import com.kvn92.androidfrontend.ui.components.ControllerGlyph
+import com.kvn92.androidfrontend.ui.components.CustomWallpaperModal
 import com.kvn92.androidfrontend.ui.components.FocusFrame
+import com.kvn92.androidfrontend.ui.components.SaveFoldersModal
+import com.kvn92.androidfrontend.ui.components.ScraperQueueModal
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
 import com.kvn92.androidfrontend.ui.theme.LocalPlatformStyle
 import com.kvn92.androidfrontend.viewmodel.ConsoleEmulatorAssignment
@@ -90,6 +100,18 @@ fun SettingsScreen(
     onDismissRommDialog: () -> Unit,
     onSaveRaConfig: (String, String) -> Unit,
     onDismissRaDialog: () -> Unit,
+    onStartScrapeQueue: (ScrapeQueueMode) -> Unit = {},
+    onCancelScrapeQueue: () -> Unit = {},
+    onDismissScrapeQueueModal: () -> Unit = {},
+    onAddSaveFolder: () -> Unit = {},
+    onRemoveSaveFolder: (String) -> Unit = {},
+    onToggleBundleSavesWithBackup: () -> Unit = {},
+    onExportSaveSnapshot: () -> Unit = {},
+    onRestoreSaveSnapshot: () -> Unit = {},
+    onDismissSaveFoldersModal: () -> Unit = {},
+    onPickCustomWallpaper: () -> Unit = {},
+    onClearCustomWallpaper: () -> Unit = {},
+    onDismissWallpaperModal: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val accent = LocalPlatformStyle.current.primaryAccent
@@ -151,8 +173,9 @@ fun SettingsScreen(
                 val sectionTitle = when (row) {
                     SettingsRow.SCREEN_MODE -> "DISPLAY & DUAL-SCREEN"
                     SettingsRow.ROM_FOLDER -> "LIBRARY, EMULATORS & CLOUD"
-                    SettingsRow.BACKUP_EXPORT -> "BACKUP & UPDATES"
-                    SettingsRow.PREVIEW_CARDS -> "EXPERIENCE & FEEDBACK"
+                    SettingsRow.BACKUP_EXPORT -> "BACKUP, SAVES & SNAPSHOTS"
+                    SettingsRow.THEME_PACK -> "THEMES, AUDIO & EXPERIENCE"
+                    SettingsRow.CHECK_UPDATES -> "UPDATES & FEEDBACK"
                     else -> null
                 }
                 if (sectionTitle != null) {
@@ -228,33 +251,93 @@ fun SettingsScreen(
                         uiState.preferences.raUsername.isNotBlank()
                     )
                     SettingsRow.SCRAPE_ARTWORK -> Triple(
-                        if (uiState.isScrapingArtwork) uiState.artworkStatus else "Sync Art",
-                        uiState.artworkStatus.ifBlank { "Fetch missing box art from Libretro Thumbnails & optional SteamGridDB." },
+                        if (uiState.isScrapingArtwork) uiState.artworkStatus else "Queue",
+                        uiState.artworkStatus.ifBlank { "Fetch box art, hero banners, screenshots & clear logos (cancellable queue)." },
                         !uiState.isScrapingArtwork
                     )
                     SettingsRow.STEAMGRIDDB_KEY -> Triple(
                         if (uiState.preferences.steamGridDbApiKey.isNotBlank()) "Set" else "Optional",
                         if (uiState.preferences.steamGridDbApiKey.isNotBlank()) {
-                            "Custom API key active for extra hero & box artwork."
+                            "Custom API key active for extra hero banners, grids & clear logos."
                         } else {
-                            "Optional API key for extra hero banners and box art."
+                            "Optional API key for extra hero banners and clear logos."
                         },
                         uiState.preferences.steamGridDbApiKey.isNotBlank()
                     )
                     SettingsRow.CLEAR_ARTWORK_CACHE -> Triple(
                         uiState.artworkCacheLabel,
-                        "Delete locally saved cover and title artwork files.",
+                        "Delete downloaded artwork files while preserving custom picked images.",
                         false
                     )
                     SettingsRow.BACKUP_EXPORT -> Triple(
                         "Export",
-                        uiState.backupStatus.ifBlank { "Save settings, emulator picks, favorites, and play time as JSON (no API keys)." },
+                        uiState.backupStatus.ifBlank { "Save settings, themes, emulator picks, favorites & play time as JSON (no API keys)." },
                         true
                     )
                     SettingsRow.BACKUP_RESTORE -> Triple(
                         "Restore",
-                        "Import a saved JSON backup without overwriting your API keys.",
+                        "Import a saved v1/v2 JSON backup without overwriting your API keys.",
                         true
+                    )
+                    SettingsRow.SAVE_FOLDERS -> Triple(
+                        "${uiState.saveFolders.size} Saved",
+                        "Register emulator save folders to include in ZIP snapshots.",
+                        uiState.saveFolders.isNotEmpty()
+                    )
+                    SettingsRow.SAVE_SNAPSHOT_EXPORT -> Triple(
+                        "Export ZIP",
+                        uiState.saveSnapshotStatus.ifBlank { "Create a timestamped ZIP archive of your emulator saves." },
+                        uiState.saveFolders.isNotEmpty() || uiState.preferences.bundleSavesWithBackup
+                    )
+                    SettingsRow.SAVE_SNAPSHOT_RESTORE -> Triple(
+                        "Restore ZIP",
+                        "Safely unpack saves (and optional JSON backup) from a snapshot ZIP.",
+                        true
+                    )
+                    SettingsRow.THEME_PACK -> Triple(
+                        uiState.preferences.themePack.displayName,
+                        uiState.preferences.themePack.tagline,
+                        true
+                    )
+                    SettingsRow.LAYOUT_DENSITY -> Triple(
+                        uiState.preferences.layoutDensity.displayName,
+                        "Adjusts card size & grid columns across Home, Library & Apps.",
+                        true
+                    )
+                    SettingsRow.HERO_STAGE_MODE -> Triple(
+                        uiState.preferences.heroStageMode.displayName,
+                        "Full shows banner art & video snaps; Compact or Hidden gives more shelf space.",
+                        true
+                    )
+                    SettingsRow.CUSTOM_WALLPAPER -> Triple(
+                        if (uiState.preferences.customWallpaperUri != null) "Active" else "Theme",
+                        "Fallback image behind Home and Library when focused item has no hero art.",
+                        uiState.preferences.customWallpaperUri != null
+                    )
+                    SettingsRow.UI_SOUND_PACK -> Triple(
+                        uiState.preferences.uiSoundPack.displayName,
+                        uiState.preferences.uiSoundPack.description,
+                        uiState.preferences.uiSoundPack != com.kvn92.androidfrontend.data.model.UiSoundPack.MUTED
+                    )
+                    SettingsRow.UI_SFX_VOLUME -> Triple(
+                        "${(uiState.preferences.uiSfxVolume * 100).toInt()}%",
+                        "Use D-pad Left/Right or tap to step navigation sound volume.",
+                        uiState.preferences.uiSfxVolume > 0.01f
+                    )
+                    SettingsRow.AMBIENT_BGM -> Triple(
+                        if (uiState.preferences.ambientBgmEnabled) "On" else "Off",
+                        "Off by default. Auto-pauses when launching games or leaving the launcher.",
+                        uiState.preferences.ambientBgmEnabled
+                    )
+                    SettingsRow.AMBIENT_BGM_VOLUME -> Triple(
+                        "${(uiState.preferences.ambientBgmVolume * 100).toInt()}%",
+                        "Independent volume for ambient background music (D-pad Left/Right to adjust).",
+                        uiState.preferences.ambientBgmEnabled && uiState.preferences.ambientBgmVolume > 0.01f
+                    )
+                    SettingsRow.AMBIENT_BGM_FOLDER -> Triple(
+                        if (uiState.preferences.ambientBgmFolderUri != null) "Custom" else "Synth Pad",
+                        "Pick a SAF folder with MP3/OGG/WAV/M4A/FLAC tracks or use built-in pad loop.",
+                        uiState.preferences.ambientBgmFolderUri != null
                     )
                     SettingsRow.CHECK_UPDATES -> describeUpdateRow(uiState.updateState)
                     SettingsRow.INCLUDE_PRERELEASES -> Triple(
@@ -344,7 +427,7 @@ fun SettingsScreen(
             }
 
             Text(
-                text = "Console Front-End • Pass 4A Library, Companion & Emulator Workflows • Connected: ${uiState.pass2ServicesConnected}/5 (RomM, RetroAchievements, Artwork, Catalog, Updater).",
+                text = "Console Front-End • Pass 4B Rich Media, Themes, Audio & Save Snapshots • Connected: ${uiState.pass2ServicesConnected}/5 (RomM, RetroAchievements, Artwork, Catalog, Updater).",
                 style = MaterialTheme.typography.labelSmall,
                 color = LauncherColors.TextMuted,
                 modifier = Modifier.padding(top = 6.dp, bottom = 6.dp, start = 4.dp)
@@ -397,6 +480,39 @@ fun SettingsScreen(
                 onDismiss = onDismissRaDialog
             )
         }
+
+        if (uiState.showScraperQueueModal) {
+            ScraperQueueModal(
+                queueState = uiState.scrapeQueueState,
+                cacheLabel = uiState.artworkCacheLabel,
+                onStartQueue = onStartScrapeQueue,
+                onCancelQueue = onCancelScrapeQueue,
+                onDismiss = onDismissScrapeQueueModal
+            )
+        }
+
+        if (uiState.showSaveFoldersModal) {
+            SaveFoldersModal(
+                folders = uiState.saveFolders,
+                bundleWithBackup = uiState.preferences.bundleSavesWithBackup,
+                statusText = uiState.saveSnapshotStatus,
+                onAddFolder = onAddSaveFolder,
+                onRemoveFolder = onRemoveSaveFolder,
+                onToggleBundleBackup = onToggleBundleSavesWithBackup,
+                onExportSnapshot = onExportSaveSnapshot,
+                onRestoreSnapshot = onRestoreSaveSnapshot,
+                onDismiss = onDismissSaveFoldersModal
+            )
+        }
+
+        if (uiState.showWallpaperModal) {
+            CustomWallpaperModal(
+                currentWallpaperUri = uiState.preferences.customWallpaperUri,
+                onPickImage = onPickCustomWallpaper,
+                onClearWallpaper = onClearCustomWallpaper,
+                onDismiss = onDismissWallpaperModal
+            )
+        }
     }
 }
 
@@ -417,6 +533,18 @@ private fun settingsRowIcon(row: SettingsRow): ImageVector = when (row) {
     SettingsRow.CLEAR_ARTWORK_CACHE -> Icons.Rounded.DeleteSweep
     SettingsRow.BACKUP_EXPORT -> Icons.Rounded.Backup
     SettingsRow.BACKUP_RESTORE -> Icons.Rounded.Restore
+    SettingsRow.SAVE_FOLDERS -> Icons.Rounded.Save
+    SettingsRow.SAVE_SNAPSHOT_EXPORT -> Icons.Rounded.Backup
+    SettingsRow.SAVE_SNAPSHOT_RESTORE -> Icons.Rounded.Restore
+    SettingsRow.THEME_PACK -> Icons.Rounded.Palette
+    SettingsRow.LAYOUT_DENSITY -> Icons.Rounded.GridView
+    SettingsRow.HERO_STAGE_MODE -> Icons.Rounded.Wallpaper
+    SettingsRow.CUSTOM_WALLPAPER -> Icons.Rounded.Wallpaper
+    SettingsRow.UI_SOUND_PACK -> Icons.Rounded.MusicNote
+    SettingsRow.UI_SFX_VOLUME -> Icons.Rounded.VolumeUp
+    SettingsRow.AMBIENT_BGM -> Icons.Rounded.MusicNote
+    SettingsRow.AMBIENT_BGM_VOLUME -> Icons.Rounded.VolumeUp
+    SettingsRow.AMBIENT_BGM_FOLDER -> Icons.Rounded.FolderOpen
     SettingsRow.CHECK_UPDATES -> Icons.Rounded.SystemUpdate
     SettingsRow.INCLUDE_PRERELEASES -> Icons.Rounded.NewReleases
     SettingsRow.WHATS_NEW -> Icons.Rounded.AutoAwesome

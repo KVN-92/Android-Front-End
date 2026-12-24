@@ -2,6 +2,7 @@ package com.kvn92.androidfrontend.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.kvn92.androidfrontend.core.cache.ArtworkDiskCache
 import com.kvn92.androidfrontend.core.di.Pass1PreviewCatalog
 import com.kvn92.androidfrontend.core.input.ControllerCommand
 import com.kvn92.androidfrontend.core.input.HapticFeedbackController
@@ -29,8 +30,10 @@ import com.kvn92.androidfrontend.data.model.FocusedItemPreview
 import com.kvn92.androidfrontend.data.model.GameCollection
 import com.kvn92.androidfrontend.data.model.GameItem
 import com.kvn92.androidfrontend.data.model.LauncherHub
+import com.kvn92.androidfrontend.data.model.LayoutDensityPreset
 import com.kvn92.androidfrontend.data.model.LibraryFilterOption
 import com.kvn92.androidfrontend.data.model.LibrarySortOption
+import com.kvn92.androidfrontend.data.model.LocalArtSlot
 import com.kvn92.androidfrontend.data.model.SmartCollectionType
 import com.kvn92.androidfrontend.data.remote.impl.HttpRetroAchievementsClient
 import com.kvn92.androidfrontend.data.remote.impl.HttpRommClient
@@ -47,10 +50,13 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.io.InputStream
 import java.util.UUID
 
 sealed interface LibraryUiEffect {
     data class LaunchGuideFilePicker(val gameId: String) : LibraryUiEffect
+    data class LaunchLocalImagePicker(val gameId: String, val slot: LocalArtSlot) : LibraryUiEffect
+    data class LaunchVideoSnapPicker(val gameId: String) : LibraryUiEffect
 }
 
 data class LibraryUiState(
@@ -70,6 +76,7 @@ data class LibraryUiState(
     val focusedCollectionIndex: Int = 0,
     val focusedIndex: Int = 0,
     val columns: Int = 3,
+    val layoutDensity: LayoutDensityPreset = LayoutDensityPreset.BALANCED,
     val romRootFolderUri: String? = null,
     val showPreviewPlaceholders: Boolean = true,
     val hasScannedLibrary: Boolean = false,
@@ -97,6 +104,7 @@ class LibraryViewModel(
     private val emulatorLauncher: EmulatorLauncher,
     private val playSessionTracker: PlaySessionTracker,
     private val artworkScraper: LayeredArtworkScraper,
+    private val artworkDiskCache: ArtworkDiskCache,
     private val rommClient: HttpRommClient,
     private val retroAchievementsClient: HttpRetroAchievementsClient
 ) : ViewModel(), HubInputHandler {
@@ -220,6 +228,8 @@ class LibraryViewModel(
                     collectionApps = detailApps,
                     focusedIndex = safeIndex,
                     focusedCollectionIndex = safeColIdx,
+                    columns = prefs.layoutDensity.compactGridColumns,
+                    layoutDensity = prefs.layoutDensity,
                     romRootFolderUri = prefs.romRootFolderUri,
                     showPreviewPlaceholders = prefs.showLayoutPreviewPlaceholders,
                     hasScannedLibrary = hasScanned,
@@ -681,9 +691,20 @@ class LibraryViewModel(
         viewModelScope.launch {
             val summary = artworkScraper.scrapeMissingForGames(
                 games = targets,
-                onGameUpdated = { id, box, hero -> gameDao.updateArtwork(id, box, hero) }
+                onGameUpdated = { id, res ->
+                    gameDao.updateExtendedArtwork(
+                        gameId = id,
+                        boxArtUrl = res.boxArtUrl,
+                        heroArtUrl = res.heroArtUrl,
+                        clearLogoUrl = res.clearLogoUrl,
+                        screenshotUrl = res.screenshotUrl
+                    )
+                }
             )
-            coordinator.postMessage("Artwork scraped (${summary.updated}/${summary.processed} updated).")
+            coordinator.postMessage(
+                "Artwork scraped (${summary.updated}/${summary.processed} updated" +
+                    if (summary.skippedCustom > 0) ", ${summary.skippedCustom} custom kept)." else ")."
+            )
         }
     }
 
@@ -814,6 +835,83 @@ class LibraryViewModel(
         }
     }
 
+    fun requestPickLocalArtwork(gameId: String, slot: LocalArtSlot) {
+        _effects.tryEmit(LibraryUiEffect.LaunchLocalImagePicker(gameId, slot))
+    }
+
+    fun importLocalArtwork(gameId: String, slot: LocalArtSlot, inputStream: InputStream?) {
+        if (inputStream == null) return
+        viewModelScope.launch {
+            val game = gameDao.getById(gameId) ?: return@launch
+            val cacheKey = "${slot.keyPrefix}:${gameId}"
+            runCatching {
+                inputStream.use { stream ->
+                    artworkDiskCache.importFromStream(cacheKey, stream)
+                }
+            }.onSuccess { localUri ->
+                when (slot) {
+                    LocalArtSlot.BOX_ART -> gameDao.updateExtendedArtwork(
+                        gameId = gameId,
+                        boxArtUrl = localUri,
+                        heroArtUrl = game.heroArtUrl,
+                        clearLogoUrl = game.clearLogoUrl,
+                        screenshotUrl = game.screenshotUrl
+                    )
+                    LocalArtSlot.HERO_ART -> gameDao.updateExtendedArtwork(
+                        gameId = gameId,
+                        boxArtUrl = game.boxArtUrl,
+                        heroArtUrl = localUri,
+                        clearLogoUrl = game.clearLogoUrl,
+                        screenshotUrl = game.screenshotUrl
+                    )
+                    LocalArtSlot.CLEAR_LOGO -> gameDao.updateExtendedArtwork(
+                        gameId = gameId,
+                        boxArtUrl = game.boxArtUrl,
+                        heroArtUrl = game.heroArtUrl,
+                        clearLogoUrl = localUri,
+                        screenshotUrl = game.screenshotUrl
+                    )
+                }
+                coordinator.postMessage("Saved custom ${slot.label}.")
+            }.onFailure { err ->
+                coordinator.postMessage(err.message ?: "Could not import image.")
+            }
+        }
+    }
+
+    fun requestPickVideoSnap(gameId: String) {
+        _effects.tryEmit(LibraryUiEffect.LaunchVideoSnapPicker(gameId))
+    }
+
+    fun attachVideoSnap(gameId: String, uriString: String?) {
+        if (uriString.isNullOrBlank()) return
+        viewModelScope.launch {
+            gameDao.setVideoOverride(gameId, uriString)
+            coordinator.postMessage("Attached preview video snap.")
+        }
+    }
+
+    fun resetCustomMedia(gameId: String) {
+        viewModelScope.launch {
+            val game = gameDao.getById(gameId) ?: return@launch
+            LocalArtSlot.entries.forEach { slot ->
+                artworkDiskCache.deleteKey("${slot.keyPrefix}:$gameId")
+            }
+            val clearedBox = if (ArtworkDiskCache.isCustomArtworkUri(game.boxArtUrl)) null else game.boxArtUrl
+            val clearedHero = if (ArtworkDiskCache.isCustomArtworkUri(game.heroArtUrl)) null else game.heroArtUrl
+            val clearedLogo = if (ArtworkDiskCache.isCustomArtworkUri(game.clearLogoUrl)) null else game.clearLogoUrl
+            gameDao.updateExtendedArtwork(
+                gameId = gameId,
+                boxArtUrl = clearedBox,
+                heroArtUrl = clearedHero,
+                clearLogoUrl = clearedLogo,
+                screenshotUrl = game.screenshotUrl
+            )
+            gameDao.setVideoOverride(gameId, null)
+            coordinator.postMessage("Reset custom artwork and video snap.")
+        }
+    }
+
     fun onGameTapped(index: Int) {
         val state = _uiState.value
         val game = state.gamesInConsole.getOrNull(index) ?: return
@@ -891,19 +989,31 @@ class LibraryViewModel(
 
     fun scrapeArtworkForSingleGame(game: GameItem) {
         haptics.confirm()
-        coordinator.postMessage("Looking up cover art for ${game.displayTitle}...")
+        coordinator.postMessage("Looking up artwork for ${game.displayTitle}...")
         viewModelScope.launch {
-            val (boxUri, heroUri) = artworkScraper.syncArtworkForGame(game)
-            if (boxUri != game.boxArtUrl || heroUri != game.heroArtUrl) {
-                gameDao.updateArtwork(game.id, boxUri, heroUri)
-                coordinator.postMessage(
-                    if (boxUri != null || heroUri != null) "Saved artwork for ${game.displayTitle}."
-                    else "No cover art found for ${game.displayTitle}."
+            val res = artworkScraper.syncExtendedArtworkForGame(game, forceRefresh = false)
+            val changed = res.boxArtUrl != game.boxArtUrl ||
+                res.heroArtUrl != game.heroArtUrl ||
+                res.clearLogoUrl != game.clearLogoUrl ||
+                res.screenshotUrl != game.screenshotUrl
+            if (changed) {
+                gameDao.updateExtendedArtwork(
+                    gameId = game.id,
+                    boxArtUrl = res.boxArtUrl,
+                    heroArtUrl = res.heroArtUrl,
+                    clearLogoUrl = res.clearLogoUrl,
+                    screenshotUrl = res.screenshotUrl
                 )
-            } else if (boxUri != null || heroUri != null) {
+                val hasAny = res.boxArtUrl != null || res.heroArtUrl != null ||
+                    res.clearLogoUrl != null || res.screenshotUrl != null
+                coordinator.postMessage(
+                    if (hasAny) "Saved artwork for ${game.displayTitle}."
+                    else "No artwork found for ${game.displayTitle}."
+                )
+            } else if (res.boxArtUrl != null || res.heroArtUrl != null || res.screenshotUrl != null) {
                 coordinator.postMessage("Artwork is already cached for ${game.displayTitle}.")
             } else {
-                coordinator.postMessage("No cover art found for ${game.displayTitle}.")
+                coordinator.postMessage("No artwork found for ${game.displayTitle}.")
             }
         }
     }
@@ -1100,7 +1210,9 @@ class LibraryViewModel(
                         discCount = discCount,
                         raGameId = game.raGameIdOverride ?: raMatch?.gameId,
                         guideUri = game.guideUriOverride,
-                        notes = game.notes
+                        notes = game.notes,
+                        clearLogoUrl = game.clearLogoUrl,
+                        screenshotUrl = game.screenshotUrl
                     )
                 } else {
                     val app = state.collectionApps.getOrNull(state.focusedIndex - state.gamesInConsole.size)

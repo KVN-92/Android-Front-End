@@ -43,10 +43,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.kvn92.androidfrontend.data.model.HeroStageMode
 import com.kvn92.androidfrontend.ui.components.AppShortcutCard
 import com.kvn92.androidfrontend.ui.components.ConsoleFolderCard
 import com.kvn92.androidfrontend.ui.components.ControllerLegendBar
 import com.kvn92.androidfrontend.ui.components.GameBoxArtCard
+import com.kvn92.androidfrontend.ui.components.HeroVideoSnapPlayer
 import com.kvn92.androidfrontend.ui.theme.ConsolePlatformPalette
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
 import com.kvn92.androidfrontend.ui.theme.PlatformVisualStyle
@@ -60,6 +62,8 @@ private data class HeroSpotlightModel(
     val description: String,
     val style: PlatformVisualStyle,
     val artUrl: String? = null,
+    val clearLogoUrl: String? = null,
+    val videoUri: String? = null,
     val appIcon: ImageBitmap? = null,
     val playTimeLabel: String? = null,
     val isFavorite: Boolean = false,
@@ -78,6 +82,8 @@ fun HomeScreen(
 ) {
     val spotlight = resolveHeroSpotlight(uiState)
     val row0Total = uiState.recentApps.size + uiState.recentGames.size
+    val homeCardWidth = uiState.layoutDensity.homeCardWidthDp.dp
+    val homeArtHeight = uiState.layoutDensity.cardArtHeightDp.dp
 
     Column(
         modifier = modifier
@@ -85,8 +91,13 @@ fun HomeScreen(
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Pinned Upper Hero Stage (PS5 × Xbox Series breathing room)
-        HeroStageBanner(spotlight = spotlight)
+        // Pinned Upper Hero Stage (Full / Compact / Hidden)
+        if (uiState.heroStageMode != HeroStageMode.HIDDEN) {
+            HeroStageBanner(
+                spotlight = spotlight,
+                mode = uiState.heroStageMode
+            )
+        }
 
         // Lower Scrollable Ribbon Shelf
         Column(
@@ -121,7 +132,7 @@ fun HomeScreen(
                                 appInfo = app,
                                 focused = uiState.focusedRow == 0 && uiState.focusedCol == index,
                                 onClick = { onRecentAppClick(index) },
-                                modifier = Modifier.width(122.dp)
+                                modifier = Modifier.width((homeCardWidth - 10.dp).coerceAtLeast(100.dp))
                             )
                         }
                         itemsIndexed(uiState.recentGames) { index, game ->
@@ -130,7 +141,8 @@ fun HomeScreen(
                                 game = game,
                                 focused = uiState.focusedRow == 0 && uiState.focusedCol == colIndex,
                                 onClick = { onRecentGameClick(index) },
-                                modifier = Modifier.width(134.dp)
+                                artHeight = homeArtHeight,
+                                modifier = Modifier.width(homeCardWidth)
                             )
                         }
                     }
@@ -225,12 +237,14 @@ fun HomeScreen(
 @Composable
 private fun HeroStageBanner(
     spotlight: HeroSpotlightModel,
+    mode: HeroStageMode,
     modifier: Modifier = Modifier
 ) {
+    val isCompact = mode == HeroStageMode.COMPACT
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(126.dp)
+            .height(if (isCompact) 76.dp else 126.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(
                 Brush.horizontalGradient(
@@ -242,14 +256,36 @@ private fun HeroStageBanner(
                 )
             )
             .border(1.dp, spotlight.style.primaryAccent.copy(alpha = 0.36f), RoundedCornerShape(16.dp))
-            .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
+        if (!isCompact && !spotlight.videoUri.isNullOrBlank()) {
+            HeroVideoSnapPlayer(
+                videoUri = spotlight.videoUri,
+                modifier = Modifier.fillMaxSize()
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                LauncherColors.Background.copy(alpha = 0.90f),
+                                LauncherColors.Background.copy(alpha = 0.72f),
+                                LauncherColors.Background.copy(alpha = 0.25f)
+                            )
+                        )
+                    )
+            )
+        }
+
         AnimatedContent(
             targetState = spotlight,
             transitionSpec = {
                 (fadeIn(tween(180)) + slideInVertically(tween(180)) { it / 6 })
                     .togetherWith(fadeOut(tween(130)) + slideOutVertically(tween(130)) { -it / 8 })
             },
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp, vertical = if (isCompact) 8.dp else 12.dp),
             label = "heroSpotlightTransition"
         ) { item ->
             Row(
@@ -259,7 +295,7 @@ private fun HeroStageBanner(
             ) {
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                    verticalArrangement = Arrangement.spacedBy(if (isCompact) 2.dp else 5.dp)
                 ) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(7.dp),
@@ -317,31 +353,45 @@ private fun HeroStageBanner(
                         }
                     }
 
-                    Text(
-                        text = item.title,
-                        style = MaterialTheme.typography.headlineMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    if (!item.clearLogoUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = item.clearLogoUrl,
+                            contentDescription = item.title,
+                            contentScale = ContentScale.Fit,
+                            alignment = Alignment.CenterStart,
+                            modifier = Modifier
+                                .height(if (isCompact) 26.dp else 36.dp)
+                                .width(if (isCompact) 180.dp else 240.dp)
+                        )
+                    } else {
+                        Text(
+                            text = item.title,
+                            style = if (isCompact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
 
-                    Text(
-                        text = item.description,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = LauncherColors.TextSecondary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    if (!isCompact) {
+                        Text(
+                            text = item.description,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = LauncherColors.TextSecondary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
 
-                    if (item.legend.isNotEmpty()) {
-                        ControllerLegendBar(items = item.legend)
+                        if (item.legend.isNotEmpty()) {
+                            ControllerLegendBar(items = item.legend)
+                        }
                     }
                 }
 
                 // Right floating cover / app icon / monogram preview
                 Box(
                     modifier = Modifier
-                        .width(72.dp)
-                        .height(94.dp)
+                        .width(if (isCompact) 48.dp else 72.dp)
+                        .height(if (isCompact) 58.dp else 94.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(
                             Brush.linearGradient(
@@ -365,7 +415,7 @@ private fun HeroStageBanner(
                             bitmap = item.appIcon,
                             contentDescription = item.title,
                             modifier = Modifier
-                                .size(50.dp)
+                                .size(if (isCompact) 36.dp else 50.dp)
                                 .clip(RoundedCornerShape(10.dp))
                         )
                         else -> Text(
@@ -457,6 +507,10 @@ private fun resolveHeroSpotlight(uiState: HomeUiState): HeroSpotlightModel {
                 description = game.description.ifBlank { "Ready to launch from your console library." },
                 style = style,
                 artUrl = game.heroArtUrl ?: game.boxArtUrl,
+                clearLogoUrl = game.clearLogoUrl,
+                videoUri = if (uiState.heroStageMode == HeroStageMode.FULL && !game.isPreviewPlaceholder) {
+                    uiState.activeHeroVideoUri
+                } else null,
                 playTimeLabel = playTime,
                 isFavorite = game.isFavorite,
                 isCloud = isCloud,

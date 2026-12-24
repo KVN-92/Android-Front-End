@@ -36,12 +36,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kvn92.androidfrontend.data.model.GameCollection
 import com.kvn92.androidfrontend.data.model.GameItem
+import com.kvn92.androidfrontend.data.model.LocalArtSlot
 import com.kvn92.androidfrontend.ui.theme.ConsolePlatformPalette
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
 import com.kvn92.androidfrontend.viewmodel.EmulatorOptionUi
 
 /**
- * Pass 4A Per-Game Action Menu modal opened via `X` or Companion Desk Options.
+ * Pass 4A/4B Per-Game Action Menu modal opened via `X` or Companion Desk Options.
  * Dumb view forwarding all mutations upward via lambdas.
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -60,6 +61,9 @@ fun GameActionMenuDialog(
     onCreateCollectionClick: () -> Unit,
     onFetchCoverArt: () -> Unit,
     onAttachLocalGuide: () -> Unit,
+    onPickLocalArt: (LocalArtSlot) -> Unit = {},
+    onPickVideoSnap: () -> Unit = {},
+    onResetCustomMedia: () -> Unit = {},
     onSaveCustomTitle: (String) -> Unit,
     onSaveRaGameId: (String) -> Unit,
     onSaveNotes: (String) -> Unit,
@@ -139,12 +143,48 @@ fun GameActionMenuDialog(
                         highlighted = game.isFavorite,
                         onClick = onToggleFavorite
                     )
-                    MenuPill(label = "Fetch Cover Art", tint = LauncherColors.FocusCyan, onClick = onFetchCoverArt)
+                    MenuPill(label = "Fetch Artwork", tint = LauncherColors.FocusCyan, onClick = onFetchCoverArt)
                     MenuPill(label = "Attach Local Guide", tint = style.primaryAccent, onClick = onAttachLocalGuide)
                     MenuPill(
                         label = if (game.isHidden) "Unhide Game" else "Hide Game",
                         tint = if (game.isHidden) LauncherColors.StatusGreen else LauncherColors.AccentAmber,
                         onClick = onToggleHidden
+                    )
+                }
+
+                HorizontalDivider(color = LauncherColors.GlassBorder)
+
+                // Custom local artwork & video snap picker
+                Text("CUSTOM MEDIA", style = MaterialTheme.typography.labelSmall, color = style.primaryAccent)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    MenuPill(
+                        label = "Pick Box Art",
+                        tint = style.primaryAccent,
+                        onClick = { onPickLocalArt(LocalArtSlot.BOX_ART) }
+                    )
+                    MenuPill(
+                        label = "Pick Hero Banner",
+                        tint = style.primaryAccent,
+                        onClick = { onPickLocalArt(LocalArtSlot.HERO_ART) }
+                    )
+                    MenuPill(
+                        label = "Pick Clear Logo",
+                        tint = style.primaryAccent,
+                        onClick = { onPickLocalArt(LocalArtSlot.CLEAR_LOGO) }
+                    )
+                    MenuPill(
+                        label = if (game.videoUriOverride != null) "Replace Video Snap" else "Pick Video Snap",
+                        tint = LauncherColors.FocusCyan,
+                        highlighted = game.videoUriOverride != null,
+                        onClick = onPickVideoSnap
+                    )
+                    MenuPill(
+                        label = "Reset Custom",
+                        tint = LauncherColors.StatusRed,
+                        onClick = onResetCustomMedia
                     )
                 }
 

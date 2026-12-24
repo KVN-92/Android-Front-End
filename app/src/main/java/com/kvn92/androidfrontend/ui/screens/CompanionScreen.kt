@@ -61,11 +61,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.kvn92.androidfrontend.data.model.CompanionTab
+import com.kvn92.androidfrontend.data.model.ConsoleThemePack
 import com.kvn92.androidfrontend.data.model.LauncherHub
 import com.kvn92.androidfrontend.data.model.SearchResultItem
 import com.kvn92.androidfrontend.ui.components.SearchResultRow
 import com.kvn92.androidfrontend.ui.theme.ConsolePlatformPalette
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
+import com.kvn92.androidfrontend.ui.theme.LocalConsoleTheme
 import com.kvn92.androidfrontend.viewmodel.CompanionUiState
 
 /**
@@ -99,6 +101,7 @@ fun CompanionScreen(
     onOpenFocusedGameMenu: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val theme = LocalConsoleTheme.current
     val hubStyle = ConsolePlatformPalette.forHub(uiState.activeHub)
     val accent by animateColorAsState(
         targetValue = hubStyle.primaryAccent,
@@ -112,9 +115,9 @@ fun CompanionScreen(
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        accent.copy(alpha = 0.14f),
-                        LauncherColors.BackgroundElevated,
-                        LauncherColors.Background
+                        accent.copy(alpha = if (theme.pack == ConsoleThemePack.OLED_PITCH_BLACK) 0.06f else 0.14f),
+                        theme.backgroundElevated,
+                        theme.background
                     )
                 )
             )
@@ -328,6 +331,13 @@ private fun InspectorTabBody(
     onOpenOptions: () -> Unit
 ) {
     val preview = uiState.focusedPreview
+    var showSnap by remember(preview?.gameId, preview?.screenshotUrl) { mutableStateOf(false) }
+    val displayArtUrl = if (showSnap && !preview?.screenshotUrl.isNullOrBlank()) {
+        preview?.screenshotUrl
+    } else {
+        preview?.artUrl
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -348,30 +358,52 @@ private fun InspectorTabBody(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.Top
             ) {
-                Box(
-                    modifier = Modifier
-                        .width(66.dp)
-                        .height(86.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(
-                            Brush.linearGradient(listOf(accent.copy(alpha = 0.28f), LauncherColors.SurfaceVariant))
-                        )
-                        .border(1.dp, LauncherColors.GlassRimLight, RoundedCornerShape(10.dp)),
-                    contentAlignment = Alignment.Center
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    if (!preview?.artUrl.isNullOrBlank()) {
-                        AsyncImage(
-                            model = preview?.artUrl,
-                            contentDescription = preview?.title,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        Text(
-                            text = (preview?.badgeText ?: monogram).take(4),
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
-                            color = accent.copy(alpha = 0.85f)
-                        )
+                    Box(
+                        modifier = Modifier
+                            .width(66.dp)
+                            .height(86.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(
+                                Brush.linearGradient(listOf(accent.copy(alpha = 0.28f), LauncherColors.SurfaceVariant))
+                            )
+                            .border(1.dp, LauncherColors.GlassRimLight, RoundedCornerShape(10.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (!displayArtUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = displayArtUrl,
+                                contentDescription = preview?.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Text(
+                                text = (preview?.badgeText ?: monogram).take(4),
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
+                                color = accent.copy(alpha = 0.85f)
+                            )
+                        }
+                    }
+
+                    if (!preview?.screenshotUrl.isNullOrBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(LauncherColors.SurfaceVariant)
+                                .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
+                                .clickable { showSnap = !showSnap }
+                                .padding(horizontal = 7.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = if (showSnap) "Snap" else "Cover",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = accent
+                            )
+                        }
                     }
                 }
 
@@ -385,7 +417,19 @@ private fun InspectorTabBody(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(preview?.title ?: "Ready", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (!preview?.clearLogoUrl.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = preview?.clearLogoUrl,
+                                    contentDescription = preview?.title,
+                                    contentScale = ContentScale.Fit,
+                                    alignment = Alignment.CenterStart,
+                                    modifier = Modifier
+                                        .height(28.dp)
+                                        .fillMaxWidth(0.85f)
+                                )
+                            } else {
+                                Text(preview?.title ?: "Ready", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                             Text(
                                 text = preview?.subtitle ?: "Navigate on Screen 1 to inspect details here",
                                 style = MaterialTheme.typography.labelSmall,

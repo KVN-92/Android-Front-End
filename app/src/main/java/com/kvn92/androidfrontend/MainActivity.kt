@@ -24,6 +24,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.kvn92.androidfrontend.core.display.LauncherOrientationPolicy
 import com.kvn92.androidfrontend.data.model.ActiveScreenMode
+import com.kvn92.androidfrontend.data.model.LocalArtSlot
 import com.kvn92.androidfrontend.ui.screens.LauncherRootScaffold
 import com.kvn92.androidfrontend.ui.theme.ConsoleLauncherTheme
 import com.kvn92.androidfrontend.viewmodel.LibraryUiEffect
@@ -39,6 +40,8 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     private val container get() = (application as ConsoleLauncherApp).container
     private var pendingGuideGameId: String? = null
+    private var pendingLocalArtTarget: Pair<String, LocalArtSlot>? = null
+    private var pendingVideoSnapGameId: String? = null
 
     private val defaultHomeLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -82,6 +85,71 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val localArtPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        val target = pendingLocalArtTarget
+        pendingLocalArtTarget = null
+        if (uri != null && target != null) {
+            val stream = runCatching { contentResolver.openInputStream(uri) }.getOrNull()
+            container.libraryViewModel.importLocalArtwork(target.first, target.second, stream)
+        }
+    }
+
+    private val videoSnapPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        val targetGameId = pendingVideoSnapGameId
+        pendingVideoSnapGameId = null
+        if (uri != null && !targetGameId.isNullOrBlank()) {
+            container.systemBridge.persistSafDocumentReadPermission(uri)
+            container.libraryViewModel.attachVideoSnap(targetGameId, uri.toString())
+        }
+    }
+
+    private val saveFolderPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            container.systemBridge.persistSafFolderPermission(uri)
+            container.settingsViewModel.onSaveFolderSelected(uri.toString())
+        }
+    }
+
+    private val saveSnapshotExportLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri ->
+        if (uri != null) {
+            container.settingsViewModel.onExportSaveSnapshotUriSelected(uri.toString())
+        }
+    }
+
+    private val saveSnapshotRestoreLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            container.settingsViewModel.onRestoreSaveSnapshotUriSelected(uri.toString())
+        }
+    }
+
+    private val customWallpaperPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            val stream = runCatching { contentResolver.openInputStream(uri) }.getOrNull()
+            container.settingsViewModel.importCustomWallpaper(stream)
+        }
+    }
+
+    private val ambientBgmFolderPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            container.systemBridge.persistSafFolderPermission(uri)
+            container.settingsViewModel.onAmbientBgmFolderSelected(uri.toString())
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -106,6 +174,24 @@ class MainActivity : ComponentActivity() {
                         }.onFailure {
                             pendingGuideGameId = null
                             container.sessionCoordinator.postMessage("Document picker unavailable on this device.")
+                        }
+                    }
+                    is LibraryUiEffect.LaunchLocalImagePicker -> {
+                        pendingLocalArtTarget = effect.gameId to effect.slot
+                        runCatching {
+                            localArtPickerLauncher.launch(arrayOf("image/*"))
+                        }.onFailure {
+                            pendingLocalArtTarget = null
+                            container.sessionCoordinator.postMessage("Image picker unavailable on this device.")
+                        }
+                    }
+                    is LibraryUiEffect.LaunchVideoSnapPicker -> {
+                        pendingVideoSnapGameId = effect.gameId
+                        runCatching {
+                            videoSnapPickerLauncher.launch(arrayOf("video/*"))
+                        }.onFailure {
+                            pendingVideoSnapGameId = null
+                            container.sessionCoordinator.postMessage("Video picker unavailable on this device.")
                         }
                     }
                 }
@@ -139,6 +225,26 @@ class MainActivity : ComponentActivity() {
                         runCatching { backupImportLauncher.launch(arrayOf("application/json", "*/*")) }
                             .onFailure { container.sessionCoordinator.postMessage("Backup file picker unavailable.") }
                     }
+                    SettingsUiEffect.LaunchSaveFolderPicker -> {
+                        runCatching { saveFolderPickerLauncher.launch(null) }
+                            .onFailure { container.sessionCoordinator.postMessage("Folder picker unavailable on this device.") }
+                    }
+                    is SettingsUiEffect.LaunchSaveSnapshotExport -> {
+                        runCatching { saveSnapshotExportLauncher.launch(effect.suggestedFileName) }
+                            .onFailure { container.sessionCoordinator.postMessage("Snapshot file picker unavailable.") }
+                    }
+                    SettingsUiEffect.LaunchSaveSnapshotRestore -> {
+                        runCatching { saveSnapshotRestoreLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }
+                            .onFailure { container.sessionCoordinator.postMessage("Snapshot file picker unavailable.") }
+                    }
+                    SettingsUiEffect.LaunchCustomWallpaperPicker -> {
+                        runCatching { customWallpaperPickerLauncher.launch(arrayOf("image/*")) }
+                            .onFailure { container.sessionCoordinator.postMessage("Image picker unavailable on this device.") }
+                    }
+                    SettingsUiEffect.LaunchAmbientBgmFolderPicker -> {
+                        runCatching { ambientBgmFolderPickerLauncher.launch(null) }
+                            .onFailure { container.sessionCoordinator.postMessage("Folder picker unavailable on this device.") }
+                    }
                 }
             }
         }
@@ -164,7 +270,8 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            ConsoleLauncherTheme {
+            val settingsState by container.settingsViewModel.uiState.collectAsStateWithLifecycle()
+            ConsoleLauncherTheme(themePack = settingsState.preferences.themePack) {
                 val displayState by container.dualScreenEngine.state.collectAsStateWithLifecycle()
                 var statusBanner by remember { mutableStateOf<String?>(null) }
 
@@ -228,6 +335,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        container.onLauncherResumed()
         container.systemBridge.refreshStatus()
         container.dualScreenEngine.updateConfiguration(resources.configuration)
         container.dualScreenEngine.refreshOverlayPermission()
@@ -246,6 +354,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
+        container.onLauncherPaused()
         container.inputRouter.cancelAxisRepeat()
     }
 
@@ -275,7 +384,8 @@ class MainActivity : ComponentActivity() {
             hostActivity = this,
             reason = reason,
             fallbackContent = {
-                ConsoleLauncherTheme {
+                val settingsState by container.settingsViewModel.uiState.collectAsStateWithLifecycle()
+                ConsoleLauncherTheme(themePack = settingsState.preferences.themePack) {
                     val state by container.dualScreenEngine.state.collectAsStateWithLifecycle()
                     if (state.swapDisplays) {
                         BoundPrimarySurface(

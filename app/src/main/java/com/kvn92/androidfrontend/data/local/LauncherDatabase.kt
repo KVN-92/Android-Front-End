@@ -29,7 +29,7 @@ import com.kvn92.androidfrontend.data.local.entity.StreamShortcutEntity
         CollectionEntity::class,
         CollectionItemEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class LauncherDatabase : RoomDatabase() {
@@ -72,13 +72,21 @@ abstract class LauncherDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE games ADD COLUMN clearLogoUrl TEXT")
+                db.execSQL("ALTER TABLE games ADD COLUMN screenshotUrl TEXT")
+                db.execSQL("ALTER TABLE games ADD COLUMN videoUriOverride TEXT")
+            }
+        }
+
         fun create(context: Context): LauncherDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
                 LauncherDatabase::class.java,
                 DATABASE_NAME
             )
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
     }
 }

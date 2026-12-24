@@ -25,5 +25,8 @@ data class FocusedItemPreview(
     val discCount: Int = 1,
     val raGameId: String? = null,
     val guideUri: String? = null,
-    val notes: String = ""
+    val notes: String = "",
+    val clearLogoUrl: String? = null,
+    val screenshotUrl: String? = null,
+    val videoUri: String? = null
 )

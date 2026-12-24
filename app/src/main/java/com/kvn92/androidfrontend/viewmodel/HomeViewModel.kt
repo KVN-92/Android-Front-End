@@ -11,6 +11,7 @@ import com.kvn92.androidfrontend.core.system.EmulatorLauncher
 import com.kvn92.androidfrontend.core.system.InstalledAppInfo
 import com.kvn92.androidfrontend.core.system.MultiDiscGrouper
 import com.kvn92.androidfrontend.core.system.PlaySessionTracker
+import com.kvn92.androidfrontend.core.system.VideoSnapResolver
 import com.kvn92.androidfrontend.data.local.LauncherPreferencesDataSource
 import com.kvn92.androidfrontend.data.local.dao.CollectionDao
 import com.kvn92.androidfrontend.data.local.dao.ConsoleDao
@@ -20,15 +21,20 @@ import com.kvn92.androidfrontend.data.local.dao.ShortcutDao
 import com.kvn92.androidfrontend.data.local.entity.toEntity
 import com.kvn92.androidfrontend.data.local.entity.toModel
 import com.kvn92.androidfrontend.data.model.ConsoleInfo
+import com.kvn92.androidfrontend.data.model.ConsoleThemePack
 import com.kvn92.androidfrontend.data.model.EmulatorProfile
 import com.kvn92.androidfrontend.data.model.FocusedItemPreview
 import com.kvn92.androidfrontend.data.model.GameCollection
 import com.kvn92.androidfrontend.data.model.GameItem
+import com.kvn92.androidfrontend.data.model.HeroStageMode
 import com.kvn92.androidfrontend.data.model.LauncherHub
+import com.kvn92.androidfrontend.data.model.LayoutDensityPreset
 import com.kvn92.androidfrontend.data.remote.impl.HttpRetroAchievementsClient
 import com.kvn92.androidfrontend.data.remote.impl.HttpRommClient
 import com.kvn92.androidfrontend.data.remote.impl.RetroAchievementsJsonParser
 import com.kvn92.androidfrontend.data.remote.impl.RommJsonParser
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -44,7 +50,12 @@ data class HomeUiState(
     val pinnedCollections: List<GameCollection> = emptyList(),
     val focusedRow: Int = 0,
     val focusedCol: Int = 0,
-    val showPreviewPlaceholders: Boolean = true
+    val showPreviewPlaceholders: Boolean = true,
+    val themePack: ConsoleThemePack = ConsoleThemePack.OBSIDIAN_GLASS,
+    val layoutDensity: LayoutDensityPreset = LayoutDensityPreset.BALANCED,
+    val heroStageMode: HeroStageMode = HeroStageMode.FULL,
+    val romRootFolderUri: String? = null,
+    val activeHeroVideoUri: String? = null
 )
 
 class HomeViewModel(
@@ -61,11 +72,14 @@ class HomeViewModel(
     private val playSessionTracker: PlaySessionTracker,
     private val rommClient: HttpRommClient,
     private val retroAchievementsClient: HttpRetroAchievementsClient,
+    private val videoSnapResolver: VideoSnapResolver,
     private val onOpenConsoleInLibrary: (String) -> Unit,
     private val onOpenCollectionInLibrary: (String) -> Unit = {}
 ) : ViewModel(), HubInputHandler {
 
     private var allProfiles: List<EmulatorProfile> = emptyList()
+    private var videoResolveJob: Job? = null
+    private var lastVideoLookupKey: String? = null
 
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
@@ -148,14 +162,20 @@ class HomeViewModel(
                     emptyList()
                 }
 
+                val prev = _uiState.value
                 HomeUiState(
                     recentGames = resolvedGames,
                     recentApps = pinnedOrRecentApps,
                     highlightedConsoles = resolvedConsoles,
                     pinnedCollections = pinnedCols,
-                    focusedRow = _uiState.value.focusedRow,
-                    focusedCol = _uiState.value.focusedCol,
-                    showPreviewPlaceholders = prefs.showLayoutPreviewPlaceholders
+                    focusedRow = prev.focusedRow,
+                    focusedCol = prev.focusedCol,
+                    showPreviewPlaceholders = prefs.showLayoutPreviewPlaceholders,
+                    themePack = prefs.themePack,
+                    layoutDensity = prefs.layoutDensity,
+                    heroStageMode = prefs.heroStageMode,
+                    romRootFolderUri = prefs.romRootFolderUri,
+                    activeHeroVideoUri = if (prefs.heroStageMode == HeroStageMode.FULL) prev.activeHeroVideoUri else null
                 )
             }.collect { merged ->
                 val maxRow = maxRowIndex(merged)
@@ -540,7 +560,10 @@ class HomeViewModel(
                             discCount = MultiDiscGrouper.decodeDiscs(it.discUrisJson).size.coerceAtLeast(1),
                             raGameId = it.raGameIdOverride ?: raMatch?.gameId,
                             guideUri = it.guideUriOverride,
-                            notes = it.notes
+                            notes = it.notes,
+                            clearLogoUrl = it.clearLogoUrl,
+                            screenshotUrl = it.screenshotUrl,
+                            videoUri = state.activeHeroVideoUri
                         )
                     }
                 }
@@ -576,6 +599,8 @@ class HomeViewModel(
             }
         }
 
+        scheduleHeroVideoLookup(state)
+
         coordinator.publishFocusedPreview(
             preview ?: FocusedItemPreview(
                 hub = LauncherHub.HOME,
@@ -585,5 +610,44 @@ class HomeViewModel(
                 badgeText = "HOME"
             )
         )
+    }
+
+    private fun scheduleHeroVideoLookup(state: HomeUiState) {
+        val focusedGame = if (state.heroStageMode == HeroStageMode.FULL &&
+            state.focusedRow == 0 &&
+            state.focusedCol >= state.recentApps.size
+        ) {
+            state.recentGames.getOrNull(state.focusedCol - state.recentApps.size)
+                ?.takeIf { !it.isPreviewPlaceholder }
+        } else {
+            null
+        }
+
+        val lookupKey = focusedGame?.let { "${it.id}|${it.videoUriOverride.orEmpty()}|${state.romRootFolderUri.orEmpty()}" }
+        if (lookupKey == lastVideoLookupKey) return
+        lastVideoLookupKey = lookupKey
+        videoResolveJob?.cancel()
+
+        if (focusedGame == null) {
+            if (state.activeHeroVideoUri != null) {
+                _uiState.update { it.copy(activeHeroVideoUri = null) }
+            }
+            return
+        }
+
+        _uiState.update { it.copy(activeHeroVideoUri = null) }
+        val rootUri = state.romRootFolderUri
+        videoResolveJob = viewModelScope.launch {
+            delay(650L)
+            val resolved = videoSnapResolver.resolveVideoUri(
+                romRootUri = rootUri,
+                consoleId = focusedGame.consoleId,
+                gameTitle = focusedGame.title,
+                overrideUri = focusedGame.videoUriOverride
+            )
+            if (lastVideoLookupKey == lookupKey) {
+                _uiState.update { it.copy(activeHeroVideoUri = resolved) }
+            }
+        }
     }
 }

@@ -39,6 +39,8 @@ import com.kvn92.androidfrontend.core.system.SystemStatusSnapshot
 import com.kvn92.androidfrontend.data.model.DiscEntry
 import com.kvn92.androidfrontend.data.model.GameItem
 import com.kvn92.androidfrontend.data.model.LauncherHub
+import com.kvn92.androidfrontend.data.model.LocalArtSlot
+import com.kvn92.androidfrontend.data.model.ScrapeQueueMode
 import com.kvn92.androidfrontend.data.model.SearchResultItem
 import com.kvn92.androidfrontend.data.model.SmartCollectionType
 import com.kvn92.androidfrontend.ui.audio.ConsoleUiSoundPlayer
@@ -121,6 +123,9 @@ fun PrimaryLauncherSurface(
     onGameMenuToggleCollection: (collectionId: String, gameId: String) -> Unit = { _, _ -> },
     onGameMenuScrapeArt: (GameItem) -> Unit = {},
     onGameMenuAttachGuide: (String) -> Unit = {},
+    onGameMenuPickLocalArt: (String, LocalArtSlot) -> Unit = { _, _ -> },
+    onGameMenuPickVideoSnap: (String) -> Unit = {},
+    onGameMenuResetCustomMedia: (String) -> Unit = {},
     onGameMenuSaveTitle: (gameId: String, title: String) -> Unit = { _, _ -> },
     onGameMenuSaveRaId: (gameId: String, raId: String) -> Unit = { _, _ -> },
     onGameMenuSaveNotes: (gameId: String, notes: String) -> Unit = { _, _ -> },
@@ -149,6 +154,18 @@ fun PrimaryLauncherSurface(
     onDismissRommDialog: () -> Unit,
     onSaveRaConfig: (String, String) -> Unit,
     onDismissRaDialog: () -> Unit,
+    onStartScrapeQueue: (ScrapeQueueMode) -> Unit = {},
+    onCancelScrapeQueue: () -> Unit = {},
+    onDismissScrapeQueueModal: () -> Unit = {},
+    onAddSaveFolder: () -> Unit = {},
+    onRemoveSaveFolder: (String) -> Unit = {},
+    onToggleBundleSavesWithBackup: () -> Unit = {},
+    onExportSaveSnapshot: () -> Unit = {},
+    onRestoreSaveSnapshot: () -> Unit = {},
+    onDismissSaveFoldersModal: () -> Unit = {},
+    onPickCustomWallpaper: () -> Unit = {},
+    onClearCustomWallpaper: () -> Unit = {},
+    onDismissWallpaperModal: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val (activeArtUrl, activeStyle) = resolveActiveAtmosphere(
@@ -158,9 +175,13 @@ fun PrimaryLauncherSurface(
         streamingUiState = streamingUiState
     )
 
-    // Procedural tactile UI audio player (auto-muted when device media volume is 0).
+    // Procedural tactile UI audio player honoring chosen sound pack, independent SFX volume, and mute.
     val soundPlayer = remember { ConsoleUiSoundPlayer() }
-    soundPlayer.enabled = systemStatus.mediaVolumeStep > 0
+    soundPlayer.configure(
+        pack = settingsUiState.preferences.uiSoundPack,
+        volume = settingsUiState.preferences.uiSfxVolume,
+        systemVolumeStep = systemStatus.mediaVolumeStep
+    )
     DisposableEffect(Unit) {
         onDispose { soundPlayer.release() }
     }
@@ -233,7 +254,8 @@ fun PrimaryLauncherSurface(
         Box(modifier = modifier.fillMaxSize()) {
             AtmosphericBackdrop(
                 artUrl = activeArtUrl,
-                platformStyle = activeStyle
+                platformStyle = activeStyle,
+                wallpaperUrl = settingsUiState.preferences.customWallpaperUri
             )
 
             Column(modifier = Modifier.fillMaxSize()) {
@@ -323,7 +345,19 @@ fun PrimaryLauncherSurface(
                                 onSaveRommConfig = onSaveRommConfig,
                                 onDismissRommDialog = onDismissRommDialog,
                                 onSaveRaConfig = onSaveRaConfig,
-                                onDismissRaDialog = onDismissRaDialog
+                                onDismissRaDialog = onDismissRaDialog,
+                                onStartScrapeQueue = onStartScrapeQueue,
+                                onCancelScrapeQueue = onCancelScrapeQueue,
+                                onDismissScrapeQueueModal = onDismissScrapeQueueModal,
+                                onAddSaveFolder = onAddSaveFolder,
+                                onRemoveSaveFolder = onRemoveSaveFolder,
+                                onToggleBundleSavesWithBackup = onToggleBundleSavesWithBackup,
+                                onExportSaveSnapshot = onExportSaveSnapshot,
+                                onRestoreSaveSnapshot = onRestoreSaveSnapshot,
+                                onDismissSaveFoldersModal = onDismissSaveFoldersModal,
+                                onPickCustomWallpaper = onPickCustomWallpaper,
+                                onClearCustomWallpaper = onClearCustomWallpaper,
+                                onDismissWallpaperModal = onDismissWallpaperModal
                             )
                         }
                     }
@@ -353,7 +387,7 @@ fun PrimaryLauncherSurface(
                 }
             }
 
-            // Global Pass 4A Game Action Menu (accessible from both Home and Library via X)
+            // Global Pass 4A/4B Game Action Menu (accessible from both Home and Library via X)
             libraryUiState.actionMenuGame?.let { menuGame ->
                 val discCount = MultiDiscGrouper.decodeDiscs(menuGame.discUrisJson).size.coerceAtLeast(1)
                 GameActionMenuDialog(
@@ -374,6 +408,9 @@ fun PrimaryLauncherSurface(
                     onCreateCollectionClick = onLibraryCreateCollectionClick,
                     onFetchCoverArt = { onGameMenuScrapeArt(menuGame) },
                     onAttachLocalGuide = { onGameMenuAttachGuide(menuGame.id) },
+                    onPickLocalArt = { slot -> onGameMenuPickLocalArt(menuGame.id, slot) },
+                    onPickVideoSnap = { onGameMenuPickVideoSnap(menuGame.id) },
+                    onResetCustomMedia = { onGameMenuResetCustomMedia(menuGame.id) },
                     onSaveCustomTitle = { title -> onGameMenuSaveTitle(menuGame.id, title) },
                     onSaveRaGameId = { raId -> onGameMenuSaveRaId(menuGame.id, raId) },
                     onSaveNotes = { notes -> onGameMenuSaveNotes(menuGame.id, notes) },

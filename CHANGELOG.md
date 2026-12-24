@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [v0.1.0-alpha.9] - 2026-12-23
+
+- Added **richer game media** including clear logos (when using an optional SteamGridDB key), gameplay screenshots, a **Cover/Snap toggle** on the Companion desk, and a cancellable **Artwork Scrape Queue** in Settings (*Missing Only* or *Refresh All*).
+- Added **custom local media pickers** inside the per-game Options menu (`X`) so you can attach your own box art, hero banner, clear logo, or video snap — custom picked images are safely protected from bulk refreshes and normal cache clears.
+- Added muted, looping **Hero Stage video preview snaps** that automatically load after a brief pause on games with matching clips in your `videos/` folder (or a per-game override).
+- Added **5 built-in console theme packs** (*Obsidian Glass*, *XMB Silk Wave*, *Handheld Minimal*, *Retro CRT Glow*, and *OLED Pitch Black*), **Layout Density presets** (*Cozy*, *Balanced*, *Compact*), **Hero Stage modes** (*Full*, *Compact*, *Hidden*), and a **custom fallback wallpaper** picker.
+- Added selectable **UI sound packs** (*Obsidian Tactile*, *Glass Chime*, *Retro Click*, *Mute*) with an independent SFX volume control, plus **opt-in Ambient Background Music** (**off by default**) featuring a seamless built-in synth pad or your own SAF music folder that auto-pauses when launching games or leaving the launcher.
+- Added **Emulator Save Folder ZIP Snapshots** in Settings to pack registered save folders (plus an optional secret-free `launcher_backup.json`) into timestamped ZIP archives and restore them safely with path protection.
+- Upgraded local storage (`v2 → v3`) with an additive database migration preserving all existing games, notes, collections, and progress, and kept JSON backups compatible with earlier v1 and v2 exports.
+
 ## [v0.1.0-alpha.8] - 2026-12-23
 
 - Added **Collections** at the top of Library with automatic smart lists (*All Favorites*, *Recently Played*, *Never Played*) and custom playlists you can create, delete, and pin to Home (supporting both ROMs and Android games/apps).

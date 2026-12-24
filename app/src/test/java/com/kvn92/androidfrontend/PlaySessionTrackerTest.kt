@@ -43,6 +43,14 @@ class PlaySessionTrackerTest {
             lastLaunchedTs = timestampMs
         }
         override suspend fun updateArtwork(gameId: String, boxArtUrl: String?, heroArtUrl: String?) = Unit
+        override suspend fun updateExtendedArtwork(
+            gameId: String,
+            boxArtUrl: String?,
+            heroArtUrl: String?,
+            clearLogoUrl: String?,
+            screenshotUrl: String?
+        ) = Unit
+        override suspend fun setVideoOverride(gameId: String, videoUri: String?) = Unit
         override suspend fun updateRomUri(gameId: String, romUri: String?) = Unit
         override suspend fun restoreUserProgress(
             gameId: String,

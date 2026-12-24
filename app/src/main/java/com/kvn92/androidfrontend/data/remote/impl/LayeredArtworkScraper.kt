@@ -2,27 +2,50 @@ package com.kvn92.androidfrontend.data.remote.impl
 
 import com.kvn92.androidfrontend.core.cache.ArtworkCacheStats
 import com.kvn92.androidfrontend.core.cache.ArtworkDiskCache
+import com.kvn92.androidfrontend.core.json.SimpleJson
+import com.kvn92.androidfrontend.core.json.arr
+import com.kvn92.androidfrontend.core.json.intVal
+import com.kvn92.androidfrontend.core.json.str
 import com.kvn92.androidfrontend.data.local.LauncherPreferencesDataSource
+import com.kvn92.androidfrontend.data.model.BulkScrapeQueueState
 import com.kvn92.androidfrontend.data.model.GameItem
+import com.kvn92.androidfrontend.data.model.ScrapeQueueMode
 import com.kvn92.androidfrontend.data.remote.ArtworkScraper
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import org.json.JSONObject
 import java.net.URLEncoder
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.coroutineContext
 
 data class ArtworkSyncSummary(
     val processed: Int,
     val updated: Int,
-    val failed: Int
+    val failed: Int,
+    val skippedCustom: Int = 0
+)
+
+data class ExtendedArtworkResult(
+    val boxArtUrl: String?,
+    val heroArtUrl: String?,
+    val clearLogoUrl: String?,
+    val screenshotUrl: String?,
+    val skippedCustomCount: Int = 0
 )
 
 /**
@@ -45,6 +68,9 @@ object LibretroThumbnailUrlBuilder {
 
     fun candidateHeroArtUrls(libretroSystemName: String, gameTitle: String): List<String> =
         buildCandidates(libretroSystemName, listOf("Named_Titles", "Named_Snaps"), gameTitle)
+
+    fun candidateScreenshotUrls(libretroSystemName: String, gameTitle: String): List<String> =
+        buildCandidates(libretroSystemName, listOf("Named_Snaps"), gameTitle)
 
     private fun buildCandidates(
         libretroSystemName: String,
@@ -71,11 +97,35 @@ object LibretroThumbnailUrlBuilder {
 }
 
 /**
+ * Pure Kotlin parser for SteamGridDB v2 API responses (uses `SimpleJson` so JVM tests run cleanly).
+ */
+object SteamGridJsonParser {
+    @Suppress("UNCHECKED_CAST")
+    fun parseFirstGameId(jsonText: String): Int? = runCatching {
+        val root = SimpleJson.parse(jsonText) as? Map<String, Any?> ?: return@runCatching null
+        val data = root.arr("data") ?: return@runCatching null
+        val first = data.firstOrNull() as? Map<String, Any?> ?: return@runCatching null
+        first.intVal("id")?.takeIf { it > 0 }
+    }.getOrNull()
+
+    @Suppress("UNCHECKED_CAST")
+    fun parseAssetUrls(jsonText: String): List<String> = runCatching {
+        val root = SimpleJson.parse(jsonText) as? Map<String, Any?> ?: return@runCatching emptyList()
+        val data = root.arr("data") ?: return@runCatching emptyList()
+        data.mapNotNull { entry ->
+            val obj = entry as? Map<String, Any?> ?: return@mapNotNull null
+            obj.str("url")?.trim()?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
+        }
+    }.getOrDefault(emptyList())
+}
+
+/**
  * Layered offline-first artwork pipeline:
- * 1) Local offline disk cache (`ArtworkDiskCache`)
- * 2) Existing HTTP artwork URL (e.g., future RomM sync)
- * 3) Libretro Thumbnails public CDN (zero API key required)
- * 4) Optional SteamGridDB v2 API when user provides a key in Settings
+ * 1) User-picked custom local artwork (`custom_*.img` — never overwritten by bulk scrape)
+ * 2) Local offline disk cache (`ArtworkDiskCache`)
+ * 3) Existing HTTP artwork URL (e.g., RomM sync)
+ * 4) Libretro Thumbnails public CDN (box art, titles, snaps; zero API key required)
+ * 5) Optional SteamGridDB v2 API (grids, heroes, clear logos) when user supplies a key in Settings
  */
 class LayeredArtworkScraper(
     private val httpClient: OkHttpClient,
@@ -83,6 +133,12 @@ class LayeredArtworkScraper(
     private val consoleCatalog: BuiltInConsoleCatalog,
     private val preferencesDataSource: LauncherPreferencesDataSource
 ) : ArtworkScraper {
+
+    private val _queueState = MutableStateFlow(BulkScrapeQueueState())
+    val queueState: StateFlow<BulkScrapeQueueState> = _queueState.asStateFlow()
+
+    @Volatile
+    private var activeQueueJob: Job? = null
 
     override suspend fun fetchBoxArtUrl(consoleId: String, title: String): Result<String?> =
         withContext(Dispatchers.IO) {
@@ -119,6 +175,25 @@ class LayeredArtworkScraper(
             }
         }
 
+    suspend fun fetchClearLogoUrl(consoleId: String, title: String): Result<String?> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val apiKey = preferencesDataSource.preferencesFlow.first().steamGridDbApiKey
+                if (apiKey.isBlank()) return@runCatching null
+                fetchSteamGridAssetUrl(title, apiKey, endpoint = "logos")
+            }
+        }
+
+    suspend fun fetchScreenshotUrl(consoleId: String, title: String): Result<String?> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val spec = consoleCatalog.getSpecById(consoleId) ?: return@runCatching null
+                LibretroThumbnailUrlBuilder
+                    .candidateScreenshotUrls(spec.libretroSystemName, title)
+                    .firstOrNull { urlExists(it) }
+            }
+        }
+
     override suspend fun cacheArtworkLocally(remoteUrl: String, cacheKey: String): Result<String> =
         withContext(Dispatchers.IO) {
             runCatching {
@@ -146,7 +221,7 @@ class LayeredArtworkScraper(
         }
 
     override suspend fun clearOfflineCache(): Result<Unit> = runCatching {
-        diskCache.clear()
+        diskCache.clear(includeCustom = false)
     }
 
     suspend fun cacheStats(): ArtworkCacheStats = diskCache.stats()
@@ -155,40 +230,67 @@ class LayeredArtworkScraper(
      * Resolves and caches missing box/hero art for one game, returning `(boxArtUri, heroArtUri)`.
      */
     suspend fun syncArtworkForGame(game: GameItem): Pair<String?, String?> {
+        val result = syncExtendedArtworkForGame(game, forceRefresh = false)
+        return result.boxArtUrl to result.heroArtUrl
+    }
+
+    /**
+     * Resolves box art, hero art, clear logo, and screenshot for one game.
+     * Strictly preserves any user-picked custom local image (`custom_*.img`).
+     */
+    suspend fun syncExtendedArtworkForGame(
+        game: GameItem,
+        forceRefresh: Boolean = false
+    ): ExtendedArtworkResult {
+        var skippedCustom = 0
         val boxKey = "box:${game.id}"
         val heroKey = "hero:${game.id}"
+        val logoKey = "logo:${game.id}"
+        val snapKey = "snap:${game.id}"
 
-        val boxUri = when {
-            isLocalUriAvailable(game.boxArtUrl, boxKey) ->
-                game.boxArtUrl ?: diskCache.getCachedUri(boxKey)
-            !game.boxArtUrl.isNullOrBlank() && game.boxArtUrl.startsWith("http") ->
-                cacheArtworkLocally(game.boxArtUrl, boxKey).getOrNull()
-            else -> {
-                diskCache.getCachedUri(boxKey) ?: fetchBoxArtUrl(game.consoleId, game.title)
-                    .getOrNull()
-                    ?.let { url -> cacheArtworkLocally(url, boxKey).getOrNull() }
+        suspend fun resolveSlot(
+            currentUrl: String?,
+            cacheKey: String,
+            fetcher: suspend () -> Result<String?>
+        ): String? {
+            if (ArtworkDiskCache.isCustomArtworkUri(currentUrl)) {
+                skippedCustom++
+                return currentUrl
             }
+            if (forceRefresh) {
+                diskCache.deleteKey(cacheKey)
+            } else {
+                if (isLocalUriAvailable(currentUrl, cacheKey)) {
+                    return currentUrl ?: diskCache.getCachedUri(cacheKey)
+                }
+                diskCache.getCachedUri(cacheKey)?.let { return it }
+            }
+            if (!forceRefresh && !currentUrl.isNullOrBlank() && currentUrl.startsWith("http")) {
+                cacheArtworkLocally(currentUrl, cacheKey).getOrNull()?.let { return it }
+            }
+            val remote = fetcher().getOrNull() ?: return currentUrl
+            return cacheArtworkLocally(remote, cacheKey).getOrNull() ?: currentUrl
         }
 
-        val heroUri = when {
-            isLocalUriAvailable(game.heroArtUrl, heroKey) ->
-                game.heroArtUrl ?: diskCache.getCachedUri(heroKey)
-            !game.heroArtUrl.isNullOrBlank() && game.heroArtUrl.startsWith("http") ->
-                cacheArtworkLocally(game.heroArtUrl, heroKey).getOrNull()
-            else -> {
-                diskCache.getCachedUri(heroKey) ?: fetchHeroArtUrl(game.consoleId, game.title)
-                    .getOrNull()
-                    ?.let { url -> cacheArtworkLocally(url, heroKey).getOrNull() }
-            }
-        }
+        val boxUri = resolveSlot(game.boxArtUrl, boxKey) { fetchBoxArtUrl(game.consoleId, game.title) }
+        val heroUri = resolveSlot(game.heroArtUrl, heroKey) { fetchHeroArtUrl(game.consoleId, game.title) }
+        val logoUri = resolveSlot(game.clearLogoUrl, logoKey) { fetchClearLogoUrl(game.consoleId, game.title) }
+        val snapUri = resolveSlot(game.screenshotUrl, snapKey) { fetchScreenshotUrl(game.consoleId, game.title) }
 
-        return boxUri to heroUri
+        return ExtendedArtworkResult(
+            boxArtUrl = boxUri,
+            heroArtUrl = heroUri,
+            clearLogoUrl = logoUri,
+            screenshotUrl = snapUri,
+            skippedCustomCount = skippedCustom
+        )
     }
 
     suspend fun scrapeMissingForGames(
         games: List<GameItem>,
-        onGameUpdated: suspend (gameId: String, boxArtUri: String?, heroArtUri: String?) -> Unit,
-        onProgress: (completed: Int, total: Int) -> Unit = { _, _ -> }
+        forceRefresh: Boolean = false,
+        onGameUpdated: suspend (gameId: String, result: ExtendedArtworkResult) -> Unit,
+        onProgress: (completed: Int, total: Int, currentTitle: String) -> Unit = { _, _, _ -> }
     ): ArtworkSyncSummary = coroutineScope {
         val targets = games.filter { !it.isPreviewPlaceholder }
         val total = targets.size
@@ -196,26 +298,38 @@ class LayeredArtworkScraper(
             return@coroutineScope ArtworkSyncSummary(processed = 0, updated = 0, failed = 0)
         }
 
-        val semaphore = Semaphore(3)
+        val semaphore = Semaphore(2)
         val completed = AtomicInteger(0)
         val updated = AtomicInteger(0)
         val failed = AtomicInteger(0)
+        val skippedCustom = AtomicInteger(0)
 
         targets.map { game ->
             async(Dispatchers.IO) {
                 semaphore.withPermit {
+                    coroutineContext.ensureActive()
                     runCatching {
-                        val (newBox, newHero) = syncArtworkForGame(game)
-                        if (newBox != game.boxArtUrl || newHero != game.heroArtUrl) {
-                            onGameUpdated(game.id, newBox, newHero)
-                            if (newBox != null || newHero != null) {
+                        val res = syncExtendedArtworkForGame(game, forceRefresh = forceRefresh)
+                        if (res.skippedCustomCount > 0) {
+                            skippedCustom.addAndGet(res.skippedCustomCount)
+                        }
+                        val changed = res.boxArtUrl != game.boxArtUrl ||
+                            res.heroArtUrl != game.heroArtUrl ||
+                            res.clearLogoUrl != game.clearLogoUrl ||
+                            res.screenshotUrl != game.screenshotUrl
+                        if (changed) {
+                            onGameUpdated(game.id, res)
+                            if (res.boxArtUrl != null || res.heroArtUrl != null ||
+                                res.clearLogoUrl != null || res.screenshotUrl != null
+                            ) {
                                 updated.incrementAndGet()
                             }
                         }
-                    }.onFailure {
+                    }.onFailure { err ->
+                        if (err is CancellationException) throw err
                         failed.incrementAndGet()
                     }
-                    onProgress(completed.incrementAndGet(), total)
+                    onProgress(completed.incrementAndGet(), total, game.displayTitle)
                 }
             }
         }.awaitAll()
@@ -223,8 +337,92 @@ class LayeredArtworkScraper(
         ArtworkSyncSummary(
             processed = total,
             updated = updated.get(),
-            failed = failed.get()
+            failed = failed.get(),
+            skippedCustom = skippedCustom.get()
         )
+    }
+
+    fun startBulkQueue(
+        scope: CoroutineScope,
+        games: List<GameItem>,
+        mode: ScrapeQueueMode,
+        onGameUpdated: suspend (gameId: String, result: ExtendedArtworkResult) -> Unit
+    ) {
+        if (_queueState.value.isRunning) return
+        val realGames = games.filter { !it.isPreviewPlaceholder }
+        val targets = if (mode == ScrapeQueueMode.REFRESH_ALL) {
+            realGames
+        } else {
+            realGames.filter { game ->
+                game.boxArtUrl.isNullOrBlank() ||
+                    game.heroArtUrl.isNullOrBlank() ||
+                    game.screenshotUrl.isNullOrBlank() ||
+                    game.clearLogoUrl.isNullOrBlank()
+            }
+        }
+        if (targets.isEmpty()) {
+            _queueState.value = BulkScrapeQueueState(
+                isRunning = false,
+                mode = mode,
+                total = 0,
+                statusMessage = if (realGames.isEmpty()) {
+                    "No scanned games yet — scan a ROM folder first."
+                } else {
+                    "All games already have cached artwork."
+                }
+            )
+            return
+        }
+
+        _queueState.value = BulkScrapeQueueState(
+            isRunning = true,
+            mode = mode,
+            total = targets.size,
+            statusMessage = "Starting queue for ${targets.size} games..."
+        )
+
+        activeQueueJob = scope.launch(Dispatchers.IO) {
+            try {
+                val summary = scrapeMissingForGames(
+                    games = targets,
+                    forceRefresh = (mode == ScrapeQueueMode.REFRESH_ALL),
+                    onGameUpdated = onGameUpdated,
+                    onProgress = { completed, total, title ->
+                        val cur = _queueState.value
+                        _queueState.value = cur.copy(
+                            completed = completed,
+                            total = total,
+                            currentTitle = title,
+                            statusMessage = "Scraping $completed / $total • $title"
+                        )
+                    }
+                )
+                _queueState.value = BulkScrapeQueueState(
+                    isRunning = false,
+                    mode = mode,
+                    total = summary.processed,
+                    completed = summary.processed,
+                    updated = summary.updated,
+                    skippedCustom = summary.skippedCustom,
+                    failed = summary.failed,
+                    statusMessage = "Done: ${summary.updated} updated, ${summary.failed} failed" +
+                        if (summary.skippedCustom > 0) " (${summary.skippedCustom} custom kept)" else ""
+                )
+            } catch (_: CancellationException) {
+                val cur = _queueState.value
+                _queueState.value = cur.copy(
+                    isRunning = false,
+                    wasCancelled = true,
+                    statusMessage = "Cancelled at ${cur.completed} / ${cur.total}"
+                )
+            } finally {
+                activeQueueJob = null
+            }
+        }
+    }
+
+    fun cancelBulkQueue() {
+        activeQueueJob?.cancel()
     }
 
     private fun isLocalUriAvailable(currentUrl: String?, cacheKey: String): Boolean {
@@ -260,10 +458,7 @@ class LayeredArtworkScraper(
 
         val sgdbGameId = httpClient.newCall(searchReq).execute().use { response ->
             if (!response.isSuccessful) return null
-            val body = response.body?.string().orEmpty()
-            val data = JSONObject(body).optJSONArray("data") ?: return null
-            if (data.length() == 0) return null
-            data.optJSONObject(0)?.optInt("id", -1)?.takeIf { it > 0 } ?: return null
+            SteamGridJsonParser.parseFirstGameId(response.body?.string().orEmpty()) ?: return null
         }
 
         val assetReq = Request.Builder()
@@ -275,10 +470,7 @@ class LayeredArtworkScraper(
 
         return httpClient.newCall(assetReq).execute().use { response ->
             if (!response.isSuccessful) return null
-            val body = response.body?.string().orEmpty()
-            val data = JSONObject(body).optJSONArray("data") ?: return null
-            if (data.length() == 0) return null
-            data.optJSONObject(0)?.optString("url")?.takeIf { it.startsWith("http") }
+            SteamGridJsonParser.parseAssetUrls(response.body?.string().orEmpty()).firstOrNull()
         }
     }
 

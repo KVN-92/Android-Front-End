@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kvn92.androidfrontend.BuildConfig
+import com.kvn92.androidfrontend.core.cache.ArtworkDiskCache
 import com.kvn92.androidfrontend.core.di.RemoteServicesRegistry
 import com.kvn92.androidfrontend.core.display.DisplayEnvironmentState
 import com.kvn92.androidfrontend.core.display.DualScreenEngine
@@ -16,7 +17,10 @@ import com.kvn92.androidfrontend.core.system.EmulatorLauncher
 import com.kvn92.androidfrontend.core.system.InstalledAppInfo
 import com.kvn92.androidfrontend.core.system.LauncherBackupManager
 import com.kvn92.androidfrontend.core.system.SafRomScanner
+import com.kvn92.androidfrontend.core.system.SaveFolderRegistryCodec
+import com.kvn92.androidfrontend.core.system.SaveSnapshotManager
 import com.kvn92.androidfrontend.core.system.SystemStatusSnapshot
+import com.kvn92.androidfrontend.core.system.VideoSnapResolver
 import com.kvn92.androidfrontend.data.local.LauncherPreferences
 import com.kvn92.androidfrontend.data.local.LauncherPreferencesDataSource
 import com.kvn92.androidfrontend.data.local.dao.ConsoleDao
@@ -24,10 +28,17 @@ import com.kvn92.androidfrontend.data.local.dao.EmulatorProfileDao
 import com.kvn92.androidfrontend.data.local.dao.GameDao
 import com.kvn92.androidfrontend.data.local.entity.EmulatorProfileEntity
 import com.kvn92.androidfrontend.data.local.entity.toModel
+import com.kvn92.androidfrontend.data.model.BulkScrapeQueueState
+import com.kvn92.androidfrontend.data.model.ConsoleThemePack
 import com.kvn92.androidfrontend.data.model.EmulatorProfile
 import com.kvn92.androidfrontend.data.model.FocusedItemPreview
+import com.kvn92.androidfrontend.data.model.HeroStageMode
 import com.kvn92.androidfrontend.data.model.LauncherHub
+import com.kvn92.androidfrontend.data.model.LayoutDensityPreset
+import com.kvn92.androidfrontend.data.model.SaveFolderEntry
+import com.kvn92.androidfrontend.data.model.ScrapeQueueMode
 import com.kvn92.androidfrontend.data.model.ScreenModePreference
+import com.kvn92.androidfrontend.data.model.UiSoundPack
 import com.kvn92.androidfrontend.data.remote.impl.BuiltInConsoleCatalog
 import com.kvn92.androidfrontend.data.remote.impl.GitHubAppUpdater
 import com.kvn92.androidfrontend.data.remote.impl.HttpRetroAchievementsClient
@@ -43,6 +54,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.io.InputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.UUID
 
 enum class SettingsRow(val title: String) {
@@ -57,11 +72,23 @@ enum class SettingsRow(val title: String) {
     ROMM_SERVER("RomM Server & Token"),
     ROMM_SYNC("Sync RomM Library"),
     RETRO_ACHIEVEMENTS("RetroAchievements Account"),
-    SCRAPE_ARTWORK("Sync / Scrape Missing Artwork"),
+    SCRAPE_ARTWORK("Artwork Scrape Queue"),
     STEAMGRIDDB_KEY("SteamGridDB API Key"),
     CLEAR_ARTWORK_CACHE("Clear Offline Artwork Cache"),
     BACKUP_EXPORT("Export Backup (JSON)"),
     BACKUP_RESTORE("Restore Backup (JSON)"),
+    SAVE_FOLDERS("Emulator Save Folders"),
+    SAVE_SNAPSHOT_EXPORT("Export Save Snapshot (ZIP)"),
+    SAVE_SNAPSHOT_RESTORE("Restore Save Snapshot (ZIP)"),
+    THEME_PACK("Console Theme Pack"),
+    LAYOUT_DENSITY("Layout Density"),
+    HERO_STAGE_MODE("Hero Stage Mode"),
+    CUSTOM_WALLPAPER("Fallback Wallpaper"),
+    UI_SOUND_PACK("UI Sound Pack"),
+    UI_SFX_VOLUME("UI SFX Volume"),
+    AMBIENT_BGM("Ambient Background Music"),
+    AMBIENT_BGM_VOLUME("Ambient BGM Volume"),
+    AMBIENT_BGM_FOLDER("Ambient Music Folder (SAF)"),
     CHECK_UPDATES("Check for App Updates"),
     INCLUDE_PRERELEASES("Include Pre-Releases"),
     WHATS_NEW("What's New (Changelog)"),
@@ -93,6 +120,11 @@ sealed interface SettingsUiEffect {
     data object OpenUnknownSourcesSettings : SettingsUiEffect
     data class LaunchBackupExport(val suggestedFileName: String) : SettingsUiEffect
     data object LaunchBackupImport : SettingsUiEffect
+    data object LaunchSaveFolderPicker : SettingsUiEffect
+    data class LaunchSaveSnapshotExport(val suggestedFileName: String) : SettingsUiEffect
+    data object LaunchSaveSnapshotRestore : SettingsUiEffect
+    data object LaunchCustomWallpaperPicker : SettingsUiEffect
+    data object LaunchAmbientBgmFolderPicker : SettingsUiEffect
 }
 
 data class SettingsUiState(
@@ -109,9 +141,12 @@ data class SettingsUiState(
     val rommStatus: String = "",
     val raStatus: String = "",
     val backupStatus: String = "",
+    val saveSnapshotStatus: String = "",
+    val saveFolders: List<SaveFolderEntry> = emptyList(),
     val isScrapingArtwork: Boolean = false,
     val artworkStatus: String = "",
     val artworkCacheLabel: String = "0 cached",
+    val scrapeQueueState: BulkScrapeQueueState = BulkScrapeQueueState(),
     val updateState: UpdateFlowState = UpdateFlowState.Idle,
     val consoleEmulatorRows: List<ConsoleEmulatorAssignment> = emptyList(),
     val customEmulators: List<EmulatorProfile> = emptyList(),
@@ -121,7 +156,10 @@ data class SettingsUiState(
     val emulatorDialogFocusedIndex: Int = 0,
     val showSteamGridKeyDialog: Boolean = false,
     val showRommDialog: Boolean = false,
-    val showRaDialog: Boolean = false
+    val showRaDialog: Boolean = false,
+    val showScraperQueueModal: Boolean = false,
+    val showSaveFoldersModal: Boolean = false,
+    val showWallpaperModal: Boolean = false
 )
 
 class SettingsViewModel(
@@ -138,10 +176,13 @@ class SettingsViewModel(
     private val consoleDao: ConsoleDao,
     private val gameDao: GameDao,
     private val artworkScraper: LayeredArtworkScraper,
+    private val artworkDiskCache: ArtworkDiskCache,
+    private val videoSnapResolver: VideoSnapResolver,
     private val appUpdater: GitHubAppUpdater,
     private val rommClient: HttpRommClient,
     private val retroAchievementsClient: HttpRetroAchievementsClient,
     private val backupManager: LauncherBackupManager,
+    private val saveSnapshotManager: SaveSnapshotManager,
     private val changelogProvider: () -> String
 ) : ViewModel(), HubInputHandler {
 
@@ -174,6 +215,7 @@ class SettingsViewModel(
                     } else {
                         0
                     }
+                    val folders = SaveFolderRegistryCodec.decode(data.prefs.saveFolderEntriesJson)
                     current.copy(
                         preferences = data.prefs,
                         displayState = data.display,
@@ -182,11 +224,31 @@ class SettingsViewModel(
                         updateState = data.updateState,
                         consoleEmulatorRows = data.assignments,
                         customEmulators = data.customEmulators,
+                        saveFolders = folders,
                         emulatorDialogFocusedIndex = safeEmuIdx
                     )
                 }
                 if (coordinator.activeHub.value == LauncherHub.SETTINGS) {
                     publishCurrentFocus()
+                }
+            }
+        }
+
+        viewModelScope.launch {
+            artworkScraper.queueState.collect { queue ->
+                _uiState.update {
+                    it.copy(
+                        scrapeQueueState = queue,
+                        isScrapingArtwork = queue.isRunning,
+                        artworkStatus = when {
+                            queue.isRunning -> "${queue.completed}/${queue.total}"
+                            queue.statusMessage != "Idle" -> queue.statusMessage
+                            else -> it.artworkStatus
+                        }
+                    )
+                }
+                if (!queue.isRunning && queue.completed > 0) {
+                    refreshArtworkCacheStats()
                 }
             }
         }
@@ -212,6 +274,18 @@ class SettingsViewModel(
 
     override fun onBack(): Boolean {
         val state = _uiState.value
+        if (state.showScraperQueueModal) {
+            dismissScraperQueueModal()
+            return true
+        }
+        if (state.showSaveFoldersModal) {
+            dismissSaveFoldersModal()
+            return true
+        }
+        if (state.showWallpaperModal) {
+            dismissWallpaperModal()
+            return true
+        }
         if (state.showCustomEmulatorDialog) {
             dismissCustomEmulatorDialog()
             return true
@@ -237,7 +311,9 @@ class SettingsViewModel(
 
     override fun onDirectionOrConfirm(command: ControllerCommand) {
         val state = _uiState.value
-        if (state.showCustomEmulatorDialog || state.showSteamGridKeyDialog || state.showRommDialog || state.showRaDialog) return
+        if (state.showCustomEmulatorDialog || state.showSteamGridKeyDialog || state.showRommDialog ||
+            state.showRaDialog || state.showScraperQueueModal || state.showSaveFoldersModal || state.showWallpaperModal
+        ) return
 
         if (state.showEmulatorDialog) {
             handleEmulatorDialogCommand(command)
@@ -265,28 +341,33 @@ class SettingsViewModel(
                     publishCurrentFocus()
                 }
             }
-            ControllerCommand.MOVE_LEFT -> {
-                if (rows[idx] == SettingsRow.SCREEN_MODE) {
-                    cycleScreenMode(forward = false)
-                } else {
-                    haptics.boundaryThud()
-                }
-            }
-            ControllerCommand.MOVE_RIGHT -> {
-                if (rows[idx] == SettingsRow.SCREEN_MODE) {
-                    cycleScreenMode(forward = true)
-                } else {
-                    haptics.boundaryThud()
-                }
-            }
+            ControllerCommand.MOVE_LEFT -> handleHorizontalStep(rows[idx], forward = false)
+            ControllerCommand.MOVE_RIGHT -> handleHorizontalStep(rows[idx], forward = true)
             ControllerCommand.CONFIRM -> activateRow(rows[idx])
             else -> Unit
         }
     }
 
+    private fun handleHorizontalStep(row: SettingsRow, forward: Boolean) {
+        val delta = if (forward) 0.10f else -0.10f
+        when (row) {
+            SettingsRow.SCREEN_MODE -> cycleScreenMode(forward)
+            SettingsRow.THEME_PACK -> cycleThemePack(forward)
+            SettingsRow.LAYOUT_DENSITY -> cycleLayoutDensity(forward)
+            SettingsRow.HERO_STAGE_MODE -> cycleHeroStageMode(forward)
+            SettingsRow.UI_SOUND_PACK -> cycleUiSoundPack(forward)
+            SettingsRow.UI_SFX_VOLUME -> setUiSfxVolume(_uiState.value.preferences.uiSfxVolume + delta)
+            SettingsRow.AMBIENT_BGM_VOLUME -> setAmbientBgmVolume(_uiState.value.preferences.ambientBgmVolume + delta)
+            else -> haptics.boundaryThud()
+        }
+    }
+
     override fun onSecondaryAction(command: ControllerCommand) {
         val state = _uiState.value
-        if (state.showCustomEmulatorDialog || state.showEmulatorDialog || state.showSteamGridKeyDialog || state.showRommDialog || state.showRaDialog) return
+        if (state.showCustomEmulatorDialog || state.showEmulatorDialog || state.showSteamGridKeyDialog ||
+            state.showRommDialog || state.showRaDialog || state.showScraperQueueModal ||
+            state.showSaveFoldersModal || state.showWallpaperModal
+        ) return
 
         val rows = SettingsRow.entries
         val idx = state.focusedIndex
@@ -357,13 +438,32 @@ class SettingsViewModel(
             SettingsRow.ROMM_SERVER -> _uiState.update { it.copy(showRommDialog = true) }
             SettingsRow.ROMM_SYNC -> syncRommLibrary()
             SettingsRow.RETRO_ACHIEVEMENTS -> _uiState.update { it.copy(showRaDialog = true) }
-            SettingsRow.SCRAPE_ARTWORK -> scrapeMissingArtwork()
+            SettingsRow.SCRAPE_ARTWORK -> _uiState.update { it.copy(showScraperQueueModal = true) }
             SettingsRow.STEAMGRIDDB_KEY -> _uiState.update { it.copy(showSteamGridKeyDialog = true) }
             SettingsRow.CLEAR_ARTWORK_CACHE -> clearArtworkCache()
             SettingsRow.BACKUP_EXPORT -> _effects.tryEmit(
                 SettingsUiEffect.LaunchBackupExport("console-frontend-backup.json")
             )
             SettingsRow.BACKUP_RESTORE -> _effects.tryEmit(SettingsUiEffect.LaunchBackupImport)
+            SettingsRow.SAVE_FOLDERS -> _uiState.update { it.copy(showSaveFoldersModal = true) }
+            SettingsRow.SAVE_SNAPSHOT_EXPORT -> {
+                val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
+                _effects.tryEmit(SettingsUiEffect.LaunchSaveSnapshotExport("console-saves-$stamp.zip"))
+            }
+            SettingsRow.SAVE_SNAPSHOT_RESTORE -> _effects.tryEmit(SettingsUiEffect.LaunchSaveSnapshotRestore)
+            SettingsRow.THEME_PACK -> cycleThemePack(forward = true)
+            SettingsRow.LAYOUT_DENSITY -> cycleLayoutDensity(forward = true)
+            SettingsRow.HERO_STAGE_MODE -> cycleHeroStageMode(forward = true)
+            SettingsRow.CUSTOM_WALLPAPER -> _uiState.update { it.copy(showWallpaperModal = true) }
+            SettingsRow.UI_SOUND_PACK -> cycleUiSoundPack(forward = true)
+            SettingsRow.UI_SFX_VOLUME -> setUiSfxVolume(
+                if (_uiState.value.preferences.uiSfxVolume >= 0.99f) 0.2f else _uiState.value.preferences.uiSfxVolume + 0.2f
+            )
+            SettingsRow.AMBIENT_BGM -> toggleAmbientBgm()
+            SettingsRow.AMBIENT_BGM_VOLUME -> setAmbientBgmVolume(
+                if (_uiState.value.preferences.ambientBgmVolume >= 0.99f) 0.1f else _uiState.value.preferences.ambientBgmVolume + 0.15f
+            )
+            SettingsRow.AMBIENT_BGM_FOLDER -> _effects.tryEmit(SettingsUiEffect.LaunchAmbientBgmFolderPicker)
             SettingsRow.CHECK_UPDATES -> handleCheckOrInstallUpdate()
             SettingsRow.INCLUDE_PRERELEASES -> toggleIncludePrereleases()
             SettingsRow.WHATS_NEW -> openWhatsNew()
@@ -422,6 +522,7 @@ class SettingsViewModel(
 
     fun scanRomFolder() {
         if (_uiState.value.isScanningRoms) return
+        videoSnapResolver.invalidateCache()
         _uiState.update { it.copy(isScanningRoms = true, romScanSummary = "Scanning...") }
         viewModelScope.launch {
             safRomScanner.scanConfiguredFolder()
@@ -568,32 +669,41 @@ class SettingsViewModel(
     }
 
     fun scrapeMissingArtwork() {
-        if (_uiState.value.isScrapingArtwork) return
+        startScrapeQueue(ScrapeQueueMode.MISSING_ONLY)
+    }
+
+    fun startScrapeQueue(mode: ScrapeQueueMode) {
+        if (_uiState.value.scrapeQueueState.isRunning) return
         viewModelScope.launch {
             val games = gameDao.getAllOnce().map { it.toModel() }
             if (games.isEmpty()) {
                 coordinator.postMessage("Scan your ROM folder or sync RomM first.")
                 return@launch
             }
-            _uiState.update { it.copy(isScrapingArtwork = true, artworkStatus = "0/${games.size}") }
-            val summary = artworkScraper.scrapeMissingForGames(
+            artworkScraper.startBulkQueue(
+                scope = viewModelScope,
                 games = games,
-                onGameUpdated = { gameId, boxUri, heroUri ->
-                    gameDao.updateArtwork(gameId, boxUri, heroUri)
-                },
-                onProgress = { completed, total ->
-                    _uiState.update { it.copy(artworkStatus = "$completed/$total") }
+                mode = mode,
+                onGameUpdated = { gameId, res ->
+                    gameDao.updateExtendedArtwork(
+                        gameId = gameId,
+                        boxArtUrl = res.boxArtUrl,
+                        heroArtUrl = res.heroArtUrl,
+                        clearLogoUrl = res.clearLogoUrl,
+                        screenshotUrl = res.screenshotUrl
+                    )
                 }
             )
-            _uiState.update {
-                it.copy(
-                    isScrapingArtwork = false,
-                    artworkStatus = "Updated ${summary.updated}/${summary.processed}"
-                )
-            }
-            refreshArtworkCacheStats()
-            coordinator.postMessage("Artwork sync finished (${summary.updated} updated).")
         }
+    }
+
+    fun cancelScrapeQueue() {
+        artworkScraper.cancelBulkQueue()
+        coordinator.postMessage("Cancelling artwork queue...")
+    }
+
+    fun dismissScraperQueueModal() {
+        _uiState.update { it.copy(showScraperQueueModal = false) }
     }
 
     fun clearArtworkCache() {
@@ -601,15 +711,228 @@ class SettingsViewModel(
             artworkScraper.clearOfflineCache()
             val games = gameDao.getAllOnce()
             games.forEach { game ->
-                val clearedBox = if (game.boxArtUrl?.startsWith("file://") == true) null else game.boxArtUrl
-                val clearedHero = if (game.heroArtUrl?.startsWith("file://") == true) null else game.heroArtUrl
-                if (clearedBox != game.boxArtUrl || clearedHero != game.heroArtUrl) {
-                    gameDao.updateArtwork(game.id, clearedBox, clearedHero)
+                val clearedBox = if (game.boxArtUrl?.startsWith("file://") == true &&
+                    !ArtworkDiskCache.isCustomArtworkUri(game.boxArtUrl)
+                ) null else game.boxArtUrl
+                val clearedHero = if (game.heroArtUrl?.startsWith("file://") == true &&
+                    !ArtworkDiskCache.isCustomArtworkUri(game.heroArtUrl)
+                ) null else game.heroArtUrl
+                val clearedLogo = if (game.clearLogoUrl?.startsWith("file://") == true &&
+                    !ArtworkDiskCache.isCustomArtworkUri(game.clearLogoUrl)
+                ) null else game.clearLogoUrl
+                val clearedSnap = if (game.screenshotUrl?.startsWith("file://") == true &&
+                    !ArtworkDiskCache.isCustomArtworkUri(game.screenshotUrl)
+                ) null else game.screenshotUrl
+                if (clearedBox != game.boxArtUrl || clearedHero != game.heroArtUrl ||
+                    clearedLogo != game.clearLogoUrl || clearedSnap != game.screenshotUrl
+                ) {
+                    gameDao.updateExtendedArtwork(game.id, clearedBox, clearedHero, clearedLogo, clearedSnap)
                 }
             }
             refreshArtworkCacheStats()
-            _uiState.update { it.copy(artworkStatus = "Cache cleared") }
-            coordinator.postMessage("Offline artwork cache cleared.")
+            _uiState.update { it.copy(artworkStatus = "Cache cleared (custom kept)") }
+            coordinator.postMessage("Offline artwork cache cleared (custom art kept).")
+        }
+    }
+
+    fun requestAddSaveFolder() {
+        _effects.tryEmit(SettingsUiEffect.LaunchSaveFolderPicker)
+    }
+
+    fun onSaveFolderSelected(uriString: String?) {
+        if (uriString.isNullOrBlank()) return
+        val uri = runCatching { Uri.parse(uriString) }.getOrNull() ?: return
+        viewModelScope.launch {
+            saveSnapshotManager.addSaveFolder(uri)
+                .onSuccess { entry ->
+                    _uiState.update { it.copy(saveSnapshotStatus = "Added ${entry.label}") }
+                    coordinator.postMessage("Added save folder '${entry.label}'.")
+                }
+                .onFailure { err ->
+                    coordinator.postMessage(err.message ?: "Could not add save folder.")
+                }
+        }
+    }
+
+    fun removeSaveFolder(id: String) {
+        viewModelScope.launch {
+            saveSnapshotManager.removeSaveFolder(id)
+            coordinator.postMessage("Removed save folder from snapshot list.")
+        }
+    }
+
+    fun toggleBundleSavesWithBackup() {
+        val next = !_uiState.value.preferences.bundleSavesWithBackup
+        viewModelScope.launch {
+            preferencesDataSource.setBundleSavesWithBackup(next)
+        }
+    }
+
+    fun dismissSaveFoldersModal() {
+        _uiState.update { it.copy(showSaveFoldersModal = false) }
+    }
+
+    fun requestExportSaveSnapshot() {
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
+        _effects.tryEmit(SettingsUiEffect.LaunchSaveSnapshotExport("console-saves-$stamp.zip"))
+    }
+
+    fun requestRestoreSaveSnapshot() {
+        _effects.tryEmit(SettingsUiEffect.LaunchSaveSnapshotRestore)
+    }
+
+    fun onExportSaveSnapshotUriSelected(uriString: String?) {
+        if (uriString.isNullOrBlank()) return
+        val uri = runCatching { Uri.parse(uriString) }.getOrNull() ?: return
+        val includeBackup = _uiState.value.preferences.bundleSavesWithBackup
+        viewModelScope.launch {
+            _uiState.update { it.copy(saveSnapshotStatus = "Packing ZIP...") }
+            saveSnapshotManager.exportSnapshotZip(uri, includeLauncherBackup = includeBackup)
+                .onSuccess { summary ->
+                    val mb = summary.totalBytes / (1024.0 * 1024.0)
+                    val sizeLabel = if (mb >= 1.0) "%.1f MB".format(mb) else "${(summary.totalBytes / 1024L).coerceAtLeast(1L)} KB"
+                    val text = "${summary.filesProcessed} files ($sizeLabel)"
+                    _uiState.update { it.copy(saveSnapshotStatus = text) }
+                    coordinator.postMessage("Save snapshot exported ($text).")
+                }
+                .onFailure { err ->
+                    val msg = err.message ?: "Save snapshot export failed."
+                    _uiState.update { it.copy(saveSnapshotStatus = msg) }
+                    coordinator.postMessage(msg)
+                }
+        }
+    }
+
+    fun onRestoreSaveSnapshotUriSelected(uriString: String?) {
+        if (uriString.isNullOrBlank()) return
+        val uri = runCatching { Uri.parse(uriString) }.getOrNull() ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(saveSnapshotStatus = "Restoring ZIP...") }
+            saveSnapshotManager.restoreSnapshotZip(uri)
+                .onSuccess { summary ->
+                    val backupPart = if (summary.includedBackupJson) " + backup" else ""
+                    val text = "Restored ${summary.filesProcessed} files$backupPart"
+                    _uiState.update { it.copy(saveSnapshotStatus = text) }
+                    coordinator.postMessage("Save snapshot restored ($text).")
+                }
+                .onFailure { err ->
+                    val msg = err.message ?: "Save snapshot restore failed."
+                    _uiState.update { it.copy(saveSnapshotStatus = msg) }
+                    coordinator.postMessage(msg)
+                }
+        }
+    }
+
+    fun setThemePack(themePack: ConsoleThemePack) {
+        viewModelScope.launch { preferencesDataSource.setThemePack(themePack) }
+        haptics.tick()
+    }
+
+    private fun cycleThemePack(forward: Boolean) {
+        val values = ConsoleThemePack.entries
+        val idx = values.indexOf(_uiState.value.preferences.themePack).coerceAtLeast(0)
+        val next = if (forward) (idx + 1) % values.size else (idx - 1 + values.size) % values.size
+        setThemePack(values[next])
+    }
+
+    fun setLayoutDensity(preset: LayoutDensityPreset) {
+        viewModelScope.launch { preferencesDataSource.setLayoutDensity(preset) }
+        haptics.tick()
+    }
+
+    private fun cycleLayoutDensity(forward: Boolean) {
+        val values = LayoutDensityPreset.entries
+        val idx = values.indexOf(_uiState.value.preferences.layoutDensity).coerceAtLeast(0)
+        val next = if (forward) (idx + 1) % values.size else (idx - 1 + values.size) % values.size
+        setLayoutDensity(values[next])
+    }
+
+    fun setHeroStageMode(mode: HeroStageMode) {
+        viewModelScope.launch { preferencesDataSource.setHeroStageMode(mode) }
+        haptics.tick()
+    }
+
+    private fun cycleHeroStageMode(forward: Boolean) {
+        val values = HeroStageMode.entries
+        val idx = values.indexOf(_uiState.value.preferences.heroStageMode).coerceAtLeast(0)
+        val next = if (forward) (idx + 1) % values.size else (idx - 1 + values.size) % values.size
+        setHeroStageMode(values[next])
+    }
+
+    fun requestPickCustomWallpaper() {
+        _effects.tryEmit(SettingsUiEffect.LaunchCustomWallpaperPicker)
+    }
+
+    fun importCustomWallpaper(inputStream: InputStream?) {
+        if (inputStream == null) return
+        _uiState.update { it.copy(showWallpaperModal = false) }
+        viewModelScope.launch {
+            runCatching {
+                inputStream.use { stream ->
+                    artworkDiskCache.importFromStream(CUSTOM_WALLPAPER_CACHE_KEY, stream)
+                }
+            }.onSuccess { localUri ->
+                preferencesDataSource.setCustomWallpaperUri(localUri)
+                coordinator.postMessage("Saved custom fallback wallpaper.")
+            }.onFailure { err ->
+                coordinator.postMessage(err.message ?: "Could not import wallpaper.")
+            }
+        }
+    }
+
+    fun clearCustomWallpaper() {
+        _uiState.update { it.copy(showWallpaperModal = false) }
+        viewModelScope.launch {
+            artworkDiskCache.deleteKey(CUSTOM_WALLPAPER_CACHE_KEY)
+            preferencesDataSource.setCustomWallpaperUri(null)
+            coordinator.postMessage("Cleared custom fallback wallpaper.")
+        }
+    }
+
+    fun dismissWallpaperModal() {
+        _uiState.update { it.copy(showWallpaperModal = false) }
+    }
+
+    fun setUiSoundPack(pack: UiSoundPack) {
+        viewModelScope.launch { preferencesDataSource.setUiSoundPack(pack) }
+        haptics.tick()
+    }
+
+    private fun cycleUiSoundPack(forward: Boolean) {
+        val values = UiSoundPack.entries
+        val idx = values.indexOf(_uiState.value.preferences.uiSoundPack).coerceAtLeast(0)
+        val next = if (forward) (idx + 1) % values.size else (idx - 1 + values.size) % values.size
+        setUiSoundPack(values[next])
+    }
+
+    fun setUiSfxVolume(volume: Float) {
+        val clamped = ((volume.coerceIn(0f, 1f) * 20f).toInt() / 20f)
+        viewModelScope.launch { preferencesDataSource.setUiSfxVolume(clamped) }
+    }
+
+    fun toggleAmbientBgm() {
+        val next = !_uiState.value.preferences.ambientBgmEnabled
+        viewModelScope.launch { preferencesDataSource.setAmbientBgmEnabled(next) }
+        coordinator.postMessage(if (next) "Ambient BGM enabled." else "Ambient BGM muted.")
+    }
+
+    fun setAmbientBgmVolume(volume: Float) {
+        val clamped = ((volume.coerceIn(0f, 1f) * 20f).toInt() / 20f)
+        viewModelScope.launch { preferencesDataSource.setAmbientBgmVolume(clamped) }
+    }
+
+    fun onAmbientBgmFolderSelected(uriString: String?) {
+        if (uriString.isNullOrBlank()) return
+        viewModelScope.launch {
+            preferencesDataSource.setAmbientBgmFolderUri(uriString)
+            coordinator.postMessage("Custom ambient music folder saved.")
+        }
+    }
+
+    fun clearAmbientBgmFolder() {
+        viewModelScope.launch {
+            preferencesDataSource.setAmbientBgmFolderUri(null)
+            coordinator.postMessage("Reverted ambient music to built-in synth pad.")
         }
     }
 
@@ -834,15 +1157,39 @@ class SettingsViewModel(
             SettingsRow.ROMM_SERVER -> state.preferences.rommBaseUrl.ifBlank { "Enter your self-hosted RomM URL and read-only Client API Token." }
             SettingsRow.ROMM_SYNC -> state.rommStatus.ifBlank { "Sync platforms, metadata, and offline covers from your RomM server." }
             SettingsRow.RETRO_ACHIEVEMENTS -> state.raStatus.ifBlank { "Sign in with your RetroAchievements username and Web API key." }
-            SettingsRow.SCRAPE_ARTWORK -> "Fetch missing box art and title art from Libretro Thumbnails (and optional SteamGridDB)."
+            SettingsRow.SCRAPE_ARTWORK -> "Open the cancellable bulk artwork queue for box art, hero banners, clear logos, and screenshots."
             SettingsRow.STEAMGRIDDB_KEY -> if (state.preferences.steamGridDbApiKey.isNotBlank()) {
-                "Optional API key configured for SteamGridDB hero & box artwork."
+                "Optional API key configured for SteamGridDB hero banners, grids, and clear logos."
             } else {
-                "Optional: add a SteamGridDB API key for additional hero banners and covers."
+                "Optional: add a SteamGridDB API key for additional hero banners and clear logos."
             }
-            SettingsRow.CLEAR_ARTWORK_CACHE -> "Remove locally cached artwork images (${state.artworkCacheLabel})."
-            SettingsRow.BACKUP_EXPORT -> "Save settings, collections, custom emulators, notes, favorites, and play time as JSON (API keys excluded)."
+            SettingsRow.CLEAR_ARTWORK_CACHE -> "Remove downloaded artwork cache (${state.artworkCacheLabel}); keeps custom picked images."
+            SettingsRow.BACKUP_EXPORT -> "Save settings, themes, collections, custom emulators, notes, favorites, and play time as JSON (API keys excluded)."
             SettingsRow.BACKUP_RESTORE -> "Restore a saved v1 or v2 JSON backup without overwriting your API keys."
+            SettingsRow.SAVE_FOLDERS -> "Manage SAF emulator save folders included in ZIP snapshots (${state.saveFolders.size} saved)."
+            SettingsRow.SAVE_SNAPSHOT_EXPORT -> "Pack all registered save folders into a timestamped ZIP archive (optionally with launcher JSON backup)."
+            SettingsRow.SAVE_SNAPSHOT_RESTORE -> "Restore save files from a snapshot ZIP archive with Zip-Slip path protection."
+            SettingsRow.THEME_PACK -> "${state.preferences.themePack.displayName} — ${state.preferences.themePack.tagline}."
+            SettingsRow.LAYOUT_DENSITY -> "Adjust grid columns and card sizing (${state.preferences.layoutDensity.displayName})."
+            SettingsRow.HERO_STAGE_MODE -> "Choose Home Hero Stage presentation (${state.preferences.heroStageMode.displayName})."
+            SettingsRow.CUSTOM_WALLPAPER -> if (state.preferences.customWallpaperUri != null) {
+                "Custom fallback wallpaper active for items without hero art."
+            } else {
+                "Pick a local image used as fallback backdrop behind Home and Companion."
+            }
+            SettingsRow.UI_SOUND_PACK -> "${state.preferences.uiSoundPack.displayName} — ${state.preferences.uiSoundPack.description}."
+            SettingsRow.UI_SFX_VOLUME -> "Independent volume for controller navigation and button sound effects (${(state.preferences.uiSfxVolume * 100).toInt()}%)."
+            SettingsRow.AMBIENT_BGM -> if (state.preferences.ambientBgmEnabled) {
+                "Ambient music enabled; auto-pauses when launching games or leaving the launcher."
+            } else {
+                "Off by default. Enable a subtle synth pad loop or your own SAF music folder."
+            }
+            SettingsRow.AMBIENT_BGM_VOLUME -> "Independent volume for ambient background music (${(state.preferences.ambientBgmVolume * 100).toInt()}%)."
+            SettingsRow.AMBIENT_BGM_FOLDER -> if (state.preferences.ambientBgmFolderUri != null) {
+                "Playing MP3/OGG/WAV/M4A/FLAC tracks from your chosen folder."
+            } else {
+                "Optional: pick a folder of music tracks (defaults to built-in seamless synth pad)."
+            }
             SettingsRow.CHECK_UPDATES -> "Check GitHub Releases for a newer signed Console Front-End APK."
             SettingsRow.INCLUDE_PRERELEASES -> "Include alpha pre-release builds when checking for updates."
             SettingsRow.WHATS_NEW -> "Read release notes for v${state.versionName} offline anytime."
@@ -869,4 +1216,8 @@ class SettingsViewModel(
         val assignments: List<ConsoleEmulatorAssignment>,
         val customEmulators: List<EmulatorProfile>
     )
+
+    companion object {
+        private const val CUSTOM_WALLPAPER_CACHE_KEY = "custom_wallpaper:fallback"
+    }
 }

@@ -2,6 +2,7 @@ package com.kvn92.androidfrontend.core.di
 
 import android.content.Context
 import com.kvn92.androidfrontend.BuildConfig
+import com.kvn92.androidfrontend.core.audio.AmbientBgmController
 import com.kvn92.androidfrontend.core.cache.ArtworkDiskCache
 import com.kvn92.androidfrontend.core.display.DualScreenEngine
 import com.kvn92.androidfrontend.core.input.ControllerInputRouter
@@ -14,6 +15,8 @@ import com.kvn92.androidfrontend.core.system.GuideDocumentLoader
 import com.kvn92.androidfrontend.core.system.LauncherBackupManager
 import com.kvn92.androidfrontend.core.system.PlaySessionTracker
 import com.kvn92.androidfrontend.core.system.SafRomScanner
+import com.kvn92.androidfrontend.core.system.SaveSnapshotManager
+import com.kvn92.androidfrontend.core.system.VideoSnapResolver
 import com.kvn92.androidfrontend.data.local.LauncherDatabase
 import com.kvn92.androidfrontend.data.local.LauncherPreferencesDataSource
 import com.kvn92.androidfrontend.data.remote.impl.BuiltInConsoleCatalog
@@ -90,6 +93,8 @@ class AppContainer(context: Context) {
     val systemBridge = AndroidSystemBridge(appContext)
     val dualScreenEngine = DualScreenEngine(appContext)
     val guideDocumentLoader = GuideDocumentLoader(appContext)
+    val videoSnapResolver = VideoSnapResolver(appContext)
+    val ambientBgmController = AmbientBgmController(appContext)
 
     val safRomScanner = SafRomScanner(
         context = appContext,
@@ -115,6 +120,11 @@ class AppContainer(context: Context) {
         shortcutDao = database.shortcutDao(),
         collectionDao = database.collectionDao()
     )
+    val saveSnapshotManager = SaveSnapshotManager(
+        context = appContext,
+        preferencesDataSource = preferencesDataSource,
+        backupManager = backupManager
+    )
 
     val sessionCoordinator = LauncherSessionCoordinator(
         inputRouter = inputRouter,
@@ -137,6 +147,7 @@ class AppContainer(context: Context) {
             emulatorLauncher = emulatorLauncher,
             playSessionTracker = playSessionTracker,
             artworkScraper = artworkScraper,
+            artworkDiskCache = artworkDiskCache,
             rommClient = rommClient,
             retroAchievementsClient = retroAchievementsClient
         )
@@ -157,6 +168,7 @@ class AppContainer(context: Context) {
             playSessionTracker = playSessionTracker,
             rommClient = rommClient,
             retroAchievementsClient = retroAchievementsClient,
+            videoSnapResolver = videoSnapResolver,
             onOpenConsoleInLibrary = { consoleId -> libraryViewModel.openConsole(consoleId) },
             onOpenCollectionInLibrary = { collectionId -> libraryViewModel.openCustomCollection(collectionId) }
         )
@@ -169,6 +181,7 @@ class AppContainer(context: Context) {
             systemBridge = systemBridge,
             shortcutDao = database.shortcutDao(),
             collectionDao = database.collectionDao(),
+            preferencesDataSource = preferencesDataSource,
             playSessionTracker = playSessionTracker
         )
     }
@@ -211,12 +224,23 @@ class AppContainer(context: Context) {
             consoleDao = database.consoleDao(),
             gameDao = database.gameDao(),
             artworkScraper = artworkScraper,
+            artworkDiskCache = artworkDiskCache,
+            videoSnapResolver = videoSnapResolver,
             appUpdater = appUpdater,
             rommClient = rommClient,
             retroAchievementsClient = retroAchievementsClient,
             backupManager = backupManager,
+            saveSnapshotManager = saveSnapshotManager,
             changelogProvider = { ChangelogParser.readBundledChangelog(appContext) }
         )
+    }
+
+    fun onLauncherResumed() {
+        ambientBgmController.setLauncherResumed(true)
+    }
+
+    fun onLauncherPaused() {
+        ambientBgmController.setLauncherResumed(false)
     }
 
     fun refreshEmulatorProfiles() {
@@ -238,6 +262,11 @@ class AppContainer(context: Context) {
             preferencesDataSource.preferencesFlow.collect { prefs ->
                 haptics.enabled = prefs.hapticsEnabled
                 dualScreenEngine.updatePreferences(prefs)
+                ambientBgmController.updateSettings(
+                    enabled = prefs.ambientBgmEnabled,
+                    volume = prefs.ambientBgmVolume,
+                    folderUri = prefs.ambientBgmFolderUri
+                )
                 rommClient.configure(prefs.rommBaseUrl, prefs.rommApiToken)
                 retroAchievementsClient.configure(prefs.raUsername, prefs.raApiKey)
 
@@ -248,6 +277,12 @@ class AppContainer(context: Context) {
                     didAttemptInitialRaSync = true
                     launch { retroAchievementsClient.fetchUserSummary() }
                 }
+            }
+        }
+
+        appScope.launch {
+            playSessionTracker.activeSession.collect { session ->
+                ambientBgmController.setPlaySessionActive(session != null)
             }
         }
 

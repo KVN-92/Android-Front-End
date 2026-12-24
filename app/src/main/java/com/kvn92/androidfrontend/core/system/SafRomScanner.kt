@@ -351,7 +351,10 @@ class SafRomScanner(
                     raGameIdOverride = previous?.raGameIdOverride,
                     guideUriOverride = previous?.guideUriOverride,
                     guideBookmarkPage = previous?.guideBookmarkPage ?: 0,
-                    notes = previous?.notes.orEmpty()
+                    notes = previous?.notes.orEmpty(),
+                    clearLogoUrl = previous?.clearLogoUrl,
+                    screenshotUrl = previous?.screenshotUrl,
+                    videoUriOverride = previous?.videoUriOverride
                 )
             }
 

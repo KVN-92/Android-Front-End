@@ -43,7 +43,10 @@ data class GameEntity(
     val raGameIdOverride: String? = null,
     val guideUriOverride: String? = null,
     val guideBookmarkPage: Int = 0,
-    val notes: String = ""
+    val notes: String = "",
+    val clearLogoUrl: String? = null,
+    val screenshotUrl: String? = null,
+    val videoUriOverride: String? = null
 )
 
 @Entity(tableName = "emulator_profiles")
@@ -147,7 +150,10 @@ fun GameEntity.toModel(): GameItem = GameItem(
     raGameIdOverride = raGameIdOverride,
     guideUriOverride = guideUriOverride,
     guideBookmarkPage = guideBookmarkPage,
-    notes = notes
+    notes = notes,
+    clearLogoUrl = clearLogoUrl,
+    screenshotUrl = screenshotUrl,
+    videoUriOverride = videoUriOverride
 )
 
 fun GameItem.toEntity(): GameEntity = GameEntity(
@@ -170,7 +176,10 @@ fun GameItem.toEntity(): GameEntity = GameEntity(
     raGameIdOverride = raGameIdOverride,
     guideUriOverride = guideUriOverride,
     guideBookmarkPage = guideBookmarkPage,
-    notes = notes
+    notes = notes,
+    clearLogoUrl = clearLogoUrl,
+    screenshotUrl = screenshotUrl,
+    videoUriOverride = videoUriOverride
 )
 
 fun EmulatorProfileEntity.toModel(): EmulatorProfile = EmulatorProfile(

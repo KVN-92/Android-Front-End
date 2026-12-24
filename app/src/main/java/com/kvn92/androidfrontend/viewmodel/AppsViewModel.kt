@@ -7,6 +7,7 @@ import com.kvn92.androidfrontend.core.input.HapticFeedbackController
 import com.kvn92.androidfrontend.core.system.AndroidSystemBridge
 import com.kvn92.androidfrontend.core.system.InstalledAppInfo
 import com.kvn92.androidfrontend.core.system.PlaySessionTracker
+import com.kvn92.androidfrontend.data.local.LauncherPreferencesDataSource
 import com.kvn92.androidfrontend.data.local.dao.CollectionDao
 import com.kvn92.androidfrontend.data.local.dao.ShortcutDao
 import com.kvn92.androidfrontend.data.local.entity.CollectionItemEntity
@@ -14,6 +15,7 @@ import com.kvn92.androidfrontend.data.local.entity.toEntity
 import com.kvn92.androidfrontend.data.model.FocusedItemPreview
 import com.kvn92.androidfrontend.data.model.GameCollection
 import com.kvn92.androidfrontend.data.model.LauncherHub
+import com.kvn92.androidfrontend.data.model.LayoutDensityPreset
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -33,6 +35,7 @@ data class AppsUiState(
     val activeFilter: AppsFilter = AppsFilter.ALL,
     val focusedIndex: Int = 0,
     val columns: Int = 4,
+    val layoutDensity: LayoutDensityPreset = LayoutDensityPreset.BALANCED,
     val isLoading: Boolean = true,
     val collections: List<GameCollection> = emptyList(),
     val actionMenuApp: InstalledAppInfo? = null
@@ -44,6 +47,7 @@ class AppsViewModel(
     private val systemBridge: AndroidSystemBridge,
     private val shortcutDao: ShortcutDao,
     private val collectionDao: CollectionDao,
+    private val preferencesDataSource: LauncherPreferencesDataSource,
     private val playSessionTracker: PlaySessionTracker
 ) : ViewModel(), HubInputHandler {
 
@@ -53,6 +57,17 @@ class AppsViewModel(
     init {
         coordinator.registerHandler(LauncherHub.APPS, this)
         refreshInstalledApps()
+
+        viewModelScope.launch {
+            preferencesDataSource.preferencesFlow.collect { prefs ->
+                _uiState.update {
+                    it.copy(
+                        layoutDensity = prefs.layoutDensity,
+                        columns = prefs.layoutDensity.wideGridColumns
+                    )
+                }
+            }
+        }
 
         viewModelScope.launch {
             combine(

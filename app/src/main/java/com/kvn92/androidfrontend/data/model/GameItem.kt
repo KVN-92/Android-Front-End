@@ -24,7 +24,10 @@ data class GameItem(
     val raGameIdOverride: String? = null,
     val guideUriOverride: String? = null,
     val guideBookmarkPage: Int = 0,
-    val notes: String = ""
+    val notes: String = "",
+    val clearLogoUrl: String? = null,
+    val screenshotUrl: String? = null,
+    val videoUriOverride: String? = null
 ) {
     val displayTitle: String
         get() = customTitle?.takeIf { it.isNotBlank() } ?: title

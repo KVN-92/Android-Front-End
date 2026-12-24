@@ -120,6 +120,12 @@ fun Map<String, Any?>.longVal(key: String): Long? = when (val v = this[key]) {
     else -> null
 }
 
+fun Map<String, Any?>.doubleVal(key: String): Double? = when (val v = this[key]) {
+    is Number -> v.toDouble()
+    is String -> v.trim().toDoubleOrNull()
+    else -> null
+}
+
 fun Map<String, Any?>.boolVal(key: String): Boolean? = when (val v = this[key]) {
     is Boolean -> v
     is String -> when (v.lowercase()) {

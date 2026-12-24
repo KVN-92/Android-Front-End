@@ -418,7 +418,8 @@ fun LibraryScreen(
                                 onClick = { onGameClick(index) },
                                 discCount = discCount,
                                 isBatchSelected = game.id in uiState.selectedBatchGameIds,
-                                showBatchCheckbox = uiState.isBatchMode
+                                showBatchCheckbox = uiState.isBatchMode,
+                                artHeight = uiState.layoutDensity.cardArtHeightDp.dp
                             )
                         }
                         itemsIndexed(uiState.collectionApps) { appIndex, app ->
