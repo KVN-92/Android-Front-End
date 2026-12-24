@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [v0.1.0-alpha.13] - 2026-12-24
+
 - Reorganized the launcher pages to **Library**, **Apps**, **RomM**, **RetroAchievements**, **Downloads**, and **Settings** (removing the old Home and Streaming pages).
 - Added a shared **`/ConsoleFrontEnd/`** folder in the root of Android storage (with optional custom folder overrides and quick reset buttons in Settings) so games, artwork, music, backups, and updates live in one easy-to-reach place.
 - Adopted the **ES-DE folder and media naming layout** across scanning, scraping, RomM downloads and covers, custom art, preview videos, and manuals (`ROMs/<system>/`, `downloaded_media/<system>/{covers,fanart,marquees,screenshots,videos,manuals,custom}` with `.nomedia`, `music/`, `backups/`, and `updates/`), while protecting videos, manuals, custom images, and `.nomedia` when clearing cached images.
