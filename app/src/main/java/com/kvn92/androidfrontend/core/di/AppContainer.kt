@@ -8,6 +8,7 @@ import com.kvn92.androidfrontend.core.display.DualScreenEngine
 import com.kvn92.androidfrontend.core.input.ControllerInputRouter
 import com.kvn92.androidfrontend.core.input.HapticFeedbackController
 import com.kvn92.androidfrontend.core.system.AndroidSystemBridge
+import com.kvn92.androidfrontend.core.system.AppStorageManager
 import com.kvn92.androidfrontend.core.system.ChangelogParser
 import com.kvn92.androidfrontend.core.system.EmulatorLauncher
 import com.kvn92.androidfrontend.core.system.EmulatorPresetCatalog
@@ -26,11 +27,12 @@ import com.kvn92.androidfrontend.data.remote.impl.HttpRommClient
 import com.kvn92.androidfrontend.data.remote.impl.LayeredArtworkScraper
 import com.kvn92.androidfrontend.viewmodel.AppsViewModel
 import com.kvn92.androidfrontend.viewmodel.CompanionViewModel
-import com.kvn92.androidfrontend.viewmodel.HomeViewModel
+import com.kvn92.androidfrontend.viewmodel.DownloadsViewModel
 import com.kvn92.androidfrontend.viewmodel.LauncherSessionCoordinator
 import com.kvn92.androidfrontend.viewmodel.LibraryViewModel
+import com.kvn92.androidfrontend.viewmodel.RetroAchievementsViewModel
+import com.kvn92.androidfrontend.viewmodel.RommViewModel
 import com.kvn92.androidfrontend.viewmodel.SettingsViewModel
-import com.kvn92.androidfrontend.viewmodel.StreamingViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -54,8 +56,13 @@ class AppContainer(context: Context) {
         .readTimeout(30, TimeUnit.SECONDS)
         .build()
 
-    val artworkDiskCache = ArtworkDiskCache(appContext)
     val consoleCatalog = BuiltInConsoleCatalog()
+    val appStorageManager = AppStorageManager(appContext, consoleCatalog)
+    val artworkDiskCache = ArtworkDiskCache(
+        context = appContext,
+        storageManager = appStorageManager,
+        preferencesDataSource = preferencesDataSource
+    )
     val artworkScraper = LayeredArtworkScraper(
         httpClient = httpClient,
         diskCache = artworkDiskCache,
@@ -65,7 +72,8 @@ class AppContainer(context: Context) {
     val appUpdater = GitHubAppUpdater(
         context = appContext,
         httpClient = httpClient,
-        preferencesDataSource = preferencesDataSource
+        preferencesDataSource = preferencesDataSource,
+        appStorageManager = appStorageManager
     )
     val rommClient = HttpRommClient(
         context = appContext,
@@ -92,16 +100,21 @@ class AppContainer(context: Context) {
     val inputRouter = ControllerInputRouter()
     val systemBridge = AndroidSystemBridge(appContext)
     val dualScreenEngine = DualScreenEngine(appContext)
-    val guideDocumentLoader = GuideDocumentLoader(appContext)
-    val videoSnapResolver = VideoSnapResolver(appContext)
-    val ambientBgmController = AmbientBgmController(appContext)
+    val guideDocumentLoader = GuideDocumentLoader(appContext, appStorageManager, preferencesDataSource)
+    val videoSnapResolver = VideoSnapResolver(appContext, appStorageManager, preferencesDataSource)
+    val ambientBgmController = AmbientBgmController(
+        context = appContext,
+        defaultMusicDirProvider = { appStorageManager.defaultMusicDir() }
+    )
 
     val safRomScanner = SafRomScanner(
         context = appContext,
         consoleCatalog = consoleCatalog,
         consoleDao = database.consoleDao(),
         gameDao = database.gameDao(),
-        preferencesDataSource = preferencesDataSource
+        preferencesDataSource = preferencesDataSource,
+        appStorageManager = appStorageManager,
+        artworkDiskCache = artworkDiskCache
     )
     val emulatorLauncher = EmulatorLauncher(
         context = appContext,
@@ -144,6 +157,7 @@ class AppContainer(context: Context) {
             shortcutDao = database.shortcutDao(),
             systemBridge = systemBridge,
             preferencesDataSource = preferencesDataSource,
+            appStorageManager = appStorageManager,
             emulatorLauncher = emulatorLauncher,
             playSessionTracker = playSessionTracker,
             artworkScraper = artworkScraper,
@@ -153,24 +167,36 @@ class AppContainer(context: Context) {
         )
     }
 
-    val homeViewModel: HomeViewModel by lazy {
-        HomeViewModel(
+    val rommViewModel: RommViewModel by lazy {
+        RommViewModel(
             coordinator = sessionCoordinator,
             haptics = haptics,
-            systemBridge = systemBridge,
             consoleDao = database.consoleDao(),
             gameDao = database.gameDao(),
-            shortcutDao = database.shortcutDao(),
-            emulatorProfileDao = database.emulatorProfileDao(),
-            collectionDao = database.collectionDao(),
             preferencesDataSource = preferencesDataSource,
-            emulatorLauncher = emulatorLauncher,
-            playSessionTracker = playSessionTracker,
+            appStorageManager = appStorageManager,
+            rommClient = rommClient
+        )
+    }
+
+    val retroAchievementsViewModel: RetroAchievementsViewModel by lazy {
+        RetroAchievementsViewModel(
+            coordinator = sessionCoordinator,
+            haptics = haptics,
+            preferencesDataSource = preferencesDataSource,
+            retroAchievementsClient = retroAchievementsClient
+        )
+    }
+
+    val downloadsViewModel: DownloadsViewModel by lazy {
+        DownloadsViewModel(
+            coordinator = sessionCoordinator,
+            haptics = haptics,
+            gameDao = database.gameDao(),
             rommClient = rommClient,
-            retroAchievementsClient = retroAchievementsClient,
-            videoSnapResolver = videoSnapResolver,
-            onOpenConsoleInLibrary = { consoleId -> libraryViewModel.openConsole(consoleId) },
-            onOpenCollectionInLibrary = { collectionId -> libraryViewModel.openCustomCollection(collectionId) }
+            artworkScraper = artworkScraper,
+            appUpdateFlow = appUpdater.flowState,
+            onTriggerAppUpdate = { settingsViewModel.handleCheckOrInstallUpdate() }
         )
     }
 
@@ -186,14 +212,6 @@ class AppContainer(context: Context) {
         )
     }
 
-    val streamingViewModel: StreamingViewModel by lazy {
-        StreamingViewModel(
-            coordinator = sessionCoordinator,
-            haptics = haptics,
-            systemBridge = systemBridge
-        )
-    }
-
     val companionViewModel: CompanionViewModel by lazy {
         CompanionViewModel(
             coordinator = sessionCoordinator,
@@ -203,6 +221,7 @@ class AppContainer(context: Context) {
             playSessionTracker = playSessionTracker,
             guideDocumentLoader = guideDocumentLoader,
             preferencesDataSource = preferencesDataSource,
+            appStorageManager = appStorageManager,
             consoleDao = database.consoleDao(),
             gameDao = database.gameDao(),
             shortcutDao = database.shortcutDao()
@@ -216,6 +235,7 @@ class AppContainer(context: Context) {
             systemBridge = systemBridge,
             dualScreenEngine = dualScreenEngine,
             preferencesDataSource = preferencesDataSource,
+            appStorageManager = appStorageManager,
             remoteServices = remoteServicesRegistry,
             consoleCatalog = consoleCatalog,
             safRomScanner = safRomScanner,
@@ -243,6 +263,13 @@ class AppContainer(context: Context) {
         ambientBgmController.setLauncherResumed(false)
     }
 
+    fun onStorageAccessRefreshed() {
+        appScope.launch(Dispatchers.IO) {
+            appStorageManager.ensureAppFoldersCreated()
+            settingsViewModel.refreshArtworkCacheStats()
+        }
+    }
+
     fun refreshEmulatorProfiles() {
         appScope.launch(Dispatchers.IO) {
             runCatching {
@@ -257,11 +284,16 @@ class AppContainer(context: Context) {
     }
 
     init {
+        appScope.launch(Dispatchers.IO) {
+            appStorageManager.ensureAppFoldersCreated()
+        }
+
         appScope.launch {
             var didAttemptInitialRaSync = false
             preferencesDataSource.preferencesFlow.collect { prefs ->
                 haptics.enabled = prefs.hapticsEnabled
                 dualScreenEngine.updatePreferences(prefs)
+                artworkDiskCache.setCustomArtworkFolderUri(prefs.artworkFolderUri)
                 ambientBgmController.updateSettings(
                     enabled = prefs.ambientBgmEnabled,
                     volume = prefs.ambientBgmVolume,

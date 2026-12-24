@@ -34,6 +34,7 @@ data class LauncherPreferences(
     val showLayoutPreviewPlaceholders: Boolean = false,
     val hapticsEnabled: Boolean = true,
     val romRootFolderUri: String? = null,
+    val artworkFolderUri: String? = null,
     val overlayPromptDismissed: Boolean = false,
     val lastSeenVersionCode: Int = 0,
     val lastSeenChangelogVersion: String = "",
@@ -70,6 +71,7 @@ class LauncherPreferencesDataSource(context: Context) {
         val SHOW_PREVIEW_PLACEHOLDERS = booleanPreferencesKey("show_layout_preview_placeholders")
         val HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
         val ROM_ROOT_FOLDER_URI = stringPreferencesKey("rom_root_folder_uri")
+        val ARTWORK_FOLDER_URI = stringPreferencesKey("artwork_folder_uri")
         val OVERLAY_PROMPT_DISMISSED = booleanPreferencesKey("overlay_prompt_dismissed")
         val LAST_SEEN_VERSION_CODE = intPreferencesKey("last_seen_version_code")
         val LAST_SEEN_CHANGELOG_VERSION = stringPreferencesKey("last_seen_changelog_version")
@@ -124,6 +126,7 @@ class LauncherPreferencesDataSource(context: Context) {
                 showLayoutPreviewPlaceholders = prefs[Keys.SHOW_PREVIEW_PLACEHOLDERS] ?: false,
                 hapticsEnabled = prefs[Keys.HAPTICS_ENABLED] ?: true,
                 romRootFolderUri = prefs[Keys.ROM_ROOT_FOLDER_URI],
+                artworkFolderUri = prefs[Keys.ARTWORK_FOLDER_URI],
                 overlayPromptDismissed = prefs[Keys.OVERLAY_PROMPT_DISMISSED] ?: false,
                 lastSeenVersionCode = prefs[Keys.LAST_SEEN_VERSION_CODE] ?: 0,
                 lastSeenChangelogVersion = prefs[Keys.LAST_SEEN_CHANGELOG_VERSION] ?: "",
@@ -178,6 +181,16 @@ class LauncherPreferencesDataSource(context: Context) {
                 it.remove(Keys.ROM_ROOT_FOLDER_URI)
             } else {
                 it[Keys.ROM_ROOT_FOLDER_URI] = uri
+            }
+        }
+    }
+
+    suspend fun setArtworkFolderUri(uri: String?) {
+        dataStore.edit {
+            if (uri.isNullOrBlank()) {
+                it.remove(Keys.ARTWORK_FOLDER_URI)
+            } else {
+                it[Keys.ARTWORK_FOLDER_URI] = uri
             }
         }
     }

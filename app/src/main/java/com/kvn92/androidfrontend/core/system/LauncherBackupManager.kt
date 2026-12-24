@@ -28,6 +28,7 @@ import com.kvn92.androidfrontend.data.model.UiSoundPack
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import java.io.File
 
 data class BackupPreferencesSnapshot(
     val screenMode: String,
@@ -358,6 +359,17 @@ class LauncherBackupManager(
                     output.write(json.toByteArray(Charsets.UTF_8))
                     output.flush()
                 } ?: error("Could not write backup file to the selected location.")
+                summary
+            }
+        }
+
+    suspend fun exportToFile(targetFile: File): Result<BackupExportSummary> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                targetFile.parentFile?.let { if (!it.exists()) it.mkdirs() }
+                val (payload, summary) = buildPayload()
+                val json = LauncherBackupCodec.encode(payload)
+                targetFile.writeText(json, Charsets.UTF_8)
                 summary
             }
         }

@@ -39,7 +39,7 @@ class LauncherSessionCoordinator(
 ) {
     private val handlers = mutableMapOf<LauncherHub, HubInputHandler>()
 
-    private val _activeHub = MutableStateFlow(LauncherHub.HOME)
+    private val _activeHub = MutableStateFlow(LauncherHub.LIBRARY)
     val activeHub: StateFlow<LauncherHub> = _activeHub.asStateFlow()
 
     private val _isQuickPanelOpen = MutableStateFlow(false)
@@ -216,8 +216,8 @@ class LauncherSessionCoordinator(
     fun requestHomeRestore(reason: String) {
         _isQuickPanelOpen.value = false
         _isSearchOverlayOpen.value = false
-        _activeHub.value = LauncherHub.HOME
-        handlers[LauncherHub.HOME]?.onHubActivated()
+        _activeHub.value = LauncherHub.LIBRARY
+        handlers[LauncherHub.LIBRARY]?.onHubActivated()
         _homeRestoreEvents.tryEmit(reason)
     }
 
@@ -284,7 +284,7 @@ class LauncherSessionCoordinator(
             } else if (_activeHub.value != LauncherHub.SETTINGS) {
                 selectHub(LauncherHub.SETTINGS)
             } else {
-                selectHub(LauncherHub.HOME)
+                selectHub(LauncherHub.LIBRARY)
             }
             return
         }
@@ -304,12 +304,12 @@ class LauncherSessionCoordinator(
                 val handledByHub = handlers[_activeHub.value]?.onBack() == true
                 if (handledByHub) {
                     haptics.back()
-                } else if (_activeHub.value != LauncherHub.HOME) {
-                    _activeHub.value = LauncherHub.HOME
+                } else if (_activeHub.value != LauncherHub.LIBRARY) {
+                    _activeHub.value = LauncherHub.LIBRARY
                     haptics.back()
-                    handlers[LauncherHub.HOME]?.onHubActivated()
+                    handlers[LauncherHub.LIBRARY]?.onHubActivated()
                 } else {
-                    // Never exit/finish the default Home launcher on Back at Home root.
+                    // Never exit/finish the default Home launcher on Back at root.
                     haptics.boundaryThud()
                 }
             }

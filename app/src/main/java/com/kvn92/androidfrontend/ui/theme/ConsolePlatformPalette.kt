@@ -254,7 +254,6 @@ object ConsolePlatformPalette {
     }
 
     fun forHub(hub: LauncherHub): PlatformVisualStyle = when (hub) {
-        LauncherHub.HOME -> defaultStyle
         LauncherHub.LIBRARY -> PlatformVisualStyle(
             key = "hub_library",
             primaryAccent = Color(0xFF8B7AE6),
@@ -269,12 +268,26 @@ object ConsolePlatformPalette {
             eraLabel = "ANDROID APPS",
             monogram = "APP"
         )
-        LauncherHub.STREAMING -> PlatformVisualStyle(
-            key = "hub_streaming",
+        LauncherHub.ROMM -> PlatformVisualStyle(
+            key = "hub_romm",
             primaryAccent = Color(0xFF60A5FA),
-            secondaryAccent = Color(0xFFA855F7),
-            eraLabel = "REMOTE PLAY",
-            monogram = "STR"
+            secondaryAccent = Color(0xFF818CF8),
+            eraLabel = "ROMM SERVER",
+            monogram = "RMM"
+        )
+        LauncherHub.RETRO_ACHIEVEMENTS -> PlatformVisualStyle(
+            key = "hub_ra",
+            primaryAccent = Color(0xFFFACC15),
+            secondaryAccent = Color(0xFFF97316),
+            eraLabel = "TROPHIES",
+            monogram = "RA"
+        )
+        LauncherHub.DOWNLOADS -> PlatformVisualStyle(
+            key = "hub_downloads",
+            primaryAccent = Color(0xFF34D399),
+            secondaryAccent = Color(0xFF22D3EE),
+            eraLabel = "TRANSFERS",
+            monogram = "DL"
         )
         LauncherHub.SETTINGS -> PlatformVisualStyle(
             key = "hub_settings",

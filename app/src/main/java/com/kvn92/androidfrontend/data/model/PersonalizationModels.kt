@@ -48,10 +48,14 @@ enum class HeroStageMode(val displayName: String) {
 /**
  * Slots for user-picked local artwork stored persistently in `ArtworkDiskCache`.
  */
-enum class LocalArtSlot(val keyPrefix: String, val label: String) {
-    BOX_ART("custom_box", "Box Art"),
-    HERO_ART("custom_hero", "Hero Banner"),
-    CLEAR_LOGO("custom_logo", "Clear Logo")
+enum class LocalArtSlot(
+    val keyPrefix: String,
+    val label: String,
+    val esdeMediaType: String
+) {
+    BOX_ART("custom_box", "Box Art", "covers"),
+    HERO_ART("custom_hero", "Hero Banner", "fanart"),
+    CLEAR_LOGO("custom_logo", "Clear Logo", "marquees")
 }
 
 /**

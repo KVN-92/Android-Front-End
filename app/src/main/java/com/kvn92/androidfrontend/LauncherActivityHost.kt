@@ -27,10 +27,11 @@ fun BoundPrimarySurface(
     val whatsNewSection by container.sessionCoordinator.whatsNewSection.collectAsStateWithLifecycle()
     val systemStatus by container.systemBridge.systemStatus.collectAsStateWithLifecycle()
 
-    val homeState by container.homeViewModel.uiState.collectAsStateWithLifecycle()
     val libraryState by container.libraryViewModel.uiState.collectAsStateWithLifecycle()
     val appsState by container.appsViewModel.uiState.collectAsStateWithLifecycle()
-    val streamingState by container.streamingViewModel.uiState.collectAsStateWithLifecycle()
+    val rommState by container.rommViewModel.uiState.collectAsStateWithLifecycle()
+    val raState by container.retroAchievementsViewModel.uiState.collectAsStateWithLifecycle()
+    val downloadsState by container.downloadsViewModel.uiState.collectAsStateWithLifecycle()
     val settingsState by container.settingsViewModel.uiState.collectAsStateWithLifecycle()
     val companionState by container.companionViewModel.uiState.collectAsStateWithLifecycle()
 
@@ -43,10 +44,11 @@ fun BoundPrimarySurface(
         quickPanelFocusedIndex = quickPanelFocus,
         whatsNewSection = whatsNewSection,
         statusBanner = statusBanner,
-        homeUiState = homeState,
         libraryUiState = libraryState,
         appsUiState = appsState,
-        streamingUiState = streamingState,
+        rommUiState = rommState,
+        raUiState = raState,
+        downloadsUiState = downloadsState,
         settingsUiState = settingsState,
         isSearchOverlayOpen = companionState.isSearchOverlayOpen,
         searchQuery = companionState.searchQuery,
@@ -67,10 +69,6 @@ fun BoundPrimarySurface(
         onRequestBrightnessPermission = { container.systemBridge.openWriteSettingsPermission() },
         onVolumeChange = container.systemBridge::setMediaVolumeFraction,
         onOpenSystemSettings = { container.systemBridge.openSystemSettings() },
-        onRecentAppClick = container.homeViewModel::focusAndActivateRecentApp,
-        onRecentGameClick = container.homeViewModel::focusAndActivateGame,
-        onHomeConsoleClick = container.homeViewModel::focusAndActivateConsole,
-        onHomePinnedCollectionClick = container.homeViewModel::focusAndActivatePinnedCollection,
         onLibraryConsoleClick = container.libraryViewModel::onConsoleTapped,
         onLibrarySmartCollectionClick = container.libraryViewModel::onSmartCollectionTapped,
         onLibraryCustomCollectionClick = container.libraryViewModel::onCustomCollectionTapped,
@@ -110,8 +108,18 @@ fun BoundPrimarySurface(
         onAppsTogglePinToHome = container.appsViewModel::togglePinnedToHome,
         onAppsToggleInCollection = container.appsViewModel::toggleAppInCollection,
         onAppsDismissMenu = container.appsViewModel::dismissAppActionMenu,
-        onStreamingItemClick = container.streamingViewModel::onShortcutTapped,
+        onRommSyncClick = container.rommViewModel::syncLibrary,
+        onRommGameClick = container.rommViewModel::onGameTapped,
+        onRommOpenSettings = container.rommViewModel::openSettings,
+        onRommOpenDownloads = container.rommViewModel::openDownloads,
+        onRaRefreshClick = container.retroAchievementsViewModel::refreshProfile,
+        onRaOpenSettings = container.retroAchievementsViewModel::openSettings,
+        onDownloadsOpenRomm = container.downloadsViewModel::openRomm,
+        onDownloadsTriggerAppUpdate = container.downloadsViewModel::triggerAppUpdate,
+        onDownloadsCancelArtworkQueue = container.downloadsViewModel::cancelArtworkQueue,
+        onDownloadsOpenSettings = container.downloadsViewModel::openSettings,
         onSettingsRowClick = container.settingsViewModel::activateRow,
+        onResetCustomFolder = container.settingsViewModel::resetCustomFolder,
         onCycleEmulator = { consoleId -> container.settingsViewModel.cycleEmulatorForConsole(consoleId) },
         onDismissEmulatorDialog = container.settingsViewModel::dismissEmulatorDialog,
         onOpenCustomEmulatorDialog = container.settingsViewModel::openCustomEmulatorDialog,

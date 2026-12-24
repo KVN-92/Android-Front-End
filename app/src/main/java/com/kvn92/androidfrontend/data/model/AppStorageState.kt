@@ -1,0 +1,16 @@
+package com.kvn92.androidfrontend.data.model
+
+/**
+ * Pure immutable snapshot of the default user-accessible `/ConsoleFrontEnd` app folder state.
+ * Contains zero Android or `java.io.File` imports so `ui/` stays strictly decoupled.
+ */
+data class AppStorageState(
+    val hasAllFilesAccess: Boolean = false,
+    val isRootReady: Boolean = false,
+    val displayRootPath: String = "/ConsoleFrontEnd",
+    val appRootAbsolutePath: String = "",
+    val defaultRomsDisplayPath: String = "/ConsoleFrontEnd/ROMs",
+    val defaultGameArtDisplayPath: String = "/ConsoleFrontEnd/downloaded_media",
+    val defaultMusicDisplayPath: String = "/ConsoleFrontEnd/music",
+    val defaultBackupsDisplayPath: String = "/ConsoleFrontEnd/backups"
+)

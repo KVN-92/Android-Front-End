@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.DisplaySettings
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.FolderSpecial
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Home
@@ -40,6 +41,7 @@ import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Search
@@ -68,6 +70,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.kvn92.androidfrontend.core.system.StorageUriUtils
 import com.kvn92.androidfrontend.data.model.ScrapeQueueMode
 import com.kvn92.androidfrontend.data.remote.impl.UpdateFlowState
 import com.kvn92.androidfrontend.ui.components.ControllerGlyph
@@ -87,6 +90,7 @@ import com.kvn92.androidfrontend.viewmodel.SettingsUiState
 fun SettingsScreen(
     uiState: SettingsUiState,
     onActivateRow: (SettingsRow) -> Unit,
+    onResetCustomFolder: (SettingsRow) -> Unit = {},
     onCycleEmulator: (String) -> Unit,
     onDismissEmulatorDialog: () -> Unit,
     onOpenCustomEmulatorDialog: () -> Unit = {},
@@ -183,11 +187,18 @@ fun SettingsScreen(
             itemsIndexed(SettingsRow.entries) { _, row ->
                 val sectionTitle = when (row) {
                     SettingsRow.SCREEN_MODE -> "DISPLAY & DUAL-SCREEN"
-                    SettingsRow.ROM_FOLDER -> "LIBRARY, EMULATORS & CLOUD"
+                    SettingsRow.STORAGE_ACCESS -> "LIBRARY, EMULATORS & CLOUD"
                     SettingsRow.BACKUP_EXPORT -> "BACKUP, SAVES & SNAPSHOTS"
                     SettingsRow.THEME_PACK -> "THEMES, AUDIO & EXPERIENCE"
                     SettingsRow.CHECK_UPDATES -> "UPDATES & FEEDBACK"
                     else -> null
+                }
+
+                val hasCustomOverride = when (row) {
+                    SettingsRow.ROM_FOLDER -> !uiState.preferences.romRootFolderUri.isNullOrBlank()
+                    SettingsRow.ARTWORK_FOLDER -> !uiState.preferences.artworkFolderUri.isNullOrBlank()
+                    SettingsRow.AMBIENT_BGM_FOLDER -> !uiState.preferences.ambientBgmFolderUri.isNullOrBlank()
+                    else -> false
                 }
 
                 val (valueText, detailText, okTint) = when (row) {
@@ -221,15 +232,51 @@ fun SettingsScreen(
                         "Allows Quick Settings to change global device screen brightness.",
                         uiState.systemStatus.canWriteSystemSettings
                     )
+                    SettingsRow.STORAGE_ACCESS -> Triple(
+                        if (uiState.storageState.hasAllFilesAccess) "Ready" else "Grant Access",
+                        if (uiState.storageState.hasAllFilesAccess) {
+                            "${uiState.storageState.displayRootPath}/ (ROMs, downloaded_media, music, backups, updates)"
+                        } else {
+                            "Allow All Files Access to auto-create ${uiState.storageState.displayRootPath}/ for easy file access."
+                        },
+                        uiState.storageState.hasAllFilesAccess
+                    )
                     SettingsRow.ROM_FOLDER -> Triple(
-                        if (uiState.preferences.romRootFolderUri != null) "Selected" else "Choose",
-                        uiState.preferences.romRootFolderUri ?: "Pick a root ROM folder with system subfolders (snes, psx, gba...).",
-                        uiState.preferences.romRootFolderUri != null
+                        when {
+                            !uiState.preferences.romRootFolderUri.isNullOrBlank() -> "Custom"
+                            uiState.storageState.hasAllFilesAccess -> "Default"
+                            else -> "Choose"
+                        },
+                        when {
+                            !uiState.preferences.romRootFolderUri.isNullOrBlank() ->
+                                "${StorageUriUtils.shortTreeLabel(uiState.preferences.romRootFolderUri)} (override)"
+                            uiState.storageState.hasAllFilesAccess ->
+                                "${uiState.storageState.defaultRomsDisplayPath} (tap to choose a custom folder)"
+                            else ->
+                                "Grant storage access above for ${uiState.storageState.defaultRomsDisplayPath}, or pick a custom folder."
+                        },
+                        !uiState.preferences.romRootFolderUri.isNullOrBlank() || uiState.storageState.hasAllFilesAccess
                     )
                     SettingsRow.SCAN_ROMS -> Triple(
                         if (uiState.isScanningRoms) "Scanning" else "Scan Now",
-                        uiState.romScanSummary.ifBlank { "Scan your SAF ROM folder into the local library." },
-                        uiState.preferences.romRootFolderUri != null && !uiState.isScanningRoms
+                        uiState.romScanSummary.ifBlank { "Scan your active ROM folder into the local library." },
+                        (!uiState.preferences.romRootFolderUri.isNullOrBlank() || uiState.storageState.hasAllFilesAccess) && !uiState.isScanningRoms
+                    )
+                    SettingsRow.ARTWORK_FOLDER -> Triple(
+                        when {
+                            !uiState.preferences.artworkFolderUri.isNullOrBlank() -> "Custom"
+                            uiState.storageState.hasAllFilesAccess -> "Default"
+                            else -> "App Cache"
+                        },
+                        when {
+                            !uiState.preferences.artworkFolderUri.isNullOrBlank() ->
+                                "${StorageUriUtils.shortTreeLabel(uiState.preferences.artworkFolderUri)} (override)"
+                            uiState.storageState.hasAllFilesAccess ->
+                                "ES-DE ${uiState.storageState.defaultGameArtDisplayPath} (.nomedia hidden from Gallery)"
+                            else ->
+                                "Stored in app-private cache until storage access is granted or a custom folder is chosen."
+                        },
+                        !uiState.preferences.artworkFolderUri.isNullOrBlank() || uiState.storageState.hasAllFilesAccess
                     )
                     SettingsRow.EMULATOR_PROFILES -> {
                         val installedCount = uiState.consoleEmulatorRows.count { it.isInstalled }
@@ -279,7 +326,13 @@ fun SettingsScreen(
                     )
                     SettingsRow.BACKUP_EXPORT -> Triple(
                         "Export",
-                        uiState.backupStatus.ifBlank { "Save settings, themes, emulator picks, favorites & play time as JSON (no API keys)." },
+                        uiState.backupStatus.ifBlank {
+                            if (uiState.storageState.hasAllFilesAccess) {
+                                "Save JSON backup directly into ${uiState.storageState.defaultBackupsDisplayPath} (no API keys)."
+                            } else {
+                                "Save settings, themes, emulator picks, favorites & play time as JSON (no API keys)."
+                            }
+                        },
                         true
                     )
                     SettingsRow.BACKUP_RESTORE -> Triple(
@@ -294,7 +347,13 @@ fun SettingsScreen(
                     )
                     SettingsRow.SAVE_SNAPSHOT_EXPORT -> Triple(
                         "Export ZIP",
-                        uiState.saveSnapshotStatus.ifBlank { "Create a timestamped ZIP archive of your emulator saves." },
+                        uiState.saveSnapshotStatus.ifBlank {
+                            if (uiState.storageState.hasAllFilesAccess) {
+                                "Save timestamped ZIP archive directly into ${uiState.storageState.defaultBackupsDisplayPath}."
+                            } else {
+                                "Create a timestamped ZIP archive of your emulator saves."
+                            }
+                        },
                         uiState.saveFolders.isNotEmpty() || uiState.preferences.bundleSavesWithBackup
                     )
                     SettingsRow.SAVE_SNAPSHOT_RESTORE -> Triple(
@@ -343,9 +402,20 @@ fun SettingsScreen(
                         uiState.preferences.ambientBgmEnabled && uiState.preferences.ambientBgmVolume > 0.01f
                     )
                     SettingsRow.AMBIENT_BGM_FOLDER -> Triple(
-                        if (uiState.preferences.ambientBgmFolderUri != null) "Custom" else "Synth Pad",
-                        "Pick a SAF folder with MP3/OGG/WAV/M4A/FLAC tracks or use built-in pad loop.",
-                        uiState.preferences.ambientBgmFolderUri != null
+                        when {
+                            !uiState.preferences.ambientBgmFolderUri.isNullOrBlank() -> "Custom"
+                            uiState.storageState.hasAllFilesAccess -> "Default"
+                            else -> "Synth Pad"
+                        },
+                        when {
+                            !uiState.preferences.ambientBgmFolderUri.isNullOrBlank() ->
+                                "${StorageUriUtils.shortTreeLabel(uiState.preferences.ambientBgmFolderUri)} (override)"
+                            uiState.storageState.hasAllFilesAccess ->
+                                "${uiState.storageState.defaultMusicDisplayPath} (or built-in synth pad if empty)"
+                            else ->
+                                "Pick a folder with MP3/OGG/WAV/M4A/FLAC/AAC tracks or use built-in pad loop."
+                        },
+                        !uiState.preferences.ambientBgmFolderUri.isNullOrBlank() || uiState.storageState.hasAllFilesAccess
                     )
                     SettingsRow.CHECK_UPDATES -> describeUpdateRow(uiState.updateState)
                     SettingsRow.INCLUDE_PRERELEASES -> Triple(
@@ -423,6 +493,24 @@ fun SettingsScreen(
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                            }
+
+                            if (hasCustomOverride) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(LauncherColors.SurfaceVariant)
+                                        .border(1.dp, LauncherColors.GlassBorder, RoundedCornerShape(999.dp))
+                                        .clickable { onResetCustomFolder(row) }
+                                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                                ) {
+                                    Text(
+                                        text = "Reset",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = LauncherColors.TextSecondary,
+                                        maxLines = 1
+                                    )
+                                }
                             }
 
                             Box(
@@ -543,8 +631,10 @@ private fun settingsRowIcon(row: SettingsRow): ImageVector = when (row) {
     SettingsRow.DEFAULT_HOME -> Icons.Rounded.Home
     SettingsRow.OVERLAY_PERMISSION -> Icons.Rounded.Layers
     SettingsRow.BRIGHTNESS_PERMISSION -> Icons.Rounded.BrightnessMedium
+    SettingsRow.STORAGE_ACCESS -> Icons.Rounded.FolderSpecial
     SettingsRow.ROM_FOLDER -> Icons.Rounded.FolderOpen
     SettingsRow.SCAN_ROMS -> Icons.Rounded.Search
+    SettingsRow.ARTWORK_FOLDER -> Icons.Rounded.PhotoLibrary
     SettingsRow.EMULATOR_PROFILES -> Icons.Rounded.SportsEsports
     SettingsRow.ROMM_SERVER -> Icons.Rounded.Storage
     SettingsRow.ROMM_SYNC -> Icons.Rounded.CloudSync

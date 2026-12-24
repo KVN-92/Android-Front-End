@@ -64,11 +64,12 @@ import com.kvn92.androidfrontend.ui.theme.LauncherColors
 import com.kvn92.androidfrontend.ui.theme.LocalPlatformStyle
 import com.kvn92.androidfrontend.ui.theme.PlatformVisualStyle
 import com.kvn92.androidfrontend.viewmodel.AppsUiState
-import com.kvn92.androidfrontend.viewmodel.HomeUiState
+import com.kvn92.androidfrontend.viewmodel.DownloadsUiState
 import com.kvn92.androidfrontend.viewmodel.LibraryUiState
+import com.kvn92.androidfrontend.viewmodel.RetroAchievementsUiState
+import com.kvn92.androidfrontend.viewmodel.RommUiState
 import com.kvn92.androidfrontend.viewmodel.SettingsRow
 import com.kvn92.androidfrontend.viewmodel.SettingsUiState
-import com.kvn92.androidfrontend.viewmodel.StreamingUiState
 
 @Composable
 fun PrimaryLauncherSurface(
@@ -80,10 +81,11 @@ fun PrimaryLauncherSurface(
     quickPanelFocusedIndex: Int,
     whatsNewSection: ChangelogSection?,
     statusBanner: String?,
-    homeUiState: HomeUiState,
     libraryUiState: LibraryUiState,
     appsUiState: AppsUiState,
-    streamingUiState: StreamingUiState,
+    rommUiState: RommUiState,
+    raUiState: RetroAchievementsUiState,
+    downloadsUiState: DownloadsUiState,
     settingsUiState: SettingsUiState,
     isSearchOverlayOpen: Boolean = false,
     searchQuery: String = "",
@@ -104,10 +106,6 @@ fun PrimaryLauncherSurface(
     onRequestBrightnessPermission: () -> Unit,
     onVolumeChange: (Float) -> Unit,
     onOpenSystemSettings: () -> Unit,
-    onRecentAppClick: (Int) -> Unit,
-    onRecentGameClick: (Int) -> Unit,
-    onHomeConsoleClick: (Int) -> Unit,
-    onHomePinnedCollectionClick: (Int) -> Unit = {},
     onLibraryConsoleClick: (Int) -> Unit,
     onLibrarySmartCollectionClick: (SmartCollectionType) -> Unit = {},
     onLibraryCustomCollectionClick: (Int) -> Unit = {},
@@ -147,8 +145,18 @@ fun PrimaryLauncherSurface(
     onAppsTogglePinToHome: (InstalledAppInfo) -> Unit = {},
     onAppsToggleInCollection: (collectionId: String, packageName: String) -> Unit = { _, _ -> },
     onAppsDismissMenu: () -> Unit = {},
-    onStreamingItemClick: (Int) -> Unit,
+    onRommSyncClick: () -> Unit = {},
+    onRommGameClick: (Int) -> Unit = {},
+    onRommOpenSettings: () -> Unit = {},
+    onRommOpenDownloads: () -> Unit = {},
+    onRaRefreshClick: () -> Unit = {},
+    onRaOpenSettings: () -> Unit = {},
+    onDownloadsOpenRomm: () -> Unit = {},
+    onDownloadsTriggerAppUpdate: () -> Unit = {},
+    onDownloadsCancelArtworkQueue: () -> Unit = {},
+    onDownloadsOpenSettings: () -> Unit = {},
     onSettingsRowClick: (SettingsRow) -> Unit,
+    onResetCustomFolder: (SettingsRow) -> Unit = {},
     onCycleEmulator: (String) -> Unit,
     onDismissEmulatorDialog: () -> Unit,
     onOpenCustomEmulatorDialog: () -> Unit = {},
@@ -177,12 +185,10 @@ fun PrimaryLauncherSurface(
 ) {
     val (activeArtUrl, activeStyle) = resolveActiveAtmosphere(
         activeHub = activeHub,
-        homeUiState = homeUiState,
         libraryUiState = libraryUiState,
-        streamingUiState = streamingUiState
+        rommUiState = rommUiState
     )
 
-    // Procedural tactile UI audio player honoring chosen sound pack, independent SFX volume, and mute.
     val soundPlayer = remember { ConsoleUiSoundPlayer() }
     soundPlayer.configure(
         pack = settingsUiState.preferences.uiSoundPack,
@@ -207,10 +213,11 @@ fun PrimaryLauncherSurface(
 
     val focusKey = when {
         isQuickPanelOpen -> "blade:${leftBladeTab.name}:${if (leftBladeTab == LeftBladeTab.PAGES) leftBladePageFocusedIndex else quickPanelFocusedIndex}"
-        activeHub == LauncherHub.HOME -> "home:${homeUiState.focusedRow}:${homeUiState.focusedCol}"
         activeHub == LauncherHub.LIBRARY -> "lib:${libraryUiState.topSectionRow}:${libraryUiState.focusedCollectionIndex}:${libraryUiState.selectedConsole?.id}:${libraryUiState.focusedIndex}"
         activeHub == LauncherHub.APPS -> "apps:${appsUiState.activeFilter}:${appsUiState.focusedIndex}"
-        activeHub == LauncherHub.STREAMING -> "str:${streamingUiState.focusedIndex}"
+        activeHub == LauncherHub.ROMM -> "romm:${rommUiState.focusedIndex}"
+        activeHub == LauncherHub.RETRO_ACHIEVEMENTS -> "ra:${raUiState.focusedIndex}"
+        activeHub == LauncherHub.DOWNLOADS -> "dl:${downloadsUiState.focusedIndex}"
         activeHub == LauncherHub.SETTINGS -> "set:${settingsUiState.focusedIndex}:${settingsUiState.emulatorDialogFocusedIndex}"
         else -> ""
     }
@@ -272,7 +279,6 @@ fun PrimaryLauncherSurface(
 
     CompositionLocalProvider(LocalPlatformStyle provides activeStyle) {
         Box(modifier = modifier.fillMaxSize()) {
-            // Main launcher surface (blurred behind the Left Blade on Android 12+)
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -304,13 +310,6 @@ fun PrimaryLauncherSurface(
                     label = "hubBladeTransition"
                 ) { hub ->
                     when (hub) {
-                        LauncherHub.HOME -> HomeScreen(
-                            uiState = homeUiState,
-                            onRecentAppClick = onRecentAppClick,
-                            onRecentGameClick = onRecentGameClick,
-                            onConsoleClick = onHomeConsoleClick,
-                            onPinnedCollectionClick = onHomePinnedCollectionClick
-                        )
                         LauncherHub.LIBRARY -> LibraryScreen(
                             uiState = libraryUiState,
                             onConsoleClick = onLibraryConsoleClick,
@@ -338,13 +337,29 @@ fun PrimaryLauncherSurface(
                             onToggleAppInCollection = onAppsToggleInCollection,
                             onDismissAppMenu = onAppsDismissMenu
                         )
-                        LauncherHub.STREAMING -> StreamingScreen(
-                            uiState = streamingUiState,
-                            onShortcutClick = onStreamingItemClick
+                        LauncherHub.ROMM -> RommScreen(
+                            uiState = rommUiState,
+                            onSyncClick = onRommSyncClick,
+                            onGameClick = onRommGameClick,
+                            onOpenSettings = onRommOpenSettings,
+                            onOpenDownloads = onRommOpenDownloads
+                        )
+                        LauncherHub.RETRO_ACHIEVEMENTS -> RetroAchievementsScreen(
+                            uiState = raUiState,
+                            onRefreshClick = onRaRefreshClick,
+                            onOpenSettings = onRaOpenSettings
+                        )
+                        LauncherHub.DOWNLOADS -> DownloadsScreen(
+                            uiState = downloadsUiState,
+                            onOpenRomm = onDownloadsOpenRomm,
+                            onTriggerAppUpdate = onDownloadsTriggerAppUpdate,
+                            onCancelArtworkQueue = onDownloadsCancelArtworkQueue,
+                            onOpenSettings = onDownloadsOpenSettings
                         )
                         LauncherHub.SETTINGS -> SettingsScreen(
                             uiState = settingsUiState,
                             onActivateRow = onSettingsRowClick,
+                            onResetCustomFolder = onResetCustomFolder,
                             onCycleEmulator = onCycleEmulator,
                             onDismissEmulatorDialog = onDismissEmulatorDialog,
                             onOpenCustomEmulatorDialog = onOpenCustomEmulatorDialog,
@@ -397,7 +412,6 @@ fun PrimaryLauncherSurface(
                 }
             }
 
-            // Left-edge swipe-right gesture handle to open the Left Blade menu
             if (!isQuickPanelOpen && !isSearchOverlayOpen && whatsNewSection == null) {
                 Box(
                     modifier = Modifier
@@ -419,7 +433,6 @@ fun PrimaryLauncherSurface(
                 )
             }
 
-            // Global Pass 4A/4B Game Action Menu (accessible from both Home and Library via X)
             libraryUiState.actionMenuGame?.let { menuGame ->
                 val discCount = MultiDiscGrouper.decodeDiscs(menuGame.discUrisJson).size.coerceAtLeast(1)
                 GameActionMenuDialog(
@@ -477,7 +490,6 @@ fun PrimaryLauncherSurface(
                 )
             }
 
-            // Dimmed backdrop behind Left Blade
             AnimatedVisibility(
                 visible = isQuickPanelOpen,
                 enter = fadeIn(tween(150)),
@@ -496,7 +508,6 @@ fun PrimaryLauncherSurface(
                 )
             }
 
-            // Sliding Left Blade (40% screen width)
             AnimatedVisibility(
                 visible = isQuickPanelOpen,
                 enter = slideInHorizontally(tween(180, easing = FastOutSlowInEasing)) { -it },
@@ -541,28 +552,9 @@ fun PrimaryLauncherSurface(
 
 private fun resolveActiveAtmosphere(
     activeHub: LauncherHub,
-    homeUiState: HomeUiState,
     libraryUiState: LibraryUiState,
-    streamingUiState: StreamingUiState
+    rommUiState: RommUiState
 ): Pair<String?, PlatformVisualStyle> = when (activeHub) {
-    LauncherHub.HOME -> {
-        when (homeUiState.focusedRow) {
-            0 -> {
-                val appsSize = homeUiState.recentApps.size
-                if (homeUiState.focusedCol < appsSize) {
-                    null to ConsolePlatformPalette.forHub(LauncherHub.APPS)
-                } else {
-                    val game = homeUiState.recentGames.getOrNull(homeUiState.focusedCol - appsSize)
-                    (game?.heroArtUrl ?: game?.boxArtUrl) to ConsolePlatformPalette.forConsoleId(game?.consoleId)
-                }
-            }
-            1 -> {
-                val console = homeUiState.highlightedConsoles.getOrNull(homeUiState.focusedCol)
-                (console?.photoUrl ?: console?.logoUrl) to ConsolePlatformPalette.forConsoleId(console?.id)
-            }
-            else -> null to ConsolePlatformPalette.defaultStyle
-        }
-    }
     LauncherHub.LIBRARY -> {
         val selected = libraryUiState.selectedConsole
         when {
@@ -580,18 +572,15 @@ private fun resolveActiveAtmosphere(
                 val console = libraryUiState.consoles.getOrNull(libraryUiState.focusedIndex)
                 (console?.photoUrl ?: console?.logoUrl) to ConsolePlatformPalette.forConsoleId(console?.id)
             }
-            else -> null to ConsolePlatformPalette.defaultStyle
+            else -> null to ConsolePlatformPalette.forHub(LauncherHub.LIBRARY)
         }
     }
     LauncherHub.APPS -> null to ConsolePlatformPalette.forHub(LauncherHub.APPS)
-    LauncherHub.STREAMING -> {
-        val shortcut = streamingUiState.shortcuts.getOrNull(streamingUiState.focusedIndex)
-        val style = if (shortcut != null) {
-            ConsolePlatformPalette.forStreamProvider(shortcut.id)
-        } else {
-            ConsolePlatformPalette.forHub(LauncherHub.STREAMING)
-        }
-        null to style
+    LauncherHub.ROMM -> {
+        val game = rommUiState.cloudGames.getOrNull(rommUiState.focusedIndex)
+        (game?.heroArtUrl ?: game?.boxArtUrl) to ConsolePlatformPalette.forHub(LauncherHub.ROMM)
     }
+    LauncherHub.RETRO_ACHIEVEMENTS -> null to ConsolePlatformPalette.forHub(LauncherHub.RETRO_ACHIEVEMENTS)
+    LauncherHub.DOWNLOADS -> null to ConsolePlatformPalette.forHub(LauncherHub.DOWNLOADS)
     LauncherHub.SETTINGS -> null to ConsolePlatformPalette.forHub(LauncherHub.SETTINGS)
 }

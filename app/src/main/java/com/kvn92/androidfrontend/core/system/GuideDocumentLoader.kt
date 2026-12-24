@@ -6,12 +6,16 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.documentfile.provider.DocumentFile
+import com.kvn92.androidfrontend.data.local.LauncherPreferencesDataSource
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import java.io.File
 
 data class GuideSource(
     val uri: String,
@@ -98,11 +102,15 @@ object GuideFileMatcher {
 }
 
 /**
- * Discovers and renders offline PDF manuals and TXT/MD walkthroughs from SAF URIs
- * (zero invasive Android permissions; uses platform `PdfRenderer`).
+ * Discovers and renders offline PDF manuals and TXT/MD walkthroughs in ES-DE order:
+ * 1) Per-game override URI
+ * 2) Active ES-DE `downloaded_media/<esde_system>/manuals/` (default or custom SAF media folder)
+ * 3) Legacy `<romRoot>/manuals/` and `<romRoot>/guides/`
  */
 class GuideDocumentLoader(
-    private val context: Context
+    private val context: Context,
+    private val appStorageManager: AppStorageManager,
+    private val preferencesDataSource: LauncherPreferencesDataSource
 ) {
     suspend fun discoverGuide(
         romRootUri: String?,
@@ -111,35 +119,97 @@ class GuideDocumentLoader(
         overrideUri: String?
     ): GuideSource? = withContext(Dispatchers.IO) {
         if (!overrideUri.isNullOrBlank()) {
-            val uri = runCatching { Uri.parse(overrideUri) }.getOrNull()
-            if (uri != null) {
-                val doc = runCatching { DocumentFile.fromSingleUri(context, uri) }.getOrNull()
-                val name = doc?.name?.takeIf { it.isNotBlank() } ?: uri.lastPathSegment ?: "Local Guide"
-                val mime = runCatching { context.contentResolver.getType(uri) }.getOrNull().orEmpty()
-                val isPdf = mime.contains("pdf", ignoreCase = true) || GuideFileMatcher.isPdfFile(name)
-                return@withContext GuideSource(uri = overrideUri, displayName = name, isPdf = isPdf)
+            if (StorageUriUtils.isFileUri(overrideUri)) {
+                val file = StorageUriUtils.fileFromUriString(overrideUri)
+                if (file != null && file.exists()) {
+                    return@withContext GuideSource(
+                        uri = overrideUri,
+                        displayName = file.name,
+                        isPdf = GuideFileMatcher.isPdfFile(file.name)
+                    )
+                }
+            } else {
+                val uri = runCatching { Uri.parse(overrideUri) }.getOrNull()
+                if (uri != null) {
+                    val doc = runCatching { DocumentFile.fromSingleUri(context, uri) }.getOrNull()
+                    val name = doc?.name?.takeIf { it.isNotBlank() } ?: uri.lastPathSegment ?: "Local Guide"
+                    val mime = runCatching { context.contentResolver.getType(uri) }.getOrNull().orEmpty()
+                    val isPdf = mime.contains("pdf", ignoreCase = true) || GuideFileMatcher.isPdfFile(name)
+                    return@withContext GuideSource(uri = overrideUri, displayName = name, isPdf = isPdf)
+                }
             }
         }
 
-        if (romRootUri.isNullOrBlank()) return@withContext null
-        val rootUri = runCatching { Uri.parse(romRootUri) }.getOrNull() ?: return@withContext null
-        val rootDoc = runCatching { DocumentFile.fromTreeUri(context, rootUri) }.getOrNull()
-            ?: return@withContext null
-
         val cleanConsole = consoleId.lowercase().removePrefix("romm_")
-        val folderNames = listOf("manuals", "guides")
-        val searchDirs = mutableListOf<DocumentFile>()
-        for (folder in folderNames) {
-            val baseDir = rootDoc.listFiles().firstOrNull {
-                it.isDirectory && it.name.equals(folder, ignoreCase = true)
-            } ?: continue
-            baseDir.listFiles().firstOrNull {
-                it.isDirectory && it.name.equals(cleanConsole, ignoreCase = true)
-            }?.let { searchDirs.add(it) }
-            searchDirs.add(baseDir)
+        val esdeSystem = EsdeNaming.systemFolderForConsoleId(consoleId)
+        val systemCandidates = listOf(esdeSystem, cleanConsole).distinct()
+        val customMediaUri = preferencesDataSource.preferencesFlow.first().artworkFolderUri?.takeIf { it.isNotBlank() }
+
+        // 1) Active ES-DE downloaded_media/<esde_system>/manuals/ (default or custom SAF media folder).
+        when (val mediaTarget = appStorageManager.resolveEffectiveGameArtTarget(customMediaUri)) {
+            is ResolvedArtTarget.SafTree -> {
+                runCatching {
+                    val rootDoc = DocumentFile.fromTreeUri(context, Uri.parse(mediaTarget.treeUri))
+                    val sysDir = rootDoc?.findFile(esdeSystem)?.takeIf { it.isDirectory }
+                    val manualsDir = sysDir?.findFile(AppStorageLayout.ESDE_MEDIA_MANUALS)?.takeIf { it.isDirectory }
+                    manualsDir?.let { findGuideInSafDirs(listOf(it), gameTitle) }
+                }.getOrNull()?.let { return@withContext it }
+            }
+            is ResolvedArtTarget.DirectDir -> {
+                val sysManualDir = File(File(mediaTarget.dir, esdeSystem), AppStorageLayout.ESDE_MEDIA_MANUALS)
+                if (sysManualDir.isDirectory) {
+                    findGuideInFileDirs(listOf(sysManualDir), gameTitle)?.let { return@withContext it }
+                }
+            }
+            is ResolvedArtTarget.AppPrivateFallback -> Unit
         }
 
-        for (dir in searchDirs) {
+        // 2) Legacy ROM-root `manuals/` and `guides/` fallback.
+        val legacyFolders = listOf(AppStorageLayout.ESDE_MEDIA_MANUALS, "guides")
+        if (!romRootUri.isNullOrBlank()) {
+            if (StorageUriUtils.isFileUri(romRootUri)) {
+                val rootDir = StorageUriUtils.fileFromUriString(romRootUri)
+                if (rootDir != null && rootDir.isDirectory) {
+                    val fileDirs = mutableListOf<File>()
+                    for (folder in legacyFolders) {
+                        val baseDir = rootDir.listFiles()?.firstOrNull {
+                            it.isDirectory && it.name.equals(folder, ignoreCase = true)
+                        } ?: continue
+                        for (slug in systemCandidates) {
+                            baseDir.listFiles()?.firstOrNull {
+                                it.isDirectory && it.name.equals(slug, ignoreCase = true)
+                            }?.let { fileDirs.add(it) }
+                        }
+                        fileDirs.add(baseDir)
+                    }
+                    findGuideInFileDirs(fileDirs, gameTitle)?.let { return@withContext it }
+                }
+            } else {
+                val rootUri = runCatching { Uri.parse(romRootUri) }.getOrNull()
+                val rootDoc = rootUri?.let { runCatching { DocumentFile.fromTreeUri(context, it) }.getOrNull() }
+                if (rootDoc != null) {
+                    val searchDirs = mutableListOf<DocumentFile>()
+                    for (folder in legacyFolders) {
+                        val baseDir = rootDoc.listFiles().firstOrNull {
+                            it.isDirectory && it.name.equals(folder, ignoreCase = true)
+                        } ?: continue
+                        for (slug in systemCandidates) {
+                            baseDir.listFiles().firstOrNull {
+                                it.isDirectory && it.name.equals(slug, ignoreCase = true)
+                            }?.let { searchDirs.add(it) }
+                        }
+                        searchDirs.add(baseDir)
+                    }
+                    findGuideInSafDirs(searchDirs, gameTitle)?.let { return@withContext it }
+                }
+            }
+        }
+
+        null
+    }
+
+    private fun findGuideInSafDirs(dirs: List<DocumentFile>, gameTitle: String): GuideSource? {
+        for (dir in dirs) {
             val files = runCatching { dir.listFiles().filter { it.isFile && !it.name.isNullOrBlank() } }
                 .getOrNull()
                 .orEmpty()
@@ -147,20 +217,44 @@ class GuideDocumentLoader(
             val matchedName = GuideFileMatcher.findBestMatch(gameTitle, byName.keys.toList())
             if (matchedName != null) {
                 val doc = byName[matchedName] ?: continue
-                return@withContext GuideSource(
+                return GuideSource(
                     uri = doc.uri.toString(),
                     displayName = matchedName,
                     isPdf = GuideFileMatcher.isPdfFile(matchedName)
                 )
             }
         }
-        null
+        return null
+    }
+
+    private fun findGuideInFileDirs(dirs: List<File>, gameTitle: String): GuideSource? {
+        for (dir in dirs) {
+            val files = dir.listFiles()?.filter { it.isFile && it.name.isNotBlank() }.orEmpty()
+            val byName = files.associateBy { it.name }
+            val matchedName = GuideFileMatcher.findBestMatch(gameTitle, byName.keys.toList())
+            if (matchedName != null) {
+                val file = byName[matchedName] ?: continue
+                return GuideSource(
+                    uri = StorageUriUtils.fileToUriString(file),
+                    displayName = matchedName,
+                    isPdf = GuideFileMatcher.isPdfFile(matchedName)
+                )
+            }
+        }
+        return null
     }
 
     suspend fun loadTextContent(uriString: String): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            val uri = Uri.parse(uriString)
-            context.contentResolver.openInputStream(uri)?.use { input ->
+            val inputStream = if (StorageUriUtils.isFileUri(uriString)) {
+                val file = StorageUriUtils.fileFromUriString(uriString)
+                    ?: error("Could not resolve local guide path.")
+                file.inputStream()
+            } else {
+                context.contentResolver.openInputStream(Uri.parse(uriString))
+                    ?: error("Could not open guide file.")
+            }
+            inputStream.use { input ->
                 val buffer = ByteArray(8 * 1024)
                 val out = ByteArrayOutputStream()
                 var total = 0
@@ -172,16 +266,21 @@ class GuideDocumentLoader(
                 }
                 val text = out.toString(Charsets.UTF_8.name())
                 if (total >= MAX_TEXT_BYTES) "$text\n\n[Truncated at 512 KB for smooth reading]" else text
-            } ?: error("Could not open guide file.")
+            }
         }
     }
 
     suspend fun renderPdfPage(uriString: String, pageIndex: Int): Result<RenderedPdfPage> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val uri = Uri.parse(uriString)
-                val pfd = context.contentResolver.openFileDescriptor(uri, "r")
-                    ?: error("Could not open PDF manual.")
+                val pfd = if (StorageUriUtils.isFileUri(uriString)) {
+                    val file = StorageUriUtils.fileFromUriString(uriString)
+                        ?: error("Could not resolve local PDF manual path.")
+                    ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+                } else {
+                    context.contentResolver.openFileDescriptor(Uri.parse(uriString), "r")
+                        ?: error("Could not open PDF manual.")
+                }
                 pfd.use { descriptor ->
                     PdfRenderer(descriptor).use { renderer ->
                         if (renderer.pageCount <= 0) {

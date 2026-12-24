@@ -112,11 +112,45 @@ app/src/main/java/com/kvn92/androidfrontend/
 - Procedural sound packs (`UiSoundPack` in `ui/audio/ConsoleSoundEffects.kt`) with independent SFX volume control, plus opt-in `AmbientBgmController` (`core/audio/`, **off by default**, seamless integer-cycle synth pad loop or SAF music folder, auto-paused on game launch / `onPause`).
 - `SaveSnapshotManager` (`core/system/`): SAF emulator save folder registry, timestamped ZIP snapshot export/restore with optional bundled `launcher_backup.json` (schema v2 with backwards-compatible v1 and `alpha.8` v2 decoding, zero secrets), and strict Zip-Slip path sanitization.
 
-### UI & Ergonomics Pass (`v0.1.0-alpha.10`)
+### UI & Ergonomics Pass (`v0.1.0-alpha.10`–`alpha.12`)
 - `ImmersiveModeController` (`core/display/`): default-ON edge-to-edge full-screen system bar hiding (`BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE`, API 30+ `LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS` / API 29 `SHORT_EDGES`) applied on `MainActivity` and `CompanionActivity`, persisted in DataStore (`immersiveModeEnabled`) and JSON backups (backwards-compatible default `true`), keeping top camera-cutout clearance strictly in `SIMULATED_DUAL_PORTRAIT`.
-- **Unified Left Blade Overlay (`ui/components/LeftBladeOverlay.kt`):** replaced `TopHubBar` and `QuickAndroidPanel` with a frosted dark-glass `40%`-width left blade (`START` or left-edge swipe right) over a dimmed + blurred backdrop (`Modifier.blur(12.dp)` on Android 12+, deeper scrim on API 29–30). Hosts top vitals (clock, Wi-Fi, Bluetooth, battery), **Pages** (left-aligned, vertically centered hub list, default tab on open), and **Quick Settings** (`LT`/`RT` or swipe right, plus contextual Apps Filter row on `Apps`).
-- **Controller mapping updates (`viewmodel/LauncherSessionCoordinator.kt`):** `ControllerInputRouter` preserves its raw `L1/R1 → PREV_HUB/NEXT_HUB` events; the coordinator forwards `PREV_HUB`/`NEXT_HUB` to the active hub's `onSecondaryAction` (Apps: `All Apps / Games Only`; Library: Collections vs. Console Decks or Sort/Filter; Settings: ±5 rows) while `LT`/`RT` swaps Left Blade tabs.
-- **Apps 5×3 scaling grid & global auto-scroll:** pure-Kotlin `AppsGridLayoutMath` (`data/model/PersonalizationModels.kt`) sizes 5×3 clean console tiles to fit the viewport with zero clipped rows; `KeepGridItemVisible` / `KeepListItemVisible` (`ui/components/AutoScrollHelpers.kt`) keep controller focus visible across all grids, lists, and modals.
+- **Unified Left Blade Overlay (`ui/components/LeftBladeOverlay.kt`):** replaced `TopHubBar` and `QuickAndroidPanel` with a frosted dark-glass `40%`-width left blade (`START` or left-edge swipe right) over a dimmed + blurred backdrop (`Modifier.blur(12.dp)` on Android 12+, deeper scrim on API 29–30). Hosts top vitals (clock, Wi-Fi, Bluetooth, battery), **Pages** (slimmed, left-aligned, vertically centered hub list, default tab on open), and **Quick Settings** (`LT`/`RT` or swipe right, plus contextual Apps Filter row on `Apps`).
+- **Controller mapping & dedup (`core/input/`, `viewmodel/LauncherSessionCoordinator.kt`):** `ControllerInputRouter` deduplicates cross-source hardware `KeyEvent`/`MotionEvent` duplicates (`LT`/`RT` and analog stick/D-pad directions), while `LauncherSessionCoordinator` forwards `L1`/`R1` to the active hub's secondary action and `LT`/`RT` swaps Left Blade tabs.
+- **Paged 5×3 Apps & 4×3 Games grids, titles & cleaner Companion:** pure-Kotlin `AppsGridLayoutMath` (15 unclipped tiles/page) and `GamesGridLayoutMath` (12 unclipped cards/page), headerless Consoles & Games pages, `StylizedPageTitle`, removed default placeholders, removed Companion border and top time/battery bar, and global `KeepGridItemVisible` / `KeepListItemVisible` auto-scroll helpers.
+
+### Hub Restructure Baseline (Uncommitted — Pre-`alpha.13`)
+- Replaced the hub roster with **6 hubs in exact order:** `Library`, `Apps`, `RomM`, `RetroAchievements`, `Downloads`, `Settings` (removed `Home` and `Streaming` hubs, ViewModels, and screens; default/fallback hub is `Library`).
+- Added baseline `RommViewModel`/`RommScreen`, `RetroAchievementsViewModel`/`RetroAchievementsScreen`, and `DownloadsViewModel`/`DownloadsScreen`.
+
+### Pass 5 — Full RomM, RetroAchievements & Unified Downloads Queue (Planned)
+- **Unified Downloads Queue (`data/local/`, `core/system/`, `viewmodel/DownloadsViewModel.kt`, `ui/screens/DownloadsScreen.kt`):**
+  - Additive Room migration persisting the ROM download queue across app restarts (`id`, `gameId`, `rommId`, `title`, `consoleId`, `targetFolderUri`, `status`, `bytesDownloaded`, `totalBytes`, `errorMessage`, `createdAt`, `updatedAt`).
+  - **Sequential execution** (1 active ROM download at a time) with pause, cancel, retry, progress bars, and completed/failed history log.
+  - On app restart, previously queued/in-progress/paused items restore in **`PAUSED`** state so nothing downloads unexpectedly.
+  - Completed ROM downloads automatically update the game's local `romUri` in Room so the title is immediately ready to launch in **Library**.
+  - Unified status view also surfaces **App Update** and **Bulk Artwork Scrape** progress alongside ROM downloads.
+- **RomM Hub (`viewmodel/RommViewModel.kt`, `ui/screens/RommScreen.kt`):**
+  - Download-only browser (**no launching from RomM** — launching stays in `Library`).
+  - Console filter chips, live search, and **Installed / Cloud** badges in a paged **4×3** box-art grid matching `Library` (zero clipped rows).
+  - **Multi-select batch download:** press **`X`** (or toggle the Select button) to enter multi-select mode, **`A`** / tap toggles checkmarks on cloud titles, and **`Y`** / confirm action enqueues all selected titles into the Downloads queue.
+- **RetroAchievements Hub (`data/local/`, `data/remote/impl/`, `viewmodel/RetroAchievementsViewModel.kt`, `ui/screens/RetroAchievementsScreen.kt`):**
+  - Tabs / filter pills: **In Progress** (default), **Mastered**, and **Recent Unlocks**, with completion rings and mastery badges.
+  - Per-game **drill-down detail view** showing earned vs. locked achievements, hardcore/softcore earned state, points, descriptions, and badge icons.
+  - On-demand **Refresh** plus local cache (stats/checklists cached locally + RA badge icons cached on disk via `ArtworkDiskCache`) so the hub works offline.
+  - On dual-screen devices, automatically mirror the focused RA game to the Companion screen's **Trophies** tab.
+
+### Pass 6 — AYN Thor Dual-Screen & Companion Polish (Planned)
+- Contextual Companion views tailored to all 6 hubs (`Library`, `Apps`, `RomM`, `RetroAchievements`, `Downloads`, `Settings`).
+- Tighter focus sync, faster Companion tab handoffs, and cleaner quick game launch / active-session return flows.
+
+### Pass 7 — Visual Craft, Motion & Dead-Code Cleanup (Planned)
+- Remove leftover unused `Streaming`/`Home` code and obsolete preferences (`StreamShortcut`, unused `show_layout_preview_placeholders` paths, etc.).
+- Motion/transition polish, theme pack refinements, and controller glyph consistency strictly inside `ui/`.
+
+### Pass 8 — Packaging, Performance & Stability (Planned)
+- Large-library scrolling performance tuning and smooth paged grid prefetching.
+- Artwork cache size inspection & safe pruning controls.
+- Expanded unit and UI regression tests across the new hubs, queue persistence, and dual-screen flows.
 
 ---
 

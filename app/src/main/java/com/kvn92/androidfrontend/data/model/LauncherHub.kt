@@ -1,13 +1,15 @@
 package com.kvn92.androidfrontend.data.model
 
 /**
- * Top-level launcher navigation hubs cycled with LB/RB or touch tabs.
+ * Top-level launcher navigation hubs shown in the Left Blade menu.
+ * Order: Library, Apps, RomM, RetroAchievements, Downloads, Settings.
  */
 enum class LauncherHub(val label: String) {
-    HOME("Home"),
     LIBRARY("Library"),
     APPS("Apps"),
-    STREAMING("Streaming"),
+    ROMM("RomM"),
+    RETRO_ACHIEVEMENTS("RetroAchievements"),
+    DOWNLOADS("Downloads"),
     SETTINGS("Settings");
 
     fun previous(): LauncherHub {

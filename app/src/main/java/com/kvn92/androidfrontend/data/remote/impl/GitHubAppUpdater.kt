@@ -7,6 +7,7 @@ import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.kvn92.androidfrontend.BuildConfig
 import com.kvn92.androidfrontend.core.json.SimpleJson
+import com.kvn92.androidfrontend.core.system.AppStorageManager
 import com.kvn92.androidfrontend.data.local.LauncherPreferencesDataSource
 import com.kvn92.androidfrontend.data.remote.AppUpdater
 import com.kvn92.androidfrontend.data.remote.ReleaseUpdateInfo
@@ -175,7 +176,8 @@ object GitHubReleaseParser {
 class GitHubAppUpdater(
     private val context: Context,
     private val httpClient: OkHttpClient,
-    private val preferencesDataSource: LauncherPreferencesDataSource
+    private val preferencesDataSource: LauncherPreferencesDataSource,
+    private val appStorageManager: AppStorageManager
 ) : AppUpdater {
 
     private val _flowState = MutableStateFlow<UpdateFlowState>(UpdateFlowState.Idle)
@@ -236,7 +238,8 @@ class GitHubAppUpdater(
             _flowState.value = UpdateFlowState.Downloading(candidateVersion, 0f)
 
             runCatching {
-                val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
+                val updatesDir = appStorageManager.defaultUpdatesDir()
+                    ?: File(context.cacheDir, "updates").apply { mkdirs() }
                 updatesDir.listFiles()?.forEach { runCatching { it.delete() } }
                 val targetFile = File(updatesDir, "ConsoleFrontEnd-update.apk")
 

@@ -6,6 +6,7 @@ import com.kvn92.androidfrontend.core.display.DisplayEnvironmentState
 import com.kvn92.androidfrontend.core.display.DualScreenEngine
 import com.kvn92.androidfrontend.core.system.ActivePlaySession
 import com.kvn92.androidfrontend.core.system.AndroidSystemBridge
+import com.kvn92.androidfrontend.core.system.AppStorageManager
 import com.kvn92.androidfrontend.core.system.GuideDocumentLoader
 import com.kvn92.androidfrontend.core.system.GuideSource
 import com.kvn92.androidfrontend.core.system.InstalledAppInfo
@@ -39,7 +40,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class CompanionUiState(
-    val activeHub: LauncherHub = LauncherHub.HOME,
+    val activeHub: LauncherHub = LauncherHub.LIBRARY,
     val activeTab: CompanionTab = CompanionTab.INSPECTOR,
     val focusedPreview: FocusedItemPreview? = null,
     val systemStatus: SystemStatusSnapshot = SystemStatusSnapshot(),
@@ -76,6 +77,7 @@ class CompanionViewModel(
     private val playSessionTracker: PlaySessionTracker,
     private val guideDocumentLoader: GuideDocumentLoader,
     private val preferencesDataSource: LauncherPreferencesDataSource,
+    private val appStorageManager: AppStorageManager,
     private val consoleDao: ConsoleDao,
     private val gameDao: GameDao,
     private val shortcutDao: ShortcutDao
@@ -289,7 +291,9 @@ class CompanionViewModel(
         viewModelScope.launch {
             _isGuideLoading.value = true
             _guideError.value = null
-            val romRoot = preferencesDataSource.preferencesFlow.first().romRootFolderUri
+            val romRoot = appStorageManager.resolveEffectiveRomFolderUri(
+                preferencesDataSource.preferencesFlow.first().romRootFolderUri
+            )
             val source = guideDocumentLoader.discoverGuide(
                 romRootUri = romRoot,
                 consoleId = target.consoleId,
@@ -300,7 +304,7 @@ class CompanionViewModel(
             if (source == null) {
                 _guideTextContent.value = null
                 _guidePdfPage.value = null
-                _guideError.value = "No manual found yet. Drop a PDF/TXT/MD in manuals/ or guides/, or attach one from the game's X menu."
+                _guideError.value = "No manual found yet. Drop a PDF/TXT/MD in downloaded_media/<system>/manuals/, or attach one from the game's X menu."
                 _isGuideLoading.value = false
                 return@launch
             }

@@ -243,14 +243,33 @@ class LayeredArtworkScraper(
         forceRefresh: Boolean = false
     ): ExtendedArtworkResult {
         var skippedCustom = 0
-        val boxKey = "box:${game.id}"
-        val heroKey = "hero:${game.id}"
-        val logoKey = "logo:${game.id}"
-        val snapKey = "snap:${game.id}"
+        val esdeSystem = consoleCatalog.esdeFolderForConsoleId(game.consoleId)
+        val romStem = com.kvn92.androidfrontend.core.system.EsdeNaming.extractRomStem(game.romUri, game.title)
+        val boxKey = com.kvn92.androidfrontend.core.system.EsdeNaming.mediaCacheKey(
+            com.kvn92.androidfrontend.core.system.AppStorageLayout.ESDE_MEDIA_COVERS,
+            esdeSystem,
+            romStem
+        )
+        val heroKey = com.kvn92.androidfrontend.core.system.EsdeNaming.mediaCacheKey(
+            com.kvn92.androidfrontend.core.system.AppStorageLayout.ESDE_MEDIA_FANART,
+            esdeSystem,
+            romStem
+        )
+        val logoKey = com.kvn92.androidfrontend.core.system.EsdeNaming.mediaCacheKey(
+            com.kvn92.androidfrontend.core.system.AppStorageLayout.ESDE_MEDIA_MARQUEES,
+            esdeSystem,
+            romStem
+        )
+        val snapKey = com.kvn92.androidfrontend.core.system.EsdeNaming.mediaCacheKey(
+            com.kvn92.androidfrontend.core.system.AppStorageLayout.ESDE_MEDIA_SCREENSHOTS,
+            esdeSystem,
+            romStem
+        )
 
         suspend fun resolveSlot(
             currentUrl: String?,
             cacheKey: String,
+            alternateEsdeMediaTypes: List<String> = emptyList(),
             fetcher: suspend () -> Result<String?>
         ): String? {
             if (ArtworkDiskCache.isCustomArtworkUri(currentUrl)) {
@@ -264,6 +283,10 @@ class LayeredArtworkScraper(
                     return currentUrl ?: diskCache.getCachedUri(cacheKey)
                 }
                 diskCache.getCachedUri(cacheKey)?.let { return it }
+                if (alternateEsdeMediaTypes.isNotEmpty()) {
+                    diskCache.findExistingEsdeArtwork(esdeSystem, alternateEsdeMediaTypes, romStem)
+                        ?.let { return it }
+                }
             }
             if (!forceRefresh && !currentUrl.isNullOrBlank() && currentUrl.startsWith("http")) {
                 cacheArtworkLocally(currentUrl, cacheKey).getOrNull()?.let { return it }
@@ -272,8 +295,21 @@ class LayeredArtworkScraper(
             return cacheArtworkLocally(remote, cacheKey).getOrNull() ?: currentUrl
         }
 
-        val boxUri = resolveSlot(game.boxArtUrl, boxKey) { fetchBoxArtUrl(game.consoleId, game.title) }
-        val heroUri = resolveSlot(game.heroArtUrl, heroKey) { fetchHeroArtUrl(game.consoleId, game.title) }
+        val boxUri = resolveSlot(
+            currentUrl = game.boxArtUrl,
+            cacheKey = boxKey,
+            alternateEsdeMediaTypes = listOf(
+                com.kvn92.androidfrontend.core.system.AppStorageLayout.ESDE_MEDIA_3DBOXES,
+                com.kvn92.androidfrontend.core.system.AppStorageLayout.ESDE_MEDIA_MIXIMAGES
+            )
+        ) { fetchBoxArtUrl(game.consoleId, game.title) }
+        val heroUri = resolveSlot(
+            currentUrl = game.heroArtUrl,
+            cacheKey = heroKey,
+            alternateEsdeMediaTypes = listOf(
+                com.kvn92.androidfrontend.core.system.AppStorageLayout.ESDE_MEDIA_TITLESCREENS
+            )
+        ) { fetchHeroArtUrl(game.consoleId, game.title) }
         val logoUri = resolveSlot(game.clearLogoUrl, logoKey) { fetchClearLogoUrl(game.consoleId, game.title) }
         val snapUri = resolveSlot(game.screenshotUrl, snapKey) { fetchScreenshotUrl(game.consoleId, game.title) }
 
@@ -426,7 +462,7 @@ class LayeredArtworkScraper(
     }
 
     private fun isLocalUriAvailable(currentUrl: String?, cacheKey: String): Boolean {
-        if (!currentUrl.isNullOrBlank() && currentUrl.startsWith("file://")) {
+        if (ArtworkDiskCache.isLocalArtworkUri(currentUrl)) {
             return diskCache.getCachedUri(cacheKey) != null
         }
         return false

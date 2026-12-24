@@ -11,6 +11,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import java.io.File
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -56,10 +57,13 @@ object AmbientSynthLoopGenerator {
  * Lifecycle-aware opt-in ambient background music player.
  * Off by default; automatically pauses when the launcher is backgrounded or a game session starts.
  */
-class AmbientBgmController(context: Context) {
+class AmbientBgmController(
+    context: Context,
+    private val defaultMusicDirProvider: () -> File? = { null }
+) {
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val supportedExtensions = setOf("mp3", "ogg", "wav", "m4a", "flac")
+    private val supportedExtensions = setOf("mp3", "ogg", "wav", "m4a", "flac", "aac")
 
     @Volatile
     private var enabled: Boolean = false
@@ -150,6 +154,40 @@ class AmbientBgmController(context: Context) {
                 }
             }
         } else {
+            val defaultDir = runCatching { defaultMusicDirProvider() }.getOrNull()
+            if (defaultDir != null && defaultDir.isDirectory) {
+                val expectedKey = "default:${defaultDir.absolutePath}"
+                if (activeSourceKey == expectedKey && mediaPlayer != null) {
+                    runCatching {
+                        mediaPlayer?.setVolume(volume, volume)
+                        if (mediaPlayer?.isPlaying == false) mediaPlayer?.start()
+                    }
+                    return
+                }
+                scope.launch {
+                    val tracks = loadAudioFilesFromDir(defaultDir)
+                    synchronized(this@AmbientBgmController) {
+                        if (!shouldPlay() || folderUri != null) return@synchronized
+                        if (tracks.isNotEmpty()) {
+                            playlist = tracks
+                            trackIndex = trackIndex.coerceIn(0, tracks.lastIndex)
+                            startMediaPlayer(expectedKey, tracks[trackIndex])
+                        } else {
+                            if (activeSourceKey == SYNTH_KEY && audioTrack != null) {
+                                runCatching {
+                                    audioTrack?.setVolume(volume)
+                                    if (audioTrack?.playState != AudioTrack.PLAYSTATE_PLAYING) {
+                                        audioTrack?.play()
+                                    }
+                                }
+                            } else {
+                                startSynthLoop()
+                            }
+                        }
+                    }
+                }
+                return
+            }
             if (activeSourceKey == SYNTH_KEY && audioTrack != null) {
                 runCatching {
                     audioTrack?.setVolume(volume)
@@ -205,7 +243,11 @@ class AmbientBgmController(context: Context) {
                         .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                         .build()
                 )
-                setDataSource(appContext, uri)
+                if (uri.scheme == "file" && !uri.path.isNullOrBlank()) {
+                    setDataSource(uri.path)
+                } else {
+                    setDataSource(appContext, uri)
+                }
                 setVolume(volume, volume)
                 setOnCompletionListener {
                     synchronized(this@AmbientBgmController) {
@@ -264,6 +306,16 @@ class AmbientBgmController(context: Context) {
             }
             .sortedBy { it.name?.lowercase().orEmpty() }
             .map { it.uri }
+    }.getOrDefault(emptyList())
+
+    private fun loadAudioFilesFromDir(dir: File): List<Uri> = runCatching {
+        dir.listFiles().orEmpty()
+            .filter { file ->
+                val ext = file.name.substringAfterLast('.', "").lowercase()
+                file.isFile && ext in supportedExtensions
+            }
+            .sortedBy { it.name.lowercase() }
+            .map { Uri.fromFile(it) }
     }.getOrDefault(emptyList())
 
     companion object {

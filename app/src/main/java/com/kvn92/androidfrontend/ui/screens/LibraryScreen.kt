@@ -167,7 +167,7 @@ fun LibraryScreen(
                 if (uiState.consoles.isEmpty()) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
-                            text = "No console folders yet. Select a ROM folder or sync RomM in Settings.",
+                            text = "No console folders yet. Drop ROMs into /ConsoleFrontEnd/ROMs, pick a custom folder, or sync RomM in Settings.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = LauncherColors.TextMuted
                         )

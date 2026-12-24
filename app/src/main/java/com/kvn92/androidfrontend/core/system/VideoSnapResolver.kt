@@ -3,8 +3,11 @@ package com.kvn92.androidfrontend.core.system
 import android.content.Context
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
+import com.kvn92.androidfrontend.data.local.LauncherPreferencesDataSource
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -21,68 +24,59 @@ object VideoSnapMatcher {
         return ext in VIDEO_EXTENSIONS
     }
 
-    fun findBestMatch(gameTitle: String, candidateFileNames: List<String>): String? {
-        val supported = candidateFileNames.filter(::isSupportedVideoFile)
-        if (supported.isEmpty()) return null
+    fun normalize(raw: String): String =
+        raw.substringBeforeLast('.', raw)
+            .replace(TAG_REGEX, " ")
+            .lowercase()
+            .replace(TOKEN_SPLIT, " ")
+            .trim()
 
-        val targetNorm = normalize(gameTitle)
-        if (targetNorm.isEmpty()) return null
-        val targetTokens = tokenize(gameTitle)
+    fun findBestMatch(gameTitle: String, candidateFileNames: List<String>): String? {
+        val supported = candidateFileNames.filter { isSupportedVideoFile(it) }
+        if (supported.isEmpty()) return null
+        val normalizedGame = normalize(gameTitle)
+        if (normalizedGame.isEmpty()) return null
+
+        val exactMatches = supported.filter { normalize(it) == normalizedGame }
+        if (exactMatches.isNotEmpty()) {
+            return exactMatches.firstOrNull { it.endsWith(".mp4", ignoreCase = true) } ?: exactMatches.first()
+        }
+
+        val gameTokens = normalizedGame.split(' ').filter { it.length >= 2 && it !in STOP_WORDS }.toSet()
+        if (gameTokens.isEmpty()) return null
 
         var bestName: String? = null
         var bestScore = 0.0
-
-        for (fileName in supported) {
-            val stem = fileName.substringBeforeLast('.', fileName)
-            val candNorm = normalize(stem)
-            if (candNorm.isEmpty()) continue
-
-            val score = when {
-                candNorm == targetNorm -> 100.0
-                candNorm.startsWith(targetNorm) || targetNorm.startsWith(candNorm) -> 86.0
-                candNorm.contains(targetNorm) || targetNorm.contains(candNorm) -> 72.0
-                else -> {
-                    val candTokens = tokenize(stem)
-                    if (targetTokens.isEmpty() || candTokens.isEmpty()) {
-                        0.0
-                    } else {
-                        val overlap = targetTokens.intersect(candTokens).size.toDouble()
-                        val union = targetTokens.union(candTokens).size.toDouble()
-                        val ratio = overlap / union
-                        if (ratio >= 0.5) ratio * 65.0 else 0.0
-                    }
-                }
-            }
-
-            if (score > bestScore || (score == bestScore && bestName != null && prefersMp4(fileName, bestName))) {
+        for (name in supported) {
+            val fileNorm = normalize(name)
+            if (fileNorm.isEmpty()) continue
+            val fileTokens = fileNorm.split(' ').filter { it.length >= 2 && it !in STOP_WORDS }.toSet()
+            if (fileTokens.isEmpty()) continue
+            val overlap = gameTokens.intersect(fileTokens).size.toDouble()
+            if (overlap <= 0.0) continue
+            val score = overlap / maxOf(gameTokens.size, fileTokens.size).toDouble()
+            val isMp4 = name.endsWith(".mp4", ignoreCase = true)
+            val bestIsMp4 = bestName?.endsWith(".mp4", ignoreCase = true) == true
+            if (score >= 0.75 && (score > bestScore || (score == bestScore && isMp4 && !bestIsMp4))) {
                 bestScore = score
-                bestName = fileName
+                bestName = name
             }
         }
         return bestName
     }
-
-    private fun prefersMp4(candidate: String, current: String): Boolean =
-        candidate.endsWith(".mp4", ignoreCase = true) && !current.endsWith(".mp4", ignoreCase = true)
-
-    private fun normalize(raw: String): String =
-        raw.replace(TAG_REGEX, " ")
-            .lowercase()
-            .replace(Regex("[^a-z0-9]"), "")
-
-    private fun tokenize(raw: String): Set<String> =
-        raw.replace(TAG_REGEX, " ")
-            .lowercase()
-            .split(TOKEN_SPLIT)
-            .filter { it.length >= 2 && it !in STOP_WORDS }
-            .toSet()
 }
 
 /**
- * Discovers optional Hero Stage preview videos from per-game SAF overrides or
- * `<romRoot>/videos/<consoleId>/` and `<romRoot>/videos/`.
+ * Discovers optional Hero Stage preview videos in ES-DE order:
+ * 1) Per-game override URI
+ * 2) Active ES-DE `downloaded_media/<esde_system>/videos/` (default or custom SAF media folder)
+ * 3) Legacy `<romRoot>/videos/<system>/` and `<romRoot>/videos/`
  */
-class VideoSnapResolver(private val context: Context) {
+class VideoSnapResolver(
+    private val context: Context,
+    private val appStorageManager: AppStorageManager,
+    private val preferencesDataSource: LauncherPreferencesDataSource
+) {
     private val directoryCache = ConcurrentHashMap<String, Map<String, String>>()
 
     fun invalidateCache() {
@@ -98,27 +92,78 @@ class VideoSnapResolver(private val context: Context) {
         if (!overrideUri.isNullOrBlank()) {
             return@withContext overrideUri
         }
-        if (romRootUri.isNullOrBlank()) return@withContext null
-
         val cleanConsole = consoleId.lowercase().removePrefix("romm_")
-        val consoleKey = "$romRootUri|$cleanConsole"
-        val consoleFiles = directoryCache.getOrPut(consoleKey) {
-            listVideosInFolder(romRootUri, cleanConsole)
-        }
-        VideoSnapMatcher.findBestMatch(gameTitle, consoleFiles.keys.toList())
-            ?.let { consoleFiles[it] }
-            ?.let { return@withContext it }
+        val esdeSystem = EsdeNaming.systemFolderForConsoleId(consoleId)
+        val customMediaUri = preferencesDataSource.preferencesFlow.first().artworkFolderUri?.takeIf { it.isNotBlank() }
 
-        val sharedKey = "$romRootUri|__root__"
-        val sharedFiles = directoryCache.getOrPut(sharedKey) {
-            listVideosInFolder(romRootUri, null)
+        // 1) Active ES-DE downloaded_media/<esde_system>/videos/
+        when (val mediaTarget = appStorageManager.resolveEffectiveGameArtTarget(customMediaUri)) {
+            is ResolvedArtTarget.SafTree -> {
+                val key = "esde_saf_videos|${mediaTarget.treeUri}|$esdeSystem"
+                val files = directoryCache.getOrPut(key) {
+                    listSafEsdeMediaVideos(mediaTarget.treeUri, esdeSystem)
+                }
+                VideoSnapMatcher.findBestMatch(gameTitle, files.keys.toList())
+                    ?.let { files[it] }
+                    ?.let { return@withContext it }
+            }
+            is ResolvedArtTarget.DirectDir -> {
+                val sysVideoDir = File(File(mediaTarget.dir, esdeSystem), AppStorageLayout.ESDE_MEDIA_VIDEOS)
+                val key = "esde_dir_videos|${sysVideoDir.absolutePath}"
+                val files = directoryCache.getOrPut(key) {
+                    listVideosDirectlyInFileDir(sysVideoDir)
+                }
+                VideoSnapMatcher.findBestMatch(gameTitle, files.keys.toList())
+                    ?.let { files[it] }
+                    ?.let { return@withContext it }
+            }
+            is ResolvedArtTarget.AppPrivateFallback -> Unit
         }
-        VideoSnapMatcher.findBestMatch(gameTitle, sharedFiles.keys.toList())
-            ?.let { sharedFiles[it] }
+
+        // 2) Legacy ROM-root `videos/` fallback
+        if (!romRootUri.isNullOrBlank()) {
+            for (folderName in listOf(esdeSystem, cleanConsole).distinct()) {
+                val consoleKey = "$romRootUri|$folderName"
+                val consoleFiles = directoryCache.getOrPut(consoleKey) {
+                    listVideosInFolder(romRootUri, folderName)
+                }
+                VideoSnapMatcher.findBestMatch(gameTitle, consoleFiles.keys.toList())
+                    ?.let { consoleFiles[it] }
+                    ?.let { return@withContext it }
+            }
+
+            val sharedKey = "$romRootUri|__root__"
+            val sharedFiles = directoryCache.getOrPut(sharedKey) {
+                listVideosInFolder(romRootUri, null)
+            }
+            VideoSnapMatcher.findBestMatch(gameTitle, sharedFiles.keys.toList())
+                ?.let { sharedFiles[it] }
+        } else {
+            null
+        }
     }
+
+    private fun listSafEsdeMediaVideos(treeUri: String, esdeSystem: String): Map<String, String> =
+        runCatching {
+            val rootDoc = DocumentFile.fromTreeUri(context, Uri.parse(treeUri)) ?: return@runCatching emptyMap()
+            val sysDir = rootDoc.findFile(esdeSystem)?.takeIf { it.isDirectory } ?: return@runCatching emptyMap()
+            val videosDir = sysDir.findFile(AppStorageLayout.ESDE_MEDIA_VIDEOS)?.takeIf { it.isDirectory }
+                ?: return@runCatching emptyMap()
+            videosDir.listFiles()
+                .filter { it.isFile && !it.name.isNullOrBlank() && VideoSnapMatcher.isSupportedVideoFile(it.name!!) }
+                .associate { it.name!! to it.uri.toString() }
+        }.getOrDefault(emptyMap())
 
     private fun listVideosInFolder(romRootUri: String, consoleSubfolder: String?): Map<String, String> =
         runCatching {
+            if (StorageUriUtils.isFileUri(romRootUri)) {
+                val rootDir = StorageUriUtils.fileFromUriString(romRootUri) ?: return@runCatching emptyMap()
+                val videosDir = rootDir.listFiles()?.firstOrNull {
+                    it.isDirectory && it.name.equals("videos", ignoreCase = true)
+                } ?: return@runCatching emptyMap()
+                return@runCatching listVideosInFileDir(videosDir, consoleSubfolder)
+            }
+
             val rootUri = Uri.parse(romRootUri)
             val rootDoc = DocumentFile.fromTreeUri(context, rootUri) ?: return@runCatching emptyMap()
             val videosDir = rootDoc.listFiles().firstOrNull {
@@ -136,5 +181,25 @@ class VideoSnapResolver(private val context: Context) {
             targetDir.listFiles()
                 .filter { it.isFile && !it.name.isNullOrBlank() && VideoSnapMatcher.isSupportedVideoFile(it.name!!) }
                 .associate { it.name!! to it.uri.toString() }
+        }.getOrDefault(emptyMap())
+
+    private fun listVideosInFileDir(videosDir: File, consoleSubfolder: String?): Map<String, String> =
+        runCatching {
+            val targetDir = if (consoleSubfolder != null) {
+                videosDir.listFiles()?.firstOrNull {
+                    it.isDirectory && it.name.equals(consoleSubfolder, ignoreCase = true)
+                } ?: return@runCatching emptyMap()
+            } else {
+                videosDir
+            }
+            listVideosDirectlyInFileDir(targetDir)
+        }.getOrDefault(emptyMap())
+
+    private fun listVideosDirectlyInFileDir(targetDir: File): Map<String, String> =
+        runCatching {
+            if (!targetDir.isDirectory) return@runCatching emptyMap()
+            targetDir.listFiles().orEmpty()
+                .filter { it.isFile && it.name.isNotBlank() && VideoSnapMatcher.isSupportedVideoFile(it.name) }
+                .associate { it.name to StorageUriUtils.fileToUriString(it) }
         }.getOrDefault(emptyMap())
 }

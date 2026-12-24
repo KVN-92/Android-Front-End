@@ -7,6 +7,7 @@ import com.kvn92.androidfrontend.core.di.Pass1PreviewCatalog
 import com.kvn92.androidfrontend.core.input.ControllerCommand
 import com.kvn92.androidfrontend.core.input.HapticFeedbackController
 import com.kvn92.androidfrontend.core.system.AndroidSystemBridge
+import com.kvn92.androidfrontend.core.system.AppStorageManager
 import com.kvn92.androidfrontend.core.system.EmulatorLaunchResult
 import com.kvn92.androidfrontend.core.system.EmulatorLauncher
 import com.kvn92.androidfrontend.core.system.EmulatorPresetCatalog
@@ -101,6 +102,7 @@ class LibraryViewModel(
     private val shortcutDao: ShortcutDao,
     private val systemBridge: AndroidSystemBridge,
     private val preferencesDataSource: LauncherPreferencesDataSource,
+    private val appStorageManager: AppStorageManager,
     private val emulatorLauncher: EmulatorLauncher,
     private val playSessionTracker: PlaySessionTracker,
     private val artworkScraper: LayeredArtworkScraper,
@@ -156,7 +158,8 @@ class LibraryViewModel(
                 preferencesDataSource.preferencesFlow,
                 previewFavoriteOverrides,
                 emulatorProfileDao.observeAll(),
-                collectionsFlow
+                collectionsFlow,
+                appStorageManager.storageState
             ) { values ->
                 @Suppress("UNCHECKED_CAST")
                 val dbConsoles = values[0] as List<com.kvn92.androidfrontend.data.local.entity.ConsoleEntity>
@@ -215,7 +218,7 @@ class LibraryViewModel(
                     focusedCollectionIndex = safeColIdx,
                     columns = prefs.layoutDensity.compactGridColumns,
                     layoutDensity = prefs.layoutDensity,
-                    romRootFolderUri = prefs.romRootFolderUri,
+                    romRootFolderUri = appStorageManager.resolveEffectiveRomFolderUri(prefs.romRootFolderUri),
                     showPreviewPlaceholders = false,
                     hasScannedLibrary = hasScanned,
                     actionMenuGame = menuGame,
@@ -846,7 +849,13 @@ class LibraryViewModel(
         if (inputStream == null) return
         viewModelScope.launch {
             val game = gameDao.getById(gameId) ?: return@launch
-            val cacheKey = "${slot.keyPrefix}:${gameId}"
+            val esdeSystem = com.kvn92.androidfrontend.core.system.EsdeNaming.systemFolderForConsoleId(game.consoleId)
+            val romStem = com.kvn92.androidfrontend.core.system.EsdeNaming.extractRomStem(game.romUri, game.title)
+            val cacheKey = com.kvn92.androidfrontend.core.system.EsdeNaming.customMediaCacheKey(
+                mediaType = slot.esdeMediaType,
+                esdeSystem = esdeSystem,
+                romStem = romStem
+            )
             runCatching {
                 inputStream.use { stream ->
                     artworkDiskCache.importFromStream(cacheKey, stream)
@@ -897,7 +906,16 @@ class LibraryViewModel(
     fun resetCustomMedia(gameId: String) {
         viewModelScope.launch {
             val game = gameDao.getById(gameId) ?: return@launch
+            val esdeSystem = com.kvn92.androidfrontend.core.system.EsdeNaming.systemFolderForConsoleId(game.consoleId)
+            val romStem = com.kvn92.androidfrontend.core.system.EsdeNaming.extractRomStem(game.romUri, game.title)
             LocalArtSlot.entries.forEach { slot ->
+                artworkDiskCache.deleteKey(
+                    com.kvn92.androidfrontend.core.system.EsdeNaming.customMediaCacheKey(
+                        mediaType = slot.esdeMediaType,
+                        esdeSystem = esdeSystem,
+                        romStem = romStem
+                    )
+                )
                 artworkDiskCache.deleteKey("${slot.keyPrefix}:$gameId")
             }
             val clearedBox = if (ArtworkDiskCache.isCustomArtworkUri(game.boxArtUrl)) null else game.boxArtUrl
@@ -1043,9 +1061,11 @@ class LibraryViewModel(
         viewModelScope.launch {
             val targetUri = overrideRomUri ?: game.romUri
             val gameToLaunch = if (targetUri?.startsWith("romm://") == true) {
-                val targetRoot = preferencesDataSource.preferencesFlow.first().romRootFolderUri
+                val targetRoot = appStorageManager.resolveEffectiveRomFolderUri(
+                    preferencesDataSource.preferencesFlow.first().romRootFolderUri
+                )
                 if (targetRoot.isNullOrBlank()) {
-                    coordinator.postMessage("Select a ROM root folder in Settings before downloading from RomM.")
+                    coordinator.postMessage("Grant storage access in Settings to use /ConsoleFrontEnd/ROMs, or select a custom ROM folder.")
                     return@launch
                 }
                 val parsed = RommJsonParser.parseCloudRomUri(targetUri)
@@ -1286,8 +1306,8 @@ class LibraryViewModel(
             preview ?: FocusedItemPreview(
                 hub = LauncherHub.LIBRARY,
                 title = "ROM Library",
-                subtitle = if (state.romRootFolderUri != null) "Folder configured" else "Choose a ROM folder",
-                description = "Pick a ROM root folder or sync RomM in Settings to fill your library.",
+                subtitle = if (state.romRootFolderUri != null) "Folder configured" else "Grant storage or pick folder",
+                description = "Drop ROMs into /ConsoleFrontEnd/ROMs, pick a custom folder, or sync RomM in Settings.",
                 badgeText = "LIB"
             )
         )

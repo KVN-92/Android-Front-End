@@ -838,10 +838,18 @@ private fun QuickControlsTabBody(
             )
         }
 
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             LauncherHub.entries.forEach { hub ->
                 val selected = hub == uiState.activeHub
                 val thisAccent = ConsolePlatformPalette.forHub(hub).primaryAccent
+                val shortLabel = when (hub) {
+                    LauncherHub.LIBRARY -> "Lib"
+                    LauncherHub.APPS -> "Apps"
+                    LauncherHub.ROMM -> "RomM"
+                    LauncherHub.RETRO_ACHIEVEMENTS -> "RA"
+                    LauncherHub.DOWNLOADS -> "DL"
+                    LauncherHub.SETTINGS -> "Set"
+                }
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -853,10 +861,11 @@ private fun QuickControlsTabBody(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = hub.label,
+                        text = shortLabel,
                         style = MaterialTheme.typography.labelSmall,
                         color = if (selected) LauncherColors.TextPrimary else LauncherColors.TextSecondary,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

@@ -33,9 +33,10 @@ import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.BatteryStd
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.BrightnessMedium
-import androidx.compose.material.icons.rounded.Cast
+import androidx.compose.material.icons.rounded.CloudSync
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.FilterList
-import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Wifi
@@ -666,9 +667,10 @@ private fun BladeQuickActionRow(
 }
 
 private fun hubIcon(hub: LauncherHub): ImageVector = when (hub) {
-    LauncherHub.HOME -> Icons.Rounded.Home
     LauncherHub.LIBRARY -> Icons.Rounded.SportsEsports
     LauncherHub.APPS -> Icons.Rounded.Apps
-    LauncherHub.STREAMING -> Icons.Rounded.Cast
+    LauncherHub.ROMM -> Icons.Rounded.CloudSync
+    LauncherHub.RETRO_ACHIEVEMENTS -> Icons.Rounded.EmojiEvents
+    LauncherHub.DOWNLOADS -> Icons.Rounded.Download
     LauncherHub.SETTINGS -> Icons.Rounded.Settings
 }

@@ -4,6 +4,9 @@ import android.content.Context
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import com.kvn92.androidfrontend.core.cache.ArtworkDiskCache
+import com.kvn92.androidfrontend.core.system.AppStorageLayout
+import com.kvn92.androidfrontend.core.system.EsdeNaming
+import com.kvn92.androidfrontend.core.system.StorageUriUtils
 import com.kvn92.androidfrontend.core.json.SimpleJson
 import com.kvn92.androidfrontend.core.json.arr
 import com.kvn92.androidfrontend.core.json.boolVal
@@ -28,6 +31,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import java.io.File
+import java.io.FileOutputStream
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -342,7 +347,75 @@ class HttpRommClient(
                 val detail = fetchRomDetail(romId)
                 val fileName = detail.fileName
                 val title = detail.title
-                val folderSlug = detail.consoleId
+                val folderSlug = consoleCatalog.esdeFolderForConsoleId(detail.consoleId)
+
+                val encodedName = LibretroThumbnailUrlBuilder.encodePathSegment(fileName)
+                val downloadUrl = "$url/api/roms/$romId/content/$encodedName"
+                val request = authedRequest(downloadUrl).get().build()
+
+                if (StorageUriUtils.isFileUri(targetFolderUri)) {
+                    val rootDir = StorageUriUtils.fileFromUriString(targetFolderUri)
+                        ?: error("Default ROM folder path is invalid.")
+                    if (!rootDir.exists() && !rootDir.mkdirs()) {
+                        error("Could not create ${rootDir.absolutePath}. Check storage access in Settings.")
+                    }
+                    if (!rootDir.canWrite()) {
+                        error("No write permission for ${rootDir.absolutePath}. Check storage access in Settings.")
+                    }
+                    val systemDir = File(rootDir, folderSlug).apply { mkdirs() }
+                    val targetFile = File(systemDir, fileName)
+                    val partFile = File(systemDir, "$fileName.part")
+                    if (partFile.exists()) partFile.delete()
+
+                    httpClient.newCall(request).execute().use { response ->
+                        if (!response.isSuccessful) {
+                            when (response.code) {
+                                401 -> error("Invalid or expired RomM API token.")
+                                403 -> error("RomM token lacks permission to download ROMs.")
+                                else -> error("RomM download failed (HTTP ${response.code}).")
+                            }
+                        }
+                        val body = response.body ?: error("RomM returned an empty ROM file.")
+                        val totalBytes = body.contentLength()
+                        try {
+                            FileOutputStream(partFile).use { output ->
+                                body.byteStream().use { input ->
+                                    val buffer = ByteArray(32 * 1024)
+                                    var copied = 0L
+                                    var lastPct = -1
+                                    while (true) {
+                                        val read = input.read(buffer)
+                                        if (read <= 0) break
+                                        output.write(buffer, 0, read)
+                                        copied += read
+                                        if (totalBytes > 0L) {
+                                            val pct = ((copied * 100L) / totalBytes).toInt()
+                                            if (pct != lastPct) {
+                                                lastPct = pct
+                                                _downloadState.value = RommDownloadState.Downloading(
+                                                    title = title,
+                                                    progressFraction = (copied.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+                                                )
+                                            }
+                                        }
+                                    }
+                                    output.flush()
+                                }
+                            }
+                            if (targetFile.exists()) targetFile.delete()
+                            if (!partFile.renameTo(targetFile)) {
+                                partFile.copyTo(targetFile, overwrite = true)
+                                partFile.delete()
+                            }
+                        } catch (t: Throwable) {
+                            runCatching { partFile.delete() }
+                            throw t
+                        }
+                    }
+
+                    _downloadState.value = RommDownloadState.Idle
+                    return@runCatching StorageUriUtils.fileToUriString(targetFile)
+                }
 
                 val rootUri = Uri.parse(targetFolderUri)
                 val rootDoc = DocumentFile.fromTreeUri(context, rootUri)
@@ -358,10 +431,6 @@ class HttpRommClient(
                 systemDir.findFile(fileName)?.takeIf { it.isFile }?.delete()
                 val targetDoc = systemDir.createFile("application/octet-stream", fileName)
                     ?: error("Could not create '$fileName' inside '$folderSlug'.")
-
-                val encodedName = LibretroThumbnailUrlBuilder.encodePathSegment(fileName)
-                val downloadUrl = "$url/api/roms/$romId/content/$encodedName"
-                val request = authedRequest(downloadUrl).get().build()
 
                 httpClient.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) {
@@ -419,7 +488,12 @@ class HttpRommClient(
         runCatching {
             val detail = fetchRomDetail(romId)
             val coverUrl = detail.coverUrl ?: return@runCatching
-            cacheAuthenticatedCover(coverUrl, "box:romm_$romId")
+            val esdeSystem = consoleCatalog.esdeFolderForConsoleId(detail.consoleId)
+            val romStem = EsdeNaming.extractRomStem(detail.fileName, detail.title)
+            cacheAuthenticatedCover(
+                coverUrl,
+                EsdeNaming.mediaCacheKey(AppStorageLayout.ESDE_MEDIA_COVERS, esdeSystem, romStem)
+            )
             Unit
         }
     }
@@ -463,8 +537,14 @@ class HttpRommClient(
                     val preservedRomUri = previous?.romUri?.takeIf { !it.startsWith("romm://") }
                         ?: remoteGame.romUri
 
-                    val cachedKey = "box:romm_${record.romId}"
-                    val existingLocalBox = previous?.boxArtUrl?.takeIf { it.startsWith("file://") }
+                    val esdeSystem = consoleCatalog.esdeFolderForConsoleId(remoteGame.consoleId)
+                    val romStem = EsdeNaming.extractRomStem(preservedRomUri, remoteGame.title)
+                    val cachedKey = EsdeNaming.mediaCacheKey(
+                        AppStorageLayout.ESDE_MEDIA_COVERS,
+                        esdeSystem,
+                        romStem
+                    )
+                    val existingLocalBox = previous?.boxArtUrl?.takeIf { ArtworkDiskCache.isLocalArtworkUri(it) }
                         ?: diskCache.getCachedUri(cachedKey)
                     val remoteCover = remoteGame.boxArtUrl
 

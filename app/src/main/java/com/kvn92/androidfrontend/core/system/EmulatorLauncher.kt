@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import androidx.core.content.FileProvider
 import com.kvn92.androidfrontend.data.local.dao.EmulatorProfileDao
 import com.kvn92.androidfrontend.data.local.entity.toModel
 import com.kvn92.androidfrontend.data.model.EmulatorProfile
@@ -57,8 +58,8 @@ class EmulatorLauncher(
         if (romUriString.isNullOrBlank()) {
             return EmulatorLaunchResult.Failed("No ROM file path is linked to ${game.displayTitle}.")
         }
-        val romUri = runCatching { Uri.parse(romUriString) }.getOrElse {
-            return EmulatorLaunchResult.Failed("The ROM link for ${game.displayTitle} is invalid.")
+        val (shareableUri, rawFilePath) = resolveLaunchUri(romUriString).getOrElse { err ->
+            return EmulatorLaunchResult.Failed(err.message ?: "The ROM link for ${game.displayTitle} is invalid.")
         }
 
         val consoleName = consoleCatalog.getSpecById(game.consoleId)?.info?.name
@@ -108,8 +109,8 @@ class EmulatorLauncher(
             installedProfile.displayName
         }
 
-        val primaryIntent = buildPrimaryIntent(installedProfile, meta, romUri, game.displayTitle)
-        grantUriSafely(installedProfile.packageName, romUri)
+        val primaryIntent = buildPrimaryIntent(installedProfile, meta, shareableUri, rawFilePath, game.displayTitle)
+        grantUriSafely(installedProfile.packageName, shareableUri)
 
         val primaryStarted = runCatching {
             context.startActivity(primaryIntent)
@@ -125,9 +126,9 @@ class EmulatorLauncher(
 
         // Safe fallback: ACTION_VIEW scoped to the target package with read grant.
         val fallbackIntent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(romUri, "*/*")
+            setDataAndType(shareableUri, "*/*")
             setPackage(installedProfile.packageName)
-            clipData = ClipData.newUri(context.contentResolver, game.displayTitle, romUri)
+            clipData = ClipData.newUri(context.contentResolver, game.displayTitle, shareableUri)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
 
@@ -170,13 +171,32 @@ class EmulatorLauncher(
         }
     }
 
+    private fun resolveLaunchUri(romUriString: String): Result<Pair<Uri, String?>> = runCatching {
+        if (StorageUriUtils.isFileUri(romUriString)) {
+            val file = StorageUriUtils.fileFromUriString(romUriString)
+                ?: error("Could not resolve local ROM path.")
+            if (!file.exists()) {
+                error("ROM file could not be found at ${file.name}. Re-scan your ROM folder.")
+            }
+            val contentUri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                file
+            )
+            contentUri to file.absolutePath
+        } else {
+            Uri.parse(romUriString) to null
+        }
+    }
+
     private fun buildPrimaryIntent(
         profile: EmulatorProfile,
         meta: EmulatorLaunchMeta,
-        romUri: Uri,
+        shareableUri: Uri,
+        rawFilePath: String?,
         title: String
     ): Intent {
-        val clip = ClipData.newUri(context.contentResolver, title, romUri)
+        val clip = ClipData.newUri(context.contentResolver, title, shareableUri)
         val baseFlags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION
         return when (meta.strategy) {
             EmulatorLaunchMeta.STRATEGY_RETROARCH -> Intent(Intent.ACTION_MAIN).apply {
@@ -184,7 +204,7 @@ class EmulatorLauncher(
                     profile.packageName,
                     profile.activityName ?: "com.retroarch.browser.retroactivity.RetroActivityFuture"
                 )
-                putExtra("ROM", romUri.toString())
+                putExtra("ROM", rawFilePath ?: shareableUri.toString())
                 if (!meta.retroArchCore.isNullOrBlank()) {
                     putExtra("LIBRETRO", "/data/user/0/${profile.packageName}/cores/${meta.retroArchCore}_libretro_android.so")
                 }
@@ -197,7 +217,7 @@ class EmulatorLauncher(
                     profile.packageName,
                     profile.activityName ?: "org.dolphinemu.dolphinemu.ui.main.EmulationActivity"
                 )
-                putExtra("AutoStartFile", romUri.toString())
+                putExtra("AutoStartFile", shareableUri.toString())
                 clipData = clip
                 addFlags(baseFlags)
             }
@@ -206,7 +226,7 @@ class EmulatorLauncher(
                     profile.packageName,
                     profile.activityName ?: "com.github.stenzek.duckstation.EmulationActivity"
                 )
-                putExtra("bootPath", romUri.toString())
+                putExtra("bootPath", shareableUri.toString())
                 clipData = clip
                 addFlags(baseFlags)
             }
@@ -215,7 +235,7 @@ class EmulatorLauncher(
                     profile.packageName,
                     profile.activityName ?: "xyz.aethersx2.android.EmulationActivity"
                 )
-                putExtra("bootPath", romUri.toString())
+                putExtra("bootPath", shareableUri.toString())
                 clipData = clip
                 addFlags(baseFlags)
             }
@@ -224,7 +244,7 @@ class EmulatorLauncher(
                     profile.packageName,
                     profile.activityName ?: "org.ppsspp.ppsspp.PpssppActivity"
                 )
-                data = romUri
+                data = shareableUri
                 clipData = clip
                 addFlags(baseFlags)
             }
@@ -237,15 +257,15 @@ class EmulatorLauncher(
                     setPackage(profile.packageName)
                 }
                 if (!meta.customUriExtraKey.isNullOrBlank()) {
-                    putExtra(meta.customUriExtraKey, romUri.toString())
+                    putExtra(meta.customUriExtraKey, shareableUri.toString())
                 } else {
-                    data = romUri
+                    data = shareableUri
                 }
                 clipData = clip
                 addFlags(baseFlags)
             }
             else -> Intent(Intent.ACTION_VIEW).apply {
-                data = romUri
+                data = shareableUri
                 setPackage(profile.packageName)
                 clipData = clip
                 addFlags(baseFlags)

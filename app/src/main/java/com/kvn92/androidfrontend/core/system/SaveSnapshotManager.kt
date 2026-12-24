@@ -15,6 +15,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.io.OutputStream
 import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
@@ -211,64 +214,80 @@ class SaveSnapshotManager(
         includeLauncherBackup: Boolean
     ): Result<SaveSnapshotSummary> = withContext(Dispatchers.IO) {
         runCatching {
-            val folders = getSaveFolders()
-            if (folders.isEmpty() && !includeLauncherBackup) {
-                error("Add at least one emulator save folder first.")
-            }
-
-            val manifest = SaveZipManifest(
-                exportedAtEpochMs = System.currentTimeMillis(),
-                folders = folders.map { SaveZipManifestEntry(it.id, it.label, it.consoleId) }
-            )
-
-            var filesWritten = 0
-            var totalBytes = 0L
-
             val outputStream = context.contentResolver.openOutputStream(targetUri)
                 ?: error("Could not create snapshot ZIP at the selected location.")
+            exportSnapshotToStream(outputStream, includeLauncherBackup)
+        }
+    }
 
-            outputStream.use { rawOut ->
-                ZipOutputStream(rawOut).use { zos ->
-                    val manifestBytes = SaveZipManifestCodec.encodeManifest(manifest)
-                        .toByteArray(Charsets.UTF_8)
-                    zos.putNextEntry(ZipEntry(SaveZipManifestCodec.MANIFEST_ENTRY_NAME))
-                    zos.write(manifestBytes)
+    suspend fun exportSnapshotToFile(
+        targetFile: File,
+        includeLauncherBackup: Boolean
+    ): Result<SaveSnapshotSummary> = withContext(Dispatchers.IO) {
+        runCatching {
+            targetFile.parentFile?.let { if (!it.exists()) it.mkdirs() }
+            exportSnapshotToStream(FileOutputStream(targetFile), includeLauncherBackup)
+        }
+    }
+
+    private suspend fun exportSnapshotToStream(
+        outputStream: OutputStream,
+        includeLauncherBackup: Boolean
+    ): SaveSnapshotSummary {
+        val folders = getSaveFolders()
+        if (folders.isEmpty() && !includeLauncherBackup) {
+            error("Add at least one emulator save folder first.")
+        }
+
+        val manifest = SaveZipManifest(
+            exportedAtEpochMs = System.currentTimeMillis(),
+            folders = folders.map { SaveZipManifestEntry(it.id, it.label, it.consoleId) }
+        )
+
+        var filesWritten = 0
+        var totalBytes = 0L
+
+        outputStream.use { rawOut ->
+            ZipOutputStream(rawOut).use { zos ->
+                val manifestBytes = SaveZipManifestCodec.encodeManifest(manifest)
+                    .toByteArray(Charsets.UTF_8)
+                zos.putNextEntry(ZipEntry(SaveZipManifestCodec.MANIFEST_ENTRY_NAME))
+                zos.write(manifestBytes)
+                zos.closeEntry()
+                totalBytes += manifestBytes.size
+
+                if (includeLauncherBackup) {
+                    val backupJson = backupManager.buildBackupJsonString()
+                    val backupBytes = backupJson.toByteArray(Charsets.UTF_8)
+                    zos.putNextEntry(ZipEntry(SaveZipManifestCodec.BACKUP_ENTRY_NAME))
+                    zos.write(backupBytes)
                     zos.closeEntry()
-                    totalBytes += manifestBytes.size
+                    totalBytes += backupBytes.size
+                    filesWritten++
+                }
 
-                    if (includeLauncherBackup) {
-                        val backupJson = backupManager.buildBackupJsonString()
-                        val backupBytes = backupJson.toByteArray(Charsets.UTF_8)
-                        zos.putNextEntry(ZipEntry(SaveZipManifestCodec.BACKUP_ENTRY_NAME))
-                        zos.write(backupBytes)
-                        zos.closeEntry()
-                        totalBytes += backupBytes.size
-                        filesWritten++
-                    }
-
-                    for (folder in folders) {
-                        val tree = DocumentFile.fromTreeUri(context, Uri.parse(folder.treeUri))
-                            ?: continue
-                        val folderResult = writeDirectoryToZip(
-                            zos = zos,
-                            dir = tree,
-                            relativePrefix = "${SaveZipManifestCodec.SAVES_PREFIX}${folder.id}",
-                            maxFilesRemaining = MAX_FILES - filesWritten,
-                            maxBytesRemaining = MAX_TOTAL_BYTES - totalBytes
-                        )
-                        filesWritten += folderResult.first
-                        totalBytes += folderResult.second
-                    }
+                for (folder in folders) {
+                    val tree = DocumentFile.fromTreeUri(context, Uri.parse(folder.treeUri))
+                        ?: continue
+                    val folderResult = writeDirectoryToZip(
+                        zos = zos,
+                        dir = tree,
+                        relativePrefix = "${SaveZipManifestCodec.SAVES_PREFIX}${folder.id}",
+                        maxFilesRemaining = MAX_FILES - filesWritten,
+                        maxBytesRemaining = MAX_TOTAL_BYTES - totalBytes
+                    )
+                    filesWritten += folderResult.first
+                    totalBytes += folderResult.second
                 }
             }
-
-            SaveSnapshotSummary(
-                foldersIncluded = folders.size,
-                filesProcessed = filesWritten,
-                totalBytes = totalBytes,
-                includedBackupJson = includeLauncherBackup
-            )
         }
+
+        return SaveSnapshotSummary(
+            foldersIncluded = folders.size,
+            filesProcessed = filesWritten,
+            totalBytes = totalBytes,
+            includedBackupJson = includeLauncherBackup
+        )
     }
 
     suspend fun restoreSnapshotZip(sourceUri: Uri): Result<SaveSnapshotSummary> =

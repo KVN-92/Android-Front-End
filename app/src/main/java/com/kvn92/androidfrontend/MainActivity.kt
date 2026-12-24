@@ -1,9 +1,11 @@
 package com.kvn92.androidfrontend
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -65,6 +67,28 @@ class MainActivity : ComponentActivity() {
             container.systemBridge.persistSafFolderPermission(uri)
             container.settingsViewModel.onRomFolderSelected(uri.toString())
         }
+    }
+
+    private val artworkFolderPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            container.systemBridge.persistSafFolderPermission(uri)
+            container.settingsViewModel.onArtworkFolderSelected(uri.toString())
+        }
+    }
+
+    private val legacyStoragePermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        container.onStorageAccessRefreshed()
+        container.sessionCoordinator.postMessage(
+            if (granted) {
+                "Storage access granted. Created /ConsoleFrontEnd folders."
+            } else {
+                "Storage permission denied. You can still pick custom SAF folders in Settings."
+            }
+        )
     }
 
     private val backupExportLauncher = registerForActivityResult(
@@ -232,8 +256,25 @@ class MainActivity : ComponentActivity() {
                             container.systemBridge.openHomeSettingsFallback()
                         }
                     }
+                    SettingsUiEffect.RequestAllFilesStorageAccess -> {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            if (!container.appStorageManager.openAllFilesAccessSettings()) {
+                                container.sessionCoordinator.postMessage("Storage access settings unavailable on this device.")
+                            }
+                        } else {
+                            runCatching {
+                                legacyStoragePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                            }.onFailure {
+                                container.sessionCoordinator.postMessage("Storage permission dialog unavailable on this device.")
+                            }
+                        }
+                    }
                     SettingsUiEffect.LaunchSafFolderPicker -> {
                         runCatching { safFolderPickerLauncher.launch(null) }
+                            .onFailure { container.sessionCoordinator.postMessage("Folder picker unavailable on this device.") }
+                    }
+                    SettingsUiEffect.LaunchArtworkFolderPicker -> {
+                        runCatching { artworkFolderPickerLauncher.launch(null) }
                             .onFailure { container.sessionCoordinator.postMessage("Folder picker unavailable on this device.") }
                     }
                     SettingsUiEffect.OpenUnknownSourcesSettings -> {
@@ -370,8 +411,8 @@ class MainActivity : ComponentActivity() {
         container.systemBridge.refreshStatus()
         container.dualScreenEngine.updateConfiguration(resources.configuration)
         container.dualScreenEngine.refreshOverlayPermission()
+        container.onStorageAccessRefreshed()
         container.appsViewModel.refreshInstalledApps()
-        container.streamingViewModel.refreshClients()
         container.refreshEmulatorProfiles()
         lifecycleScope.launch {
             val minutes = container.playSessionTracker.finishActiveSessionIfAny()

@@ -47,7 +47,7 @@ class StartupSafetyTest {
     }
 
     @Test
-    fun sessionCoordinator_forwardsLbRbToActiveHubAndSwitchesPagesViaLeftBlade() = runTest {
+    fun sessionCoordinator_startsOnLibraryAndSwitchesPagesInExactOrderViaLeftBlade() = runTest {
         val context = ContextWrapper(null)
         val inputRouter = ControllerInputRouter(clockMs = { 100L })
         val haptics = HapticFeedbackController(context)
@@ -61,21 +61,34 @@ class StartupSafetyTest {
                 scope = coordinatorScope
             )
 
-            var homeActivated = false
+            assertEquals(
+                listOf(
+                    LauncherHub.LIBRARY,
+                    LauncherHub.APPS,
+                    LauncherHub.ROMM,
+                    LauncherHub.RETRO_ACHIEVEMENTS,
+                    LauncherHub.DOWNLOADS,
+                    LauncherHub.SETTINGS
+                ),
+                LauncherHub.entries
+            )
+            assertEquals(LauncherHub.LIBRARY, coordinator.activeHub.value)
+
+            var libraryActivated = false
             var secondaryReceived: ControllerCommand? = null
             coordinator.registerHandler(
-                LauncherHub.HOME,
+                LauncherHub.LIBRARY,
                 object : HubInputHandler {
                     override fun onDirectionOrConfirm(command: ControllerCommand) = Unit
                     override fun onSecondaryAction(command: ControllerCommand) {
                         secondaryReceived = command
                     }
                     override fun onHubActivated() {
-                        homeActivated = true
+                        libraryActivated = true
                         coordinator.publishFocusedPreview(
                             FocusedItemPreview(
-                                hub = LauncherHub.HOME,
-                                title = "Home Ready",
+                                hub = LauncherHub.LIBRARY,
+                                title = "Library Ready",
                                 subtitle = "Startup Test",
                                 description = "Verified startup initialization order."
                             )
@@ -84,20 +97,20 @@ class StartupSafetyTest {
                 }
             )
 
-            // LB/RB (NEXT_HUB/PREV_HUB) must NOT change top-level hub anymore; forwarded to active hub
+            // LB/RB (NEXT_HUB/PREV_HUB) forwarded to active hub
             inputRouter.emitVirtual(ControllerCommand.NEXT_HUB)
             runCurrent()
-            assertTrue(homeActivated)
-            assertEquals(LauncherHub.HOME, coordinator.activeHub.value)
+            assertTrue(libraryActivated)
+            assertEquals(LauncherHub.LIBRARY, coordinator.activeHub.value)
             assertEquals(ControllerCommand.NEXT_HUB, secondaryReceived)
-            assertEquals("Home Ready", coordinator.focusedPreview.value?.title)
+            assertEquals("Library Ready", coordinator.focusedPreview.value?.title)
 
-            // START opens Left Blade on Pages tab with current hub focused
+            // START opens Left Blade on Pages tab with Library focused
             inputRouter.emitVirtual(ControllerCommand.TOGGLE_QUICK_PANEL)
             runCurrent()
             assertTrue(coordinator.isQuickPanelOpen.value)
             assertEquals(LeftBladeTab.PAGES, coordinator.leftBladeTab.value)
-            assertEquals(LauncherHub.HOME.ordinal, coordinator.leftBladePageFocusedIndex.value)
+            assertEquals(LauncherHub.LIBRARY.ordinal, coordinator.leftBladePageFocusedIndex.value)
 
             // LT/RT swaps between Pages and Quick Settings blades
             inputRouter.emitVirtual(ControllerCommand.TRIGGER_R2)
@@ -107,11 +120,11 @@ class StartupSafetyTest {
             runCurrent()
             assertEquals(LeftBladeTab.PAGES, coordinator.leftBladeTab.value)
 
-            // MOVE_DOWN + CONFIRM selects Library and closes the Left Blade
+            // MOVE_DOWN + CONFIRM selects Apps (2nd page) and closes the Left Blade
             inputRouter.emitVirtual(ControllerCommand.MOVE_DOWN)
             inputRouter.emitVirtual(ControllerCommand.CONFIRM)
             runCurrent()
-            assertEquals(LauncherHub.LIBRARY, coordinator.activeHub.value)
+            assertEquals(LauncherHub.APPS, coordinator.activeHub.value)
             assertFalse(coordinator.isQuickPanelOpen.value)
         } finally {
             coordinatorScope.cancel()

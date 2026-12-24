@@ -1,10 +1,11 @@
 package com.kvn92.androidfrontend.data.remote.impl
 
+import com.kvn92.androidfrontend.core.system.EsdeNaming
 import com.kvn92.androidfrontend.data.model.ConsoleInfo
 import com.kvn92.androidfrontend.data.remote.ConsoleCatalog
 
 /**
- * Extended platform specification pairing display metadata with SAF folder aliases,
+ * Extended platform specification pairing display metadata with SAF/ES-DE folder aliases,
  * ROM file extensions, and artwork lookup identifiers.
  */
 data class ConsolePlatformSpec(
@@ -12,7 +13,8 @@ data class ConsolePlatformSpec(
     val folderAliases: Set<String>,
     val romExtensions: Set<String>,
     val libretroSystemName: String,
-    val steamGridPlatformHint: String
+    val steamGridPlatformHint: String,
+    val esdeFolderName: String = EsdeNaming.systemFolderForConsoleId(info.id)
 )
 
 /**
@@ -327,6 +329,9 @@ class BuiltInConsoleCatalog : ConsoleCatalog {
 
     fun getSpecById(consoleId: String): ConsolePlatformSpec? =
         specsById[consoleId.lowercase()]
+
+    fun esdeFolderForConsoleId(consoleId: String): String =
+        getSpecById(consoleId)?.esdeFolderName ?: EsdeNaming.systemFolderForConsoleId(consoleId)
 
     fun findByFolderName(folderName: String): ConsolePlatformSpec? {
         val normalized = normalizeFolderKey(folderName)
