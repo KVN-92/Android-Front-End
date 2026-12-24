@@ -230,6 +230,23 @@ class RomDownloadQueueManager(
         )
     }
 
+    suspend fun cancelActiveAndQueued() {
+        val all = downloadQueueDao.getAllOnce().map(DownloadQueueEntity::toModel)
+        val targets = all.filter {
+            it.status == DownloadQueueStatus.DOWNLOADING ||
+                it.status == DownloadQueueStatus.QUEUED ||
+                it.status == DownloadQueueStatus.PAUSED
+        }
+        workerJob?.cancel()
+        activeItemId = null
+        targets.forEach { item ->
+            downloadQueueDao.deleteById(item.id)
+            item.partFilePath?.let { path ->
+                runCatching { File(path).delete() }
+            }
+        }
+    }
+
     private fun kickWorker() {
         scope.launch(Dispatchers.IO) {
             workerMutex.withLock {

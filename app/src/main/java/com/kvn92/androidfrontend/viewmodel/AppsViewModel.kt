@@ -13,15 +13,19 @@ import com.kvn92.androidfrontend.data.local.dao.CollectionDao
 import com.kvn92.androidfrontend.data.local.dao.ShortcutDao
 import com.kvn92.androidfrontend.data.local.entity.CollectionItemEntity
 import com.kvn92.androidfrontend.data.local.entity.toEntity
+import com.kvn92.androidfrontend.data.model.APP_DETAILS_DRAWER_ROW_COUNT
+import com.kvn92.androidfrontend.data.model.ActionDrawerTab
 import com.kvn92.androidfrontend.data.model.AlphabetBarState
 import com.kvn92.androidfrontend.data.model.AlphabetIndex
 import com.kvn92.androidfrontend.data.model.AppLaunchScreen
+import com.kvn92.androidfrontend.data.model.AppQuickDrawerRow
 import com.kvn92.androidfrontend.data.model.AppsGridLayoutMath
 import com.kvn92.androidfrontend.data.model.FocusedItemPreview
 import com.kvn92.androidfrontend.data.model.GameCollection
 import com.kvn92.androidfrontend.data.model.LauncherHub
 import com.kvn92.androidfrontend.data.model.LayoutDensityPreset
 import com.kvn92.androidfrontend.data.model.PreferredAppScreen
+import com.kvn92.androidfrontend.data.model.buildAppQuickDrawerRows
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -47,6 +51,7 @@ data class AppsUiState(
     val isLoading: Boolean = true,
     val collections: List<GameCollection> = emptyList(),
     val actionMenuApp: InstalledAppInfo? = null,
+    val actionDrawerTab: ActionDrawerTab = ActionDrawerTab.QUICK,
     val actionMenuFocusedIndex: Int = 0,
     val alphabetBar: AlphabetBarState = AlphabetBarState()
 )
@@ -219,15 +224,35 @@ class AppsViewModel(
         _uiState.update {
             it.copy(
                 actionMenuApp = app,
+                actionDrawerTab = ActionDrawerTab.QUICK,
                 actionMenuFocusedIndex = 0,
                 alphabetBar = it.alphabetBar.copy(isFocused = false)
             )
         }
-        haptics.confirm()
+        haptics.panelSlide(opening = true)
     }
 
     fun dismissAppActionMenu() {
-        _uiState.update { it.copy(actionMenuApp = null, actionMenuFocusedIndex = 0) }
+        _uiState.update {
+            it.copy(
+                actionMenuApp = null,
+                actionDrawerTab = ActionDrawerTab.QUICK,
+                actionMenuFocusedIndex = 0
+            )
+        }
+        haptics.panelSlide(opening = false)
+    }
+
+    fun selectAppDrawerTab(tab: ActionDrawerTab) {
+        if (_uiState.value.actionDrawerTab == tab) return
+        _uiState.update { it.copy(actionDrawerTab = tab, actionMenuFocusedIndex = 0) }
+        haptics.tick()
+    }
+
+    fun refreshFromMenu() {
+        haptics.confirm()
+        refreshInstalledApps()
+        coordinator.postMessage("Refreshed installed apps.")
     }
 
     fun togglePinnedToHome(app: InstalledAppInfo) {
@@ -259,8 +284,11 @@ class AppsViewModel(
         }
     }
 
-    fun cycleAppPreferredScreen(app: InstalledAppInfo) {
-        setAppPreferredScreen(app, app.shortcut.preferredScreen.next())
+    fun cycleAppPreferredScreen(app: InstalledAppInfo, forward: Boolean = true) {
+        val entries = PreferredAppScreen.entries
+        val cur = entries.indexOf(app.shortcut.preferredScreen).coerceAtLeast(0)
+        val next = entries[(cur + if (forward) 1 else -1 + entries.size) % entries.size]
+        setAppPreferredScreen(app, next)
     }
 
     fun toggleAppInCollection(collectionId: String, packageName: String) {
@@ -315,7 +343,7 @@ class AppsViewModel(
         val state = _uiState.value
         val menuApp = state.actionMenuApp
         if (menuApp != null) {
-            handleActionMenuCommand(command, menuApp, state.actionMenuFocusedIndex)
+            handleActionMenuCommand(command, state, menuApp)
             return
         }
         val count = state.filteredApps.size
@@ -365,38 +393,110 @@ class AppsViewModel(
 
     private fun handleActionMenuCommand(
         command: ControllerCommand,
-        app: InstalledAppInfo,
-        currentIndex: Int
+        state: AppsUiState,
+        app: InstalledAppInfo
     ) {
-        when (command) {
-            ControllerCommand.MOVE_UP,
-            ControllerCommand.MOVE_LEFT -> {
-                val next = (currentIndex - 1).coerceAtLeast(0)
-                if (next == currentIndex) haptics.boundaryThud() else haptics.tick()
-                _uiState.update { it.copy(actionMenuFocusedIndex = next) }
-            }
-            ControllerCommand.MOVE_DOWN,
-            ControllerCommand.MOVE_RIGHT -> {
-                val next = (currentIndex + 1).coerceAtMost(ACTION_MENU_LAST_INDEX)
-                if (next == currentIndex) haptics.boundaryThud() else haptics.tick()
-                _uiState.update { it.copy(actionMenuFocusedIndex = next) }
-            }
-            ControllerCommand.CONFIRM -> {
-                haptics.confirm()
-                when (currentIndex) {
-                    ACTION_MENU_LAUNCH_TOP -> launchFromMenuOnScreen(app, AppLaunchScreen.TOP_PRIMARY)
-                    ACTION_MENU_LAUNCH_BOTTOM -> launchFromMenuOnScreen(app, AppLaunchScreen.BOTTOM_SECONDARY)
-                    ACTION_MENU_CYCLE_PREFERRED -> cycleAppPreferredScreen(app)
-                    ACTION_MENU_TOGGLE_PIN -> togglePinnedToHome(app)
+        val currentIndex = state.actionMenuFocusedIndex
+        if (state.actionDrawerTab == ActionDrawerTab.QUICK) {
+            val rows = buildAppQuickDrawerRows(state.collections.map { it.id })
+            val maxIdx = (rows.size - 1).coerceAtLeast(0)
+            val safeIdx = currentIndex.coerceIn(0, maxIdx)
+            when (command) {
+                ControllerCommand.MOVE_UP -> {
+                    val next = (safeIdx - 1).coerceAtLeast(0)
+                    if (next == safeIdx) haptics.boundaryThud() else haptics.tick()
+                    _uiState.update { it.copy(actionMenuFocusedIndex = next) }
                 }
+                ControllerCommand.MOVE_DOWN -> {
+                    val next = (safeIdx + 1).coerceAtMost(maxIdx)
+                    if (next == safeIdx) haptics.boundaryThud() else haptics.tick()
+                    _uiState.update { it.copy(actionMenuFocusedIndex = next) }
+                }
+                ControllerCommand.MOVE_LEFT -> {
+                    if (rows.getOrNull(safeIdx) == AppQuickDrawerRow.AlwaysOpenOn) {
+                        haptics.tick()
+                        cycleAppPreferredScreen(app, forward = false)
+                    } else {
+                        haptics.boundaryThud()
+                    }
+                }
+                ControllerCommand.MOVE_RIGHT -> {
+                    if (rows.getOrNull(safeIdx) == AppQuickDrawerRow.AlwaysOpenOn) {
+                        haptics.tick()
+                        cycleAppPreferredScreen(app, forward = true)
+                    } else {
+                        haptics.boundaryThud()
+                    }
+                }
+                ControllerCommand.CONFIRM -> {
+                    when (val row = rows.getOrNull(safeIdx)) {
+                        AppQuickDrawerRow.LaunchTop -> {
+                            haptics.confirm()
+                            launchFromMenuOnScreen(app, AppLaunchScreen.TOP_PRIMARY)
+                        }
+                        AppQuickDrawerRow.LaunchBottom -> {
+                            haptics.confirm()
+                            launchFromMenuOnScreen(app, AppLaunchScreen.BOTTOM_SECONDARY)
+                        }
+                        AppQuickDrawerRow.AlwaysOpenOn -> {
+                            haptics.tick()
+                            cycleAppPreferredScreen(app, forward = true)
+                        }
+                        AppQuickDrawerRow.PinApp -> {
+                            haptics.confirm()
+                            togglePinnedToHome(app)
+                        }
+                        is AppQuickDrawerRow.Collection -> {
+                            haptics.confirm()
+                            toggleAppInCollection(row.collectionId, app.shortcut.packageName)
+                        }
+                        null -> Unit
+                    }
+                }
+                else -> Unit
             }
-            else -> Unit
+        } else {
+            val maxIdx = APP_DETAILS_DRAWER_ROW_COUNT - 1
+            val safeIdx = currentIndex.coerceIn(0, maxIdx)
+            when (command) {
+                ControllerCommand.MOVE_UP -> {
+                    val next = (safeIdx - 1).coerceAtLeast(0)
+                    if (next == safeIdx) haptics.boundaryThud() else haptics.tick()
+                    _uiState.update { it.copy(actionMenuFocusedIndex = next) }
+                }
+                ControllerCommand.MOVE_DOWN -> {
+                    val next = (safeIdx + 1).coerceAtMost(maxIdx)
+                    if (next == safeIdx) haptics.boundaryThud() else haptics.tick()
+                    _uiState.update { it.copy(actionMenuFocusedIndex = next) }
+                }
+                ControllerCommand.CONFIRM -> {
+                    when (safeIdx) {
+                        0 -> {
+                            haptics.confirm()
+                            setAppPreferredScreen(app, PreferredAppScreen.DEFAULT)
+                        }
+                        1 -> refreshFromMenu()
+                    }
+                }
+                else -> Unit
+            }
         }
     }
 
     override fun onSecondaryAction(command: ControllerCommand) {
         val state = _uiState.value
-        if (state.actionMenuApp != null) return
+        if (state.actionMenuApp != null) {
+            when (command) {
+                ControllerCommand.PREV_HUB -> selectAppDrawerTab(ActionDrawerTab.QUICK)
+                ControllerCommand.NEXT_HUB -> selectAppDrawerTab(ActionDrawerTab.DETAILS)
+                ControllerCommand.RIGHT_STICK_UP -> onDirectionOrConfirm(ControllerCommand.MOVE_UP)
+                ControllerCommand.RIGHT_STICK_DOWN -> onDirectionOrConfirm(ControllerCommand.MOVE_DOWN)
+                ControllerCommand.RIGHT_STICK_LEFT -> onDirectionOrConfirm(ControllerCommand.MOVE_LEFT)
+                ControllerCommand.RIGHT_STICK_RIGHT -> onDirectionOrConfirm(ControllerCommand.MOVE_RIGHT)
+                else -> Unit
+            }
+            return
+        }
         val count = state.filteredApps.size
         when (command) {
             ControllerCommand.RIGHT_STICK_UP -> onDirectionOrConfirm(ControllerCommand.MOVE_UP)
@@ -606,7 +706,7 @@ class AppsViewModel(
                     hub = LauncherHub.APPS,
                     title = app.shortcut.label,
                     subtitle = if (app.shortcut.isPinnedToHome) "Pinned Android ${if (app.shortcut.isGame) "Game" else "App"}" else if (app.shortcut.isGame) "Installed Android Game" else "Installed Android App",
-                    description = app.shortcut.packageName,
+                    description = "Launches directly from Console Front-End on your preferred display.",
                     badgeText = if (app.shortcut.isPinnedToHome) "PIN" else if (app.shortcut.isGame) "GAME" else "APP",
                     playTimeMinutes = app.shortcut.playTimeMinutes,
                     canLaunch = true,

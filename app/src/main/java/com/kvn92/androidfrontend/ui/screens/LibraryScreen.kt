@@ -4,15 +4,17 @@ import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,15 +30,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CollectionsBookmark
 import androidx.compose.material.icons.rounded.PushPin
@@ -59,25 +58,33 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import com.kvn92.androidfrontend.core.system.MultiDiscGrouper
+import com.kvn92.androidfrontend.data.model.ConsoleDecksLayoutMath
 import com.kvn92.androidfrontend.data.model.GamePlayStatus
 import com.kvn92.androidfrontend.data.model.GamesGridLayoutMath
 import com.kvn92.androidfrontend.data.model.LibraryFilterOption
+import com.kvn92.androidfrontend.data.model.LibraryLandingSection
 import com.kvn92.androidfrontend.data.model.SmartCollectionType
 import com.kvn92.androidfrontend.ui.components.AlphabetFastScrollBar
 import com.kvn92.androidfrontend.ui.components.AppShortcutCard
 import com.kvn92.androidfrontend.ui.components.ConsoleFolderCard
+import com.kvn92.androidfrontend.ui.components.ContinuePlayingCard
 import com.kvn92.androidfrontend.ui.components.GameBoxArtCard
-import com.kvn92.androidfrontend.ui.components.KeepGridItemVisible
 import com.kvn92.androidfrontend.ui.components.KeepListItemVisible
+import com.kvn92.androidfrontend.ui.components.LibrarySpotlightHeader
+import com.kvn92.androidfrontend.ui.components.consoleClickable
 import com.kvn92.androidfrontend.ui.theme.ConsolePlatformPalette
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
+import com.kvn92.androidfrontend.ui.theme.LocalConsoleTheme
 import com.kvn92.androidfrontend.ui.theme.LocalPlatformStyle
+import com.kvn92.androidfrontend.ui.theme.LocalReduceMotion
 import com.kvn92.androidfrontend.viewmodel.LibraryUiState
+import java.util.Locale
 
 @Composable
 fun LibraryScreen(
     uiState: LibraryUiState,
     onConsoleClick: (Int) -> Unit,
+    onContinueGameClick: (Int) -> Unit = {},
     onSurpriseMeClick: () -> Unit = {},
     onSmartCollectionClick: (SmartCollectionType) -> Unit,
     onCustomCollectionClick: (Int) -> Unit,
@@ -96,383 +103,637 @@ fun LibraryScreen(
     onBatchSetPlayStatus: (GamePlayStatus) -> Unit = {},
     onBatchScrapeArt: () -> Unit,
     onBatchAddToCollection: (String) -> Unit,
+    showFloatingPrompts: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val selectedConsole = uiState.selectedConsole
     val activeStyle = when {
         selectedConsole != null -> ConsolePlatformPalette.forConsoleId(selectedConsole.id)
-        uiState.isInDetailView -> ConsolePlatformPalette.defaultStyle
-        uiState.topSectionRow == 1 -> {
+        uiState.isInDetailView -> {
+            val game = uiState.gamesInConsole.getOrNull(uiState.focusedIndex)
+            ConsolePlatformPalette.forConsoleId(game?.consoleId)
+        }
+        uiState.landingSection == LibraryLandingSection.CONTINUE_PLAYING -> {
+            val game = uiState.continuePlayingGames.getOrNull(uiState.focusedContinueIndex)
+            ConsolePlatformPalette.forConsoleId(game?.consoleId)
+        }
+        uiState.landingSection == LibraryLandingSection.CONSOLE_DECKS -> {
             val focusedConsole = uiState.consoles.getOrNull(uiState.focusedIndex)
             ConsolePlatformPalette.forConsoleId(focusedConsole?.id)
         }
         else -> ConsolePlatformPalette.defaultStyle
     }
-    val consoleColumns = uiState.columns.coerceAtLeast(1)
-    val collectionsRowState = rememberLazyListState()
-    val consolesGridState = rememberLazyGridState()
-
+    val reduceMotion = LocalReduceMotion.current
     val showRightBar = uiState.isInDetailView && uiState.alphabetBar.visible
+    val bottomPadding = if (showFloatingPrompts) 34.dp else 8.dp
+
     CompositionLocalProvider(LocalPlatformStyle provides activeStyle) {
-        Column(
+        AnimatedContent(
+            targetState = uiState.isInDetailView,
+            transitionSpec = {
+                if (reduceMotion) {
+                    EnterTransition.None togetherWith ExitTransition.None
+                } else if (!initialState && targetState) {
+                    // Folder Depth Zoom IN (stepping forward into a Console Deck / Collection)
+                    (fadeIn(tween(190)) + scaleIn(tween(200, easing = FastOutSlowInEasing), initialScale = 0.94f))
+                        .togetherWith(fadeOut(tween(130)) + scaleOut(tween(160), targetScale = 1.05f))
+                } else {
+                    // Folder Depth Zoom OUT (stepping back out to the shelf)
+                    (fadeIn(tween(170)) + scaleIn(tween(180, easing = FastOutSlowInEasing), initialScale = 1.05f))
+                        .togetherWith(fadeOut(tween(120)) + scaleOut(tween(150), targetScale = 0.94f))
+                }
+            },
             modifier = modifier
                 .fillMaxSize()
-                .padding(start = 14.dp, end = if (showRightBar) 6.dp else 14.dp, top = 8.dp, bottom = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            if (!uiState.isInDetailView) {
-                KeepListItemVisible(
-                    state = collectionsRowState,
-                    focusedIndex = if (uiState.topSectionRow == 0) uiState.focusedCollectionIndex else -1
+                .padding(start = 14.dp, end = if (showRightBar) 6.dp else 14.dp, top = 8.dp, bottom = bottomPadding),
+            label = "libraryFolderDepthZoom"
+        ) { inDetail ->
+            if (!inDetail) {
+                LibraryLandingContent(
+                    uiState = uiState,
+                    activeAccent = activeStyle.primaryAccent,
+                    reduceMotion = reduceMotion,
+                    onContinueGameClick = onContinueGameClick,
+                    onSurpriseMeClick = onSurpriseMeClick,
+                    onSmartCollectionClick = onSmartCollectionClick,
+                    onCustomCollectionClick = onCustomCollectionClick,
+                    onCreateCollectionClick = onCreateCollectionClick,
+                    onConsoleClick = onConsoleClick
                 )
-                KeepGridItemVisible(
-                    state = consolesGridState,
-                    focusedIndex = if (uiState.topSectionRow == 1) uiState.focusedIndex else -1,
-                    columns = consoleColumns
-                )
-
-                // Dedicated Collections Strip (Surprise Me + Smart + Custom) — no page header
-                Text(
-                    text = "COLLECTIONS",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (uiState.topSectionRow == 0) activeStyle.primaryAccent else LauncherColors.TextMuted,
-                    modifier = Modifier.padding(start = 6.dp)
-                )
-                LazyRow(
-                    state = collectionsRowState,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(horizontal = 6.dp)
-                ) {
-                    item(key = "surprise_me_pill") {
-                        CollectionStripCard(
-                            label = "Surprise Me",
-                            countLabel = "Random",
-                            accent = LauncherColors.AccentAmber,
-                            pinned = false,
-                            focused = uiState.topSectionRow == 0 && uiState.focusedCollectionIndex == 0,
-                            isSurprise = true,
-                            onClick = onSurpriseMeClick
-                        )
-                    }
-                    val smartEntries = SmartCollectionType.entries
-                    itemsIndexed(smartEntries) { idx, smart ->
-                        val focused = uiState.topSectionRow == 0 && uiState.focusedCollectionIndex == (1 + idx)
-                        val count = uiState.smartCollectionCounts[smart] ?: 0
-                        val smartAccent = when (smart) {
-                            SmartCollectionType.ALL_FAVORITES,
-                            SmartCollectionType.BEATEN -> LauncherColors.AccentAmber
-                            SmartCollectionType.PLAYING -> LauncherColors.StatusGreen
-                            else -> LauncherColors.FocusCyan
-                        }
-                        CollectionStripCard(
-                            label = smart.label,
-                            countLabel = "$count",
-                            accent = smartAccent,
-                            pinned = false,
-                            focused = focused,
-                            onClick = { onSmartCollectionClick(smart) }
-                        )
-                    }
-                    itemsIndexed(uiState.collections) { idx, col ->
-                        val stripIdx = 1 + smartEntries.size + idx
-                        val focused = uiState.topSectionRow == 0 && uiState.focusedCollectionIndex == stripIdx
-                        CollectionStripCard(
-                            label = col.name,
-                            countLabel = "${col.itemKeys.size}",
-                            accent = activeStyle.primaryAccent,
-                            pinned = col.isPinnedToHome,
-                            focused = focused,
-                            onClick = { onCustomCollectionClick(idx) }
-                        )
-                    }
-                }
-
-                // Consoles Grid
-                Text(
-                    text = "CONSOLE DECKS",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (uiState.topSectionRow == 1) activeStyle.primaryAccent else LauncherColors.TextMuted,
-                    modifier = Modifier.padding(start = 6.dp, top = 2.dp)
-                )
-                if (uiState.consoles.isEmpty()) {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text(
-                            text = "No console folders yet. Drop ROMs into /ConsoleFrontEnd/ROMs, pick a custom folder, or sync RomM in Settings.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = LauncherColors.TextMuted
-                        )
-                    }
-                } else {
-                    LazyVerticalGrid(
-                        state = consolesGridState,
-                        columns = GridCells.Fixed(consoleColumns),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        itemsIndexed(uiState.consoles) { index, console ->
-                            ConsoleFolderCard(
-                                console = console,
-                                focused = uiState.topSectionRow == 1 && index == uiState.focusedIndex,
-                                onClick = { onConsoleClick(index) }
-                            )
-                        }
-                    }
-                }
             } else {
-                // Headerless 4x3 paged Games / Collection detail grid (mirrors AppsScreen paging)
-                val totalGames = uiState.gamesInConsole.size
-                val totalItems = totalGames + uiState.collectionApps.size
-                val columns = GamesGridLayoutMath.COLUMNS
-                val rows = GamesGridLayoutMath.VISIBLE_ROWS
-                val itemsPerPage = GamesGridLayoutMath.ITEMS_PER_PAGE
-                val totalPages = GamesGridLayoutMath.pageCount(totalItems)
-                val focusedPage = GamesGridLayoutMath.pageForIndex(uiState.focusedIndex).coerceIn(0, totalPages - 1)
+                LibraryDetailContent(
+                    uiState = uiState,
+                    activeAccent = activeStyle.primaryAccent,
+                    activeSecondaryAccent = activeStyle.secondaryAccent,
+                    reduceMotion = reduceMotion,
+                    onBackToConsoles = onBackToConsoles,
+                    onCycleSort = onCycleSort,
+                    onCycleFilter = onCycleFilter,
+                    onGameClick = onGameClick,
+                    onCollectionAppClick = onCollectionAppClick,
+                    onSelectAlphabetBucket = onSelectAlphabetBucket,
+                    onBatchSetPlayStatus = onBatchSetPlayStatus,
+                    onBatchScrapeArt = onBatchScrapeArt,
+                    onBatchHide = onBatchHide,
+                    onBatchAddToCollection = onBatchAddToCollection
+                )
+            }
+        }
+    }
+}
 
-                val detailKey = selectedConsole?.id
-                    ?: uiState.selectedSmartCollection?.id
-                    ?: uiState.selectedCustomCollection?.id
-                    ?: "detail"
-                var displayPage by remember(detailKey, uiState.filterOption, uiState.sortOption, totalPages) {
-                    mutableIntStateOf(focusedPage)
-                }
-                var lastPageChangeMs by remember { mutableLongStateOf(0L) }
-                var skipPageAnimation by remember { mutableStateOf(false) }
+@Composable
+private fun LibraryLandingContent(
+    uiState: LibraryUiState,
+    activeAccent: Color,
+    reduceMotion: Boolean,
+    onContinueGameClick: (Int) -> Unit,
+    onSurpriseMeClick: () -> Unit,
+    onSmartCollectionClick: (SmartCollectionType) -> Unit,
+    onCustomCollectionClick: (Int) -> Unit,
+    onCreateCollectionClick: () -> Unit,
+    onConsoleClick: (Int) -> Unit
+) {
+    val collectionsRowState = rememberLazyListState()
+    val hasContinue = uiState.continuePlayingGames.isNotEmpty()
+    val smartEntries = SmartCollectionType.entries
 
-                LaunchedEffect(focusedPage) {
-                    if (focusedPage != displayPage) {
-                        val now = SystemClock.uptimeMillis()
-                        skipPageAnimation = uiState.alphabetBar.isFocused || (lastPageChangeMs > 0L && now - lastPageChangeMs < 220L)
-                        lastPageChangeMs = now
-                        displayPage = focusedPage
+    val consoleColumns = ConsoleDecksLayoutMath.COLUMNS
+    val consoleRows = ConsoleDecksLayoutMath.VISIBLE_ROWS
+    val totalConsolePages = ConsoleDecksLayoutMath.pageCount(uiState.consoles.size)
+    val focusedDeckPage = ConsoleDecksLayoutMath.pageForIndex(
+        if (uiState.landingSection == LibraryLandingSection.CONSOLE_DECKS) uiState.focusedIndex else uiState.savedConsoleDeckIndex
+    ).coerceIn(0, totalConsolePages - 1)
+
+    var displayDeckPage by remember(totalConsolePages) { mutableIntStateOf(focusedDeckPage) }
+    var lastDeckPageMs by remember { mutableLongStateOf(0L) }
+    var skipDeckSlide by remember { mutableStateOf(false) }
+
+    LaunchedEffect(focusedDeckPage) {
+        if (focusedDeckPage != displayDeckPage) {
+            val now = SystemClock.uptimeMillis()
+            skipDeckSlide = reduceMotion || (lastDeckPageMs > 0L && now - lastDeckPageMs < 220L)
+            lastDeckPageMs = now
+            displayDeckPage = focusedDeckPage
+        }
+    }
+
+    KeepListItemVisible(
+        state = collectionsRowState,
+        focusedIndex = if (uiState.landingSection == LibraryLandingSection.COLLECTIONS) uiState.focusedCollectionIndex else -1
+    )
+
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(7.dp)
+    ) {
+        // 1. Continue Playing Row (up to 4 landscape quick-resume cards)
+        if (hasContinue) {
+            Text(
+                text = "CONTINUE PLAYING",
+                style = MaterialTheme.typography.labelSmall,
+                color = if (uiState.landingSection == LibraryLandingSection.CONTINUE_PLAYING) activeAccent else LauncherColors.TextMuted,
+                modifier = Modifier.padding(start = 4.dp, end = 122.dp)
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                for (slot in 0 until 4) {
+                    val game = uiState.continuePlayingGames.getOrNull(slot)
+                    if (game != null) {
+                        ContinuePlayingCard(
+                            game = game,
+                            focused = uiState.landingSection == LibraryLandingSection.CONTINUE_PLAYING && uiState.focusedContinueIndex == slot,
+                            onClick = { onContinueGameClick(slot) },
+                            height = 72.dp,
+                            modifier = Modifier.weight(1f)
+                        )
+                    } else {
+                        Spacer(modifier = Modifier.weight(1f))
                     }
                 }
+            }
+        }
 
-                if (uiState.isBatchMode && uiState.selectedBatchGameIds.isNotEmpty()) {
-                    LazyRow(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(LauncherColors.StatusGreen.copy(alpha = 0.12f))
-                            .border(1.dp, LauncherColors.StatusGreen.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        item(key = "batch_count") {
-                            Text(
-                                text = "${uiState.selectedBatchGameIds.size} selected:",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = LauncherColors.StatusGreen
-                            )
-                        }
-                        item(key = "batch_playing") {
-                            ActionChipButton(label = "Playing", tint = LauncherColors.StatusGreen, onClick = { onBatchSetPlayStatus(GamePlayStatus.PLAYING) })
-                        }
-                        item(key = "batch_backlog") {
-                            ActionChipButton(label = "Backlog", tint = LauncherColors.FocusCyan, onClick = { onBatchSetPlayStatus(GamePlayStatus.BACKLOG) })
-                        }
-                        item(key = "batch_beaten") {
-                            ActionChipButton(label = "Beaten", tint = LauncherColors.AccentAmber, onClick = { onBatchSetPlayStatus(GamePlayStatus.BEATEN) })
-                        }
-                        item(key = "batch_scrape") {
-                            ActionChipButton(label = "Scrape Art", tint = LauncherColors.FocusCyan, onClick = onBatchScrapeArt)
-                        }
-                        item(key = "batch_hide") {
-                            ActionChipButton(
-                                label = if (uiState.filterOption == LibraryFilterOption.HIDDEN) "Unhide" else "Hide",
-                                tint = LauncherColors.AccentAmber,
-                                onClick = { onBatchHide(uiState.filterOption != LibraryFilterOption.HIDDEN) }
-                            )
-                        }
-                        uiState.collections.firstOrNull()?.let { firstCol ->
-                            item(key = "batch_col") {
-                                ActionChipButton(
-                                    label = "+ ${firstCol.name}",
-                                    tint = activeStyle.primaryAccent,
-                                    onClick = { onBatchAddToCollection(firstCol.id) }
-                                )
-                            }
-                        }
-                    }
+        // 2. Collections Strip (Surprise Me + Smart + Custom + New Collection)
+        Text(
+            text = "COLLECTIONS",
+            style = MaterialTheme.typography.labelSmall,
+            color = if (uiState.landingSection == LibraryLandingSection.COLLECTIONS) activeAccent else LauncherColors.TextMuted,
+            modifier = Modifier.padding(start = 4.dp, end = if (hasContinue) 4.dp else 122.dp)
+        )
+        LazyRow(
+            state = collectionsRowState,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(horizontal = 4.dp)
+        ) {
+            item(key = "surprise_me_pill") {
+                CollectionStripCard(
+                    label = "Surprise Me",
+                    countLabel = "RNG",
+                    accent = LauncherColors.AccentAmber,
+                    pinned = false,
+                    focused = uiState.landingSection == LibraryLandingSection.COLLECTIONS && uiState.focusedCollectionIndex == 0,
+                    isSurprise = true,
+                    onClick = onSurpriseMeClick
+                )
+            }
+            itemsIndexed(smartEntries) { idx, smart ->
+                val focused = uiState.landingSection == LibraryLandingSection.COLLECTIONS && uiState.focusedCollectionIndex == (1 + idx)
+                val count = uiState.smartCollectionCounts[smart] ?: 0
+                val smartAccent = when (smart) {
+                    SmartCollectionType.ALL_FAVORITES,
+                    SmartCollectionType.BEATEN -> LauncherColors.AccentAmber
+                    SmartCollectionType.PLAYING -> LauncherColors.StatusGreen
+                    else -> LauncherColors.FocusCyan
                 }
+                CollectionStripCard(
+                    label = smart.label,
+                    countLabel = "$count",
+                    accent = smartAccent,
+                    pinned = false,
+                    focused = focused,
+                    onClick = { onSmartCollectionClick(smart) }
+                )
+            }
+            itemsIndexed(uiState.collections) { idx, col ->
+                val stripIdx = 1 + smartEntries.size + idx
+                val focused = uiState.landingSection == LibraryLandingSection.COLLECTIONS && uiState.focusedCollectionIndex == stripIdx
+                CollectionStripCard(
+                    label = col.name,
+                    countLabel = "${col.itemKeys.size}",
+                    accent = activeAccent,
+                    pinned = col.isPinnedToHome,
+                    focused = focused,
+                    onClick = { onCustomCollectionClick(idx) }
+                )
+            }
+            item(key = "create_collection_pill") {
+                val stripIdx = 1 + smartEntries.size + uiState.collections.size
+                val focused = uiState.landingSection == LibraryLandingSection.COLLECTIONS && uiState.focusedCollectionIndex == stripIdx
+                CollectionStripCard(
+                    label = "New",
+                    countLabel = "+",
+                    accent = activeAccent,
+                    pinned = false,
+                    focused = focused,
+                    isAddButton = true,
+                    onClick = onCreateCollectionClick
+                )
+            }
+        }
 
-                when {
-                    totalItems == 0 -> {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text(
-                                text = if (uiState.filterOption == LibraryFilterOption.HIDDEN) {
-                                    "No hidden games."
-                                } else {
-                                    "No matching games in this view."
-                                },
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = LauncherColors.TextMuted
-                            )
-                        }
+        // 3. Paged 4x2 Console Decks Header + Page Dots
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "CONSOLE DECKS",
+                style = MaterialTheme.typography.labelSmall,
+                color = if (uiState.landingSection == LibraryLandingSection.CONSOLE_DECKS) activeAccent else LauncherColors.TextMuted
+            )
+            if (totalConsolePages > 1) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val maxDots = 7
+                    val dotRange = if (totalConsolePages <= maxDots) {
+                        0 until totalConsolePages
+                    } else {
+                        val half = maxDots / 2
+                        val start = (displayDeckPage - half).coerceIn(0, totalConsolePages - maxDots)
+                        start until (start + maxDots)
                     }
-                    else -> {
-                        Row(
+                    for (p in dotRange) {
+                        val selected = p == displayDeckPage
+                        Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            BoxWithConstraints(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                                    .pointerInput(totalPages, displayPage) {
-                                        var dragAccum = 0f
-                                        detectVerticalDragGestures(
-                                            onDragStart = { dragAccum = 0f },
-                                            onVerticalDrag = { _, dragAmount -> dragAccum += dragAmount },
-                                            onDragEnd = {
-                                                if (dragAccum < -42f && displayPage < totalPages - 1) {
-                                                    skipPageAnimation = false
-                                                    lastPageChangeMs = SystemClock.uptimeMillis()
-                                                    displayPage += 1
-                                                } else if (dragAccum > 42f && displayPage > 0) {
-                                                    skipPageAnimation = false
-                                                    lastPageChangeMs = SystemClock.uptimeMillis()
-                                                    displayPage -= 1
-                                                }
-                                            }
-                                        )
-                                    }
-                            ) {
-                                val spacingDp = 8f
-                                val innerPaddingDp = 6f
-                                val metrics = GamesGridLayoutMath.computeMetrics(
-                                    viewportHeightDp = maxHeight.value,
-                                    spacingDp = spacingDp,
-                                    innerPaddingDp = innerPaddingDp
-                                )
+                                .size(if (selected) 7.dp else 5.dp)
+                                .clip(CircleShape)
+                                .background(if (selected) activeAccent else LauncherColors.TextMuted.copy(alpha = 0.45f))
+                                .consoleClickable {
+                                    skipDeckSlide = reduceMotion
+                                    lastDeckPageMs = SystemClock.uptimeMillis()
+                                    displayDeckPage = p
+                                }
+                        )
+                    }
+                    Text(
+                        text = String.format(Locale.US, "%02d / %02d", displayDeckPage + 1, totalConsolePages),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = LauncherColors.TextSecondary,
+                        modifier = Modifier.padding(start = 4.dp)
+                    )
+                }
+            }
+        }
 
-                                AnimatedContent(
-                                    targetState = displayPage,
-                                    transitionSpec = {
-                                        if (skipPageAnimation || uiState.alphabetBar.isFocused) {
-                                            EnterTransition.None togetherWith ExitTransition.None
-                                        } else {
-                                            val movingDown = targetState > initialState
-                                            (fadeIn(tween(150)) + slideInVertically(tween(180)) { h ->
-                                                if (movingDown) h / 5 else -h / 5
-                                            }).togetherWith(
-                                                fadeOut(tween(110)) + slideOutVertically(tween(140)) { h ->
-                                                    if (movingDown) -h / 6 else h / 6
-                                                }
-                                            )
-                                        }
-                                    },
-                                    modifier = Modifier.fillMaxSize(),
-                                    label = "gamesPagedGridTransition"
-                                ) { page ->
-                                    val startIndex = GamesGridLayoutMath.pageStartIndex(page)
-
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .padding(vertical = innerPaddingDp.dp, horizontal = 2.dp),
-                                        verticalArrangement = Arrangement.spacedBy(spacingDp.dp)
-                                    ) {
-                                        for (row in 0 until rows) {
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .height(metrics.tileHeightDp.dp),
-                                                horizontalArrangement = Arrangement.spacedBy(spacingDp.dp)
-                                            ) {
-                                                for (col in 0 until columns) {
-                                                    val localIndex = row * columns + col
-                                                    val globalIndex = startIndex + localIndex
-                                                    when {
-                                                        globalIndex < totalGames -> {
-                                                            val game = uiState.gamesInConsole[globalIndex]
-                                                            val discCount = MultiDiscGrouper.decodeDiscs(game.discUrisJson).size.coerceAtLeast(1)
-                                                            GameBoxArtCard(
-                                                                game = game,
-                                                                focused = !uiState.alphabetBar.isFocused && globalIndex == uiState.focusedIndex,
-                                                                onClick = { onGameClick(globalIndex) },
-                                                                discCount = discCount,
-                                                                isBatchSelected = game.id in uiState.selectedBatchGameIds,
-                                                                showBatchCheckbox = uiState.isBatchMode,
-                                                                artHeight = metrics.artHeightDp.dp,
-                                                                footerHeight = metrics.footerHeightDp.dp,
-                                                                modifier = Modifier.weight(1f)
-                                                            )
-                                                        }
-                                                        globalIndex < totalItems -> {
-                                                            val appIndex = globalIndex - totalGames
-                                                            val app = uiState.collectionApps[appIndex]
-                                                            AppShortcutCard(
-                                                                appInfo = app,
-                                                                focused = !uiState.alphabetBar.isFocused && globalIndex == uiState.focusedIndex,
-                                                                onClick = { onCollectionAppClick(appIndex) },
-                                                                tileHeight = metrics.tileHeightDp.dp,
-                                                                cleanConsoleTile = true,
-                                                                modifier = Modifier.weight(1f)
-                                                            )
-                                                        }
-                                                        else -> Spacer(modifier = Modifier.weight(1f))
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
+        // Paged 4x2 Console Decks Grid (zero cut-off rows)
+        if (uiState.consoles.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    text = "No console folders yet. Drop ROMs into /ConsoleFrontEnd/ROMs, pick a custom folder, or sync RomM in Settings.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = LauncherColors.TextMuted
+                )
+            }
+        } else {
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .pointerInput(totalConsolePages, displayDeckPage) {
+                        var dragAccum = 0f
+                        detectVerticalDragGestures(
+                            onDragStart = { dragAccum = 0f },
+                            onVerticalDrag = { _, dragAmount -> dragAccum += dragAmount },
+                            onDragEnd = {
+                                if (dragAccum < -42f && displayDeckPage < totalConsolePages - 1) {
+                                    skipDeckSlide = reduceMotion
+                                    lastDeckPageMs = SystemClock.uptimeMillis()
+                                    displayDeckPage += 1
+                                } else if (dragAccum > 42f && displayDeckPage > 0) {
+                                    skipDeckSlide = reduceMotion
+                                    lastDeckPageMs = SystemClock.uptimeMillis()
+                                    displayDeckPage -= 1
                                 }
                             }
+                        )
+                    }
+            ) {
+                val spacingDp = 8f
+                val innerPaddingDp = 4f
+                val metrics = ConsoleDecksLayoutMath.computeMetrics(
+                    viewportHeightDp = maxHeight.value,
+                    spacingDp = spacingDp,
+                    innerPaddingDp = innerPaddingDp
+                )
 
-                            if (uiState.alphabetBar.visible) {
-                                AlphabetFastScrollBar(
-                                    state = uiState.alphabetBar,
-                                    accentColor = activeStyle.primaryAccent,
-                                    onSelectBucket = onSelectAlphabetBucket,
-                                    modifier = Modifier.fillMaxHeight()
-                                )
-                            }
+                AnimatedContent(
+                    targetState = displayDeckPage,
+                    transitionSpec = {
+                        if (reduceMotion || skipDeckSlide) {
+                            EnterTransition.None togetherWith ExitTransition.None
+                        } else {
+                            val movingDown = targetState > initialState
+                            (fadeIn(tween(150)) + slideInVertically(tween(180)) { h ->
+                                if (movingDown) h / 5 else -h / 5
+                            }).togetherWith(
+                                fadeOut(tween(110)) + slideOutVertically(tween(140)) { h ->
+                                    if (movingDown) -h / 6 else h / 6
+                                }
+                            )
                         }
-
-                        if (totalPages > 1) {
-                            val maxDots = 9
-                            val dotRange = if (totalPages <= maxDots) {
-                                0 until totalPages
-                            } else {
-                                val half = maxDots / 2
-                                val start = (displayPage - half).coerceIn(0, totalPages - maxDots)
-                                start until (start + maxDots)
-                            }
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                    label = "consoleDecksPagedTransition"
+                ) { page ->
+                    val startIndex = ConsoleDecksLayoutMath.pageStartIndex(page)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(vertical = innerPaddingDp.dp, horizontal = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(spacingDp.dp)
+                    ) {
+                        for (row in 0 until consoleRows) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(top = 2.dp),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                                verticalAlignment = Alignment.CenterVertically
+                                    .height(metrics.tileHeightDp.dp),
+                                horizontalArrangement = Arrangement.spacedBy(spacingDp.dp)
                             ) {
-                                for (p in dotRange) {
-                                    val selected = p == displayPage
-                                    Box(
-                                        modifier = Modifier
-                                            .size(if (selected) 7.dp else 5.dp)
-                                            .clip(CircleShape)
-                                            .background(if (selected) activeStyle.primaryAccent else LauncherColors.TextMuted.copy(alpha = 0.45f))
-                                            .clickable {
-                                                skipPageAnimation = false
-                                                lastPageChangeMs = SystemClock.uptimeMillis()
-                                                displayPage = p
-                                            }
-                                    )
+                                for (col in 0 until consoleColumns) {
+                                    val globalIndex = startIndex + row * consoleColumns + col
+                                    val console = uiState.consoles.getOrNull(globalIndex)
+                                    if (console != null) {
+                                        ConsoleFolderCard(
+                                            console = console,
+                                            focused = uiState.landingSection == LibraryLandingSection.CONSOLE_DECKS && globalIndex == uiState.focusedIndex,
+                                            onClick = { onConsoleClick(globalIndex) },
+                                            tileHeight = metrics.tileHeightDp.dp,
+                                            stageHeight = metrics.stageHeightDp.dp,
+                                            footerHeight = metrics.footerHeightDp.dp,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    } else {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
                                 }
-                                Text(
-                                    text = "${displayPage + 1} / $totalPages",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = LauncherColors.TextSecondary,
-                                    modifier = Modifier.padding(start = 4.dp)
-                                )
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibraryDetailContent(
+    uiState: LibraryUiState,
+    activeAccent: Color,
+    activeSecondaryAccent: Color,
+    reduceMotion: Boolean,
+    onBackToConsoles: () -> Unit,
+    onCycleSort: () -> Unit,
+    onCycleFilter: () -> Unit,
+    onGameClick: (Int) -> Unit,
+    onCollectionAppClick: (Int) -> Unit,
+    onSelectAlphabetBucket: (Char) -> Unit,
+    onBatchSetPlayStatus: (GamePlayStatus) -> Unit,
+    onBatchScrapeArt: () -> Unit,
+    onBatchHide: (Boolean) -> Unit,
+    onBatchAddToCollection: (String) -> Unit
+) {
+    val selectedConsole = uiState.selectedConsole
+    val totalGames = uiState.gamesInConsole.size
+    val totalItems = totalGames + uiState.collectionApps.size
+    val columns = GamesGridLayoutMath.COLUMNS
+    val rows = GamesGridLayoutMath.VISIBLE_ROWS
+    val totalPages = GamesGridLayoutMath.pageCount(totalItems)
+    val focusedPage = GamesGridLayoutMath.pageForIndex(uiState.focusedIndex).coerceIn(0, totalPages - 1)
+
+    val detailKey = selectedConsole?.id
+        ?: uiState.selectedSmartCollection?.id
+        ?: uiState.selectedCustomCollection?.id
+        ?: "detail"
+    var displayPage by remember(detailKey, uiState.filterOption, uiState.sortOption, totalPages) {
+        mutableIntStateOf(focusedPage)
+    }
+    var lastPageChangeMs by remember { mutableLongStateOf(0L) }
+    var skipPageAnimation by remember { mutableStateOf(false) }
+
+    LaunchedEffect(focusedPage) {
+        if (focusedPage != displayPage) {
+            val now = SystemClock.uptimeMillis()
+            skipPageAnimation = reduceMotion || uiState.alphabetBar.isFocused || (lastPageChangeMs > 0L && now - lastPageChangeMs < 220L)
+            lastPageChangeMs = now
+            displayPage = focusedPage
+        }
+    }
+
+    val focusedGame = uiState.gamesInConsole.getOrNull(uiState.focusedIndex)
+    val focusedApp = if (focusedGame == null) {
+        uiState.collectionApps.getOrNull(uiState.focusedIndex - totalGames)
+    } else {
+        null
+    }
+    val focusedDiscCount = focusedGame?.let { MultiDiscGrouper.decodeDiscs(it.discUrisJson).size.coerceAtLeast(1) } ?: 1
+    val deckShortLabel = selectedConsole?.shortName
+        ?: uiState.selectedSmartCollection?.label?.uppercase()
+        ?: uiState.selectedCustomCollection?.name?.uppercase()
+        ?: "LIBRARY"
+
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(7.dp)
+    ) {
+        // Top Spotlight Header
+        LibrarySpotlightHeader(
+            deckShortLabel = deckShortLabel,
+            consoleIdForEmblem = selectedConsole?.id ?: focusedGame?.consoleId,
+            accentColor = activeAccent,
+            secondaryAccent = activeSecondaryAccent,
+            focusedGame = focusedGame,
+            focusedAppTitle = focusedApp?.shortcut?.label,
+            focusedDiscCount = focusedDiscCount,
+            sortOption = uiState.sortOption,
+            filterOption = uiState.filterOption,
+            displayPage = displayPage,
+            totalPages = totalPages,
+            onBack = onBackToConsoles,
+            onCycleSort = onCycleSort,
+            onCycleFilter = onCycleFilter
+        )
+
+        if (uiState.isBatchMode && uiState.selectedBatchGameIds.isNotEmpty()) {
+            LazyRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(LauncherColors.StatusGreen.copy(alpha = 0.12f))
+                    .border(1.dp, LauncherColors.StatusGreen.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                item(key = "batch_count") {
+                    Text(
+                        text = "${uiState.selectedBatchGameIds.size} selected:",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = LauncherColors.StatusGreen
+                    )
+                }
+                item(key = "batch_playing") {
+                    ActionChipButton(label = "Playing", tint = LauncherColors.StatusGreen, onClick = { onBatchSetPlayStatus(GamePlayStatus.PLAYING) })
+                }
+                item(key = "batch_backlog") {
+                    ActionChipButton(label = "Backlog", tint = LauncherColors.FocusCyan, onClick = { onBatchSetPlayStatus(GamePlayStatus.BACKLOG) })
+                }
+                item(key = "batch_beaten") {
+                    ActionChipButton(label = "Beaten", tint = LauncherColors.AccentAmber, onClick = { onBatchSetPlayStatus(GamePlayStatus.BEATEN) })
+                }
+                item(key = "batch_scrape") {
+                    ActionChipButton(label = "Scrape Art", tint = LauncherColors.FocusCyan, onClick = onBatchScrapeArt)
+                }
+                item(key = "batch_hide") {
+                    ActionChipButton(
+                        label = if (uiState.filterOption == LibraryFilterOption.HIDDEN) "Unhide" else "Hide",
+                        tint = LauncherColors.AccentAmber,
+                        onClick = { onBatchHide(uiState.filterOption != LibraryFilterOption.HIDDEN) }
+                    )
+                }
+                uiState.collections.firstOrNull()?.let { firstCol ->
+                    item(key = "batch_col") {
+                        ActionChipButton(
+                            label = "+ ${firstCol.name}",
+                            tint = activeAccent,
+                            onClick = { onBatchAddToCollection(firstCol.id) }
+                        )
+                    }
+                }
+            }
+        }
+
+        if (totalItems == 0) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    text = if (uiState.filterOption == LibraryFilterOption.HIDDEN) {
+                        "No hidden games."
+                    } else {
+                        "No matching games in this view."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = LauncherColors.TextMuted
+                )
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .pointerInput(totalPages, displayPage) {
+                            var dragAccum = 0f
+                            detectVerticalDragGestures(
+                                onDragStart = { dragAccum = 0f },
+                                onVerticalDrag = { _, dragAmount -> dragAccum += dragAmount },
+                                onDragEnd = {
+                                    if (dragAccum < -42f && displayPage < totalPages - 1) {
+                                        skipPageAnimation = reduceMotion
+                                        lastPageChangeMs = SystemClock.uptimeMillis()
+                                        displayPage += 1
+                                    } else if (dragAccum > 42f && displayPage > 0) {
+                                        skipPageAnimation = reduceMotion
+                                        lastPageChangeMs = SystemClock.uptimeMillis()
+                                        displayPage -= 1
+                                    }
+                                }
+                            )
+                        }
+                ) {
+                    val spacingDp = 8f
+                    val innerPaddingDp = 5f
+                    val metrics = GamesGridLayoutMath.computeMetrics(
+                        viewportHeightDp = maxHeight.value,
+                        spacingDp = spacingDp,
+                        innerPaddingDp = innerPaddingDp
+                    )
+
+                    AnimatedContent(
+                        targetState = displayPage,
+                        transitionSpec = {
+                            if (reduceMotion || skipPageAnimation || uiState.alphabetBar.isFocused) {
+                                EnterTransition.None togetherWith ExitTransition.None
+                            } else {
+                                val movingDown = targetState > initialState
+                                (fadeIn(tween(150)) + slideInVertically(tween(180)) { h ->
+                                    if (movingDown) h / 5 else -h / 5
+                                }).togetherWith(
+                                    fadeOut(tween(110)) + slideOutVertically(tween(140)) { h ->
+                                        if (movingDown) -h / 6 else h / 6
+                                    }
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                        label = "gamesPagedGridTransition"
+                    ) { page ->
+                        val startIndex = GamesGridLayoutMath.pageStartIndex(page)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(vertical = innerPaddingDp.dp, horizontal = 3.dp),
+                            verticalArrangement = Arrangement.spacedBy(spacingDp.dp)
+                        ) {
+                            for (row in 0 until rows) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(metrics.tileHeightDp.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(spacingDp.dp)
+                                ) {
+                                    for (col in 0 until columns) {
+                                        val globalIndex = startIndex + row * columns + col
+                                        when {
+                                            globalIndex < totalGames -> {
+                                                val game = uiState.gamesInConsole[globalIndex]
+                                                val discCount = MultiDiscGrouper.decodeDiscs(game.discUrisJson).size.coerceAtLeast(1)
+                                                GameBoxArtCard(
+                                                    game = game,
+                                                    focused = !uiState.alphabetBar.isFocused && globalIndex == uiState.focusedIndex,
+                                                    onClick = { onGameClick(globalIndex) },
+                                                    discCount = discCount,
+                                                    isBatchSelected = game.id in uiState.selectedBatchGameIds,
+                                                    showBatchCheckbox = uiState.isBatchMode,
+                                                    artHeight = metrics.artHeightDp.dp,
+                                                    footerHeight = metrics.footerHeightDp.dp,
+                                                    tileHeight = metrics.tileHeightDp.dp,
+                                                    hasRetroAchievements = game.id in uiState.raTrackedGameIds,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            }
+                                            globalIndex < totalItems -> {
+                                                val appIndex = globalIndex - totalGames
+                                                val app = uiState.collectionApps[appIndex]
+                                                AppShortcutCard(
+                                                    appInfo = app,
+                                                    focused = !uiState.alphabetBar.isFocused && globalIndex == uiState.focusedIndex,
+                                                    onClick = { onCollectionAppClick(appIndex) },
+                                                    tileHeight = metrics.tileHeightDp.dp,
+                                                    cleanConsoleTile = true,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            }
+                                            else -> Spacer(modifier = Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (uiState.alphabetBar.visible) {
+                    AlphabetFastScrollBar(
+                        state = uiState.alphabetBar,
+                        accentColor = activeAccent,
+                        onSelectBucket = onSelectAlphabetBucket,
+                        modifier = Modifier.fillMaxHeight()
+                    )
                 }
             }
         }
@@ -487,31 +748,34 @@ private fun CollectionStripCard(
     pinned: Boolean,
     focused: Boolean,
     isSurprise: Boolean = false,
+    isAddButton: Boolean = false,
     onClick: () -> Unit
 ) {
+    val theme = LocalConsoleTheme.current
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(10.dp))
-            .background(if (focused) accent.copy(alpha = 0.24f) else LauncherColors.GlassSurface)
+            .background(if (focused) accent.copy(alpha = 0.24f) else theme.glassSurface)
             .border(
                 width = if (focused) 1.5.dp else 1.dp,
-                color = if (focused) accent else LauncherColors.GlassBorder,
+                color = if (focused) accent else theme.glassBorder,
                 shape = RoundedCornerShape(10.dp)
             )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 11.dp, vertical = 7.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+            .consoleClickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
             imageVector = when {
+                isAddButton -> Icons.Rounded.Add
                 isSurprise -> Icons.Rounded.AutoAwesome
                 pinned -> Icons.Rounded.PushPin
                 else -> Icons.Rounded.CollectionsBookmark
             },
             contentDescription = null,
             tint = accent,
-            modifier = Modifier.size(14.dp)
+            modifier = Modifier.size(13.dp)
         )
         Text(
             text = label,
@@ -519,11 +783,13 @@ private fun CollectionStripCard(
             color = if (focused) LauncherColors.TextPrimary else LauncherColors.TextSecondary,
             maxLines = 1
         )
-        Text(
-            text = countLabel,
-            style = MaterialTheme.typography.labelSmall,
-            color = accent
-        )
+        if (!isAddButton) {
+            Text(
+                text = countLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = accent
+            )
+        }
     }
 }
 
@@ -535,12 +801,13 @@ private fun ActionChipButton(
     icon: (@Composable () -> Unit)? = null,
     onClick: () -> Unit
 ) {
+    val theme = LocalConsoleTheme.current
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(999.dp))
-            .background(if (highlighted) tint.copy(alpha = 0.22f) else LauncherColors.SurfaceVariant.copy(alpha = 0.85f))
-            .border(1.dp, if (highlighted) tint else LauncherColors.GlassBorder, RoundedCornerShape(999.dp))
-            .clickable(onClick = onClick)
+            .background(if (highlighted) tint.copy(alpha = 0.22f) else theme.surfaceVariant.copy(alpha = 0.85f))
+            .border(1.dp, if (highlighted) tint else theme.glassBorder, RoundedCornerShape(999.dp))
+            .consoleClickable(onClick = onClick)
             .padding(horizontal = 9.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically

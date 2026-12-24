@@ -7,16 +7,22 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -27,23 +33,27 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.kvn92.androidfrontend.data.model.ConsoleMediaFormat
 import com.kvn92.androidfrontend.data.model.GameItem
-import com.kvn92.androidfrontend.data.model.GamePlayStatus
 import com.kvn92.androidfrontend.ui.theme.ConsolePlatformPalette
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
+import com.kvn92.androidfrontend.ui.theme.LocalConsoleTheme
 
 /**
- * Art-first vertical game box-art card.
- * Renders full-bleed cached/scraped cover artwork via Coil, or a procedural
- * console-branded physical cartridge/disc label when artwork is not yet cached.
+ * Refined Physical Collector Case for the 4x3 Games Grid.
+ * Keeps unfocused cards pure artwork (zero text footers) with uncropped covers,
+ * stylized cartridge / optical disc / game-card fallbacks, and at most 4 corner pips.
  */
 @Composable
 fun GameBoxArtCard(
@@ -55,257 +65,431 @@ fun GameBoxArtCard(
     isBatchSelected: Boolean = false,
     showBatchCheckbox: Boolean = false,
     artHeight: Dp = 118.dp,
-    footerHeight: Dp = 44.dp
+    footerHeight: Dp = 44.dp,
+    tileHeight: Dp = artHeight + footerHeight,
+    hasRetroAchievements: Boolean = false
 ) {
     val style = ConsolePlatformPalette.forConsoleId(game.consoleId)
+    val theme = LocalConsoleTheme.current
+    val mediaFormat = ConsoleMediaFormat.forConsoleId(game.consoleId)
     val labelTitle = game.displayTitle
-    val initials = labelTitle
-        .split(Regex("\\s+"))
-        .filter { it.isNotBlank() && it.first().isLetterOrDigit() }
-        .take(2)
-        .joinToString("") { it.first().uppercase() }
-        .ifEmpty { style.monogram.take(2) }
+    val isCloud = game.romUri?.startsWith("romm://") == true
 
     FocusFrame(
         focused = focused || isBatchSelected,
         onClick = onClick,
         modifier = modifier,
-        cornerRadius = 13.dp,
+        cornerRadius = 11.dp,
         accentColor = if (isBatchSelected) LauncherColors.StatusGreen else style.primaryAccent,
-        surfaceColor = LauncherColors.GlassSurface
+        surfaceColor = theme.surface
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            // Full-bleed Cover Art Stage
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(artHeight)
-                    .background(
-                        Brush.linearGradient(
-                            colors = listOf(
-                                style.primaryAccent.copy(alpha = 0.28f),
-                                LauncherColors.SurfaceVariant,
-                                style.secondaryAccent.copy(alpha = 0.22f)
-                            )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(tileHeight)
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(
+                            style.primaryAccent.copy(alpha = 0.20f),
+                            theme.backgroundElevated,
+                            style.secondaryAccent.copy(alpha = 0.16f)
                         )
                     )
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer { alpha = if (game.isStorageOffline) 0.45f else 1f }
-                ) {
-                    // Procedural physical media cartridge/disc backing when no cover art is cached
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        drawLine(
-                            color = Color.White.copy(alpha = 0.06f),
-                            start = Offset(0f, size.height * 0.72f),
-                            end = Offset(size.width * 0.85f, 0f),
-                            strokeWidth = 24.dp.toPx()
-                        )
-                        drawCircle(
-                            color = style.primaryAccent.copy(alpha = 0.14f),
-                            radius = size.minDimension * 0.44f,
-                            center = Offset(size.width * 0.78f, size.height * 0.24f)
-                        )
-                    }
-
-                    Column(
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .padding(horizontal = 8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = style.monogram,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = style.primaryAccent.copy(alpha = 0.9f)
-                        )
-                        Text(
-                            text = initials,
-                            style = MaterialTheme.typography.headlineMedium.copy(
-                                fontWeight = FontWeight.Black,
-                                letterSpacing = 1.sp
-                            ),
-                            color = LauncherColors.TextPrimary.copy(alpha = 0.35f)
-                        )
-                    }
-
-                    if (!game.boxArtUrl.isNullOrBlank()) {
-                        AsyncImage(
-                            model = game.boxArtUrl,
-                            contentDescription = labelTitle,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                }
-
-                // Bottom readability vignette over cover art
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(36.dp)
-                        .align(Alignment.BottomCenter)
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f))
-                            )
-                        )
                 )
-
-                // Top-left status badge
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    when {
-                        game.isStorageOffline -> GlassMicroPill(text = "SD OFFLINE", tint = LauncherColors.AccentAmber)
-                        game.isHidden -> GlassMicroPill(text = "HIDDEN", tint = LauncherColors.TextMuted)
-                        game.romUri?.startsWith("romm://") == true -> GlassMicroPill(text = "CLOUD", tint = LauncherColors.FocusCyan)
-                    }
-                    val status = game.playStatusEnum
-                    val statusBadge = status.badgeText
-                    if (statusBadge != null && !game.isStorageOffline) {
-                        val statusTint = when (status) {
-                            GamePlayStatus.PLAYING -> LauncherColors.StatusGreen
-                            GamePlayStatus.BACKLOG -> LauncherColors.FocusCyan
-                            GamePlayStatus.BEATEN -> LauncherColors.AccentAmber
-                            GamePlayStatus.NONE -> LauncherColors.TextMuted
-                        }
-                        GlassMicroPill(text = statusBadge, tint = statusTint)
-                    }
-                    if (discCount >= 2) {
-                        GlassMicroPill(text = "${discCount}D", tint = style.primaryAccent)
-                    }
-                }
-
-                // Top-right favorite star or batch checkbox
-                if (showBatchCheckbox) {
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = if (game.isStorageOffline) 0.48f else 1f }
+            ) {
+                if (!game.boxArtUrl.isNullOrBlank()) {
+                    // Ambient muted bleed behind uncropped box art so wide/square/tall shapes never chop logos
+                    AsyncImage(
+                        model = game.boxArtUrl,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { alpha = 0.20f }
+                    )
                     Box(
                         modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(6.dp)
-                            .size(22.dp)
-                            .clip(CircleShape)
-                            .background(if (isBatchSelected) LauncherColors.StatusGreen else Color.Black.copy(alpha = 0.72f))
-                            .border(1.dp, if (isBatchSelected) LauncherColors.StatusGreen else LauncherColors.GlassBorder, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (isBatchSelected) {
-                            Icon(
-                                imageVector = Icons.Rounded.Check,
-                                contentDescription = "Selected",
-                                tint = LauncherColors.Background,
-                                modifier = Modifier.size(13.dp)
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.36f))
+                    )
+                    AsyncImage(
+                        model = game.boxArtUrl,
+                        contentDescription = labelTitle,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(
+                                start = if (mediaFormat == ConsoleMediaFormat.OPTICAL_DISC) 6.dp else 3.dp,
+                                top = if (mediaFormat == ConsoleMediaFormat.OPTICAL_DISC) 3.dp else 5.dp,
+                                end = 3.dp,
+                                bottom = 3.dp
                             )
-                        }
-                    }
-                } else if (game.isFavorite) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(6.dp)
-                            .size(22.dp)
-                            .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.65f))
-                            .border(1.dp, LauncherColors.AccentAmber.copy(alpha = 0.7f), CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Star,
-                            contentDescription = "Favorite",
-                            tint = LauncherColors.AccentAmber,
-                            modifier = Modifier.size(13.dp)
-                        )
-                    }
-                }
-
-                // Bottom-left tabular play-time chip
-                if (game.playTimeMinutes > 0) {
-                    val hours = game.playTimeMinutes / 60
-                    val mins = game.playTimeMinutes % 60
-                    val text = if (hours > 0) "${hours}h ${mins}m" else "${mins}m"
-                    GlassMicroPill(
-                        text = text,
-                        tint = LauncherColors.TextPrimary,
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(6.dp)
+                    )
+                } else {
+                    PhysicalMediaFallbackFace(
+                        title = labelTitle,
+                        consoleId = game.consoleId,
+                        monogram = style.monogram,
+                        mediaFormat = mediaFormat,
+                        primaryAccent = style.primaryAccent,
+                        secondaryAccent = style.secondaryAccent
                     )
                 }
             }
 
-            // Frosted Metadata Footer
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(footerHeight)
-                    .background(LauncherColors.BackgroundElevated.copy(alpha = 0.90f))
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalArrangement = Arrangement.Center
-            ) {
-                Text(
-                    text = labelTitle,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = if (focused) LauncherColors.TextPrimary else LauncherColors.TextPrimary.copy(alpha = 0.88f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                val ratingText = game.rating?.takeIf { it > 0f }?.let { "★%.1f".format(it) }
-                val metaRight = when {
-                    game.releaseYear != null && ratingText != null -> "${game.releaseYear} • $ratingText"
-                    game.releaseYear != null -> game.releaseYear.toString()
-                    ratingText != null -> ratingText
-                    game.isFavorite -> "FAV"
-                    else -> "—"
-                }
+            // Physical case spine / top cartridge lip highlight
+            if (mediaFormat == ConsoleMediaFormat.OPTICAL_DISC) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .fillMaxHeight()
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(3.dp)
+                            .fillMaxHeight()
+                            .background(Color.White.copy(alpha = 0.14f))
+                    )
+                    Box(
+                        modifier = Modifier
+                            .width(1.dp)
+                            .fillMaxHeight()
+                            .background(Color.Black.copy(alpha = 0.50f))
+                    )
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .height(2.dp)
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    theme.glassRimLight.copy(alpha = 0.65f),
+                                    Color.Transparent
+                                )
+                            )
+                        )
+                )
+            }
+
+            // Subtle inner collector case bevel
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .border(0.75.dp, theme.glassRimLight.copy(alpha = 0.42f), RoundedCornerShape(11.dp))
+            )
+
+            // Corner 1 — Top-Left: SD Offline or Cloud pip
+            if (game.isStorageOffline || isCloud) {
+                CornerIconPip(
+                    icon = if (game.isStorageOffline) Icons.Rounded.Storage else Icons.Rounded.CloudDownload,
+                    contentDescription = if (game.isStorageOffline) "SD Offline" else "Cloud ROM",
+                    tint = if (game.isStorageOffline) LauncherColors.AccentAmber else LauncherColors.FocusCyan,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(5.dp)
+                )
+            }
+
+            // Corner 2 — Top-Right: Favorite star or Batch checkbox
+            if (showBatchCheckbox) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(5.dp)
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .background(if (isBatchSelected) LauncherColors.StatusGreen else Color.Black.copy(alpha = 0.72f))
+                        .border(1.dp, if (isBatchSelected) LauncherColors.StatusGreen else theme.glassBorder, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (isBatchSelected) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = "Selected",
+                            tint = theme.background,
+                            modifier = Modifier.size(12.dp)
+                        )
+                    }
+                }
+            } else if (game.isFavorite) {
+                CornerIconPip(
+                    icon = Icons.Rounded.Star,
+                    contentDescription = "Favorite",
+                    tint = LauncherColors.AccentAmber,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(5.dp)
+                )
+            }
+
+            // Corner 3 — Bottom-Left: Multi-disc stack pip
+            if (discCount >= 2) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(5.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color.Black.copy(alpha = 0.74f))
+                        .border(0.8.dp, style.primaryAccent.copy(alpha = 0.65f), RoundedCornerShape(999.dp))
+                        .padding(horizontal = 5.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = style.monogram,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = style.primaryAccent
+                    Icon(
+                        imageVector = Icons.Rounded.Album,
+                        contentDescription = "Multi-disc",
+                        tint = style.primaryAccent,
+                        modifier = Modifier.size(10.dp)
                     )
                     Text(
-                        text = metaRight,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = when {
-                            ratingText != null -> LauncherColors.AccentAmber
-                            game.isFavorite && game.releaseYear == null -> LauncherColors.AccentAmber
-                            else -> LauncherColors.TextMuted
-                        }
+                        text = "$discCount",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, fontWeight = FontWeight.Bold),
+                        color = style.primaryAccent,
+                        maxLines = 1
                     )
                 }
+            }
+
+            // Corner 4 — Bottom-Right: RetroAchievements trophy pip
+            if (hasRetroAchievements) {
+                CornerIconPip(
+                    icon = Icons.Rounded.EmojiEvents,
+                    contentDescription = "RetroAchievements",
+                    tint = LauncherColors.AccentAmber,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(5.dp)
+                )
             }
         }
     }
 }
 
 @Composable
-private fun GlassMicroPill(
-    text: String,
+private fun CornerIconPip(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String,
     tint: Color,
     modifier: Modifier = Modifier
 ) {
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(5.dp))
-            .background(Color.Black.copy(alpha = 0.68f))
-            .border(0.8.dp, tint.copy(alpha = 0.55f), RoundedCornerShape(5.dp))
-            .padding(horizontal = 5.dp, vertical = 2.dp)
+            .size(19.dp)
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.72f))
+            .border(0.8.dp, tint.copy(alpha = 0.68f), CircleShape),
+        contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp),
-            color = tint,
-            maxLines = 1
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier.size(11.dp)
         )
+    }
+}
+
+@Composable
+private fun PhysicalMediaFallbackFace(
+    title: String,
+    consoleId: String,
+    monogram: String,
+    mediaFormat: ConsoleMediaFormat,
+    primaryAccent: Color,
+    secondaryAccent: Color
+) {
+    val theme = LocalConsoleTheme.current
+    when (mediaFormat) {
+        ConsoleMediaFormat.OPTICAL_DISC -> {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(theme.surfaceVariant, theme.backgroundElevated)
+                        )
+                    )
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val cx = size.width * 0.5f
+                    val cy = size.height * 0.44f
+                    val r = size.minDimension * 0.36f
+                    drawCircle(
+                        brush = Brush.sweepGradient(
+                            colors = listOf(
+                                primaryAccent.copy(alpha = 0.24f),
+                                Color.White.copy(alpha = 0.08f),
+                                secondaryAccent.copy(alpha = 0.24f),
+                                Color.White.copy(alpha = 0.04f),
+                                primaryAccent.copy(alpha = 0.24f)
+                            ),
+                            center = Offset(cx, cy)
+                        ),
+                        radius = r,
+                        center = Offset(cx, cy)
+                    )
+                    drawCircle(
+                        color = primaryAccent.copy(alpha = 0.48f),
+                        radius = r,
+                        center = Offset(cx, cy),
+                        style = Stroke(width = 1.6f)
+                    )
+                    drawCircle(
+                        color = theme.backgroundElevated,
+                        radius = r * 0.28f,
+                        center = Offset(cx, cy)
+                    )
+                    drawCircle(
+                        color = secondaryAccent.copy(alpha = 0.52f),
+                        radius = r * 0.28f,
+                        center = Offset(cx, cy),
+                        style = Stroke(width = 1.4f)
+                    )
+                }
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Text(
+                        text = monogram,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                        color = primaryAccent,
+                        maxLines = 1
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color.Black.copy(alpha = 0.62f))
+                            .border(0.7.dp, primaryAccent.copy(alpha = 0.38f), RoundedCornerShape(6.dp))
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold, lineHeight = 14.sp),
+                            color = LauncherColors.TextPrimary,
+                            textAlign = TextAlign.Center,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+        ConsoleMediaFormat.CARTRIDGE,
+        ConsoleMediaFormat.GAME_CARD,
+        ConsoleMediaFormat.ARCADE_OR_DISK -> {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(theme.surfaceVariant, theme.backgroundElevated)
+                        )
+                    )
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                // Top molded grip ridges (cartridge) or marquee rail (arcade/disk/card)
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth(0.76f)
+                        .height(8.dp)
+                ) {
+                    for (row in 0..2) {
+                        val y = size.height * (0.20f + row * 0.30f)
+                        drawLine(
+                            color = Color.White.copy(alpha = if (mediaFormat == ConsoleMediaFormat.CARTRIDGE) 0.16f else 0.10f),
+                            start = Offset(0f, y),
+                            end = Offset(size.width, y),
+                            strokeWidth = 1.4f,
+                            cap = StrokeCap.Round
+                        )
+                    }
+                }
+                // Recessed printed label plate with colored console header stripe
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .clip(
+                            RoundedCornerShape(
+                                topStart = 6.dp,
+                                topEnd = 6.dp,
+                                bottomStart = 6.dp,
+                                bottomEnd = if (mediaFormat == ConsoleMediaFormat.GAME_CARD) 14.dp else 6.dp
+                            )
+                        )
+                        .background(Color.Black.copy(alpha = 0.44f))
+                        .border(
+                            0.9.dp,
+                            primaryAccent.copy(alpha = 0.45f),
+                            RoundedCornerShape(
+                                topStart = 6.dp,
+                                topEnd = 6.dp,
+                                bottomStart = 6.dp,
+                                bottomEnd = if (mediaFormat == ConsoleMediaFormat.GAME_CARD) 14.dp else 6.dp
+                            )
+                        )
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                Brush.horizontalGradient(
+                                    colors = listOf(primaryAccent.copy(alpha = 0.85f), secondaryAccent.copy(alpha = 0.70f))
+                                )
+                            )
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = monogram,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, fontWeight = FontWeight.Bold),
+                            color = Color.Black,
+                            maxLines = 1
+                        )
+                        ConsoleHardwareEmblem(
+                            consoleId = consoleId,
+                            primaryAccent = Color.Black,
+                            strokeAlpha = 0.72f,
+                            modifier = Modifier.size(width = 18.dp, height = 12.dp)
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .padding(horizontal = 6.dp, vertical = 5.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold, lineHeight = 14.sp),
+                            color = LauncherColors.TextPrimary,
+                            textAlign = TextAlign.Center,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
     }
 }

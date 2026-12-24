@@ -2,26 +2,20 @@ package com.kvn92.androidfrontend.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,23 +24,27 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.kvn92.androidfrontend.data.model.ActionDrawerTab
 import com.kvn92.androidfrontend.data.model.GameCollection
 import com.kvn92.androidfrontend.data.model.GameItem
 import com.kvn92.androidfrontend.data.model.GamePlayStatus
+import com.kvn92.androidfrontend.data.model.GameQuickDrawerRow
+import com.kvn92.androidfrontend.data.model.GameTextEditField
 import com.kvn92.androidfrontend.data.model.LocalArtSlot
+import com.kvn92.androidfrontend.data.model.buildGameQuickDrawerRows
 import com.kvn92.androidfrontend.ui.theme.ConsolePlatformPalette
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
+import com.kvn92.androidfrontend.ui.theme.LocalConsoleTheme
 import com.kvn92.androidfrontend.viewmodel.EmulatorOptionUi
+import java.util.Locale
 
 /**
- * Pass 4A/4B Per-Game Action Menu modal opened via `X` or Companion Desk Options.
- * Dumb view forwarding all mutations upward via lambdas.
+ * Right-hand 2-tab (`LB`/`RB`: Quick / Details) slide-in Game Action Drawer.
+ * 100% operable by controller using shared deterministic row lists from data/model.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun GameActionMenuDialog(
     game: GameItem,
@@ -71,319 +69,445 @@ fun GameActionMenuDialog(
     onSaveRaGameId: (String) -> Unit,
     onSaveNotes: (String) -> Unit,
     onToggleHidden: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    activeTab: ActionDrawerTab = ActionDrawerTab.QUICK,
+    focusedRowIndex: Int = 0,
+    activeTextEditField: GameTextEditField? = null,
+    onSelectTab: (ActionDrawerTab) -> Unit = {},
+    onOpenTextEdit: (GameTextEditField) -> Unit = {},
+    onDismissTextEdit: () -> Unit = {},
+    showScrim: Boolean = true
 ) {
     val style = ConsolePlatformPalette.forConsoleId(game.consoleId)
-    var titleDraft by remember(game.id, game.customTitle) { mutableStateOf(game.customTitle ?: game.title) }
-    var raIdDraft by remember(game.id, game.raGameIdOverride) { mutableStateOf(game.raGameIdOverride.orEmpty()) }
-    var notesDraft by remember(game.id, game.notes) { mutableStateOf(game.notes) }
+    val theme = LocalConsoleTheme.current
+    val isCloud = game.romUri?.startsWith("romm://") == true
+    val subtitle = buildString {
+        append(style.monogram)
+        if (game.isHidden) append(" • Hidden")
+        if (isCloud) append(" • Cloud")
+        else if (game.isStorageOffline) append(" • SD Offline")
+        if (discCount > 1) append(" • $discCount Discs")
+    }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.74f))
-            .clickable(onClick = onDismiss)
-            .padding(16.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            modifier = Modifier
-                .widthIn(max = 600.dp)
-                .heightIn(max = 440.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(LauncherColors.GlassSurfaceStrong)
-                .border(1.5.dp, style.primaryAccent.copy(alpha = 0.78f), RoundedCornerShape(16.dp))
-                .clickable(onClick = {})
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+    val quickRows = remember(discCount, retroArchCores.size, collections) {
+        buildGameQuickDrawerRows(
+            discCount = discCount,
+            hasRetroArchCores = retroArchCores.isNotEmpty(),
+            collectionIds = collections.map { it.id }
+        )
+    }
+
+    val listState = rememberLazyListState()
+    val headerOffset = if (activeTab == ActionDrawerTab.DETAILS) 1 else 0
+    KeepListItemVisible(state = listState, focusedIndex = headerOffset + focusedRowIndex)
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        ConsoleRightActionDrawer(
+            title = game.displayTitle,
+            subtitle = subtitle,
+            accentColor = style.primaryAccent,
+            activeTab = activeTab,
+            onSelectTab = onSelectTab,
+            onDismiss = onDismiss,
+            showScrim = showScrim
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = game.displayTitle,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = LauncherColors.TextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "${style.monogram} • ${if (game.isHidden) "Hidden" else "Visible"}${if (discCount > 1) " • $discCount Discs" else ""}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = style.primaryAccent
-                    )
-                }
-                ControllerGlyph(button = "B", actionLabel = "Close", tint = style.primaryAccent)
-            }
-
-            Column(
+            LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .weight(1f),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                // Primary quick actions row
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    MenuPill(
-                        label = if (game.romUri?.startsWith("romm://") == true) "Download & Play" else "Launch",
-                        tint = style.primaryAccent,
-                        highlighted = true,
-                        onClick = onLaunch
-                    )
-                    if (discCount > 1) {
-                        MenuPill(label = "Choose Disc ($discCount)", tint = LauncherColors.FocusCyan, onClick = onChooseDisc)
-                    }
-                    MenuPill(
-                        label = if (game.isFavorite) "Unfavorite" else "Favorite",
-                        tint = LauncherColors.AccentAmber,
-                        highlighted = game.isFavorite,
-                        onClick = onToggleFavorite
-                    )
-                    MenuPill(label = "Surprise Me", tint = LauncherColors.AccentAmber, onClick = onSurpriseMe)
-                    MenuPill(label = "Fetch Art & Info", tint = LauncherColors.FocusCyan, onClick = onFetchCoverArt)
-                    MenuPill(label = "Attach Local Guide", tint = style.primaryAccent, onClick = onAttachLocalGuide)
-                    MenuPill(
-                        label = if (game.isHidden) "Unhide Game" else "Hide Game",
-                        tint = if (game.isHidden) LauncherColors.StatusGreen else LauncherColors.AccentAmber,
-                        onClick = onToggleHidden
-                    )
-                }
-
-                HorizontalDivider(color = LauncherColors.GlassBorder)
-
-                // Play status tag selector
-                Text("PLAY STATUS", style = MaterialTheme.typography.labelSmall, color = style.primaryAccent)
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    GamePlayStatus.entries.forEach { status ->
-                        val selected = game.playStatusEnum == status
-                        val tint = when (status) {
-                            GamePlayStatus.PLAYING -> LauncherColors.StatusGreen
-                            GamePlayStatus.BACKLOG -> LauncherColors.FocusCyan
-                            GamePlayStatus.BEATEN -> LauncherColors.AccentAmber
-                            GamePlayStatus.NONE -> LauncherColors.TextSecondary
+                when (activeTab) {
+                    ActionDrawerTab.QUICK -> {
+                        val collectionsById = collections.associateBy { it.id }
+                        itemsIndexed(quickRows) { index, row ->
+                            val focused = index == focusedRowIndex
+                            when (row) {
+                                GameQuickDrawerRow.Play -> DrawerActionRow(
+                                    title = if (isCloud) "Download & Play" else "Play",
+                                    subtitle = if (isCloud) "Add ROM to Downloads queue" else "Launch in selected emulator",
+                                    valuePill = "A",
+                                    accentColor = style.primaryAccent,
+                                    focused = focused,
+                                    highlighted = true,
+                                    onClick = onLaunch
+                                )
+                                GameQuickDrawerRow.ChooseDisc -> DrawerActionRow(
+                                    title = "Choose Disc",
+                                    subtitle = "Select which disc to launch",
+                                    valuePill = "$discCount Discs",
+                                    accentColor = LauncherColors.FocusCyan,
+                                    focused = focused,
+                                    onClick = onChooseDisc
+                                )
+                                GameQuickDrawerRow.Favorite -> DrawerSwitchRow(
+                                    title = "Favorite",
+                                    subtitle = "Pin star & include in Favorites",
+                                    checked = game.isFavorite,
+                                    accentColor = LauncherColors.AccentAmber,
+                                    focused = focused,
+                                    onToggle = onToggleFavorite
+                                )
+                                GameQuickDrawerRow.PlayStatus -> {
+                                    val entries = GamePlayStatus.entries
+                                    val currentIdx = entries.indexOf(game.playStatusEnum).coerceAtLeast(0)
+                                    DrawerStepperRow(
+                                        title = "Play Status",
+                                        valueText = game.playStatusEnum.label,
+                                        accentColor = when (game.playStatusEnum) {
+                                            GamePlayStatus.PLAYING -> LauncherColors.StatusGreen
+                                            GamePlayStatus.BACKLOG -> LauncherColors.FocusCyan
+                                            GamePlayStatus.BEATEN -> LauncherColors.AccentAmber
+                                            GamePlayStatus.NONE -> style.primaryAccent
+                                        },
+                                        focused = focused,
+                                        onStepPrev = {
+                                            val prev = entries[(currentIdx - 1 + entries.size) % entries.size]
+                                            onSetPlayStatus(prev)
+                                        },
+                                        onStepNext = {
+                                            val next = entries[(currentIdx + 1) % entries.size]
+                                            onSetPlayStatus(next)
+                                        }
+                                    )
+                                }
+                                GameQuickDrawerRow.Emulator -> {
+                                    val optionIds = listOf<String?>(null) + emulatorOptions.map { it.profileId }
+                                    val currentIdx = optionIds.indexOf(game.overrideEmulatorProfileId).coerceAtLeast(0)
+                                    val currentLabel = emulatorOptions
+                                        .firstOrNull { it.profileId == game.overrideEmulatorProfileId }
+                                        ?.displayName ?: "System Default"
+                                    DrawerStepperRow(
+                                        title = "Emulator",
+                                        valueText = currentLabel,
+                                        accentColor = style.primaryAccent,
+                                        focused = focused,
+                                        onStepPrev = {
+                                            val prevId = optionIds[(currentIdx - 1 + optionIds.size) % optionIds.size]
+                                            onSetEmulatorOverride(prevId, game.overrideRetroArchCore)
+                                        },
+                                        onStepNext = {
+                                            val nextId = optionIds[(currentIdx + 1) % optionIds.size]
+                                            onSetEmulatorOverride(nextId, game.overrideRetroArchCore)
+                                        }
+                                    )
+                                }
+                                GameQuickDrawerRow.RetroArchCore -> {
+                                    val coreList = listOf<String?>(null) + retroArchCores
+                                    val currentIdx = coreList.indexOf(game.overrideRetroArchCore).coerceAtLeast(0)
+                                    DrawerStepperRow(
+                                        title = "RetroArch Core",
+                                        valueText = game.overrideRetroArchCore ?: "Default",
+                                        accentColor = LauncherColors.FocusCyan,
+                                        focused = focused,
+                                        onStepPrev = {
+                                            val prevCore = coreList[(currentIdx - 1 + coreList.size) % coreList.size]
+                                            onSetEmulatorOverride(game.overrideEmulatorProfileId, prevCore)
+                                        },
+                                        onStepNext = {
+                                            val nextCore = coreList[(currentIdx + 1) % coreList.size]
+                                            onSetEmulatorOverride(game.overrideEmulatorProfileId, nextCore)
+                                        }
+                                    )
+                                }
+                                is GameQuickDrawerRow.Collection -> {
+                                    val col = collectionsById[row.collectionId]
+                                    if (col != null) {
+                                        val member = "game:${game.id}" in col.itemKeys
+                                        DrawerSwitchRow(
+                                            title = col.name,
+                                            subtitle = "Collection",
+                                            checked = member,
+                                            accentColor = style.primaryAccent,
+                                            focused = focused,
+                                            onLabel = "IN",
+                                            offLabel = "ADD",
+                                            onToggle = { onToggleInCollection(col.id) }
+                                        )
+                                    }
+                                }
+                                GameQuickDrawerRow.NewCollection -> DrawerActionRow(
+                                    title = "+ New Collection",
+                                    subtitle = "Create a custom playlist",
+                                    accentColor = style.primaryAccent,
+                                    focused = focused,
+                                    onClick = onCreateCollectionClick
+                                )
+                                GameQuickDrawerRow.SurpriseMe -> DrawerActionRow(
+                                    title = "Surprise Me",
+                                    subtitle = "Roll a random playable game",
+                                    accentColor = LauncherColors.AccentAmber,
+                                    focused = focused,
+                                    onClick = onSurpriseMe
+                                )
+                            }
                         }
-                        MenuPill(
-                            label = if (selected && status != GamePlayStatus.NONE) "✓ ${status.label}" else status.label,
-                            tint = tint,
-                            highlighted = selected,
-                            onClick = { onSetPlayStatus(status) }
-                        )
                     }
-                }
 
-                HorizontalDivider(color = LauncherColors.GlassBorder)
-
-                // Custom local artwork & video snap picker
-                Text("CUSTOM MEDIA", style = MaterialTheme.typography.labelSmall, color = style.primaryAccent)
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    MenuPill(
-                        label = "Pick Box Art",
-                        tint = style.primaryAccent,
-                        onClick = { onPickLocalArt(LocalArtSlot.BOX_ART) }
-                    )
-                    MenuPill(
-                        label = "Pick Hero Banner",
-                        tint = style.primaryAccent,
-                        onClick = { onPickLocalArt(LocalArtSlot.HERO_ART) }
-                    )
-                    MenuPill(
-                        label = "Pick Clear Logo",
-                        tint = style.primaryAccent,
-                        onClick = { onPickLocalArt(LocalArtSlot.CLEAR_LOGO) }
-                    )
-                    MenuPill(
-                        label = if (game.videoUriOverride != null) "Replace Video Snap" else "Pick Video Snap",
-                        tint = LauncherColors.FocusCyan,
-                        highlighted = game.videoUriOverride != null,
-                        onClick = onPickVideoSnap
-                    )
-                    MenuPill(
-                        label = "Reset Custom",
-                        tint = LauncherColors.StatusRed,
-                        onClick = onResetCustomMedia
-                    )
-                }
-
-                HorizontalDivider(color = LauncherColors.GlassBorder)
-
-                // Emulator & RetroArch Core Override
-                Text("EMULATOR OVERRIDE", style = MaterialTheme.typography.labelSmall, color = style.primaryAccent)
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    MenuPill(
-                        label = "System Default",
-                        tint = style.primaryAccent,
-                        highlighted = game.overrideEmulatorProfileId == null && game.overrideRetroArchCore == null,
-                        onClick = { onSetEmulatorOverride(null, null) }
-                    )
-                    emulatorOptions.forEach { option ->
-                        val selected = game.overrideEmulatorProfileId == option.profileId
-                        val label = buildString {
-                            append(option.displayName)
-                            if (option.isCustom) append(" ★")
-                            else if (!option.isInstalled) append(" (Missing)")
+                    ActionDrawerTab.DETAILS -> {
+                        item(key = "game_details_summary") {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(theme.glassSurface)
+                                    .border(0.8.dp, style.primaryAccent.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                val meta = buildList {
+                                    game.releaseYear?.takeIf { it > 0 }?.let { add(it.toString()) }
+                                    game.developer?.takeIf { it.isNotBlank() }?.let { add(it) }
+                                    game.genre?.takeIf { it.isNotBlank() }?.let { add(it) }
+                                    game.players?.takeIf { it.isNotBlank() }?.let {
+                                        add(if (it.all(Char::isDigit)) "${it}P" else it)
+                                    }
+                                    game.rating?.takeIf { it > 0f }?.let {
+                                        add(String.format(Locale.US, "★ %.1f", it))
+                                    }
+                                }.joinToString(" • ").ifBlank { "${style.monogram} Library Title" }
+                                Text(
+                                    text = meta,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = style.primaryAccent,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                val storageLabel = when {
+                                    isCloud -> "RomM Cloud"
+                                    game.isStorageOffline -> "SD Card (Offline)"
+                                    else -> "Local Storage"
+                                }
+                                val timeLabel = if (game.playTimeMinutes > 0) {
+                                    val h = game.playTimeMinutes / 60
+                                    val m = game.playTimeMinutes % 60
+                                    if (h > 0) "${h}h ${m}m played" else "${m}m played"
+                                } else {
+                                    "Unplayed"
+                                }
+                                Text(
+                                    text = "$storageLabel • $timeLabel",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                                    color = LauncherColors.TextSecondary,
+                                    maxLines = 1
+                                )
+                                if (game.description.isNotBlank()) {
+                                    Text(
+                                        text = game.description,
+                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                        color = LauncherColors.TextMuted,
+                                        maxLines = 3,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
                         }
-                        MenuPill(
-                            label = label,
-                            tint = if (option.isInstalled) LauncherColors.StatusGreen else LauncherColors.TextMuted,
-                            highlighted = selected,
-                            onClick = { onSetEmulatorOverride(option.profileId, game.overrideRetroArchCore) }
-                        )
-                    }
-                }
 
-                if (retroArchCores.isNotEmpty()) {
-                    Text("RETROARCH CORE OVERRIDE", style = MaterialTheme.typography.labelSmall, color = style.primaryAccent)
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        MenuPill(
-                            label = "Default Core",
-                            tint = LauncherColors.TextSecondary,
-                            highlighted = game.overrideRetroArchCore == null,
-                            onClick = { onSetEmulatorOverride(game.overrideEmulatorProfileId, null) }
-                        )
-                        retroArchCores.forEach { core ->
-                            MenuPill(
-                                label = core,
-                                tint = LauncherColors.FocusCyan,
-                                highlighted = game.overrideRetroArchCore == core,
-                                onClick = { onSetEmulatorOverride(game.overrideEmulatorProfileId, core) }
+                        // Fixed 11 rows (indices 0..10) matching LibraryViewModel exactly
+                        item(key = "detail_0") {
+                            DrawerActionRow(
+                                title = "Fetch Artwork & Info",
+                                subtitle = "Refresh box art, banner & details",
+                                accentColor = LauncherColors.FocusCyan,
+                                focused = focusedRowIndex == 0,
+                                onClick = onFetchCoverArt
+                            )
+                        }
+                        item(key = "detail_1") {
+                            DrawerActionRow(
+                                title = "Pick Custom Box Art",
+                                valuePill = "Image",
+                                accentColor = style.primaryAccent,
+                                focused = focusedRowIndex == 1,
+                                onClick = { onPickLocalArt(LocalArtSlot.BOX_ART) }
+                            )
+                        }
+                        item(key = "detail_2") {
+                            DrawerActionRow(
+                                title = "Pick Custom Hero Banner",
+                                valuePill = "Image",
+                                accentColor = style.primaryAccent,
+                                focused = focusedRowIndex == 2,
+                                onClick = { onPickLocalArt(LocalArtSlot.HERO_ART) }
+                            )
+                        }
+                        item(key = "detail_3") {
+                            DrawerActionRow(
+                                title = "Pick Custom Clear Logo",
+                                valuePill = "PNG",
+                                accentColor = style.primaryAccent,
+                                focused = focusedRowIndex == 3,
+                                onClick = { onPickLocalArt(LocalArtSlot.CLEAR_LOGO) }
+                            )
+                        }
+                        item(key = "detail_4") {
+                            DrawerActionRow(
+                                title = "Pick Preview Video Clip",
+                                valuePill = if (game.videoUriOverride != null) "Custom" else "Auto",
+                                accentColor = LauncherColors.FocusCyan,
+                                focused = focusedRowIndex == 4,
+                                onClick = onPickVideoSnap
+                            )
+                        }
+                        item(key = "detail_5") {
+                            DrawerActionRow(
+                                title = "Attach Manual / Guide",
+                                valuePill = if (!game.guideUriOverride.isNullOrBlank()) "Attached" else "Pick",
+                                accentColor = style.primaryAccent,
+                                focused = focusedRowIndex == 5,
+                                onClick = onAttachLocalGuide
+                            )
+                        }
+                        item(key = "detail_6") {
+                            DrawerActionRow(
+                                title = "Edit Display Title",
+                                subtitle = game.displayTitle,
+                                accentColor = style.primaryAccent,
+                                focused = focusedRowIndex == 6,
+                                onClick = { onOpenTextEdit(GameTextEditField.DISPLAY_TITLE) }
+                            )
+                        }
+                        item(key = "detail_7") {
+                            DrawerActionRow(
+                                title = "RetroAchievements Game ID",
+                                valuePill = game.raGameIdOverride?.takeIf { it.isNotBlank() }?.let { "#$it" } ?: "Auto",
+                                accentColor = LauncherColors.AccentAmber,
+                                focused = focusedRowIndex == 7,
+                                onClick = { onOpenTextEdit(GameTextEditField.RA_GAME_ID) }
+                            )
+                        }
+                        item(key = "detail_8") {
+                            DrawerActionRow(
+                                title = "Game Scratchpad Notes",
+                                subtitle = game.notes.ifBlank { "Add passwords, clues, or reminders" },
+                                accentColor = style.primaryAccent,
+                                focused = focusedRowIndex == 8,
+                                onClick = { onOpenTextEdit(GameTextEditField.NOTES) }
+                            )
+                        }
+                        item(key = "detail_9") {
+                            DrawerActionRow(
+                                title = "Reset Custom Media",
+                                subtitle = "Remove custom picked images & clip",
+                                accentColor = LauncherColors.StatusRed,
+                                focused = focusedRowIndex == 9,
+                                destructive = true,
+                                onClick = onResetCustomMedia
+                            )
+                        }
+                        item(key = "detail_10") {
+                            DrawerSwitchRow(
+                                title = "Hide from Library",
+                                subtitle = "Move to Hidden filter",
+                                checked = game.isHidden,
+                                accentColor = LauncherColors.AccentAmber,
+                                focused = focusedRowIndex == 10,
+                                onToggle = onToggleHidden
                             )
                         }
                     }
-                }
-
-                HorizontalDivider(color = LauncherColors.GlassBorder)
-
-                // Collections membership
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("COLLECTIONS", style = MaterialTheme.typography.labelSmall, color = style.primaryAccent)
-                    TextButton(onClick = onCreateCollectionClick) {
-                        Text("+ New Collection", style = MaterialTheme.typography.labelSmall)
-                    }
-                }
-                if (collections.isEmpty()) {
-                    Text(
-                        text = "No custom collections yet. Tap + New Collection to create a playlist.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = LauncherColors.TextMuted
-                    )
-                } else {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        val itemKey = "game:${game.id}"
-                        collections.forEach { col ->
-                            val member = itemKey in col.itemKeys
-                            MenuPill(
-                                label = if (member) "✓ ${col.name}" else col.name,
-                                tint = style.primaryAccent,
-                                highlighted = member,
-                                onClick = { onToggleInCollection(col.id) }
-                            )
-                        }
-                    }
-                }
-
-                HorizontalDivider(color = LauncherColors.GlassBorder)
-
-                // Custom display title & RA ID
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedTextField(
-                        value = titleDraft,
-                        onValueChange = { titleDraft = it },
-                        label = { Text("Display Title") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    TextButton(onClick = { onSaveCustomTitle(titleDraft) }) { Text("Save") }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedTextField(
-                        value = raIdDraft,
-                        onValueChange = { raIdDraft = it },
-                        label = { Text("RA Game ID Override (optional)") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    TextButton(onClick = { onSaveRaGameId(raIdDraft) }) { Text("Save") }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.Top
-                ) {
-                    OutlinedTextField(
-                        value = notesDraft,
-                        onValueChange = { notesDraft = it },
-                        label = { Text("Scratchpad Notes") },
-                        minLines = 2,
-                        maxLines = 4,
-                        modifier = Modifier.weight(1f)
-                    )
-                    TextButton(onClick = { onSaveNotes(notesDraft) }) { Text("Save") }
                 }
             }
+        }
+
+        if (activeTextEditField != null) {
+            GameTextEditModal(
+                field = activeTextEditField,
+                initialValue = when (activeTextEditField) {
+                    GameTextEditField.DISPLAY_TITLE -> game.customTitle ?: game.title
+                    GameTextEditField.RA_GAME_ID -> game.raGameIdOverride.orEmpty()
+                    GameTextEditField.NOTES -> game.notes
+                },
+                accentColor = style.primaryAccent,
+                onSave = { value ->
+                    when (activeTextEditField) {
+                        GameTextEditField.DISPLAY_TITLE -> onSaveCustomTitle(value)
+                        GameTextEditField.RA_GAME_ID -> onSaveRaGameId(value)
+                        GameTextEditField.NOTES -> onSaveNotes(value)
+                    }
+                    onDismissTextEdit()
+                },
+                onDismiss = onDismissTextEdit
+            )
         }
     }
 }
 
 @Composable
-private fun MenuPill(
-    label: String,
-    tint: Color,
-    highlighted: Boolean = false,
-    onClick: () -> Unit
+private fun GameTextEditModal(
+    field: GameTextEditField,
+    initialValue: String,
+    accentColor: androidx.compose.ui.graphics.Color,
+    onSave: (String) -> Unit,
+    onDismiss: () -> Unit
 ) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(if (highlighted) tint.copy(alpha = 0.24f) else LauncherColors.Surface)
-            .border(
-                width = 1.dp,
-                color = if (highlighted) tint else LauncherColors.GlassBorder,
-                shape = RoundedCornerShape(999.dp)
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp)
+    var draft by remember(field, initialValue) { mutableStateOf(initialValue) }
+    val isNotes = field == GameTextEditField.NOTES
+
+    ConsoleModalFrame(
+        title = field.title,
+        subtitle = when (field) {
+            GameTextEditField.DISPLAY_TITLE -> "Clear to restore the default scanned title."
+            GameTextEditField.RA_GAME_ID -> "Override automatic matching with a numeric ID."
+            GameTextEditField.NOTES -> "Saved offline and mirrored on the Companion screen."
+        },
+        accentColor = accentColor,
+        onDismiss = onDismiss,
+        maxWidth = 460.dp,
+        headerTrailing = {
+            ControllerGlyph(button = "B", actionLabel = "Cancel", tint = accentColor)
+        }
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = if (highlighted) LauncherColors.TextPrimary else tint,
-            maxLines = 1
+        ConsoleDarkTextField(
+            value = draft,
+            onValueChange = { draft = it },
+            placeholder = when (field) {
+                GameTextEditField.DISPLAY_TITLE -> "Display title..."
+                GameTextEditField.RA_GAME_ID -> "e.g., 319"
+                GameTextEditField.NOTES -> "Passwords, clues, or reminders..."
+            },
+            accentColor = accentColor,
+            singleLine = !isNotes,
+            clearable = !isNotes,
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (isNotes) Modifier.height(104.dp) else Modifier)
         )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
+        ) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(LocalConsoleTheme.current.surfaceVariant)
+                    .border(1.dp, LocalConsoleTheme.current.glassBorder, RoundedCornerShape(999.dp))
+                    .consoleClickable { onSave("") }
+                    .padding(horizontal = 12.dp, vertical = 7.dp)
+            ) {
+                Text("Clear", style = MaterialTheme.typography.labelMedium, color = LauncherColors.TextSecondary)
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(LocalConsoleTheme.current.surfaceVariant)
+                    .border(1.dp, LocalConsoleTheme.current.glassBorder, RoundedCornerShape(999.dp))
+                    .consoleClickable(onClick = onDismiss)
+                    .padding(horizontal = 12.dp, vertical = 7.dp)
+            ) {
+                Text("Cancel", style = MaterialTheme.typography.labelMedium, color = LauncherColors.TextSecondary)
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(accentColor.copy(alpha = 0.24f))
+                    .border(1.dp, accentColor, RoundedCornerShape(999.dp))
+                    .consoleClickable { onSave(draft) }
+                    .padding(horizontal = 14.dp, vertical = 7.dp)
+            ) {
+                Text("Save", style = MaterialTheme.typography.labelMedium, color = LauncherColors.TextPrimary)
+            }
+        }
     }
 }

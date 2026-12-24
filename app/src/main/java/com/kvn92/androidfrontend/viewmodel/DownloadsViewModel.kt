@@ -32,6 +32,7 @@ data class DownloadsUiState(
     val artworkQueueState: BulkScrapeQueueState = BulkScrapeQueueState(),
     val localGamesCount: Int = 0,
     val cloudGamesCount: Int = 0,
+    val gameArtByGameId: Map<String, String> = emptyMap(),
     val focusedIndex: Int = 0
 )
 
@@ -62,6 +63,14 @@ class DownloadsViewModel(
             ) { queueItems, rommDl, update, artQueue, games ->
                 val cloudCount = games.count { !it.isHidden && it.romUri?.startsWith("romm://") == true }
                 val localCount = games.count { !it.isHidden } - cloudCount
+                val artMap = LinkedHashMap<String, String>(games.size)
+                for (game in games) {
+                    val art = game.boxArtUrl?.takeIf { it.isNotBlank() }
+                        ?: game.heroArtUrl?.takeIf { it.isNotBlank() }
+                    if (art != null) {
+                        artMap[game.id] = art
+                    }
+                }
                 val totalRows = queueItems.size + CARD_COUNT
                 val safeFocus = _uiState.value.focusedIndex.coerceIn(0, (totalRows - 1).coerceAtLeast(0))
                 _uiState.value.copy(
@@ -74,6 +83,7 @@ class DownloadsViewModel(
                     artworkQueueState = artQueue,
                     localGamesCount = localCount,
                     cloudGamesCount = cloudCount,
+                    gameArtByGameId = artMap,
                     focusedIndex = safeFocus
                 )
             }.collect { updated ->
@@ -236,7 +246,10 @@ class DownloadsViewModel(
                     title = focusedQueueItem.title,
                     subtitle = "${focusedQueueItem.status.label} • ${focusedQueueItem.progressDetailLabel}",
                     description = focusedQueueItem.errorMessage ?: hint,
-                    badgeText = focusedQueueItem.status.label.uppercase()
+                    badgeText = focusedQueueItem.status.label.uppercase(),
+                    artUrl = state.gameArtByGameId[focusedQueueItem.gameId],
+                    gameId = focusedQueueItem.gameId,
+                    consoleId = focusedQueueItem.consoleId
                 )
             )
             return

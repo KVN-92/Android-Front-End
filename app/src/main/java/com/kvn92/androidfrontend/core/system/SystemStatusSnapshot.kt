@@ -17,5 +17,8 @@ data class SystemStatusSnapshot(
     val mediaVolumeMax: Int = 15,
     val brightnessFraction: Float = 0.5f,
     val canWriteSystemSettings: Boolean = false,
-    val isDefaultHomeLauncher: Boolean = false
+    val isDefaultHomeLauncher: Boolean = false,
+    val canRequestInstallPackages: Boolean = false,
+    val isIgnoringBatteryOptimizations: Boolean = false,
+    val hasNotificationsPermission: Boolean = true
 )

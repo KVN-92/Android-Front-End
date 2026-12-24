@@ -116,6 +116,26 @@ object LibraryQueryEngine {
         return pool[random.nextInt(pool.size)]
     }
 
+    /**
+     * Resolves the Continue Playing shelf (up to [maxItems] recently played non-hidden games,
+     * keeping online games ahead of SD-offline titles).
+     */
+    fun resolveContinuePlaying(
+        allGames: List<GameItem>,
+        maxItems: Int = 4
+    ): List<GameItem> {
+        if (maxItems <= 0) return emptyList()
+        return allGames
+            .filter { !it.isHidden && (it.lastPlayedEpochMs ?: 0L) > 0L }
+            .sortedWith(
+                compareBy<GameItem> { it.isStorageOffline }
+                    .thenByDescending { it.lastPlayedEpochMs ?: 0L }
+                    .thenByDescending { it.playTimeMinutes }
+                    .thenBy { AlphabetIndex.sortTitleKey(it.displayTitle) }
+            )
+            .take(maxItems)
+    }
+
     fun searchAll(
         query: String,
         consoles: List<ConsoleInfo>,

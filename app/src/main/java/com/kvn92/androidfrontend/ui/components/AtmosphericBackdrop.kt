@@ -1,6 +1,5 @@
 package com.kvn92.androidfrontend.ui.components
 
-import android.animation.ValueAnimator
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
@@ -15,7 +14,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -27,6 +25,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.kvn92.androidfrontend.ui.theme.LocalConsoleTheme
+import com.kvn92.androidfrontend.ui.theme.LocalReduceMotion
 import com.kvn92.androidfrontend.ui.theme.PlatformVisualStyle
 import kotlin.math.PI
 import kotlin.math.cos
@@ -39,7 +38,7 @@ import kotlin.math.sin
  * - Theme-aware silk wave ribbons, CRT phosphor scanlines, or true OLED pitch black
  * - Cinema vignette scrim for effortless headline and HUD readability
  *
- * Respects system animator scale (`!animationsEnabled` freezes motion at a serene frame).
+ * Respects in-app Reduce Motion and system animator scale (`LocalReduceMotion`).
  */
 @Composable
 fun AtmosphericBackdrop(
@@ -49,23 +48,29 @@ fun AtmosphericBackdrop(
     wallpaperUrl: String? = null
 ) {
     val theme = LocalConsoleTheme.current
+    val reduceMotion = LocalReduceMotion.current
     val resolvedArt = artUrl?.takeIf { it.isNotBlank() } ?: wallpaperUrl?.takeIf { it.isNotBlank() }
-    val animationsEnabled = remember {
-        runCatching { ValueAnimator.areAnimatorsEnabled() }.getOrDefault(true)
+
+    val primaryColor = if (reduceMotion) {
+        platformStyle.primaryAccent
+    } else {
+        animateColorAsState(
+            targetValue = platformStyle.primaryAccent,
+            animationSpec = tween(durationMillis = 360),
+            label = "backdropPrimary"
+        ).value
+    }
+    val secondaryColor = if (reduceMotion) {
+        platformStyle.secondaryAccent
+    } else {
+        animateColorAsState(
+            targetValue = platformStyle.secondaryAccent,
+            animationSpec = tween(durationMillis = 360),
+            label = "backdropSecondary"
+        ).value
     }
 
-    val primaryColor by animateColorAsState(
-        targetValue = platformStyle.primaryAccent,
-        animationSpec = tween(durationMillis = 360),
-        label = "backdropPrimary"
-    )
-    val secondaryColor by animateColorAsState(
-        targetValue = platformStyle.secondaryAccent,
-        animationSpec = tween(durationMillis = 360),
-        label = "backdropSecondary"
-    )
-
-    val phase = if (animationsEnabled && (theme.showSilkWaves || theme.showBokehMotes)) {
+    val phase = if (!reduceMotion && (theme.showSilkWaves || theme.showBokehMotes)) {
         val transition = rememberInfiniteTransition(label = "silkWaveTransition")
         val animated by transition.animateFloat(
             initialValue = 0f,
@@ -89,7 +94,7 @@ fun AtmosphericBackdrop(
         // Crossfading full-bleed focused key artwork or fallback wallpaper
         Crossfade(
             targetState = resolvedArt,
-            animationSpec = tween(durationMillis = 240),
+            animationSpec = tween(durationMillis = if (reduceMotion) 0 else 240),
             label = "backdropArtCrossfade"
         ) { currentArt ->
             if (!currentArt.isNullOrBlank()) {

@@ -201,4 +201,218 @@ object GamesGridLayoutMath {
     }
 }
 
+/**
+ * Top-level navigable sections on the Library landing view.
+ */
+enum class LibraryLandingSection {
+    CONTINUE_PLAYING,
+    COLLECTIONS,
+    CONSOLE_DECKS
+}
 
+/**
+ * Two-tab structure for right-hand contextual slide-in drawers (`LB` / `RB`).
+ */
+enum class ActionDrawerTab(val label: String) {
+    QUICK("Quick"),
+    DETAILS("Details")
+}
+
+/**
+ * Editable text fields opened from the Game Drawer Details tab.
+ */
+enum class GameTextEditField(val title: String) {
+    DISPLAY_TITLE("Edit Display Title"),
+    RA_GAME_ID("RetroAchievements Game ID"),
+    NOTES("Game Scratchpad Notes")
+}
+
+/**
+ * Transient launch ignition state shown for ~340ms before firing an emulator intent.
+ */
+data class LaunchIgnitionState(
+    val title: String,
+    val subtitle: String,
+    val consoleId: String? = null,
+    val artUrl: String? = null,
+    val clearLogoUrl: String? = null,
+    val startedAtMs: Long = 0L
+)
+
+/**
+ * Sizing metrics ensuring the Library Console Decks view displays a crisp 4x2 grid with zero cut-off rows.
+ */
+data class ConsoleDecksGridMetrics(
+    val columns: Int,
+    val visibleRows: Int,
+    val tileHeightDp: Float,
+    val stageHeightDp: Float,
+    val footerHeightDp: Float
+)
+
+/**
+ * Pure Kotlin layout calculator for the paged 4x2 Console Decks grid (testable on JVM).
+ */
+object ConsoleDecksLayoutMath {
+    const val COLUMNS = 4
+    const val VISIBLE_ROWS = 2
+    const val ITEMS_PER_PAGE = COLUMNS * VISIBLE_ROWS
+
+    fun pageForIndex(index: Int): Int =
+        (index.coerceAtLeast(0)) / ITEMS_PER_PAGE
+
+    fun pageStartIndex(page: Int): Int =
+        page.coerceAtLeast(0) * ITEMS_PER_PAGE
+
+    fun pageCount(totalItems: Int): Int =
+        if (totalItems <= 0) 1 else (totalItems + ITEMS_PER_PAGE - 1) / ITEMS_PER_PAGE
+
+    fun computeMetrics(
+        viewportHeightDp: Float,
+        spacingDp: Float = 8f,
+        innerPaddingDp: Float = 4f,
+        footerHeightDp: Float = 38f
+    ): ConsoleDecksGridMetrics {
+        val rawTileHeight =
+            (viewportHeightDp - innerPaddingDp * 2f - spacingDp * (VISIBLE_ROWS - 1)) / VISIBLE_ROWS
+        val tileHeightDp = rawTileHeight.coerceAtLeast(76f)
+        val safeFooter = footerHeightDp.coerceAtMost(tileHeightDp * 0.38f)
+        val stageHeightDp = (tileHeightDp - safeFooter).coerceAtLeast(42f)
+        return ConsoleDecksGridMetrics(
+            columns = COLUMNS,
+            visibleRows = VISIBLE_ROWS,
+            tileHeightDp = tileHeightDp,
+            stageHeightDp = stageHeightDp,
+            footerHeightDp = safeFooter
+        )
+    }
+}
+
+/**
+ * Hardware form-factor silhouettes rendered as etched line-art emblems on Console Decks
+ * and media fallback faces.
+ */
+enum class ConsoleHardwareSilhouette {
+    FRONT_LOADER_DECK,
+    TOP_SLOT_CART_DECK,
+    SWEPT_ANALOG_DECK,
+    COMPACT_CUBE_DECK,
+    TOP_LID_DISC_DECK,
+    MONOLITH_SLOT_DECK,
+    HYBRID_TABLET_DOCK,
+    VERTICAL_POCKET_HANDHELD,
+    HORIZONTAL_POCKET_HANDHELD,
+    DUAL_SCREEN_CLAMSHELL,
+    OVAL_WIDESCREEN_PORTABLE,
+    ARCADE_CABINET,
+    RETRO_HOME_COMPUTER,
+    STEREO_VISOR;
+
+    companion object {
+        fun forConsoleId(consoleId: String?): ConsoleHardwareSilhouette {
+            val id = consoleId?.trim()?.lowercase()?.removePrefix("romm_").orEmpty()
+            return when (id) {
+                "nes", "fds", "atari7800", "sg1000" -> FRONT_LOADER_DECK
+                "snes", "genesis", "sms", "sega32x", "pcengine", "neogeo",
+                "atari5200", "atarijaguar", "colecovision", "intellivision" -> TOP_SLOT_CART_DECK
+                "n64", "atari2600" -> SWEPT_ANALOG_DECK
+                "gc" -> COMPACT_CUBE_DECK
+                "psx", "saturn", "dreamcast", "segacd", "pcenginecd", "neogeocd", "3do" -> TOP_LID_DISC_DECK
+                "ps2", "ps3", "wii" -> MONOLITH_SLOT_DECK
+                "switch", "wiiu" -> HYBRID_TABLET_DOCK
+                "gb", "gbc", "pokemini", "pico8" -> VERTICAL_POCKET_HANDHELD
+                "gba", "gamegear", "ngp", "ngpc", "wonderswan", "wonderswancolor", "atarilynx" -> HORIZONTAL_POCKET_HANDHELD
+                "nds", "3ds" -> DUAL_SCREEN_CLAMSHELL
+                "psp", "psvita" -> OVAL_WIDESCREEN_PORTABLE
+                "arcade" -> ARCADE_CABINET
+                "msx", "c64", "amiga", "dos", "scummvm", "windows" -> RETRO_HOME_COMPUTER
+                "virtualboy" -> STEREO_VISOR
+                else -> if (id.contains("cd") || id.contains("disc")) TOP_LID_DISC_DECK else TOP_SLOT_CART_DECK
+            }
+        }
+    }
+}
+
+/**
+ * Physical media shape used for refined game cases and unscraped artwork fallbacks.
+ */
+enum class ConsoleMediaFormat {
+    CARTRIDGE,
+    OPTICAL_DISC,
+    GAME_CARD,
+    ARCADE_OR_DISK;
+
+    companion object {
+        fun forConsoleId(consoleId: String?): ConsoleMediaFormat {
+            val id = consoleId?.trim()?.lowercase()?.removePrefix("romm_").orEmpty()
+            return when (id) {
+                "psx", "ps2", "ps3", "psp", "gc", "wii", "wiiu",
+                "saturn", "dreamcast", "segacd", "pcenginecd", "neogeocd", "3do" -> OPTICAL_DISC
+                "nds", "3ds", "switch", "psvita", "pcengine" -> GAME_CARD
+                "arcade", "fds", "msx", "c64", "amiga", "pico8", "dos", "scummvm", "windows" -> ARCADE_OR_DISK
+                else -> if (id.contains("cd") || id.contains("disc")) OPTICAL_DISC else CARTRIDGE
+            }
+        }
+    }
+}
+
+val CREATE_COLLECTION_PRESETS: List<String> = listOf(
+    "Favorites+",
+    "RPGs",
+    "Co-Op",
+    "Arcade Classics",
+    "Handheld Picks",
+    "Weekend"
+)
+
+/**
+ * Shared deterministic row definitions for the right-hand Game and App drawers so
+ * ViewModel controller navigation and Compose rendering can never drift apart.
+ */
+sealed interface GameQuickDrawerRow {
+    data object Play : GameQuickDrawerRow
+    data object ChooseDisc : GameQuickDrawerRow
+    data object Favorite : GameQuickDrawerRow
+    data object PlayStatus : GameQuickDrawerRow
+    data object Emulator : GameQuickDrawerRow
+    data object RetroArchCore : GameQuickDrawerRow
+    data class Collection(val collectionId: String) : GameQuickDrawerRow
+    data object NewCollection : GameQuickDrawerRow
+    data object SurpriseMe : GameQuickDrawerRow
+}
+
+fun buildGameQuickDrawerRows(
+    discCount: Int,
+    hasRetroArchCores: Boolean,
+    collectionIds: List<String>
+): List<GameQuickDrawerRow> = buildList {
+    add(GameQuickDrawerRow.Play)
+    if (discCount > 1) add(GameQuickDrawerRow.ChooseDisc)
+    add(GameQuickDrawerRow.Favorite)
+    add(GameQuickDrawerRow.PlayStatus)
+    add(GameQuickDrawerRow.Emulator)
+    if (hasRetroArchCores) add(GameQuickDrawerRow.RetroArchCore)
+    collectionIds.forEach { add(GameQuickDrawerRow.Collection(it)) }
+    add(GameQuickDrawerRow.NewCollection)
+    add(GameQuickDrawerRow.SurpriseMe)
+}
+
+const val GAME_DETAILS_DRAWER_ROW_COUNT = 11
+
+sealed interface AppQuickDrawerRow {
+    data object LaunchTop : AppQuickDrawerRow
+    data object LaunchBottom : AppQuickDrawerRow
+    data object AlwaysOpenOn : AppQuickDrawerRow
+    data object PinApp : AppQuickDrawerRow
+    data class Collection(val collectionId: String) : AppQuickDrawerRow
+}
+
+fun buildAppQuickDrawerRows(collectionIds: List<String>): List<AppQuickDrawerRow> = buildList {
+    add(AppQuickDrawerRow.LaunchTop)
+    add(AppQuickDrawerRow.LaunchBottom)
+    add(AppQuickDrawerRow.AlwaysOpenOn)
+    add(AppQuickDrawerRow.PinApp)
+    collectionIds.forEach { add(AppQuickDrawerRow.Collection(it)) }
+}
+
+const val APP_DETAILS_DRAWER_ROW_COUNT = 2

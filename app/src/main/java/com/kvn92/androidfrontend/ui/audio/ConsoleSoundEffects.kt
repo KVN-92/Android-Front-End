@@ -87,6 +87,85 @@ object ConsoleWaveforms {
         return finishWaveform(raw, gain = 0.20, edgeSamples = 96)
     }
 
+    fun generateLaunchIgnitionChord(pack: UiSoundPack = UiSoundPack.OBSIDIAN_TACTILE): ShortArray {
+        if (pack == UiSoundPack.MUTED) return ShortArray(0)
+        return when (pack) {
+            UiSoundPack.OBSIDIAN_TACTILE -> synthChord(
+                freqs = doubleArrayOf(261.63, 392.00, 523.25, 659.25),
+                amps = doubleArrayOf(0.36, 0.28, 0.24, 0.14),
+                durationMs = 230,
+                gain = 0.30,
+                decayRate = 2.8,
+                retroHarmonic = false
+            )
+            UiSoundPack.GLASS_CHIME -> synthChord(
+                freqs = doubleArrayOf(293.66, 440.00, 587.33, 739.99),
+                amps = doubleArrayOf(0.32, 0.28, 0.26, 0.16),
+                durationMs = 250,
+                gain = 0.26,
+                decayRate = 2.5,
+                retroHarmonic = false
+            )
+            UiSoundPack.RETRO_CLICK -> synthArpChord(
+                freqs = doubleArrayOf(261.63, 392.00, 523.25),
+                durationMs = 210,
+                gain = 0.26
+            )
+            UiSoundPack.MUTED -> ShortArray(0)
+        }
+    }
+
+    private fun synthChord(
+        freqs: DoubleArray,
+        amps: DoubleArray,
+        durationMs: Int,
+        gain: Double,
+        decayRate: Double,
+        retroHarmonic: Boolean
+    ): ShortArray {
+        val sampleCount = (SAMPLE_RATE * durationMs) / 1000
+        val raw = DoubleArray(sampleCount)
+        val phases = DoubleArray(freqs.size)
+        for (i in 0 until sampleCount) {
+            val t = i.toDouble() / sampleCount
+            val attack = (t / 0.10).coerceAtMost(1.0)
+            val env = attack * exp(-t * decayRate)
+            var sum = 0.0
+            for (v in freqs.indices) {
+                phases[v] += 2.0 * PI * freqs[v] / SAMPLE_RATE
+                val s = sin(phases[v])
+                val over = if (retroHarmonic) 0.18 * sin(phases[v] * 3.0) else 0.08 * sin(phases[v] * 2.0)
+                sum += (s + over) * amps[v]
+            }
+            raw[i] = sum * env
+        }
+        return finishWaveform(raw, gain = gain, edgeSamples = 140)
+    }
+
+    private fun synthArpChord(
+        freqs: DoubleArray,
+        durationMs: Int,
+        gain: Double
+    ): ShortArray {
+        val sampleCount = (SAMPLE_RATE * durationMs) / 1000
+        val raw = DoubleArray(sampleCount)
+        val phases = DoubleArray(freqs.size)
+        for (i in 0 until sampleCount) {
+            val t = i.toDouble() / sampleCount
+            var sum = 0.0
+            for (v in freqs.indices) {
+                val start = v * 0.14
+                if (t < start) continue
+                val localT = ((t - start) / (1.0 - start)).coerceIn(0.0, 1.0)
+                phases[v] += 2.0 * PI * freqs[v] / SAMPLE_RATE
+                val env = (localT / 0.08).coerceAtMost(1.0) * exp(-localT * 3.0)
+                sum += (0.72 * sin(phases[v]) + 0.24 * sin(phases[v] * 3.0)) * env * 0.36
+            }
+            raw[i] = sum
+        }
+        return finishWaveform(raw, gain = gain, edgeSamples = 100)
+    }
+
     private fun synthTick(
         pitchMultiplier: Float,
         baseHz: Double,
@@ -194,11 +273,12 @@ sealed interface ConsoleCue {
     data object Confirm : ConsoleCue
     data object Back : ConsoleCue
     data class Swoosh(val rising: Boolean) : ConsoleCue
+    data object LaunchIgnition : ConsoleCue
 }
 
 /**
- * Non-blocking static-AudioTrack player supporting Pass 4B selectable sound packs
- * and an independent SFX volume multiplier.
+ * Non-blocking static-AudioTrack player supporting Pass 4B selectable sound packs,
+ * polyphonic 2-voice round-robin pools, launch ignition chord, and independent SFX volume.
  */
 class ConsoleUiSoundPlayer {
     @Volatile
@@ -216,11 +296,16 @@ class ConsoleUiSoundPlayer {
     @Volatile
     private var released = false
     private var tickTracks: List<AudioTrack> = emptyList()
-    private var confirmTrack: AudioTrack? = null
-    private var backTrack: AudioTrack? = null
-    private var swooshUpTrack: AudioTrack? = null
-    private var swooshDownTrack: AudioTrack? = null
+    private var confirmTracks: List<AudioTrack> = emptyList()
+    private var backTracks: List<AudioTrack> = emptyList()
+    private var swooshUpTracks: List<AudioTrack> = emptyList()
+    private var swooshDownTracks: List<AudioTrack> = emptyList()
+    private var launchIgnitionTrack: AudioTrack? = null
     private var tickVariantIndex = 0
+    private var confirmVoiceIndex = 0
+    private var backVoiceIndex = 0
+    private var swooshUpVoiceIndex = 0
+    private var swooshDownVoiceIndex = 0
     private var lastTickTimeMs = 0L
 
     init {
@@ -239,11 +324,26 @@ class ConsoleUiSoundPlayer {
                             playStatic(track)
                         }
                     }
-                    ConsoleCue.Confirm -> confirmTrack?.let(::playStatic)
-                    ConsoleCue.Back -> backTrack?.let(::playStatic)
-                    is ConsoleCue.Swoosh -> {
-                        (if (cue.rising) swooshUpTrack else swooshDownTrack)?.let(::playStatic)
+                    ConsoleCue.Confirm -> {
+                        if (confirmTracks.isNotEmpty()) {
+                            playStatic(confirmTracks[confirmVoiceIndex % confirmTracks.size])
+                            confirmVoiceIndex++
+                        }
                     }
+                    ConsoleCue.Back -> {
+                        if (backTracks.isNotEmpty()) {
+                            playStatic(backTracks[backVoiceIndex % backTracks.size])
+                            backVoiceIndex++
+                        }
+                    }
+                    is ConsoleCue.Swoosh -> {
+                        val pool = if (cue.rising) swooshUpTracks else swooshDownTracks
+                        if (pool.isNotEmpty()) {
+                            val idx = if (cue.rising) swooshUpVoiceIndex++ else swooshDownVoiceIndex++
+                            playStatic(pool[idx % pool.size])
+                        }
+                    }
+                    ConsoleCue.LaunchIgnition -> launchIgnitionTrack?.let(::playStatic)
                 }
             }
         }
@@ -280,6 +380,10 @@ class ConsoleUiSoundPlayer {
         if (enabled && !released) cueChannel.trySend(ConsoleCue.Swoosh(rising))
     }
 
+    fun playLaunchIgnition() {
+        if (enabled && !released) cueChannel.trySend(ConsoleCue.LaunchIgnition)
+    }
+
     fun release() {
         if (released) return
         released = true
@@ -289,12 +393,14 @@ class ConsoleUiSoundPlayer {
     }
 
     private fun releaseTracksOnly() {
-        val tracksToClose = tickTracks + listOfNotNull(confirmTrack, backTrack, swooshUpTrack, swooshDownTrack)
+        val tracksToClose = tickTracks + confirmTracks + backTracks +
+            swooshUpTracks + swooshDownTracks + listOfNotNull(launchIgnitionTrack)
         tickTracks = emptyList()
-        confirmTrack = null
-        backTrack = null
-        swooshUpTrack = null
-        swooshDownTrack = null
+        confirmTracks = emptyList()
+        backTracks = emptyList()
+        swooshUpTracks = emptyList()
+        swooshDownTracks = emptyList()
+        launchIgnitionTrack = null
         tracksToClose.forEach { track ->
             runCatching {
                 track.stop()
@@ -304,7 +410,9 @@ class ConsoleUiSoundPlayer {
     }
 
     private fun applyTrackVolumes(vol: Float) {
-        (tickTracks + listOfNotNull(confirmTrack, backTrack, swooshUpTrack, swooshDownTrack)).forEach { track ->
+        val all = tickTracks + confirmTracks + backTracks +
+            swooshUpTracks + swooshDownTracks + listOfNotNull(launchIgnitionTrack)
+        all.forEach { track ->
             runCatching { track.setVolume(vol) }
         }
     }
@@ -314,10 +422,15 @@ class ConsoleUiSoundPlayer {
         tickTracks = listOf(0.97f, 1.00f, 1.035f).mapNotNull { pitch ->
             createStaticTrack(ConsoleWaveforms.generateFocusTick(pitch, pack))
         }
-        confirmTrack = createStaticTrack(ConsoleWaveforms.generateConfirmChime(pack))
-        backTrack = createStaticTrack(ConsoleWaveforms.generateBackChime(pack))
-        swooshUpTrack = createStaticTrack(ConsoleWaveforms.generateBladeSwoosh(rising = true, pack = pack))
-        swooshDownTrack = createStaticTrack(ConsoleWaveforms.generateBladeSwoosh(rising = false, pack = pack))
+        val confirmSamples = ConsoleWaveforms.generateConfirmChime(pack)
+        val backSamples = ConsoleWaveforms.generateBackChime(pack)
+        val swooshUpSamples = ConsoleWaveforms.generateBladeSwoosh(rising = true, pack = pack)
+        val swooshDownSamples = ConsoleWaveforms.generateBladeSwoosh(rising = false, pack = pack)
+        confirmTracks = listOfNotNull(createStaticTrack(confirmSamples), createStaticTrack(confirmSamples))
+        backTracks = listOfNotNull(createStaticTrack(backSamples), createStaticTrack(backSamples))
+        swooshUpTracks = listOfNotNull(createStaticTrack(swooshUpSamples), createStaticTrack(swooshUpSamples))
+        swooshDownTracks = listOfNotNull(createStaticTrack(swooshDownSamples), createStaticTrack(swooshDownSamples))
+        launchIgnitionTrack = createStaticTrack(ConsoleWaveforms.generateLaunchIgnitionChord(pack))
     }
 
     private fun createStaticTrack(samples: ShortArray): AudioTrack? = runCatching {

@@ -11,7 +11,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,7 +25,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -47,11 +45,13 @@ import com.kvn92.androidfrontend.data.model.AppLaunchScreen
 import com.kvn92.androidfrontend.data.model.AppsGridLayoutMath
 import com.kvn92.androidfrontend.data.model.PreferredAppScreen
 import com.kvn92.androidfrontend.ui.components.AlphabetFastScrollBar
-import com.kvn92.androidfrontend.ui.components.AppActionMenuDialog
 import com.kvn92.androidfrontend.ui.components.AppShortcutCard
+import com.kvn92.androidfrontend.ui.components.ConsolePulsingLoader
 import com.kvn92.androidfrontend.ui.components.StylizedPageTitle
+import com.kvn92.androidfrontend.ui.components.consoleClickable
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
 import com.kvn92.androidfrontend.ui.theme.LocalPlatformStyle
+import com.kvn92.androidfrontend.ui.theme.LocalReduceMotion
 import com.kvn92.androidfrontend.viewmodel.AppsFilter
 import com.kvn92.androidfrontend.viewmodel.AppsUiState
 
@@ -66,9 +66,11 @@ fun AppsScreen(
     onTogglePinToHome: (InstalledAppInfo) -> Unit = {},
     onToggleAppInCollection: (collectionId: String, packageName: String) -> Unit = { _, _ -> },
     onDismissAppMenu: () -> Unit = {},
+    showFloatingPrompts: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val accent = LocalPlatformStyle.current.primaryAccent
+    val reduceMotion = LocalReduceMotion.current
     val columns = AppsGridLayoutMath.COLUMNS
     val rows = AppsGridLayoutMath.VISIBLE_ROWS
     val itemsPerPage = AppsGridLayoutMath.ITEMS_PER_PAGE
@@ -85,7 +87,7 @@ fun AppsScreen(
     LaunchedEffect(focusedPage) {
         if (focusedPage != displayPage) {
             val now = SystemClock.uptimeMillis()
-            skipPageAnimation = uiState.alphabetBar.isFocused || (lastPageChangeMs > 0L && now - lastPageChangeMs < 220L)
+            skipPageAnimation = reduceMotion || uiState.alphabetBar.isFocused || (lastPageChangeMs > 0L && now - lastPageChangeMs < 220L)
             lastPageChangeMs = now
             displayPage = focusedPage
         }
@@ -94,7 +96,12 @@ fun AppsScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .padding(start = 14.dp, end = if (uiState.alphabetBar.visible) 6.dp else 14.dp, top = 8.dp, bottom = 8.dp)
+            .padding(
+                start = 14.dp,
+                end = if (uiState.alphabetBar.visible) 6.dp else 14.dp,
+                top = 8.dp,
+                bottom = if (showFloatingPrompts) 34.dp else 8.dp
+            )
     ) {
         Column(
             modifier = Modifier.fillMaxSize(),
@@ -115,7 +122,8 @@ fun AppsScreen(
                         }
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(end = 118.dp)
                         ) {
                             for (p in dotRange) {
                                 val selected = p == displayPage
@@ -124,8 +132,8 @@ fun AppsScreen(
                                         .size(if (selected) 8.dp else 6.dp)
                                         .clip(CircleShape)
                                         .background(if (selected) accent else LauncherColors.TextMuted.copy(alpha = 0.45f))
-                                        .clickable {
-                                            skipPageAnimation = false
+                                        .consoleClickable {
+                                            skipPageAnimation = reduceMotion
                                             lastPageChangeMs = SystemClock.uptimeMillis()
                                             displayPage = p
                                         }
@@ -152,7 +160,7 @@ fun AppsScreen(
                             .weight(1f),
                         contentAlignment = Alignment.Center
                     ) {
-                        CircularProgressIndicator(color = accent)
+                        ConsolePulsingLoader(accentColor = accent, label = "Loading apps...")
                     }
                 }
                 uiState.filteredApps.isEmpty() -> {
@@ -191,11 +199,11 @@ fun AppsScreen(
                                         onVerticalDrag = { _, dragAmount -> dragAccum += dragAmount },
                                         onDragEnd = {
                                             if (dragAccum < -42f && displayPage < totalPages - 1) {
-                                                skipPageAnimation = false
+                                                skipPageAnimation = reduceMotion
                                                 lastPageChangeMs = SystemClock.uptimeMillis()
                                                 displayPage += 1
                                             } else if (dragAccum > 42f && displayPage > 0) {
-                                                skipPageAnimation = false
+                                                skipPageAnimation = reduceMotion
                                                 lastPageChangeMs = SystemClock.uptimeMillis()
                                                 displayPage -= 1
                                             }
@@ -215,7 +223,7 @@ fun AppsScreen(
                             AnimatedContent(
                                 targetState = displayPage,
                                 transitionSpec = {
-                                    if (skipPageAnimation || uiState.alphabetBar.isFocused) {
+                                    if (reduceMotion || skipPageAnimation || uiState.alphabetBar.isFocused) {
                                         EnterTransition.None togetherWith ExitTransition.None
                                     } else {
                                         val movingDown = targetState > initialState
@@ -281,22 +289,6 @@ fun AppsScreen(
                     }
                 }
             }
-        }
-
-        uiState.actionMenuApp?.let { app ->
-            AppActionMenuDialog(
-                app = app,
-                collections = uiState.collections,
-                onLaunch = { onAppLaunchFromMenu(app) },
-                onTogglePinToHome = { onTogglePinToHome(app) },
-                onToggleInCollection = { colId -> onToggleAppInCollection(colId, app.shortcut.packageName) },
-                onDismiss = onDismissAppMenu,
-                defaultAppLaunchScreen = uiState.defaultAppLaunchScreen,
-                hasSecondaryDisplay = uiState.hasSecondaryDisplay,
-                focusedActionIndex = uiState.actionMenuFocusedIndex,
-                onLaunchOnScreen = { screen -> onAppLaunchOnScreen(app, screen) },
-                onSetPreferredScreen = { preferred -> onSetAppPreferredScreen(app, preferred) }
-            )
         }
     }
 }

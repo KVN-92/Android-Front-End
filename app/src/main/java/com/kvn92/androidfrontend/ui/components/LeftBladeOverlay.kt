@@ -9,9 +9,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,11 +40,8 @@ import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -58,20 +53,24 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kvn92.androidfrontend.core.system.SystemStatusSnapshot
+import com.kvn92.androidfrontend.data.model.ConsoleThemePack
 import com.kvn92.androidfrontend.data.model.LauncherHub
 import com.kvn92.androidfrontend.data.model.LeftBladeTab
+import com.kvn92.androidfrontend.ui.theme.CollectorHudMonoFontFamily
 import com.kvn92.androidfrontend.ui.theme.ConsolePlatformPalette
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
+import com.kvn92.androidfrontend.ui.theme.LocalConsoleTheme
 import com.kvn92.androidfrontend.ui.theme.LocalPlatformStyle
+import com.kvn92.androidfrontend.ui.theme.LocalReduceMotion
 import com.kvn92.androidfrontend.viewmodel.AppsFilter
 import com.kvn92.androidfrontend.viewmodel.LauncherSessionCoordinator
 
 /**
  * Unified frosted dark-glass Left Blade (40% screen width, luminous right spine) hosting:
- * - Top vitals strip (clock, Wi-Fi, Bluetooth, battery)
- * - Blade switcher (`LT` Pages | Quick `RT`)
- * - Pages blade: left-aligned, vertically centered hub list
- * - Quick Settings blade: Wi-Fi, Bluetooth, Brightness, Volume, Android Settings, + contextual Apps Filter
+ * - Top monospace vitals strip (clock, Wi-Fi, Bluetooth, battery)
+ * - Segmented blade switcher (`LT` [Pages | Quick] `RT`)
+ * - Pages blade: left-aligned, vertically centered hub list with live status count badges
+ * - Quick Settings blade: mechanical switches for Wi-Fi / Bluetooth / Apps Filter + sliders
  */
 @Composable
 fun LeftBladeOverlay(
@@ -91,16 +90,33 @@ fun LeftBladeOverlay(
     onVolumeChange: (Float) -> Unit,
     onOpenSystemSettings: () -> Unit,
     onToggleAppsFilter: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    activeDownloadsCount: Int = 0,
+    permissionsMissingCount: Int = 0
 ) {
     val accent = LocalPlatformStyle.current.primaryAccent
-    val panelInteraction = remember { MutableInteractionSource() }
+    val theme = LocalConsoleTheme.current
+    val reduceMotion = LocalReduceMotion.current
+    val isOled = theme.pack == ConsoleThemePack.OLED_PITCH_BLACK
+
+    val bladeBrush = if (isOled) {
+        Brush.horizontalGradient(
+            colors = listOf(Color(0xFF000000), Color(0xFF05070A))
+        )
+    } else {
+        Brush.horizontalGradient(
+            colors = listOf(
+                theme.glassSurfaceStrong.copy(alpha = 0.96f),
+                theme.glassSurfaceStrong.copy(alpha = 0.88f)
+            )
+        )
+    }
 
     Row(
         modifier = modifier
             .fillMaxWidth(0.40f)
             .fillMaxHeight()
-            .clickable(interactionSource = panelInteraction, indication = null) { /* trap clicks */ }
+            .consoleClickable { /* trap clicks */ }
             .pointerInput(activeTab) {
                 var dragAccum = 0f
                 detectHorizontalDragGestures(
@@ -126,42 +142,44 @@ fun LeftBladeOverlay(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
-                .background(
-                    Brush.horizontalGradient(
-                        colors = listOf(
-                            LauncherColors.GlassSurfaceStrong.copy(alpha = 0.96f),
-                            LauncherColors.GlassSurfaceStrong.copy(alpha = 0.88f)
-                        )
-                    )
-                )
+                .background(bladeBrush)
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Top vitals bar (clock left, Wi-Fi / BT / Battery right)
             BladeVitalsHeader(
                 systemStatus = systemStatus,
                 accent = accent
             )
 
-            // Blade switcher row: LT  [Pages] [Quick]  RT
+            // Segmented blade switcher: LT  [Pages | Quick]  RT
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 ControllerGlyph(button = "LT", tint = accent)
-                BladeTabPill(
-                    label = "Pages",
-                    selected = activeTab == LeftBladeTab.PAGES,
-                    accent = accent,
-                    onClick = { onSelectTab(LeftBladeTab.PAGES) }
-                )
-                BladeTabPill(
-                    label = "Quick",
-                    selected = activeTab == LeftBladeTab.QUICK_SETTINGS,
-                    accent = accent,
-                    onClick = { onSelectTab(LeftBladeTab.QUICK_SETTINGS) }
-                )
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (isOled) Color(0xFF06080C) else theme.surface)
+                        .border(1.dp, theme.glassBorder, RoundedCornerShape(10.dp))
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    BladeTabSegment(
+                        label = "Pages",
+                        selected = activeTab == LeftBladeTab.PAGES,
+                        accent = accent,
+                        onClick = { onSelectTab(LeftBladeTab.PAGES) }
+                    )
+                    BladeTabSegment(
+                        label = "Quick",
+                        selected = activeTab == LeftBladeTab.QUICK_SETTINGS,
+                        accent = accent,
+                        onClick = { onSelectTab(LeftBladeTab.QUICK_SETTINGS) }
+                    )
+                }
                 ControllerGlyph(button = "RT", tint = accent)
             }
 
@@ -169,18 +187,21 @@ fun LeftBladeOverlay(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(1.dp)
-                    .background(LauncherColors.GlassBorder)
+                    .background(theme.glassBorder)
             )
 
-            // Active blade content
             AnimatedContent(
                 targetState = activeTab,
                 transitionSpec = {
-                    val toQuick = targetState == LeftBladeTab.QUICK_SETTINGS
-                    (fadeIn(tween(150)) + slideInHorizontally(tween(160)) { w -> if (toQuick) w / 5 else -w / 5 })
-                        .togetherWith(
-                            fadeOut(tween(120)) + slideOutHorizontally(tween(140)) { w -> if (toQuick) -w / 6 else w / 6 }
-                        )
+                    if (reduceMotion) {
+                        fadeIn(tween(0)).togetherWith(fadeOut(tween(0)))
+                    } else {
+                        val toQuick = targetState == LeftBladeTab.QUICK_SETTINGS
+                        (fadeIn(tween(150)) + slideInHorizontally(tween(160)) { w -> if (toQuick) w / 5 else -w / 5 })
+                            .togetherWith(
+                                fadeOut(tween(120)) + slideOutHorizontally(tween(140)) { w -> if (toQuick) -w / 6 else w / 6 }
+                            )
+                    }
                 },
                 modifier = Modifier
                     .fillMaxWidth()
@@ -191,6 +212,8 @@ fun LeftBladeOverlay(
                     LeftBladeTab.PAGES -> PagesBladeContent(
                         activeHub = activeHub,
                         focusedIndex = pageFocusedIndex,
+                        activeDownloadsCount = activeDownloadsCount,
+                        permissionsMissingCount = permissionsMissingCount,
                         onSelectHub = onSelectHub
                     )
                     LeftBladeTab.QUICK_SETTINGS -> QuickSettingsBladeContent(
@@ -256,7 +279,10 @@ private fun BladeVitalsHeader(
     ) {
         Text(
             text = systemStatus.clockText,
-            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+            style = MaterialTheme.typography.titleLarge.copy(
+                fontFamily = CollectorHudMonoFontFamily,
+                fontWeight = FontWeight.Bold
+            ),
             color = LauncherColors.TextPrimary
         )
 
@@ -299,7 +325,9 @@ private fun BladeVitalsHeader(
                 )
                 Text(
                     text = "${systemStatus.batteryPercent}%",
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFamily = CollectorHudMonoFontFamily
+                    ),
                     color = batteryColor
                 )
             }
@@ -308,7 +336,7 @@ private fun BladeVitalsHeader(
 }
 
 @Composable
-private fun BladeTabPill(
+private fun BladeTabSegment(
     label: String,
     selected: Boolean,
     accent: Color,
@@ -316,19 +344,21 @@ private fun BladeTabPill(
 ) {
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(if (selected) accent.copy(alpha = 0.24f) else LauncherColors.Surface)
+            .clip(RoundedCornerShape(7.dp))
+            .background(if (selected) accent.copy(alpha = 0.24f) else Color.Transparent)
             .border(
-                width = 1.dp,
-                color = if (selected) accent.copy(alpha = 0.85f) else LauncherColors.GlassBorder,
-                shape = RoundedCornerShape(999.dp)
+                width = if (selected) 1.dp else 0.dp,
+                color = if (selected) accent.copy(alpha = 0.85f) else Color.Transparent,
+                shape = RoundedCornerShape(7.dp)
             )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 5.dp)
+            .consoleClickable(onClick = onClick)
+            .padding(horizontal = 13.dp, vertical = 5.dp)
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+            ),
             color = if (selected) LauncherColors.TextPrimary else LauncherColors.TextSecondary,
             maxLines = 1
         )
@@ -339,9 +369,10 @@ private fun BladeTabPill(
 private fun PagesBladeContent(
     activeHub: LauncherHub,
     focusedIndex: Int,
+    activeDownloadsCount: Int,
+    permissionsMissingCount: Int,
     onSelectHub: (LauncherHub) -> Unit
 ) {
-    // Left-aligned, vertically centered hub list
     Box(
         modifier = Modifier.fillMaxWidth().fillMaxHeight(),
         contentAlignment = Alignment.CenterStart
@@ -355,6 +386,15 @@ private fun PagesBladeContent(
                 val focused = index == focusedIndex
                 val isCurrent = hub == activeHub
                 val hubAccent = ConsolePlatformPalette.forHub(hub).primaryAccent
+                val badgeText = when (hub) {
+                    LauncherHub.DOWNLOADS -> if (activeDownloadsCount > 0) "$activeDownloadsCount" else null
+                    LauncherHub.SETTINGS -> if (permissionsMissingCount > 0) "${permissionsMissingCount}!" else null
+                    else -> null
+                }
+                val badgeColor = when (hub) {
+                    LauncherHub.SETTINGS -> LauncherColors.AccentAmber
+                    else -> hubAccent
+                }
 
                 FocusFrame(
                     focused = focused,
@@ -401,8 +441,29 @@ private fun PagesBladeContent(
                                 fontSize = 15.sp,
                                 fontWeight = if (focused || isCurrent) FontWeight.Bold else FontWeight.Medium
                             ),
-                            color = if (focused || isCurrent) LauncherColors.TextPrimary else LauncherColors.TextSecondary
+                            color = if (focused || isCurrent) LauncherColors.TextPrimary else LauncherColors.TextSecondary,
+                            modifier = Modifier.weight(1f)
                         )
+                        if (badgeText != null) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(badgeColor.copy(alpha = 0.22f))
+                                    .border(0.8.dp, badgeColor.copy(alpha = 0.75f), RoundedCornerShape(6.dp))
+                                    .padding(horizontal = 6.dp, vertical = 1.5.dp)
+                            ) {
+                                Text(
+                                    text = badgeText,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = CollectorHudMonoFontFamily,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = badgeColor,
+                                    maxLines = 1
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -425,6 +486,7 @@ private fun QuickSettingsBladeContent(
     onToggleAppsFilter: () -> Unit
 ) {
     val accent = LocalPlatformStyle.current.primaryAccent
+    val theme = LocalConsoleTheme.current
     val listState = rememberLazyListState()
     KeepListItemVisible(state = listState, focusedIndex = focusedIndex)
 
@@ -434,29 +496,29 @@ private fun QuickSettingsBladeContent(
         modifier = Modifier.fillMaxWidth().fillMaxHeight()
     ) {
         item {
-            BladeQuickActionRow(
+            BladeQuickSwitchRow(
                 icon = Icons.Rounded.Wifi,
                 title = "Wi-Fi",
-                statusText = when {
+                checked = systemStatus.isWifiConnected || systemStatus.isWifiEnabled,
+                subtitle = when {
                     systemStatus.isWifiConnected -> "Connected"
                     systemStatus.isWifiEnabled -> "Enabled"
                     else -> "Off"
                 },
-                active = systemStatus.isWifiConnected || systemStatus.isWifiEnabled,
                 focused = focusedIndex == LauncherSessionCoordinator.QUICK_ITEM_WIFI,
                 onClick = onOpenWifi
             )
         }
         item {
-            BladeQuickActionRow(
+            BladeQuickSwitchRow(
                 icon = Icons.Rounded.Bluetooth,
                 title = "Bluetooth",
-                statusText = when {
-                    !systemStatus.hasBluetoothPermission -> "Open"
+                checked = systemStatus.isBluetoothEnabled,
+                subtitle = when {
+                    !systemStatus.hasBluetoothPermission -> "Allow permission"
                     systemStatus.isBluetoothEnabled -> "On"
                     else -> "Off"
                 },
-                active = systemStatus.isBluetoothEnabled,
                 focused = focusedIndex == LauncherSessionCoordinator.QUICK_ITEM_BLUETOOTH,
                 onClick = onOpenBluetooth
             )
@@ -471,14 +533,14 @@ private fun QuickSettingsBladeContent(
                 },
                 cornerRadius = 12.dp,
                 accentColor = LauncherColors.AccentAmber,
-                surfaceColor = LauncherColors.GlassSurface,
+                surfaceColor = theme.glassSurface,
                 focusedScale = 1.015f
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 9.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -499,23 +561,21 @@ private fun QuickSettingsBladeContent(
                         }
                         Text(
                             text = "${(systemStatus.brightnessFraction * 100).toInt()}%",
-                            style = MaterialTheme.typography.labelLarge,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontFamily = CollectorHudMonoFontFamily
+                            ),
                             color = LauncherColors.AccentAmber
                         )
                     }
-                    Slider(
-                        value = systemStatus.brightnessFraction.coerceIn(0.05f, 1f),
-                        onValueChange = onBrightnessChange,
-                        valueRange = 0.05f..1f,
-                        colors = SliderDefaults.colors(
-                            thumbColor = LauncherColors.AccentAmber,
-                            activeTrackColor = LauncherColors.AccentAmber,
-                            inactiveTrackColor = LauncherColors.SurfaceHighlight
-                        )
+                    ConsoleMechanicalSlider(
+                        value = ((systemStatus.brightnessFraction - 0.05f) / 0.95f).coerceIn(0f, 1f),
+                        onValueChange = { frac -> onBrightnessChange(0.05f + frac * 0.95f) },
+                        accentColor = LauncherColors.AccentAmber,
+                        segments = 14
                     )
                     if (!systemStatus.canWriteSystemSettings) {
                         Text(
-                            text = "Tap or press A to allow system-wide brightness.",
+                            text = "Press A to allow system-wide brightness.",
                             style = MaterialTheme.typography.labelSmall,
                             color = LauncherColors.AccentAmber
                         )
@@ -529,14 +589,14 @@ private fun QuickSettingsBladeContent(
                 onClick = { },
                 cornerRadius = 12.dp,
                 accentColor = accent,
-                surfaceColor = LauncherColors.GlassSurface,
+                surfaceColor = theme.glassSurface,
                 focusedScale = 1.015f
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 9.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -557,18 +617,17 @@ private fun QuickSettingsBladeContent(
                         }
                         Text(
                             text = "${systemStatus.mediaVolumeStep}/${systemStatus.mediaVolumeMax}",
-                            style = MaterialTheme.typography.labelLarge,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontFamily = CollectorHudMonoFontFamily
+                            ),
                             color = accent
                         )
                     }
-                    Slider(
+                    ConsoleMechanicalSlider(
                         value = systemStatus.mediaVolumeFraction.coerceIn(0f, 1f),
                         onValueChange = onVolumeChange,
-                        colors = SliderDefaults.colors(
-                            thumbColor = accent,
-                            activeTrackColor = accent,
-                            inactiveTrackColor = LauncherColors.SurfaceHighlight
-                        )
+                        accentColor = accent,
+                        segments = 14
                     )
                 }
             }
@@ -585,15 +644,77 @@ private fun QuickSettingsBladeContent(
         }
         if (activeHub == LauncherHub.APPS) {
             item {
-                BladeQuickActionRow(
+                BladeQuickSwitchRow(
                     icon = Icons.Rounded.FilterList,
                     title = "Apps Filter",
-                    statusText = appsFilter.label,
-                    active = appsFilter == AppsFilter.GAMES,
+                    checked = appsFilter == AppsFilter.GAMES,
+                    subtitle = appsFilter.label,
                     focused = focusedIndex == LauncherSessionCoordinator.QUICK_ITEM_APPS_FILTER,
                     onClick = onToggleAppsFilter
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun BladeQuickSwitchRow(
+    icon: ImageVector,
+    title: String,
+    checked: Boolean,
+    subtitle: String,
+    focused: Boolean,
+    onClick: () -> Unit
+) {
+    val accent = LocalPlatformStyle.current.primaryAccent
+    val theme = LocalConsoleTheme.current
+    FocusFrame(
+        focused = focused,
+        onClick = onClick,
+        cornerRadius = 12.dp,
+        accentColor = accent,
+        surfaceColor = theme.glassSurface,
+        focusedScale = 1.015f
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (checked) accent.copy(alpha = 0.20f) else theme.surfaceVariant),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = if (checked) accent else LauncherColors.TextSecondary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                Column {
+                    Text(text = title, style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (checked) accent else LauncherColors.TextMuted
+                    )
+                }
+            }
+            ConsoleMechanicalSwitch(
+                checked = checked,
+                accentColor = accent
+            )
         }
     }
 }
@@ -608,12 +729,13 @@ private fun BladeQuickActionRow(
     onClick: () -> Unit
 ) {
     val accent = LocalPlatformStyle.current.primaryAccent
+    val theme = LocalConsoleTheme.current
     FocusFrame(
         focused = focused,
         onClick = onClick,
         cornerRadius = 12.dp,
         accentColor = accent,
-        surfaceColor = LauncherColors.GlassSurface,
+        surfaceColor = theme.glassSurface,
         focusedScale = 1.015f
     ) {
         Row(
@@ -631,7 +753,7 @@ private fun BladeQuickActionRow(
                     modifier = Modifier
                         .size(28.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(if (active) accent.copy(alpha = 0.20f) else LauncherColors.SurfaceVariant),
+                        .background(if (active) accent.copy(alpha = 0.20f) else theme.surfaceVariant),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -643,25 +765,11 @@ private fun BladeQuickActionRow(
                 }
                 Text(text = title, style = MaterialTheme.typography.titleSmall)
             }
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (active) {
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(LauncherColors.StatusGreen)
-                    )
-                }
-                Text(
-                    text = statusText,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (active) LauncherColors.StatusGreen else LauncherColors.TextMuted
-                )
-            }
+            Text(
+                text = statusText,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (active) LauncherColors.StatusGreen else LauncherColors.TextMuted
+            )
         }
     }
 }

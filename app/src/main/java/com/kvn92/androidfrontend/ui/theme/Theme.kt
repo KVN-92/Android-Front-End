@@ -1,10 +1,12 @@
 package com.kvn92.androidfrontend.ui.theme
 
+import android.animation.ValueAnimator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import com.kvn92.androidfrontend.data.model.ConsoleThemePack
@@ -16,6 +18,11 @@ data class ConsoleThemeTokens(
     val backgroundElevated: Color,
     val surface: Color,
     val surfaceVariant: Color,
+    val glassSurface: Color,
+    val glassSurfaceStrong: Color,
+    val glassBorder: Color,
+    val glassRimLight: Color,
+    val scrim: Color,
     val primaryAccent: Color,
     val secondaryAccent: Color,
     val showSilkWaves: Boolean,
@@ -34,6 +41,11 @@ object ConsoleThemeCatalog {
             backgroundElevated = LauncherColors.BackgroundElevated,
             surface = LauncherColors.Surface,
             surfaceVariant = LauncherColors.SurfaceVariant,
+            glassSurface = Color(0xCC111722),
+            glassSurfaceStrong = Color(0xEB151D2B),
+            glassBorder = Color(0x28FFFFFF),
+            glassRimLight = Color(0x42FFFFFF),
+            scrim = Color(0xA606090F),
             primaryAccent = LauncherColors.FocusCyan,
             secondaryAccent = LauncherColors.AccentAmber,
             showSilkWaves = true,
@@ -49,6 +61,11 @@ object ConsoleThemeCatalog {
             backgroundElevated = Color(0xFF0C1633),
             surface = Color(0xFF101D3F),
             surfaceVariant = Color(0xFF162854),
+            glassSurface = Color(0xCC0D1838),
+            glassSurfaceStrong = Color(0xEC112047),
+            glassBorder = Color(0x3082D4FF),
+            glassRimLight = Color(0x4DA8DFFF),
+            scrim = Color(0xAD040814),
             primaryAccent = Color(0xFF60C5FF),
             secondaryAccent = Color(0xFFB388FF),
             showSilkWaves = true,
@@ -64,6 +81,11 @@ object ConsoleThemeCatalog {
             backgroundElevated = Color(0xFF191D26),
             surface = Color(0xFF1E232D),
             surfaceVariant = Color(0xFF262D3A),
+            glassSurface = Color(0xD6191D26),
+            glassSurfaceStrong = Color(0xF21E232D),
+            glassBorder = Color(0x24FFFFFF),
+            glassRimLight = Color(0x3CFFFFFF),
+            scrim = Color(0xA80C0E13),
             primaryAccent = Color(0xFF7DD3FC),
             secondaryAccent = Color(0xFFFDE68A),
             showSilkWaves = false,
@@ -79,6 +101,11 @@ object ConsoleThemeCatalog {
             backgroundElevated = Color(0xFF111618),
             surface = Color(0xFF151C1E),
             surfaceVariant = Color(0xFF1E282B),
+            glassSurface = Color(0xD6101618),
+            glassSurfaceStrong = Color(0xF2141D20),
+            glassBorder = Color(0x324ADE80),
+            glassRimLight = Color(0x4D86EFAC),
+            scrim = Color(0xB3050809),
             primaryAccent = Color(0xFF4ADE80),
             secondaryAccent = Color(0xFFFBBF24),
             showSilkWaves = true,
@@ -94,6 +121,11 @@ object ConsoleThemeCatalog {
             backgroundElevated = Color(0xFF050507),
             surface = Color(0xFF0A0A0D),
             surfaceVariant = Color(0xFF121218),
+            glassSurface = Color(0xF0000000),
+            glassSurfaceStrong = Color(0xFF000000),
+            glassBorder = Color(0x28FFFFFF),
+            glassRimLight = Color(0x42FFFFFF),
+            scrim = Color(0xCC000000),
             primaryAccent = Color(0xFF38BDF8),
             secondaryAccent = Color(0xFFF59E0B),
             showSilkWaves = false,
@@ -112,13 +144,20 @@ val LocalConsoleTheme = staticCompositionLocalOf {
 
 val LocalSwapFaceButtons = staticCompositionLocalOf { false }
 
+val LocalReduceMotion = staticCompositionLocalOf { false }
+
 @Composable
 fun ConsoleLauncherTheme(
     themePack: ConsoleThemePack = ConsoleThemePack.OBSIDIAN_GLASS,
     swapFaceButtons: Boolean = false,
+    reduceMotion: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val tokens = ConsoleThemeCatalog.forPack(themePack)
+    val systemAnimatorsEnabled = remember {
+        runCatching { ValueAnimator.areAnimatorsEnabled() }.getOrDefault(true)
+    }
+    val effectiveReduceMotion = reduceMotion || !systemAnimatorsEnabled
     val colorScheme = darkColorScheme(
         primary = tokens.primaryAccent,
         secondary = tokens.secondaryAccent,
@@ -130,12 +169,13 @@ fun ConsoleLauncherTheme(
         onBackground = LauncherColors.TextPrimary,
         onSurface = LauncherColors.TextPrimary,
         onSurfaceVariant = LauncherColors.TextSecondary,
-        outline = LauncherColors.BorderSubtle
+        outline = tokens.glassBorder
     )
 
     CompositionLocalProvider(
         LocalConsoleTheme provides tokens,
-        LocalSwapFaceButtons provides swapFaceButtons
+        LocalSwapFaceButtons provides swapFaceButtons,
+        LocalReduceMotion provides effectiveReduceMotion
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

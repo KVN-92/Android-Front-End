@@ -1,0 +1,694 @@
+package com.kvn92.androidfrontend.ui.components
+
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BatteryChargingFull
+import androidx.compose.material.icons.rounded.BatteryStd
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.kvn92.androidfrontend.data.model.ConsoleThemePack
+import com.kvn92.androidfrontend.ui.theme.LauncherColors
+import com.kvn92.androidfrontend.ui.theme.LocalConsoleTheme
+import com.kvn92.androidfrontend.ui.theme.LocalReduceMotion
+import kotlin.math.roundToInt
+
+/**
+ * Ripple-free tactile click modifier used across every console UI surface.
+ */
+fun Modifier.consoleClickable(
+    enabled: Boolean = true,
+    onClick: () -> Unit
+): Modifier = composed {
+    val interactionSource = remember { MutableInteractionSource() }
+    this.clickable(
+        interactionSource = interactionSource,
+        indication = null,
+        enabled = enabled,
+        onClick = onClick
+    )
+}
+
+/**
+ * Machined hardware LED segmented bar for progress, downloads, trophies, and sliders.
+ */
+@Composable
+fun ConsoleSegmentedBar(
+    progress: Float,
+    accentColor: Color,
+    modifier: Modifier = Modifier,
+    segments: Int = 14,
+    height: Dp = 7.dp,
+    trackColor: Color = Color.White.copy(alpha = 0.08f)
+) {
+    val safeSegments = segments.coerceAtLeast(4)
+    val clamped = progress.coerceIn(0f, 1f)
+    val litFloat = clamped * safeSegments
+    val litCount = if (clamped <= 0.001f) 0 else litFloat.roundToInt().coerceIn(1, safeSegments)
+
+    Row(
+        modifier = modifier.height(height),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        for (i in 0 until safeSegments) {
+            val isLit = i < litCount
+            val isLeading = isLit && i == litCount - 1 && clamped < 0.999f
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(1.5.dp))
+                    .background(
+                        when {
+                            isLeading -> accentColor
+                            isLit -> accentColor.copy(alpha = 0.86f)
+                            else -> trackColor
+                        }
+                    )
+                    .border(
+                        width = if (isLeading) 0.8.dp else 0.5.dp,
+                        color = when {
+                            isLeading -> Color.White.copy(alpha = 0.65f)
+                            isLit -> accentColor.copy(alpha = 0.5f)
+                            else -> Color.White.copy(alpha = 0.06f)
+                        },
+                        shape = RoundedCornerShape(1.5.dp)
+                    )
+            )
+        }
+    }
+}
+
+/**
+ * Interactive touch-draggable and tap-to-set machined LED track replacing Material Slider.
+ */
+@Composable
+fun ConsoleMechanicalSlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    accentColor: Color,
+    modifier: Modifier = Modifier,
+    segments: Int = 14,
+    enabled: Boolean = true
+) {
+    val currentOnValueChange by rememberUpdatedState(onValueChange)
+    val clamped = value.coerceIn(0f, 1f)
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(26.dp)
+            .then(
+                if (enabled) {
+                    Modifier.pointerInput(segments) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val widthPx = size.width.coerceAtLeast(1).toFloat()
+                            fun emitAt(x: Float) {
+                                currentOnValueChange((x / widthPx).coerceIn(0f, 1f))
+                            }
+                            emitAt(down.position.x)
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) {
+                                    change.consume()
+                                    break
+                                }
+                                emitAt(change.position.x)
+                                change.consume()
+                            }
+                        }
+                    }
+                } else {
+                    Modifier
+                }
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        ConsoleSegmentedBar(
+            progress = clamped,
+            accentColor = if (enabled) accentColor else LauncherColors.TextMuted,
+            segments = segments,
+            height = 11.dp,
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
+/**
+ * Sculpted mechanical pill switch with glowing LED status dot and aligned HUD label.
+ */
+@Composable
+fun ConsoleMechanicalSwitch(
+    checked: Boolean,
+    accentColor: Color,
+    modifier: Modifier = Modifier,
+    onLabel: String = "ON",
+    offLabel: String = "OFF"
+) {
+    val theme = LocalConsoleTheme.current
+    val activeColor = if (checked) accentColor else LauncherColors.TextMuted
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(if (checked) activeColor.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.38f))
+            .border(
+                width = 1.dp,
+                color = if (checked) activeColor.copy(alpha = 0.72f) else theme.glassBorder,
+                shape = RoundedCornerShape(999.dp)
+            )
+            .padding(horizontal = 9.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(7.dp)
+                .clip(CircleShape)
+                .background(if (checked) activeColor else Color.White.copy(alpha = 0.22f))
+        )
+        Text(
+            text = if (checked) onLabel else offLabel,
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+            color = if (checked) activeColor else LauncherColors.TextMuted,
+            maxLines = 1
+        )
+    }
+}
+
+/**
+ * Machined `◄ Value ►` controller stepper capsule.
+ */
+@Composable
+fun ConsoleValueStepper(
+    valueText: String,
+    focused: Boolean,
+    accentColor: Color,
+    modifier: Modifier = Modifier,
+    onStepPrev: (() -> Unit)? = null,
+    onStepNext: (() -> Unit)? = null
+) {
+    val theme = LocalConsoleTheme.current
+    val arrowColor = if (focused) accentColor else LauncherColors.TextMuted.copy(alpha = 0.55f)
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (focused) accentColor.copy(alpha = 0.14f) else theme.surface.copy(alpha = 0.85f))
+            .border(
+                width = 1.dp,
+                color = if (focused) accentColor.copy(alpha = 0.78f) else theme.glassBorder,
+                shape = RoundedCornerShape(8.dp)
+            )
+            .padding(horizontal = 7.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = "◄",
+            style = MaterialTheme.typography.labelSmall,
+            color = arrowColor,
+            modifier = if (onStepPrev != null) Modifier.consoleClickable(onClick = onStepPrev) else Modifier
+        )
+        Text(
+            text = valueText,
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+            color = if (focused) LauncherColors.TextPrimary else LauncherColors.TextSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = "►",
+            style = MaterialTheme.typography.labelSmall,
+            color = arrowColor,
+            modifier = if (onStepNext != null) Modifier.consoleClickable(onClick = onStepNext) else Modifier
+        )
+    }
+}
+
+/**
+ * 3-bar vertical machined console emblem loader replacing stock CircularProgressIndicator.
+ */
+@Composable
+fun ConsolePulsingLoader(
+    accentColor: Color,
+    modifier: Modifier = Modifier,
+    label: String? = null,
+    compact: Boolean = false
+) {
+    val reduceMotion = LocalReduceMotion.current
+    val barHeightMax = if (compact) 12.dp else 22.dp
+    val barWidth = if (compact) 3.dp else 4.dp
+
+    val heights = if (reduceMotion) {
+        listOf(0.55f, 0.90f, 0.65f)
+    } else {
+        val transition = rememberInfiniteTransition(label = "consolePulseLoader")
+        val h1 by transition.animateFloat(
+            initialValue = 0.30f,
+            targetValue = 1.0f,
+            animationSpec = infiniteRepeatable(tween(460, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            label = "bar1"
+        )
+        val h2 by transition.animateFloat(
+            initialValue = 0.45f,
+            targetValue = 1.0f,
+            animationSpec = infiniteRepeatable(tween(520, delayMillis = 120, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            label = "bar2"
+        )
+        val h3 by transition.animateFloat(
+            initialValue = 0.32f,
+            targetValue = 0.95f,
+            animationSpec = infiniteRepeatable(tween(480, delayMillis = 240, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            label = "bar3"
+        )
+        listOf(h1, h2, h3)
+    }
+
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            modifier = Modifier.height(barHeightMax),
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 3.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            heights.forEachIndexed { idx, frac ->
+                Box(
+                    modifier = Modifier
+                        .width(barWidth)
+                        .height(barHeightMax * frac)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(if (idx == 1) accentColor else accentColor.copy(alpha = 0.72f))
+                )
+            }
+        }
+        if (!label.isNullOrBlank()) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = LauncherColors.TextSecondary,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+/**
+ * Console-tinted floating prompt pills anchored cleanly in the bottom-left and bottom-right corners
+ * (no full-width bottom bar). Honors LocalSwapFaceButtons via ControllerGlyph.
+ */
+@Composable
+fun ConsoleFloatingPromptBar(
+    leftPrompts: List<Pair<String, String>>,
+    rightPrompts: List<Pair<String, String>>,
+    accentColor: Color,
+    modifier: Modifier = Modifier
+) {
+    val theme = LocalConsoleTheme.current
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (leftPrompts.isNotEmpty()) {
+            PromptPillGroup(prompts = leftPrompts, accentColor = accentColor, surfaceColor = theme.glassSurfaceStrong)
+        } else {
+            Box(modifier = Modifier.size(1.dp))
+        }
+        if (rightPrompts.isNotEmpty()) {
+            PromptPillGroup(prompts = rightPrompts, accentColor = accentColor, surfaceColor = theme.glassSurfaceStrong)
+        }
+    }
+}
+
+@Composable
+private fun PromptPillGroup(
+    prompts: List<Pair<String, String>>,
+    accentColor: Color,
+    surfaceColor: Color
+) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(surfaceColor.copy(alpha = 0.90f))
+            .border(1.dp, accentColor.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(9.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        prompts.forEach { (button, label) ->
+            ControllerGlyph(button = button, actionLabel = label, tint = accentColor)
+        }
+    }
+}
+
+/**
+ * Whisper-quiet clock and battery readout tucked in the top-right corner of the primary display.
+ */
+@Composable
+fun WhisperSystemVitals(
+    clockText: String,
+    batteryPercent: Int,
+    isCharging: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val theme = LocalConsoleTheme.current
+    val batteryColor = when {
+        isCharging -> LauncherColors.StatusGreen
+        batteryPercent <= 15 -> LauncherColors.StatusRed
+        batteryPercent <= 25 -> LauncherColors.AccentAmber
+        else -> LauncherColors.TextSecondary
+    }
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(theme.background.copy(alpha = 0.56f))
+            .border(0.6.dp, theme.glassBorder, RoundedCornerShape(999.dp))
+            .padding(horizontal = 8.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = clockText,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+            color = LauncherColors.TextPrimary.copy(alpha = 0.78f),
+            maxLines = 1
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = if (isCharging) Icons.Rounded.BatteryChargingFull else Icons.Rounded.BatteryStd,
+                contentDescription = "Battery",
+                tint = batteryColor.copy(alpha = 0.82f),
+                modifier = Modifier.size(11.dp)
+            )
+            Text(
+                text = if (batteryPercent > 0) "$batteryPercent%" else "--%",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                color = batteryColor.copy(alpha = 0.82f),
+                maxLines = 1
+            )
+        }
+    }
+}
+
+/**
+ * Sculpted dark collector modal frame replacing stock centered AlertDialogs.
+ */
+@Composable
+fun ConsoleModalFrame(
+    title: String,
+    accentColor: Color,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    headerTrailing: (@Composable () -> Unit)? = null,
+    maxWidth: Dp = 560.dp,
+    maxHeight: Dp = 430.dp,
+    footer: (@Composable () -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val theme = LocalConsoleTheme.current
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(theme.scrim)
+            .consoleClickable(onClick = onDismiss)
+            .padding(horizontal = 18.dp, vertical = 14.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = maxWidth)
+                .heightIn(max = maxHeight)
+                .clip(RoundedCornerShape(16.dp))
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            theme.surfaceVariant,
+                            theme.glassSurfaceStrong
+                        )
+                    )
+                )
+                .border(1.dp, theme.glassBorder, RoundedCornerShape(16.dp))
+                .consoleClickable(onClick = {})
+        ) {
+            // Top luminous console hairline
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.dp)
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                accentColor.copy(alpha = 0.9f),
+                                accentColor.copy(alpha = 0.45f),
+                                Color.Transparent
+                            )
+                        )
+                    )
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = LauncherColors.TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (!subtitle.isNullOrBlank()) {
+                            Text(
+                                text = subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = LauncherColors.TextSecondary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    headerTrailing?.invoke()
+                }
+                content()
+                footer?.invoke()
+            }
+        }
+    }
+}
+
+/**
+ * Custom sculpted dark-glass input built on BasicTextField (no Material OutlinedTextField chrome).
+ */
+@Composable
+fun ConsoleDarkTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    accentColor: Color,
+    modifier: Modifier = Modifier,
+    singleLine: Boolean = true,
+    textStyle: TextStyle = MaterialTheme.typography.bodySmall.copy(color = LauncherColors.TextPrimary),
+    visualTransformation: VisualTransformation = VisualTransformation.None,
+    leading: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+    clearable: Boolean = false
+) {
+    val theme = LocalConsoleTheme.current
+    var focused by remember { mutableStateOf(false) }
+    val wellBg = if (theme.pack == ConsoleThemePack.OLED_PITCH_BLACK) {
+        Color(0xFF07090D)
+    } else {
+        theme.backgroundElevated.copy(alpha = 0.92f)
+    }
+
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(wellBg)
+            .border(
+                width = if (focused) 1.3.dp else 1.dp,
+                color = if (focused) accentColor.copy(alpha = 0.80f) else theme.glassBorder,
+                shape = RoundedCornerShape(10.dp)
+            )
+            .padding(horizontal = 10.dp, vertical = if (singleLine) 7.dp else 9.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top
+    ) {
+        if (leading != null) {
+            leading()
+        }
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .then(if (!singleLine) Modifier.fillMaxHeight() else Modifier),
+            contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart
+        ) {
+            if (value.isEmpty()) {
+                Text(
+                    text = placeholder,
+                    style = textStyle.copy(color = LauncherColors.TextMuted),
+                    maxLines = if (singleLine) 1 else 3,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = singleLine,
+                textStyle = textStyle,
+                visualTransformation = visualTransformation,
+                cursorBrush = SolidColor(accentColor),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (!singleLine) Modifier.fillMaxHeight() else Modifier)
+                    .onFocusChanged { focused = it.isFocused }
+            )
+        }
+        if (clearable && value.isNotEmpty()) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(theme.surfaceVariant)
+                    .border(0.8.dp, theme.glassBorder, RoundedCornerShape(6.dp))
+                    .consoleClickable { onValueChange("") }
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    text = "Clear",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = LauncherColors.TextSecondary,
+                    maxLines = 1
+                )
+            }
+        }
+        if (trailing != null) {
+            trailing()
+        }
+    }
+}
+
+/**
+ * Ripple-free tactile console pill button replacing stock Material TextButton in modals and hubs.
+ */
+@Composable
+fun ConsoleActionPillButton(
+    label: String,
+    accentColor: Color,
+    modifier: Modifier = Modifier,
+    primary: Boolean = false,
+    danger: Boolean = false,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
+    val theme = LocalConsoleTheme.current
+    val resolvedAccent = if (danger) Color(0xFFFF6E6E) else accentColor
+    val bgColor = when {
+        !enabled -> theme.surfaceVariant.copy(alpha = 0.35f)
+        primary -> resolvedAccent.copy(alpha = 0.24f)
+        danger -> resolvedAccent.copy(alpha = 0.14f)
+        else -> theme.surfaceVariant.copy(alpha = 0.72f)
+    }
+    val borderColor = when {
+        !enabled -> theme.glassBorder.copy(alpha = 0.35f)
+        primary -> resolvedAccent.copy(alpha = 0.85f)
+        danger -> resolvedAccent.copy(alpha = 0.55f)
+        else -> theme.glassBorder
+    }
+    val textColor = when {
+        !enabled -> LauncherColors.TextMuted
+        primary -> LauncherColors.TextPrimary
+        danger -> Color(0xFFFF9696)
+        else -> LauncherColors.TextSecondary
+    }
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(9.dp))
+            .background(bgColor)
+            .border(1.dp, borderColor, RoundedCornerShape(9.dp))
+            .consoleClickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (primary) FontWeight.SemiBold else FontWeight.Medium,
+            color = textColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+

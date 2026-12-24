@@ -9,7 +9,9 @@ import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 import kotlin.math.PI
@@ -86,6 +88,7 @@ class AmbientBgmController(
     private var playlist: List<Uri> = emptyList()
     private var trackIndex: Int = 0
     private var cachedSynthPcm: ShortArray? = null
+    private var fadeJob: Job? = null
 
     @Synchronized
     fun updateSettings(enabled: Boolean, volume: Float, folderUri: String?) {
@@ -117,7 +120,39 @@ class AmbientBgmController(
     }
 
     @Synchronized
+    fun fadeOutAndPause(durationMs: Long = 320L) {
+        fadeJob?.cancel()
+        val hasActiveAudio = audioTrack?.playState == AudioTrack.PLAYSTATE_PLAYING ||
+            mediaPlayer?.isPlaying == true
+        if (!hasActiveAudio) {
+            pauseOrStop()
+            return
+        }
+        val startVol = volume
+        val steps = 10
+        val stepDelay = (durationMs / steps).coerceAtLeast(16L)
+        fadeJob = scope.launch {
+            for (step in steps - 1 downTo 0) {
+                val gain = startVol * (step.toFloat() / steps.toFloat())
+                synchronized(this@AmbientBgmController) {
+                    runCatching { audioTrack?.setVolume(gain) }
+                    runCatching { mediaPlayer?.setVolume(gain, gain) }
+                }
+                if (step > 0) delay(stepDelay)
+            }
+            synchronized(this@AmbientBgmController) {
+                pauseOrStop()
+                runCatching { audioTrack?.setVolume(volume) }
+                runCatching { mediaPlayer?.setVolume(volume, volume) }
+                fadeJob = null
+            }
+        }
+    }
+
+    @Synchronized
     fun release() {
+        fadeJob?.cancel()
+        fadeJob = null
         stopInternal()
     }
 
@@ -125,6 +160,8 @@ class AmbientBgmController(
         enabled && isLauncherResumed && !isPlaySessionActive && volume > 0.01f
 
     private fun applyPlaybackState() {
+        fadeJob?.cancel()
+        fadeJob = null
         if (!shouldPlay()) {
             pauseOrStop()
             return

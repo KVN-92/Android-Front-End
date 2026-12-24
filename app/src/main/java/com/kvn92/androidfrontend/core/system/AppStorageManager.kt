@@ -224,6 +224,15 @@ object StorageUriUtils {
             .trim('/')
         return afterColon.ifBlank { afterTree.substringAfterLast('/').ifBlank { "Custom Folder" } }
     }
+
+    fun friendlyFolderName(uriString: String?): String {
+        val label = shortTreeLabel(uriString)
+        return if (label.isBlank() || label.startsWith("content://") || label.startsWith("file://")) {
+            "Selected Folder"
+        } else {
+            label
+        }
+    }
 }
 
 sealed interface ResolvedFolder {

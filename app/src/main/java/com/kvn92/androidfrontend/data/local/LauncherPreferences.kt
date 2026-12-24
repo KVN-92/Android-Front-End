@@ -68,7 +68,12 @@ data class LauncherPreferences(
     val immersiveModeEnabled: Boolean = true,
     val defaultAppLaunchScreen: AppLaunchScreen = AppLaunchScreen.TOP_PRIMARY,
     val companionGameDimMode: CompanionGameDimMode = CompanionGameDimMode.BLACKOUT,
-    val swapFaceButtons: Boolean = false
+    val swapFaceButtons: Boolean = false,
+    val reduceMotion: Boolean = false,
+    val showFloatingPrompts: Boolean = true,
+    val permissionsSetupCompleted: Boolean = false,
+    val bluetoothPermissionAsked: Boolean = false,
+    val notificationsPermissionAsked: Boolean = false
 )
 
 class LauncherPreferencesDataSource(context: Context) {
@@ -113,6 +118,11 @@ class LauncherPreferencesDataSource(context: Context) {
         val DEFAULT_APP_LAUNCH_SCREEN = stringPreferencesKey("default_app_launch_screen")
         val COMPANION_GAME_DIM_MODE = stringPreferencesKey("companion_game_dim_mode")
         val SWAP_FACE_BUTTONS = booleanPreferencesKey("swap_face_buttons")
+        val REDUCE_MOTION = booleanPreferencesKey("reduce_motion")
+        val SHOW_FLOATING_PROMPTS = booleanPreferencesKey("show_floating_prompts")
+        val PERMISSIONS_SETUP_COMPLETED = booleanPreferencesKey("permissions_setup_completed")
+        val BLUETOOTH_PERMISSION_ASKED = booleanPreferencesKey("bluetooth_permission_asked")
+        val NOTIFICATIONS_PERMISSION_ASKED = booleanPreferencesKey("notifications_permission_asked")
     }
 
     val preferencesFlow: Flow<LauncherPreferences> = dataStore.data
@@ -180,7 +190,12 @@ class LauncherPreferencesDataSource(context: Context) {
                 immersiveModeEnabled = prefs[Keys.IMMERSIVE_MODE_ENABLED] ?: true,
                 defaultAppLaunchScreen = parsedAppScreen,
                 companionGameDimMode = parsedDimMode,
-                swapFaceButtons = prefs[Keys.SWAP_FACE_BUTTONS] ?: false
+                swapFaceButtons = prefs[Keys.SWAP_FACE_BUTTONS] ?: false,
+                reduceMotion = prefs[Keys.REDUCE_MOTION] ?: false,
+                showFloatingPrompts = prefs[Keys.SHOW_FLOATING_PROMPTS] ?: true,
+                permissionsSetupCompleted = prefs[Keys.PERMISSIONS_SETUP_COMPLETED] ?: false,
+                bluetoothPermissionAsked = prefs[Keys.BLUETOOTH_PERMISSION_ASKED] ?: false,
+                notificationsPermissionAsked = prefs[Keys.NOTIFICATIONS_PERMISSION_ASKED] ?: false
             )
         }
 
@@ -206,6 +221,26 @@ class LauncherPreferencesDataSource(context: Context) {
 
     suspend fun setSwapFaceButtons(enabled: Boolean) {
         dataStore.edit { it[Keys.SWAP_FACE_BUTTONS] = enabled }
+    }
+
+    suspend fun setReduceMotion(enabled: Boolean) {
+        dataStore.edit { it[Keys.REDUCE_MOTION] = enabled }
+    }
+
+    suspend fun setShowFloatingPrompts(enabled: Boolean) {
+        dataStore.edit { it[Keys.SHOW_FLOATING_PROMPTS] = enabled }
+    }
+
+    suspend fun setPermissionsSetupCompleted(completed: Boolean) {
+        dataStore.edit { it[Keys.PERMISSIONS_SETUP_COMPLETED] = completed }
+    }
+
+    suspend fun setBluetoothPermissionAsked(asked: Boolean) {
+        dataStore.edit { it[Keys.BLUETOOTH_PERMISSION_ASKED] = asked }
+    }
+
+    suspend fun setNotificationsPermissionAsked(asked: Boolean) {
+        dataStore.edit { it[Keys.NOTIFICATIONS_PERMISSION_ASKED] = asked }
     }
 
     suspend fun setHapticsEnabled(enabled: Boolean) {

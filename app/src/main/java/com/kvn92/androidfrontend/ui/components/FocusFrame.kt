@@ -1,6 +1,5 @@
 package com.kvn92.androidfrontend.ui.components
 
-import android.animation.ValueAnimator
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -36,8 +35,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import com.kvn92.androidfrontend.ui.theme.LauncherColors
+import com.kvn92.androidfrontend.ui.theme.LocalConsoleTheme
 import com.kvn92.androidfrontend.ui.theme.LocalPlatformStyle
+import com.kvn92.androidfrontend.ui.theme.LocalReduceMotion
 
 /**
  * Precision optical console focus container:
@@ -53,16 +53,15 @@ fun FocusFrame(
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 12.dp,
     accentColor: Color = LocalPlatformStyle.current.primaryAccent,
-    surfaceColor: Color = LauncherColors.GlassSurface,
+    surfaceColor: Color = LocalConsoleTheme.current.glassSurface,
     focusedScale: Float = 1.028f,
     unfocusedAlpha: Float = 0.88f,
     content: @Composable BoxScope.() -> Unit
 ) {
+    val theme = LocalConsoleTheme.current
+    val reduceMotion = LocalReduceMotion.current
     val bringIntoViewRequester = remember { BringIntoViewRequester() }
     val interactionSource = remember { MutableInteractionSource() }
-    val animationsEnabled = remember {
-        runCatching { ValueAnimator.areAnimatorsEnabled() }.getOrDefault(true)
-    }
 
     LaunchedEffect(focused) {
         if (focused) {
@@ -75,18 +74,28 @@ fun FocusFrame(
         }
     }
 
-    val scale by animateFloatAsState(
-        targetValue = if (focused) focusedScale else 1f,
-        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
-        label = "focusScale"
-    )
-    val contentAlpha by animateFloatAsState(
-        targetValue = if (focused) 1f else unfocusedAlpha,
-        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
-        label = "focusAlpha"
-    )
+    val targetScale = if (focused) focusedScale else 1f
+    val targetAlpha = if (focused) 1f else unfocusedAlpha
+    val scale = if (reduceMotion) {
+        targetScale
+    } else {
+        animateFloatAsState(
+            targetValue = targetScale,
+            animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
+            label = "focusScale"
+        ).value
+    }
+    val contentAlpha = if (reduceMotion) {
+        targetAlpha
+    } else {
+        animateFloatAsState(
+            targetValue = targetAlpha,
+            animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
+            label = "focusAlpha"
+        ).value
+    }
 
-    val pulseAlpha = if (focused && animationsEnabled) {
+    val pulseAlpha = if (focused && !reduceMotion) {
         val pulseTransition = rememberInfiniteTransition(label = "focusPulseTransition")
         val value by pulseTransition.animateFloat(
             initialValue = 0.20f,
@@ -164,7 +173,7 @@ fun FocusFrame(
             .background(surfaceColor)
             .border(
                 width = 1.dp,
-                color = if (focused) LauncherColors.GlassRimLight else LauncherColors.GlassBorder,
+                color = if (focused) theme.glassRimLight else theme.glassBorder,
                 shape = shape
             )
             .clickable(

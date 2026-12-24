@@ -7,7 +7,9 @@ import com.kvn92.androidfrontend.core.system.AndroidSystemBridge
 import com.kvn92.androidfrontend.core.system.ChangelogSection
 import com.kvn92.androidfrontend.data.model.CompanionTab
 import com.kvn92.androidfrontend.data.model.FocusedItemPreview
+import com.kvn92.androidfrontend.data.model.LaunchIgnitionState
 import com.kvn92.androidfrontend.data.model.LauncherHub
+import com.kvn92.androidfrontend.data.model.LauncherPermissionId
 import com.kvn92.androidfrontend.data.model.LeftBladeTab
 import com.kvn92.androidfrontend.data.model.SearchResultItem
 import kotlinx.coroutines.CoroutineScope
@@ -29,7 +31,7 @@ interface HubInputHandler {
 /**
  * Coordinates top-level hub navigation, Left Blade focus trapping, focused item
  * mirroring to Screen 2 (Companion), cross-library search, game action menu routing,
- * and Home-restore lifecycle events.
+ * guided permissions checklist, launch ignition, and Home-restore lifecycle events.
  */
 class LauncherSessionCoordinator(
     private val inputRouter: ControllerInputRouter,
@@ -38,6 +40,8 @@ class LauncherSessionCoordinator(
     scope: CoroutineScope
 ) {
     private val handlers = mutableMapOf<LauncherHub, HubInputHandler>()
+    private var permissionsVisibleIds: List<LauncherPermissionId> = emptyList()
+    private var visibleSearchResults: List<SearchResultItem> = emptyList()
 
     private val _activeHub = MutableStateFlow(LauncherHub.LIBRARY)
     val activeHub: StateFlow<LauncherHub> = _activeHub.asStateFlow()
@@ -60,6 +64,12 @@ class LauncherSessionCoordinator(
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
 
+    private val _searchOverlayFocusedIndex = MutableStateFlow(0)
+    val searchOverlayFocusedIndex: StateFlow<Int> = _searchOverlayFocusedIndex.asStateFlow()
+
+    private val _launchIgnition = MutableStateFlow<LaunchIgnitionState?>(null)
+    val launchIgnition: StateFlow<LaunchIgnitionState?> = _launchIgnition.asStateFlow()
+
     private val _companionTab = MutableStateFlow(CompanionTab.INSPECTOR)
     val companionTab: StateFlow<CompanionTab> = _companionTab.asStateFlow()
 
@@ -71,6 +81,21 @@ class LauncherSessionCoordinator(
 
     private val _whatsNewDismissedEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
     val whatsNewDismissedEvents: SharedFlow<Unit> = _whatsNewDismissedEvents.asSharedFlow()
+
+    private val _isPermissionsChecklistOpen = MutableStateFlow(false)
+    val isPermissionsChecklistOpen: StateFlow<Boolean> = _isPermissionsChecklistOpen.asStateFlow()
+
+    private val _permissionsChecklistIsFirstRun = MutableStateFlow(false)
+    val permissionsChecklistIsFirstRun: StateFlow<Boolean> = _permissionsChecklistIsFirstRun.asStateFlow()
+
+    private val _permissionsChecklistFocusedIndex = MutableStateFlow(0)
+    val permissionsChecklistFocusedIndex: StateFlow<Int> = _permissionsChecklistFocusedIndex.asStateFlow()
+
+    private val _permissionActionRequests = MutableSharedFlow<LauncherPermissionId>(extraBufferCapacity = 8)
+    val permissionActionRequests: SharedFlow<LauncherPermissionId> = _permissionActionRequests.asSharedFlow()
+
+    private val _permissionsChecklistDismissedEvents = MutableSharedFlow<Boolean>(extraBufferCapacity = 4)
+    val permissionsChecklistDismissedEvents: SharedFlow<Boolean> = _permissionsChecklistDismissedEvents.asSharedFlow()
 
     private val _statusMessage = MutableSharedFlow<String>(extraBufferCapacity = 16)
     val statusMessage: SharedFlow<String> = _statusMessage.asSharedFlow()
@@ -95,6 +120,9 @@ class LauncherSessionCoordinator(
 
     private val _surpriseMeRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
     val surpriseMeRequests: SharedFlow<Unit> = _surpriseMeRequests.asSharedFlow()
+
+    private val _stepFocusedSettingEvents = MutableSharedFlow<Boolean>(extraBufferCapacity = 8)
+    val stepFocusedSettingEvents: SharedFlow<Boolean> = _stepFocusedSettingEvents.asSharedFlow()
 
     init {
         scope.launch {
@@ -177,6 +205,7 @@ class LauncherSessionCoordinator(
 
     fun openSearchOverlay() {
         _isQuickPanelOpen.value = false
+        _searchOverlayFocusedIndex.value = 0
         _isSearchOverlayOpen.value = true
         haptics.tick()
     }
@@ -184,11 +213,31 @@ class LauncherSessionCoordinator(
     fun closeSearchOverlay() {
         if (!_isSearchOverlayOpen.value) return
         _isSearchOverlayOpen.value = false
+        _searchOverlayFocusedIndex.value = 0
         haptics.back()
     }
 
     fun updateSearchQuery(query: String) {
         _searchQuery.value = query
+        _searchOverlayFocusedIndex.value = 0
+    }
+
+    fun updateVisibleSearchResults(results: List<SearchResultItem>) {
+        visibleSearchResults = results
+        val maxIdx = (results.size - 1).coerceAtLeast(0)
+        if (_searchOverlayFocusedIndex.value > maxIdx) {
+            _searchOverlayFocusedIndex.value = maxIdx
+        }
+    }
+
+    fun beginLaunchIgnition(state: LaunchIgnitionState) {
+        _isQuickPanelOpen.value = false
+        _isSearchOverlayOpen.value = false
+        _launchIgnition.value = state
+    }
+
+    fun clearLaunchIgnition() {
+        _launchIgnition.value = null
     }
 
     fun selectCompanionTab(tab: CompanionTab) {
@@ -224,6 +273,7 @@ class LauncherSessionCoordinator(
     fun requestHomeRestore(reason: String) {
         _isQuickPanelOpen.value = false
         _isSearchOverlayOpen.value = false
+        _launchIgnition.value = null
         _activeHub.value = LauncherHub.LIBRARY
         handlers[LauncherHub.LIBRARY]?.onHubActivated()
         _homeRestoreEvents.tryEmit(reason)
@@ -237,6 +287,10 @@ class LauncherSessionCoordinator(
         }
     }
 
+    fun requestStepFocusedSetting(forward: Boolean) {
+        _stepFocusedSettingEvents.tryEmit(forward)
+    }
+
     fun showWhatsNew(section: ChangelogSection) {
         _isQuickPanelOpen.value = false
         _isSearchOverlayOpen.value = false
@@ -247,6 +301,39 @@ class LauncherSessionCoordinator(
         if (_whatsNewSection.value == null) return
         _whatsNewSection.value = null
         _whatsNewDismissedEvents.tryEmit(Unit)
+    }
+
+    fun updateVisiblePermissions(ids: List<LauncherPermissionId>) {
+        permissionsVisibleIds = ids
+        val maxIdx = ids.size
+        if (_permissionsChecklistFocusedIndex.value > maxIdx) {
+            _permissionsChecklistFocusedIndex.value = maxIdx
+        }
+    }
+
+    fun openPermissionsChecklist(firstRun: Boolean) {
+        _isQuickPanelOpen.value = false
+        _isSearchOverlayOpen.value = false
+        _permissionsChecklistIsFirstRun.value = firstRun
+        _permissionsChecklistFocusedIndex.value = 0
+        _isPermissionsChecklistOpen.value = true
+        systemBridge.refreshStatus()
+        if (!firstRun) {
+            haptics.panelSlide(opening = true)
+        }
+    }
+
+    fun dismissPermissionsChecklist() {
+        if (!_isPermissionsChecklistOpen.value) return
+        val wasFirstRun = _permissionsChecklistIsFirstRun.value
+        _isPermissionsChecklistOpen.value = false
+        _permissionsChecklistIsFirstRun.value = false
+        _permissionsChecklistDismissedEvents.tryEmit(wasFirstRun)
+    }
+
+    fun requestPermissionAction(id: LauncherPermissionId) {
+        haptics.confirm()
+        _permissionActionRequests.tryEmit(id)
     }
 
     private fun handleCommand(command: ControllerCommand, isRepeat: Boolean = false) {
@@ -265,12 +352,50 @@ class LauncherSessionCoordinator(
             return
         }
 
+        if (_isPermissionsChecklistOpen.value) {
+            handlePermissionsChecklistCommand(command)
+            return
+        }
+
+        if (_launchIgnition.value != null) {
+            if (command == ControllerCommand.HOME) {
+                clearLaunchIgnition()
+                requestHomeRestore("Home during Launch Ignition")
+            }
+            return
+        }
+
         if (_isSearchOverlayOpen.value) {
-            if (command == ControllerCommand.BACK) {
-                closeSearchOverlay()
-            } else if (command == ControllerCommand.HOME) {
-                haptics.confirm()
-                requestHomeRestore("Home from Search")
+            when (command) {
+                ControllerCommand.BACK -> closeSearchOverlay()
+                ControllerCommand.HOME -> {
+                    haptics.confirm()
+                    requestHomeRestore("Home from Search")
+                }
+                ControllerCommand.MOVE_UP,
+                ControllerCommand.RIGHT_STICK_UP -> {
+                    val cur = _searchOverlayFocusedIndex.value
+                    val next = (cur - 1).coerceAtLeast(0)
+                    if (next == cur) haptics.boundaryThud() else haptics.tick()
+                    _searchOverlayFocusedIndex.value = next
+                }
+                ControllerCommand.MOVE_DOWN,
+                ControllerCommand.RIGHT_STICK_DOWN -> {
+                    val maxIdx = (visibleSearchResults.size - 1).coerceAtLeast(0)
+                    val cur = _searchOverlayFocusedIndex.value.coerceIn(0, maxIdx)
+                    val next = (cur + 1).coerceAtMost(maxIdx)
+                    if (visibleSearchResults.isEmpty() || next == cur) haptics.boundaryThud() else haptics.tick()
+                    _searchOverlayFocusedIndex.value = next
+                }
+                ControllerCommand.CONFIRM -> {
+                    val item = visibleSearchResults.getOrNull(_searchOverlayFocusedIndex.value)
+                    if (item != null) {
+                        activateSearchResult(item)
+                    } else {
+                        haptics.boundaryThud()
+                    }
+                }
+                else -> Unit
             }
             return
         }
@@ -450,7 +575,13 @@ class LauncherSessionCoordinator(
                 haptics.confirm()
                 when (index) {
                     QUICK_ITEM_WIFI -> systemBridge.openWifiPanel()
-                    QUICK_ITEM_BLUETOOTH -> systemBridge.openBluetoothSettings()
+                    QUICK_ITEM_BLUETOOTH -> {
+                        if (!systemBridge.systemStatus.value.hasBluetoothPermission) {
+                            _permissionActionRequests.tryEmit(LauncherPermissionId.BLUETOOTH_CONNECT)
+                        } else {
+                            systemBridge.openBluetoothSettings()
+                        }
+                    }
                     QUICK_ITEM_BRIGHTNESS -> systemBridge.openWriteSettingsPermission()
                     QUICK_ITEM_VOLUME -> systemBridge.adjustMediaVolumeStep(1)
                     QUICK_ITEM_SETTINGS -> {
@@ -458,6 +589,55 @@ class LauncherSessionCoordinator(
                         systemBridge.openSystemSettings()
                     }
                     QUICK_ITEM_APPS_FILTER -> requestToggleAppsFilter()
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    private fun handlePermissionsChecklistCommand(command: ControllerCommand) {
+        val lastIdx = permissionsVisibleIds.size // last slot = Continue / Done button
+        val index = _permissionsChecklistFocusedIndex.value.coerceIn(0, lastIdx)
+        val isFirstRun = _permissionsChecklistIsFirstRun.value
+        when (command) {
+            ControllerCommand.MOVE_UP,
+            ControllerCommand.RIGHT_STICK_UP -> {
+                val next = (index - 1).coerceAtLeast(0)
+                if (next == index) haptics.boundaryThud() else haptics.tick()
+                _permissionsChecklistFocusedIndex.value = next
+            }
+            ControllerCommand.MOVE_DOWN,
+            ControllerCommand.RIGHT_STICK_DOWN -> {
+                val next = (index + 1).coerceAtMost(lastIdx)
+                if (next == index) haptics.boundaryThud() else haptics.tick()
+                _permissionsChecklistFocusedIndex.value = next
+            }
+            ControllerCommand.CONFIRM -> {
+                if (index < permissionsVisibleIds.size) {
+                    haptics.confirm()
+                    _permissionActionRequests.tryEmit(permissionsVisibleIds[index])
+                } else {
+                    haptics.confirm()
+                    dismissPermissionsChecklist()
+                }
+            }
+            ControllerCommand.BACK -> {
+                if (!isFirstRun || index == lastIdx) {
+                    haptics.back()
+                    dismissPermissionsChecklist()
+                } else {
+                    haptics.tick()
+                    _permissionsChecklistFocusedIndex.value = lastIdx
+                }
+            }
+            ControllerCommand.HOME -> {
+                if (!isFirstRun) {
+                    haptics.confirm()
+                    dismissPermissionsChecklist()
+                    requestHomeRestore("Home from Permissions")
+                } else {
+                    haptics.tick()
+                    _permissionsChecklistFocusedIndex.value = lastIdx
                 }
             }
             else -> Unit

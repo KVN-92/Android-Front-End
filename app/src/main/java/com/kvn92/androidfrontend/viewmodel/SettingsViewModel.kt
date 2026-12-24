@@ -1,6 +1,7 @@
 package com.kvn92.androidfrontend.viewmodel
 
 import android.net.Uri
+import android.os.Build
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kvn92.androidfrontend.BuildConfig
@@ -31,6 +32,7 @@ import com.kvn92.androidfrontend.data.local.dao.EmulatorProfileDao
 import com.kvn92.androidfrontend.data.local.dao.GameDao
 import com.kvn92.androidfrontend.data.local.entity.EmulatorProfileEntity
 import com.kvn92.androidfrontend.data.local.entity.toModel
+import com.kvn92.androidfrontend.data.model.ActiveScreenMode
 import com.kvn92.androidfrontend.data.model.AppLaunchScreen
 import com.kvn92.androidfrontend.data.model.AppStorageState
 import com.kvn92.androidfrontend.data.model.BulkScrapeQueueState
@@ -40,10 +42,13 @@ import com.kvn92.androidfrontend.data.model.EmulatorProfile
 import com.kvn92.androidfrontend.data.model.FocusedItemPreview
 import com.kvn92.androidfrontend.data.model.LauncherHub
 import com.kvn92.androidfrontend.data.model.LayoutDensityPreset
+import com.kvn92.androidfrontend.data.model.PermissionsReadinessResolver
+import com.kvn92.androidfrontend.data.model.PermissionsReadinessSnapshot
 import com.kvn92.androidfrontend.data.model.RomDownloadTarget
 import com.kvn92.androidfrontend.data.model.SaveFolderEntry
 import com.kvn92.androidfrontend.data.model.ScrapeQueueMode
 import com.kvn92.androidfrontend.data.model.ScreenModePreference
+import com.kvn92.androidfrontend.data.model.SettingsPaneFocus
 import com.kvn92.androidfrontend.data.model.UiSoundPack
 import com.kvn92.androidfrontend.data.remote.impl.BuiltInConsoleCatalog
 import com.kvn92.androidfrontend.data.remote.impl.GitHubAppUpdater
@@ -100,17 +105,104 @@ enum class SettingsRow(val title: String) {
     SAVE_SNAPSHOT_RESTORE("Restore Save Snapshot (ZIP)"),
     THEME_PACK("Console Theme Pack"),
     LAYOUT_DENSITY("Layout Density"),
+    REDUCE_MOTION("Reduce Motion"),
+    FLOATING_PROMPTS("Floating Button Prompts"),
     CUSTOM_WALLPAPER("Fallback Wallpaper"),
     UI_SOUND_PACK("UI Sound Pack"),
     UI_SFX_VOLUME("UI SFX Volume"),
     AMBIENT_BGM("Ambient Background Music"),
     AMBIENT_BGM_VOLUME("Ambient BGM Volume"),
     AMBIENT_BGM_FOLDER("Ambient Music Folder"),
+    PERMISSIONS_CHECKLIST("Permissions & Readiness"),
     CHECK_UPDATES("Check for App Updates"),
     INCLUDE_PRERELEASES("Include Pre-Releases"),
     WHATS_NEW("What's New (Changelog)"),
     SWAP_FACE_BUTTONS("Swap A/B & X/Y Buttons"),
     HAPTICS("Controller Haptic Detents")
+}
+
+enum class SettingsCategory(
+    val label: String,
+    val rows: List<SettingsRow>
+) {
+    DISPLAY(
+        label = "Display & Input",
+        rows = listOf(
+            SettingsRow.SCREEN_MODE,
+            SettingsRow.SWAP_DISPLAYS,
+            SettingsRow.IMMERSIVE_MODE,
+            SettingsRow.APP_LAUNCH_SCREEN,
+            SettingsRow.COMPANION_GAME_DIM,
+            SettingsRow.SWAP_FACE_BUTTONS
+        )
+    ),
+    LIBRARY_STORAGE(
+        label = "Library & Storage",
+        rows = listOf(
+            SettingsRow.STORAGE_ACCESS,
+            SettingsRow.ROM_FOLDER,
+            SettingsRow.SECONDARY_ROM_FOLDER,
+            SettingsRow.ROM_DOWNLOAD_TARGET,
+            SettingsRow.SCAN_ROMS,
+            SettingsRow.ARTWORK_FOLDER,
+            SettingsRow.SCRAPE_ARTWORK,
+            SettingsRow.CLEAR_ARTWORK_CACHE,
+            SettingsRow.BACKUP_EXPORT,
+            SettingsRow.BACKUP_RESTORE,
+            SettingsRow.SAVE_FOLDERS,
+            SettingsRow.SAVE_SNAPSHOT_EXPORT,
+            SettingsRow.SAVE_SNAPSHOT_RESTORE
+        )
+    ),
+    EMULATORS(
+        label = "Emulators",
+        rows = listOf(
+            SettingsRow.EMULATOR_PROFILES
+        )
+    ),
+    CLOUD_TROPHIES(
+        label = "Cloud & Trophies",
+        rows = listOf(
+            SettingsRow.ROMM_SERVER,
+            SettingsRow.ROMM_SYNC,
+            SettingsRow.RETRO_ACHIEVEMENTS,
+            SettingsRow.SCREENSCRAPER_ACCOUNT,
+            SettingsRow.STEAMGRIDDB_KEY
+        )
+    ),
+    THEME_SOUND(
+        label = "Theme & Sound",
+        rows = listOf(
+            SettingsRow.THEME_PACK,
+            SettingsRow.LAYOUT_DENSITY,
+            SettingsRow.REDUCE_MOTION,
+            SettingsRow.FLOATING_PROMPTS,
+            SettingsRow.CUSTOM_WALLPAPER,
+            SettingsRow.UI_SOUND_PACK,
+            SettingsRow.UI_SFX_VOLUME,
+            SettingsRow.AMBIENT_BGM,
+            SettingsRow.AMBIENT_BGM_VOLUME,
+            SettingsRow.AMBIENT_BGM_FOLDER,
+            SettingsRow.HAPTICS
+        )
+    ),
+    SYSTEM_UPDATES(
+        label = "System & Updates",
+        rows = listOf(
+            SettingsRow.PERMISSIONS_CHECKLIST,
+            SettingsRow.DEFAULT_HOME,
+            SettingsRow.OVERLAY_PERMISSION,
+            SettingsRow.BRIGHTNESS_PERMISSION,
+            SettingsRow.CHECK_UPDATES,
+            SettingsRow.INCLUDE_PRERELEASES,
+            SettingsRow.WHATS_NEW
+        )
+    );
+
+    companion object {
+        fun categoryForRow(row: SettingsRow): SettingsCategory =
+            entries.first { row in it.rows }
+    }
 }
 
 data class EmulatorOptionUi(
@@ -152,7 +244,10 @@ data class SettingsUiState(
     val storageState: AppStorageState = AppStorageState(),
     val displayState: DisplayEnvironmentState = DisplayEnvironmentState(),
     val systemStatus: SystemStatusSnapshot = SystemStatusSnapshot(),
+    val permissionsReadiness: PermissionsReadinessSnapshot = PermissionsReadinessSnapshot(emptyList()),
     val focusedIndex: Int = 0,
+    val selectedCategory: SettingsCategory = SettingsCategory.DISPLAY,
+    val paneFocus: SettingsPaneFocus = SettingsPaneFocus.CONTENT,
     val versionName: String = BuildConfig.VERSION_NAME,
     val versionCode: Int = BuildConfig.VERSION_CODE,
     val pass2ServicesConnected: Int = 0,
@@ -182,7 +277,15 @@ data class SettingsUiState(
     val showScraperQueueModal: Boolean = false,
     val showSaveFoldersModal: Boolean = false,
     val showWallpaperModal: Boolean = false
-)
+) {
+    val focusedRow: SettingsRow
+        get() = SettingsRow.entries.getOrElse(focusedIndex) { SettingsRow.SCREEN_MODE }
+
+    val hasOpenModal: Boolean
+        get() = showEmulatorDialog || showCustomEmulatorDialog || showScreenScraperDialog ||
+            showSteamGridKeyDialog || showRommDialog || showRaDialog ||
+            showScraperQueueModal || showSaveFoldersModal || showWallpaperModal
+}
 
 class SettingsViewModel(
     private val coordinator: LauncherSessionCoordinator,
@@ -221,6 +324,26 @@ class SettingsViewModel(
         coordinator.registerHandler(LauncherHub.SETTINGS, this)
 
         viewModelScope.launch {
+            coordinator.launchFocusedEvents.collect { preview ->
+                if (preview.hub != LauncherHub.SETTINGS) return@collect
+                val target = preview.launchTargetId ?: return@collect
+                if (target.startsWith("setting:")) {
+                    val rowName = target.removePrefix("setting:")
+                    val row = SettingsRow.entries.firstOrNull { it.name == rowName } ?: return@collect
+                    activateRow(row)
+                }
+            }
+        }
+
+        viewModelScope.launch {
+            coordinator.stepFocusedSettingEvents.collect { forward ->
+                if (coordinator.activeHub.value != LauncherHub.SETTINGS) return@collect
+                val row = SettingsRow.entries.getOrNull(_uiState.value.focusedIndex) ?: return@collect
+                handleHorizontalStep(row, forward)
+            }
+        }
+
+        viewModelScope.launch {
             appStorageManager.storageState.collect { storage ->
                 _uiState.update { it.copy(storageState = storage) }
                 if (coordinator.activeHub.value == LauncherHub.SETTINGS) {
@@ -248,10 +371,26 @@ class SettingsViewModel(
                         0
                     }
                     val folders = SaveFolderRegistryCodec.decode(data.prefs.saveFolderEntriesJson)
+                    val readiness = PermissionsReadinessResolver.resolve(
+                        sdkInt = Build.VERSION.SDK_INT,
+                        hasAllFilesAccess = current.storageState.hasAllFilesAccess,
+                        isDefaultHome = data.status.isDefaultHomeLauncher,
+                        hasBluetoothPermission = data.status.hasBluetoothPermission,
+                        canWriteSystemSettings = data.status.canWriteSystemSettings,
+                        canRequestInstallPackages = data.status.canRequestInstallPackages,
+                        isIgnoringBatteryOptimizations = data.status.isIgnoringBatteryOptimizations,
+                        hasNotificationsPermission = data.status.hasNotificationsPermission,
+                        canDrawOverlays = data.display.canDrawOverlays,
+                        showDualScreenOverlayOption = data.display.hasSecondaryDisplay ||
+                            data.display.activeMode == ActiveScreenMode.REAL_DUAL_DISPLAY ||
+                            data.display.needsOverlayPermissionPrompt
+                    )
+                    coordinator.updateVisiblePermissions(readiness.items.map { it.id })
                     current.copy(
                         preferences = data.prefs,
                         displayState = data.display,
                         systemStatus = data.status,
+                        permissionsReadiness = readiness,
                         pass2ServicesConnected = remoteServices.connectedCount,
                         updateState = data.updateState,
                         consoleEmulatorRows = data.assignments,
@@ -342,6 +481,11 @@ class SettingsViewModel(
             dismissRaDialog()
             return true
         }
+        if (state.paneFocus == SettingsPaneFocus.CONTENT) {
+            _uiState.update { it.copy(paneFocus = SettingsPaneFocus.RAIL) }
+            haptics.back()
+            return true
+        }
         return false
     }
 
@@ -357,32 +501,106 @@ class SettingsViewModel(
             return
         }
 
-        val rows = SettingsRow.entries
-        val idx = state.focusedIndex
+        if (state.paneFocus == SettingsPaneFocus.RAIL) {
+            val categories = SettingsCategory.entries
+            val catIdx = categories.indexOf(state.selectedCategory).coerceAtLeast(0)
+            when (command) {
+                ControllerCommand.MOVE_UP -> {
+                    if (catIdx <= 0) {
+                        haptics.boundaryThud()
+                    } else {
+                        selectCategory(categories[catIdx - 1], focusContent = false)
+                    }
+                }
+                ControllerCommand.MOVE_DOWN -> {
+                    if (catIdx >= categories.lastIndex) {
+                        haptics.boundaryThud()
+                    } else {
+                        selectCategory(categories[catIdx + 1], focusContent = false)
+                    }
+                }
+                ControllerCommand.MOVE_RIGHT,
+                ControllerCommand.CONFIRM -> {
+                    _uiState.update { it.copy(paneFocus = SettingsPaneFocus.CONTENT) }
+                    if (command == ControllerCommand.CONFIRM) haptics.confirm() else haptics.tick()
+                    publishCurrentFocus()
+                }
+                ControllerCommand.MOVE_LEFT -> haptics.boundaryThud()
+                else -> Unit
+            }
+            return
+        }
+
+        val catRows = state.selectedCategory.rows
+        val currentRow = state.focusedRow
+        val catRowIdx = catRows.indexOf(currentRow).takeIf { it >= 0 } ?: 0
+        val activeRow = catRows.getOrElse(catRowIdx) { catRows.first() }
         when (command) {
             ControllerCommand.MOVE_UP -> {
-                if (idx <= 0) {
+                if (catRowIdx <= 0) {
                     haptics.boundaryThud()
                 } else {
-                    _uiState.update { it.copy(focusedIndex = idx - 1) }
+                    val targetRow = catRows[catRowIdx - 1]
+                    _uiState.update { it.copy(focusedIndex = targetRow.ordinal) }
                     haptics.tick()
                     publishCurrentFocus()
                 }
             }
             ControllerCommand.MOVE_DOWN -> {
-                if (idx >= rows.lastIndex) {
+                if (catRowIdx >= catRows.lastIndex) {
                     haptics.boundaryThud()
                 } else {
-                    _uiState.update { it.copy(focusedIndex = idx + 1) }
+                    val targetRow = catRows[catRowIdx + 1]
+                    _uiState.update { it.copy(focusedIndex = targetRow.ordinal) }
                     haptics.tick()
                     publishCurrentFocus()
                 }
             }
-            ControllerCommand.MOVE_LEFT -> handleHorizontalStep(rows[idx], forward = false)
-            ControllerCommand.MOVE_RIGHT -> handleHorizontalStep(rows[idx], forward = true)
-            ControllerCommand.CONFIRM -> activateRow(rows[idx])
+            ControllerCommand.MOVE_LEFT -> {
+                if (canRowStepHorizontally(activeRow, state) || hasCustomFolderOverride(activeRow)) {
+                    handleHorizontalStep(activeRow, forward = false)
+                } else {
+                    _uiState.update { it.copy(paneFocus = SettingsPaneFocus.RAIL) }
+                    haptics.tick()
+                    publishCurrentFocus()
+                }
+            }
+            ControllerCommand.MOVE_RIGHT -> handleHorizontalStep(activeRow, forward = true)
+            ControllerCommand.CONFIRM -> activateRow(activeRow)
             else -> Unit
         }
+    }
+
+    fun selectCategory(category: SettingsCategory, focusContent: Boolean = false) {
+        val firstRow = category.rows.first()
+        _uiState.update { current ->
+            val keepCurrentRow = current.focusedRow in category.rows
+            current.copy(
+                selectedCategory = category,
+                focusedIndex = if (keepCurrentRow) current.focusedIndex else firstRow.ordinal,
+                paneFocus = if (focusContent) SettingsPaneFocus.CONTENT else current.paneFocus
+            )
+        }
+        haptics.tick()
+        publishCurrentFocus()
+    }
+
+    fun stepRow(row: SettingsRow, forward: Boolean) {
+        _uiState.update {
+            it.copy(
+                focusedIndex = row.ordinal,
+                selectedCategory = SettingsCategory.categoryForRow(row),
+                paneFocus = SettingsPaneFocus.CONTENT
+            )
+        }
+        handleHorizontalStep(row, forward)
+    }
+
+    private fun cycleCategory(forward: Boolean) {
+        val categories = SettingsCategory.entries
+        val idx = categories.indexOf(_uiState.value.selectedCategory).coerceAtLeast(0)
+        val next = if (forward) (idx + 1) % categories.size else (idx - 1 + categories.size) % categories.size
+        selectCategory(categories[next], focusContent = false)
     }
 
     private fun handleHorizontalStep(row: SettingsRow, forward: Boolean) {
@@ -412,27 +630,23 @@ class SettingsViewModel(
 
     override fun onSecondaryAction(command: ControllerCommand) {
         val state = _uiState.value
-        if (state.showCustomEmulatorDialog || state.showEmulatorDialog || state.showScreenScraperDialog ||
-            state.showSteamGridKeyDialog || state.showRommDialog || state.showRaDialog ||
-            state.showScraperQueueModal || state.showSaveFoldersModal || state.showWallpaperModal
-        ) return
+        if (state.hasOpenModal) return
 
-        val rows = SettingsRow.entries
-        val idx = state.focusedIndex
+        val catRows = state.selectedCategory.rows
         when (command) {
             ControllerCommand.RIGHT_STICK_UP -> onDirectionOrConfirm(ControllerCommand.MOVE_UP)
             ControllerCommand.RIGHT_STICK_DOWN -> onDirectionOrConfirm(ControllerCommand.MOVE_DOWN)
             ControllerCommand.RIGHT_STICK_LEFT -> onDirectionOrConfirm(ControllerCommand.MOVE_LEFT)
             ControllerCommand.RIGHT_STICK_RIGHT -> onDirectionOrConfirm(ControllerCommand.MOVE_RIGHT)
-            ControllerCommand.LEFT_STICK_CLICK -> jumpTo(0)
-            ControllerCommand.RIGHT_STICK_CLICK -> jumpTo(rows.lastIndex)
-            ControllerCommand.PREV_HUB -> jumpTo((idx - 5).coerceAtLeast(0))
-            ControllerCommand.NEXT_HUB -> jumpTo((idx + 5).coerceAtMost(rows.lastIndex))
-            ControllerCommand.TRIGGER_L2 -> jumpTo((idx - 3).coerceAtLeast(0))
-            ControllerCommand.TRIGGER_R2 -> jumpTo((idx + 3).coerceAtMost(rows.lastIndex))
+            ControllerCommand.LEFT_STICK_CLICK -> jumpTo(catRows.first().ordinal)
+            ControllerCommand.RIGHT_STICK_CLICK -> jumpTo(catRows.last().ordinal)
+            ControllerCommand.PREV_HUB -> cycleCategory(forward = false)
+            ControllerCommand.NEXT_HUB -> cycleCategory(forward = true)
+            ControllerCommand.TRIGGER_L2 -> jumpTo(catRows.first().ordinal)
+            ControllerCommand.TRIGGER_R2 -> jumpTo(catRows.last().ordinal)
             ControllerCommand.ACTION_X -> {
-                val focusedRow = rows.getOrNull(idx)
-                if (focusedRow != null && hasCustomFolderOverride(focusedRow)) {
+                val focusedRow = state.focusedRow
+                if (hasCustomFolderOverride(focusedRow)) {
                     resetCustomFolder(focusedRow)
                 } else {
                     cycleScreenMode(forward = true)
@@ -482,13 +696,26 @@ class SettingsViewModel(
             haptics.boundaryThud()
             return
         }
-        _uiState.update { it.copy(focusedIndex = target) }
+        val row = SettingsRow.entries.getOrElse(target) { return }
+        _uiState.update {
+            it.copy(
+                focusedIndex = target,
+                selectedCategory = SettingsCategory.categoryForRow(row),
+                paneFocus = SettingsPaneFocus.CONTENT
+            )
+        }
         haptics.tick()
         publishCurrentFocus()
     }
 
     fun activateRow(row: SettingsRow) {
-        _uiState.update { it.copy(focusedIndex = row.ordinal) }
+        _uiState.update {
+            it.copy(
+                focusedIndex = row.ordinal,
+                selectedCategory = SettingsCategory.categoryForRow(row),
+                paneFocus = SettingsPaneFocus.CONTENT
+            )
+        }
         haptics.confirm()
         when (row) {
             SettingsRow.SCREEN_MODE -> cycleScreenMode(forward = true)
@@ -532,6 +759,8 @@ class SettingsViewModel(
             SettingsRow.SAVE_SNAPSHOT_RESTORE -> _effects.tryEmit(SettingsUiEffect.LaunchSaveSnapshotRestore)
             SettingsRow.THEME_PACK -> cycleThemePack(forward = true)
             SettingsRow.LAYOUT_DENSITY -> cycleLayoutDensity(forward = true)
+            SettingsRow.REDUCE_MOTION -> toggleReduceMotion()
+            SettingsRow.FLOATING_PROMPTS -> toggleFloatingPrompts()
             SettingsRow.CUSTOM_WALLPAPER -> _uiState.update { it.copy(showWallpaperModal = true) }
             SettingsRow.UI_SOUND_PACK -> cycleUiSoundPack(forward = true)
             SettingsRow.UI_SFX_VOLUME -> setUiSfxVolume(
@@ -542,6 +771,7 @@ class SettingsViewModel(
                 if (_uiState.value.preferences.ambientBgmVolume >= 0.99f) 0.1f else _uiState.value.preferences.ambientBgmVolume + 0.15f
             )
             SettingsRow.AMBIENT_BGM_FOLDER -> _effects.tryEmit(SettingsUiEffect.LaunchAmbientBgmFolderPicker)
+            SettingsRow.PERMISSIONS_CHECKLIST -> coordinator.openPermissionsChecklist(firstRun = false)
             SettingsRow.CHECK_UPDATES -> handleCheckOrInstallUpdate()
             SettingsRow.INCLUDE_PRERELEASES -> toggleIncludePrereleases()
             SettingsRow.WHATS_NEW -> openWhatsNew()
@@ -605,6 +835,26 @@ class SettingsViewModel(
         coordinator.postMessage(
             if (next) "Swapped face buttons (B Confirm / A Back, Y/X swapped)."
             else "Standard face buttons (A Confirm / B Back)."
+        )
+    }
+
+    fun toggleReduceMotion() {
+        val next = !_uiState.value.preferences.reduceMotion
+        viewModelScope.launch {
+            preferencesDataSource.setReduceMotion(next)
+        }
+        coordinator.postMessage(
+            if (next) "Reduce Motion enabled — animations simplified." else "Full console motion enabled."
+        )
+    }
+
+    fun toggleFloatingPrompts() {
+        val next = !_uiState.value.preferences.showFloatingPrompts
+        viewModelScope.launch {
+            preferencesDataSource.setShowFloatingPrompts(next)
+        }
+        coordinator.postMessage(
+            if (next) "Floating button prompts shown." else "Floating button prompts hidden."
         )
     }
 
@@ -1315,7 +1565,7 @@ class SettingsViewModel(
                         appUpdater.triggerInstall(current.localApkPath)
                     } else {
                         _effects.tryEmit(SettingsUiEffect.OpenUnknownSourcesSettings)
-                        coordinator.postMessage("Enable 'Install unknown apps', then tap Update again.")
+                        coordinator.postMessage("Enable 'Install unknown apps', then press A on Update again.")
                     }
                 }
                 is UpdateFlowState.Downloading,
@@ -1327,7 +1577,7 @@ class SettingsViewModel(
                             if (release == null) {
                                 coordinator.postMessage("You're up to date (v${BuildConfig.VERSION_NAME}).")
                             } else {
-                                coordinator.postMessage("Update v${release.versionName} ready. Tap again to download.")
+                                coordinator.postMessage("Update v${release.versionName} ready. Press A again to download.")
                             }
                         }
                         .onFailure { err ->
@@ -1497,12 +1747,15 @@ class SettingsViewModel(
             SettingsRow.AMBIENT_BGM_VOLUME -> "Independent volume for ambient background music (${(state.preferences.ambientBgmVolume * 100).toInt()}%)."
             SettingsRow.AMBIENT_BGM_FOLDER -> when {
                 !state.preferences.ambientBgmFolderUri.isNullOrBlank() ->
-                    "Custom: ${StorageUriUtils.shortTreeLabel(state.preferences.ambientBgmFolderUri)}. Press X / Left to reset to ${state.storageState.defaultMusicDisplayPath}."
+                    "Custom: ${StorageUriUtils.friendlyFolderName(state.preferences.ambientBgmFolderUri)}. Press X / Left to reset to ${state.storageState.defaultMusicDisplayPath}."
                 state.storageState.hasAllFilesAccess ->
                     "Uses tracks in ${state.storageState.defaultMusicDisplayPath} (or built-in synth pad if empty)."
                 else ->
                     "Optional: pick a folder of music tracks (defaults to built-in seamless synth pad)."
             }
+            SettingsRow.REDUCE_MOTION -> "Simplify transitions, stop pulsing halos and waves, and skip launch animations."
+            SettingsRow.FLOATING_PROMPTS -> "Show compact console-tinted button prompts in the bottom corners of every screen."
+            SettingsRow.PERMISSIONS_CHECKLIST -> "Review and toggle all Android permissions (${state.permissionsReadiness.grantedCount}/${state.permissionsReadiness.totalCount} ready)."
             SettingsRow.CHECK_UPDATES -> "Check GitHub Releases for a newer signed Console Front-End APK."
             SettingsRow.INCLUDE_PRERELEASES -> "Include alpha pre-release builds when checking for updates."
             SettingsRow.WHATS_NEW -> "Read release notes for v${state.versionName} offline anytime."
@@ -1510,15 +1763,128 @@ class SettingsViewModel(
             SettingsRow.HAPTICS -> "Subtle controller micro-detents on D-pad movement and button presses."
         }
 
+        val category = resolveRowCategory(row)
+        val currentValue = resolveRowCurrentValue(row, state)
+        val canStep = canRowStepHorizontally(row, state)
+        val controlHint = resolveRowControlHint(row, state, canStep)
+
         coordinator.publishFocusedPreview(
             FocusedItemPreview(
                 hub = LauncherHub.SETTINGS,
                 title = row.title,
-                subtitle = "Active mode: ${state.displayState.activeMode.name}",
+                subtitle = "$category • ${state.displayState.activeMode.friendlyLabel}",
                 description = description,
-                badgeText = "v${state.versionName}"
+                badgeText = "v${state.versionName}",
+                canLaunch = true,
+                launchTargetId = "setting:${row.name}",
+                settingsCategory = category,
+                settingsValue = currentValue,
+                settingsControlHint = controlHint,
+                settingsCanStep = canStep
             )
         )
+    }
+
+    private fun resolveRowCategory(row: SettingsRow): String =
+        SettingsCategory.categoryForRow(row).label.uppercase()
+
+    private fun canRowStepHorizontally(row: SettingsRow, state: SettingsUiState): Boolean = when (row) {
+        SettingsRow.SCREEN_MODE,
+        SettingsRow.APP_LAUNCH_SCREEN,
+        SettingsRow.COMPANION_GAME_DIM,
+        SettingsRow.THEME_PACK,
+        SettingsRow.LAYOUT_DENSITY,
+        SettingsRow.UI_SOUND_PACK,
+        SettingsRow.UI_SFX_VOLUME,
+        SettingsRow.AMBIENT_BGM_VOLUME,
+        SettingsRow.SWAP_FACE_BUTTONS -> true
+        SettingsRow.ROM_DOWNLOAD_TARGET -> !state.preferences.secondaryRomFolderUri.isNullOrBlank()
+        else -> false
+    }
+
+    private fun resolveRowCurrentValue(row: SettingsRow, state: SettingsUiState): String = when (row) {
+        SettingsRow.SCREEN_MODE -> state.preferences.screenModePreference.label
+        SettingsRow.SWAP_DISPLAYS -> if (state.preferences.swapDisplays) "Swapped" else "Normal"
+        SettingsRow.IMMERSIVE_MODE -> if (state.preferences.immersiveModeEnabled) "On" else "Off"
+        SettingsRow.APP_LAUNCH_SCREEN -> state.preferences.defaultAppLaunchScreen.label
+        SettingsRow.COMPANION_GAME_DIM -> state.preferences.companionGameDimMode.label
+        SettingsRow.DEFAULT_HOME -> if (state.systemStatus.isDefaultHomeLauncher) "Active" else "Not Set"
+        SettingsRow.OVERLAY_PERMISSION -> if (state.displayState.canDrawOverlays) "Granted" else "Optional"
+        SettingsRow.BRIGHTNESS_PERMISSION -> if (state.systemStatus.canWriteSystemSettings) "Granted" else "Window Only"
+        SettingsRow.STORAGE_ACCESS -> if (state.storageState.hasAllFilesAccess) "Ready" else "Grant Access"
+        SettingsRow.ROM_FOLDER -> when {
+            !state.preferences.romRootFolderUri.isNullOrBlank() -> "Custom"
+            state.storageState.hasAllFilesAccess -> "Default"
+            else -> "Choose"
+        }
+        SettingsRow.SECONDARY_ROM_FOLDER -> if (!state.preferences.secondaryRomFolderUri.isNullOrBlank()) "Connected" else "Optional"
+        SettingsRow.ROM_DOWNLOAD_TARGET -> if (
+            state.preferences.romDownloadTarget == RomDownloadTarget.SECONDARY_SD &&
+            !state.preferences.secondaryRomFolderUri.isNullOrBlank()
+        ) "SD Card" else "Internal"
+        SettingsRow.SCAN_ROMS -> if (state.isScanningRoms) "Scanning" else "Scan Now"
+        SettingsRow.ARTWORK_FOLDER -> when {
+            !state.preferences.artworkFolderUri.isNullOrBlank() -> "Custom"
+            state.storageState.hasAllFilesAccess -> "Default"
+            else -> "App Cache"
+        }
+        SettingsRow.EMULATOR_PROFILES -> {
+            val installed = state.consoleEmulatorRows.count { it.isInstalled }
+            "$installed/${state.consoleEmulatorRows.size} Ready"
+        }
+        SettingsRow.ROMM_SERVER -> if (state.preferences.rommBaseUrl.isNotBlank()) "Configured" else "Configure"
+        SettingsRow.ROMM_SYNC -> if (state.isSyncingRomm) "Syncing..." else "Sync Now"
+        SettingsRow.RETRO_ACHIEVEMENTS -> if (state.preferences.raUsername.isNotBlank() && state.preferences.raApiKey.isNotBlank()) "Signed In" else "Connect"
+        SettingsRow.SCRAPE_ARTWORK -> if (state.isScrapingArtwork) state.artworkStatus else "Queue"
+        SettingsRow.SCREENSCRAPER_ACCOUNT -> if (
+            com.kvn92.androidfrontend.data.remote.impl.ScreenScraperJsonParser.isConfigured(
+                username = state.preferences.screenScraperUsername,
+                password = state.preferences.screenScraperPassword,
+                devId = state.preferences.screenScraperDevId,
+                devPassword = state.preferences.screenScraperDevPassword
+            )
+        ) "Connected" else "Optional"
+        SettingsRow.STEAMGRIDDB_KEY -> if (state.preferences.steamGridDbApiKey.isNotBlank()) "Configured" else "Optional"
+        SettingsRow.CLEAR_ARTWORK_CACHE -> state.artworkCacheLabel
+        SettingsRow.BACKUP_EXPORT -> "Export"
+        SettingsRow.BACKUP_RESTORE -> "Import"
+        SettingsRow.SAVE_FOLDERS -> "${state.saveFolders.size} Saved"
+        SettingsRow.SAVE_SNAPSHOT_EXPORT -> "Export ZIP"
+        SettingsRow.SAVE_SNAPSHOT_RESTORE -> "Restore ZIP"
+        SettingsRow.THEME_PACK -> state.preferences.themePack.displayName
+        SettingsRow.LAYOUT_DENSITY -> state.preferences.layoutDensity.displayName
+        SettingsRow.REDUCE_MOTION -> if (state.preferences.reduceMotion) "On" else "Off"
+        SettingsRow.FLOATING_PROMPTS -> if (state.preferences.showFloatingPrompts) "Shown" else "Hidden"
+        SettingsRow.CUSTOM_WALLPAPER -> if (state.preferences.customWallpaperUri != null) "Active" else "Default"
+        SettingsRow.UI_SOUND_PACK -> state.preferences.uiSoundPack.displayName
+        SettingsRow.UI_SFX_VOLUME -> "${(state.preferences.uiSfxVolume * 100).toInt()}%"
+        SettingsRow.AMBIENT_BGM -> if (state.preferences.ambientBgmEnabled) "On" else "Off"
+        SettingsRow.AMBIENT_BGM_VOLUME -> "${(state.preferences.ambientBgmVolume * 100).toInt()}%"
+        SettingsRow.AMBIENT_BGM_FOLDER -> if (!state.preferences.ambientBgmFolderUri.isNullOrBlank()) "Custom" else "Default"
+        SettingsRow.PERMISSIONS_CHECKLIST -> "${state.permissionsReadiness.grantedCount}/${state.permissionsReadiness.totalCount} Ready"
+        SettingsRow.CHECK_UPDATES -> when (state.updateState) {
+            is UpdateFlowState.Checking -> "Checking..."
+            is UpdateFlowState.Downloading -> "Downloading"
+            is UpdateFlowState.Verifying -> "Verifying"
+            is UpdateFlowState.UpdateAvailable -> "Available"
+            else -> "Check Now"
+        }
+        SettingsRow.INCLUDE_PRERELEASES -> if (state.preferences.includePrereleases) "On" else "Off"
+        SettingsRow.WHATS_NEW -> "v${state.versionName}"
+        SettingsRow.SWAP_FACE_BUTTONS -> if (state.preferences.swapFaceButtons) "Swapped" else "Standard"
+        SettingsRow.HAPTICS -> if (state.preferences.hapticsEnabled) "On" else "Off"
+    }
+
+    private fun resolveRowControlHint(
+        row: SettingsRow,
+        state: SettingsUiState,
+        canStep: Boolean
+    ): String = when {
+        canStep -> "◄ / ► Step Value • Press A to Cycle"
+        hasCustomFolderOverride(row) -> "Press A to Choose • Press X to Reset"
+        row == SettingsRow.ROM_DOWNLOAD_TARGET && state.preferences.secondaryRomFolderUri.isNullOrBlank() ->
+            "Add an SD Card folder above to switch targets"
+        else -> "Press A to Open / Toggle"
     }
 
     private data class CombinedSettingsData(

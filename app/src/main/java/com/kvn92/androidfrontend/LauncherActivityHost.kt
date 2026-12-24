@@ -25,6 +25,11 @@ fun BoundPrimarySurface(
     val leftBladePageFocus by container.sessionCoordinator.leftBladePageFocusedIndex.collectAsStateWithLifecycle()
     val quickPanelFocus by container.sessionCoordinator.quickPanelFocusedIndex.collectAsStateWithLifecycle()
     val whatsNewSection by container.sessionCoordinator.whatsNewSection.collectAsStateWithLifecycle()
+    val isPermissionsChecklistOpen by container.sessionCoordinator.isPermissionsChecklistOpen.collectAsStateWithLifecycle()
+    val permissionsChecklistIsFirstRun by container.sessionCoordinator.permissionsChecklistIsFirstRun.collectAsStateWithLifecycle()
+    val permissionsChecklistFocus by container.sessionCoordinator.permissionsChecklistFocusedIndex.collectAsStateWithLifecycle()
+    val launchIgnition by container.sessionCoordinator.launchIgnition.collectAsStateWithLifecycle()
+    val searchOverlayFocusedIndex by container.sessionCoordinator.searchOverlayFocusedIndex.collectAsStateWithLifecycle()
     val systemStatus by container.systemBridge.systemStatus.collectAsStateWithLifecycle()
 
     val libraryState by container.libraryViewModel.uiState.collectAsStateWithLifecycle()
@@ -43,6 +48,12 @@ fun BoundPrimarySurface(
         leftBladePageFocusedIndex = leftBladePageFocus,
         quickPanelFocusedIndex = quickPanelFocus,
         whatsNewSection = whatsNewSection,
+        isPermissionsChecklistOpen = isPermissionsChecklistOpen,
+        permissionsChecklistIsFirstRun = permissionsChecklistIsFirstRun,
+        permissionsChecklistFocusedIndex = permissionsChecklistFocus,
+        onActivatePermission = container.sessionCoordinator::requestPermissionAction,
+        onDismissPermissionsChecklist = container.sessionCoordinator::dismissPermissionsChecklist,
+        launchIgnition = launchIgnition,
         statusBanner = statusBanner,
         libraryUiState = libraryState,
         appsUiState = appsState,
@@ -53,6 +64,7 @@ fun BoundPrimarySurface(
         isSearchOverlayOpen = companionState.isSearchOverlayOpen,
         searchQuery = companionState.searchQuery,
         searchResults = companionState.searchResults,
+        searchOverlayFocusedIndex = searchOverlayFocusedIndex,
         onSearchQueryChange = container.companionViewModel::updateSearchQuery,
         onSelectSearchResult = container.companionViewModel::activateSearchResult,
         onDismissSearchOverlay = container.companionViewModel::closeSearchOverlay,
@@ -64,18 +76,29 @@ fun BoundPrimarySurface(
         onToggleAppsFilter = container.sessionCoordinator::requestToggleAppsFilter,
         onDismissWhatsNew = container::dismissWhatsNew,
         onOpenWifi = { container.systemBridge.openWifiPanel() },
-        onOpenBluetooth = { container.systemBridge.openBluetoothSettings() },
+        onOpenBluetooth = {
+            if (!systemStatus.hasBluetoothPermission) {
+                container.sessionCoordinator.requestPermissionAction(
+                    com.kvn92.androidfrontend.data.model.LauncherPermissionId.BLUETOOTH_CONNECT
+                )
+            } else {
+                container.systemBridge.openBluetoothSettings()
+            }
+        },
         onBrightnessChange = container.systemBridge::setBrightnessFraction,
         onRequestBrightnessPermission = { container.systemBridge.openWriteSettingsPermission() },
         onVolumeChange = container.systemBridge::setMediaVolumeFraction,
         onOpenSystemSettings = { container.systemBridge.openSystemSettings() },
         onLibraryConsoleClick = container.libraryViewModel::onConsoleTapped,
+        onLibraryContinueGameClick = container.libraryViewModel::onContinueGameTapped,
         onLibrarySurpriseMeClick = container.libraryViewModel::surpriseMe,
         onLibrarySmartCollectionClick = container.libraryViewModel::onSmartCollectionTapped,
         onLibraryCustomCollectionClick = container.libraryViewModel::onCustomCollectionTapped,
         onLibraryCreateCollectionClick = container.libraryViewModel::openCreateCollectionDialog,
         onLibraryCreateCollection = container.libraryViewModel::createCollection,
         onLibraryDismissCreateCollection = container.libraryViewModel::dismissCreateCollectionDialog,
+        onGameCreateCollectionCyclePreset = container.libraryViewModel::cycleCreateCollectionPreset,
+        onGameCreateCollectionTogglePin = container.libraryViewModel::toggleCreateCollectionPinToFront,
         onLibraryToggleCollectionPin = container.libraryViewModel::toggleCollectionPinned,
         onLibraryDeleteCollection = container.libraryViewModel::deleteCustomCollection,
         onLibraryGameClick = container.libraryViewModel::onGameTapped,
@@ -105,6 +128,9 @@ fun BoundPrimarySurface(
         onGameMenuSaveNotes = container.libraryViewModel::setGameNotes,
         onGameMenuToggleHidden = container.libraryViewModel::setGameHidden,
         onGameMenuDismiss = container.libraryViewModel::dismissGameActionMenu,
+        onGameDrawerSelectTab = container.libraryViewModel::selectGameDrawerTab,
+        onGameOpenTextEdit = container.libraryViewModel::openGameTextEditSheet,
+        onGameDismissTextEdit = container.libraryViewModel::dismissGameTextEditSheet,
         onDiscSelected = container.libraryViewModel::launchSpecificDisc,
         onDiscPickerDismiss = container.libraryViewModel::dismissDiscPicker,
         onAppsItemClick = container.appsViewModel::onAppTapped,
@@ -115,6 +141,8 @@ fun BoundPrimarySurface(
         onAppsTogglePinToHome = container.appsViewModel::togglePinnedToHome,
         onAppsToggleInCollection = container.appsViewModel::toggleAppInCollection,
         onAppsDismissMenu = container.appsViewModel::dismissAppActionMenu,
+        onAppsDrawerSelectTab = container.appsViewModel::selectAppDrawerTab,
+        onAppsRefresh = container.appsViewModel::refreshFromMenu,
         onRommSyncClick = container.rommViewModel::syncLibrary,
         onRommGameClick = container.rommViewModel::onGameTapped,
         onRommSelectSystemFilter = container.rommViewModel::selectSystemFilter,
@@ -126,6 +154,10 @@ fun BoundPrimarySurface(
         onRommOpenDownloads = container.rommViewModel::openDownloads,
         onRaRefreshClick = container.retroAchievementsViewModel::refreshProfile,
         onRaOpenSettings = container.retroAchievementsViewModel::openSettings,
+        onRaOpenGameChecklist = container.retroAchievementsViewModel::openGameChecklistAt,
+        onRaCloseGameChecklist = container.retroAchievementsViewModel::closeGameChecklist,
+        onRaSelectChecklistFilter = container.retroAchievementsViewModel::setChecklistFilter,
+        onRaRefreshChecklist = container.retroAchievementsViewModel::refreshActiveChecklist,
         onDownloadsToggleItem = container.downloadsViewModel::togglePauseResumeOrRetry,
         onDownloadsCancelItem = container.downloadsViewModel::cancelItem,
         onDownloadsPauseAll = container.downloadsViewModel::pauseAll,
@@ -136,6 +168,8 @@ fun BoundPrimarySurface(
         onDownloadsCancelArtworkQueue = container.downloadsViewModel::cancelArtworkQueue,
         onDownloadsOpenSettings = container.downloadsViewModel::openSettings,
         onSettingsRowClick = container.settingsViewModel::activateRow,
+        onSettingsSelectCategory = container.settingsViewModel::selectCategory,
+        onSettingsStepRow = container.settingsViewModel::stepRow,
         onResetCustomFolder = container.settingsViewModel::resetCustomFolder,
         onCycleEmulator = { consoleId -> container.settingsViewModel.cycleEmulatorForConsole(consoleId) },
         onDismissEmulatorDialog = container.settingsViewModel::dismissEmulatorDialog,
@@ -197,6 +231,9 @@ fun BoundCompanionSurface(
         onSurpriseMe = container.companionViewModel::requestSurpriseMe,
         onWakeCompanion = container.companionViewModel::wakeCompanionScreen,
         onSleepCompanion = container.companionViewModel::sleepCompanionScreen,
+        onJumpGuidePages = container.companionViewModel::jumpGuidePages,
+        onToggleFocusedFavorite = container.companionViewModel::toggleFocusedFavorite,
+        onStepFocusedSetting = container.companionViewModel::stepFocusedSetting,
         modifier = modifier
     )
 }

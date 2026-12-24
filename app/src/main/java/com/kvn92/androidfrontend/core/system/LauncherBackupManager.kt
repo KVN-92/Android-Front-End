@@ -54,7 +54,9 @@ data class BackupPreferencesSnapshot(
     val defaultAppLaunchScreen: String = AppLaunchScreen.TOP_PRIMARY.name,
     val companionGameDimMode: String = CompanionGameDimMode.BLACKOUT.name,
     val swapFaceButtons: Boolean = false,
-    val screenScraperUsername: String = ""
+    val screenScraperUsername: String = "",
+    val reduceMotion: Boolean = false,
+    val showFloatingPrompts: Boolean = true
 )
 
 data class BackupGameMetadata(
@@ -172,7 +174,9 @@ object LauncherBackupCodec {
                 "defaultAppLaunchScreen" to payload.preferences.defaultAppLaunchScreen,
                 "companionGameDimMode" to payload.preferences.companionGameDimMode,
                 "swapFaceButtons" to payload.preferences.swapFaceButtons,
-                "screenScraperUsername" to payload.preferences.screenScraperUsername
+                "screenScraperUsername" to payload.preferences.screenScraperUsername,
+                "reduceMotion" to payload.preferences.reduceMotion,
+                "showFloatingPrompts" to payload.preferences.showFloatingPrompts
             ),
             "emulatorDefaults" to payload.emulatorDefaults,
             "games" to payload.games.map { game ->
@@ -271,7 +275,9 @@ object LauncherBackupCodec {
             defaultAppLaunchScreen = prefsObj.str("defaultAppLaunchScreen") ?: AppLaunchScreen.TOP_PRIMARY.name,
             companionGameDimMode = prefsObj.str("companionGameDimMode") ?: CompanionGameDimMode.BLACKOUT.name,
             swapFaceButtons = prefsObj.boolVal("swapFaceButtons") ?: false,
-            screenScraperUsername = prefsObj.str("screenScraperUsername").orEmpty()
+            screenScraperUsername = prefsObj.str("screenScraperUsername").orEmpty(),
+            reduceMotion = prefsObj.boolVal("reduceMotion") ?: false,
+            showFloatingPrompts = prefsObj.boolVal("showFloatingPrompts") ?: true
         )
 
         val emulatorDefaults = root.obj("emulatorDefaults")
@@ -468,6 +474,8 @@ class LauncherBackupManager(
                 } ?: existingPrefs.companionGameDimMode
                 preferencesDataSource.setCompanionGameDimMode(restoredDimMode)
                 preferencesDataSource.setSwapFaceButtons(payload.preferences.swapFaceButtons)
+                preferencesDataSource.setReduceMotion(payload.preferences.reduceMotion)
+                preferencesDataSource.setShowFloatingPrompts(payload.preferences.showFloatingPrompts)
 
                 if (existingPrefs.rommBaseUrl.isBlank() && payload.preferences.rommBaseUrl.isNotBlank()) {
                     preferencesDataSource.setRommConfig(payload.preferences.rommBaseUrl, existingPrefs.rommApiToken)
@@ -659,7 +667,9 @@ class LauncherBackupManager(
                 defaultAppLaunchScreen = prefs.defaultAppLaunchScreen.name,
                 companionGameDimMode = prefs.companionGameDimMode.name,
                 swapFaceButtons = prefs.swapFaceButtons,
-                screenScraperUsername = prefs.screenScraperUsername
+                screenScraperUsername = prefs.screenScraperUsername,
+                reduceMotion = prefs.reduceMotion,
+                showFloatingPrompts = prefs.showFloatingPrompts
             ),
             emulatorDefaults = emulatorDefaults,
             games = games.map { game ->

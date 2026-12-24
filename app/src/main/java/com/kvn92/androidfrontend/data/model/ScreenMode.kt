@@ -25,10 +25,10 @@ enum class ScreenModePreference(val label: String, val subtitle: String) {
 /**
  * Resolved runtime rendering mode computed by ScreenModeResolver.
  */
-enum class ActiveScreenMode {
-    SINGLE_LANDSCAPE,
-    REAL_DUAL_DISPLAY,
-    SIMULATED_DUAL_PORTRAIT
+enum class ActiveScreenMode(val friendlyLabel: String) {
+    SINGLE_LANDSCAPE("Single Screen"),
+    REAL_DUAL_DISPLAY("Dual Screen"),
+    SIMULATED_DUAL_PORTRAIT("Dual-Screen Simulator")
 }
 
 /**
@@ -76,11 +76,11 @@ enum class PreferredAppScreen(val label: String, val shortBadge: String?) {
 enum class CompanionGameDimMode(val label: String, val subtitle: String) {
     BLACKOUT(
         label = "Blackout (OLED Off)",
-        subtitle = "Pitch-black bottom screen during single-screen games; tap anywhere to wake"
+        subtitle = "Pitch-black bottom screen during single-screen games; touch screen to wake"
     ),
     DIM(
         label = "Dim (Low Glow)",
-        subtitle = "Darken bottom screen during single-screen games; tap anywhere to wake"
+        subtitle = "Darken bottom screen during single-screen games; touch screen to wake"
     ),
     OFF(
         label = "Always On",

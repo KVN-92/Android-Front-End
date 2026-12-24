@@ -2,25 +2,20 @@ package com.kvn92.androidfrontend.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,59 +23,107 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.kvn92.androidfrontend.core.system.InstalledAppInfo
+import com.kvn92.androidfrontend.data.model.ActionDrawerTab
 import com.kvn92.androidfrontend.data.model.AppLaunchScreen
+import com.kvn92.androidfrontend.data.model.AppQuickDrawerRow
+import com.kvn92.androidfrontend.data.model.CREATE_COLLECTION_PRESETS
 import com.kvn92.androidfrontend.data.model.GameCollection
 import com.kvn92.androidfrontend.data.model.PreferredAppScreen
+import com.kvn92.androidfrontend.data.model.buildAppQuickDrawerRows
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
+import com.kvn92.androidfrontend.ui.theme.LocalConsoleTheme
 import com.kvn92.androidfrontend.ui.theme.LocalPlatformStyle
 
 @Composable
 fun CreateCollectionDialog(
     onCreate: (name: String, pinToHome: Boolean) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    presetNames: List<String> = CREATE_COLLECTION_PRESETS,
+    presetIndex: Int = 0,
+    pinToHome: Boolean = false,
+    focusedRow: Int = 0,
+    onCyclePreset: (Int) -> Unit = {},
+    onTogglePin: () -> Unit = {}
 ) {
-    var nameDraft by remember { mutableStateOf("") }
-    var pinToHome by remember { mutableStateOf(false) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("New Collection") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = nameDraft,
-                    onValueChange = { nameDraft = it },
-                    label = { Text("Playlist Name (e.g., Co-Op, RPGs)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.clickable { pinToHome = !pinToHome }
-                ) {
-                    Checkbox(checked = pinToHome, onCheckedChange = { pinToHome = it })
-                    Text("Pin collection to front", style = MaterialTheme.typography.bodySmall)
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { onCreate(nameDraft, pinToHome) },
-                enabled = nameDraft.isNotBlank()
-            ) {
-                Text("Create")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+    val accent = LocalPlatformStyle.current.primaryAccent
+    val theme = LocalConsoleTheme.current
+    val safePreset = presetNames.getOrElse(presetIndex.coerceIn(0, (presetNames.size - 1).coerceAtLeast(0))) { "Favorites+" }
+    var nameDraft by remember { mutableStateOf(safePreset) }
+    var lastPresetIndex by remember { mutableStateOf(presetIndex) }
+    LaunchedEffect(presetIndex) {
+        if (presetIndex != lastPresetIndex) {
+            lastPresetIndex = presetIndex
+            nameDraft = presetNames.getOrElse(presetIndex) { safePreset }
         }
-    )
+    }
+
+    ConsoleModalFrame(
+        title = "New Collection",
+        subtitle = "Step through presets with D-pad or type a custom playlist name.",
+        accentColor = accent,
+        onDismiss = onDismiss,
+        maxWidth = 440.dp,
+        headerTrailing = {
+            ControllerGlyph(button = "B", actionLabel = "Close", tint = accent)
+        }
+    ) {
+        DrawerStepperRow(
+            title = "Preset Name",
+            valueText = safePreset,
+            accentColor = accent,
+            focused = focusedRow == 0,
+            onStepPrev = { onCyclePreset(-1) },
+            onStepNext = { onCyclePreset(1) }
+        )
+        ConsoleDarkTextField(
+            value = nameDraft,
+            onValueChange = { nameDraft = it },
+            placeholder = "Custom collection name...",
+            accentColor = accent,
+            singleLine = true,
+            clearable = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        DrawerSwitchRow(
+            title = "Pin collection to front",
+            checked = pinToHome,
+            accentColor = accent,
+            focused = focusedRow == 1,
+            onToggle = onTogglePin
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(theme.surfaceVariant)
+                    .border(1.dp, theme.glassBorder, RoundedCornerShape(999.dp))
+                    .consoleClickable(onClick = onDismiss)
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
+            ) {
+                Text("Cancel", style = MaterialTheme.typography.labelMedium, color = LauncherColors.TextSecondary)
+            }
+            Box(modifier = Modifier.weight(1f)) {
+                DrawerActionRow(
+                    title = "Create Collection",
+                    valuePill = "A",
+                    accentColor = accent,
+                    focused = focusedRow == 2,
+                    highlighted = true,
+                    onClick = { onCreate(nameDraft.ifBlank { safePreset }, pinToHome) }
+                )
+            }
+        }
+    }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AppActionMenuDialog(
     app: InstalledAppInfo,
@@ -93,187 +136,167 @@ fun AppActionMenuDialog(
     hasSecondaryDisplay: Boolean = false,
     focusedActionIndex: Int = 0,
     onLaunchOnScreen: (AppLaunchScreen) -> Unit = { onLaunch() },
-    onSetPreferredScreen: (PreferredAppScreen) -> Unit = {}
+    onSetPreferredScreen: (PreferredAppScreen) -> Unit = {},
+    activeTab: ActionDrawerTab = ActionDrawerTab.QUICK,
+    onSelectTab: (ActionDrawerTab) -> Unit = {},
+    onRefreshApps: () -> Unit = {},
+    showScrim: Boolean = true
 ) {
+    val theme = LocalConsoleTheme.current
     val accent = LocalPlatformStyle.current.primaryAccent
     val appKey = "app:${app.shortcut.packageName}"
     val preferred = app.shortcut.preferredScreen
     val effectiveDefault = preferred.resolveEffective(defaultAppLaunchScreen)
+    val quickRows = remember(collections) { buildAppQuickDrawerRows(collections.map { it.id }) }
+    val collectionsById = remember(collections) { collections.associateBy { it.id } }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.74f))
-            .clickable(onClick = onDismiss)
-            .padding(16.dp),
-        contentAlignment = Alignment.Center
+    val listState = rememberLazyListState()
+    val headerOffset = if (activeTab == ActionDrawerTab.DETAILS) 1 else 0
+    KeepListItemVisible(state = listState, focusedIndex = headerOffset + focusedActionIndex)
+
+    ConsoleRightActionDrawer(
+        title = app.shortcut.label,
+        subtitle = if (app.shortcut.isGame) "Android Game" else "Android App",
+        accentColor = accent,
+        activeTab = activeTab,
+        onSelectTab = onSelectTab,
+        onDismiss = onDismiss,
+        showScrim = showScrim
     ) {
-        Column(
+        LazyColumn(
+            state = listState,
             modifier = Modifier
-                .widthIn(max = 460.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(LauncherColors.GlassSurfaceStrong)
-                .border(1.5.dp, accent.copy(alpha = 0.8f), RoundedCornerShape(16.dp))
-                .clickable(onClick = {})
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .fillMaxWidth()
+                .weight(1f),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(app.shortcut.label, style = MaterialTheme.typography.titleMedium, color = LauncherColors.TextPrimary)
-                    Text(app.shortcut.packageName, style = MaterialTheme.typography.labelSmall, color = LauncherColors.TextMuted)
-                }
-                ControllerGlyph(button = "B", actionLabel = "Close", tint = accent)
-            }
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                val topFocused = focusedActionIndex == 0
-                val topLabel = if (effectiveDefault == AppLaunchScreen.TOP_PRIMARY) {
-                    "Open on Top Screen (Default)"
-                } else {
-                    "Open on Top Screen"
-                }
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(if (topFocused) accent.copy(alpha = 0.28f) else accent.copy(alpha = 0.14f))
-                        .border(if (topFocused) 1.6.dp else 1.dp, accent, RoundedCornerShape(999.dp))
-                        .clickable { onLaunchOnScreen(AppLaunchScreen.TOP_PRIMARY) }
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                ) {
-                    Text(topLabel, style = MaterialTheme.typography.labelMedium, color = LauncherColors.TextPrimary)
-                }
-
-                val bottomFocused = focusedActionIndex == 1
-                val bottomLabel = buildString {
-                    append("Open on Bottom Screen")
-                    if (effectiveDefault == AppLaunchScreen.BOTTOM_SECONDARY) append(" (Default)")
-                    if (!hasSecondaryDisplay) append(" *")
-                }
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(if (bottomFocused) accent.copy(alpha = 0.28f) else LauncherColors.Surface)
-                        .border(
-                            if (bottomFocused) 1.6.dp else 1.dp,
-                            if (bottomFocused) accent else LauncherColors.GlassBorder,
-                            RoundedCornerShape(999.dp)
-                        )
-                        .clickable { onLaunchOnScreen(AppLaunchScreen.BOTTOM_SECONDARY) }
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                ) {
-                    Text(bottomLabel, style = MaterialTheme.typography.labelMedium, color = LauncherColors.TextPrimary)
-                }
-
-                val pinFocused = focusedActionIndex == 3
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(
-                            when {
-                                pinFocused -> LauncherColors.AccentAmber.copy(alpha = 0.28f)
-                                app.shortcut.isPinnedToHome -> LauncherColors.AccentAmber.copy(alpha = 0.2f)
-                                else -> LauncherColors.Surface
-                            }
-                        )
-                        .border(
-                            if (pinFocused) 1.6.dp else 1.dp,
-                            if (pinFocused || app.shortcut.isPinnedToHome) LauncherColors.AccentAmber else LauncherColors.GlassBorder,
-                            RoundedCornerShape(999.dp)
-                        )
-                        .clickable(onClick = onTogglePinToHome)
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                ) {
-                    Text(
-                        text = if (app.shortcut.isPinnedToHome) "Unpin App" else "Pin App",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (app.shortcut.isPinnedToHome || pinFocused) LauncherColors.AccentAmber else LauncherColors.TextSecondary
-                    )
-                }
-            }
-
-            val prefRowFocused = focusedActionIndex == 2
-            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text(
-                    text = if (prefRowFocused) "ALWAYS OPEN ON  (PRESS A TO CYCLE)" else "ALWAYS OPEN ON",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (prefRowFocused) accent else LauncherColors.TextSecondary
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    PreferredAppScreen.entries.forEach { option ->
-                        val selected = option == preferred
-                        val optionLabel = if (option == PreferredAppScreen.DEFAULT) {
-                            "Default (${if (defaultAppLaunchScreen == AppLaunchScreen.BOTTOM_SECONDARY) "Bottom" else "Top"})"
-                        } else {
-                            option.label
-                        }
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(if (selected) accent.copy(alpha = 0.24f) else LauncherColors.Surface)
-                                .border(
-                                    if (selected && prefRowFocused) 1.6.dp else 1.dp,
-                                    if (selected) accent else LauncherColors.GlassBorder,
-                                    RoundedCornerShape(999.dp)
-                                )
-                                .clickable { onSetPreferredScreen(option) }
-                                .padding(horizontal = 10.dp, vertical = 5.dp)
-                        ) {
-                            Text(
-                                text = if (selected) "✓ $optionLabel" else optionLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (selected) LauncherColors.TextPrimary else LauncherColors.TextSecondary
+            when (activeTab) {
+                ActionDrawerTab.QUICK -> {
+                    itemsIndexed(quickRows) { index, row ->
+                        val focused = index == focusedActionIndex
+                        when (row) {
+                            AppQuickDrawerRow.LaunchTop -> DrawerActionRow(
+                                title = "Open on Top Screen",
+                                valuePill = if (effectiveDefault == AppLaunchScreen.TOP_PRIMARY) "Default" else "Launch",
+                                accentColor = accent,
+                                focused = focused,
+                                highlighted = effectiveDefault == AppLaunchScreen.TOP_PRIMARY,
+                                onClick = { onLaunchOnScreen(AppLaunchScreen.TOP_PRIMARY) }
                             )
+                            AppQuickDrawerRow.LaunchBottom -> DrawerActionRow(
+                                title = "Open on Bottom Screen",
+                                subtitle = if (!hasSecondaryDisplay) "Active on dual-screen hardware" else null,
+                                valuePill = if (effectiveDefault == AppLaunchScreen.BOTTOM_SECONDARY) "Default" else "Launch",
+                                accentColor = accent,
+                                focused = focused,
+                                highlighted = effectiveDefault == AppLaunchScreen.BOTTOM_SECONDARY,
+                                onClick = { onLaunchOnScreen(AppLaunchScreen.BOTTOM_SECONDARY) }
+                            )
+                            AppQuickDrawerRow.AlwaysOpenOn -> {
+                                val entries = PreferredAppScreen.entries
+                                val curIdx = entries.indexOf(preferred).coerceAtLeast(0)
+                                val displayLabel = if (preferred == PreferredAppScreen.DEFAULT) {
+                                    "Default (${if (defaultAppLaunchScreen == AppLaunchScreen.BOTTOM_SECONDARY) "Bottom" else "Top"})"
+                                } else {
+                                    preferred.label
+                                }
+                                DrawerStepperRow(
+                                    title = "Always Open On",
+                                    valueText = displayLabel,
+                                    accentColor = accent,
+                                    focused = focused,
+                                    onStepPrev = {
+                                        onSetPreferredScreen(entries[(curIdx - 1 + entries.size) % entries.size])
+                                    },
+                                    onStepNext = {
+                                        onSetPreferredScreen(entries[(curIdx + 1) % entries.size])
+                                    }
+                                )
+                            }
+                            AppQuickDrawerRow.PinApp -> DrawerSwitchRow(
+                                title = "Pin App to Front",
+                                checked = app.shortcut.isPinnedToHome,
+                                accentColor = LauncherColors.AccentAmber,
+                                focused = focused,
+                                onToggle = onTogglePinToHome
+                            )
+                            is AppQuickDrawerRow.Collection -> {
+                                val col = collectionsById[row.collectionId]
+                                if (col != null) {
+                                    val member = appKey in col.itemKeys
+                                    DrawerSwitchRow(
+                                        title = col.name,
+                                        subtitle = "Collection",
+                                        checked = member,
+                                        accentColor = accent,
+                                        focused = focused,
+                                        onLabel = "IN",
+                                        offLabel = "ADD",
+                                        onToggle = { onToggleInCollection(col.id) }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
-                if (!hasSecondaryDisplay) {
-                    Text(
-                        text = "* Single-screen mode right now. Bottom screen takes effect on dual-screen hardware.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = LauncherColors.TextMuted
-                    )
-                }
-            }
 
-            Text("COLLECTIONS", style = MaterialTheme.typography.labelSmall, color = accent)
-            if (collections.isEmpty()) {
-                Text(
-                    text = "Create a custom collection in Library to add Android games and apps.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = LauncherColors.TextMuted
-                )
-            } else {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    collections.forEach { col ->
-                        val member = appKey in col.itemKeys
-                        Box(
+                ActionDrawerTab.DETAILS -> {
+                    item(key = "app_details_summary") {
+                        Column(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(if (member) accent.copy(alpha = 0.24f) else LauncherColors.Surface)
-                                .border(1.dp, if (member) accent else LauncherColors.GlassBorder, RoundedCornerShape(999.dp))
-                                .clickable { onToggleInCollection(col.id) }
-                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(theme.glassSurface)
+                                .border(0.8.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
+                            val typeLabel = if (app.shortcut.isGame) "Android Game" else "Android App"
+                            val mins = app.shortcut.playTimeMinutes
+                            val timeLabel = if (mins > 0) {
+                                val h = mins / 60
+                                val m = mins % 60
+                                if (h > 0) "${h}h ${m}m played" else "${m}m played"
+                            } else {
+                                "No play time yet"
+                            }
                             Text(
-                                text = if (member) "✓ ${col.name}" else col.name,
+                                text = "$typeLabel • $timeLabel",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (member) LauncherColors.TextPrimary else LauncherColors.TextSecondary
+                                color = accent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            val ruleLabel = when (preferred) {
+                                PreferredAppScreen.DEFAULT -> "Follows global default (${defaultAppLaunchScreen.label})"
+                                PreferredAppScreen.TOP_PRIMARY -> "Always opens on Top Screen"
+                                PreferredAppScreen.BOTTOM_SECONDARY -> "Always opens on Bottom Screen"
+                            }
+                            Text(
+                                text = ruleLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                                color = LauncherColors.TextSecondary,
+                                maxLines = 2
                             )
                         }
+                    }
+                    item(key = "app_detail_0") {
+                        DrawerActionRow(
+                            title = "Reset Display Rule to Default",
+                            valuePill = if (preferred == PreferredAppScreen.DEFAULT) "Default" else "Reset",
+                            accentColor = accent,
+                            focused = focusedActionIndex == 0,
+                            onClick = { onSetPreferredScreen(PreferredAppScreen.DEFAULT) }
+                        )
+                    }
+                    item(key = "app_detail_1") {
+                        DrawerActionRow(
+                            title = "Refresh Installed Apps",
+                            subtitle = "Rescan device shortcuts & banners",
+                            accentColor = accent,
+                            focused = focusedActionIndex == 1,
+                            onClick = onRefreshApps
+                        )
                     }
                 }
             }

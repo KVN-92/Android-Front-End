@@ -130,4 +130,16 @@ Console Front-End combines the dramatic presentation of a living-room console wi
 
 ---
 
+## 6. Locked-In Hardware Identity: *Tactile Physical Collector Shelf*
+
+- **Collector Typography:** Pair **Space Grotesk** (Regular / Medium / Bold) for console headings, game titles, and menus with **JetBrains Mono** (Medium / SemiBold / Bold) using aligned tabular numerals for years, play time, trophy progress, page numbers, clock, and battery percentage.
+- **Precision Collector Focus Frame:** Draw a crisp `2dp` console-tinted outer border, soft outer halo, subtle upper corner glint, and gentle `1.035×` lift outside artwork bounds so zero pixels of cover art are clipped.
+- **Machined Hardware LED Controls:** Replace all stock Android spinners, linear progress bars, sliders, toggles, and ripples with shared sculpted components (`ConsoleSegmentedBar`, `ConsoleMechanicalSlider`, `ConsoleMechanicalSwitch`, `ConsoleValueStepper`, `ConsolePulsingLoader`, and ripple-free `consoleClickable`).
+- **Floating Prompts & Whisper Vitals:** Anchor floating, console-tinted button prompts along the bottom edge (toggleable in Settings) and keep a whisper-quiet clock + battery readout in the top-right corner.
+- **Physical Cases & Slide-In Drawers (UI Pass 2+):** Unfocused `4×3` game cards stay pure artwork with at most 4 subtle corner pips (Favorite star, Multi-disc stack, Cloud/Offline indicator, RetroAchievements pip). Per-game and per-app actions open in right-hand two-tab (`LB`/`RB`: Quick / Details) slide-in drawers.
+- **8-Permission Guided Setup Checklist:** On first run or upgrade until completed, present a controller-navigable dark console checklist split into **Essential** (`All Files Access`, `Default Home App`) and **Enhanced Experience** (`Nearby Devices / Bluetooth`, `Modify System Settings`, `Install Unknown Apps`, `Unrestricted Battery`, `Notifications`, `Display Over Other Apps`) with live readiness counts and quiet foreground transfer notifications (`Pause`/`Cancel` buttons + one completion summary).
+- **Reduce Motion & OLED Pitch-Black:** Respect `LocalReduceMotion` (instant transitions and calm static loaders/focus frames) and `OLED_PITCH_BLACK` (true `#000000` background and modal surfaces) across every screen and overlay.
+
+---
+
 Before modifying any screen, component, theme, sound, or animation inside `ui/`, check `UI_GUIDELINES.md` and `ARCHITECTURE.md`.

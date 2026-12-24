@@ -44,6 +44,8 @@ import androidx.compose.ui.zIndex
 import com.kvn92.androidfrontend.data.model.AlphabetBarState
 import com.kvn92.androidfrontend.data.model.AlphabetIndex
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
+import com.kvn92.androidfrontend.ui.theme.LocalConsoleTheme
+import com.kvn92.androidfrontend.ui.theme.LocalReduceMotion
 import kotlinx.coroutines.delay
 
 /**
@@ -58,6 +60,8 @@ fun AlphabetFastScrollBar(
     modifier: Modifier = Modifier
 ) {
     if (!state.visible) return
+    val theme = LocalConsoleTheme.current
+    val reduceMotion = LocalReduceMotion.current
 
     var isTouchScrubbing by remember { mutableStateOf(false) }
     var isRecentlyMoving by remember { mutableStateOf(false) }
@@ -106,10 +110,10 @@ fun AlphabetFastScrollBar(
                         .fillMaxHeight()
                         .width(if (state.isFocused) 23.dp else 20.dp)
                         .clip(RoundedCornerShape(999.dp))
-                        .background(LauncherColors.GlassSurface.copy(alpha = if (state.isFocused) 0.90f else 0.52f))
+                        .background(theme.glassSurface.copy(alpha = if (state.isFocused) 0.90f else 0.52f))
                         .border(
                             width = if (state.isFocused) 1.5.dp else 1.dp,
-                            color = if (state.isFocused) accentColor else LauncherColors.GlassBorder.copy(alpha = 0.45f),
+                            color = if (state.isFocused) accentColor else theme.glassBorder.copy(alpha = 0.45f),
                             shape = RoundedCornerShape(999.dp)
                         )
                         .pointerInput(Unit) {
@@ -192,11 +196,15 @@ fun AlphabetFastScrollBar(
             }
 
             // Transparent scrollbar immediately to the right of the alphabet rail
-            val animatedProgress by animateFloatAsState(
-                targetValue = state.scrollProgress.coerceIn(0f, 1f),
-                animationSpec = tween(durationMillis = 90),
-                label = "transparentScrollbarProgress"
-            )
+            val animatedProgress = if (reduceMotion) {
+                state.scrollProgress.coerceIn(0f, 1f)
+            } else {
+                animateFloatAsState(
+                    targetValue = state.scrollProgress.coerceIn(0f, 1f),
+                    animationSpec = tween(durationMillis = 90),
+                    label = "transparentScrollbarProgress"
+                ).value
+            }
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxHeight()
@@ -253,14 +261,14 @@ fun AlphabetFastScrollBar(
                 ) {
                     AnimatedVisibility(
                         visible = showBubble,
-                        enter = fadeIn(tween(110)),
-                        exit = fadeOut(tween(140))
+                        enter = fadeIn(tween(if (reduceMotion) 0 else 110)),
+                        exit = fadeOut(tween(if (reduceMotion) 0 else 140))
                     ) {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(LauncherColors.GlassSurfaceStrong.copy(alpha = 0.96f))
+                                .background(theme.glassSurfaceStrong.copy(alpha = 0.96f))
                                 .border(1.5.dp, accentColor, RoundedCornerShape(12.dp)),
                             contentAlignment = Alignment.Center
                         ) {

@@ -4,9 +4,10 @@ import androidx.compose.ui.graphics.ImageBitmap
 import com.kvn92.androidfrontend.data.model.AppShortcut
 
 /**
- * Wraps plain AppShortcut metadata with an safely decoded optional ImageBitmap icon.
+ * Wraps plain AppShortcut metadata with safely decoded optional icon and TV banner bitmaps.
  */
 data class InstalledAppInfo(
     val shortcut: AppShortcut,
-    val icon: ImageBitmap? = null
+    val icon: ImageBitmap? = null,
+    val banner: ImageBitmap? = null
 )

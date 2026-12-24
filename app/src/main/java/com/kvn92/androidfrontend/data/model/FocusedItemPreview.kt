@@ -34,5 +34,11 @@ data class FocusedItemPreview(
     val genre: String? = null,
     val players: String? = null,
     val rating: Float? = null,
-    val playStatus: GamePlayStatus = GamePlayStatus.NONE
+    val playStatus: GamePlayStatus = GamePlayStatus.NONE,
+    val isStorageOffline: Boolean = false,
+    val hasGuide: Boolean = false,
+    val settingsCategory: String? = null,
+    val settingsValue: String? = null,
+    val settingsControlHint: String? = null,
+    val settingsCanStep: Boolean = false
 )

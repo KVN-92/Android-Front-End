@@ -25,9 +25,14 @@ class HapticFeedbackController(context: Context) {
     var enabled: Boolean = true
 
     private var lastTickAtMs: Long = 0L
+    private var lastConfirmAtMs: Long = 0L
+    private var lastBackAtMs: Long = 0L
+    private var lastBoundaryAtMs: Long = 0L
+    private var lastPanelAtMs: Long = 0L
+    private var lastLaunchAtMs: Long = 0L
 
     fun tick() {
-        if (!canFire(minIntervalMs = 42L)) return
+        if (!canFire(lastTickAtMs, minIntervalMs = 42L) { lastTickAtMs = it }) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             vibrator?.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_LOW_TICK) == true
         ) {
@@ -38,7 +43,7 @@ class HapticFeedbackController(context: Context) {
     }
 
     fun confirm() {
-        if (!canFire(minIntervalMs = 40L)) return
+        if (!canFire(lastConfirmAtMs, minIntervalMs = 40L) { lastConfirmAtMs = it }) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
             vibrator?.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_CLICK) == true
         ) {
@@ -49,7 +54,7 @@ class HapticFeedbackController(context: Context) {
     }
 
     fun back() {
-        if (!canFire(minIntervalMs = 40L)) return
+        if (!canFire(lastBackAtMs, minIntervalMs = 40L) { lastBackAtMs = it }) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             vibrator?.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_LOW_TICK) == true
         ) {
@@ -60,7 +65,7 @@ class HapticFeedbackController(context: Context) {
     }
 
     fun boundaryThud() {
-        if (!canFire(minIntervalMs = 80L)) return
+        if (!canFire(lastBoundaryAtMs, minIntervalMs = 80L) { lastBoundaryAtMs = it }) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             vibrator?.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_THUD) == true
         ) {
@@ -71,7 +76,7 @@ class HapticFeedbackController(context: Context) {
     }
 
     fun panelSlide(opening: Boolean) {
-        if (!canFire(minIntervalMs = 50L)) return
+        if (!canFire(lastPanelAtMs, minIntervalMs = 50L) { lastPanelAtMs = it }) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val primitive = if (opening) {
                 VibrationEffect.Composition.PRIMITIVE_QUICK_RISE
@@ -86,11 +91,31 @@ class HapticFeedbackController(context: Context) {
         playPredefined(VibrationEffect.EFFECT_CLICK)
     }
 
-    private fun canFire(minIntervalMs: Long): Boolean {
+    fun launchIgnition() {
+        if (!canFire(lastLaunchAtMs, minIntervalMs = 180L) { lastLaunchAtMs = it }) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            vibrator?.areAllPrimitivesSupported(
+                VibrationEffect.Composition.PRIMITIVE_QUICK_RISE,
+                VibrationEffect.Composition.PRIMITIVE_CLICK
+            ) == true
+        ) {
+            runCatching {
+                val effect = VibrationEffect.startComposition()
+                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_QUICK_RISE, 0.55f)
+                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.85f, 45)
+                    .compose()
+                vibrator?.vibrate(effect)
+            }
+        } else {
+            playPredefined(VibrationEffect.EFFECT_HEAVY_CLICK)
+        }
+    }
+
+    private fun canFire(lastMs: Long, minIntervalMs: Long, update: (Long) -> Unit): Boolean {
         if (!enabled || vibrator?.hasVibrator() != true) return false
         val now = SystemClock.uptimeMillis()
-        if (now - lastTickAtMs < minIntervalMs) return false
-        lastTickAtMs = now
+        if (now - lastMs < minIntervalMs) return false
+        update(now)
         return true
     }
 

@@ -22,6 +22,7 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -58,6 +59,8 @@ class AndroidSystemBridge(
         context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
 
     private val iconCache = ConcurrentHashMap<String, ImageBitmap>()
+    private val bannerCache = ConcurrentHashMap<String, ImageBitmap>()
+    private val bannerCheckedPackages = ConcurrentHashMap.newKeySet<String>()
     private var receiverRegistered = false
     private var settingsObserverRegistered = false
 
@@ -157,6 +160,17 @@ class AndroidSystemBridge(
                 }.getOrNull()?.also { bitmap ->
                     iconCache[pkg] = bitmap
                 }
+                val banner = bannerCache[pkg] ?: if (bannerCheckedPackages.add(pkg)) {
+                    runCatching {
+                        val drawable = info.activityInfo.loadBanner(packageManager)
+                            ?: appInfo.loadBanner(packageManager)
+                        drawable?.toBitmap(width = 320, height = 180)?.asImageBitmap()
+                    }.getOrNull()?.also { bitmap ->
+                        bannerCache[pkg] = bitmap
+                    }
+                } else {
+                    null
+                }
 
                 InstalledAppInfo(
                     shortcut = AppShortcut(
@@ -169,7 +183,8 @@ class AndroidSystemBridge(
                         playTimeMinutes = playTimeMap[pkg] ?: 0,
                         preferredLaunchScreen = preferredScreenMap[pkg]
                     ),
-                    icon = icon
+                    icon = icon,
+                    banner = banner
                 )
             }
             .sortedWith(
@@ -322,6 +337,34 @@ class AndroidSystemBridge(
         fallback = Intent(Settings.ACTION_SETTINGS)
     )
 
+    fun openUnknownAppSourcesSettings(): Boolean = startSettingsIntent(
+        primary = Intent(
+            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+            Uri.parse("package:${context.packageName}")
+        ),
+        fallback = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:${context.packageName}")
+        )
+    )
+
+    @SuppressLint("BatteryLife")
+    fun openBatteryOptimizationSettings(): Boolean = startSettingsIntent(
+        primary = Intent(
+            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+            Uri.parse("package:${context.packageName}")
+        ),
+        fallback = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+    ) || openAppInfoSettings()
+
+    fun openAppInfoSettings(): Boolean = startSettingsIntent(
+        primary = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:${context.packageName}")
+        ),
+        fallback = Intent(Settings.ACTION_SETTINGS)
+    )
+
     fun persistSafFolderPermission(treeUri: Uri): Boolean = runCatching {
         val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         context.contentResolver.takePersistableUriPermission(treeUri, flags)
@@ -431,6 +474,26 @@ class AndroidSystemBridge(
             resolved?.activityInfo?.packageName == context.packageName
         }.getOrDefault(false)
 
+        val canRequestInstallPackages = runCatching {
+            packageManager.canRequestPackageInstalls()
+        }.getOrDefault(false)
+
+        val isIgnoringBatteryOptimizations = runCatching {
+            val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            pm?.isIgnoringBatteryOptimizations(context.packageName) == true
+        }.getOrDefault(false)
+
+        val hasNotificationsPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            runCatching {
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
+            }.getOrDefault(false)
+        } else {
+            true
+        }
+
         val clockText = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date())
 
         return SystemStatusSnapshot(
@@ -446,7 +509,10 @@ class AndroidSystemBridge(
             mediaVolumeMax = maxVol,
             brightnessFraction = brightnessFraction,
             canWriteSystemSettings = canWrite,
-            isDefaultHomeLauncher = isDefaultHome
+            isDefaultHomeLauncher = isDefaultHome,
+            canRequestInstallPackages = canRequestInstallPackages,
+            isIgnoringBatteryOptimizations = isIgnoringBatteryOptimizations,
+            hasNotificationsPermission = hasNotificationsPermission
         )
     }
 }

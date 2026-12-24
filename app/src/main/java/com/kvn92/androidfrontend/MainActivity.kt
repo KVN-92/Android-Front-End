@@ -33,6 +33,7 @@ import com.kvn92.androidfrontend.core.display.ImmersiveModeController
 import com.kvn92.androidfrontend.core.display.LauncherOrientationPolicy
 import com.kvn92.androidfrontend.data.model.ActiveScreenMode
 import com.kvn92.androidfrontend.data.model.CompanionGameDimMode
+import com.kvn92.androidfrontend.data.model.LauncherPermissionId
 import com.kvn92.androidfrontend.data.model.LocalArtSlot
 import com.kvn92.androidfrontend.ui.screens.LauncherRootScaffold
 import com.kvn92.androidfrontend.ui.theme.ConsoleLauncherTheme
@@ -41,6 +42,7 @@ import com.kvn92.androidfrontend.viewmodel.SettingsUiEffect
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -93,12 +95,31 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         container.onStorageAccessRefreshed()
+        container.systemBridge.refreshStatus()
         container.sessionCoordinator.postMessage(
             if (granted) {
                 "Storage access granted. Created /ConsoleFrontEnd folders."
             } else {
                 "Storage permission denied. You can still pick custom SAF folders in Settings."
             }
+        )
+    }
+
+    private val bluetoothPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        container.systemBridge.refreshStatus()
+        container.sessionCoordinator.postMessage(
+            if (granted) "Bluetooth status enabled." else "Nearby Devices permission skipped."
+        )
+    }
+
+    private val notificationsPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        container.systemBridge.refreshStatus()
+        container.sessionCoordinator.postMessage(
+            if (granted) "Download progress notifications enabled." else "Notifications skipped."
         )
     }
 
@@ -360,11 +381,18 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        lifecycleScope.launch {
+            container.sessionCoordinator.permissionActionRequests.collect { id ->
+                handlePermissionAction(id)
+            }
+        }
+
         setContent {
             val settingsState by container.settingsViewModel.uiState.collectAsStateWithLifecycle()
             ConsoleLauncherTheme(
                 themePack = settingsState.preferences.themePack,
-                swapFaceButtons = settingsState.preferences.swapFaceButtons
+                swapFaceButtons = settingsState.preferences.swapFaceButtons,
+                reduceMotion = settingsState.preferences.reduceMotion
             ) {
                 val displayState by container.dualScreenEngine.state.collectAsStateWithLifecycle()
                 var statusBanner by remember { mutableStateOf<String?>(null) }
@@ -507,7 +535,8 @@ class MainActivity : ComponentActivity() {
                 val settingsState by container.settingsViewModel.uiState.collectAsStateWithLifecycle()
                 ConsoleLauncherTheme(
                     themePack = settingsState.preferences.themePack,
-                    swapFaceButtons = settingsState.preferences.swapFaceButtons
+                    swapFaceButtons = settingsState.preferences.swapFaceButtons,
+                    reduceMotion = settingsState.preferences.reduceMotion
                 ) {
                     val state by container.dualScreenEngine.state.collectAsStateWithLifecycle()
                     if (state.swapDisplays) {
@@ -522,6 +551,83 @@ class MainActivity : ComponentActivity() {
                 }
             }
         )
+    }
+
+    private fun handlePermissionAction(id: LauncherPermissionId) {
+        when (id) {
+            LauncherPermissionId.ALL_FILES_ACCESS -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    if (!container.appStorageManager.openAllFilesAccessSettings()) {
+                        container.sessionCoordinator.postMessage("Storage access settings unavailable on this device.")
+                    }
+                } else {
+                    runCatching {
+                        legacyStoragePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                    }.onFailure {
+                        container.sessionCoordinator.postMessage("Storage permission dialog unavailable on this device.")
+                    }
+                }
+            }
+            LauncherPermissionId.DEFAULT_HOME -> {
+                val roleIntent = container.systemBridge.createDefaultHomeRoleIntent()
+                if (roleIntent != null) {
+                    runCatching { defaultHomeLauncher.launch(roleIntent) }
+                        .onFailure { container.systemBridge.openHomeSettingsFallback() }
+                } else {
+                    container.systemBridge.openHomeSettingsFallback()
+                }
+            }
+            LauncherPermissionId.BLUETOOTH_CONNECT -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    lifecycleScope.launch {
+                        val prefs = container.preferencesDataSource.preferencesFlow.first()
+                        val permanentlyDenied = prefs.bluetoothPermissionAsked &&
+                            !shouldShowRequestPermissionRationale(Manifest.permission.BLUETOOTH_CONNECT)
+                        if (permanentlyDenied) {
+                            container.systemBridge.openAppInfoSettings()
+                        } else {
+                            container.preferencesDataSource.setBluetoothPermissionAsked(true)
+                            runCatching {
+                                bluetoothPermissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                            }.onFailure {
+                                container.systemBridge.openAppInfoSettings()
+                            }
+                        }
+                    }
+                }
+            }
+            LauncherPermissionId.SYSTEM_BRIGHTNESS -> {
+                container.systemBridge.openWriteSettingsPermission()
+            }
+            LauncherPermissionId.INSTALL_UNKNOWN_APPS -> {
+                container.systemBridge.openUnknownAppSourcesSettings()
+            }
+            LauncherPermissionId.UNRESTRICTED_BATTERY -> {
+                container.systemBridge.openBatteryOptimizationSettings()
+            }
+            LauncherPermissionId.POST_NOTIFICATIONS -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    lifecycleScope.launch {
+                        val prefs = container.preferencesDataSource.preferencesFlow.first()
+                        val permanentlyDenied = prefs.notificationsPermissionAsked &&
+                            !shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)
+                        if (permanentlyDenied) {
+                            container.systemBridge.openAppInfoSettings()
+                        } else {
+                            container.preferencesDataSource.setNotificationsPermissionAsked(true)
+                            runCatching {
+                                notificationsPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }.onFailure {
+                                container.systemBridge.openAppInfoSettings()
+                            }
+                        }
+                    }
+                }
+            }
+            LauncherPermissionId.OVERLAY_FALLBACK -> {
+                container.systemBridge.openOverlayPermissionSettings()
+            }
+        }
     }
 
     private fun applyOrientationPolicy() {

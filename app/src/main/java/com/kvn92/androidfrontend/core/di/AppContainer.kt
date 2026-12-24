@@ -19,9 +19,11 @@ import com.kvn92.androidfrontend.core.system.RomDownloadQueueManager
 import com.kvn92.androidfrontend.core.system.RomHashCalculator
 import com.kvn92.androidfrontend.core.system.SafRomScanner
 import com.kvn92.androidfrontend.core.system.SaveSnapshotManager
+import com.kvn92.androidfrontend.core.system.TransferNotificationService
 import com.kvn92.androidfrontend.core.system.VideoSnapResolver
 import com.kvn92.androidfrontend.data.local.LauncherDatabase
 import com.kvn92.androidfrontend.data.local.LauncherPreferencesDataSource
+import com.kvn92.androidfrontend.data.model.DownloadQueueStatus
 import com.kvn92.androidfrontend.data.remote.impl.BuiltInConsoleCatalog
 import com.kvn92.androidfrontend.data.remote.impl.GitHubAppUpdater
 import com.kvn92.androidfrontend.data.remote.impl.HttpRetroAchievementsClient
@@ -38,6 +40,7 @@ import com.kvn92.androidfrontend.viewmodel.SettingsViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
@@ -205,7 +208,8 @@ class AppContainer(context: Context) {
             coordinator = sessionCoordinator,
             haptics = haptics,
             preferencesDataSource = preferencesDataSource,
-            retroAchievementsClient = retroAchievementsClient
+            retroAchievementsClient = retroAchievementsClient,
+            gameDao = database.gameDao()
         )
     }
 
@@ -247,7 +251,9 @@ class AppContainer(context: Context) {
             appStorageManager = appStorageManager,
             consoleDao = database.consoleDao(),
             gameDao = database.gameDao(),
-            shortcutDao = database.shortcutDao()
+            shortcutDao = database.shortcutDao(),
+            videoSnapResolver = videoSnapResolver,
+            haptics = haptics
         )
     }
 
@@ -359,6 +365,14 @@ class AppContainer(context: Context) {
         }
 
         appScope.launch {
+            sessionCoordinator.launchIgnition.collect { ignition ->
+                if (ignition != null) {
+                    ambientBgmController.fadeOutAndPause(durationMs = 320L)
+                }
+            }
+        }
+
+        appScope.launch {
             sessionCoordinator.whatsNewDismissedEvents.collect {
                 preferencesDataSource.markVersionSeen(
                     versionCode = BuildConfig.VERSION_CODE,
@@ -367,10 +381,65 @@ class AppContainer(context: Context) {
             }
         }
 
+        appScope.launch {
+            sessionCoordinator.permissionsChecklistDismissedEvents.collect { wasFirstRun ->
+                if (wasFirstRun) {
+                    preferencesDataSource.setPermissionsSetupCompleted(true)
+                }
+            }
+        }
+
+        appScope.launch {
+            var wasDownloading = false
+            var wasScraping = false
+            combine(
+                romDownloadQueueManager.queueItems,
+                artworkScraper.queueState
+            ) { queueItems, scrape ->
+                queueItems to scrape
+            }.collect { (queueItems, scrape) ->
+                val isDownloading = queueItems.any {
+                    it.status == DownloadQueueStatus.DOWNLOADING || it.status == DownloadQueueStatus.QUEUED
+                }
+                val isScraping = scrape.isRunning
+                if (isDownloading || isScraping) {
+                    TransferNotificationService.sync(appContext)
+                } else {
+                    if (wasDownloading) {
+                        val completedCount = queueItems.count { it.status == DownloadQueueStatus.COMPLETED }
+                        val pausedCount = queueItems.count { it.status == DownloadQueueStatus.PAUSED }
+                        TransferNotificationService.stop(appContext)
+                        if (completedCount > 0 && pausedCount == 0) {
+                            val label = if (completedCount == 1) "1 game ready to play." else "$completedCount games ready to play."
+                            TransferNotificationService.postCompletionSummary(
+                                appContext,
+                                "Downloads Complete",
+                                label
+                            )
+                        }
+                    } else if (wasScraping) {
+                        TransferNotificationService.stop(appContext)
+                        if (!scrape.wasCancelled && scrape.completed > 0) {
+                            TransferNotificationService.postCompletionSummary(
+                                appContext,
+                                "Artwork Fetch Complete",
+                                "Updated artwork for ${scrape.updated} of ${scrape.completed} games."
+                            )
+                        }
+                    }
+                }
+                wasDownloading = isDownloading
+                wasScraping = isScraping
+            }
+        }
+
         refreshEmulatorProfiles()
 
         appScope.launch {
             val prefs = preferencesDataSource.preferencesFlow.first()
+            if (!prefs.permissionsSetupCompleted) {
+                sessionCoordinator.openPermissionsChecklist(firstRun = true)
+            }
             if (prefs.lastSeenVersionCode == 0) {
                 preferencesDataSource.markVersionSeen(
                     versionCode = BuildConfig.VERSION_CODE,

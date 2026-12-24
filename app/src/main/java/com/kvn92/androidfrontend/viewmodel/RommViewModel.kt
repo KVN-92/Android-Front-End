@@ -16,6 +16,7 @@ import com.kvn92.androidfrontend.data.model.DownloadQueueItem
 import com.kvn92.androidfrontend.data.model.DownloadQueueStatus
 import com.kvn92.androidfrontend.data.model.FocusedItemPreview
 import com.kvn92.androidfrontend.data.model.GameItem
+import com.kvn92.androidfrontend.data.model.GamesGridLayoutMath
 import com.kvn92.androidfrontend.data.model.LauncherHub
 import com.kvn92.androidfrontend.data.remote.impl.HttpRommClient
 import com.kvn92.androidfrontend.data.remote.impl.RommDownloadState
@@ -102,6 +103,18 @@ class RommViewModel(
 
     init {
         coordinator.registerHandler(LauncherHub.ROMM, this)
+
+        viewModelScope.launch {
+            coordinator.launchFocusedEvents.collect { preview ->
+                if (preview.hub != LauncherHub.ROMM) return@collect
+                val target = preview.launchTargetId ?: return@collect
+                if (target.startsWith("game:")) {
+                    val gameId = target.removePrefix("game:")
+                    val game = _uiState.value.cloudGames.firstOrNull { it.id == gameId } ?: return@collect
+                    downloadCloudGame(game)
+                }
+            }
+        }
 
         val externalSnapshot = combine(
             preferencesDataSource.preferencesFlow,
@@ -221,28 +234,53 @@ class RommViewModel(
             return
         }
 
+        val cols = ROMM_COLUMNS
+        val idx = state.focusedIndex
         when (command) {
-            ControllerCommand.MOVE_UP,
-            ControllerCommand.RIGHT_STICK_UP -> {
-                if (count == 0 || state.focusedIndex <= 0) {
+            ControllerCommand.MOVE_LEFT,
+            ControllerCommand.RIGHT_STICK_LEFT -> {
+                if (count == 0 || idx <= 0) {
                     haptics.boundaryThud()
                 } else {
-                    updateFocusIndex(state.focusedIndex - 1)
-                }
-            }
-            ControllerCommand.MOVE_DOWN,
-            ControllerCommand.RIGHT_STICK_DOWN -> {
-                if (count == 0 || state.focusedIndex >= count - 1) {
-                    haptics.boundaryThud()
-                } else {
-                    updateFocusIndex(state.focusedIndex + 1)
+                    updateFocusIndex(idx - 1)
                 }
             }
             ControllerCommand.MOVE_RIGHT,
             ControllerCommand.RIGHT_STICK_RIGHT -> {
-                if (state.alphabetBar.showLetters) {
-                    setAlphabetBarFocused(true)
-                    haptics.tick()
+                val atRowRightEdge = count == 0 || idx >= count - 1 || (idx % cols) == (cols - 1)
+                if (atRowRightEdge) {
+                    if (state.alphabetBar.showLetters) {
+                        setAlphabetBarFocused(true)
+                        haptics.tick()
+                    } else {
+                        haptics.boundaryThud()
+                    }
+                } else {
+                    updateFocusIndex(idx + 1)
+                }
+            }
+            ControllerCommand.MOVE_UP,
+            ControllerCommand.RIGHT_STICK_UP -> {
+                val target = idx - cols
+                if (count == 0 || target < 0) {
+                    haptics.boundaryThud()
+                } else {
+                    updateFocusIndex(target)
+                }
+            }
+            ControllerCommand.MOVE_DOWN,
+            ControllerCommand.RIGHT_STICK_DOWN -> {
+                if (count == 0) {
+                    haptics.boundaryThud()
+                } else {
+                    val target = idx + cols
+                    if (target < count) {
+                        updateFocusIndex(target)
+                    } else if ((idx / cols) < ((count - 1) / cols)) {
+                        updateFocusIndex(count - 1)
+                    } else {
+                        haptics.boundaryThud()
+                    }
                 }
             }
             ControllerCommand.CONFIRM -> {
@@ -563,16 +601,24 @@ class RommViewModel(
                     description = game.description.ifBlank { actionHint },
                     badgeText = queueStatus?.status?.label?.uppercase() ?: "CLOUD",
                     releaseYear = game.releaseYear,
-                    artUrl = game.boxArtUrl,
+                    isFavorite = game.isFavorite,
+                    canLaunch = true,
+                    launchTargetId = "game:${game.id}",
+                    artUrl = game.boxArtUrl ?: game.heroArtUrl,
                     isCloudOnlyRom = true,
                     gameId = game.id,
                     consoleId = game.consoleId,
+                    clearLogoUrl = game.clearLogoUrl,
+                    screenshotUrl = game.screenshotUrl,
+                    videoUri = game.videoUriOverride,
                     developer = game.developer,
                     publisher = game.publisher,
                     genre = game.genre,
                     players = game.players,
                     rating = game.rating,
-                    playStatus = game.playStatusEnum
+                    playStatus = game.playStatusEnum,
+                    isStorageOffline = game.isStorageOffline,
+                    hasGuide = !game.guideUriOverride.isNullOrBlank()
                 )
             } else {
                 FocusedItemPreview(
@@ -607,6 +653,7 @@ class RommViewModel(
     )
 
     companion object {
-        const val ROMM_ITEMS_PER_PAGE = 6
+        const val ROMM_COLUMNS = GamesGridLayoutMath.COLUMNS
+        const val ROMM_ITEMS_PER_PAGE = GamesGridLayoutMath.ITEMS_PER_PAGE
     }
 }

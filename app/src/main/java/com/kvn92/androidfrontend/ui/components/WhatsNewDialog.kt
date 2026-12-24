@@ -2,8 +2,6 @@ package com.kvn92.androidfrontend.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,15 +19,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.kvn92.androidfrontend.core.system.ChangelogSection
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
+import com.kvn92.androidfrontend.ui.theme.LocalConsoleTheme
 import com.kvn92.androidfrontend.ui.theme.LocalPlatformStyle
 
 /**
@@ -42,15 +39,12 @@ fun WhatsNewDialog(
     modifier: Modifier = Modifier
 ) {
     val accent = LocalPlatformStyle.current.primaryAccent
+    val theme = LocalConsoleTheme.current
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.74f))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onDismiss
-            )
+            .background(theme.scrim)
+            .consoleClickable(onClick = onDismiss)
             .padding(20.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -62,17 +56,13 @@ fun WhatsNewDialog(
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            LauncherColors.SurfaceVariant,
-                            LauncherColors.BackgroundElevated
+                            theme.surfaceVariant,
+                            theme.glassSurfaceStrong
                         )
                     )
                 )
                 .border(1.5.dp, accent.copy(alpha = 0.85f), RoundedCornerShape(18.dp))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {}
-                )
+                .consoleClickable {}
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -151,7 +141,7 @@ fun WhatsNewDialog(
                         .clip(RoundedCornerShape(999.dp))
                         .background(accent.copy(alpha = 0.22f))
                         .border(1.dp, accent.copy(alpha = 0.85f), RoundedCornerShape(999.dp))
-                        .clickable(onClick = onDismiss)
+                        .consoleClickable(onClick = onDismiss)
                         .padding(horizontal = 16.dp, vertical = 7.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
