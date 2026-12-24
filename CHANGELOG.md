@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [v0.1.0-alpha.14] - 2026-12-24
+
 - Added **gradual navigation acceleration** when holding the D-pad or analog sticks, plus a far-right **`# / A–Z` alphabet jump bar** (`LT` / `RT` jumps letters) and transparent scroll bar for large Library, Apps, and RomM lists.
 - Added **`UI_GUIDELINES.md`** summarizing design research from classic consoles, handheld systems, and modern emulation frontends to guide future visual redesigns.
 - Added **Internal + SD Card combined library** support: connect an optional **SD Card / Extra ROM Folder** in Settings alongside `/ConsoleFrontEnd/ROMs` (internal copy wins duplicates; removing the SD card keeps play time, favorites, and notes with games dimmed as **SD OFFLINE**), plus a **New Downloads Folder** toggle (Internal or SD Card, saved in backups).
