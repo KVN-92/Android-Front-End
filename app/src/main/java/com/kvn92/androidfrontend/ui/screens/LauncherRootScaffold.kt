@@ -105,8 +105,15 @@ fun LauncherRootScaffold(
                         modifier = Modifier
                             .width(dims.bottomWidthDp.dp)
                             .height(dims.bottomHeightDp.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .border(1.2.dp, LauncherColors.GlassBorder, RoundedCornerShape(10.dp))
+                            .then(
+                                if (swapDisplays) {
+                                    Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .border(1.2.dp, LauncherColors.GlassBorder, RoundedCornerShape(10.dp))
+                                } else {
+                                    Modifier
+                                }
+                            )
                     ) {
                         CompositionLocalProvider(LocalDensity provides bottomScaledDensity) {
                             if (swapDisplays) {

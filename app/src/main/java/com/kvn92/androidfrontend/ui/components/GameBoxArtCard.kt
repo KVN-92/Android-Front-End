@@ -52,7 +52,8 @@ fun GameBoxArtCard(
     discCount: Int = 1,
     isBatchSelected: Boolean = false,
     showBatchCheckbox: Boolean = false,
-    artHeight: Dp = 118.dp
+    artHeight: Dp = 118.dp,
+    footerHeight: Dp = 44.dp
 ) {
     val style = ConsolePlatformPalette.forConsoleId(game.consoleId)
     val labelTitle = game.displayTitle
@@ -223,9 +224,9 @@ fun GameBoxArtCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(44.dp)
+                    .height(footerHeight)
                     .background(LauncherColors.BackgroundElevated.copy(alpha = 0.90f))
-                    .padding(horizontal = 9.dp, vertical = 6.dp),
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalArrangement = Arrangement.Center
             ) {
                 Text(

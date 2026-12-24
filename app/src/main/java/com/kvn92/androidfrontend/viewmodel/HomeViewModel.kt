@@ -50,7 +50,7 @@ data class HomeUiState(
     val pinnedCollections: List<GameCollection> = emptyList(),
     val focusedRow: Int = 0,
     val focusedCol: Int = 0,
-    val showPreviewPlaceholders: Boolean = true,
+    val showPreviewPlaceholders: Boolean = false,
     val themePack: ConsoleThemePack = ConsoleThemePack.OBSIDIAN_GLASS,
     val layoutDensity: LayoutDensityPreset = LayoutDensityPreset.BALANCED,
     val heroStageMode: HeroStageMode = HeroStageMode.FULL,
@@ -145,22 +145,10 @@ class HomeViewModel(
                     )
                     .take(8)
 
-                val resolvedConsoles = if (consoles.isNotEmpty()) {
-                    consoles.map { it.toModel() }
-                } else if (prefs.showLayoutPreviewPlaceholders) {
-                    Pass1PreviewCatalog.previewConsoles
-                } else {
-                    emptyList()
-                }
+                val resolvedConsoles = consoles.map { it.toModel() }
 
                 val visibleGames = games.map { it.toModel() }.filter { !it.isHidden }
-                val resolvedGames = if (visibleGames.isNotEmpty()) {
-                    visibleGames.take(8)
-                } else if (prefs.showLayoutPreviewPlaceholders) {
-                    Pass1PreviewCatalog.previewGames.take(6)
-                } else {
-                    emptyList()
-                }
+                val resolvedGames = visibleGames.take(8)
 
                 val prev = _uiState.value
                 HomeUiState(
@@ -170,7 +158,7 @@ class HomeViewModel(
                     pinnedCollections = pinnedCols,
                     focusedRow = prev.focusedRow,
                     focusedCol = prev.focusedCol,
-                    showPreviewPlaceholders = prefs.showLayoutPreviewPlaceholders,
+                    showPreviewPlaceholders = false,
                     themePack = prefs.themePack,
                     layoutDensity = prefs.layoutDensity,
                     heroStageMode = prefs.heroStageMode,

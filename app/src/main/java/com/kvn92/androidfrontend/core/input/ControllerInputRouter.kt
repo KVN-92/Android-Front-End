@@ -43,6 +43,9 @@ class ControllerInputRouter(
     private var l2Latched: Boolean = false
     private var r2Latched: Boolean = false
 
+    private data class LastEmission(val source: InputSource, val timestampMs: Long)
+    private val lastHardwareEmission = mutableMapOf<ControllerCommand, LastEmission>()
+
     fun onKeyEvent(event: KeyEvent): Boolean {
         if (event.action != KeyEvent.ACTION_DOWN) return false
 
@@ -61,7 +64,7 @@ class ControllerInputRouter(
             return true
         }
 
-        emit(command, InputSource.HARDWARE_KEY)
+        emitHardware(command, InputSource.HARDWARE_KEY)
         return true
     }
 
@@ -123,6 +126,7 @@ class ControllerInputRouter(
 
         l2Latched = false
         r2Latched = false
+        lastHardwareEmission.clear()
     }
 
     private fun updateLeftStick(
@@ -140,7 +144,11 @@ class ControllerInputRouter(
             leftStickRepeatJob?.cancel()
             activeLeftStickDirection = resolved
             if (resolved != null) {
-                emit(resolved, source)
+                if (source == InputSource.HARDWARE_AXIS) {
+                    emitHardware(resolved, source)
+                } else {
+                    emit(resolved, source)
+                }
                 leftStickRepeatJob = scope.launch {
                     delay(AXIS_REPEAT_INITIAL_DELAY_MS)
                     while (activeLeftStickDirection == resolved) {
@@ -167,7 +175,11 @@ class ControllerInputRouter(
             rightStickRepeatJob?.cancel()
             activeRightStickDirection = resolved
             if (resolved != null) {
-                emit(resolved, source)
+                if (source == InputSource.HARDWARE_AXIS) {
+                    emitHardware(resolved, source)
+                } else {
+                    emit(resolved, source)
+                }
                 rightStickRepeatJob = scope.launch {
                     delay(AXIS_REPEAT_INITIAL_DELAY_MS)
                     while (activeRightStickDirection == resolved) {
@@ -182,17 +194,44 @@ class ControllerInputRouter(
     private fun handleTriggerAxis(l2Value: Float, r2Value: Float, source: InputSource) {
         if (!l2Latched && l2Value >= AXIS_ACTIVATE_THRESHOLD) {
             l2Latched = true
-            emit(ControllerCommand.TRIGGER_L2, source)
+            emitHardware(ControllerCommand.TRIGGER_L2, source)
         } else if (l2Latched && l2Value <= AXIS_RELEASE_THRESHOLD) {
             l2Latched = false
         }
 
         if (!r2Latched && r2Value >= AXIS_ACTIVATE_THRESHOLD) {
             r2Latched = true
-            emit(ControllerCommand.TRIGGER_R2, source)
+            emitHardware(ControllerCommand.TRIGGER_R2, source)
         } else if (r2Latched && r2Value <= AXIS_RELEASE_THRESHOLD) {
             r2Latched = false
         }
+    }
+
+    /**
+     * Suppresses cross-source duplicate emissions when Android sends BOTH a KeyEvent and
+     * a MotionEvent for the same physical trigger (L2/R2) or stick/D-pad direction.
+     * Same-source rapid taps and intentional hold-repeats are never suppressed.
+     */
+    internal fun emitHardware(command: ControllerCommand, source: InputSource): Boolean {
+        val now = clockMs()
+        val dedupWindow = when (command) {
+            ControllerCommand.TRIGGER_L2,
+            ControllerCommand.TRIGGER_R2 -> TRIGGER_DEDUP_WINDOW_MS
+            ControllerCommand.MOVE_UP,
+            ControllerCommand.MOVE_DOWN,
+            ControllerCommand.MOVE_LEFT,
+            ControllerCommand.MOVE_RIGHT -> DIRECTION_DEDUP_WINDOW_MS
+            else -> 0L
+        }
+        if (dedupWindow > 0L) {
+            val prev = lastHardwareEmission[command]
+            if (prev != null && prev.source != source && (now - prev.timestampMs) in 0L until dedupWindow) {
+                return false
+            }
+            lastHardwareEmission[command] = LastEmission(source = source, timestampMs = now)
+        }
+        emit(command, source)
+        return true
     }
 
     private fun emit(command: ControllerCommand, source: InputSource) {
@@ -220,6 +259,8 @@ class ControllerInputRouter(
         const val AXIS_RELEASE_THRESHOLD = 0.30f
         const val AXIS_REPEAT_INITIAL_DELAY_MS = 320L
         const val AXIS_REPEAT_INTERVAL_MS = 180L
+        const val TRIGGER_DEDUP_WINDOW_MS = 280L
+        const val DIRECTION_DEDUP_WINDOW_MS = 180L
 
         fun mapKeyCodeToCommand(keyCode: Int): ControllerCommand? = when (keyCode) {
             KeyEvent.KEYCODE_DPAD_UP -> ControllerCommand.MOVE_UP

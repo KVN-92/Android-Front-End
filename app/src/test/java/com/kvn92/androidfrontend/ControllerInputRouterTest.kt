@@ -107,4 +107,31 @@ class ControllerInputRouterTest {
         assertEquals(ControllerCommand.BACK, event.command)
         assertEquals(InputSource.SYSTEM_BACK, event.source)
     }
+
+    @Test
+    fun hardwareDedup_suppressesCrossSourceTriggerAndDirectionDuplicates() {
+        var now = 1000L
+        val router = ControllerInputRouter(clockMs = { now })
+
+        // LT pressed: KeyEvent arrives first, MotionEvent axis arrives 20ms later -> suppressed
+        assertEquals(true, router.emitHardware(ControllerCommand.TRIGGER_L2, InputSource.HARDWARE_KEY))
+        now += 20L
+        assertEquals(false, router.emitHardware(ControllerCommand.TRIGGER_L2, InputSource.HARDWARE_AXIS))
+
+        // After dedup window expires, next press emits normally
+        now += 300L
+        assertEquals(true, router.emitHardware(ControllerCommand.TRIGGER_L2, InputSource.HARDWARE_AXIS))
+
+        // Analog stick move emits AXIS, then synthetic DPAD KEY 15ms later -> suppressed
+        now = 2000L
+        assertEquals(true, router.emitHardware(ControllerCommand.MOVE_DOWN, InputSource.HARDWARE_AXIS))
+        now += 15L
+        assertEquals(false, router.emitHardware(ControllerCommand.MOVE_DOWN, InputSource.HARDWARE_KEY))
+
+        // Intentional rapid same-source D-pad taps are NEVER suppressed
+        now = 3000L
+        assertEquals(true, router.emitHardware(ControllerCommand.MOVE_RIGHT, InputSource.HARDWARE_KEY))
+        now += 40L
+        assertEquals(true, router.emitHardware(ControllerCommand.MOVE_RIGHT, InputSource.HARDWARE_KEY))
+    }
 }

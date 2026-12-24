@@ -78,7 +78,7 @@ data class LibraryUiState(
     val columns: Int = 3,
     val layoutDensity: LayoutDensityPreset = LayoutDensityPreset.BALANCED,
     val romRootFolderUri: String? = null,
-    val showPreviewPlaceholders: Boolean = true,
+    val showPreviewPlaceholders: Boolean = false,
     val hasScannedLibrary: Boolean = false,
     val actionMenuGame: GameItem? = null,
     val discPickerGame: GameItem? = null,
@@ -172,23 +172,8 @@ class LibraryViewModel(
 
                 allProfiles = profiles.map { it.toModel() }
                 val hasScanned = dbConsoles.isNotEmpty() || dbGames.isNotEmpty()
-                val consoles = if (dbConsoles.isNotEmpty()) {
-                    dbConsoles.map { it.toModel() }
-                } else if (prefs.showLayoutPreviewPlaceholders) {
-                    Pass1PreviewCatalog.previewConsoles
-                } else {
-                    emptyList()
-                }
-
-                val games = if (dbGames.isNotEmpty()) {
-                    dbGames.map { it.toModel() }
-                } else if (prefs.showLayoutPreviewPlaceholders) {
-                    Pass1PreviewCatalog.previewGames.map { item ->
-                        item.copy(isFavorite = favOverrides[item.id] ?: item.isFavorite)
-                    }
-                } else {
-                    emptyList()
-                }
+                val consoles = dbConsoles.map { it.toModel() }
+                val games = dbGames.map { it.toModel() }
 
                 allGames = games
                 val smartCounts = SmartCollectionType.entries.associateWith { type ->
@@ -231,7 +216,7 @@ class LibraryViewModel(
                     columns = prefs.layoutDensity.compactGridColumns,
                     layoutDensity = prefs.layoutDensity,
                     romRootFolderUri = prefs.romRootFolderUri,
-                    showPreviewPlaceholders = prefs.showLayoutPreviewPlaceholders,
+                    showPreviewPlaceholders = false,
                     hasScannedLibrary = hasScanned,
                     actionMenuGame = menuGame,
                     availableEmulatorOptionsForMenu = menuEmuOptions,
@@ -341,7 +326,7 @@ class LibraryViewModel(
             if (command != ControllerCommand.CONFIRM) haptics.boundaryThud()
             return
         }
-        val cols = state.columns.coerceAtLeast(1)
+        val cols = com.kvn92.androidfrontend.data.model.GamesGridLayoutMath.COLUMNS
         val idx = state.focusedIndex
         when (command) {
             ControllerCommand.MOVE_LEFT -> moveTo(idx - 1, totalCount)

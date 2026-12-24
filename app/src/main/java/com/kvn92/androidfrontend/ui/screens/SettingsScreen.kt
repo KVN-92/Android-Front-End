@@ -76,6 +76,7 @@ import com.kvn92.androidfrontend.ui.components.FocusFrame
 import com.kvn92.androidfrontend.ui.components.KeepListItemVisible
 import com.kvn92.androidfrontend.ui.components.SaveFoldersModal
 import com.kvn92.androidfrontend.ui.components.ScraperQueueModal
+import com.kvn92.androidfrontend.ui.components.StylizedPageTitle
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
 import com.kvn92.androidfrontend.ui.theme.LocalPlatformStyle
 import com.kvn92.androidfrontend.viewmodel.ConsoleEmulatorAssignment
@@ -132,45 +133,40 @@ fun SettingsScreen(
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             item(key = "settings_header") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(LauncherColors.GlassSurfaceStrong)
-                        .border(1.dp, LauncherColors.GlassBorder, RoundedCornerShape(14.dp))
-                        .padding(horizontal = 14.dp, vertical = 9.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("System Settings", style = MaterialTheme.typography.titleLarge)
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(accent.copy(alpha = 0.16f))
-                                .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(999.dp))
-                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                StylizedPageTitle(
+                    title = "Settings",
+                    accentColor = accent,
+                    modifier = Modifier.padding(bottom = 2.dp),
+                    trailing = {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(accent.copy(alpha = 0.16f))
+                                    .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(999.dp))
+                                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = "${uiState.pass2ServicesConnected}/5 SERVICES",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = accent
+                                )
+                            }
                             Text(
-                                text = "${uiState.pass2ServicesConnected}/5 SERVICES",
+                                text = "v${uiState.versionName} (${uiState.versionCode})",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = accent
+                                color = LauncherColors.TextMuted
                             )
                         }
-                        Text(
-                            text = "v${uiState.versionName} (${uiState.versionCode})",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = LauncherColors.TextMuted
-                        )
                     }
-                }
+                )
             }
 
             uiState.displayState.readinessMessage?.let { message ->

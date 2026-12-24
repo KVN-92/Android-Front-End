@@ -31,7 +31,7 @@ private val Context.launcherDataStore: DataStore<Preferences> by preferencesData
 data class LauncherPreferences(
     val screenModePreference: ScreenModePreference = ScreenModePreference.AUTO,
     val swapDisplays: Boolean = false,
-    val showLayoutPreviewPlaceholders: Boolean = true,
+    val showLayoutPreviewPlaceholders: Boolean = false,
     val hapticsEnabled: Boolean = true,
     val romRootFolderUri: String? = null,
     val overlayPromptDismissed: Boolean = false,
@@ -121,7 +121,7 @@ class LauncherPreferencesDataSource(context: Context) {
             LauncherPreferences(
                 screenModePreference = parsedMode,
                 swapDisplays = prefs[Keys.SWAP_DISPLAYS] ?: false,
-                showLayoutPreviewPlaceholders = prefs[Keys.SHOW_PREVIEW_PLACEHOLDERS] ?: true,
+                showLayoutPreviewPlaceholders = prefs[Keys.SHOW_PREVIEW_PLACEHOLDERS] ?: false,
                 hapticsEnabled = prefs[Keys.HAPTICS_ENABLED] ?: true,
                 romRootFolderUri = prefs[Keys.ROM_ROOT_FOLDER_URI],
                 overlayPromptDismissed = prefs[Keys.OVERLAY_PROMPT_DISMISSED] ?: false,

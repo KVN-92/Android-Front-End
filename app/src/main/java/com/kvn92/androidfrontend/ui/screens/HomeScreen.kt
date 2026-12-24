@@ -50,6 +50,7 @@ import com.kvn92.androidfrontend.ui.components.ControllerLegendBar
 import com.kvn92.androidfrontend.ui.components.GameBoxArtCard
 import com.kvn92.androidfrontend.ui.components.HeroVideoSnapPlayer
 import com.kvn92.androidfrontend.ui.components.KeepListItemVisible
+import com.kvn92.androidfrontend.ui.components.StylizedPageTitle
 import com.kvn92.androidfrontend.ui.theme.ConsolePlatformPalette
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
 import com.kvn92.androidfrontend.ui.theme.PlatformVisualStyle
@@ -99,9 +100,14 @@ fun HomeScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        StylizedPageTitle(
+            title = "Home",
+            accentColor = spotlight.style.primaryAccent
+        )
+
         // Pinned Upper Hero Stage (Full / Compact / Hidden)
         if (uiState.heroStageMode != HeroStageMode.HIDDEN) {
             HeroStageBanner(
@@ -178,7 +184,7 @@ fun HomeScreen(
 
                     if (uiState.highlightedConsoles.isEmpty()) {
                         Text(
-                            text = "Console deck plates appear once a ROM folder is scanned, RomM syncs, or preview slots are enabled in Settings.",
+                            text = "Console deck plates appear once a ROM folder is scanned or RomM syncs in Settings.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = LauncherColors.TextMuted,
                             modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)

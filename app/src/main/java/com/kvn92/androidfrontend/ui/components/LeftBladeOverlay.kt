@@ -347,7 +347,7 @@ private fun PagesBladeContent(
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
             horizontalAlignment = Alignment.Start
         ) {
             LauncherHub.entries.forEachIndexed { index, hub ->
@@ -358,24 +358,24 @@ private fun PagesBladeContent(
                 FocusFrame(
                     focused = focused,
                     onClick = { onSelectHub(hub) },
-                    cornerRadius = 12.dp,
+                    cornerRadius = 9.dp,
                     accentColor = hubAccent,
                     surfaceColor = if (isCurrent) hubAccent.copy(alpha = 0.14f) else Color.Transparent,
-                    focusedScale = 1.02f,
+                    focusedScale = 1.015f,
                     unfocusedAlpha = 0.96f,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
                             modifier = Modifier
-                                .width(3.dp)
-                                .height(20.dp)
+                                .width(2.5.dp)
+                                .height(16.dp)
                                 .clip(RoundedCornerShape(999.dp))
                                 .background(
                                     when {
@@ -392,12 +392,12 @@ private fun PagesBladeContent(
                                 focused || isCurrent -> hubAccent
                                 else -> LauncherColors.TextSecondary
                             },
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(17.dp)
                         )
                         Text(
                             text = hub.label,
                             style = MaterialTheme.typography.titleMedium.copy(
-                                fontSize = 18.sp,
+                                fontSize = 15.sp,
                                 fontWeight = if (focused || isCurrent) FontWeight.Bold else FontWeight.Medium
                             ),
                             color = if (focused || isCurrent) LauncherColors.TextPrimary else LauncherColors.TextSecondary

@@ -1,15 +1,26 @@
 package com.kvn92.androidfrontend.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
@@ -19,33 +30,33 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CollectionsBookmark
 import androidx.compose.material.icons.rounded.PushPin
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import com.kvn92.androidfrontend.core.system.MultiDiscGrouper
+import com.kvn92.androidfrontend.data.model.GamesGridLayoutMath
 import com.kvn92.androidfrontend.data.model.LibraryFilterOption
-import com.kvn92.androidfrontend.data.model.LibrarySortOption
 import com.kvn92.androidfrontend.data.model.SmartCollectionType
 import com.kvn92.androidfrontend.ui.components.AppShortcutCard
 import com.kvn92.androidfrontend.ui.components.ConsoleFolderCard
-import com.kvn92.androidfrontend.ui.components.ControllerGlyph
-import com.kvn92.androidfrontend.ui.components.ControllerLegendBar
 import com.kvn92.androidfrontend.ui.components.GameBoxArtCard
 import com.kvn92.androidfrontend.ui.components.KeepGridItemVisible
 import com.kvn92.androidfrontend.ui.components.KeepListItemVisible
@@ -85,16 +96,15 @@ fun LibraryScreen(
         }
         else -> ConsolePlatformPalette.defaultStyle
     }
-    val columns = uiState.columns.coerceAtLeast(1)
+    val consoleColumns = uiState.columns.coerceAtLeast(1)
     val collectionsRowState = rememberLazyListState()
     val consolesGridState = rememberLazyGridState()
-    val detailGridState = rememberLazyGridState()
 
     CompositionLocalProvider(LocalPlatformStyle provides activeStyle) {
         Column(
             modifier = modifier
                 .fillMaxSize()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(horizontal = 14.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (!uiState.isInDetailView) {
@@ -105,84 +115,10 @@ fun LibraryScreen(
                 KeepGridItemVisible(
                     state = consolesGridState,
                     focusedIndex = if (uiState.topSectionRow == 1) uiState.focusedIndex else -1,
-                    columns = columns
+                    columns = consoleColumns
                 )
 
-                val focusedConsole = uiState.consoles.getOrNull(uiState.focusedIndex)
-                val statusLabel = when {
-                    uiState.hasScannedLibrary -> "${uiState.consoles.size} SYSTEMS"
-                    uiState.romRootFolderUri != null -> "SAF READY"
-                    else -> "PREVIEW SLOTS"
-                }
-
-                // Spotlight header with Search & New Collection
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(
-                            Brush.horizontalGradient(
-                                colors = listOf(
-                                    LauncherColors.GlassSurfaceStrong,
-                                    activeStyle.primaryAccent.copy(alpha = 0.16f)
-                                )
-                            )
-                        )
-                        .border(1.dp, activeStyle.primaryAccent.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Console Library", style = MaterialTheme.typography.titleLarge)
-                            HeaderPill(text = statusLabel, tint = activeStyle.primaryAccent)
-                        }
-                        if (uiState.topSectionRow == 1 && focusedConsole != null) {
-                            Text(
-                                text = "${focusedConsole.name} • ${focusedConsole.manufacturer} • ${activeStyle.eraLabel}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = LauncherColors.TextSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        } else {
-                            Text(
-                                text = "Smart & custom playlists across ROMs and Android games",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = LauncherColors.TextSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        ActionChipButton(
-                            icon = { Icon(Icons.Rounded.Search, null, tint = activeStyle.primaryAccent, modifier = Modifier.size(14.dp)) },
-                            label = "L3 Search",
-                            tint = activeStyle.primaryAccent,
-                            onClick = onOpenSearch
-                        )
-                        ActionChipButton(
-                            icon = { Icon(Icons.Rounded.Add, null, tint = LauncherColors.FocusCyan, modifier = Modifier.size(14.dp)) },
-                            label = "Collection",
-                            tint = LauncherColors.FocusCyan,
-                            onClick = onCreateCollectionClick
-                        )
-                    }
-                }
-
-                // Dedicated Collections Strip (Smart + Custom)
+                // Dedicated Collections Strip (Smart + Custom) — no page header
                 Text(
                     text = "COLLECTIONS",
                     style = MaterialTheme.typography.labelSmall,
@@ -239,7 +175,7 @@ fun LibraryScreen(
                 } else {
                     LazyVerticalGrid(
                         state = consolesGridState,
-                        columns = GridCells.Fixed(columns),
+                        columns = GridCells.Fixed(consoleColumns),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
@@ -255,127 +191,24 @@ fun LibraryScreen(
                     }
                 }
             } else {
-                // Detail View Header (Console / Smart Collection / Custom Collection)
-                val headerTitle = selectedConsole?.name
-                    ?: uiState.selectedSmartCollection?.label
-                    ?: uiState.selectedCustomCollection?.name
-                    ?: "Collection"
-                val headerTag = selectedConsole?.shortName
-                    ?: if (uiState.selectedSmartCollection != null) "SMART" else "LIST"
-                val totalItems = uiState.gamesInConsole.size + uiState.collectionApps.size
+                // Headerless 4x3 paged Games / Collection detail grid (mirrors AppsScreen paging)
+                val totalGames = uiState.gamesInConsole.size
+                val totalItems = totalGames + uiState.collectionApps.size
+                val columns = GamesGridLayoutMath.COLUMNS
+                val rows = GamesGridLayoutMath.VISIBLE_ROWS
+                val itemsPerPage = GamesGridLayoutMath.ITEMS_PER_PAGE
+                val totalPages = GamesGridLayoutMath.pageCount(totalItems)
+                val focusedPage = GamesGridLayoutMath.pageForIndex(uiState.focusedIndex).coerceIn(0, totalPages - 1)
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(
-                            Brush.horizontalGradient(
-                                colors = listOf(
-                                    activeStyle.primaryAccent.copy(alpha = 0.22f),
-                                    LauncherColors.GlassSurfaceStrong
-                                )
-                            )
-                        )
-                        .border(1.dp, activeStyle.primaryAccent.copy(alpha = 0.40f), RoundedCornerShape(14.dp))
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(LauncherColors.SurfaceVariant.copy(alpha = 0.85f))
-                                .border(1.dp, LauncherColors.GlassBorder, RoundedCornerShape(999.dp))
-                                .clickable(onClick = onBackToConsoles)
-                                .padding(horizontal = 9.dp, vertical = 5.dp),
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = activeStyle.primaryAccent, modifier = Modifier.size(14.dp))
-                            ControllerGlyph(button = "B", actionLabel = "Back", tint = activeStyle.primaryAccent)
-                        }
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(headerTag, style = MaterialTheme.typography.labelLarge, color = activeStyle.primaryAccent)
-                                Text(headerTitle, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                            Text(
-                                text = "$totalItems items${if (uiState.filterOption != LibraryFilterOption.ALL) " • ${uiState.filterOption.label}" else ""}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = LauncherColors.TextSecondary
-                            )
-                        }
-                    }
-
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        uiState.selectedCustomCollection?.let { col ->
-                            ActionChipButton(
-                                label = if (col.isPinnedToHome) "Pinned" else "Pin Home",
-                                tint = if (col.isPinnedToHome) LauncherColors.AccentAmber else LauncherColors.TextSecondary,
-                                onClick = { onToggleCollectionPin(col.id) }
-                            )
-                            ActionChipButton(
-                                label = "Delete",
-                                tint = LauncherColors.StatusRed,
-                                onClick = { onDeleteCollection(col.id) }
-                            )
-                        }
-                        ControllerLegendBar(
-                            items = listOf(
-                                "A" to if (uiState.isBatchMode) "Select" else "Play",
-                                "Y" to "Fav",
-                                "X" to "Options"
-                            )
-                        )
-                    }
+                val detailKey = selectedConsole?.id
+                    ?: uiState.selectedSmartCollection?.id
+                    ?: uiState.selectedCustomCollection?.id
+                    ?: "detail"
+                var displayPage by remember(detailKey, uiState.filterOption, uiState.sortOption, totalPages) {
+                    mutableIntStateOf(focusedPage)
                 }
-
-                // Sort / Filter / Batch Controls Bar
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        ActionChipButton(
-                            label = "LB / L2 Sort: ${uiState.sortOption.label}",
-                            tint = activeStyle.primaryAccent,
-                            onClick = onCycleSort
-                        )
-                        if (uiState.selectedSmartCollection == null) {
-                            ActionChipButton(
-                                label = "RB / R2 Filter: ${uiState.filterOption.label}",
-                                tint = if (uiState.filterOption == LibraryFilterOption.HIDDEN) LauncherColors.AccentAmber else LauncherColors.FocusCyan,
-                                onClick = onCycleFilter
-                            )
-                        }
-                        ActionChipButton(
-                            label = "L3 Search",
-                            tint = LauncherColors.TextSecondary,
-                            onClick = onOpenSearch
-                        )
-                    }
-                    ActionChipButton(
-                        label = if (uiState.isBatchMode) "R3 Done (${uiState.selectedBatchGameIds.size})" else "R3 Batch",
-                        tint = if (uiState.isBatchMode) LauncherColors.StatusGreen else LauncherColors.TextSecondary,
-                        highlighted = uiState.isBatchMode,
-                        onClick = onToggleBatchMode
-                    )
+                LaunchedEffect(focusedPage) {
+                    displayPage = focusedPage
                 }
 
                 if (uiState.isBatchMode && uiState.selectedBatchGameIds.isNotEmpty()) {
@@ -410,52 +243,143 @@ fun LibraryScreen(
                     }
                 }
 
-                KeepGridItemVisible(
-                    state = detailGridState,
-                    focusedIndex = uiState.focusedIndex,
-                    columns = columns
-                )
-
-                if (totalItems == 0) {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text(
-                            text = if (uiState.filterOption == LibraryFilterOption.HIDDEN) {
-                                "No hidden games."
-                            } else {
-                                "No matching games in this view."
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = LauncherColors.TextMuted
-                        )
-                    }
-                } else {
-                    LazyVerticalGrid(
-                        state = detailGridState,
-                        columns = GridCells.Fixed(columns),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        itemsIndexed(uiState.gamesInConsole) { index, game ->
-                            val discCount = MultiDiscGrouper.decodeDiscs(game.discUrisJson).size.coerceAtLeast(1)
-                            GameBoxArtCard(
-                                game = game,
-                                focused = index == uiState.focusedIndex,
-                                onClick = { onGameClick(index) },
-                                discCount = discCount,
-                                isBatchSelected = game.id in uiState.selectedBatchGameIds,
-                                showBatchCheckbox = uiState.isBatchMode,
-                                artHeight = uiState.layoutDensity.cardArtHeightDp.dp
+                when {
+                    totalItems == 0 -> {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text(
+                                text = if (uiState.filterOption == LibraryFilterOption.HIDDEN) {
+                                    "No hidden games."
+                                } else {
+                                    "No matching games in this view."
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = LauncherColors.TextMuted
                             )
                         }
-                        itemsIndexed(uiState.collectionApps) { appIndex, app ->
-                            val gridIdx = uiState.gamesInConsole.size + appIndex
-                            AppShortcutCard(
-                                appInfo = app,
-                                focused = gridIdx == uiState.focusedIndex,
-                                onClick = { onCollectionAppClick(appIndex) }
+                    }
+                    else -> {
+                        BoxWithConstraints(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                                .pointerInput(totalPages, displayPage) {
+                                    var dragAccum = 0f
+                                    detectVerticalDragGestures(
+                                        onDragStart = { dragAccum = 0f },
+                                        onVerticalDrag = { _, dragAmount -> dragAccum += dragAmount },
+                                        onDragEnd = {
+                                            if (dragAccum < -42f && displayPage < totalPages - 1) {
+                                                displayPage += 1
+                                            } else if (dragAccum > 42f && displayPage > 0) {
+                                                displayPage -= 1
+                                            }
+                                        }
+                                    )
+                                }
+                        ) {
+                            val spacingDp = 8f
+                            val innerPaddingDp = 6f
+                            val metrics = GamesGridLayoutMath.computeMetrics(
+                                viewportHeightDp = maxHeight.value,
+                                spacingDp = spacingDp,
+                                innerPaddingDp = innerPaddingDp
                             )
+
+                            AnimatedContent(
+                                targetState = displayPage,
+                                transitionSpec = {
+                                    val movingDown = targetState > initialState
+                                    (fadeIn(tween(150)) + slideInVertically(tween(180)) { h ->
+                                        if (movingDown) h / 5 else -h / 5
+                                    }).togetherWith(
+                                        fadeOut(tween(110)) + slideOutVertically(tween(140)) { h ->
+                                            if (movingDown) -h / 6 else h / 6
+                                        }
+                                    )
+                                },
+                                modifier = Modifier.fillMaxSize(),
+                                label = "gamesPagedGridTransition"
+                            ) { page ->
+                                val startIndex = GamesGridLayoutMath.pageStartIndex(page)
+
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(vertical = innerPaddingDp.dp, horizontal = 2.dp),
+                                    verticalArrangement = Arrangement.spacedBy(spacingDp.dp)
+                                ) {
+                                    for (row in 0 until rows) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(metrics.tileHeightDp.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(spacingDp.dp)
+                                        ) {
+                                            for (col in 0 until columns) {
+                                                val localIndex = row * columns + col
+                                                val globalIndex = startIndex + localIndex
+                                                when {
+                                                    globalIndex < totalGames -> {
+                                                        val game = uiState.gamesInConsole[globalIndex]
+                                                        val discCount = MultiDiscGrouper.decodeDiscs(game.discUrisJson).size.coerceAtLeast(1)
+                                                        GameBoxArtCard(
+                                                            game = game,
+                                                            focused = globalIndex == uiState.focusedIndex,
+                                                            onClick = { onGameClick(globalIndex) },
+                                                            discCount = discCount,
+                                                            isBatchSelected = game.id in uiState.selectedBatchGameIds,
+                                                            showBatchCheckbox = uiState.isBatchMode,
+                                                            artHeight = metrics.artHeightDp.dp,
+                                                            footerHeight = metrics.footerHeightDp.dp,
+                                                            modifier = Modifier.weight(1f)
+                                                        )
+                                                    }
+                                                    globalIndex < totalItems -> {
+                                                        val appIndex = globalIndex - totalGames
+                                                        val app = uiState.collectionApps[appIndex]
+                                                        AppShortcutCard(
+                                                            appInfo = app,
+                                                            focused = globalIndex == uiState.focusedIndex,
+                                                            onClick = { onCollectionAppClick(appIndex) },
+                                                            tileHeight = metrics.tileHeightDp.dp,
+                                                            cleanConsoleTile = true,
+                                                            modifier = Modifier.weight(1f)
+                                                        )
+                                                    }
+                                                    else -> Spacer(modifier = Modifier.weight(1f))
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (totalPages > 1) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 2.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                for (p in 0 until totalPages) {
+                                    val selected = p == displayPage
+                                    Box(
+                                        modifier = Modifier
+                                            .size(if (selected) 7.dp else 5.dp)
+                                            .clip(CircleShape)
+                                            .background(if (selected) activeStyle.primaryAccent else LauncherColors.TextMuted.copy(alpha = 0.45f))
+                                            .clickable { displayPage = p }
+                                    )
+                                }
+                                Text(
+                                    text = "${displayPage + 1} / $totalPages",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = LauncherColors.TextSecondary,
+                                    modifier = Modifier.padding(start = 4.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -504,19 +428,6 @@ private fun CollectionStripCard(
             style = MaterialTheme.typography.labelSmall,
             color = accent
         )
-    }
-}
-
-@Composable
-private fun HeaderPill(text: String, tint: Color) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(tint.copy(alpha = 0.18f))
-            .border(1.dp, tint.copy(alpha = 0.55f), RoundedCornerShape(999.dp))
-            .padding(horizontal = 8.dp, vertical = 2.dp)
-    ) {
-        Text(text = text, style = MaterialTheme.typography.labelSmall, color = tint)
     }
 }
 

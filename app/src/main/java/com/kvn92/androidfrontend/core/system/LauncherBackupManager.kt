@@ -225,7 +225,7 @@ object LauncherBackupCodec {
         val preferences = BackupPreferencesSnapshot(
             screenMode = prefsObj.str("screenMode") ?: ScreenModePreference.AUTO.name,
             swapDisplays = prefsObj.boolVal("swapDisplays") ?: false,
-            showPreviewPlaceholders = prefsObj.boolVal("showPreviewPlaceholders") ?: true,
+            showPreviewPlaceholders = prefsObj.boolVal("showPreviewPlaceholders") ?: false,
             hapticsEnabled = prefsObj.boolVal("hapticsEnabled") ?: true,
             includePrereleases = prefsObj.boolVal("includePrereleases") ?: true,
             rommBaseUrl = prefsObj.str("rommBaseUrl").orEmpty(),

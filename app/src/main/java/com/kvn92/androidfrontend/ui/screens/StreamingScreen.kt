@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import com.kvn92.androidfrontend.ui.components.ControllerGlyph
 import com.kvn92.androidfrontend.ui.components.KeepGridItemVisible
 import com.kvn92.androidfrontend.ui.components.StreamShortcutCard
+import com.kvn92.androidfrontend.ui.components.StylizedPageTitle
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
 import com.kvn92.androidfrontend.ui.theme.LocalPlatformStyle
 import com.kvn92.androidfrontend.viewmodel.StreamingUiState
@@ -49,25 +50,17 @@ fun StreamingScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(LauncherColors.GlassSurfaceStrong)
-                .border(1.dp, LauncherColors.GlassBorder, RoundedCornerShape(14.dp))
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        StylizedPageTitle(
+            title = "Streaming",
+            accentColor = accent,
+            trailing = {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Remote Play & Streaming", style = MaterialTheme.typography.titleLarge)
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
@@ -81,16 +74,10 @@ fun StreamingScreen(
                             color = LauncherColors.StatusGreen
                         )
                     }
+                    ControllerGlyph(button = "Y", actionLabel = "Refresh", tint = accent)
                 }
-                Text(
-                    text = "Launch installed cloud and local streaming apps directly from your handheld deck.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = LauncherColors.TextSecondary
-                )
             }
-
-            ControllerGlyph(button = "Y", actionLabel = "Refresh", tint = accent)
-        }
+        )
 
         LazyVerticalGrid(
             state = gridState,

@@ -121,7 +121,6 @@ fun CompanionScreen(
                     )
                 )
             )
-            .border(width = 1.dp, color = LauncherColors.GlassBorder)
     ) {
         Column(
             modifier = Modifier
@@ -129,58 +128,6 @@ fun CompanionScreen(
                 .padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
-            // Top Desk Vitals Bar
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(accent.copy(alpha = 0.18f))
-                            .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(999.dp))
-                            .padding(horizontal = 7.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = if (uiState.activeSession != null) "LIVE SESSION" else "COMPANION",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (uiState.activeSession != null) LauncherColors.StatusGreen else accent
-                        )
-                    }
-                    Text(
-                        text = "${uiState.displayState.displayCount}D",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = LauncherColors.TextMuted
-                    )
-                }
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    val batteryColor = when {
-                        uiState.systemStatus.isCharging -> LauncherColors.StatusGreen
-                        uiState.systemStatus.batteryPercent <= 15 -> LauncherColors.StatusRed
-                        else -> LauncherColors.TextSecondary
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = if (uiState.systemStatus.isCharging) Icons.Rounded.BatteryChargingFull else Icons.Rounded.BatteryStd,
-                            contentDescription = null,
-                            tint = batteryColor,
-                            modifier = Modifier.size(13.dp)
-                        )
-                        Text("${uiState.systemStatus.batteryPercent}%", style = MaterialTheme.typography.labelSmall, color = batteryColor)
-                    }
-                    Text(uiState.systemStatus.clockText, style = MaterialTheme.typography.labelLarge, color = LauncherColors.TextPrimary)
-                }
-            }
-
             // Live In-Game Banner when a game or app is running on Screen 1
             uiState.activeSession?.let { session ->
                 Row(
