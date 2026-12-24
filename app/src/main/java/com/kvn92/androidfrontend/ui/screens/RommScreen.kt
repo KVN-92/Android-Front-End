@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -32,6 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kvn92.androidfrontend.data.remote.impl.RommDownloadState
+import com.kvn92.androidfrontend.ui.components.AlphabetFastScrollBar
 import com.kvn92.androidfrontend.ui.components.ControllerGlyph
 import com.kvn92.androidfrontend.ui.components.FocusFrame
 import com.kvn92.androidfrontend.ui.components.KeepListItemVisible
@@ -46,6 +48,7 @@ fun RommScreen(
     uiState: RommUiState,
     onSyncClick: () -> Unit,
     onGameClick: (Int) -> Unit,
+    onSelectAlphabetBucket: (Char) -> Unit = {},
     onOpenSettings: () -> Unit,
     onOpenDownloads: () -> Unit,
     modifier: Modifier = Modifier
@@ -57,7 +60,7 @@ fun RommScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(start = 16.dp, end = if (uiState.alphabetBar.visible) 6.dp else 16.dp, top = 8.dp, bottom = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         StylizedPageTitle(
@@ -219,52 +222,68 @@ fun RommScreen(
                 )
             }
         } else {
-            LazyColumn(
-                state = listState,
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                itemsIndexed(uiState.cloudGames) { index, game ->
-                    val style = ConsolePlatformPalette.forConsoleId(game.consoleId)
-                    FocusFrame(
-                        focused = index == uiState.focusedIndex,
-                        onClick = { onGameClick(index) },
-                        cornerRadius = 11.dp,
-                        accentColor = style.primaryAccent,
-                        surfaceColor = LauncherColors.GlassSurface,
-                        focusedScale = 1.012f
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 9.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    itemsIndexed(uiState.cloudGames) { index, game ->
+                        val style = ConsolePlatformPalette.forConsoleId(game.consoleId)
+                        FocusFrame(
+                            focused = index == uiState.focusedIndex,
+                            onClick = { onGameClick(index) },
+                            cornerRadius = 11.dp,
+                            accentColor = style.primaryAccent,
+                            surfaceColor = LauncherColors.GlassSurface,
+                            focusedScale = 1.012f
                         ) {
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    text = game.displayTitle,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = listOfNotNull(style.monogram, game.releaseYear?.toString(), "CLOUD").joinToString(" • "),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = style.primaryAccent
-                                )
-                            }
                             Row(
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Rounded.CloudDownload, null, tint = LauncherColors.FocusCyan, modifier = Modifier.size(16.dp))
-                                Text("Download", style = MaterialTheme.typography.labelSmall, color = LauncherColors.FocusCyan)
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = game.displayTitle,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = listOfNotNull(style.monogram, game.releaseYear?.toString(), "CLOUD").joinToString(" • "),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = style.primaryAccent
+                                    )
+                                }
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Rounded.CloudDownload, null, tint = LauncherColors.FocusCyan, modifier = Modifier.size(16.dp))
+                                    Text("Download", style = MaterialTheme.typography.labelSmall, color = LauncherColors.FocusCyan)
+                                }
                             }
                         }
                     }
+                }
+
+                if (uiState.alphabetBar.visible) {
+                    AlphabetFastScrollBar(
+                        state = uiState.alphabetBar,
+                        accentColor = accent,
+                        onSelectBucket = onSelectAlphabetBucket,
+                        modifier = Modifier.fillMaxHeight()
+                    )
                 }
             }
         }

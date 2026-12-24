@@ -255,7 +255,8 @@ class ArtworkDiskCache(
     fun findExistingEsdeArtwork(
         esdeSystem: String,
         mediaTypes: List<String>,
-        romStem: String
+        romStem: String,
+        extraMediaRoots: List<File> = emptyList()
     ): String? {
         val safeSystem = ArtworkKeyMapper.sanitizeSegment(esdeSystem).lowercase()
         val safeStem = ArtworkKeyMapper.sanitizeEsdeFileName(romStem)
@@ -280,6 +281,12 @@ class ArtworkDiskCache(
                     ?.let { StorageUriUtils.fileToUriString(it) }
             }
             if (hit != null) return hit
+
+            for (extraDir in extraMediaRoots) {
+                val extraHit = findInFileDir(extraDir, slot, caseInsensitive = true)
+                    ?.let { StorageUriUtils.fileToUriString(it) }
+                if (extraHit != null) return extraHit
+            }
         }
         return null
     }

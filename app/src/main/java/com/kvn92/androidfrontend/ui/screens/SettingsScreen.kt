@@ -196,6 +196,7 @@ fun SettingsScreen(
 
                 val hasCustomOverride = when (row) {
                     SettingsRow.ROM_FOLDER -> !uiState.preferences.romRootFolderUri.isNullOrBlank()
+                    SettingsRow.SECONDARY_ROM_FOLDER -> !uiState.preferences.secondaryRomFolderUri.isNullOrBlank()
                     SettingsRow.ARTWORK_FOLDER -> !uiState.preferences.artworkFolderUri.isNullOrBlank()
                     SettingsRow.AMBIENT_BGM_FOLDER -> !uiState.preferences.ambientBgmFolderUri.isNullOrBlank()
                     else -> false
@@ -257,10 +258,36 @@ fun SettingsScreen(
                         },
                         !uiState.preferences.romRootFolderUri.isNullOrBlank() || uiState.storageState.hasAllFilesAccess
                     )
+                    SettingsRow.SECONDARY_ROM_FOLDER -> Triple(
+                        if (!uiState.preferences.secondaryRomFolderUri.isNullOrBlank()) "Connected" else "Optional",
+                        if (!uiState.preferences.secondaryRomFolderUri.isNullOrBlank()) {
+                            "${StorageUriUtils.shortTreeLabel(uiState.preferences.secondaryRomFolderUri)} (press X / Left to clear)"
+                        } else {
+                            "Add an SD card or second ROM folder. Internal wins on duplicates; unplugging keeps stats."
+                        },
+                        !uiState.preferences.secondaryRomFolderUri.isNullOrBlank()
+                    )
+                    SettingsRow.ROM_DOWNLOAD_TARGET -> Triple(
+                        if (uiState.preferences.romDownloadTarget == com.kvn92.androidfrontend.data.model.RomDownloadTarget.SECONDARY_SD &&
+                            !uiState.preferences.secondaryRomFolderUri.isNullOrBlank()
+                        ) {
+                            "SD Card"
+                        } else {
+                            "Internal"
+                        },
+                        if (!uiState.preferences.secondaryRomFolderUri.isNullOrBlank()) {
+                            "Save new RomM downloads to ${uiState.preferences.romDownloadTarget.label} (Left/Right to toggle)."
+                        } else {
+                            "Saving new downloads to Internal (/ConsoleFrontEnd/ROMs). Add an SD card folder above to switch."
+                        },
+                        true
+                    )
                     SettingsRow.SCAN_ROMS -> Triple(
                         if (uiState.isScanningRoms) "Scanning" else "Scan Now",
                         uiState.romScanSummary.ifBlank { "Scan your active ROM folder into the local library." },
-                        (!uiState.preferences.romRootFolderUri.isNullOrBlank() || uiState.storageState.hasAllFilesAccess) && !uiState.isScanningRoms
+                        (!uiState.preferences.romRootFolderUri.isNullOrBlank() ||
+                            !uiState.preferences.secondaryRomFolderUri.isNullOrBlank() ||
+                            uiState.storageState.hasAllFilesAccess) && !uiState.isScanningRoms
                     )
                     SettingsRow.ARTWORK_FOLDER -> Triple(
                         when {
@@ -633,6 +660,8 @@ private fun settingsRowIcon(row: SettingsRow): ImageVector = when (row) {
     SettingsRow.BRIGHTNESS_PERMISSION -> Icons.Rounded.BrightnessMedium
     SettingsRow.STORAGE_ACCESS -> Icons.Rounded.FolderSpecial
     SettingsRow.ROM_FOLDER -> Icons.Rounded.FolderOpen
+    SettingsRow.SECONDARY_ROM_FOLDER -> Icons.Rounded.Storage
+    SettingsRow.ROM_DOWNLOAD_TARGET -> Icons.Rounded.CloudSync
     SettingsRow.SCAN_ROMS -> Icons.Rounded.Search
     SettingsRow.ARTWORK_FOLDER -> Icons.Rounded.PhotoLibrary
     SettingsRow.EMULATOR_PROFILES -> Icons.Rounded.SportsEsports

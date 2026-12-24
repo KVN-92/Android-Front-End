@@ -69,6 +69,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val secondaryRomFolderPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            container.systemBridge.persistSafFolderPermission(uri)
+            container.settingsViewModel.onSecondaryRomFolderSelected(uri.toString())
+        }
+    }
+
     private val artworkFolderPickerLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
     ) { uri ->
@@ -273,6 +282,10 @@ class MainActivity : ComponentActivity() {
                         runCatching { safFolderPickerLauncher.launch(null) }
                             .onFailure { container.sessionCoordinator.postMessage("Folder picker unavailable on this device.") }
                     }
+                    SettingsUiEffect.LaunchSecondaryRomFolderPicker -> {
+                        runCatching { secondaryRomFolderPickerLauncher.launch(null) }
+                            .onFailure { container.sessionCoordinator.postMessage("Folder picker unavailable on this device.") }
+                    }
                     SettingsUiEffect.LaunchArtworkFolderPicker -> {
                         runCatching { artworkFolderPickerLauncher.launch(null) }
                             .onFailure { container.sessionCoordinator.postMessage("Folder picker unavailable on this device.") }
@@ -371,6 +384,12 @@ class MainActivity : ComponentActivity() {
                     onVirtualCommand = { command ->
                         container.inputRouter.emitVirtual(command)
                     },
+                    onVirtualCommandPress = { command ->
+                        container.inputRouter.onVirtualButtonPress(command, lifecycleScope)
+                    },
+                    onVirtualCommandRelease = { command ->
+                        container.inputRouter.onVirtualButtonRelease(command)
+                    },
                     onLeftStickChange = { x, y ->
                         container.inputRouter.updateVirtualLeftStick(x, y, lifecycleScope)
                     },
@@ -428,6 +447,8 @@ class MainActivity : ComponentActivity() {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
             ImmersiveModeController.apply(window, immersiveModeEnabled)
+        } else {
+            container.inputRouter.cancelAxisRepeat()
         }
     }
 
@@ -445,7 +466,7 @@ class MainActivity : ComponentActivity() {
 
     @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (container.inputRouter.onKeyEvent(event)) {
+        if (container.inputRouter.onKeyEvent(event, lifecycleScope)) {
             return true
         }
         return super.dispatchKeyEvent(event)

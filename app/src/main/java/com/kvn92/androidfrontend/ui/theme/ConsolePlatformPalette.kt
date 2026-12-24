@@ -168,6 +168,230 @@ object ConsolePlatformPalette {
             secondaryAccent = Color(0xFFEF4444),
             eraLabel = "ARCADE CABINET",
             monogram = "ARC"
+        ),
+        "psvita" to PlatformVisualStyle(
+            key = "psvita",
+            primaryAccent = Color(0xFF3B82F6),
+            secondaryAccent = Color(0xFF06B6D4),
+            eraLabel = "OLED PORTABLE • 2011",
+            monogram = "PSV"
+        ),
+        "ps3" to PlatformVisualStyle(
+            key = "ps3",
+            primaryAccent = Color(0xFF94A3B8),
+            secondaryAccent = Color(0xFF3B82F6),
+            eraLabel = "HD BLU-RAY • 2006",
+            monogram = "PS3"
+        ),
+        "fds" to PlatformVisualStyle(
+            key = "fds",
+            primaryAccent = Color(0xFFF59E0B),
+            secondaryAccent = Color(0xFFDC2626),
+            eraLabel = "DISK SYSTEM • 1986",
+            monogram = "FDS"
+        ),
+        "virtualboy" to PlatformVisualStyle(
+            key = "virtualboy",
+            primaryAccent = Color(0xFFEF4444),
+            secondaryAccent = Color(0xFF7F1D1D),
+            eraLabel = "3D LED • 1995",
+            monogram = "VB"
+        ),
+        "pokemini" to PlatformVisualStyle(
+            key = "pokemini",
+            primaryAccent = Color(0xFFFACC15),
+            secondaryAccent = Color(0xFF38BDF8),
+            eraLabel = "MICRO HANDHELD • 2001",
+            monogram = "PKM"
+        ),
+        "gamegear" to PlatformVisualStyle(
+            key = "gamegear",
+            primaryAccent = Color(0xFF38BDF8),
+            secondaryAccent = Color(0xFFEF4444),
+            eraLabel = "8-BIT COLOR • 1990",
+            monogram = "GG"
+        ),
+        "segacd" to PlatformVisualStyle(
+            key = "segacd",
+            primaryAccent = Color(0xFF60A5FA),
+            secondaryAccent = Color(0xFF9CA3AF),
+            eraLabel = "CD ADD-ON • 1991",
+            monogram = "SCD"
+        ),
+        "sega32x" to PlatformVisualStyle(
+            key = "sega32x",
+            primaryAccent = Color(0xFFF97316),
+            secondaryAccent = Color(0xFF3B82F6),
+            eraLabel = "32-BIT ADD-ON • 1994",
+            monogram = "32X"
+        ),
+        "sg1000" to PlatformVisualStyle(
+            key = "sg1000",
+            primaryAccent = Color(0xFFE11D48),
+            secondaryAccent = Color(0xFF38BDF8),
+            eraLabel = "8-BIT DEBUT • 1983",
+            monogram = "SG1K"
+        ),
+        "pcengine" to PlatformVisualStyle(
+            key = "pcengine",
+            primaryAccent = Color(0xFFF97316),
+            secondaryAccent = Color(0xFF94A3B8),
+            eraLabel = "HUCARD 16 • 1987",
+            monogram = "PCE"
+        ),
+        "pcenginecd" to PlatformVisualStyle(
+            key = "pcenginecd",
+            primaryAccent = Color(0xFFFB923C),
+            secondaryAccent = Color(0xFF6366F1),
+            eraLabel = "CD-ROM • 1988",
+            monogram = "PCCD"
+        ),
+        "neogeo" to PlatformVisualStyle(
+            key = "neogeo",
+            primaryAccent = Color(0xFFEAB308),
+            secondaryAccent = Color(0xFF0EA5E9),
+            eraLabel = "24-BIT ARCADE • 1990",
+            monogram = "NG"
+        ),
+        "neogeocd" to PlatformVisualStyle(
+            key = "neogeocd",
+            primaryAccent = Color(0xFFF59E0B),
+            secondaryAccent = Color(0xFF38BDF8),
+            eraLabel = "NEO CD • 1994",
+            monogram = "NGCD"
+        ),
+        "ngp" to PlatformVisualStyle(
+            key = "ngp",
+            primaryAccent = Color(0xFFCBD5E1),
+            secondaryAccent = Color(0xFF38BDF8),
+            eraLabel = "POCKET • 1998",
+            monogram = "NGP"
+        ),
+        "ngpc" to PlatformVisualStyle(
+            key = "ngpc",
+            primaryAccent = Color(0xFF22D3EE),
+            secondaryAccent = Color(0xFFF43F5E),
+            eraLabel = "COLOR POCKET • 1999",
+            monogram = "NGPC"
+        ),
+        "wonderswan" to PlatformVisualStyle(
+            key = "wonderswan",
+            primaryAccent = Color(0xFFA3E635),
+            secondaryAccent = Color(0xFF64748B),
+            eraLabel = "PORTABLE • 1999",
+            monogram = "WS"
+        ),
+        "wonderswancolor" to PlatformVisualStyle(
+            key = "wonderswancolor",
+            primaryAccent = Color(0xFF818CF8),
+            secondaryAccent = Color(0xFF22D3EE),
+            eraLabel = "COLOR SWAN • 2000",
+            monogram = "WSC"
+        ),
+        "atari2600" to PlatformVisualStyle(
+            key = "atari2600",
+            primaryAccent = Color(0xFFD97706),
+            secondaryAccent = Color(0xFFDC2626),
+            eraLabel = "VCS CLASSIC • 1977",
+            monogram = "2600"
+        ),
+        "atari5200" to PlatformVisualStyle(
+            key = "atari5200",
+            primaryAccent = Color(0xFFEA580C),
+            secondaryAccent = Color(0xFF94A3B8),
+            eraLabel = "8-BIT • 1982",
+            monogram = "5200"
+        ),
+        "atari7800" to PlatformVisualStyle(
+            key = "atari7800",
+            primaryAccent = Color(0xFF38BDF8),
+            secondaryAccent = Color(0xFF9CA3AF),
+            eraLabel = "PROSYSTEM • 1986",
+            monogram = "7800"
+        ),
+        "atarilynx" to PlatformVisualStyle(
+            key = "atarilynx",
+            primaryAccent = Color(0xFFFB7185),
+            secondaryAccent = Color(0xFFF59E0B),
+            eraLabel = "COLOR HANDHELD • 1989",
+            monogram = "LYNX"
+        ),
+        "atarijaguar" to PlatformVisualStyle(
+            key = "atarijaguar",
+            primaryAccent = Color(0xFFEF4444),
+            secondaryAccent = Color(0xFF64748B),
+            eraLabel = "64-BIT • 1993",
+            monogram = "JAG"
+        ),
+        "colecovision" to PlatformVisualStyle(
+            key = "colecovision",
+            primaryAccent = Color(0xFF06B6D4),
+            secondaryAccent = Color(0xFFF59E0B),
+            eraLabel = "ARCADE HOME • 1982",
+            monogram = "CV"
+        ),
+        "intellivision" to PlatformVisualStyle(
+            key = "intellivision",
+            primaryAccent = Color(0xFFB45309),
+            secondaryAccent = Color(0xFF10B981),
+            eraLabel = "16-BIT EARLY • 1979",
+            monogram = "INTV"
+        ),
+        "3do" to PlatformVisualStyle(
+            key = "3do",
+            primaryAccent = Color(0xFFF59E0B),
+            secondaryAccent = Color(0xFF3B82F6),
+            eraLabel = "32-BIT CD • 1993",
+            monogram = "3DO"
+        ),
+        "msx" to PlatformVisualStyle(
+            key = "msx",
+            primaryAccent = Color(0xFF60A5FA),
+            secondaryAccent = Color(0xFF94A3B8),
+            eraLabel = "HOME PC • 1983",
+            monogram = "MSX"
+        ),
+        "c64" to PlatformVisualStyle(
+            key = "c64",
+            primaryAccent = Color(0xFF818CF8),
+            secondaryAccent = Color(0xFF38BDF8),
+            eraLabel = "8-BIT PC • 1982",
+            monogram = "C64"
+        ),
+        "amiga" to PlatformVisualStyle(
+            key = "amiga",
+            primaryAccent = Color(0xFF2DD4BF),
+            secondaryAccent = Color(0xFFF43F5E),
+            eraLabel = "16/32-BIT PC • 1985",
+            monogram = "AMI"
+        ),
+        "pico8" to PlatformVisualStyle(
+            key = "pico8",
+            primaryAccent = Color(0xFFFF004D),
+            secondaryAccent = Color(0xFF29ADFF),
+            eraLabel = "FANTASY CONSOLE • 2015",
+            monogram = "P8"
+        ),
+        "dos" to PlatformVisualStyle(
+            key = "dos",
+            primaryAccent = Color(0xFF4ADE80),
+            secondaryAccent = Color(0xFF64748B),
+            eraLabel = "CLASSIC PC • 1981",
+            monogram = "DOS"
+        ),
+        "scummvm" to PlatformVisualStyle(
+            key = "scummvm",
+            primaryAccent = Color(0xFF34D399),
+            secondaryAccent = Color(0xFFF59E0B),
+            eraLabel = "ADVENTURE • 2001",
+            monogram = "SCUM"
+        ),
+        "windows" to PlatformVisualStyle(
+            key = "windows",
+            primaryAccent = Color(0xFF0EA5E9),
+            secondaryAccent = Color(0xFF6366F1),
+            eraLabel = "PC & PORTS • 1995",
+            monogram = "WIN"
         )
     )
 

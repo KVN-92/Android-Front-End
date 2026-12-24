@@ -14,14 +14,22 @@ class ConsoleCatalogAndScannerTest {
     private val catalog = BuiltInConsoleCatalog()
 
     @Test
-    fun catalogContainsAllTwentyPlatforms() {
+    fun catalogContainsAllFiftyTwoPlatforms() {
         val specs = catalog.allSpecs()
-        assertEquals(20, specs.size)
+        assertEquals(52, specs.size)
         val expectedIds = setOf(
             "nes", "snes", "n64", "gc", "wii", "wiiu", "switch",
             "gb", "gbc", "gba", "nds", "3ds",
             "psx", "ps2", "psp",
-            "sms", "genesis", "saturn", "dreamcast", "arcade"
+            "sms", "genesis", "saturn", "dreamcast", "arcade",
+            "psvita", "ps3", "fds", "virtualboy", "pokemini",
+            "gamegear", "segacd", "sega32x", "sg1000",
+            "pcengine", "pcenginecd",
+            "neogeo", "neogeocd", "ngp", "ngpc",
+            "wonderswan", "wonderswancolor",
+            "atari2600", "atari5200", "atari7800", "atarilynx", "atarijaguar",
+            "colecovision", "intellivision", "3do",
+            "msx", "c64", "amiga", "pico8", "dos", "scummvm", "windows"
         )
         assertEquals(expectedIds, specs.map { it.info.id }.toSet())
     }
@@ -39,6 +47,13 @@ class ConsoleCatalogAndScannerTest {
         assertEquals("switch", catalog.findByFolderName("switch")?.info?.id)
         assertEquals("genesis", catalog.findByFolderName("megadrive")?.info?.id)
         assertEquals("gc", catalog.findByFolderName("GameCube")?.info?.id)
+        assertEquals("neogeo", catalog.findByFolderName("neogeo")?.info?.id)
+        assertEquals("sg1000", catalog.findByFolderName("sg-1000")?.info?.id)
+        assertEquals("psvita", catalog.findByFolderName("vita")?.info?.id)
+        assertEquals("dos", catalog.findByFolderName("msdos")?.info?.id)
+        assertEquals("scummvm", catalog.findByFolderName("scumm")?.info?.id)
+        assertEquals("windows", catalog.findByFolderName("winlator")?.info?.id)
+        assertEquals("pico8", catalog.findByFolderName("pico-8")?.info?.id)
         assertNotNull(catalog.getSpecById("dreamcast"))
     }
 
@@ -54,6 +69,7 @@ class ConsoleCatalogAndScannerTest {
         assertTrue(RomFilenameParser.shouldIgnoreFileName(".hidden.sfc", setOf("sfc")))
         assertTrue(RomFilenameParser.shouldIgnoreFileName("game.srm", setOf("srm", "sfc")))
         assertTrue(RomFilenameParser.shouldIgnoreFileName("cover.png", setOf("png", "iso")))
+        assertFalse(RomFilenameParser.shouldIgnoreFileName("celeste.p8.png", setOf("png")))
         assertTrue(RomFilenameParser.shouldIgnoreFileName("track01.bin", setOf("bin", "cue")))
         assertFalse(RomFilenameParser.shouldIgnoreFileName("game.cue", setOf("bin", "cue")))
         assertFalse(RomFilenameParser.shouldIgnoreFileName("game.bin", setOf("bin")))

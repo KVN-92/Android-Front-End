@@ -14,3 +14,15 @@ data class AppStorageState(
     val defaultMusicDisplayPath: String = "/ConsoleFrontEnd/music",
     val defaultBackupsDisplayPath: String = "/ConsoleFrontEnd/backups"
 )
+
+enum class RomDownloadTarget(val label: String) {
+    INTERNAL("Internal (/ConsoleFrontEnd/ROMs)"),
+    SECONDARY_SD("SD Card / Extra Folder")
+}
+
+object GameStorageSource {
+    const val INTERNAL = "INTERNAL"
+    const val SECONDARY = "SECONDARY"
+    const val CLOUD = "CLOUD"
+}
+

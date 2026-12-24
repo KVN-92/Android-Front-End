@@ -116,6 +116,7 @@ fun PrimaryLauncherSurface(
     onLibraryDeleteCollection: (String) -> Unit = {},
     onLibraryGameClick: (Int) -> Unit,
     onLibraryCollectionAppClick: (Int) -> Unit = {},
+    onLibrarySelectAlphabetBucket: (Char) -> Unit = {},
     onLibraryBack: () -> Unit,
     onLibraryCycleSort: () -> Unit = {},
     onLibraryCycleFilter: () -> Unit = {},
@@ -141,12 +142,14 @@ fun PrimaryLauncherSurface(
     onDiscSelected: (GameItem, DiscEntry) -> Unit = { _, _ -> },
     onDiscPickerDismiss: () -> Unit = {},
     onAppsItemClick: (Int) -> Unit,
+    onAppsSelectAlphabetBucket: (Char) -> Unit = {},
     onAppsLaunchFromMenu: (InstalledAppInfo) -> Unit = {},
     onAppsTogglePinToHome: (InstalledAppInfo) -> Unit = {},
     onAppsToggleInCollection: (collectionId: String, packageName: String) -> Unit = { _, _ -> },
     onAppsDismissMenu: () -> Unit = {},
     onRommSyncClick: () -> Unit = {},
     onRommGameClick: (Int) -> Unit = {},
+    onRommSelectAlphabetBucket: (Char) -> Unit = {},
     onRommOpenSettings: () -> Unit = {},
     onRommOpenDownloads: () -> Unit = {},
     onRaRefreshClick: () -> Unit = {},
@@ -213,9 +216,9 @@ fun PrimaryLauncherSurface(
 
     val focusKey = when {
         isQuickPanelOpen -> "blade:${leftBladeTab.name}:${if (leftBladeTab == LeftBladeTab.PAGES) leftBladePageFocusedIndex else quickPanelFocusedIndex}"
-        activeHub == LauncherHub.LIBRARY -> "lib:${libraryUiState.topSectionRow}:${libraryUiState.focusedCollectionIndex}:${libraryUiState.selectedConsole?.id}:${libraryUiState.focusedIndex}"
-        activeHub == LauncherHub.APPS -> "apps:${appsUiState.activeFilter}:${appsUiState.focusedIndex}"
-        activeHub == LauncherHub.ROMM -> "romm:${rommUiState.focusedIndex}"
+        activeHub == LauncherHub.LIBRARY -> "lib:${libraryUiState.topSectionRow}:${libraryUiState.focusedCollectionIndex}:${libraryUiState.selectedConsole?.id}:${libraryUiState.focusedIndex}:${libraryUiState.alphabetBar.isFocused}"
+        activeHub == LauncherHub.APPS -> "apps:${appsUiState.activeFilter}:${appsUiState.focusedIndex}:${appsUiState.alphabetBar.isFocused}"
+        activeHub == LauncherHub.ROMM -> "romm:${rommUiState.focusedIndex}:${rommUiState.alphabetBar.isFocused}"
         activeHub == LauncherHub.RETRO_ACHIEVEMENTS -> "ra:${raUiState.focusedIndex}"
         activeHub == LauncherHub.DOWNLOADS -> "dl:${downloadsUiState.focusedIndex}"
         activeHub == LauncherHub.SETTINGS -> "set:${settingsUiState.focusedIndex}:${settingsUiState.emulatorDialogFocusedIndex}"
@@ -321,6 +324,7 @@ fun PrimaryLauncherSurface(
                             onOpenSearch = onOpenSearch,
                             onGameClick = onLibraryGameClick,
                             onCollectionAppClick = onLibraryCollectionAppClick,
+                            onSelectAlphabetBucket = onLibrarySelectAlphabetBucket,
                             onBackToConsoles = onLibraryBack,
                             onCycleSort = onLibraryCycleSort,
                             onCycleFilter = onLibraryCycleFilter,
@@ -332,6 +336,7 @@ fun PrimaryLauncherSurface(
                         LauncherHub.APPS -> AppsScreen(
                             uiState = appsUiState,
                             onAppClick = onAppsItemClick,
+                            onSelectAlphabetBucket = onAppsSelectAlphabetBucket,
                             onAppLaunchFromMenu = onAppsLaunchFromMenu,
                             onTogglePinToHome = onAppsTogglePinToHome,
                             onToggleAppInCollection = onAppsToggleInCollection,
@@ -341,6 +346,7 @@ fun PrimaryLauncherSurface(
                             uiState = rommUiState,
                             onSyncClick = onRommSyncClick,
                             onGameClick = onRommGameClick,
+                            onSelectAlphabetBucket = onRommSelectAlphabetBucket,
                             onOpenSettings = onRommOpenSettings,
                             onOpenDownloads = onRommOpenDownloads
                         )

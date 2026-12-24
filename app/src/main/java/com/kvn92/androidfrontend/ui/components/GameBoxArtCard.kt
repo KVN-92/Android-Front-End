@@ -27,6 +27,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -88,50 +89,56 @@ fun GameBoxArtCard(
                         )
                     )
             ) {
-                // Procedural physical media cartridge/disc backing when no cover art is cached
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    drawLine(
-                        color = Color.White.copy(alpha = 0.06f),
-                        start = Offset(0f, size.height * 0.72f),
-                        end = Offset(size.width * 0.85f, 0f),
-                        strokeWidth = 24.dp.toPx()
-                    )
-                    drawCircle(
-                        color = style.primaryAccent.copy(alpha = 0.14f),
-                        radius = size.minDimension * 0.44f,
-                        center = Offset(size.width * 0.78f, size.height * 0.24f)
-                    )
-                }
-
-                Column(
+                Box(
                     modifier = Modifier
-                        .align(Alignment.Center)
-                        .padding(horizontal = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = if (game.isStorageOffline) 0.45f else 1f }
                 ) {
-                    Text(
-                        text = style.monogram,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = style.primaryAccent.copy(alpha = 0.9f)
-                    )
-                    Text(
-                        text = initials,
-                        style = MaterialTheme.typography.headlineMedium.copy(
-                            fontWeight = FontWeight.Black,
-                            letterSpacing = 1.sp
-                        ),
-                        color = LauncherColors.TextPrimary.copy(alpha = 0.35f)
-                    )
-                }
+                    // Procedural physical media cartridge/disc backing when no cover art is cached
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        drawLine(
+                            color = Color.White.copy(alpha = 0.06f),
+                            start = Offset(0f, size.height * 0.72f),
+                            end = Offset(size.width * 0.85f, 0f),
+                            strokeWidth = 24.dp.toPx()
+                        )
+                        drawCircle(
+                            color = style.primaryAccent.copy(alpha = 0.14f),
+                            radius = size.minDimension * 0.44f,
+                            center = Offset(size.width * 0.78f, size.height * 0.24f)
+                        )
+                    }
 
-                if (!game.boxArtUrl.isNullOrBlank()) {
-                    AsyncImage(
-                        model = game.boxArtUrl,
-                        contentDescription = labelTitle,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(horizontal = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = style.monogram,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = style.primaryAccent.copy(alpha = 0.9f)
+                        )
+                        Text(
+                            text = initials,
+                            style = MaterialTheme.typography.headlineMedium.copy(
+                                fontWeight = FontWeight.Black,
+                                letterSpacing = 1.sp
+                            ),
+                            color = LauncherColors.TextPrimary.copy(alpha = 0.35f)
+                        )
+                    }
+
+                    if (!game.boxArtUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = game.boxArtUrl,
+                            contentDescription = labelTitle,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                 }
 
                 // Bottom readability vignette over cover art
@@ -155,6 +162,7 @@ fun GameBoxArtCard(
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     when {
+                        game.isStorageOffline -> GlassMicroPill(text = "SD OFFLINE", tint = LauncherColors.AccentAmber)
                         game.isPreviewPlaceholder -> GlassMicroPill(text = "SLOT", tint = LauncherColors.AccentAmber)
                         game.isHidden -> GlassMicroPill(text = "HIDDEN", tint = LauncherColors.TextMuted)
                         game.romUri?.startsWith("romm://") == true -> GlassMicroPill(text = "CLOUD", tint = LauncherColors.FocusCyan)

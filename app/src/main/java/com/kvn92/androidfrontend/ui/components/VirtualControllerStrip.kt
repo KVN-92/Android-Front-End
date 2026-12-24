@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -74,6 +75,8 @@ import kotlin.math.roundToInt
 @Composable
 fun VirtualControllerStrip(
     onCommand: (ControllerCommand) -> Unit,
+    onCommandPress: ((ControllerCommand) -> Unit)? = null,
+    onCommandRelease: ((ControllerCommand) -> Unit)? = null,
     onLeftStickChange: (x: Float, y: Float) -> Unit,
     onRightStickChange: (x: Float, y: Float) -> Unit,
     modifier: Modifier = Modifier
@@ -122,7 +125,9 @@ fun VirtualControllerStrip(
                         isTrigger = true,
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxHeight()
+                            .fillMaxHeight(),
+                        onPress = { (onCommandPress ?: onCommand)(ControllerCommand.TRIGGER_L2) },
+                        onRelease = { onCommandRelease?.invoke(ControllerCommand.TRIGGER_L2) }
                     ) { onCommand(ControllerCommand.TRIGGER_L2) }
                     ShoulderKey(
                         label = "L1",
@@ -161,7 +166,9 @@ fun VirtualControllerStrip(
                         isTrigger = true,
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxHeight()
+                            .fillMaxHeight(),
+                        onPress = { (onCommandPress ?: onCommand)(ControllerCommand.TRIGGER_R2) },
+                        onRelease = { onCommandRelease?.invoke(ControllerCommand.TRIGGER_R2) }
                     ) { onCommand(ControllerCommand.TRIGGER_R2) }
                 }
             }
@@ -216,7 +223,8 @@ fun VirtualControllerStrip(
                         contentAlignment = Alignment.Center
                     ) {
                         ThorDpad(
-                            onDirection = onCommand,
+                            onDirectionPress = { cmd -> (onCommandPress ?: onCommand)(cmd) },
+                            onDirectionRelease = { cmd -> onCommandRelease?.invoke(cmd) },
                             size = clusterSize
                         )
                     }
@@ -341,10 +349,17 @@ private fun ShoulderKey(
     label: String,
     isTrigger: Boolean,
     modifier: Modifier = Modifier,
+    onPress: (() -> Unit)? = null,
+    onRelease: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
+    val clickPressed by interaction.collectIsPressedAsState()
+    var holdPressed by remember { mutableStateOf(false) }
+    val pressed = if (isTrigger && onPress != null) holdPressed else clickPressed
+    val currentOnPress by rememberUpdatedState(onPress)
+    val currentOnRelease by rememberUpdatedState(onRelease)
+
     val bg = when {
         pressed -> LauncherColors.FocusCyanSoft
         isTrigger -> Color(0xFF171D28)
@@ -352,12 +367,30 @@ private fun ShoulderKey(
     }
     val border = if (pressed) LauncherColors.FocusCyan else Color(0xFF333E52)
 
+    val pressModifier = if (isTrigger && onPress != null) {
+        Modifier.pointerInput(Unit) {
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false)
+                holdPressed = true
+                currentOnPress?.invoke()
+                try {
+                    waitForUpOrCancellation()
+                } finally {
+                    holdPressed = false
+                    currentOnRelease?.invoke()
+                }
+            }
+        }
+    } else {
+        Modifier.clickable(interactionSource = interaction, indication = null, onClick = onClick)
+    }
+
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(9.dp))
             .background(bg)
             .border(1.2.dp, border, RoundedCornerShape(9.dp))
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+            .then(pressModifier),
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -643,7 +676,8 @@ private fun AnalogThumbstick(
 
 @Composable
 private fun ThorDpad(
-    onDirection: (ControllerCommand) -> Unit,
+    onDirectionPress: (ControllerCommand) -> Unit,
+    onDirectionRelease: (ControllerCommand) -> Unit,
     size: Dp
 ) {
     val armSize = size * 0.36f
@@ -661,25 +695,29 @@ private fun ThorDpad(
             direction = DpadDirection.UP,
             armSize = armSize,
             modifier = Modifier.align(Alignment.TopCenter),
-            onClick = { onDirection(ControllerCommand.MOVE_UP) }
+            onPress = { onDirectionPress(ControllerCommand.MOVE_UP) },
+            onRelease = { onDirectionRelease(ControllerCommand.MOVE_UP) }
         )
         DpadArm(
             direction = DpadDirection.DOWN,
             armSize = armSize,
             modifier = Modifier.align(Alignment.BottomCenter),
-            onClick = { onDirection(ControllerCommand.MOVE_DOWN) }
+            onPress = { onDirectionPress(ControllerCommand.MOVE_DOWN) },
+            onRelease = { onDirectionRelease(ControllerCommand.MOVE_DOWN) }
         )
         DpadArm(
             direction = DpadDirection.LEFT,
             armSize = armSize,
             modifier = Modifier.align(Alignment.CenterStart),
-            onClick = { onDirection(ControllerCommand.MOVE_LEFT) }
+            onPress = { onDirectionPress(ControllerCommand.MOVE_LEFT) },
+            onRelease = { onDirectionRelease(ControllerCommand.MOVE_LEFT) }
         )
         DpadArm(
             direction = DpadDirection.RIGHT,
             armSize = armSize,
             modifier = Modifier.align(Alignment.CenterEnd),
-            onClick = { onDirection(ControllerCommand.MOVE_RIGHT) }
+            onPress = { onDirectionPress(ControllerCommand.MOVE_RIGHT) },
+            onRelease = { onDirectionRelease(ControllerCommand.MOVE_RIGHT) }
         )
     }
 }
@@ -691,10 +729,12 @@ private fun DpadArm(
     direction: DpadDirection,
     armSize: Dp,
     modifier: Modifier = Modifier,
-    onClick: () -> Unit
+    onPress: () -> Unit,
+    onRelease: () -> Unit
 ) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
+    var pressed by remember { mutableStateOf(false) }
+    val currentOnPress by rememberUpdatedState(onPress)
+    val currentOnRelease by rememberUpdatedState(onRelease)
     val arrowColor = if (pressed) LauncherColors.FocusCyan else LauncherColors.TextSecondary
 
     Box(
@@ -707,7 +747,19 @@ private fun DpadArm(
                 color = if (pressed) LauncherColors.FocusCyan else Color(0xFF334056),
                 shape = RoundedCornerShape(8.dp)
             )
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    pressed = true
+                    currentOnPress()
+                    try {
+                        waitForUpOrCancellation()
+                    } finally {
+                        pressed = false
+                        currentOnRelease()
+                    }
+                }
+            },
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.size(15.dp)) {

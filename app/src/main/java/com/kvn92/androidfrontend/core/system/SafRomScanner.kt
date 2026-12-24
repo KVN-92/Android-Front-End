@@ -12,9 +12,12 @@ import com.kvn92.androidfrontend.data.local.dao.GameDao
 import com.kvn92.androidfrontend.data.local.entity.ConsoleEntity
 import com.kvn92.androidfrontend.data.local.entity.GameEntity
 import com.kvn92.androidfrontend.data.model.DiscEntry
+import com.kvn92.androidfrontend.data.model.GameStorageSource
 import com.kvn92.androidfrontend.data.remote.impl.BuiltInConsoleCatalog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.security.MessageDigest
@@ -23,7 +26,9 @@ data class RomScanResult(
     val consolesFound: Int,
     val gamesFound: Int,
     val newlyAddedGames: Int,
-    val skippedFolders: List<String>
+    val skippedFolders: List<String>,
+    val secondaryOfflineCount: Int = 0,
+    val secondaryUnmounted: Boolean = false
 )
 
 data class RawRomCandidate(
@@ -40,6 +45,25 @@ data class GroupedRomCandidate(
     val primaryFileName: String,
     val discs: List<DiscEntry>
 )
+
+/**
+ * Pure Kotlin helper for merging duplicate games across Internal + SD storage
+ * and preserving offline SD entries when the card is temporarily removed.
+ */
+object RomMergeHelper {
+    private val NON_ALNUM_REGEX = Regex("[^a-z0-9]")
+
+    fun normalizeMergeKey(consoleId: String, displayTitle: String): String =
+        "${consoleId.trim().lowercase()}:${displayTitle.lowercase().replace(NON_ALNUM_REGEX, "")}"
+
+    fun shouldPreserveOfflineSecondaryGame(
+        existingStorageSource: String,
+        hasConfiguredSecondary: Boolean,
+        secondaryWasUnreadable: Boolean
+    ): Boolean = hasConfiguredSecondary &&
+        secondaryWasUnreadable &&
+        existingStorageSource == GameStorageSource.SECONDARY
+}
 
 /**
  * Pure Kotlin helper for ROM filename filtering, display-title cleanup, and
@@ -66,6 +90,8 @@ object RomFilenameParser {
     fun shouldIgnoreFileName(fileName: String, siblingExtensions: Set<String>): Boolean {
         val trimmed = fileName.trim()
         if (trimmed.isEmpty() || trimmed.startsWith(".")) return true
+        // PICO-8 cartridges use the `.p8.png` compound extension.
+        if (trimmed.endsWith(".p8.png", ignoreCase = true)) return false
         val ext = extractExtension(trimmed)
         if (ext.isEmpty() || ext in IGNORED_EXTENSIONS) return true
         if (ext == "bin" && siblingExtensions.any { it in DISC_DESCRIPTOR_EXTENSIONS }) return true
@@ -270,164 +296,241 @@ class SafRomScanner(
     private val helperFolderNames = setOf(
         "bios", "saves", "save", "states", "state", "media", "images",
         "videos", "cheats", "screenshots", "system", "downloaded_media", "artwork",
-        "manuals", "guides"
+        "manuals", "guides", "gamelists"
     )
+    private val scanMutex = Mutex()
 
     suspend fun scanConfiguredFolder(): Result<RomScanResult> = withContext(Dispatchers.IO) {
-        artworkDiskCache.invalidateSafIndex()
-        val prefs = preferencesDataSource.preferencesFlow.first()
-        val effectiveFolder = appStorageManager.resolveEffectiveRomFolder(prefs.romRootFolderUri)
-            ?: return@withContext Result.failure(
-                IllegalStateException(
-                    "Grant All Files Storage Access in Settings to use /ConsoleFrontEnd/ROMs, or pick a custom ROM folder."
+        scanMutex.withLock {
+            artworkDiskCache.invalidateSafIndex()
+            val prefs = preferencesDataSource.preferencesFlow.first()
+            val roots = appStorageManager.resolveAllScanRoots(
+                primaryRomUri = prefs.romRootFolderUri,
+                secondaryRomUri = prefs.secondaryRomFolderUri
+            )
+            if (roots.isEmpty()) {
+                return@withLock Result.failure(
+                    IllegalStateException(
+                        "Grant All Files Storage Access in Settings to use /ConsoleFrontEnd/ROMs, or pick a custom ROM folder."
+                    )
+                )
+            }
+
+            val existingGames = gameDao.getAllOnce()
+            val existingById = existingGames.associateBy { it.id }
+            val existingByUri = existingGames.filter { !it.romUri.isNullOrBlank() }
+                .associateBy { it.romUri!! }
+            val existingByMergeKey = existingGames.associateBy {
+                RomMergeHelper.normalizeMergeKey(it.consoleId, it.title)
+            }
+            val existingConsolesById = consoleDao.getAllOnce().associateBy { it.id }
+
+            val discoveredConsoles = LinkedHashMap<String, ConsoleEntity>()
+            val discoveredGames = LinkedHashMap<String, GameEntity>()
+            val seenMergeKeys = HashSet<String>()
+            val skippedFolders = LinkedHashSet<String>()
+            var newlyAddedCount = 0
+            var secondaryUnmounted = false
+            var readableRootsCount = 0
+            var firstPrimaryError: String? = null
+
+            for (root in roots) {
+                when (val folder = root.folder) {
+                    is ResolvedFolder.SafTree -> {
+                        val rootUri = runCatching { Uri.parse(folder.treeUri) }.getOrNull()
+                        val rootDoc = rootUri?.let { runCatching { DocumentFile.fromTreeUri(context, it) }.getOrNull() }
+                        if (rootDoc == null || !rootDoc.exists() || !rootDoc.canRead()) {
+                            if (root.source == GameStorageSource.SECONDARY) {
+                                secondaryUnmounted = true
+                            } else if (firstPrimaryError == null) {
+                                firstPrimaryError = "Cannot read the selected ROM folder. Re-select it in Settings."
+                            }
+                            continue
+                        }
+                        readableRootsCount++
+                        val childDirectories = rootDoc.listFiles().filter { it.isDirectory }
+                        for (dir in childDirectories) {
+                            val dirName = dir.name?.trim().orEmpty()
+                            if (dirName.isEmpty() || dirName.startsWith(".") || dirName.lowercase() in helperFolderNames) {
+                                continue
+                            }
+
+                            val spec = consoleCatalog.findByFolderName(dirName)
+                            if (spec == null) {
+                                skippedFolders.add(dirName)
+                                continue
+                            }
+
+                            val gamelistLookup = loadSafGamelistLookup(rootDoc, dir, spec.esdeFolderName)
+                            val rawCandidates = scanConsoleDirectory(
+                                consoleDir = dir,
+                                supportedExtensions = spec.romExtensions
+                            )
+                            newlyAddedCount += recordGroupedGames(
+                                spec = spec,
+                                storageSource = root.source,
+                                folderUriString = dir.uri.toString(),
+                                rawCandidates = rawCandidates,
+                                siblingMediaRoots = root.directSiblingMediaDirs,
+                                gamelistLookup = gamelistLookup,
+                                gamelistBaseDirs = emptyList(),
+                                existingById = existingById,
+                                existingByUri = existingByUri,
+                                existingByMergeKey = existingByMergeKey,
+                                seenMergeKeys = seenMergeKeys,
+                                discoveredConsoles = discoveredConsoles,
+                                discoveredGames = discoveredGames
+                            )
+                        }
+                    }
+
+                    is ResolvedFolder.DirectDir -> {
+                        val rootDir = folder.dir
+                        if (!rootDir.exists() || !rootDir.canRead()) {
+                            if (root.source == GameStorageSource.SECONDARY) {
+                                secondaryUnmounted = true
+                            } else if (firstPrimaryError == null) {
+                                firstPrimaryError = "Cannot read ${rootDir.absolutePath}. Check storage access in Settings."
+                            }
+                            continue
+                        }
+                        readableRootsCount++
+                        val childDirectories = rootDir.listFiles()?.filter { it.isDirectory }.orEmpty()
+                        for (dir in childDirectories) {
+                            val dirName = dir.name.trim()
+                            if (dirName.isEmpty() || dirName.startsWith(".") || dirName.lowercase() in helperFolderNames) {
+                                continue
+                            }
+
+                            val spec = consoleCatalog.findByFolderName(dirName)
+                            if (spec == null) {
+                                skippedFolders.add(dirName)
+                                continue
+                            }
+
+                            val gamelistLookup = loadDirectGamelistLookup(rootDir, dir, spec.esdeFolderName)
+                            val gamelistBaseDirs = buildList {
+                                add(dir)
+                                add(rootDir)
+                                rootDir.parentFile?.let { add(it) }
+                                rootDir.parentFile?.let { File(it, "ES-DE") }?.takeIf { it.isDirectory }?.let { add(it) }
+                            }
+                            val rawCandidates = scanConsoleFileDirectory(
+                                consoleDir = dir,
+                                supportedExtensions = spec.romExtensions
+                            )
+                            newlyAddedCount += recordGroupedGames(
+                                spec = spec,
+                                storageSource = root.source,
+                                folderUriString = StorageUriUtils.fileToUriString(dir),
+                                rawCandidates = rawCandidates,
+                                siblingMediaRoots = root.directSiblingMediaDirs,
+                                gamelistLookup = gamelistLookup,
+                                gamelistBaseDirs = gamelistBaseDirs,
+                                existingById = existingById,
+                                existingByUri = existingByUri,
+                                existingByMergeKey = existingByMergeKey,
+                                seenMergeKeys = seenMergeKeys,
+                                discoveredConsoles = discoveredConsoles,
+                                discoveredGames = discoveredGames
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (readableRootsCount == 0 && !secondaryUnmounted && firstPrimaryError != null) {
+                return@withLock Result.failure(IllegalStateException(firstPrimaryError))
+            }
+
+            // Preserve SD-card games marked offline when the secondary SD card is unplugged.
+            var secondaryOfflineCount = 0
+            val hasConfiguredSecondary = !prefs.secondaryRomFolderUri.isNullOrBlank()
+            if (secondaryUnmounted && hasConfiguredSecondary) {
+                for (existing in existingGames) {
+                    if (existing.romUri?.startsWith("romm://") == true) continue
+                    val mergeKey = RomMergeHelper.normalizeMergeKey(existing.consoleId, existing.title)
+                    if (mergeKey in seenMergeKeys || existing.id in discoveredGames) continue
+                    if (RomMergeHelper.shouldPreserveOfflineSecondaryGame(
+                            existingStorageSource = existing.storageSource,
+                            hasConfiguredSecondary = true,
+                            secondaryWasUnreadable = true
+                        )
+                    ) {
+                        seenMergeKeys.add(mergeKey)
+                        discoveredGames[existing.id] = existing.copy(isStorageOffline = true)
+                        secondaryOfflineCount++
+                        if (existing.consoleId !in discoveredConsoles) {
+                            existingConsolesById[existing.consoleId]?.let { existingConsole ->
+                                discoveredConsoles[existing.consoleId] = existingConsole
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Keep cloud-only RomM entries so local rescans never wipe synced server titles.
+            for (existing in existingGames) {
+                if (existing.romUri?.startsWith("romm://") == true && existing.id !in discoveredGames) {
+                    discoveredGames[existing.id] = existing.copy(
+                        storageSource = GameStorageSource.CLOUD,
+                        isStorageOffline = false
+                    )
+                    if (existing.consoleId !in discoveredConsoles) {
+                        existingConsolesById[existing.consoleId]?.let { existingConsole ->
+                            discoveredConsoles[existing.consoleId] = existingConsole
+                        }
+                    }
+                }
+            }
+
+            // Recompute console game counts across Internal, Secondary, Offline SD, and RomM cloud entries.
+            val gameCountsByConsole = discoveredGames.values.groupingBy { it.consoleId }.eachCount()
+            val updatedConsoles = discoveredConsoles.mapValues { (id, console) ->
+                console.copy(gameCount = gameCountsByConsole[id] ?: console.gameCount)
+            }
+
+            if (discoveredGames.isEmpty()) {
+                gameDao.deleteAll()
+            } else {
+                gameDao.upsertAll(discoveredGames.values.toList())
+                gameDao.deleteNotIn(discoveredGames.keys.toList())
+            }
+
+            if (updatedConsoles.isEmpty()) {
+                consoleDao.deleteAll()
+            } else {
+                consoleDao.upsertAll(updatedConsoles.values.toList())
+                consoleDao.deleteNotIn(updatedConsoles.keys.toList())
+            }
+
+            preferencesDataSource.setLastRomScanEpochMs(System.currentTimeMillis())
+
+            Result.success(
+                RomScanResult(
+                    consolesFound = updatedConsoles.size,
+                    gamesFound = discoveredGames.size,
+                    newlyAddedGames = newlyAddedCount,
+                    skippedFolders = skippedFolders.toList(),
+                    secondaryOfflineCount = secondaryOfflineCount,
+                    secondaryUnmounted = secondaryUnmounted
                 )
             )
-
-        val existingGames = gameDao.getAllOnce()
-        val existingById = existingGames.associateBy { it.id }
-        val existingByUri = existingGames.filter { !it.romUri.isNullOrBlank() }
-            .associateBy { it.romUri!! }
-
-        val discoveredConsoles = LinkedHashMap<String, ConsoleEntity>()
-        val discoveredGames = LinkedHashMap<String, GameEntity>()
-        val skippedFolders = mutableListOf<String>()
-        var newlyAddedCount = 0
-
-        val scanError: Result<RomScanResult>? = when (effectiveFolder) {
-            is ResolvedFolder.SafTree -> {
-                val rootUri = runCatching { Uri.parse(effectiveFolder.treeUri) }.getOrElse {
-                    return@withContext Result.failure(IllegalArgumentException("Saved ROM folder URI is invalid."))
-                }
-                val rootDoc = runCatching { DocumentFile.fromTreeUri(context, rootUri) }.getOrNull()
-                if (rootDoc == null || !rootDoc.exists() || !rootDoc.canRead()) {
-                    return@withContext Result.failure(
-                        IllegalStateException("Cannot read the selected ROM folder. Re-select it in Settings.")
-                    )
-                }
-
-                val childDirectories = rootDoc.listFiles().filter { it.isDirectory }
-                for (dir in childDirectories) {
-                    val dirName = dir.name?.trim().orEmpty()
-                    if (dirName.isEmpty() || dirName.startsWith(".") || dirName.lowercase() in helperFolderNames) {
-                        continue
-                    }
-
-                    val spec = consoleCatalog.findByFolderName(dirName)
-                    if (spec == null) {
-                        skippedFolders.add(dirName)
-                        continue
-                    }
-
-                    val consoleId = spec.info.id
-                    val rawCandidates = scanConsoleDirectory(
-                        consoleDir = dir,
-                        supportedExtensions = spec.romExtensions
-                    )
-                    newlyAddedCount += recordGroupedGames(
-                        spec = spec,
-                        folderUriString = dir.uri.toString(),
-                        rawCandidates = rawCandidates,
-                        existingById = existingById,
-                        existingByUri = existingByUri,
-                        discoveredConsoles = discoveredConsoles,
-                        discoveredGames = discoveredGames
-                    )
-                }
-                null
-            }
-
-            is ResolvedFolder.DirectDir -> {
-                val rootDir = effectiveFolder.dir
-                if (!rootDir.exists() || !rootDir.canRead()) {
-                    return@withContext Result.failure(
-                        IllegalStateException("Cannot read ${rootDir.absolutePath}. Check storage access in Settings.")
-                    )
-                }
-
-                val childDirectories = rootDir.listFiles()?.filter { it.isDirectory }.orEmpty()
-                for (dir in childDirectories) {
-                    val dirName = dir.name.trim()
-                    if (dirName.isEmpty() || dirName.startsWith(".") || dirName.lowercase() in helperFolderNames) {
-                        continue
-                    }
-
-                    val spec = consoleCatalog.findByFolderName(dirName)
-                    if (spec == null) {
-                        skippedFolders.add(dirName)
-                        continue
-                    }
-
-                    val rawCandidates = scanConsoleFileDirectory(
-                        consoleDir = dir,
-                        supportedExtensions = spec.romExtensions
-                    )
-                    newlyAddedCount += recordGroupedGames(
-                        spec = spec,
-                        folderUriString = StorageUriUtils.fileToUriString(dir),
-                        rawCandidates = rawCandidates,
-                        existingById = existingById,
-                        existingByUri = existingByUri,
-                        discoveredConsoles = discoveredConsoles,
-                        discoveredGames = discoveredGames
-                    )
-                }
-                null
-            }
         }
-        if (scanError != null) return@withContext scanError
-
-        val existingConsolesById = consoleDao.getAllOnce().associateBy { it.id }
-
-        // Keep cloud-only RomM entries so local rescans never wipe synced server titles.
-        for (existing in existingGames) {
-            if (existing.romUri?.startsWith("romm://") == true && existing.id !in discoveredGames) {
-                discoveredGames[existing.id] = existing
-                if (existing.consoleId !in discoveredConsoles) {
-                    existingConsolesById[existing.consoleId]?.let { existingConsole ->
-                        discoveredConsoles[existing.consoleId] = existingConsole
-                    }
-                }
-            }
-        }
-
-        // Recompute console game counts across both local and preserved RomM cloud entries.
-        val gameCountsByConsole = discoveredGames.values.groupingBy { it.consoleId }.eachCount()
-        val updatedConsoles = discoveredConsoles.mapValues { (id, console) ->
-            console.copy(gameCount = gameCountsByConsole[id] ?: console.gameCount)
-        }
-
-        if (discoveredGames.isEmpty()) {
-            gameDao.deleteAll()
-        } else {
-            gameDao.upsertAll(discoveredGames.values.toList())
-            gameDao.deleteNotIn(discoveredGames.keys.toList())
-        }
-
-        if (updatedConsoles.isEmpty()) {
-            consoleDao.deleteAll()
-        } else {
-            consoleDao.upsertAll(updatedConsoles.values.toList())
-            consoleDao.deleteNotIn(updatedConsoles.keys.toList())
-        }
-
-        preferencesDataSource.setLastRomScanEpochMs(System.currentTimeMillis())
-
-        Result.success(
-            RomScanResult(
-                consolesFound = updatedConsoles.size,
-                gamesFound = discoveredGames.size,
-                newlyAddedGames = newlyAddedCount,
-                skippedFolders = skippedFolders
-            )
-        )
     }
 
     private fun recordGroupedGames(
         spec: com.kvn92.androidfrontend.data.remote.impl.ConsolePlatformSpec,
+        storageSource: String,
         folderUriString: String,
         rawCandidates: List<RawRomCandidate>,
+        siblingMediaRoots: List<File>,
+        gamelistLookup: Map<String, EsdeGamelistEntry>,
+        gamelistBaseDirs: List<File>,
         existingById: Map<String, GameEntity>,
         existingByUri: Map<String, GameEntity>,
+        existingByMergeKey: Map<String, GameEntity>,
+        seenMergeKeys: HashSet<String>,
         discoveredConsoles: LinkedHashMap<String, ConsoleEntity>,
         discoveredGames: LinkedHashMap<String, GameEntity>
     ): Int {
@@ -436,8 +539,30 @@ class SafRomScanner(
         val groupedCandidates = MultiDiscGrouper.group(rawCandidates)
 
         for (candidate in groupedCandidates) {
+            val esdeSystem = spec.esdeFolderName
+            val romStem = EsdeNaming.extractRomStem(candidate.primaryUri, candidate.displayTitle)
+            val gamelistEntry = EsdeGamelistParser.findMatch(
+                lookup = gamelistLookup,
+                fileName = candidate.primaryFileName,
+                romStem = romStem
+            )
+            val displayTitle = gamelistEntry?.name?.takeIf { it.isNotBlank() } ?: candidate.displayTitle
+            val mergeKey = RomMergeHelper.normalizeMergeKey(consoleId, displayTitle)
+            val fallbackMergeKey = RomMergeHelper.normalizeMergeKey(consoleId, candidate.displayTitle)
+
+            // Internal storage wins on duplicate copies; skip secondary duplicate cleanly.
+            if (mergeKey in seenMergeKeys || fallbackMergeKey in seenMergeKeys) {
+                continue
+            }
+            seenMergeKeys.add(mergeKey)
+            seenMergeKeys.add(fallbackMergeKey)
+
             val gameId = RomFilenameParser.stableGameId(consoleId, candidate.canonicalKey)
-            val previous = existingById[gameId] ?: existingByUri[candidate.primaryUri]
+            val previous = existingById[gameId]
+                ?: existingByUri[candidate.primaryUri]
+                ?: existingByMergeKey[mergeKey]
+                ?: existingByMergeKey[fallbackMergeKey]
+            val finalGameId = previous?.id?.takeIf { it !in discoveredGames } ?: gameId
             if (previous == null) {
                 newlyAddedCount++
             }
@@ -446,45 +571,64 @@ class SafRomScanner(
             } else {
                 ""
             }
-            val esdeSystem = spec.esdeFolderName
-            val romStem = EsdeNaming.extractRomStem(candidate.primaryUri, candidate.displayTitle)
-            val resolvedBoxArt = previous?.boxArtUrl ?: artworkDiskCache.findExistingEsdeArtwork(
-                esdeSystem = esdeSystem,
-                mediaTypes = listOf(
-                    AppStorageLayout.ESDE_MEDIA_COVERS,
-                    AppStorageLayout.ESDE_MEDIA_3DBOXES,
-                    AppStorageLayout.ESDE_MEDIA_MIXIMAGES
-                ),
-                romStem = romStem
-            )
-            val resolvedHeroArt = previous?.heroArtUrl ?: artworkDiskCache.findExistingEsdeArtwork(
-                esdeSystem = esdeSystem,
-                mediaTypes = listOf(
-                    AppStorageLayout.ESDE_MEDIA_FANART,
-                    AppStorageLayout.ESDE_MEDIA_TITLESCREENS
-                ),
-                romStem = romStem
-            )
-            val resolvedClearLogo = previous?.clearLogoUrl ?: artworkDiskCache.findExistingEsdeArtwork(
-                esdeSystem = esdeSystem,
-                mediaTypes = listOf(AppStorageLayout.ESDE_MEDIA_MARQUEES),
-                romStem = romStem
-            )
-            val resolvedScreenshot = previous?.screenshotUrl ?: artworkDiskCache.findExistingEsdeArtwork(
-                esdeSystem = esdeSystem,
-                mediaTypes = listOf(AppStorageLayout.ESDE_MEDIA_SCREENSHOTS),
-                romStem = romStem
-            )
-            discoveredGames[gameId] = GameEntity(
-                id = gameId,
+
+            val resolvedBoxArt = previous?.boxArtUrl
+                ?: resolveGamelistMediaUri(gamelistBaseDirs, gamelistEntry?.imagePath)
+                ?: artworkDiskCache.findExistingEsdeArtwork(
+                    esdeSystem = esdeSystem,
+                    mediaTypes = listOf(
+                        AppStorageLayout.ESDE_MEDIA_COVERS,
+                        AppStorageLayout.ESDE_MEDIA_3DBOXES,
+                        AppStorageLayout.ESDE_MEDIA_MIXIMAGES
+                    ),
+                    romStem = romStem,
+                    extraMediaRoots = siblingMediaRoots
+                )
+            val resolvedHeroArt = previous?.heroArtUrl
+                ?: resolveGamelistMediaUri(gamelistBaseDirs, gamelistEntry?.fanartPath)
+                ?: artworkDiskCache.findExistingEsdeArtwork(
+                    esdeSystem = esdeSystem,
+                    mediaTypes = listOf(
+                        AppStorageLayout.ESDE_MEDIA_FANART,
+                        AppStorageLayout.ESDE_MEDIA_TITLESCREENS
+                    ),
+                    romStem = romStem,
+                    extraMediaRoots = siblingMediaRoots
+                )
+            val resolvedClearLogo = previous?.clearLogoUrl
+                ?: resolveGamelistMediaUri(gamelistBaseDirs, gamelistEntry?.marqueePath)
+                ?: artworkDiskCache.findExistingEsdeArtwork(
+                    esdeSystem = esdeSystem,
+                    mediaTypes = listOf(AppStorageLayout.ESDE_MEDIA_MARQUEES),
+                    romStem = romStem,
+                    extraMediaRoots = siblingMediaRoots
+                )
+            val resolvedScreenshot = previous?.screenshotUrl
+                ?: artworkDiskCache.findExistingEsdeArtwork(
+                    esdeSystem = esdeSystem,
+                    mediaTypes = listOf(AppStorageLayout.ESDE_MEDIA_SCREENSHOTS),
+                    romStem = romStem,
+                    extraMediaRoots = siblingMediaRoots
+                )
+            val resolvedGuideOverride = previous?.guideUriOverride
+                ?: resolveGamelistMediaUri(gamelistBaseDirs, gamelistEntry?.manualPath)
+            val resolvedVideoOverride = previous?.videoUriOverride
+                ?: resolveGamelistMediaUri(gamelistBaseDirs, gamelistEntry?.videoPath)
+            val resolvedDescription = when {
+                !EsdeGamelistParser.isFallbackAutoDescription(previous?.description) -> previous!!.description
+                !gamelistEntry?.description.isNullOrBlank() -> gamelistEntry!!.description!!
+                else -> "${spec.info.name} ROM • ${candidate.primaryFileName}$discSuffix"
+            }
+
+            discoveredGames[finalGameId] = GameEntity(
+                id = finalGameId,
                 consoleId = consoleId,
-                title = candidate.displayTitle,
+                title = displayTitle,
                 romUri = candidate.primaryUri,
                 boxArtUrl = resolvedBoxArt,
                 heroArtUrl = resolvedHeroArt,
-                description = previous?.description?.takeIf { it.isNotBlank() }
-                    ?: "${spec.info.name} ROM • ${candidate.primaryFileName}$discSuffix",
-                releaseYear = previous?.releaseYear,
+                description = resolvedDescription,
+                releaseYear = previous?.releaseYear ?: gamelistEntry?.releaseYear,
                 lastPlayedEpochMs = previous?.lastPlayedEpochMs,
                 playTimeMinutes = previous?.playTimeMinutes ?: 0,
                 isFavorite = previous?.isFavorite ?: false,
@@ -494,12 +638,14 @@ class SafRomScanner(
                 overrideRetroArchCore = previous?.overrideRetroArchCore,
                 discUrisJson = MultiDiscGrouper.encodeDiscs(candidate.discs),
                 raGameIdOverride = previous?.raGameIdOverride,
-                guideUriOverride = previous?.guideUriOverride,
+                guideUriOverride = resolvedGuideOverride,
                 guideBookmarkPage = previous?.guideBookmarkPage ?: 0,
                 notes = previous?.notes.orEmpty(),
                 clearLogoUrl = resolvedClearLogo,
                 screenshotUrl = resolvedScreenshot,
-                videoUriOverride = previous?.videoUriOverride
+                videoUriOverride = resolvedVideoOverride,
+                storageSource = storageSource,
+                isStorageOffline = false
             )
         }
 
@@ -515,11 +661,74 @@ class SafRomScanner(
                 bio = spec.info.bio,
                 photoUrl = spec.info.photoUrl ?: existingConsole?.photoUrl,
                 logoUrl = spec.info.logoUrl ?: existingConsole?.logoUrl,
-                romFolderUri = folderUriString,
+                romFolderUri = existingConsole?.romFolderUri ?: folderUriString,
                 gameCount = existingConsoleCount
             )
         }
         return newlyAddedCount
+    }
+
+    private fun loadDirectGamelistLookup(
+        rootDir: File,
+        consoleDir: File,
+        esdeSystem: String
+    ): Map<String, EsdeGamelistEntry> {
+        val parent = rootDir.parentFile
+        val candidates = listOfNotNull(
+            File(consoleDir, "gamelist.xml"),
+            parent?.let { File(File(File(it, "gamelists"), esdeSystem), "gamelist.xml") },
+            parent?.let { File(File(File(File(it, "ES-DE"), "gamelists"), esdeSystem), "gamelist.xml") },
+            File(File(File(rootDir, "gamelists"), esdeSystem), "gamelist.xml")
+        )
+        val xmlFile = candidates.firstOrNull { it.isFile && it.canRead() && it.length() in 1L..MAX_GAMELIST_BYTES }
+            ?: return emptyMap()
+        val xmlText = runCatching { xmlFile.readText(Charsets.UTF_8) }.getOrNull() ?: return emptyMap()
+        return EsdeGamelistParser.buildLookupMap(EsdeGamelistParser.parse(xmlText))
+    }
+
+    private fun loadSafGamelistLookup(
+        rootDoc: DocumentFile,
+        consoleDir: DocumentFile,
+        esdeSystem: String
+    ): Map<String, EsdeGamelistEntry> {
+        val xmlDoc = runCatching {
+            consoleDir.findFile("gamelist.xml")?.takeIf { it.isFile }
+                ?: rootDoc.findFile("gamelists")
+                    ?.takeIf { it.isDirectory }
+                    ?.findFile(esdeSystem)
+                    ?.takeIf { it.isDirectory }
+                    ?.findFile("gamelist.xml")
+                    ?.takeIf { it.isFile }
+        }.getOrNull() ?: return emptyMap()
+        if (xmlDoc.length() > MAX_GAMELIST_BYTES) return emptyMap()
+        val xmlText = runCatching {
+            context.contentResolver.openInputStream(xmlDoc.uri)
+                ?.bufferedReader(Charsets.UTF_8)
+                ?.use { it.readText() }
+        }.getOrNull() ?: return emptyMap()
+        return EsdeGamelistParser.buildLookupMap(EsdeGamelistParser.parse(xmlText))
+    }
+
+    private fun resolveGamelistMediaUri(
+        baseDirs: List<File>,
+        rawPath: String?
+    ): String? {
+        if (rawPath.isNullOrBlank() || baseDirs.isEmpty()) return null
+        val cleaned = rawPath.trim().replace('\\', '/')
+        val candidateFile = if (cleaned.startsWith("/")) {
+            File(cleaned).takeIf { it.isFile && it.canRead() }
+        } else {
+            val rel = cleaned.removePrefix("./")
+            baseDirs.firstNotNullOfOrNull { base ->
+                val resolved = runCatching { File(base, rel).canonicalFile }.getOrNull()
+                resolved?.takeIf { it.isFile && it.canRead() }
+            }
+        }
+        return candidateFile?.let { StorageUriUtils.fileToUriString(it) }
+    }
+
+    companion object {
+        private const val MAX_GAMELIST_BYTES = 8L * 1024L * 1024L
     }
 
     private fun scanConsoleDirectory(

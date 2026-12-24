@@ -96,7 +96,7 @@ class LauncherSessionCoordinator(
     init {
         scope.launch {
             inputRouter.events.collect { routed ->
-                handleCommand(routed.command)
+                handleCommand(routed.command, routed.isRepeat)
             }
         }
     }
@@ -241,7 +241,7 @@ class LauncherSessionCoordinator(
         _whatsNewDismissedEvents.tryEmit(Unit)
     }
 
-    private fun handleCommand(command: ControllerCommand) {
+    private fun handleCommand(command: ControllerCommand, isRepeat: Boolean = false) {
         if (_whatsNewSection.value != null) {
             when (command) {
                 ControllerCommand.CONFIRM -> {
@@ -291,7 +291,7 @@ class LauncherSessionCoordinator(
 
         // Trap background navigation while the slide-out Quick Android Panel is open.
         if (_isQuickPanelOpen.value) {
-            handleQuickPanelCommand(command)
+            handleQuickPanelCommand(command, isRepeat)
             return
         }
 
@@ -338,13 +338,15 @@ class LauncherSessionCoordinator(
         }
     }
 
-    private fun handleQuickPanelCommand(command: ControllerCommand) {
+    private fun handleQuickPanelCommand(command: ControllerCommand, isRepeat: Boolean = false) {
         if (command == ControllerCommand.BACK) {
             setQuickPanelOpen(false)
             return
         }
         if (command == ControllerCommand.TRIGGER_L2 || command == ControllerCommand.TRIGGER_R2) {
-            swapLeftBladeTab()
+            if (!isRepeat) {
+                swapLeftBladeTab()
+            }
             return
         }
 

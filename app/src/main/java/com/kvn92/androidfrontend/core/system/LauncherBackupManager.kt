@@ -23,6 +23,7 @@ import com.kvn92.androidfrontend.data.local.entity.EmulatorProfileEntity
 import com.kvn92.androidfrontend.data.model.ConsoleThemePack
 import com.kvn92.androidfrontend.data.model.HeroStageMode
 import com.kvn92.androidfrontend.data.model.LayoutDensityPreset
+import com.kvn92.androidfrontend.data.model.RomDownloadTarget
 import com.kvn92.androidfrontend.data.model.ScreenModePreference
 import com.kvn92.androidfrontend.data.model.UiSoundPack
 import kotlinx.coroutines.Dispatchers
@@ -46,7 +47,8 @@ data class BackupPreferencesSnapshot(
     val layoutDensity: String = LayoutDensityPreset.BALANCED.name,
     val heroStageMode: String = HeroStageMode.FULL.name,
     val bundleSavesWithBackup: Boolean = true,
-    val immersiveModeEnabled: Boolean = true
+    val immersiveModeEnabled: Boolean = true,
+    val romDownloadTarget: String = RomDownloadTarget.INTERNAL.name
 )
 
 data class BackupGameMetadata(
@@ -152,7 +154,8 @@ object LauncherBackupCodec {
                 "layoutDensity" to payload.preferences.layoutDensity,
                 "heroStageMode" to payload.preferences.heroStageMode,
                 "bundleSavesWithBackup" to payload.preferences.bundleSavesWithBackup,
-                "immersiveModeEnabled" to payload.preferences.immersiveModeEnabled
+                "immersiveModeEnabled" to payload.preferences.immersiveModeEnabled,
+                "romDownloadTarget" to payload.preferences.romDownloadTarget
             ),
             "emulatorDefaults" to payload.emulatorDefaults,
             "games" to payload.games.map { game ->
@@ -239,7 +242,8 @@ object LauncherBackupCodec {
             layoutDensity = prefsObj.str("layoutDensity") ?: LayoutDensityPreset.BALANCED.name,
             heroStageMode = prefsObj.str("heroStageMode") ?: HeroStageMode.FULL.name,
             bundleSavesWithBackup = prefsObj.boolVal("bundleSavesWithBackup") ?: true,
-            immersiveModeEnabled = prefsObj.boolVal("immersiveModeEnabled") ?: true
+            immersiveModeEnabled = prefsObj.boolVal("immersiveModeEnabled") ?: true,
+            romDownloadTarget = prefsObj.str("romDownloadTarget") ?: RomDownloadTarget.INTERNAL.name
         )
 
         val emulatorDefaults = root.obj("emulatorDefaults")
@@ -421,6 +425,10 @@ class LauncherBackupManager(
                 preferencesDataSource.setHeroStageMode(restoredHero)
                 preferencesDataSource.setBundleSavesWithBackup(payload.preferences.bundleSavesWithBackup)
                 preferencesDataSource.setImmersiveModeEnabled(payload.preferences.immersiveModeEnabled)
+                val restoredDownloadTarget = RomDownloadTarget.entries.firstOrNull {
+                    it.name == payload.preferences.romDownloadTarget
+                } ?: existingPrefs.romDownloadTarget
+                preferencesDataSource.setRomDownloadTarget(restoredDownloadTarget)
 
                 if (existingPrefs.rommBaseUrl.isBlank() && payload.preferences.rommBaseUrl.isNotBlank()) {
                     preferencesDataSource.setRommConfig(payload.preferences.rommBaseUrl, existingPrefs.rommApiToken)
@@ -589,7 +597,8 @@ class LauncherBackupManager(
                 layoutDensity = prefs.layoutDensity.name,
                 heroStageMode = prefs.heroStageMode.name,
                 bundleSavesWithBackup = prefs.bundleSavesWithBackup,
-                immersiveModeEnabled = prefs.immersiveModeEnabled
+                immersiveModeEnabled = prefs.immersiveModeEnabled,
+                romDownloadTarget = prefs.romDownloadTarget.name
             ),
             emulatorDefaults = emulatorDefaults,
             games = games.map { game ->

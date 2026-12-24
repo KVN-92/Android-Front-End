@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -133,5 +134,112 @@ class ControllerInputRouterTest {
         assertEquals(true, router.emitHardware(ControllerCommand.MOVE_RIGHT, InputSource.HARDWARE_KEY))
         now += 40L
         assertEquals(true, router.emitHardware(ControllerCommand.MOVE_RIGHT, InputSource.HARDWARE_KEY))
+    }
+
+    @Test
+    fun hardwareDpadHold_emitsImmediateStepSuppressesOsRepeatAcceleratesAndStopsOnRelease() = runTest {
+        val router = ControllerInputRouter(clockMs = { testScheduler.currentTime })
+        val received = mutableListOf<com.kvn92.androidfrontend.core.input.RoutedInputEvent>()
+        val collectJob = async(start = CoroutineStart.UNDISPATCHED) {
+            router.events.collect { received.add(it) }
+        }
+
+        // Initial key press emits 1 non-repeat event immediately.
+        assertEquals(
+            true,
+            router.handleKeyCommand(
+                command = ControllerCommand.MOVE_DOWN,
+                isDown = true,
+                isRelease = false,
+                repeatCount = 0,
+                scope = backgroundScope
+            )
+        )
+        testScheduler.runCurrent()
+        assertEquals(1, received.size)
+        assertEquals(false, received[0].isRepeat)
+
+        // OS flat auto-repeat (repeatCount > 0) is swallowed when coroutine scope drives acceleration.
+        assertEquals(
+            true,
+            router.handleKeyCommand(
+                command = ControllerCommand.MOVE_DOWN,
+                isDown = true,
+                isRelease = false,
+                repeatCount = 1,
+                scope = backgroundScope
+            )
+        )
+        testScheduler.runCurrent()
+        assertEquals(1, received.size)
+
+        // Advance past initial 300ms delay -> first repeat arrives.
+        testScheduler.advanceTimeBy(301L)
+        testScheduler.runCurrent()
+        assertEquals(2, received.size)
+        assertEquals(true, received[1].isRepeat)
+
+        // Advance well into Stage 3 glide -> many rapid repeat events emitted.
+        testScheduler.advanceTimeBy(1200L)
+        testScheduler.runCurrent()
+        val countAtRelease = received.size
+        assertTrue("Expected accelerated repeats during hold, got $countAtRelease", countAtRelease >= 10)
+
+        // Releasing stops repeats immediately.
+        assertEquals(
+            true,
+            router.handleKeyCommand(
+                command = ControllerCommand.MOVE_DOWN,
+                isDown = false,
+                isRelease = true,
+                repeatCount = 0,
+                scope = backgroundScope
+            )
+        )
+        testScheduler.advanceTimeBy(600L)
+        testScheduler.runCurrent()
+        assertEquals(countAtRelease, received.size)
+        collectJob.cancel()
+    }
+
+    @Test
+    fun virtualButtonHold_acceleratesDpadAndTriggerAndStopsOnRelease() = runTest {
+        val router = ControllerInputRouter(clockMs = { testScheduler.currentTime })
+        val received = mutableListOf<com.kvn92.androidfrontend.core.input.RoutedInputEvent>()
+        val collectJob = async(start = CoroutineStart.UNDISPATCHED) {
+            router.events.collect { received.add(it) }
+        }
+
+        // Virtual trigger hold (R2)
+        router.onVirtualButtonPress(ControllerCommand.TRIGGER_R2, backgroundScope)
+        testScheduler.runCurrent()
+        assertEquals(1, received.size)
+        assertEquals(ControllerCommand.TRIGGER_R2, received[0].command)
+        assertEquals(false, received[0].isRepeat)
+
+        testScheduler.advanceTimeBy(321L)
+        testScheduler.runCurrent()
+        assertEquals(2, received.size)
+        assertEquals(true, received[1].isRepeat)
+
+        router.onVirtualButtonRelease(ControllerCommand.TRIGGER_R2)
+        testScheduler.advanceTimeBy(500L)
+        testScheduler.runCurrent()
+        assertEquals(2, received.size)
+
+        // Virtual D-pad hold (MOVE_DOWN)
+        router.onVirtualButtonPress(ControllerCommand.MOVE_DOWN, backgroundScope)
+        testScheduler.runCurrent()
+        assertEquals(3, received.size)
+        testScheduler.advanceTimeBy(1500L)
+        testScheduler.runCurrent()
+        val afterDpadHold = received.size
+        assertTrue("Expected accelerated virtual D-pad repeats, got $afterDpadHold", afterDpadHold >= 12)
+
+        router.onVirtualButtonRelease(ControllerCommand.MOVE_DOWN)
+        testScheduler.advanceTimeBy(500L)
+        testScheduler.runCurrent()
+        assertEquals(afterDpadHold, received.size)
+        collectJob.cancel()
     }
 }

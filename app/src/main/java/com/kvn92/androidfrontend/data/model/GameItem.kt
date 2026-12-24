@@ -27,7 +27,9 @@ data class GameItem(
     val notes: String = "",
     val clearLogoUrl: String? = null,
     val screenshotUrl: String? = null,
-    val videoUriOverride: String? = null
+    val videoUriOverride: String? = null,
+    val storageSource: String = GameStorageSource.INTERNAL,
+    val isStorageOffline: Boolean = false
 ) {
     val displayTitle: String
         get() = customTitle?.takeIf { it.isNotBlank() } ?: title

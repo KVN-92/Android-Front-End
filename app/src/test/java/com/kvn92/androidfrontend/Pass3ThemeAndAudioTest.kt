@@ -15,10 +15,10 @@ import kotlin.math.abs
 class Pass3ThemeAndAudioTest {
 
     @Test
-    fun `console palette covers all 20 built-in platforms custom romm ids and null`() {
+    fun `console palette covers all 52 built-in platforms custom romm ids and null`() {
         val catalog = BuiltInConsoleCatalog()
         val specs = catalog.allSpecs()
-        assertEquals(20, specs.size)
+        assertEquals(52, specs.size)
 
         specs.forEach { spec ->
             val style = ConsolePlatformPalette.forConsoleId(spec.info.id)
@@ -32,12 +32,12 @@ class Pass3ThemeAndAudioTest {
         val rommMapped = ConsolePlatformPalette.forConsoleId("romm_snes")
         assertEquals("SNES", rommMapped.monogram)
 
-        val custom = ConsolePlatformPalette.forConsoleId("romm_wonderswan")
+        val custom = ConsolePlatformPalette.forConsoleId("romm_vectrex")
         assertTrue(custom.primaryAccent.alpha > 0f)
         assertTrue(custom.secondaryAccent.alpha > 0f)
         assertTrue(custom.eraLabel.isNotBlank())
         assertTrue(custom.monogram.isNotBlank())
-        assertEquals("WOND", custom.monogram)
+        assertEquals("VECT", custom.monogram)
 
         assertEquals(ConsolePlatformPalette.defaultStyle, ConsolePlatformPalette.forConsoleId(null))
         assertEquals(ConsolePlatformPalette.defaultStyle, ConsolePlatformPalette.forConsoleId("   "))

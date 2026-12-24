@@ -1,6 +1,9 @@
 package com.kvn92.androidfrontend.ui.screens
 
+import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -16,6 +19,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,6 +33,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -38,6 +44,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import com.kvn92.androidfrontend.core.system.InstalledAppInfo
 import com.kvn92.androidfrontend.data.model.AppsGridLayoutMath
+import com.kvn92.androidfrontend.ui.components.AlphabetFastScrollBar
 import com.kvn92.androidfrontend.ui.components.AppActionMenuDialog
 import com.kvn92.androidfrontend.ui.components.AppShortcutCard
 import com.kvn92.androidfrontend.ui.components.StylizedPageTitle
@@ -50,6 +57,7 @@ import com.kvn92.androidfrontend.viewmodel.AppsUiState
 fun AppsScreen(
     uiState: AppsUiState,
     onAppClick: (Int) -> Unit,
+    onSelectAlphabetBucket: (Char) -> Unit = {},
     onAppLaunchFromMenu: (InstalledAppInfo) -> Unit = {},
     onTogglePinToHome: (InstalledAppInfo) -> Unit = {},
     onToggleAppInCollection: (collectionId: String, packageName: String) -> Unit = { _, _ -> },
@@ -67,14 +75,22 @@ fun AppsScreen(
     var displayPage by remember(uiState.activeFilter, totalPages) {
         mutableIntStateOf(focusedPage)
     }
+    var lastPageChangeMs by remember { mutableLongStateOf(0L) }
+    var skipPageAnimation by remember { mutableStateOf(false) }
+
     LaunchedEffect(focusedPage) {
-        displayPage = focusedPage
+        if (focusedPage != displayPage) {
+            val now = SystemClock.uptimeMillis()
+            skipPageAnimation = uiState.alphabetBar.isFocused || (lastPageChangeMs > 0L && now - lastPageChangeMs < 220L)
+            lastPageChangeMs = now
+            displayPage = focusedPage
+        }
     }
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 14.dp, vertical = 8.dp)
+            .padding(start = 14.dp, end = if (uiState.alphabetBar.visible) 6.dp else 14.dp, top = 8.dp, bottom = 8.dp)
     ) {
         Column(
             modifier = Modifier.fillMaxSize(),
@@ -85,18 +101,30 @@ fun AppsScreen(
                 accentColor = accent,
                 trailing = if (!uiState.isLoading && totalPages > 1) {
                     {
+                        val maxDots = 9
+                        val dotRange = if (totalPages <= maxDots) {
+                            0 until totalPages
+                        } else {
+                            val half = maxDots / 2
+                            val start = (displayPage - half).coerceIn(0, totalPages - maxDots)
+                            start until (start + maxDots)
+                        }
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            for (p in 0 until totalPages) {
+                            for (p in dotRange) {
                                 val selected = p == displayPage
                                 Box(
                                     modifier = Modifier
                                         .size(if (selected) 8.dp else 6.dp)
                                         .clip(CircleShape)
                                         .background(if (selected) accent else LauncherColors.TextMuted.copy(alpha = 0.45f))
-                                        .clickable { displayPage = p }
+                                        .clickable {
+                                            skipPageAnimation = false
+                                            lastPageChangeMs = SystemClock.uptimeMillis()
+                                            displayPage = p
+                                        }
                                 )
                             }
                             Text(
@@ -142,85 +170,109 @@ fun AppsScreen(
                     }
                 }
                 else -> {
-                    BoxWithConstraints(
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .weight(1f)
-                            .pointerInput(totalPages, displayPage) {
-                                var dragAccum = 0f
-                                detectVerticalDragGestures(
-                                    onDragStart = { dragAccum = 0f },
-                                    onVerticalDrag = { _, dragAmount -> dragAccum += dragAmount },
-                                    onDragEnd = {
-                                        if (dragAccum < -42f && displayPage < totalPages - 1) {
-                                            displayPage += 1
-                                        } else if (dragAccum > 42f && displayPage > 0) {
-                                            displayPage -= 1
-                                        }
-                                    }
-                                )
-                            }
+                            .weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        val spacingDp = 8f
-                        // Reserve padding so focused card lift/glow border is never clipped.
-                        val innerPaddingDp = 6f
-                        val metrics = AppsGridLayoutMath.computeMetrics(
-                            viewportHeightDp = maxHeight.value,
-                            spacingDp = spacingDp,
-                            innerPaddingDp = innerPaddingDp
-                        )
+                        BoxWithConstraints(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .pointerInput(totalPages, displayPage) {
+                                    var dragAccum = 0f
+                                    detectVerticalDragGestures(
+                                        onDragStart = { dragAccum = 0f },
+                                        onVerticalDrag = { _, dragAmount -> dragAccum += dragAmount },
+                                        onDragEnd = {
+                                            if (dragAccum < -42f && displayPage < totalPages - 1) {
+                                                skipPageAnimation = false
+                                                lastPageChangeMs = SystemClock.uptimeMillis()
+                                                displayPage += 1
+                                            } else if (dragAccum > 42f && displayPage > 0) {
+                                                skipPageAnimation = false
+                                                lastPageChangeMs = SystemClock.uptimeMillis()
+                                                displayPage -= 1
+                                            }
+                                        }
+                                    )
+                                }
+                        ) {
+                            val spacingDp = 8f
+                            // Reserve padding so focused card lift/glow border is never clipped.
+                            val innerPaddingDp = 6f
+                            val metrics = AppsGridLayoutMath.computeMetrics(
+                                viewportHeightDp = maxHeight.value,
+                                spacingDp = spacingDp,
+                                innerPaddingDp = innerPaddingDp
+                            )
 
-                        AnimatedContent(
-                            targetState = displayPage,
-                            transitionSpec = {
-                                val movingDown = targetState > initialState
-                                (fadeIn(tween(150)) + slideInVertically(tween(180)) { h ->
-                                    if (movingDown) h / 5 else -h / 5
-                                }).togetherWith(
-                                    fadeOut(tween(110)) + slideOutVertically(tween(140)) { h ->
-                                        if (movingDown) -h / 6 else h / 6
+                            AnimatedContent(
+                                targetState = displayPage,
+                                transitionSpec = {
+                                    if (skipPageAnimation || uiState.alphabetBar.isFocused) {
+                                        EnterTransition.None togetherWith ExitTransition.None
+                                    } else {
+                                        val movingDown = targetState > initialState
+                                        (fadeIn(tween(150)) + slideInVertically(tween(180)) { h ->
+                                            if (movingDown) h / 5 else -h / 5
+                                        }).togetherWith(
+                                            fadeOut(tween(110)) + slideOutVertically(tween(140)) { h ->
+                                                if (movingDown) -h / 6 else h / 6
+                                            }
+                                        )
                                     }
-                                )
-                            },
-                            modifier = Modifier.fillMaxSize(),
-                            label = "appsPagedGridTransition"
-                        ) { page ->
-                            val startIndex = AppsGridLayoutMath.pageStartIndex(page)
-                            val pageApps = uiState.filteredApps.drop(startIndex).take(itemsPerPage)
+                                },
+                                modifier = Modifier.fillMaxSize(),
+                                label = "appsPagedGridTransition"
+                            ) { page ->
+                                val startIndex = AppsGridLayoutMath.pageStartIndex(page)
+                                val pageApps = uiState.filteredApps.drop(startIndex).take(itemsPerPage)
 
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(vertical = innerPaddingDp.dp, horizontal = 2.dp),
-                                verticalArrangement = Arrangement.spacedBy(spacingDp.dp)
-                            ) {
-                                for (row in 0 until rows) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(metrics.tileHeightDp.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(spacingDp.dp)
-                                    ) {
-                                        for (col in 0 until columns) {
-                                            val localIndex = row * columns + col
-                                            val app = pageApps.getOrNull(localIndex)
-                                            if (app != null) {
-                                                val globalIndex = startIndex + localIndex
-                                                AppShortcutCard(
-                                                    appInfo = app,
-                                                    focused = globalIndex == uiState.focusedIndex,
-                                                    onClick = { onAppClick(globalIndex) },
-                                                    tileHeight = metrics.tileHeightDp.dp,
-                                                    cleanConsoleTile = true,
-                                                    modifier = Modifier.weight(1f)
-                                                )
-                                            } else {
-                                                Spacer(modifier = Modifier.weight(1f))
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(vertical = innerPaddingDp.dp, horizontal = 2.dp),
+                                    verticalArrangement = Arrangement.spacedBy(spacingDp.dp)
+                                ) {
+                                    for (row in 0 until rows) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(metrics.tileHeightDp.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(spacingDp.dp)
+                                        ) {
+                                            for (col in 0 until columns) {
+                                                val localIndex = row * columns + col
+                                                val app = pageApps.getOrNull(localIndex)
+                                                if (app != null) {
+                                                    val globalIndex = startIndex + localIndex
+                                                    AppShortcutCard(
+                                                        appInfo = app,
+                                                        focused = !uiState.alphabetBar.isFocused && globalIndex == uiState.focusedIndex,
+                                                        onClick = { onAppClick(globalIndex) },
+                                                        tileHeight = metrics.tileHeightDp.dp,
+                                                        cleanConsoleTile = true,
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                } else {
+                                                    Spacer(modifier = Modifier.weight(1f))
+                                                }
                                             }
                                         }
                                     }
                                 }
                             }
+                        }
+
+                        if (uiState.alphabetBar.visible) {
+                            AlphabetFastScrollBar(
+                                state = uiState.alphabetBar,
+                                accentColor = accent,
+                                onSelectBucket = onSelectAlphabetBucket,
+                                modifier = Modifier.fillMaxHeight()
+                            )
                         }
                     }
                 }

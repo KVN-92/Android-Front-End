@@ -93,6 +93,7 @@ object EsdeNaming {
         return when (cleaned) {
             "3ds" -> "n3ds"
             "sms" -> "mastersystem"
+            "sg1000" -> "sg-1000"
             else -> cleaned.replace(NON_SLUG_CHARS, "").ifBlank { "misc" }
         }
     }
@@ -176,6 +177,42 @@ object StorageUriUtils {
     fun isContentUri(uri: String?): Boolean =
         !uri.isNullOrBlank() && uri.startsWith("content://")
 
+    fun resolveDirectFileFromSafTreeUri(
+        uriString: String?,
+        primaryExternalRootPath: String = "/storage/emulated/0",
+        storageBasePath: String = "/storage"
+    ): File? {
+        if (uriString.isNullOrBlank()) return null
+        if (!uriString.startsWith("content://com.android.externalstorage.documents/tree/")) return null
+        val treePart = uriString
+            .substringAfter("/tree/", missingDelimiterValue = "")
+            .substringBefore("/document/")
+            .substringBefore('?')
+            .substringBefore('#')
+        if (treePart.isBlank()) return null
+
+        val decoded = runCatching {
+            URLDecoder.decode(treePart, Charsets.UTF_8.name())
+        }.getOrNull()?.trim() ?: return null
+        val colonIdx = decoded.indexOf(':')
+        if (colonIdx <= 0) return null
+
+        val volumeId = decoded.substring(0, colonIdx)
+        val rawRelative = decoded.substring(colonIdx + 1).trim('/')
+        if (volumeId.contains('/') || volumeId.contains('\\') || volumeId == "." || volumeId == ".." || volumeId.contains("..")) {
+            return null
+        }
+        val segments = if (rawRelative.isEmpty()) emptyList() else rawRelative.split('/')
+        if (segments.any { it == ".." || it.contains('\\') }) return null
+
+        val baseDir = if (volumeId.equals("primary", ignoreCase = true)) {
+            File(primaryExternalRootPath)
+        } else {
+            File(File(storageBasePath), volumeId)
+        }
+        return if (rawRelative.isEmpty()) baseDir else File(baseDir, rawRelative)
+    }
+
     fun shortTreeLabel(uriString: String?): String {
         if (uriString.isNullOrBlank()) return ""
         val decoded = runCatching {
@@ -199,6 +236,13 @@ sealed interface ResolvedArtTarget {
     data class DirectDir(val dir: File) : ResolvedArtTarget
     data class AppPrivateFallback(val dir: File) : ResolvedArtTarget
 }
+
+data class RomScanRoot(
+    val source: String,
+    val folder: ResolvedFolder,
+    val rawUri: String,
+    val directSiblingMediaDirs: List<File> = emptyList()
+)
 
 /**
  * Owns creation, permission checking, and default-vs-custom resolution for `/storage/emulated/0/ConsoleFrontEnd/`
@@ -248,13 +292,6 @@ class AppStorageManager(
                 val esdeSystem = spec.esdeFolderName
                 val sysRomDir = File(romsDir, esdeSystem)
                 if (!sysRomDir.exists()) sysRomDir.mkdirs()
-
-                val sysMediaDir = File(mediaRootDir, esdeSystem)
-                if (!sysMediaDir.exists()) sysMediaDir.mkdirs()
-                AppStorageLayout.esdePrecreatedSystemMediaDirs.forEach { mediaType ->
-                    val mediaDir = File(sysMediaDir, mediaType)
-                    if (!mediaDir.exists()) mediaDir.mkdirs()
-                }
             }
 
             val nomedia = File(mediaRootDir, AppStorageLayout.NOMEDIA_FILE_NAME)
@@ -272,9 +309,123 @@ class AppStorageManager(
         _storageState.value = buildSnapshot()
     }
 
+    fun discoverSiblingMediaDirs(romRootDir: File): List<File> {
+        val parent = romRootDir.parentFile
+        val candidates = listOfNotNull(
+            parent?.let { File(it, AppStorageLayout.SUBDIR_DOWNLOADED_MEDIA) },
+            parent?.let { File(File(it, "ES-DE"), AppStorageLayout.SUBDIR_DOWNLOADED_MEDIA) },
+            File(romRootDir, AppStorageLayout.SUBDIR_DOWNLOADED_MEDIA),
+            File(romRootDir, "media")
+        )
+        val seen = HashSet<String>()
+        return candidates.filter { dir ->
+            dir.exists() && dir.isDirectory && seen.add(
+                runCatching { dir.canonicalPath }.getOrDefault(dir.absolutePath)
+            )
+        }
+    }
+
+    fun resolveFolderForUri(uriString: String): ResolvedFolder {
+        if (StorageUriUtils.isFileUri(uriString)) {
+            val file = StorageUriUtils.fileFromUriString(uriString)
+            if (file != null) return ResolvedFolder.DirectDir(file)
+        }
+        if (hasAllFilesAccess()) {
+            val direct = StorageUriUtils.resolveDirectFileFromSafTreeUri(uriString)
+            if (direct != null && direct.exists() && direct.isDirectory && direct.canRead()) {
+                return ResolvedFolder.DirectDir(direct)
+            }
+        }
+        return ResolvedFolder.SafTree(uriString)
+    }
+
+    fun resolveAllScanRoots(
+        primaryRomUri: String?,
+        secondaryRomUri: String?
+    ): List<RomScanRoot> {
+        val roots = mutableListOf<RomScanRoot>()
+        val seenKeys = HashSet<String>()
+
+        fun canonicalKey(folder: ResolvedFolder, rawUri: String): String = when (folder) {
+            is ResolvedFolder.DirectDir -> "dir:${runCatching { folder.dir.canonicalPath }.getOrDefault(folder.dir.absolutePath)}"
+            is ResolvedFolder.SafTree -> "saf:$rawUri"
+        }
+
+        // Primary / Internal root
+        val primaryFolder = if (!primaryRomUri.isNullOrBlank()) {
+            resolveFolderForUri(primaryRomUri)
+        } else {
+            resolveEffectiveRomFolder(null)
+        }
+        if (primaryFolder != null) {
+            val rawUri = when {
+                !primaryRomUri.isNullOrBlank() -> primaryRomUri
+                primaryFolder is ResolvedFolder.DirectDir -> StorageUriUtils.fileToUriString(primaryFolder.dir)
+                else -> ""
+            }
+            val siblings = if (primaryFolder is ResolvedFolder.DirectDir) {
+                discoverSiblingMediaDirs(primaryFolder.dir)
+            } else {
+                emptyList()
+            }
+            seenKeys.add(canonicalKey(primaryFolder, rawUri))
+            roots.add(
+                RomScanRoot(
+                    source = com.kvn92.androidfrontend.data.model.GameStorageSource.INTERNAL,
+                    folder = primaryFolder,
+                    rawUri = rawUri,
+                    directSiblingMediaDirs = siblings
+                )
+            )
+        }
+
+        // Secondary / SD card root
+        if (!secondaryRomUri.isNullOrBlank()) {
+            val secondaryFolder = resolveFolderForUri(secondaryRomUri)
+            val key = canonicalKey(secondaryFolder, secondaryRomUri)
+            if (seenKeys.add(key)) {
+                val siblings = if (secondaryFolder is ResolvedFolder.DirectDir) {
+                    discoverSiblingMediaDirs(secondaryFolder.dir)
+                } else {
+                    emptyList()
+                }
+                roots.add(
+                    RomScanRoot(
+                        source = com.kvn92.androidfrontend.data.model.GameStorageSource.SECONDARY,
+                        folder = secondaryFolder,
+                        rawUri = secondaryRomUri,
+                        directSiblingMediaDirs = siblings
+                    )
+                )
+            }
+        }
+
+        return roots
+    }
+
+    fun resolveDownloadTarget(
+        primaryRomUri: String?,
+        secondaryRomUri: String?,
+        target: com.kvn92.androidfrontend.data.model.RomDownloadTarget
+    ): Pair<String, String>? {
+        if (target == com.kvn92.androidfrontend.data.model.RomDownloadTarget.SECONDARY_SD &&
+            !secondaryRomUri.isNullOrBlank()
+        ) {
+            val folder = resolveFolderForUri(secondaryRomUri)
+            val resolvedUri = if (folder is ResolvedFolder.DirectDir && folder.dir.exists() && folder.dir.canWrite()) {
+                StorageUriUtils.fileToUriString(folder.dir)
+            } else {
+                secondaryRomUri
+            }
+            return resolvedUri to com.kvn92.androidfrontend.data.model.GameStorageSource.SECONDARY
+        }
+        val primaryUri = resolveEffectiveRomFolderUri(primaryRomUri) ?: return null
+        return primaryUri to com.kvn92.androidfrontend.data.model.GameStorageSource.INTERNAL
+    }
+
     fun resolveEffectiveRomFolder(customRomUri: String?): ResolvedFolder? {
         if (!customRomUri.isNullOrBlank()) {
-            return ResolvedFolder.SafTree(customRomUri)
+            return resolveFolderForUri(customRomUri)
         }
         if (hasAllFilesAccess() && ensureAppFoldersCreated()) {
             val romsDir = File(appRootDir(), AppStorageLayout.SUBDIR_ROMS)

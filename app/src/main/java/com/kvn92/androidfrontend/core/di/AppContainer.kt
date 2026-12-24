@@ -267,6 +267,20 @@ class AppContainer(context: Context) {
         appScope.launch(Dispatchers.IO) {
             appStorageManager.ensureAppFoldersCreated()
             settingsViewModel.refreshArtworkCacheStats()
+            runSilentStartupScan()
+        }
+    }
+
+    private suspend fun runSilentStartupScan() {
+        runCatching {
+            val prefs = preferencesDataSource.preferencesFlow.first()
+            val roots = appStorageManager.resolveAllScanRoots(
+                primaryRomUri = prefs.romRootFolderUri,
+                secondaryRomUri = prefs.secondaryRomFolderUri
+            )
+            if (roots.isNotEmpty()) {
+                safRomScanner.scanConfiguredFolder()
+            }
         }
     }
 
@@ -286,6 +300,7 @@ class AppContainer(context: Context) {
     init {
         appScope.launch(Dispatchers.IO) {
             appStorageManager.ensureAppFoldersCreated()
+            runSilentStartupScan()
         }
 
         appScope.launch {

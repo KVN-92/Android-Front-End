@@ -52,6 +52,12 @@ class PlaySessionTrackerTest {
         ) = Unit
         override suspend fun setVideoOverride(gameId: String, videoUri: String?) = Unit
         override suspend fun updateRomUri(gameId: String, romUri: String?) = Unit
+        override suspend fun updateRomLocation(
+            gameId: String,
+            romUri: String?,
+            storageSource: String,
+            isStorageOffline: Boolean
+        ) = Unit
         override suspend fun restoreUserProgress(
             gameId: String,
             isFavorite: Boolean,

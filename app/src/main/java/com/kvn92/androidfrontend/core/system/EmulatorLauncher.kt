@@ -16,6 +16,11 @@ import com.kvn92.androidfrontend.data.remote.impl.BuiltInConsoleCatalog
 
 sealed interface EmulatorLaunchResult {
     data class Launched(val emulatorName: String, val packageName: String) : EmulatorLaunchResult
+    data class OpenedAppFallback(
+        val emulatorName: String,
+        val packageName: String,
+        val tipMessage: String
+    ) : EmulatorLaunchResult
     data class NotInstalled(val consoleName: String, val suggestedEmulators: List<String>) : EmulatorLaunchResult
     data class Failed(val message: String) : EmulatorLaunchResult
 }
@@ -54,6 +59,12 @@ class EmulatorLauncher(
     }
 
     suspend fun launchGame(game: GameItem, overrideRomUri: String? = null): EmulatorLaunchResult {
+        if (game.isStorageOffline) {
+            return EmulatorLaunchResult.Failed(
+                "${game.displayTitle} is stored on your SD card. Insert the SD card to play."
+            )
+        }
+
         val romUriString = overrideRomUri?.takeIf { it.isNotBlank() } ?: game.romUri
         if (romUriString.isNullOrBlank()) {
             return EmulatorLaunchResult.Failed("No ROM file path is linked to ${game.displayTitle}.")
@@ -109,10 +120,20 @@ class EmulatorLauncher(
             installedProfile.displayName
         }
 
-        val primaryIntent = buildPrimaryIntent(installedProfile, meta, shareableUri, rawFilePath, game.displayTitle)
-        grantUriSafely(installedProfile.packageName, shareableUri)
+        val primaryIntent = buildPrimaryIntent(
+            profile = installedProfile,
+            meta = meta,
+            shareableUri = shareableUri,
+            rawFilePath = rawFilePath,
+            romUriString = romUriString,
+            title = game.displayTitle
+        )
+        val targetPackage = primaryIntent?.component?.packageName
+            ?: primaryIntent?.`package`
+            ?: installedProfile.packageName
+        grantUriSafely(targetPackage, shareableUri)
 
-        val primaryStarted = runCatching {
+        val primaryStarted = primaryIntent != null && runCatching {
             context.startActivity(primaryIntent)
             true
         }.getOrDefault(false)
@@ -120,11 +141,11 @@ class EmulatorLauncher(
         if (primaryStarted) {
             return EmulatorLaunchResult.Launched(
                 emulatorName = launchLabel,
-                packageName = installedProfile.packageName
+                packageName = targetPackage
             )
         }
 
-        // Safe fallback: ACTION_VIEW scoped to the target package with read grant.
+        // Tier-2 fallback: ACTION_VIEW scoped to the target package with read grant.
         val fallbackIntent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(shareableUri, "*/*")
             setPackage(installedProfile.packageName)
@@ -137,10 +158,27 @@ class EmulatorLauncher(
             true
         }.getOrDefault(false)
 
-        return if (fallbackStarted) {
-            EmulatorLaunchResult.Launched(
+        if (fallbackStarted) {
+            return EmulatorLaunchResult.Launched(
                 emulatorName = launchLabel,
                 packageName = installedProfile.packageName
+            )
+        }
+
+        // Tier-3 fallback: open the emulator app directly with a plain-English tip.
+        val openAppIntent = packageManager.getLaunchIntentForPackage(installedProfile.packageName)?.apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val appOpened = openAppIntent != null && runCatching {
+            context.startActivity(openAppIntent)
+            true
+        }.getOrDefault(false)
+
+        return if (appOpened) {
+            EmulatorLaunchResult.OpenedAppFallback(
+                emulatorName = launchLabel,
+                packageName = installedProfile.packageName,
+                tipMessage = "Opened $launchLabel directly — pick ${game.displayTitle} inside the app to finish launching."
             )
         } else {
             EmulatorLaunchResult.Failed(
@@ -189,13 +227,33 @@ class EmulatorLauncher(
         }
     }
 
+    private fun readSmallTextFromUri(romUriString: String, maxBytes: Int): String? = runCatching {
+        val stream = if (StorageUriUtils.isFileUri(romUriString)) {
+            StorageUriUtils.fileFromUriString(romUriString)?.inputStream()
+        } else {
+            context.contentResolver.openInputStream(Uri.parse(romUriString))
+        } ?: return@runCatching null
+
+        stream.use { input ->
+            val buffer = ByteArray(maxBytes)
+            var total = 0
+            while (total < maxBytes) {
+                val read = input.read(buffer, total, maxBytes - total)
+                if (read <= 0) break
+                total += read
+            }
+            if (total == 0) null else String(buffer, 0, total, Charsets.UTF_8)
+        }
+    }.getOrNull()
+
     private fun buildPrimaryIntent(
         profile: EmulatorProfile,
         meta: EmulatorLaunchMeta,
         shareableUri: Uri,
         rawFilePath: String?,
+        romUriString: String,
         title: String
-    ): Intent {
+    ): Intent? {
         val clip = ClipData.newUri(context.contentResolver, title, shareableUri)
         val baseFlags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION
         return when (meta.strategy) {
@@ -244,6 +302,111 @@ class EmulatorLauncher(
                     profile.packageName,
                     profile.activityName ?: "org.ppsspp.ppsspp.PpssppActivity"
                 )
+                data = shareableUri
+                clipData = clip
+                addFlags(baseFlags)
+            }
+            EmulatorLaunchMeta.STRATEGY_MELONDS -> Intent(Intent.ACTION_VIEW).apply {
+                setPackage(profile.packageName)
+                putExtra("PATH", rawFilePath ?: shareableUri.toString())
+                data = shareableUri
+                clipData = clip
+                addFlags(baseFlags)
+            }
+            EmulatorLaunchMeta.STRATEGY_DRASTIC -> Intent(Intent.ACTION_VIEW).apply {
+                setPackage(profile.packageName)
+                putExtra("GAMEPATH", rawFilePath ?: shareableUri.toString())
+                data = shareableUri
+                clipData = clip
+                addFlags(baseFlags)
+            }
+            EmulatorLaunchMeta.STRATEGY_AZAHAR_CITRA -> Intent(Intent.ACTION_VIEW).apply {
+                setPackage(profile.packageName)
+                putExtra("GamePath", rawFilePath ?: shareableUri.toString())
+                data = shareableUri
+                clipData = clip
+                addFlags(baseFlags)
+            }
+            EmulatorLaunchMeta.STRATEGY_M64PLUS -> Intent(Intent.ACTION_VIEW).apply {
+                setPackage(profile.packageName)
+                putExtra("romPath", rawFilePath ?: shareableUri.toString())
+                data = shareableUri
+                clipData = clip
+                addFlags(baseFlags)
+            }
+            EmulatorLaunchMeta.STRATEGY_YABA_SANSHIRO -> Intent(Intent.ACTION_VIEW).apply {
+                setPackage(profile.packageName)
+                putExtra("org.devmiyax.yabasanshioro2.FileNameEx", rawFilePath ?: shareableUri.toString())
+                data = shareableUri
+                clipData = clip
+                addFlags(baseFlags)
+            }
+            EmulatorLaunchMeta.STRATEGY_CEMU -> Intent(Intent.ACTION_VIEW).apply {
+                component = ComponentName(
+                    profile.packageName,
+                    profile.activityName ?: "info.cemu.cemu.emulation.EmulationActivity"
+                )
+                data = shareableUri
+                clipData = clip
+                addFlags(baseFlags)
+            }
+            EmulatorLaunchMeta.STRATEGY_SWITCH -> Intent(Intent.ACTION_VIEW).apply {
+                setPackage(profile.packageName)
+                data = shareableUri
+                clipData = clip
+                addFlags(baseFlags)
+            }
+            EmulatorLaunchMeta.STRATEGY_VITA3K -> {
+                val isVitaShortcut = romUriString.lowercase().endsWith(".psvita") ||
+                    shareableUri.lastPathSegment?.lowercase()?.endsWith(".psvita") == true
+                val titleId = if (isVitaShortcut) {
+                    readSmallTextFromUri(romUriString, maxBytes = 4096)
+                        ?.let(ShortcutRomParser::parseVitaTitleId)
+                } else {
+                    null
+                }
+                if (titleId != null) {
+                    Intent(Intent.ACTION_MAIN).apply {
+                        component = ComponentName(
+                            profile.packageName,
+                            profile.activityName ?: "org.vita3k.emulator.Emulator"
+                        )
+                        putExtra("AppStartParameters", arrayOf("-r", titleId))
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                } else {
+                    Intent(Intent.ACTION_VIEW).apply {
+                        setPackage(profile.packageName)
+                        data = shareableUri
+                        clipData = clip
+                        addFlags(baseFlags)
+                    }
+                }
+            }
+            EmulatorLaunchMeta.STRATEGY_PC_SHORTCUT -> {
+                val spec = readSmallTextFromUri(romUriString, maxBytes = 8192)
+                    ?.let(ShortcutRomParser::parsePcShortcut)
+                val targetPackage = spec?.packageName
+                    ?.takeIf { isPackageInstalled(it) }
+                    ?: profile.packageName
+                val baseIntent = packageManager.getLaunchIntentForPackage(targetPackage)
+                    ?: Intent(Intent.ACTION_VIEW).apply { setPackage(targetPackage) }
+                baseIntent.apply {
+                    spec?.shortcutName?.let { putExtra("shortcut_name", it) }
+                    spec?.containerId?.let { putExtra("container_id", it) }
+                    spec?.steamAppId?.let { putExtra("steam_app_id", it) }
+                    spec?.targetPath?.let { putExtra("target_path", it) }
+                    addFlags(baseFlags)
+                }
+            }
+            EmulatorLaunchMeta.STRATEGY_SCUMMVM -> Intent(Intent.ACTION_VIEW).apply {
+                setPackage(profile.packageName)
+                data = shareableUri
+                clipData = clip
+                addFlags(baseFlags)
+            }
+            EmulatorLaunchMeta.STRATEGY_DOSBOX -> Intent(Intent.ACTION_VIEW).apply {
+                setPackage(profile.packageName)
                 data = shareableUri
                 clipData = clip
                 addFlags(baseFlags)

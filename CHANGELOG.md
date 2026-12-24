@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+- Added **gradual navigation acceleration** when holding the D-pad or analog sticks, plus a far-right **`# / A–Z` alphabet jump bar** (`LT` / `RT` jumps letters) and transparent scroll bar for large Library, Apps, and RomM lists.
+- Added **`UI_GUIDELINES.md`** summarizing design research from classic consoles, handheld systems, and modern emulation frontends to guide future visual redesigns.
+- Added **Internal + SD Card combined library** support: connect an optional **SD Card / Extra ROM Folder** in Settings alongside `/ConsoleFrontEnd/ROMs` (internal copy wins duplicates; removing the SD card keeps play time, favorites, and notes with games dimmed as **SD OFFLINE**), plus a **New Downloads Folder** toggle (Internal or SD Card, saved in backups).
+- Enabled **quiet automatic ROM scanning** on startup and after granting storage access, and stopped pre-creating empty media folders until artwork is actually saved.
+- Added **automatic ES-DE media & `gamelist.xml` import** (box art, fanart, logos, screenshots, videos, manuals, clean titles, descriptions, and release years) from `/ConsoleFrontEnd/` or next to your SD card ROM folder without overwriting your own edits.
+- Expanded built-in support from 20 to **52 ES-DE gaming systems** (with matching colors and RetroAchievements mappings where supported), including PS Vita, PS3, Game Gear, Sega CD, 32X, TurboGrafx-16/CD, Neo Geo, WonderSwan, Atari systems, classic home computers, PICO-8 (`.p8.png`), MS-DOS, ScummVM, and Windows / PC Ports.
+- Expanded **Android emulator presets and launching** across all 52 systems with installed-first cycling, `.psvita` title-ID and PC shortcut support, and a graceful open-emulator fallback tip when direct ROM loading isn't supported.
+
 ## [v0.1.0-alpha.13] - 2026-12-24
 
 - Reorganized the launcher pages to **Library**, **Apps**, **RomM**, **RetroAchievements**, **Downloads**, and **Settings** (removing the old Home and Streaming pages).

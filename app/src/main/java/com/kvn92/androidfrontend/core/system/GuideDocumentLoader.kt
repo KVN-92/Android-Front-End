@@ -143,7 +143,8 @@ class GuideDocumentLoader(
         val cleanConsole = consoleId.lowercase().removePrefix("romm_")
         val esdeSystem = EsdeNaming.systemFolderForConsoleId(consoleId)
         val systemCandidates = listOf(esdeSystem, cleanConsole).distinct()
-        val customMediaUri = preferencesDataSource.preferencesFlow.first().artworkFolderUri?.takeIf { it.isNotBlank() }
+        val prefs = preferencesDataSource.preferencesFlow.first()
+        val customMediaUri = prefs.artworkFolderUri?.takeIf { it.isNotBlank() }
 
         // 1) Active ES-DE downloaded_media/<esde_system>/manuals/ (default or custom SAF media folder).
         when (val mediaTarget = appStorageManager.resolveEffectiveGameArtTarget(customMediaUri)) {
@@ -162,6 +163,24 @@ class GuideDocumentLoader(
                 }
             }
             is ResolvedArtTarget.AppPrivateFallback -> Unit
+        }
+
+        // 1b) Sibling downloaded_media/<esde_system>/manuals/ beside active ROM root or secondary SD card folder.
+        val siblingMediaDirs = buildList {
+            listOfNotNull(romRootUri, prefs.secondaryRomFolderUri)
+                .distinct()
+                .forEach { uriStr ->
+                    val folder = appStorageManager.resolveFolderForUri(uriStr)
+                    if (folder is ResolvedFolder.DirectDir) {
+                        addAll(appStorageManager.discoverSiblingMediaDirs(folder.dir))
+                    }
+                }
+        }.distinctBy { runCatching { it.canonicalPath }.getOrDefault(it.absolutePath) }
+        for (siblingRoot in siblingMediaDirs) {
+            val sysManualDir = File(File(siblingRoot, esdeSystem), AppStorageLayout.ESDE_MEDIA_MANUALS)
+            if (sysManualDir.isDirectory) {
+                findGuideInFileDirs(listOf(sysManualDir), gameTitle)?.let { return@withContext it }
+            }
         }
 
         // 2) Legacy ROM-root `manuals/` and `guides/` fallback.

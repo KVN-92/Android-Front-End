@@ -99,6 +99,9 @@ interface GameDao {
     @Query("UPDATE games SET romUri = :romUri WHERE id = :gameId")
     suspend fun updateRomUri(gameId: String, romUri: String?)
 
+    @Query("UPDATE games SET romUri = :romUri, storageSource = :storageSource, isStorageOffline = :isStorageOffline WHERE id = :gameId")
+    suspend fun updateRomLocation(gameId: String, romUri: String?, storageSource: String, isStorageOffline: Boolean)
+
     @Query("UPDATE games SET isFavorite = :isFavorite, playTimeMinutes = :playTimeMinutes, lastPlayedEpochMs = :lastPlayedEpochMs WHERE id = :gameId")
     suspend fun restoreUserProgress(
         gameId: String,

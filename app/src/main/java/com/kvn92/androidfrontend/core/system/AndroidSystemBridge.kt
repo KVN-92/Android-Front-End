@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toBitmap
+import com.kvn92.androidfrontend.data.model.AlphabetIndex
 import com.kvn92.androidfrontend.data.model.AppShortcut
 import com.kvn92.androidfrontend.data.model.StreamShortcut
 import kotlinx.coroutines.Dispatchers
@@ -169,7 +170,10 @@ class AndroidSystemBridge(
                     icon = icon
                 )
             }
-            .sortedBy { it.shortcut.label.lowercase() }
+            .sortedWith(
+                compareBy<InstalledAppInfo> { AlphabetIndex.sortTitleKey(it.shortcut.label) }
+                    .thenBy { it.shortcut.label.lowercase() }
+            )
             .toList()
     }
 

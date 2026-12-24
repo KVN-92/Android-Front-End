@@ -94,7 +94,8 @@ class VideoSnapResolver(
         }
         val cleanConsole = consoleId.lowercase().removePrefix("romm_")
         val esdeSystem = EsdeNaming.systemFolderForConsoleId(consoleId)
-        val customMediaUri = preferencesDataSource.preferencesFlow.first().artworkFolderUri?.takeIf { it.isNotBlank() }
+        val prefs = preferencesDataSource.preferencesFlow.first()
+        val customMediaUri = prefs.artworkFolderUri?.takeIf { it.isNotBlank() }
 
         // 1) Active ES-DE downloaded_media/<esde_system>/videos/
         when (val mediaTarget = appStorageManager.resolveEffectiveGameArtTarget(customMediaUri)) {
@@ -118,6 +119,28 @@ class VideoSnapResolver(
                     ?.let { return@withContext it }
             }
             is ResolvedArtTarget.AppPrivateFallback -> Unit
+        }
+
+        // 1b) Sibling downloaded_media/<esde_system>/videos/ beside active ROM root or secondary SD card folder.
+        val siblingMediaDirs = buildList {
+            listOfNotNull(romRootUri, prefs.secondaryRomFolderUri)
+                .distinct()
+                .forEach { uriStr ->
+                    val folder = appStorageManager.resolveFolderForUri(uriStr)
+                    if (folder is ResolvedFolder.DirectDir) {
+                        addAll(appStorageManager.discoverSiblingMediaDirs(folder.dir))
+                    }
+                }
+        }.distinctBy { runCatching { it.canonicalPath }.getOrDefault(it.absolutePath) }
+        for (siblingRoot in siblingMediaDirs) {
+            val sysVideoDir = File(File(siblingRoot, esdeSystem), AppStorageLayout.ESDE_MEDIA_VIDEOS)
+            val key = "esde_dir_videos|${sysVideoDir.absolutePath}"
+            val files = directoryCache.getOrPut(key) {
+                listVideosDirectlyInFileDir(sysVideoDir)
+            }
+            VideoSnapMatcher.findBestMatch(gameTitle, files.keys.toList())
+                ?.let { files[it] }
+                ?.let { return@withContext it }
         }
 
         // 2) Legacy ROM-root `videos/` fallback

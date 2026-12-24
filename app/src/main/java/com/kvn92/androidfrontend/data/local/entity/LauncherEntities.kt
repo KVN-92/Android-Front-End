@@ -6,6 +6,7 @@ import com.kvn92.androidfrontend.data.model.AppShortcut
 import com.kvn92.androidfrontend.data.model.ConsoleInfo
 import com.kvn92.androidfrontend.data.model.EmulatorProfile
 import com.kvn92.androidfrontend.data.model.GameItem
+import com.kvn92.androidfrontend.data.model.GameStorageSource
 import com.kvn92.androidfrontend.data.model.StreamShortcut
 
 @Entity(tableName = "consoles")
@@ -46,7 +47,9 @@ data class GameEntity(
     val notes: String = "",
     val clearLogoUrl: String? = null,
     val screenshotUrl: String? = null,
-    val videoUriOverride: String? = null
+    val videoUriOverride: String? = null,
+    val storageSource: String = GameStorageSource.INTERNAL,
+    val isStorageOffline: Boolean = false
 )
 
 @Entity(tableName = "emulator_profiles")
@@ -153,7 +156,9 @@ fun GameEntity.toModel(): GameItem = GameItem(
     notes = notes,
     clearLogoUrl = clearLogoUrl,
     screenshotUrl = screenshotUrl,
-    videoUriOverride = videoUriOverride
+    videoUriOverride = videoUriOverride,
+    storageSource = storageSource,
+    isStorageOffline = isStorageOffline
 )
 
 fun GameItem.toEntity(): GameEntity = GameEntity(
@@ -179,7 +184,9 @@ fun GameItem.toEntity(): GameEntity = GameEntity(
     notes = notes,
     clearLogoUrl = clearLogoUrl,
     screenshotUrl = screenshotUrl,
-    videoUriOverride = videoUriOverride
+    videoUriOverride = videoUriOverride,
+    storageSource = storageSource,
+    isStorageOffline = isStorageOffline
 )
 
 fun EmulatorProfileEntity.toModel(): EmulatorProfile = EmulatorProfile(

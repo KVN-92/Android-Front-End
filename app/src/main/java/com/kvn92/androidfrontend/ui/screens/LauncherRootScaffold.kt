@@ -42,6 +42,8 @@ fun LauncherRootScaffold(
     primaryContent: @Composable (compact: Boolean, modifier: Modifier) -> Unit,
     companionContent: @Composable (modifier: Modifier) -> Unit,
     onVirtualCommand: (ControllerCommand) -> Unit,
+    onVirtualCommandPress: ((ControllerCommand) -> Unit)? = null,
+    onVirtualCommandRelease: ((ControllerCommand) -> Unit)? = null,
     onLeftStickChange: (Float, Float) -> Unit = { _, _ -> },
     onRightStickChange: (Float, Float) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
@@ -129,6 +131,8 @@ fun LauncherRootScaffold(
                     // Full-width 1:1 AYN Thor Virtual Controller Deck
                     VirtualControllerStrip(
                         onCommand = onVirtualCommand,
+                        onCommandPress = onVirtualCommandPress,
+                        onCommandRelease = onVirtualCommandRelease,
                         onLeftStickChange = onLeftStickChange,
                         onRightStickChange = onRightStickChange,
                         modifier = Modifier

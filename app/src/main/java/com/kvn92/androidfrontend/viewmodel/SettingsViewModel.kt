@@ -13,6 +13,7 @@ import com.kvn92.androidfrontend.core.input.HapticFeedbackController
 import com.kvn92.androidfrontend.core.system.AndroidSystemBridge
 import com.kvn92.androidfrontend.core.system.AppStorageManager
 import com.kvn92.androidfrontend.core.system.ChangelogParser
+import com.kvn92.androidfrontend.core.system.EmulatorCyclingPolicy
 import com.kvn92.androidfrontend.core.system.EmulatorLaunchMeta
 import com.kvn92.androidfrontend.core.system.EmulatorLauncher
 import com.kvn92.androidfrontend.core.system.InstalledAppInfo
@@ -38,6 +39,7 @@ import com.kvn92.androidfrontend.data.model.FocusedItemPreview
 import com.kvn92.androidfrontend.data.model.HeroStageMode
 import com.kvn92.androidfrontend.data.model.LauncherHub
 import com.kvn92.androidfrontend.data.model.LayoutDensityPreset
+import com.kvn92.androidfrontend.data.model.RomDownloadTarget
 import com.kvn92.androidfrontend.data.model.SaveFolderEntry
 import com.kvn92.androidfrontend.data.model.ScrapeQueueMode
 import com.kvn92.androidfrontend.data.model.ScreenModePreference
@@ -75,6 +77,8 @@ enum class SettingsRow(val title: String) {
     BRIGHTNESS_PERMISSION("System Brightness Permission"),
     STORAGE_ACCESS("App Folder & Storage Access"),
     ROM_FOLDER("ROM Folder"),
+    SECONDARY_ROM_FOLDER("SD Card / Extra ROM Folder"),
+    ROM_DOWNLOAD_TARGET("New Downloads Folder"),
     SCAN_ROMS("Scan ROM Folder"),
     ARTWORK_FOLDER("Game Art & Media Folder (ES-DE)"),
     EMULATOR_PROFILES("Emulator Profiles"),
@@ -127,6 +131,7 @@ sealed interface SettingsUiEffect {
     data object RequestDefaultHomeRole : SettingsUiEffect
     data object RequestAllFilesStorageAccess : SettingsUiEffect
     data object LaunchSafFolderPicker : SettingsUiEffect
+    data object LaunchSecondaryRomFolderPicker : SettingsUiEffect
     data object LaunchArtworkFolderPicker : SettingsUiEffect
     data object OpenUnknownSourcesSettings : SettingsUiEffect
     data class LaunchBackupExport(val suggestedFileName: String) : SettingsUiEffect
@@ -380,7 +385,9 @@ class SettingsViewModel(
             SettingsRow.UI_SOUND_PACK -> cycleUiSoundPack(forward)
             SettingsRow.UI_SFX_VOLUME -> setUiSfxVolume(_uiState.value.preferences.uiSfxVolume + delta)
             SettingsRow.AMBIENT_BGM_VOLUME -> setAmbientBgmVolume(_uiState.value.preferences.ambientBgmVolume + delta)
+            SettingsRow.ROM_DOWNLOAD_TARGET -> toggleRomDownloadTarget()
             SettingsRow.ROM_FOLDER,
+            SettingsRow.SECONDARY_ROM_FOLDER,
             SettingsRow.ARTWORK_FOLDER,
             SettingsRow.AMBIENT_BGM_FOLDER -> if (!forward && hasCustomFolderOverride(row)) {
                 resetCustomFolder(row)
@@ -432,6 +439,7 @@ class SettingsViewModel(
         val prefs = _uiState.value.preferences
         return when (row) {
             SettingsRow.ROM_FOLDER -> !prefs.romRootFolderUri.isNullOrBlank()
+            SettingsRow.SECONDARY_ROM_FOLDER -> !prefs.secondaryRomFolderUri.isNullOrBlank()
             SettingsRow.ARTWORK_FOLDER -> !prefs.artworkFolderUri.isNullOrBlank()
             SettingsRow.AMBIENT_BGM_FOLDER -> !prefs.ambientBgmFolderUri.isNullOrBlank()
             else -> false
@@ -495,6 +503,8 @@ class SettingsViewModel(
                 }
             }
             SettingsRow.ROM_FOLDER -> _effects.tryEmit(SettingsUiEffect.LaunchSafFolderPicker)
+            SettingsRow.SECONDARY_ROM_FOLDER -> _effects.tryEmit(SettingsUiEffect.LaunchSecondaryRomFolderPicker)
+            SettingsRow.ROM_DOWNLOAD_TARGET -> toggleRomDownloadTarget()
             SettingsRow.SCAN_ROMS -> scanRomFolder()
             SettingsRow.ARTWORK_FOLDER -> _effects.tryEmit(SettingsUiEffect.LaunchArtworkFolderPicker)
             SettingsRow.EMULATOR_PROFILES -> _uiState.update { it.copy(showEmulatorDialog = true) }
@@ -588,6 +598,33 @@ class SettingsViewModel(
         }
     }
 
+    fun onSecondaryRomFolderSelected(uriString: String?) {
+        if (uriString.isNullOrBlank()) return
+        viewModelScope.launch {
+            preferencesDataSource.setSecondaryRomFolderUri(uriString)
+            coordinator.postMessage("SD Card / extra ROM folder saved. Scanning combined library...")
+            scanRomFolder()
+        }
+    }
+
+    private fun toggleRomDownloadTarget() {
+        val prefs = _uiState.value.preferences
+        val next = if (prefs.romDownloadTarget == RomDownloadTarget.INTERNAL) {
+            if (prefs.secondaryRomFolderUri.isNullOrBlank()) {
+                haptics.boundaryThud()
+                coordinator.postMessage("Add an SD Card / extra ROM folder first to download there.")
+                return
+            }
+            RomDownloadTarget.SECONDARY_SD
+        } else {
+            RomDownloadTarget.INTERNAL
+        }
+        viewModelScope.launch {
+            preferencesDataSource.setRomDownloadTarget(next)
+        }
+        coordinator.postMessage("New downloads will save to ${next.label}.")
+    }
+
     fun onArtworkFolderSelected(uriString: String?) {
         if (uriString.isNullOrBlank()) return
         viewModelScope.launch {
@@ -604,6 +641,12 @@ class SettingsViewModel(
                 SettingsRow.ROM_FOLDER -> {
                     preferencesDataSource.setRomRootFolderUri(null)
                     coordinator.postMessage("ROM folder reset to default (/ConsoleFrontEnd/ROMs).")
+                }
+                SettingsRow.SECONDARY_ROM_FOLDER -> {
+                    preferencesDataSource.setSecondaryRomFolderUri(null)
+                    preferencesDataSource.setRomDownloadTarget(RomDownloadTarget.INTERNAL)
+                    coordinator.postMessage("SD Card / extra ROM folder removed. Re-scanning library...")
+                    scanRomFolder()
                 }
                 SettingsRow.ARTWORK_FOLDER -> {
                     preferencesDataSource.setArtworkFolderUri(null)
@@ -628,7 +671,12 @@ class SettingsViewModel(
         viewModelScope.launch {
             safRomScanner.scanConfiguredFolder()
                 .onSuccess { result ->
-                    val summary = "${result.gamesFound} games across ${result.consolesFound} systems"
+                    val offlineNote = if (result.secondaryUnmounted) {
+                        " (SD card unplugged — ${result.secondaryOfflineCount} kept offline)"
+                    } else {
+                        ""
+                    }
+                    val summary = "${result.gamesFound} games across ${result.consolesFound} systems$offlineNote"
                     _uiState.update { it.copy(isScanningRoms = false, romScanSummary = summary) }
                     coordinator.postMessage("Scan complete: $summary.")
                     if (result.newlyAddedGames > 0) {
@@ -1087,14 +1135,17 @@ class SettingsViewModel(
 
     fun cycleEmulatorForConsole(consoleId: String, forward: Boolean = true) {
         val row = _uiState.value.consoleEmulatorRows.firstOrNull { it.consoleId == consoleId } ?: return
-        val options = row.availableOptions
-        if (options.size <= 1) {
+        val nextOption = EmulatorCyclingPolicy.nextOption(
+            options = row.availableOptions,
+            currentId = row.selectedProfileId,
+            forward = forward,
+            idSelector = { it.profileId },
+            installedSelector = { it.isInstalled }
+        )
+        if (nextOption == null || nextOption.profileId == row.selectedProfileId) {
             haptics.boundaryThud()
             return
         }
-        val currentIdx = options.indexOfFirst { it.profileId == row.selectedProfileId }.coerceAtLeast(0)
-        val nextIdx = if (forward) (currentIdx + 1) % options.size else (currentIdx - 1 + options.size) % options.size
-        val nextOption = options[nextIdx]
         haptics.tick()
         viewModelScope.launch {
             emulatorProfileDao.setDefaultForConsole(consoleId, nextOption.profileId)
@@ -1265,7 +1316,7 @@ class SettingsViewModel(
                     isInstalled = emulatorLauncher.isPackageInstalled(entity.packageName),
                     isCustom = entity.isCustom
                 )
-            }
+            }.sortedByDescending { it.isInstalled }
             val selectedEntity = consoleProfiles.firstOrNull { it.isDefault } ?: consoleProfiles.first()
             val selectedOpt = options.firstOrNull { it.profileId == selectedEntity.id } ?: options.first()
             ConsoleEmulatorAssignment(
@@ -1313,6 +1364,16 @@ class SettingsViewModel(
                     "Using default ${state.storageState.defaultRomsDisplayPath}. Select to override with a custom folder."
                 else ->
                     "Grant storage access above for ${state.storageState.defaultRomsDisplayPath}, or pick a custom folder."
+            }
+            SettingsRow.SECONDARY_ROM_FOLDER -> if (!state.preferences.secondaryRomFolderUri.isNullOrBlank()) {
+                "Connected: ${StorageUriUtils.shortTreeLabel(state.preferences.secondaryRomFolderUri)}. Games merge with Internal (Internal wins duplicates). Unplugging keeps play time, favorites & notes. Press X / Left to remove."
+            } else {
+                "Optional SD card or extra ROM folder combined into your library alongside Internal storage."
+            }
+            SettingsRow.ROM_DOWNLOAD_TARGET -> if (!state.preferences.secondaryRomFolderUri.isNullOrBlank()) {
+                "New RomM downloads save to ${state.preferences.romDownloadTarget.label}. Press A or Left/Right to switch."
+            } else {
+                "Saving new downloads to Internal (/ConsoleFrontEnd/ROMs). Add an SD Card / extra ROM folder above to switch."
             }
             SettingsRow.SCAN_ROMS -> state.romScanSummary.ifBlank { "Scan your active ROM folder into the launcher library." }
             SettingsRow.ARTWORK_FOLDER -> when {

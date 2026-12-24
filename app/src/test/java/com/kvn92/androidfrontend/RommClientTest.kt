@@ -58,17 +58,26 @@ class RommClientTest {
                 "fs_slug": "wonderswan",
                 "name": "WonderSwan",
                 "rom_count": 3
+              },
+              {
+                "id": 100,
+                "slug": "vectrex",
+                "fs_slug": "vectrex",
+                "name": "Vectrex",
+                "rom_count": 2
               }
             ]
         """.trimIndent()
 
         val platforms = RommJsonParser.parsePlatforms(json, "https://romm.local", catalog)
-        assertEquals(2, platforms.size)
+        assertEquals(3, platforms.size)
         assertEquals("snes", platforms[0].consoleInfo.id)
         assertEquals(24, platforms[0].consoleInfo.gameCount)
         assertEquals("https://romm.local/assets/snes.svg", platforms[0].consoleInfo.logoUrl)
-        assertEquals("romm_wonderswan", platforms[1].consoleInfo.id)
+        assertEquals("wonderswan", platforms[1].consoleInfo.id)
         assertEquals(3, platforms[1].consoleInfo.gameCount)
+        assertEquals("romm_vectrex", platforms[2].consoleInfo.id)
+        assertEquals(2, platforms[2].consoleInfo.gameCount)
     }
 
     @Test

@@ -38,5 +38,6 @@ enum class InputSource {
 data class RoutedInputEvent(
     val command: ControllerCommand,
     val source: InputSource,
-    val timestampMs: Long
+    val timestampMs: Long,
+    val isRepeat: Boolean = false
 )

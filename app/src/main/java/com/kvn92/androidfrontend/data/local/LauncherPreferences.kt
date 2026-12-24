@@ -14,6 +14,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.kvn92.androidfrontend.data.model.ConsoleThemePack
 import com.kvn92.androidfrontend.data.model.HeroStageMode
 import com.kvn92.androidfrontend.data.model.LayoutDensityPreset
+import com.kvn92.androidfrontend.data.model.RomDownloadTarget
 import com.kvn92.androidfrontend.data.model.ScreenModePreference
 import com.kvn92.androidfrontend.data.model.UiSoundPack
 import kotlinx.coroutines.flow.Flow
@@ -34,6 +35,8 @@ data class LauncherPreferences(
     val showLayoutPreviewPlaceholders: Boolean = false,
     val hapticsEnabled: Boolean = true,
     val romRootFolderUri: String? = null,
+    val secondaryRomFolderUri: String? = null,
+    val romDownloadTarget: RomDownloadTarget = RomDownloadTarget.INTERNAL,
     val artworkFolderUri: String? = null,
     val overlayPromptDismissed: Boolean = false,
     val lastSeenVersionCode: Int = 0,
@@ -71,6 +74,8 @@ class LauncherPreferencesDataSource(context: Context) {
         val SHOW_PREVIEW_PLACEHOLDERS = booleanPreferencesKey("show_layout_preview_placeholders")
         val HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
         val ROM_ROOT_FOLDER_URI = stringPreferencesKey("rom_root_folder_uri")
+        val SECONDARY_ROM_FOLDER_URI = stringPreferencesKey("secondary_rom_folder_uri")
+        val ROM_DOWNLOAD_TARGET = stringPreferencesKey("rom_download_target")
         val ARTWORK_FOLDER_URI = stringPreferencesKey("artwork_folder_uri")
         val OVERLAY_PROMPT_DISMISSED = booleanPreferencesKey("overlay_prompt_dismissed")
         val LAST_SEEN_VERSION_CODE = intPreferencesKey("last_seen_version_code")
@@ -119,6 +124,9 @@ class LauncherPreferencesDataSource(context: Context) {
             val heroName = prefs[Keys.HERO_STAGE_MODE]
             val parsedHero = HeroStageMode.entries.firstOrNull { it.name == heroName }
                 ?: HeroStageMode.FULL
+            val downloadTargetName = prefs[Keys.ROM_DOWNLOAD_TARGET]
+            val parsedDownloadTarget = RomDownloadTarget.entries.firstOrNull { it.name == downloadTargetName }
+                ?: RomDownloadTarget.INTERNAL
 
             LauncherPreferences(
                 screenModePreference = parsedMode,
@@ -126,6 +134,8 @@ class LauncherPreferencesDataSource(context: Context) {
                 showLayoutPreviewPlaceholders = prefs[Keys.SHOW_PREVIEW_PLACEHOLDERS] ?: false,
                 hapticsEnabled = prefs[Keys.HAPTICS_ENABLED] ?: true,
                 romRootFolderUri = prefs[Keys.ROM_ROOT_FOLDER_URI],
+                secondaryRomFolderUri = prefs[Keys.SECONDARY_ROM_FOLDER_URI],
+                romDownloadTarget = parsedDownloadTarget,
                 artworkFolderUri = prefs[Keys.ARTWORK_FOLDER_URI],
                 overlayPromptDismissed = prefs[Keys.OVERLAY_PROMPT_DISMISSED] ?: false,
                 lastSeenVersionCode = prefs[Keys.LAST_SEEN_VERSION_CODE] ?: 0,
@@ -183,6 +193,20 @@ class LauncherPreferencesDataSource(context: Context) {
                 it[Keys.ROM_ROOT_FOLDER_URI] = uri
             }
         }
+    }
+
+    suspend fun setSecondaryRomFolderUri(uri: String?) {
+        dataStore.edit {
+            if (uri.isNullOrBlank()) {
+                it.remove(Keys.SECONDARY_ROM_FOLDER_URI)
+            } else {
+                it[Keys.SECONDARY_ROM_FOLDER_URI] = uri
+            }
+        }
+    }
+
+    suspend fun setRomDownloadTarget(target: RomDownloadTarget) {
+        dataStore.edit { it[Keys.ROM_DOWNLOAD_TARGET] = target.name }
     }
 
     suspend fun setArtworkFolderUri(uri: String?) {

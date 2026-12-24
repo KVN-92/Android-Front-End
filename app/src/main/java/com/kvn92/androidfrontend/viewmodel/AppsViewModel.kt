@@ -12,6 +12,8 @@ import com.kvn92.androidfrontend.data.local.dao.CollectionDao
 import com.kvn92.androidfrontend.data.local.dao.ShortcutDao
 import com.kvn92.androidfrontend.data.local.entity.CollectionItemEntity
 import com.kvn92.androidfrontend.data.local.entity.toEntity
+import com.kvn92.androidfrontend.data.model.AlphabetBarState
+import com.kvn92.androidfrontend.data.model.AlphabetIndex
 import com.kvn92.androidfrontend.data.model.AppsGridLayoutMath
 import com.kvn92.androidfrontend.data.model.FocusedItemPreview
 import com.kvn92.androidfrontend.data.model.GameCollection
@@ -39,7 +41,8 @@ data class AppsUiState(
     val layoutDensity: LayoutDensityPreset = LayoutDensityPreset.BALANCED,
     val isLoading: Boolean = true,
     val collections: List<GameCollection> = emptyList(),
-    val actionMenuApp: InstalledAppInfo? = null
+    val actionMenuApp: InstalledAppInfo? = null,
+    val alphabetBar: AlphabetBarState = AlphabetBarState()
 )
 
 class AppsViewModel(
@@ -148,15 +151,22 @@ class AppsViewModel(
             )
             _uiState.update { current ->
                 val filtered = applyFilter(apps, current.activeFilter)
+                val safeIndex = if (filtered.isNotEmpty()) current.focusedIndex.coerceIn(0, filtered.size - 1) else 0
                 val updatedMenuApp = current.actionMenuApp?.let { m ->
                     apps.firstOrNull { it.shortcut.packageName == m.shortcut.packageName }
                 }
                 current.copy(
                     allApps = apps,
                     filteredApps = filtered,
-                    focusedIndex = if (filtered.isNotEmpty()) current.focusedIndex.coerceIn(0, filtered.size - 1) else 0,
+                    focusedIndex = safeIndex,
                     isLoading = false,
-                    actionMenuApp = updatedMenuApp
+                    actionMenuApp = updatedMenuApp,
+                    alphabetBar = buildAlphabetBar(
+                        apps = filtered,
+                        focusedIndex = safeIndex,
+                        isBarFocused = current.alphabetBar.isFocused && updatedMenuApp == null,
+                        pulseToken = current.alphabetBar.jumpPulseToken
+                    )
                 )
             }
             if (coordinator.activeHub.value == LauncherHub.APPS) {
@@ -171,7 +181,13 @@ class AppsViewModel(
             current.copy(
                 activeFilter = filter,
                 filteredApps = filtered,
-                focusedIndex = 0
+                focusedIndex = 0,
+                alphabetBar = buildAlphabetBar(
+                    apps = filtered,
+                    focusedIndex = 0,
+                    isBarFocused = false,
+                    pulseToken = current.alphabetBar.jumpPulseToken
+                )
             )
         }
         haptics.tick()
@@ -179,7 +195,12 @@ class AppsViewModel(
     }
 
     fun openAppActionMenu(app: InstalledAppInfo) {
-        _uiState.update { it.copy(actionMenuApp = app) }
+        _uiState.update {
+            it.copy(
+                actionMenuApp = app,
+                alphabetBar = it.alphabetBar.copy(isFocused = false)
+            )
+        }
         haptics.confirm()
     }
 
@@ -211,13 +232,37 @@ class AppsViewModel(
         }
     }
 
+    fun selectAlphabetBucket(bucket: Char) {
+        val state = _uiState.value
+        val target = state.alphabetBar.firstIndexByBucket[bucket] ?: return
+        val nextPulse = state.alphabetBar.jumpPulseToken + 1
+        _uiState.update { current ->
+            current.copy(
+                focusedIndex = target,
+                alphabetBar = buildAlphabetBar(
+                    apps = current.filteredApps,
+                    focusedIndex = target,
+                    isBarFocused = current.alphabetBar.isFocused,
+                    pulseToken = nextPulse
+                )
+            )
+        }
+        haptics.tick()
+        publishCurrentFocus()
+    }
+
     override fun onHubActivated() {
         publishCurrentFocus()
     }
 
     override fun onBack(): Boolean {
-        if (_uiState.value.actionMenuApp != null) {
+        val state = _uiState.value
+        if (state.actionMenuApp != null) {
             dismissAppActionMenu()
+            return true
+        }
+        if (state.alphabetBar.isFocused) {
+            setAlphabetBarFocused(false)
             return true
         }
         return false
@@ -232,11 +277,34 @@ class AppsViewModel(
             return
         }
 
+        if (state.alphabetBar.isFocused) {
+            when (command) {
+                ControllerCommand.MOVE_UP -> stepAlphabetLetter(forward = false, pulseBubble = false)
+                ControllerCommand.MOVE_DOWN -> stepAlphabetLetter(forward = true, pulseBubble = false)
+                ControllerCommand.MOVE_LEFT,
+                ControllerCommand.CONFIRM -> {
+                    setAlphabetBarFocused(false)
+                    haptics.tick()
+                }
+                ControllerCommand.MOVE_RIGHT -> haptics.boundaryThud()
+                else -> Unit
+            }
+            return
+        }
+
         val cols = state.columns.coerceAtLeast(1)
         val idx = state.focusedIndex
         when (command) {
             ControllerCommand.MOVE_LEFT -> moveTo(idx - 1, count)
-            ControllerCommand.MOVE_RIGHT -> moveTo(idx + 1, count)
+            ControllerCommand.MOVE_RIGHT -> {
+                val inRightmostSlot = (idx % cols == cols - 1) || (idx == count - 1)
+                if (inRightmostSlot && state.alphabetBar.showLetters) {
+                    setAlphabetBarFocused(true)
+                    haptics.tick()
+                } else {
+                    moveTo(idx + 1, count)
+                }
+            }
             ControllerCommand.MOVE_UP -> moveTo(idx - cols, count)
             ControllerCommand.MOVE_DOWN -> moveTo(idx + cols, count)
             ControllerCommand.CONFIRM -> {
@@ -257,10 +325,22 @@ class AppsViewModel(
             ControllerCommand.RIGHT_STICK_DOWN -> onDirectionOrConfirm(ControllerCommand.MOVE_DOWN)
             ControllerCommand.RIGHT_STICK_LEFT -> onDirectionOrConfirm(ControllerCommand.MOVE_LEFT)
             ControllerCommand.RIGHT_STICK_RIGHT -> onDirectionOrConfirm(ControllerCommand.MOVE_RIGHT)
-            ControllerCommand.PREV_HUB,
-            ControllerCommand.TRIGGER_L2 -> selectFilter(AppsFilter.ALL)
-            ControllerCommand.NEXT_HUB,
-            ControllerCommand.TRIGGER_R2 -> selectFilter(AppsFilter.GAMES)
+            ControllerCommand.PREV_HUB -> selectFilter(AppsFilter.ALL)
+            ControllerCommand.NEXT_HUB -> selectFilter(AppsFilter.GAMES)
+            ControllerCommand.TRIGGER_L2 -> {
+                if (state.alphabetBar.showLetters) {
+                    stepAlphabetLetter(forward = false, pulseBubble = true)
+                } else if (count > 0) {
+                    jumpTo(0, count)
+                }
+            }
+            ControllerCommand.TRIGGER_R2 -> {
+                if (state.alphabetBar.showLetters) {
+                    stepAlphabetLetter(forward = true, pulseBubble = true)
+                } else if (count > 0) {
+                    jumpTo(count - 1, count)
+                }
+            }
             ControllerCommand.LEFT_STICK_CLICK -> coordinator.requestOpenSearch()
             ControllerCommand.RIGHT_STICK_CLICK -> jumpTo((count - 1).coerceAtLeast(0), count)
             ControllerCommand.ACTION_X -> {
@@ -281,14 +361,34 @@ class AppsViewModel(
             haptics.boundaryThud()
             return
         }
-        _uiState.update { it.copy(focusedIndex = target) }
+        _uiState.update { current ->
+            current.copy(
+                focusedIndex = target,
+                alphabetBar = buildAlphabetBar(
+                    apps = current.filteredApps,
+                    focusedIndex = target,
+                    isBarFocused = current.alphabetBar.isFocused,
+                    pulseToken = current.alphabetBar.jumpPulseToken
+                )
+            )
+        }
         haptics.tick()
         publishCurrentFocus()
     }
 
     fun onAppTapped(index: Int) {
         val app = _uiState.value.filteredApps.getOrNull(index) ?: return
-        _uiState.update { it.copy(focusedIndex = index) }
+        _uiState.update { current ->
+            current.copy(
+                focusedIndex = index,
+                alphabetBar = buildAlphabetBar(
+                    apps = current.filteredApps,
+                    focusedIndex = index,
+                    isBarFocused = false,
+                    pulseToken = current.alphabetBar.jumpPulseToken
+                )
+            )
+        }
         publishCurrentFocus()
         haptics.confirm()
         launchApp(app)
@@ -318,16 +418,80 @@ class AppsViewModel(
             haptics.boundaryThud()
             return
         }
-        _uiState.update { it.copy(focusedIndex = target) }
+        _uiState.update { current ->
+            current.copy(
+                focusedIndex = target,
+                alphabetBar = buildAlphabetBar(
+                    apps = current.filteredApps,
+                    focusedIndex = target,
+                    isBarFocused = current.alphabetBar.isFocused,
+                    pulseToken = current.alphabetBar.jumpPulseToken
+                )
+            )
+        }
         haptics.tick()
         publishCurrentFocus()
     }
 
-    private fun applyFilter(apps: List<InstalledAppInfo>, filter: AppsFilter): List<InstalledAppInfo> =
-        when (filter) {
+    private fun setAlphabetBarFocused(focused: Boolean) {
+        _uiState.update { current ->
+            current.copy(
+                alphabetBar = current.alphabetBar.copy(isFocused = focused && current.alphabetBar.showLetters)
+            )
+        }
+    }
+
+    private fun stepAlphabetLetter(forward: Boolean, pulseBubble: Boolean) {
+        val state = _uiState.value
+        val next = AlphabetIndex.nextAvailableBucketIndex(
+            firstIndexByBucket = state.alphabetBar.firstIndexByBucket,
+            currentBucket = state.alphabetBar.activeBucket,
+            forward = forward
+        )
+        if (next == null) {
+            haptics.boundaryThud()
+            return
+        }
+        val nextPulse = if (pulseBubble) state.alphabetBar.jumpPulseToken + 1 else state.alphabetBar.jumpPulseToken
+        _uiState.update { current ->
+            current.copy(
+                focusedIndex = next.second,
+                alphabetBar = buildAlphabetBar(
+                    apps = current.filteredApps,
+                    focusedIndex = next.second,
+                    isBarFocused = current.alphabetBar.isFocused,
+                    pulseToken = nextPulse
+                )
+            )
+        }
+        haptics.tick()
+        publishCurrentFocus()
+    }
+
+    private fun buildAlphabetBar(
+        apps: List<InstalledAppInfo>,
+        focusedIndex: Int,
+        isBarFocused: Boolean,
+        pulseToken: Int
+    ): AlphabetBarState = AlphabetIndex.buildState(
+        titles = apps.map { it.shortcut.label },
+        focusedIndex = focusedIndex,
+        itemsPerPage = AppsGridLayoutMath.ITEMS_PER_PAGE,
+        isAlphabeticalSort = true,
+        isBarFocused = isBarFocused,
+        jumpPulseToken = pulseToken
+    )
+
+    private fun applyFilter(apps: List<InstalledAppInfo>, filter: AppsFilter): List<InstalledAppInfo> {
+        val filtered = when (filter) {
             AppsFilter.ALL -> apps
             AppsFilter.GAMES -> apps.filter { it.shortcut.isGame }
         }
+        return filtered.sortedWith(
+            compareBy<InstalledAppInfo> { AlphabetIndex.sortTitleKey(it.shortcut.label) }
+                .thenBy { it.shortcut.label.lowercase() }
+        )
+    }
 
     private fun publishCurrentFocus() {
         val state = _uiState.value

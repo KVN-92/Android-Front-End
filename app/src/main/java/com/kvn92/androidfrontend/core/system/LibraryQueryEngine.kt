@@ -1,5 +1,6 @@
 package com.kvn92.androidfrontend.core.system
 
+import com.kvn92.androidfrontend.data.model.AlphabetIndex
 import com.kvn92.androidfrontend.data.model.ConsoleInfo
 import com.kvn92.androidfrontend.data.model.GameItem
 import com.kvn92.androidfrontend.data.model.LibraryFilterOption
@@ -28,18 +29,21 @@ object LibraryQueryEngine {
         }
 
         return when (sort) {
-            LibrarySortOption.TITLE_ASC -> filtered.sortedBy { it.displayTitle.lowercase() }
+            LibrarySortOption.TITLE_ASC -> filtered.sortedWith(
+                compareBy<GameItem> { AlphabetIndex.sortTitleKey(it.displayTitle) }
+                    .thenBy { it.displayTitle.lowercase() }
+            )
             LibrarySortOption.RECENTLY_PLAYED -> filtered.sortedWith(
                 compareByDescending<GameItem> { it.lastPlayedEpochMs ?: -1L }
-                    .thenBy { it.displayTitle.lowercase() }
+                    .thenBy { AlphabetIndex.sortTitleKey(it.displayTitle) }
             )
             LibrarySortOption.MOST_PLAYED -> filtered.sortedWith(
                 compareByDescending<GameItem> { it.playTimeMinutes }
-                    .thenBy { it.displayTitle.lowercase() }
+                    .thenBy { AlphabetIndex.sortTitleKey(it.displayTitle) }
             )
             LibrarySortOption.RELEASE_YEAR -> filtered.sortedWith(
                 compareByDescending<GameItem> { it.releaseYear ?: -1 }
-                    .thenBy { it.displayTitle.lowercase() }
+                    .thenBy { AlphabetIndex.sortTitleKey(it.displayTitle) }
             )
         }
     }
@@ -52,13 +56,19 @@ object LibraryQueryEngine {
         return when (type) {
             SmartCollectionType.ALL_FAVORITES -> visible
                 .filter { it.isFavorite }
-                .sortedBy { it.displayTitle.lowercase() }
+                .sortedWith(
+                    compareBy<GameItem> { AlphabetIndex.sortTitleKey(it.displayTitle) }
+                        .thenBy { it.displayTitle.lowercase() }
+                )
             SmartCollectionType.RECENTLY_PLAYED -> visible
                 .filter { it.lastPlayedEpochMs != null }
                 .sortedByDescending { it.lastPlayedEpochMs ?: 0L }
             SmartCollectionType.NEVER_PLAYED -> visible
                 .filter { it.playTimeMinutes == 0 && it.lastPlayedEpochMs == null }
-                .sortedBy { it.displayTitle.lowercase() }
+                .sortedWith(
+                    compareBy<GameItem> { AlphabetIndex.sortTitleKey(it.displayTitle) }
+                        .thenBy { it.displayTitle.lowercase() }
+                )
         }
     }
 

@@ -114,7 +114,7 @@ class CompanionActivity : ComponentActivity() {
 
     @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (container.inputRouter.onKeyEvent(event)) {
+        if (container.inputRouter.onKeyEvent(event, lifecycleScope)) {
             return true
         }
         return super.dispatchKeyEvent(event)

@@ -13,8 +13,76 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 /**
+ * Pure-Kotlin 3-stage hold acceleration curve shared by physical D-pads,
+ * analog sticks (tilt-sensitive), LT/RT triggers, and virtual test controls.
+ */
+object NavigationAccelerationCurve {
+    const val DPAD_INITIAL_DELAY_MS = 300L
+    const val DPAD_STAGE2_START_MS = 165L
+    const val DPAD_STAGE2_END_MS = 85L
+    const val DPAD_STAGE3_GLIDE_MS = 55L
+    const val RAMP_DURATION_MS = 1200L
+
+    const val TRIGGER_INITIAL_DELAY_MS = 320L
+    const val TRIGGER_STAGE2_START_MS = 145L
+    const val TRIGGER_STAGE2_END_MS = 85L
+    const val TRIGGER_STAGE3_GLIDE_MS = 70L
+
+    fun computeDirectionalInitialDelayMs(
+        isAnalogStick: Boolean,
+        deflection: Float = 1f
+    ): Long {
+        if (!isAnalogStick) return DPAD_INITIAL_DELAY_MS
+        val norm = normalizeDeflection(deflection)
+        val scale = 1.45f - (0.60f * norm)
+        return (DPAD_INITIAL_DELAY_MS * scale).toLong().coerceIn(240L, 440L)
+    }
+
+    fun computeDirectionalRepeatDelayMs(
+        elapsedHoldMs: Long,
+        isAnalogStick: Boolean,
+        deflection: Float = 1f
+    ): Long {
+        val base = when {
+            elapsedHoldMs >= RAMP_DURATION_MS -> DPAD_STAGE3_GLIDE_MS
+            elapsedHoldMs <= DPAD_INITIAL_DELAY_MS -> DPAD_STAGE2_START_MS
+            else -> {
+                val t = ((elapsedHoldMs - DPAD_INITIAL_DELAY_MS).toFloat() /
+                    (RAMP_DURATION_MS - DPAD_INITIAL_DELAY_MS).toFloat()).coerceIn(0f, 1f)
+                (DPAD_STAGE2_START_MS - ((DPAD_STAGE2_START_MS - DPAD_STAGE2_END_MS) * t)).toLong()
+            }
+        }
+        if (!isAnalogStick) return base
+
+        val norm = normalizeDeflection(deflection)
+        val scale = 1.65f - (0.80f * norm)
+        val scaled = (base * scale).toLong()
+        return if (norm < 0.45f) {
+            scaled.coerceIn(115L, 260L)
+        } else {
+            scaled.coerceIn(48L, 260L)
+        }
+    }
+
+    fun computeTriggerRepeatDelayMs(elapsedHoldMs: Long): Long = when {
+        elapsedHoldMs >= RAMP_DURATION_MS -> TRIGGER_STAGE3_GLIDE_MS
+        elapsedHoldMs <= TRIGGER_INITIAL_DELAY_MS -> TRIGGER_STAGE2_START_MS
+        else -> {
+            val t = ((elapsedHoldMs - TRIGGER_INITIAL_DELAY_MS).toFloat() /
+                (RAMP_DURATION_MS - TRIGGER_INITIAL_DELAY_MS).toFloat()).coerceIn(0f, 1f)
+            (TRIGGER_STAGE2_START_MS - ((TRIGGER_STAGE2_START_MS - TRIGGER_STAGE2_END_MS) * t)).toLong()
+        }
+    }
+
+    private fun normalizeDeflection(deflection: Float): Float =
+        ((deflection - ControllerInputRouter.AXIS_RELEASE_THRESHOLD) /
+            (1f - ControllerInputRouter.AXIS_RELEASE_THRESHOLD)).coerceIn(0f, 1f)
+}
+
+/**
  * Maps physical AYN Thor / gamepad keys, dual analog sticks, hat axes, analog triggers,
- * system Back, and the portrait 1:1 Virtual Controller deck into one unified stream.
+ * system Back, and the portrait 1:1 Virtual Controller deck into one unified stream
+ * with smooth 3-stage hold acceleration.
  *
  * Face-button contract (no A/B swap setting):
  * - KEYCODE_BUTTON_A / DPAD_CENTER / ENTER -> CONFIRM
@@ -37,18 +105,33 @@ class ControllerInputRouter(
     private var activeLeftStickDirection: ControllerCommand? = null
     private var leftStickRepeatJob: Job? = null
 
+    @Volatile
+    private var leftStickDeflection: Float = 1f
+
+    @Volatile
+    private var leftStickIsAnalog: Boolean = true
+
     private var activeRightStickDirection: ControllerCommand? = null
     private var rightStickRepeatJob: Job? = null
 
+    @Volatile
+    private var rightStickDeflection: Float = 1f
+
+    private var activeHeldKeyCommand: ControllerCommand? = null
+    private var keyHoldRepeatJob: Job? = null
+
     private var l2Latched: Boolean = false
+    private var l2AxisRepeatJob: Job? = null
     private var r2Latched: Boolean = false
+    private var r2AxisRepeatJob: Job? = null
+
+    private var activeVirtualHoldCommand: ControllerCommand? = null
+    private var virtualHoldRepeatJob: Job? = null
 
     private data class LastEmission(val source: InputSource, val timestampMs: Long)
     private val lastHardwareEmission = mutableMapOf<ControllerCommand, LastEmission>()
 
-    fun onKeyEvent(event: KeyEvent): Boolean {
-        if (event.action != KeyEvent.ACTION_DOWN) return false
-
+    fun onKeyEvent(event: KeyEvent, scope: CoroutineScope? = null): Boolean {
         // Never swallow OS hardware volume buttons.
         if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP ||
             event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN ||
@@ -58,13 +141,58 @@ class ControllerInputRouter(
         }
 
         val command = mapKeyCodeToCommand(event.keyCode) ?: return false
+        val isRelease = event.action == KeyEvent.ACTION_UP || (event.flags and KeyEvent.FLAG_CANCELED) != 0
+        val isDown = event.action == KeyEvent.ACTION_DOWN
+        return handleKeyCommand(
+            command = command,
+            isDown = isDown,
+            isRelease = isRelease,
+            repeatCount = event.repeatCount,
+            scope = scope
+        )
+    }
 
-        // Avoid rapid auto-repeat for non-directional buttons.
-        if (event.repeatCount > 0 && !command.isDirectional()) {
+    internal fun handleKeyCommand(
+        command: ControllerCommand,
+        isDown: Boolean,
+        isRelease: Boolean,
+        repeatCount: Int,
+        scope: CoroutineScope? = null
+    ): Boolean {
+        if (isRelease) {
+            if (activeHeldKeyCommand == command) {
+                keyHoldRepeatJob?.cancel()
+                keyHoldRepeatJob = null
+                activeHeldKeyCommand = null
+                return true
+            }
+            return false
+        }
+
+        if (!isDown) return false
+
+        if (repeatCount > 0) {
+            if (!command.isRepeatableOnHold()) return true
+            if (scope != null) return true // Coroutine hold-acceleration loop handles repeats.
+            emitHardware(command, InputSource.HARDWARE_KEY, isRepeat = true)
             return true
         }
 
-        emitHardware(command, InputSource.HARDWARE_KEY)
+        keyHoldRepeatJob?.cancel()
+        keyHoldRepeatJob = null
+        activeHeldKeyCommand = null
+
+        val emitted = emitHardware(command, InputSource.HARDWARE_KEY, isRepeat = false)
+        if (emitted && command.isRepeatableOnHold() && scope != null) {
+            activeHeldKeyCommand = command
+            keyHoldRepeatJob = startCommandHoldLoop(
+                scope = scope,
+                command = command,
+                source = InputSource.HARDWARE_KEY,
+                isTrigger = command == ControllerCommand.TRIGGER_L2 || command == ControllerCommand.TRIGGER_R2,
+                isActive = { activeHeldKeyCommand == command }
+            )
+        }
         return true
     }
 
@@ -79,9 +207,16 @@ class ControllerInputRouter(
         val stickX = event.getAxisValue(MotionEvent.AXIS_X)
         val stickY = event.getAxisValue(MotionEvent.AXIS_Y)
 
+        val usingHat = abs(hatX) > abs(stickX) || abs(hatY) > abs(stickY)
         val primaryX = if (abs(hatX) > abs(stickX)) hatX else stickX
         val primaryY = if (abs(hatY) > abs(stickY)) hatY else stickY
-        updateLeftStick(primaryX, primaryY, scope, InputSource.HARDWARE_AXIS)
+        updateLeftStick(
+            x = primaryX,
+            y = primaryY,
+            scope = scope,
+            source = InputSource.HARDWARE_AXIS,
+            isAnalogStick = !usingHat
+        )
 
         val rightX = event.getAxisValue(MotionEvent.AXIS_Z)
         val rightY = event.getAxisValue(MotionEvent.AXIS_RZ)
@@ -95,24 +230,50 @@ class ControllerInputRouter(
             event.getAxisValue(MotionEvent.AXIS_RTRIGGER),
             event.getAxisValue(MotionEvent.AXIS_GAS)
         )
-        handleTriggerAxis(l2Value, r2Value, InputSource.HARDWARE_AXIS)
+        handleTriggerAxis(l2Value, r2Value, InputSource.HARDWARE_AXIS, scope)
         return true
     }
 
     fun updateVirtualLeftStick(x: Float, y: Float, scope: CoroutineScope) {
-        updateLeftStick(x, y, scope, InputSource.VIRTUAL_CONTROLLER)
+        updateLeftStick(x, y, scope, InputSource.VIRTUAL_CONTROLLER, isAnalogStick = true)
     }
 
     fun updateVirtualRightStick(x: Float, y: Float, scope: CoroutineScope) {
         updateRightStick(x, y, scope, InputSource.VIRTUAL_CONTROLLER)
     }
 
+    fun onVirtualButtonPress(command: ControllerCommand, scope: CoroutineScope) {
+        virtualHoldRepeatJob?.cancel()
+        virtualHoldRepeatJob = null
+        activeVirtualHoldCommand = null
+
+        emit(command, InputSource.VIRTUAL_CONTROLLER, isRepeat = false)
+        if (command.isRepeatableOnHold()) {
+            activeVirtualHoldCommand = command
+            virtualHoldRepeatJob = startCommandHoldLoop(
+                scope = scope,
+                command = command,
+                source = InputSource.VIRTUAL_CONTROLLER,
+                isTrigger = command == ControllerCommand.TRIGGER_L2 || command == ControllerCommand.TRIGGER_R2,
+                isActive = { activeVirtualHoldCommand == command }
+            )
+        }
+    }
+
+    fun onVirtualButtonRelease(command: ControllerCommand) {
+        if (activeVirtualHoldCommand == command) {
+            virtualHoldRepeatJob?.cancel()
+            virtualHoldRepeatJob = null
+            activeVirtualHoldCommand = null
+        }
+    }
+
     fun emitVirtual(command: ControllerCommand) {
-        emit(command, InputSource.VIRTUAL_CONTROLLER)
+        emit(command, InputSource.VIRTUAL_CONTROLLER, isRepeat = false)
     }
 
     fun emitSystemBack() {
-        emit(ControllerCommand.BACK, InputSource.SYSTEM_BACK)
+        emit(ControllerCommand.BACK, InputSource.SYSTEM_BACK, isRepeat = false)
     }
 
     fun cancelAxisRepeat() {
@@ -124,8 +285,22 @@ class ControllerInputRouter(
         rightStickRepeatJob = null
         activeRightStickDirection = null
 
+        keyHoldRepeatJob?.cancel()
+        keyHoldRepeatJob = null
+        activeHeldKeyCommand = null
+
+        l2AxisRepeatJob?.cancel()
+        l2AxisRepeatJob = null
         l2Latched = false
+
+        r2AxisRepeatJob?.cancel()
+        r2AxisRepeatJob = null
         r2Latched = false
+
+        virtualHoldRepeatJob?.cancel()
+        virtualHoldRepeatJob = null
+        activeVirtualHoldCommand = null
+
         lastHardwareEmission.clear()
     }
 
@@ -133,8 +308,11 @@ class ControllerInputRouter(
         x: Float,
         y: Float,
         scope: CoroutineScope,
-        source: InputSource
+        source: InputSource,
+        isAnalogStick: Boolean
     ) {
+        leftStickDeflection = maxOf(abs(x), abs(y)).coerceIn(0f, 1f)
+        leftStickIsAnalog = isAnalogStick
         val resolved = resolveAxisDirection(
             x = x,
             y = y,
@@ -142,18 +320,33 @@ class ControllerInputRouter(
         )
         if (resolved != activeLeftStickDirection) {
             leftStickRepeatJob?.cancel()
+            leftStickRepeatJob = null
             activeLeftStickDirection = resolved
             if (resolved != null) {
-                if (source == InputSource.HARDWARE_AXIS) {
-                    emitHardware(resolved, source)
+                val emitted = if (source == InputSource.HARDWARE_AXIS) {
+                    emitHardware(resolved, source, isRepeat = false)
                 } else {
-                    emit(resolved, source)
+                    emit(resolved, source, isRepeat = false)
+                    true
                 }
-                leftStickRepeatJob = scope.launch {
-                    delay(AXIS_REPEAT_INITIAL_DELAY_MS)
-                    while (activeLeftStickDirection == resolved) {
-                        emit(resolved, source)
-                        delay(AXIS_REPEAT_INTERVAL_MS)
+                if (emitted) {
+                    leftStickRepeatJob = scope.launch {
+                        val initialDelay = NavigationAccelerationCurve.computeDirectionalInitialDelayMs(
+                            isAnalogStick = leftStickIsAnalog,
+                            deflection = leftStickDeflection
+                        )
+                        delay(initialDelay)
+                        var elapsedMs = initialDelay
+                        while (activeLeftStickDirection == resolved) {
+                            emit(resolved, source, isRepeat = true)
+                            val nextDelay = NavigationAccelerationCurve.computeDirectionalRepeatDelayMs(
+                                elapsedHoldMs = elapsedMs,
+                                isAnalogStick = leftStickIsAnalog,
+                                deflection = leftStickDeflection
+                            )
+                            delay(nextDelay)
+                            elapsedMs += nextDelay
+                        }
                     }
                 }
             }
@@ -166,6 +359,7 @@ class ControllerInputRouter(
         scope: CoroutineScope,
         source: InputSource
     ) {
+        rightStickDeflection = maxOf(abs(x), abs(y)).coerceIn(0f, 1f)
         val resolved = resolveRightStickDirection(
             x = x,
             y = y,
@@ -173,37 +367,112 @@ class ControllerInputRouter(
         )
         if (resolved != activeRightStickDirection) {
             rightStickRepeatJob?.cancel()
+            rightStickRepeatJob = null
             activeRightStickDirection = resolved
             if (resolved != null) {
-                if (source == InputSource.HARDWARE_AXIS) {
-                    emitHardware(resolved, source)
+                val emitted = if (source == InputSource.HARDWARE_AXIS) {
+                    emitHardware(resolved, source, isRepeat = false)
                 } else {
-                    emit(resolved, source)
+                    emit(resolved, source, isRepeat = false)
+                    true
                 }
-                rightStickRepeatJob = scope.launch {
-                    delay(AXIS_REPEAT_INITIAL_DELAY_MS)
-                    while (activeRightStickDirection == resolved) {
-                        emit(resolved, source)
-                        delay(AXIS_REPEAT_INTERVAL_MS)
+                if (emitted) {
+                    rightStickRepeatJob = scope.launch {
+                        val initialDelay = NavigationAccelerationCurve.computeDirectionalInitialDelayMs(
+                            isAnalogStick = true,
+                            deflection = rightStickDeflection
+                        )
+                        delay(initialDelay)
+                        var elapsedMs = initialDelay
+                        while (activeRightStickDirection == resolved) {
+                            emit(resolved, source, isRepeat = true)
+                            val nextDelay = NavigationAccelerationCurve.computeDirectionalRepeatDelayMs(
+                                elapsedHoldMs = elapsedMs,
+                                isAnalogStick = true,
+                                deflection = rightStickDeflection
+                            )
+                            delay(nextDelay)
+                            elapsedMs += nextDelay
+                        }
                     }
                 }
             }
         }
     }
 
-    private fun handleTriggerAxis(l2Value: Float, r2Value: Float, source: InputSource) {
+    private fun handleTriggerAxis(
+        l2Value: Float,
+        r2Value: Float,
+        source: InputSource,
+        scope: CoroutineScope
+    ) {
         if (!l2Latched && l2Value >= AXIS_ACTIVATE_THRESHOLD) {
             l2Latched = true
-            emitHardware(ControllerCommand.TRIGGER_L2, source)
+            if (emitHardware(ControllerCommand.TRIGGER_L2, source, isRepeat = false)) {
+                l2AxisRepeatJob?.cancel()
+                l2AxisRepeatJob = startCommandHoldLoop(
+                    scope = scope,
+                    command = ControllerCommand.TRIGGER_L2,
+                    source = source,
+                    isTrigger = true,
+                    isActive = { l2Latched }
+                )
+            }
         } else if (l2Latched && l2Value <= AXIS_RELEASE_THRESHOLD) {
             l2Latched = false
+            l2AxisRepeatJob?.cancel()
+            l2AxisRepeatJob = null
         }
 
         if (!r2Latched && r2Value >= AXIS_ACTIVATE_THRESHOLD) {
             r2Latched = true
-            emitHardware(ControllerCommand.TRIGGER_R2, source)
+            if (emitHardware(ControllerCommand.TRIGGER_R2, source, isRepeat = false)) {
+                r2AxisRepeatJob?.cancel()
+                r2AxisRepeatJob = startCommandHoldLoop(
+                    scope = scope,
+                    command = ControllerCommand.TRIGGER_R2,
+                    source = source,
+                    isTrigger = true,
+                    isActive = { r2Latched }
+                )
+            }
         } else if (r2Latched && r2Value <= AXIS_RELEASE_THRESHOLD) {
             r2Latched = false
+            r2AxisRepeatJob?.cancel()
+            r2AxisRepeatJob = null
+        }
+    }
+
+    private fun startCommandHoldLoop(
+        scope: CoroutineScope,
+        command: ControllerCommand,
+        source: InputSource,
+        isTrigger: Boolean,
+        isActive: () -> Boolean
+    ): Job = scope.launch {
+        val initialDelay = if (isTrigger) {
+            NavigationAccelerationCurve.TRIGGER_INITIAL_DELAY_MS
+        } else {
+            NavigationAccelerationCurve.computeDirectionalInitialDelayMs(
+                isAnalogStick = false,
+                deflection = 1f
+            )
+        }
+        delay(initialDelay)
+        var elapsedMs = initialDelay
+        while (isActive()) {
+            emit(command, source, isRepeat = true)
+            val nextDelay = if (isTrigger) {
+                NavigationAccelerationCurve.computeTriggerRepeatDelayMs(elapsedMs)
+            } else {
+                NavigationAccelerationCurve.computeDirectionalRepeatDelayMs(
+                    elapsedHoldMs = elapsedMs,
+                    isAnalogStick = false,
+                    deflection = 1f
+                )
+            }
+            delay(nextDelay)
+            elapsedMs += nextDelay
         }
     }
 
@@ -212,7 +481,11 @@ class ControllerInputRouter(
      * a MotionEvent for the same physical trigger (L2/R2) or stick/D-pad direction.
      * Same-source rapid taps and intentional hold-repeats are never suppressed.
      */
-    internal fun emitHardware(command: ControllerCommand, source: InputSource): Boolean {
+    internal fun emitHardware(
+        command: ControllerCommand,
+        source: InputSource,
+        isRepeat: Boolean = false
+    ): Boolean {
         val now = clockMs()
         val dedupWindow = when (command) {
             ControllerCommand.TRIGGER_L2,
@@ -230,16 +503,21 @@ class ControllerInputRouter(
             }
             lastHardwareEmission[command] = LastEmission(source = source, timestampMs = now)
         }
-        emit(command, source)
+        emit(command, source, isRepeat = isRepeat)
         return true
     }
 
-    private fun emit(command: ControllerCommand, source: InputSource) {
+    private fun emit(
+        command: ControllerCommand,
+        source: InputSource,
+        isRepeat: Boolean = false
+    ) {
         _events.tryEmit(
             RoutedInputEvent(
                 command = command,
                 source = source,
-                timestampMs = clockMs()
+                timestampMs = clockMs(),
+                isRepeat = isRepeat
             )
         )
     }
@@ -254,11 +532,14 @@ class ControllerInputRouter(
             this == ControllerCommand.RIGHT_STICK_LEFT ||
             this == ControllerCommand.RIGHT_STICK_RIGHT
 
+    private fun ControllerCommand.isRepeatableOnHold(): Boolean =
+        isDirectional() ||
+            this == ControllerCommand.TRIGGER_L2 ||
+            this == ControllerCommand.TRIGGER_R2
+
     companion object {
         const val AXIS_ACTIVATE_THRESHOLD = 0.55f
         const val AXIS_RELEASE_THRESHOLD = 0.30f
-        const val AXIS_REPEAT_INITIAL_DELAY_MS = 320L
-        const val AXIS_REPEAT_INTERVAL_MS = 180L
         const val TRIGGER_DEDUP_WINDOW_MS = 280L
         const val DIRECTION_DEDUP_WINDOW_MS = 180L
 

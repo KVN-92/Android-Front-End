@@ -24,12 +24,15 @@ import com.kvn92.androidfrontend.data.local.dao.ShortcutDao
 import com.kvn92.androidfrontend.data.local.entity.CollectionEntity
 import com.kvn92.androidfrontend.data.local.entity.CollectionItemEntity
 import com.kvn92.androidfrontend.data.local.entity.toModel
+import com.kvn92.androidfrontend.data.model.AlphabetBarState
+import com.kvn92.androidfrontend.data.model.AlphabetIndex
 import com.kvn92.androidfrontend.data.model.ConsoleInfo
 import com.kvn92.androidfrontend.data.model.DiscEntry
 import com.kvn92.androidfrontend.data.model.EmulatorProfile
 import com.kvn92.androidfrontend.data.model.FocusedItemPreview
 import com.kvn92.androidfrontend.data.model.GameCollection
 import com.kvn92.androidfrontend.data.model.GameItem
+import com.kvn92.androidfrontend.data.model.GamesGridLayoutMath
 import com.kvn92.androidfrontend.data.model.LauncherHub
 import com.kvn92.androidfrontend.data.model.LayoutDensityPreset
 import com.kvn92.androidfrontend.data.model.LibraryFilterOption
@@ -86,7 +89,8 @@ data class LibraryUiState(
     val discPickerOptions: List<DiscEntry> = emptyList(),
     val showCreateCollectionDialog: Boolean = false,
     val availableEmulatorOptionsForMenu: List<EmulatorOptionUi> = emptyList(),
-    val availableRetroArchCoresForMenu: List<String> = emptyList()
+    val availableRetroArchCoresForMenu: List<String> = emptyList(),
+    val alphabetBar: AlphabetBarState = AlphabetBarState()
 ) {
     val isInDetailView: Boolean
         get() = selectedConsole != null || selectedSmartCollection != null || selectedCustomCollection != null
@@ -205,6 +209,21 @@ class LibraryViewModel(
                     0
                 }
                 val (menuEmuOptions, menuCores) = buildMenuEmulatorOptions(menuGame)
+                val updatedAlphabetBar = if (current.isInDetailView) {
+                    buildDetailAlphabetBar(
+                        games = detailGames,
+                        apps = detailApps,
+                        focusedIndex = safeIndex,
+                        sort = current.sortOption,
+                        isBarFocused = current.alphabetBar.isFocused &&
+                            menuGame == null &&
+                            current.discPickerGame == null &&
+                            !current.showCreateCollectionDialog,
+                        pulseToken = current.alphabetBar.jumpPulseToken
+                    )
+                } else {
+                    AlphabetBarState()
+                }
 
                 current.copy(
                     consoles = consoles,
@@ -223,7 +242,8 @@ class LibraryViewModel(
                     hasScannedLibrary = hasScanned,
                     actionMenuGame = menuGame,
                     availableEmulatorOptionsForMenu = menuEmuOptions,
-                    availableRetroArchCoresForMenu = menuCores
+                    availableRetroArchCoresForMenu = menuCores,
+                    alphabetBar = updatedAlphabetBar
                 )
             }.collect { updated ->
                 _uiState.value = updated
@@ -301,6 +321,10 @@ class LibraryViewModel(
             dismissGameActionMenu()
             return true
         }
+        if (state.isInDetailView && state.alphabetBar.isFocused) {
+            setAlphabetBarFocused(false)
+            return true
+        }
         if (state.isBatchMode) {
             exitBatchMode()
             return true
@@ -329,11 +353,35 @@ class LibraryViewModel(
             if (command != ControllerCommand.CONFIRM) haptics.boundaryThud()
             return
         }
-        val cols = com.kvn92.androidfrontend.data.model.GamesGridLayoutMath.COLUMNS
+
+        if (state.alphabetBar.isFocused) {
+            when (command) {
+                ControllerCommand.MOVE_UP -> stepAlphabetLetter(forward = false, pulseBubble = false)
+                ControllerCommand.MOVE_DOWN -> stepAlphabetLetter(forward = true, pulseBubble = false)
+                ControllerCommand.MOVE_LEFT,
+                ControllerCommand.CONFIRM -> {
+                    setAlphabetBarFocused(false)
+                    haptics.tick()
+                }
+                ControllerCommand.MOVE_RIGHT -> haptics.boundaryThud()
+                else -> Unit
+            }
+            return
+        }
+
+        val cols = GamesGridLayoutMath.COLUMNS
         val idx = state.focusedIndex
         when (command) {
             ControllerCommand.MOVE_LEFT -> moveTo(idx - 1, totalCount)
-            ControllerCommand.MOVE_RIGHT -> moveTo(idx + 1, totalCount)
+            ControllerCommand.MOVE_RIGHT -> {
+                val inRightmostSlot = (idx % cols == cols - 1) || (idx == totalCount - 1)
+                if (inRightmostSlot && state.alphabetBar.showLetters) {
+                    setAlphabetBarFocused(true)
+                    haptics.tick()
+                } else {
+                    moveTo(idx + 1, totalCount)
+                }
+            }
             ControllerCommand.MOVE_UP -> moveTo(idx - cols, totalCount)
             ControllerCommand.MOVE_DOWN -> moveTo(idx + cols, totalCount)
             ControllerCommand.CONFIRM -> {
@@ -461,13 +509,17 @@ class LibraryViewModel(
                 }
             }
             ControllerCommand.TRIGGER_L2 -> {
-                if (state.isInDetailView) cycleSort() else {
+                if (state.isInDetailView) {
+                    handleDetailTrigger(state, forward = false)
+                } else {
                     val count = state.consoles.size
                     jumpTo((state.focusedIndex - state.columns * 2).coerceAtLeast(0), count)
                 }
             }
             ControllerCommand.TRIGGER_R2 -> {
-                if (state.isInDetailView) cycleFilter() else {
+                if (state.isInDetailView) {
+                    handleDetailTrigger(state, forward = true)
+                } else {
                     val count = state.consoles.size
                     jumpTo((state.focusedIndex + state.columns * 2).coerceAtMost((count - 1).coerceAtLeast(0)), count)
                 }
@@ -534,7 +586,15 @@ class LibraryViewModel(
                 collectionApps = emptyList(),
                 isBatchMode = false,
                 selectedBatchGameIds = emptySet(),
-                focusedIndex = 0
+                focusedIndex = 0,
+                alphabetBar = buildDetailAlphabetBar(
+                    games = games,
+                    apps = emptyList(),
+                    focusedIndex = 0,
+                    sort = it.sortOption,
+                    isBarFocused = false,
+                    pulseToken = it.alphabetBar.jumpPulseToken
+                )
             )
         }
         haptics.confirm()
@@ -559,7 +619,15 @@ class LibraryViewModel(
                 collectionApps = emptyList(),
                 isBatchMode = false,
                 selectedBatchGameIds = emptySet(),
-                focusedIndex = 0
+                focusedIndex = 0,
+                alphabetBar = buildDetailAlphabetBar(
+                    games = games,
+                    apps = emptyList(),
+                    focusedIndex = 0,
+                    sort = it.sortOption,
+                    isBarFocused = false,
+                    pulseToken = it.alphabetBar.jumpPulseToken
+                )
             )
         }
         haptics.confirm()
@@ -585,7 +653,15 @@ class LibraryViewModel(
                 collectionApps = apps,
                 isBatchMode = false,
                 selectedBatchGameIds = emptySet(),
-                focusedIndex = 0
+                focusedIndex = 0,
+                alphabetBar = buildDetailAlphabetBar(
+                    games = games,
+                    apps = apps,
+                    focusedIndex = 0,
+                    sort = it.sortOption,
+                    isBarFocused = false,
+                    pulseToken = it.alphabetBar.jumpPulseToken
+                )
             )
         }
         haptics.confirm()
@@ -609,7 +685,8 @@ class LibraryViewModel(
                 isBatchMode = false,
                 selectedBatchGameIds = emptySet(),
                 topSectionRow = if (previousConsoleId != null) 1 else 0,
-                focusedIndex = restoredIndex
+                focusedIndex = restoredIndex,
+                alphabetBar = AlphabetBarState()
             )
         }
         publishCurrentFocus()
@@ -618,7 +695,7 @@ class LibraryViewModel(
     fun closeSelectedConsole() = closeDetailView()
 
     fun setSortOption(sort: LibrarySortOption) {
-        _uiState.update { it.copy(sortOption = sort) }
+        _uiState.update { it.copy(sortOption = sort, alphabetBar = it.alphabetBar.copy(isFocused = false)) }
         haptics.tick()
         recomputeDetailAndPublish()
     }
@@ -631,7 +708,7 @@ class LibraryViewModel(
     }
 
     fun setFilterOption(filter: LibraryFilterOption) {
-        _uiState.update { it.copy(filterOption = filter, focusedIndex = 0) }
+        _uiState.update { it.copy(filterOption = filter, focusedIndex = 0, alphabetBar = it.alphabetBar.copy(isFocused = false)) }
         haptics.tick()
         recomputeDetailAndPublish()
     }
@@ -720,7 +797,8 @@ class LibraryViewModel(
             it.copy(
                 actionMenuGame = game,
                 availableEmulatorOptionsForMenu = emuOptions,
-                availableRetroArchCoresForMenu = cores
+                availableRetroArchCoresForMenu = cores,
+                alphabetBar = it.alphabetBar.copy(isFocused = false)
             )
         }
         haptics.confirm()
@@ -735,7 +813,7 @@ class LibraryViewModel(
     }
 
     fun openCreateCollectionDialog() {
-        _uiState.update { it.copy(showCreateCollectionDialog = true) }
+        _uiState.update { it.copy(showCreateCollectionDialog = true, alphabetBar = it.alphabetBar.copy(isFocused = false)) }
     }
 
     fun dismissCreateCollectionDialog() {
@@ -936,7 +1014,19 @@ class LibraryViewModel(
     fun onGameTapped(index: Int) {
         val state = _uiState.value
         val game = state.gamesInConsole.getOrNull(index) ?: return
-        _uiState.update { it.copy(focusedIndex = index) }
+        _uiState.update { current ->
+            current.copy(
+                focusedIndex = index,
+                alphabetBar = buildDetailAlphabetBar(
+                    games = current.gamesInConsole,
+                    apps = current.collectionApps,
+                    focusedIndex = index,
+                    sort = current.sortOption,
+                    isBarFocused = false,
+                    pulseToken = current.alphabetBar.jumpPulseToken
+                )
+            )
+        }
         publishCurrentFocus()
         if (state.isBatchMode) {
             toggleBatchSelection(game.id)
@@ -948,7 +1038,20 @@ class LibraryViewModel(
     fun onCollectionAppTapped(index: Int) {
         val state = _uiState.value
         val app = state.collectionApps.getOrNull(index) ?: return
-        _uiState.update { it.copy(focusedIndex = state.gamesInConsole.size + index) }
+        val targetIdx = state.gamesInConsole.size + index
+        _uiState.update { current ->
+            current.copy(
+                focusedIndex = targetIdx,
+                alphabetBar = buildDetailAlphabetBar(
+                    games = current.gamesInConsole,
+                    apps = current.collectionApps,
+                    focusedIndex = targetIdx,
+                    sort = current.sortOption,
+                    isBarFocused = false,
+                    pulseToken = current.alphabetBar.jumpPulseToken
+                )
+            )
+        }
         publishCurrentFocus()
         launchAndroidApp(app.shortcut.packageName, app.shortcut.activityName)
     }
@@ -989,7 +1092,13 @@ class LibraryViewModel(
         val discs = MultiDiscGrouper.decodeDiscs(game.discUrisJson)
         if (discs.size >= 2) {
             dismissGameActionMenu()
-            _uiState.update { it.copy(discPickerGame = game, discPickerOptions = discs) }
+            _uiState.update {
+                it.copy(
+                    discPickerGame = game,
+                    discPickerOptions = discs,
+                    alphabetBar = it.alphabetBar.copy(isFocused = false)
+                )
+            }
         } else {
             launchGameFromMenu(game)
         }
@@ -1058,16 +1167,25 @@ class LibraryViewModel(
     }
 
     private fun launchGame(game: GameItem, overrideRomUri: String? = null) {
+        if (game.isStorageOffline) {
+            haptics.boundaryThud()
+            coordinator.postMessage("${game.displayTitle} is stored on your SD card. Insert the SD card to play.")
+            return
+        }
         viewModelScope.launch {
             val targetUri = overrideRomUri ?: game.romUri
             val gameToLaunch = if (targetUri?.startsWith("romm://") == true) {
-                val targetRoot = appStorageManager.resolveEffectiveRomFolderUri(
-                    preferencesDataSource.preferencesFlow.first().romRootFolderUri
+                val prefs = preferencesDataSource.preferencesFlow.first()
+                val target = appStorageManager.resolveDownloadTarget(
+                    primaryRomUri = prefs.romRootFolderUri,
+                    secondaryRomUri = prefs.secondaryRomFolderUri,
+                    target = prefs.romDownloadTarget
                 )
-                if (targetRoot.isNullOrBlank()) {
+                if (target == null) {
                     coordinator.postMessage("Grant storage access in Settings to use /ConsoleFrontEnd/ROMs, or select a custom ROM folder.")
                     return@launch
                 }
+                val (targetRoot, targetSource) = target
                 val parsed = RommJsonParser.parseCloudRomUri(targetUri)
                 if (parsed == null) {
                     coordinator.postMessage("Invalid RomM link for ${game.displayTitle}.")
@@ -1079,8 +1197,17 @@ class LibraryViewModel(
                         coordinator.postMessage(err.message ?: "Could not download ${game.displayTitle}.")
                         return@launch
                     }
-                gameDao.updateRomUri(game.id, localUri)
-                game.copy(romUri = localUri)
+                gameDao.updateRomLocation(
+                    gameId = game.id,
+                    romUri = localUri,
+                    storageSource = targetSource,
+                    isStorageOffline = false
+                )
+                game.copy(
+                    romUri = localUri,
+                    storageSource = targetSource,
+                    isStorageOffline = false
+                )
             } else {
                 game
             }
@@ -1089,6 +1216,10 @@ class LibraryViewModel(
                 is EmulatorLaunchResult.Launched -> {
                     playSessionTracker.onGameLaunched(gameToLaunch, result.emulatorName)
                     coordinator.postMessage("Launching ${gameToLaunch.displayTitle} in ${result.emulatorName}...")
+                }
+                is EmulatorLaunchResult.OpenedAppFallback -> {
+                    playSessionTracker.onGameLaunched(gameToLaunch, result.emulatorName)
+                    coordinator.postMessage(result.tipMessage)
                 }
                 is EmulatorLaunchResult.NotInstalled -> {
                     coordinator.postMessage(
@@ -1139,6 +1270,105 @@ class LibraryViewModel(
         else -> emptyList<GameItem>() to emptyList()
     }
 
+    fun selectAlphabetBucket(bucket: Char) {
+        val state = _uiState.value
+        val target = state.alphabetBar.firstIndexByBucket[bucket] ?: return
+        val nextPulse = state.alphabetBar.jumpPulseToken + 1
+        _uiState.update { current ->
+            current.copy(
+                focusedIndex = target,
+                alphabetBar = buildDetailAlphabetBar(
+                    games = current.gamesInConsole,
+                    apps = current.collectionApps,
+                    focusedIndex = target,
+                    sort = current.sortOption,
+                    isBarFocused = current.alphabetBar.isFocused,
+                    pulseToken = nextPulse
+                )
+            )
+        }
+        haptics.tick()
+        publishCurrentFocus()
+    }
+
+    private fun handleDetailTrigger(state: LibraryUiState, forward: Boolean) {
+        val totalCount = state.gamesInConsole.size + state.collectionApps.size
+        if (totalCount == 0) {
+            haptics.boundaryThud()
+            return
+        }
+        if (state.alphabetBar.showLetters) {
+            stepAlphabetLetter(forward = forward, pulseBubble = true)
+        } else if (totalCount > GamesGridLayoutMath.ITEMS_PER_PAGE) {
+            val delta = if (forward) GamesGridLayoutMath.ITEMS_PER_PAGE else -GamesGridLayoutMath.ITEMS_PER_PAGE
+            val target = (state.focusedIndex + delta).coerceIn(0, totalCount - 1)
+            jumpTo(target, totalCount)
+        } else {
+            val target = if (forward) totalCount - 1 else 0
+            jumpTo(target, totalCount)
+        }
+    }
+
+    private fun setAlphabetBarFocused(focused: Boolean) {
+        _uiState.update { current ->
+            current.copy(
+                alphabetBar = current.alphabetBar.copy(
+                    isFocused = focused && current.alphabetBar.showLetters
+                )
+            )
+        }
+    }
+
+    private fun stepAlphabetLetter(forward: Boolean, pulseBubble: Boolean) {
+        val state = _uiState.value
+        val next = AlphabetIndex.nextAvailableBucketIndex(
+            firstIndexByBucket = state.alphabetBar.firstIndexByBucket,
+            currentBucket = state.alphabetBar.activeBucket,
+            forward = forward
+        )
+        if (next == null) {
+            haptics.boundaryThud()
+            return
+        }
+        val nextPulse = if (pulseBubble) state.alphabetBar.jumpPulseToken + 1 else state.alphabetBar.jumpPulseToken
+        _uiState.update { current ->
+            current.copy(
+                focusedIndex = next.second,
+                alphabetBar = buildDetailAlphabetBar(
+                    games = current.gamesInConsole,
+                    apps = current.collectionApps,
+                    focusedIndex = next.second,
+                    sort = current.sortOption,
+                    isBarFocused = current.alphabetBar.isFocused,
+                    pulseToken = nextPulse
+                )
+            )
+        }
+        haptics.tick()
+        publishCurrentFocus()
+    }
+
+    private fun buildDetailAlphabetBar(
+        games: List<GameItem>,
+        apps: List<InstalledAppInfo>,
+        focusedIndex: Int,
+        sort: LibrarySortOption,
+        isBarFocused: Boolean,
+        pulseToken: Int
+    ): AlphabetBarState {
+        val titles = ArrayList<String>(games.size + apps.size)
+        games.forEach { titles.add(it.displayTitle) }
+        apps.forEach { titles.add(it.shortcut.label) }
+        return AlphabetIndex.buildState(
+            titles = titles,
+            focusedIndex = focusedIndex,
+            itemsPerPage = GamesGridLayoutMath.ITEMS_PER_PAGE,
+            isAlphabeticalSort = sort == LibrarySortOption.TITLE_ASC,
+            isBarFocused = isBarFocused,
+            jumpPulseToken = pulseToken
+        )
+    }
+
     private fun recomputeDetailAndPublish() {
         val state = _uiState.value
         val (detailGames, detailApps) = computeDetailItems(
@@ -1150,11 +1380,25 @@ class LibraryViewModel(
             filter = state.filterOption
         )
         val total = detailGames.size + detailApps.size
-        _uiState.update {
-            it.copy(
+        _uiState.update { current ->
+            val safeFocus = if (total > 0) current.focusedIndex.coerceIn(0, total - 1) else 0
+            val alphabetBar = if (current.isInDetailView) {
+                buildDetailAlphabetBar(
+                    games = detailGames,
+                    apps = detailApps,
+                    focusedIndex = safeFocus,
+                    sort = current.sortOption,
+                    isBarFocused = current.alphabetBar.isFocused,
+                    pulseToken = current.alphabetBar.jumpPulseToken
+                )
+            } else {
+                AlphabetBarState()
+            }
+            current.copy(
                 gamesInConsole = detailGames,
                 collectionApps = detailApps,
-                focusedIndex = if (total > 0) it.focusedIndex.coerceIn(0, total - 1) else 0
+                focusedIndex = safeFocus,
+                alphabetBar = alphabetBar
             )
         }
         if (coordinator.activeHub.value == LauncherHub.LIBRARY) {
@@ -1182,7 +1426,23 @@ class LibraryViewModel(
             haptics.boundaryThud()
             return
         }
-        _uiState.update { it.copy(focusedIndex = target) }
+        _uiState.update { current ->
+            current.copy(
+                focusedIndex = target,
+                alphabetBar = if (current.isInDetailView) {
+                    buildDetailAlphabetBar(
+                        games = current.gamesInConsole,
+                        apps = current.collectionApps,
+                        focusedIndex = target,
+                        sort = current.sortOption,
+                        isBarFocused = current.alphabetBar.isFocused,
+                        pulseToken = current.alphabetBar.jumpPulseToken
+                    )
+                } else {
+                    current.alphabetBar
+                }
+            )
+        }
         haptics.tick()
         publishCurrentFocus()
     }
@@ -1192,7 +1452,23 @@ class LibraryViewModel(
             haptics.boundaryThud()
             return
         }
-        _uiState.update { it.copy(focusedIndex = target) }
+        _uiState.update { current ->
+            current.copy(
+                focusedIndex = target,
+                alphabetBar = if (current.isInDetailView) {
+                    buildDetailAlphabetBar(
+                        games = current.gamesInConsole,
+                        apps = current.collectionApps,
+                        focusedIndex = target,
+                        sort = current.sortOption,
+                        isBarFocused = current.alphabetBar.isFocused,
+                        pulseToken = current.alphabetBar.jumpPulseToken
+                    )
+                } else {
+                    current.alphabetBar
+                }
+            )
+        }
         haptics.tick()
         publishCurrentFocus()
     }
