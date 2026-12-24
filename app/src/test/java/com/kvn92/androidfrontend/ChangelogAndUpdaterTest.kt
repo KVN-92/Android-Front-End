@@ -110,4 +110,52 @@ class ChangelogAndUpdaterTest {
         )
         assertNull(stableOnly)
     }
+
+    @Test
+    fun releaseParserFindsHighestVersionWhenApiReturnsOutOfOrder() {
+        val json = """
+            [
+              {
+                "tag_name": "v0.1.0-alpha.9",
+                "draft": false,
+                "prerelease": true,
+                "body": "**Version Code:** `109`",
+                "assets": [
+                  {"name": "ConsoleFrontEnd-v0.1.0-alpha.9.apk", "browser_download_url": "https://example.com/alpha9.apk"}
+                ]
+              },
+              {
+                "tag_name": "v0.1.0-alpha.8",
+                "draft": false,
+                "prerelease": true,
+                "body": "**Version Code:** `108`",
+                "assets": [
+                  {"name": "ConsoleFrontEnd-v0.1.0-alpha.8.apk", "browser_download_url": "https://example.com/alpha8.apk"}
+                ]
+              },
+              {
+                "tag_name": "v0.1.0-alpha.10",
+                "draft": false,
+                "prerelease": true,
+                "body": "**Version Code:** `110`",
+                "assets": [
+                  {"name": "ConsoleFrontEnd-v0.1.0-alpha.10.apk", "browser_download_url": "https://example.com/alpha10.apk"},
+                  {"name": "ConsoleFrontEnd-v0.1.0-alpha.10.apk.sha256", "browser_download_url": "https://example.com/alpha10.sha256"}
+                ]
+              }
+            ]
+        """.trimIndent()
+
+        val result = GitHubReleaseParser.parseLatestApplicableRelease(
+            jsonArrayText = json,
+            includePrereleases = true,
+            currentVersionCode = 109,
+            currentVersionName = "0.1.0-alpha.9"
+        )
+        assertNotNull(result)
+        assertEquals("0.1.0-alpha.10", result?.info?.versionName)
+        assertEquals(110, result?.info?.versionCode)
+        assertEquals("https://example.com/alpha10.apk", result?.info?.apkDownloadUrl)
+        assertEquals("https://example.com/alpha10.sha256", result?.sha256Url)
+    }
 }

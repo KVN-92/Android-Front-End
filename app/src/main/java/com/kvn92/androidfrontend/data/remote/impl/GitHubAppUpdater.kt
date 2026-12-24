@@ -107,6 +107,8 @@ object GitHubReleaseParser {
         currentVersionName: String
     ): ParsedReleaseCandidate? {
         val parsed = SimpleJson.parse(jsonArrayText) as? List<*> ?: return null
+        var bestCandidate: ParsedReleaseCandidate? = null
+        var bestRemoteVersionCode: Int? = null
         for (item in parsed) {
             val obj = item as? Map<String, Any?> ?: continue
             if (obj["draft"] == true) continue
@@ -133,26 +135,36 @@ object GitHubReleaseParser {
             if (apkUrl == null) continue
 
             val remoteVersionCode = extractVersionCode(body)
-            val isNewer = isRemoteVersionNewer(
+            val isNewerThanCurrent = isRemoteVersionNewer(
                 remoteVersionCode = remoteVersionCode,
                 remoteTagName = tagName,
                 currentVersionCode = currentVersionCode,
                 currentVersionName = currentVersionName
             )
-            if (!isNewer) return null
+            if (!isNewerThanCurrent) continue
 
-            return ParsedReleaseCandidate(
-                info = ReleaseUpdateInfo(
-                    versionCode = remoteVersionCode ?: (currentVersionCode + 1),
-                    versionName = tagName.removePrefix("v"),
-                    releaseNotesMarkdown = body,
-                    apkDownloadUrl = apkUrl
-                ),
-                isPrerelease = isPrerelease,
-                sha256Url = sha256Url
+            val currentBest = bestCandidate
+            val isNewerThanBest = currentBest == null || isRemoteVersionNewer(
+                remoteVersionCode = remoteVersionCode,
+                remoteTagName = tagName,
+                currentVersionCode = bestRemoteVersionCode ?: 0,
+                currentVersionName = currentBest.info.versionName
             )
+            if (isNewerThanBest) {
+                bestRemoteVersionCode = remoteVersionCode
+                bestCandidate = ParsedReleaseCandidate(
+                    info = ReleaseUpdateInfo(
+                        versionCode = remoteVersionCode ?: (currentVersionCode + 1),
+                        versionName = tagName.removePrefix("v"),
+                        releaseNotesMarkdown = body,
+                        apkDownloadUrl = apkUrl
+                    ),
+                    isPrerelease = isPrerelease,
+                    sha256Url = sha256Url
+                )
+            }
         }
-        return null
+        return bestCandidate
     }
 }
 
@@ -365,7 +377,7 @@ class GitHubAppUpdater(
 
     companion object {
         private const val RELEASES_API_URL =
-            "https://api.github.com/repos/KVN-92/Android-Front-End/releases?per_page=15"
+            "https://api.github.com/repos/KVN-92/Android-Front-End/releases?per_page=30"
         private const val USER_AGENT = "ConsoleFrontEnd-Android"
     }
 }

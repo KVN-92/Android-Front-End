@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [v0.1.0-alpha.11] - 2026-12-23
+
+- Fixed an **in-app updater bug** where GitHub returning releases out of order could make **Settings → Check for App Updates** report *"You're up to date"* instead of finding the newest build. The updater now scans all returned releases (up to 30) and always selects the highest newer version.
+
 ## [v0.1.0-alpha.10] - 2026-12-23
 
 - Enabled **full-screen immersive mode by default** across both displays, hiding Android status and navigation bars edge-to-edge (swipe an edge to peek), keeping top camera-cutout clearance in Portrait Dual-Screen testing mode, and adding an **Immersive Full-Screen Mode** toggle in Settings (included in JSON backups).
