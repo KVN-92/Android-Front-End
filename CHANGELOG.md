@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [v0.1.0-alpha.12] - 2026-12-23
+
+- Converted the **Apps** screen into a strict **5×3 paged grid** (15 full unclipped tiles per page) — moving past row 3 advances cleanly to the next 3 rows via controller D-pad/stick, vertical touch swipe, or clickable page dots.
+- Removed the headers on both the **Consoles** and **Games** pages in Library, and converted **Games** into a matching **4×3 paged grid** (12 full unclipped cover cards per page) with configurable card footer height so zero tiles get cut off.
+- Added a stylized **top-left page title** to **Home**, **Apps**, **Streaming**, and **Settings** (with **Consoles** and **Games** kept headerless as requested).
+- Removed layout-preview placeholder consoles and games by default so the launcher starts clean until you scan a ROM folder or sync RomM.
+- Fixed **double movement** when using **`LT` / `RT`** triggers or **analog sticks** by deduplicating simultaneous `KeyEvent` and `MotionEvent` inputs from the same physical press while keeping rapid D-pad taps instant.
+- Removed the outer box border and top time/battery bar from the **Companion** screen, and slimmed down the **Pages** list spacing inside the **Left Blade** menu.
+
 ## [v0.1.0-alpha.11] - 2026-12-23
 
 - Fixed an **in-app updater bug** where GitHub returning releases out of order could make **Settings → Check for App Updates** report *"You're up to date"* instead of finding the newest build. The updater now scans all returned releases (up to 30) and always selects the highest newer version.
