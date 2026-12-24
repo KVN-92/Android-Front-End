@@ -93,6 +93,9 @@ class LauncherSessionCoordinator(
     private val _toggleAppsFilterRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
     val toggleAppsFilterRequests: SharedFlow<Unit> = _toggleAppsFilterRequests.asSharedFlow()
 
+    private val _surpriseMeRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+    val surpriseMeRequests: SharedFlow<Unit> = _surpriseMeRequests.asSharedFlow()
+
     init {
         scope.launch {
             inputRouter.events.collect { routed ->
@@ -158,6 +161,11 @@ class LauncherSessionCoordinator(
     fun requestToggleAppsFilter() {
         haptics.tick()
         _toggleAppsFilterRequests.tryEmit(Unit)
+    }
+
+    fun requestSurpriseMe() {
+        selectHub(LauncherHub.LIBRARY)
+        _surpriseMeRequests.tryEmit(Unit)
     }
 
     fun setQuickPanelFocus(index: Int) {

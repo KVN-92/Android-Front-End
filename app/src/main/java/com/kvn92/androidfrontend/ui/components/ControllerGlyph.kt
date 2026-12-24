@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
 import com.kvn92.androidfrontend.ui.theme.LocalPlatformStyle
+import com.kvn92.androidfrontend.ui.theme.LocalSwapFaceButtons
 
 /**
  * Sculpted hardware controller glyph badge paired with an optional action label.
@@ -33,7 +34,19 @@ fun ControllerGlyph(
     actionLabel: String? = null,
     tint: Color = LocalPlatformStyle.current.primaryAccent
 ) {
-    val upper = button.uppercase()
+    val swapFaceButtons = LocalSwapFaceButtons.current
+    val rawUpper = button.uppercase()
+    val upper = if (swapFaceButtons) {
+        when (rawUpper) {
+            "A" -> "B"
+            "B" -> "A"
+            "X" -> "Y"
+            "Y" -> "X"
+            else -> rawUpper
+        }
+    } else {
+        rawUpper
+    }
     val isFaceButton = upper in setOf("A", "B", "X", "Y")
     val capAccent = when (upper) {
         "A" -> Color(0xFF34D399)

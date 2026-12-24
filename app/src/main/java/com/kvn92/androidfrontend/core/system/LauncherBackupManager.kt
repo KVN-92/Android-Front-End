@@ -20,8 +20,10 @@ import com.kvn92.androidfrontend.data.local.entity.AppShortcutEntity
 import com.kvn92.androidfrontend.data.local.entity.CollectionEntity
 import com.kvn92.androidfrontend.data.local.entity.CollectionItemEntity
 import com.kvn92.androidfrontend.data.local.entity.EmulatorProfileEntity
+import com.kvn92.androidfrontend.data.model.AppLaunchScreen
+import com.kvn92.androidfrontend.data.model.CompanionGameDimMode
 import com.kvn92.androidfrontend.data.model.ConsoleThemePack
-import com.kvn92.androidfrontend.data.model.HeroStageMode
+import com.kvn92.androidfrontend.data.model.GamePlayStatus
 import com.kvn92.androidfrontend.data.model.LayoutDensityPreset
 import com.kvn92.androidfrontend.data.model.RomDownloadTarget
 import com.kvn92.androidfrontend.data.model.ScreenModePreference
@@ -34,7 +36,7 @@ import java.io.File
 data class BackupPreferencesSnapshot(
     val screenMode: String,
     val swapDisplays: Boolean,
-    val showPreviewPlaceholders: Boolean,
+    val showPreviewPlaceholders: Boolean = false,
     val hapticsEnabled: Boolean,
     val includePrereleases: Boolean,
     val rommBaseUrl: String,
@@ -45,10 +47,14 @@ data class BackupPreferencesSnapshot(
     val ambientBgmEnabled: Boolean = false,
     val ambientBgmVolume: Float = 0.35f,
     val layoutDensity: String = LayoutDensityPreset.BALANCED.name,
-    val heroStageMode: String = HeroStageMode.FULL.name,
+    val heroStageMode: String = "FULL",
     val bundleSavesWithBackup: Boolean = true,
     val immersiveModeEnabled: Boolean = true,
-    val romDownloadTarget: String = RomDownloadTarget.INTERNAL.name
+    val romDownloadTarget: String = RomDownloadTarget.INTERNAL.name,
+    val defaultAppLaunchScreen: String = AppLaunchScreen.TOP_PRIMARY.name,
+    val companionGameDimMode: String = CompanionGameDimMode.BLACKOUT.name,
+    val swapFaceButtons: Boolean = false,
+    val screenScraperUsername: String = ""
 )
 
 data class BackupGameMetadata(
@@ -65,7 +71,13 @@ data class BackupGameMetadata(
     val overrideEmulatorProfileId: String? = null,
     val overrideRetroArchCore: String? = null,
     val raGameIdOverride: String? = null,
-    val notes: String = ""
+    val notes: String = "",
+    val playStatus: String = GamePlayStatus.NONE.name,
+    val developer: String? = null,
+    val publisher: String? = null,
+    val genre: String? = null,
+    val players: String? = null,
+    val rating: Float? = null
 )
 
 data class BackupAppShortcut(
@@ -75,7 +87,8 @@ data class BackupAppShortcut(
     val isGame: Boolean,
     val isPinnedToHome: Boolean,
     val lastLaunchedEpochMs: Long?,
-    val playTimeMinutes: Int = 0
+    val playTimeMinutes: Int = 0,
+    val preferredLaunchScreen: String? = null
 )
 
 data class BackupCollection(
@@ -155,7 +168,11 @@ object LauncherBackupCodec {
                 "heroStageMode" to payload.preferences.heroStageMode,
                 "bundleSavesWithBackup" to payload.preferences.bundleSavesWithBackup,
                 "immersiveModeEnabled" to payload.preferences.immersiveModeEnabled,
-                "romDownloadTarget" to payload.preferences.romDownloadTarget
+                "romDownloadTarget" to payload.preferences.romDownloadTarget,
+                "defaultAppLaunchScreen" to payload.preferences.defaultAppLaunchScreen,
+                "companionGameDimMode" to payload.preferences.companionGameDimMode,
+                "swapFaceButtons" to payload.preferences.swapFaceButtons,
+                "screenScraperUsername" to payload.preferences.screenScraperUsername
             ),
             "emulatorDefaults" to payload.emulatorDefaults,
             "games" to payload.games.map { game ->
@@ -173,7 +190,13 @@ object LauncherBackupCodec {
                     "overrideEmulatorProfileId" to game.overrideEmulatorProfileId,
                     "overrideRetroArchCore" to game.overrideRetroArchCore,
                     "raGameIdOverride" to game.raGameIdOverride,
-                    "notes" to game.notes
+                    "notes" to game.notes,
+                    "playStatus" to game.playStatus,
+                    "developer" to game.developer,
+                    "publisher" to game.publisher,
+                    "genre" to game.genre,
+                    "players" to game.players,
+                    "rating" to game.rating?.toDouble()
                 )
             },
             "appShortcuts" to payload.appShortcuts.map { shortcut ->
@@ -184,7 +207,8 @@ object LauncherBackupCodec {
                     "isGame" to shortcut.isGame,
                     "isPinnedToHome" to shortcut.isPinnedToHome,
                     "lastLaunchedEpochMs" to shortcut.lastLaunchedEpochMs,
-                    "playTimeMinutes" to shortcut.playTimeMinutes
+                    "playTimeMinutes" to shortcut.playTimeMinutes,
+                    "preferredLaunchScreen" to shortcut.preferredLaunchScreen
                 )
             },
             "collections" to payload.collections.map { col ->
@@ -240,10 +264,14 @@ object LauncherBackupCodec {
             ambientBgmEnabled = prefsObj.boolVal("ambientBgmEnabled") ?: false,
             ambientBgmVolume = (prefsObj.doubleVal("ambientBgmVolume")?.toFloat() ?: 0.35f).coerceIn(0f, 1f),
             layoutDensity = prefsObj.str("layoutDensity") ?: LayoutDensityPreset.BALANCED.name,
-            heroStageMode = prefsObj.str("heroStageMode") ?: HeroStageMode.FULL.name,
+            heroStageMode = prefsObj.str("heroStageMode") ?: "FULL",
             bundleSavesWithBackup = prefsObj.boolVal("bundleSavesWithBackup") ?: true,
             immersiveModeEnabled = prefsObj.boolVal("immersiveModeEnabled") ?: true,
-            romDownloadTarget = prefsObj.str("romDownloadTarget") ?: RomDownloadTarget.INTERNAL.name
+            romDownloadTarget = prefsObj.str("romDownloadTarget") ?: RomDownloadTarget.INTERNAL.name,
+            defaultAppLaunchScreen = prefsObj.str("defaultAppLaunchScreen") ?: AppLaunchScreen.TOP_PRIMARY.name,
+            companionGameDimMode = prefsObj.str("companionGameDimMode") ?: CompanionGameDimMode.BLACKOUT.name,
+            swapFaceButtons = prefsObj.boolVal("swapFaceButtons") ?: false,
+            screenScraperUsername = prefsObj.str("screenScraperUsername").orEmpty()
         )
 
         val emulatorDefaults = root.obj("emulatorDefaults")
@@ -274,7 +302,13 @@ object LauncherBackupCodec {
                 overrideEmulatorProfileId = obj.str("overrideEmulatorProfileId")?.takeIf { it.isNotBlank() },
                 overrideRetroArchCore = obj.str("overrideRetroArchCore")?.takeIf { it.isNotBlank() },
                 raGameIdOverride = obj.str("raGameIdOverride")?.takeIf { it.isNotBlank() },
-                notes = obj.str("notes").orEmpty()
+                notes = obj.str("notes").orEmpty(),
+                playStatus = GamePlayStatus.fromStored(obj.str("playStatus")).name,
+                developer = obj.str("developer")?.takeIf { it.isNotBlank() },
+                publisher = obj.str("publisher")?.takeIf { it.isNotBlank() },
+                genre = obj.str("genre")?.takeIf { it.isNotBlank() },
+                players = obj.str("players")?.takeIf { it.isNotBlank() },
+                rating = obj.doubleVal("rating")?.toFloat()?.coerceIn(0f, 5f)
             )
         }
 
@@ -288,7 +322,8 @@ object LauncherBackupCodec {
                 isGame = obj.boolVal("isGame") ?: false,
                 isPinnedToHome = obj.boolVal("isPinnedToHome") ?: false,
                 lastLaunchedEpochMs = obj.longVal("lastLaunchedEpochMs"),
-                playTimeMinutes = (obj.intVal("playTimeMinutes") ?: 0).coerceAtLeast(0)
+                playTimeMinutes = (obj.intVal("playTimeMinutes") ?: 0).coerceAtLeast(0),
+                preferredLaunchScreen = obj.str("preferredLaunchScreen")?.takeIf { it.isNotBlank() }
             )
         }
 
@@ -407,13 +442,9 @@ class LauncherBackupManager(
                 val restoredDensity = LayoutDensityPreset.entries.firstOrNull {
                     it.name == payload.preferences.layoutDensity
                 } ?: existingPrefs.layoutDensity
-                val restoredHero = HeroStageMode.entries.firstOrNull {
-                    it.name == payload.preferences.heroStageMode
-                } ?: existingPrefs.heroStageMode
 
                 preferencesDataSource.setScreenModePreference(restoredMode)
                 preferencesDataSource.setSwapDisplays(payload.preferences.swapDisplays)
-                preferencesDataSource.setShowLayoutPreviewPlaceholders(payload.preferences.showPreviewPlaceholders)
                 preferencesDataSource.setHapticsEnabled(payload.preferences.hapticsEnabled)
                 preferencesDataSource.setIncludePrereleases(payload.preferences.includePrereleases)
                 preferencesDataSource.setThemePack(restoredTheme)
@@ -422,19 +453,35 @@ class LauncherBackupManager(
                 preferencesDataSource.setAmbientBgmEnabled(payload.preferences.ambientBgmEnabled)
                 preferencesDataSource.setAmbientBgmVolume(payload.preferences.ambientBgmVolume)
                 preferencesDataSource.setLayoutDensity(restoredDensity)
-                preferencesDataSource.setHeroStageMode(restoredHero)
                 preferencesDataSource.setBundleSavesWithBackup(payload.preferences.bundleSavesWithBackup)
                 preferencesDataSource.setImmersiveModeEnabled(payload.preferences.immersiveModeEnabled)
                 val restoredDownloadTarget = RomDownloadTarget.entries.firstOrNull {
                     it.name == payload.preferences.romDownloadTarget
                 } ?: existingPrefs.romDownloadTarget
                 preferencesDataSource.setRomDownloadTarget(restoredDownloadTarget)
+                val restoredAppLaunchScreen = AppLaunchScreen.entries.firstOrNull {
+                    it.name == payload.preferences.defaultAppLaunchScreen
+                } ?: existingPrefs.defaultAppLaunchScreen
+                preferencesDataSource.setDefaultAppLaunchScreen(restoredAppLaunchScreen)
+                val restoredDimMode = CompanionGameDimMode.entries.firstOrNull {
+                    it.name == payload.preferences.companionGameDimMode
+                } ?: existingPrefs.companionGameDimMode
+                preferencesDataSource.setCompanionGameDimMode(restoredDimMode)
+                preferencesDataSource.setSwapFaceButtons(payload.preferences.swapFaceButtons)
 
                 if (existingPrefs.rommBaseUrl.isBlank() && payload.preferences.rommBaseUrl.isNotBlank()) {
                     preferencesDataSource.setRommConfig(payload.preferences.rommBaseUrl, existingPrefs.rommApiToken)
                 }
                 if (existingPrefs.raUsername.isBlank() && payload.preferences.raUsername.isNotBlank()) {
                     preferencesDataSource.setRetroAchievementsConfig(payload.preferences.raUsername, existingPrefs.raApiKey)
+                }
+                if (existingPrefs.screenScraperUsername.isBlank() && payload.preferences.screenScraperUsername.isNotBlank()) {
+                    preferencesDataSource.setScreenScraperConfig(
+                        username = payload.preferences.screenScraperUsername,
+                        password = existingPrefs.screenScraperPassword,
+                        devId = existingPrefs.screenScraperDevId,
+                        devPassword = existingPrefs.screenScraperDevPassword
+                    )
                 }
 
                 // Restore custom emulators before restoring console default selections.
@@ -479,7 +526,8 @@ class LauncherBackupManager(
                                 isGame = item.isGame,
                                 isPinnedToHome = item.isPinnedToHome,
                                 lastLaunchedEpochMs = listOfNotNull(prev?.lastLaunchedEpochMs, item.lastLaunchedEpochMs).maxOrNull(),
-                                playTimeMinutes = maxOf(prev?.playTimeMinutes ?: 0, item.playTimeMinutes)
+                                playTimeMinutes = maxOf(prev?.playTimeMinutes ?: 0, item.playTimeMinutes),
+                                preferredLaunchScreen = item.preferredLaunchScreen ?: prev?.preferredLaunchScreen
                             )
                         }
                     )
@@ -537,6 +585,15 @@ class LauncherBackupManager(
                             raGameIdOverride = backupGame.raGameIdOverride,
                             notes = backupGame.notes
                         )
+                        gameDao.restoreExtendedMetadata(
+                            gameId = match.id,
+                            playStatus = GamePlayStatus.fromStored(backupGame.playStatus).name,
+                            developer = backupGame.developer,
+                            publisher = backupGame.publisher,
+                            genre = backupGame.genre,
+                            players = backupGame.players,
+                            rating = backupGame.rating
+                        )
                     }
                     gamesUpdated++
                 }
@@ -584,7 +641,7 @@ class LauncherBackupManager(
             preferences = BackupPreferencesSnapshot(
                 screenMode = prefs.screenModePreference.name,
                 swapDisplays = prefs.swapDisplays,
-                showPreviewPlaceholders = prefs.showLayoutPreviewPlaceholders,
+                showPreviewPlaceholders = false,
                 hapticsEnabled = prefs.hapticsEnabled,
                 includePrereleases = prefs.includePrereleases,
                 rommBaseUrl = prefs.rommBaseUrl,
@@ -595,10 +652,14 @@ class LauncherBackupManager(
                 ambientBgmEnabled = prefs.ambientBgmEnabled,
                 ambientBgmVolume = prefs.ambientBgmVolume,
                 layoutDensity = prefs.layoutDensity.name,
-                heroStageMode = prefs.heroStageMode.name,
+                heroStageMode = "FULL",
                 bundleSavesWithBackup = prefs.bundleSavesWithBackup,
                 immersiveModeEnabled = prefs.immersiveModeEnabled,
-                romDownloadTarget = prefs.romDownloadTarget.name
+                romDownloadTarget = prefs.romDownloadTarget.name,
+                defaultAppLaunchScreen = prefs.defaultAppLaunchScreen.name,
+                companionGameDimMode = prefs.companionGameDimMode.name,
+                swapFaceButtons = prefs.swapFaceButtons,
+                screenScraperUsername = prefs.screenScraperUsername
             ),
             emulatorDefaults = emulatorDefaults,
             games = games.map { game ->
@@ -616,7 +677,13 @@ class LauncherBackupManager(
                     overrideEmulatorProfileId = game.overrideEmulatorProfileId,
                     overrideRetroArchCore = game.overrideRetroArchCore,
                     raGameIdOverride = game.raGameIdOverride,
-                    notes = game.notes
+                    notes = game.notes,
+                    playStatus = GamePlayStatus.fromStored(game.playStatus).name,
+                    developer = game.developer,
+                    publisher = game.publisher,
+                    genre = game.genre,
+                    players = game.players,
+                    rating = game.rating
                 )
             },
             appShortcuts = shortcuts.map { shortcut ->
@@ -627,7 +694,8 @@ class LauncherBackupManager(
                     isGame = shortcut.isGame,
                     isPinnedToHome = shortcut.isPinnedToHome,
                     lastLaunchedEpochMs = shortcut.lastLaunchedEpochMs,
-                    playTimeMinutes = shortcut.playTimeMinutes
+                    playTimeMinutes = shortcut.playTimeMinutes,
+                    preferredLaunchScreen = shortcut.preferredLaunchScreen
                 )
             },
             collections = collections.map { col ->

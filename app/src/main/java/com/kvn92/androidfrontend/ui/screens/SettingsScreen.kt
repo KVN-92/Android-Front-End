@@ -50,7 +50,6 @@ import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Vibration
-import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -68,10 +67,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kvn92.androidfrontend.core.system.StorageUriUtils
 import com.kvn92.androidfrontend.data.model.ScrapeQueueMode
+import com.kvn92.androidfrontend.data.remote.impl.ScreenScraperJsonParser
 import com.kvn92.androidfrontend.data.remote.impl.UpdateFlowState
 import com.kvn92.androidfrontend.ui.components.ControllerGlyph
 import com.kvn92.androidfrontend.ui.components.CustomWallpaperModal
@@ -105,6 +106,8 @@ fun SettingsScreen(
         setAsDefault: Boolean
     ) -> Unit = { _, _, _, _, _, _, _ -> },
     onDeleteCustomEmulator: (String) -> Unit = {},
+    onSaveScreenScraperConfig: (String, String, String, String) -> Unit = { _, _, _, _ -> },
+    onDismissScreenScraperDialog: () -> Unit = {},
     onSaveSteamGridKey: (String) -> Unit,
     onDismissSteamGridKeyDialog: () -> Unit,
     onSaveRommConfig: (String, String) -> Unit,
@@ -217,6 +220,16 @@ fun SettingsScreen(
                         if (uiState.preferences.immersiveModeEnabled) "On" else "Off",
                         "Hide status & nav bars edge-to-edge (swipe an edge to peek). Portrait simulator keeps cutout padding.",
                         uiState.preferences.immersiveModeEnabled
+                    )
+                    SettingsRow.APP_LAUNCH_SCREEN -> Triple(
+                        uiState.preferences.defaultAppLaunchScreen.label,
+                        uiState.preferences.defaultAppLaunchScreen.subtitle,
+                        true
+                    )
+                    SettingsRow.COMPANION_GAME_DIM -> Triple(
+                        uiState.preferences.companionGameDimMode.label,
+                        uiState.preferences.companionGameDimMode.subtitle,
+                        uiState.preferences.companionGameDimMode != com.kvn92.androidfrontend.data.model.CompanionGameDimMode.OFF
                     )
                     SettingsRow.DEFAULT_HOME -> Triple(
                         if (uiState.systemStatus.isDefaultHomeLauncher) "Active" else "Set Home",
@@ -337,6 +350,27 @@ fun SettingsScreen(
                         uiState.artworkStatus.ifBlank { "Fetch box art, hero banners, screenshots & clear logos (cancellable queue)." },
                         !uiState.isScrapingArtwork
                     )
+                    SettingsRow.SCREENSCRAPER_ACCOUNT -> {
+                        val configured = ScreenScraperJsonParser.isConfigured(
+                            username = uiState.preferences.screenScraperUsername,
+                            password = uiState.preferences.screenScraperPassword,
+                            devId = uiState.preferences.screenScraperDevId,
+                            devPassword = uiState.preferences.screenScraperDevPassword
+                        )
+                        val usernamePart = uiState.preferences.screenScraperUsername
+                            .takeIf { it.isNotBlank() }
+                            ?.let { " as $it" }
+                            .orEmpty()
+                        Triple(
+                            if (configured) "Connected" else "Optional",
+                            if (configured) {
+                                "Signed in$usernamePart for MD5 rich metadata, ratings & box/fanart."
+                            } else {
+                                "Optional ScreenScraper login for MD5 rich metadata, ratings, synopses & logos."
+                            },
+                            configured
+                        )
+                    }
                     SettingsRow.STEAMGRIDDB_KEY -> Triple(
                         if (uiState.preferences.steamGridDbApiKey.isNotBlank()) "Set" else "Optional",
                         if (uiState.preferences.steamGridDbApiKey.isNotBlank()) {
@@ -395,17 +429,12 @@ fun SettingsScreen(
                     )
                     SettingsRow.LAYOUT_DENSITY -> Triple(
                         uiState.preferences.layoutDensity.displayName,
-                        "Adjusts card size & grid columns across Home, Library & Apps.",
-                        true
-                    )
-                    SettingsRow.HERO_STAGE_MODE -> Triple(
-                        uiState.preferences.heroStageMode.displayName,
-                        "Full shows banner art & video snaps; Compact or Hidden gives more shelf space.",
+                        "Adjusts card size & grid density across Library & Apps.",
                         true
                     )
                     SettingsRow.CUSTOM_WALLPAPER -> Triple(
                         if (uiState.preferences.customWallpaperUri != null) "Active" else "Theme",
-                        "Fallback image behind Home and Library when focused item has no hero art.",
+                        "Fallback image behind Library & pages when focused item has no hero art.",
                         uiState.preferences.customWallpaperUri != null
                     )
                     SettingsRow.UI_SOUND_PACK -> Triple(
@@ -455,10 +484,10 @@ fun SettingsScreen(
                         "Open release notes for v${uiState.versionName} offline anytime.",
                         true
                     )
-                    SettingsRow.PREVIEW_CARDS -> Triple(
-                        if (uiState.preferences.showLayoutPreviewPlaceholders) "Shown" else "Hidden",
-                        "Placeholder slots shown when no ROM folder has been scanned yet.",
-                        uiState.preferences.showLayoutPreviewPlaceholders
+                    SettingsRow.SWAP_FACE_BUTTONS -> Triple(
+                        if (uiState.preferences.swapFaceButtons) "Xbox (B/A)" else "AYN (A/B)",
+                        "Swaps A/B (Confirm/Back) and X/Y actions on controllers, portrait deck & prompts.",
+                        uiState.preferences.swapFaceButtons
                     )
                     SettingsRow.HAPTICS -> Triple(
                         if (uiState.preferences.hapticsEnabled) "On" else "Off",
@@ -616,6 +645,17 @@ fun SettingsScreen(
             )
         }
 
+        if (uiState.showScreenScraperDialog) {
+            ScreenScraperDialog(
+                initialUsername = uiState.preferences.screenScraperUsername,
+                initialPassword = uiState.preferences.screenScraperPassword,
+                initialDevId = uiState.preferences.screenScraperDevId,
+                initialDevPassword = uiState.preferences.screenScraperDevPassword,
+                onSave = onSaveScreenScraperConfig,
+                onDismiss = onDismissScreenScraperDialog
+            )
+        }
+
         if (uiState.showScraperQueueModal) {
             ScraperQueueModal(
                 queueState = uiState.scrapeQueueState,
@@ -655,6 +695,8 @@ private fun settingsRowIcon(row: SettingsRow): ImageVector = when (row) {
     SettingsRow.SCREEN_MODE -> Icons.Rounded.DisplaySettings
     SettingsRow.SWAP_DISPLAYS -> Icons.Rounded.SwapHoriz
     SettingsRow.IMMERSIVE_MODE -> Icons.Rounded.Fullscreen
+    SettingsRow.APP_LAUNCH_SCREEN -> Icons.Rounded.DisplaySettings
+    SettingsRow.COMPANION_GAME_DIM -> Icons.Rounded.BrightnessMedium
     SettingsRow.DEFAULT_HOME -> Icons.Rounded.Home
     SettingsRow.OVERLAY_PERMISSION -> Icons.Rounded.Layers
     SettingsRow.BRIGHTNESS_PERMISSION -> Icons.Rounded.BrightnessMedium
@@ -669,6 +711,7 @@ private fun settingsRowIcon(row: SettingsRow): ImageVector = when (row) {
     SettingsRow.ROMM_SYNC -> Icons.Rounded.CloudSync
     SettingsRow.RETRO_ACHIEVEMENTS -> Icons.Rounded.EmojiEvents
     SettingsRow.SCRAPE_ARTWORK -> Icons.Rounded.Collections
+    SettingsRow.SCREENSCRAPER_ACCOUNT -> Icons.Rounded.Key
     SettingsRow.STEAMGRIDDB_KEY -> Icons.Rounded.Key
     SettingsRow.CLEAR_ARTWORK_CACHE -> Icons.Rounded.DeleteSweep
     SettingsRow.BACKUP_EXPORT -> Icons.Rounded.Backup
@@ -678,7 +721,6 @@ private fun settingsRowIcon(row: SettingsRow): ImageVector = when (row) {
     SettingsRow.SAVE_SNAPSHOT_RESTORE -> Icons.Rounded.Restore
     SettingsRow.THEME_PACK -> Icons.Rounded.Palette
     SettingsRow.LAYOUT_DENSITY -> Icons.Rounded.GridView
-    SettingsRow.HERO_STAGE_MODE -> Icons.Rounded.Wallpaper
     SettingsRow.CUSTOM_WALLPAPER -> Icons.Rounded.Wallpaper
     SettingsRow.UI_SOUND_PACK -> Icons.Rounded.MusicNote
     SettingsRow.UI_SFX_VOLUME -> Icons.AutoMirrored.Rounded.VolumeUp
@@ -688,7 +730,7 @@ private fun settingsRowIcon(row: SettingsRow): ImageVector = when (row) {
     SettingsRow.CHECK_UPDATES -> Icons.Rounded.SystemUpdate
     SettingsRow.INCLUDE_PRERELEASES -> Icons.Rounded.NewReleases
     SettingsRow.WHATS_NEW -> Icons.Rounded.AutoAwesome
-    SettingsRow.PREVIEW_CARDS -> Icons.Rounded.Visibility
+    SettingsRow.SWAP_FACE_BUTTONS -> Icons.Rounded.SportsEsports
     SettingsRow.HAPTICS -> Icons.Rounded.Vibration
 }
 
@@ -1156,3 +1198,86 @@ private fun RetroAchievementsDialog(
         }
     )
 }
+
+@Composable
+private fun ScreenScraperDialog(
+    initialUsername: String,
+    initialPassword: String,
+    initialDevId: String,
+    initialDevPassword: String,
+    onSave: (String, String, String, String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var draftUser by remember(initialUsername) { mutableStateOf(initialUsername) }
+    var draftPass by remember(initialPassword) { mutableStateOf(initialPassword) }
+    var draftDevId by remember(initialDevId) { mutableStateOf(initialDevId) }
+    var draftDevPass by remember(initialDevPassword) { mutableStateOf(initialDevPassword) }
+    val hasInitial = initialUsername.isNotBlank() ||
+        initialPassword.isNotBlank() ||
+        initialDevId.isNotBlank() ||
+        initialDevPassword.isNotBlank()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("ScreenScraper Account") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 340.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Optional free account used to match games by file fingerprint and pull descriptions, ratings, genres, developers, and artwork. Passwords and developer keys are never included in backups.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                OutlinedTextField(
+                    value = draftUser,
+                    onValueChange = { draftUser = it },
+                    label = { Text("Username") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = draftPass,
+                    onValueChange = { draftPass = it },
+                    label = { Text("Password") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = draftDevId,
+                    onValueChange = { draftDevId = it },
+                    label = { Text("Developer ID (optional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = draftDevPass,
+                    onValueChange = { draftDevPass = it },
+                    label = { Text("Developer Password (optional)") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onSave(draftUser, draftPass, draftDevId, draftDevPass) }
+            ) {
+                Text("Save")
+            }
+        },
+        dismissButton = {
+            Row {
+                if (hasInitial) {
+                    TextButton(onClick = { onSave("", "", "", "") }) { Text("Clear") }
+                }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        }
+    )
+}
+

@@ -30,3 +30,104 @@ enum class ActiveScreenMode {
     REAL_DUAL_DISPLAY,
     SIMULATED_DUAL_PORTRAIT
 }
+
+/**
+ * Default display target for launching Android apps on dual-screen hardware.
+ */
+enum class AppLaunchScreen(val label: String, val subtitle: String) {
+    TOP_PRIMARY(
+        label = "Top / Primary",
+        subtitle = "Open Android apps on the main gameplay display by default"
+    ),
+    BOTTOM_SECONDARY(
+        label = "Bottom / Companion",
+        subtitle = "Open Android apps on the secondary Companion display when connected"
+    )
+}
+
+/**
+ * Per-app launch screen preference stored on AppShortcut / Room.
+ */
+enum class PreferredAppScreen(val label: String, val shortBadge: String?) {
+    DEFAULT("Default", null),
+    TOP_PRIMARY("Top Screen", "TOP"),
+    BOTTOM_SECONDARY("Bottom Screen", "BTM");
+
+    fun resolveEffective(globalDefault: AppLaunchScreen): AppLaunchScreen = when (this) {
+        DEFAULT -> globalDefault
+        TOP_PRIMARY -> AppLaunchScreen.TOP_PRIMARY
+        BOTTOM_SECONDARY -> AppLaunchScreen.BOTTOM_SECONDARY
+    }
+
+    fun next(): PreferredAppScreen {
+        val all = entries
+        return all[(ordinal + 1) % all.size]
+    }
+
+    companion object {
+        fun fromStored(raw: String?): PreferredAppScreen =
+            entries.firstOrNull { it.name == raw } ?: DEFAULT
+    }
+}
+
+/**
+ * Bottom / Companion screen behavior while playing a single-screen game.
+ */
+enum class CompanionGameDimMode(val label: String, val subtitle: String) {
+    BLACKOUT(
+        label = "Blackout (OLED Off)",
+        subtitle = "Pitch-black bottom screen during single-screen games; tap anywhere to wake"
+    ),
+    DIM(
+        label = "Dim (Low Glow)",
+        subtitle = "Darken bottom screen during single-screen games; tap anywhere to wake"
+    ),
+    OFF(
+        label = "Always On",
+        subtitle = "Keep the Companion screen lit during all games"
+    )
+}
+
+/**
+ * Pure-Kotlin policy determining when the Companion screen should auto-dim or black out.
+ */
+object CompanionDimPolicy {
+    val DUAL_SCREEN_CONSOLE_IDS: Set<String> = setOf("nds", "3ds", "wiiu")
+
+    fun isDualScreenConsole(consoleId: String?): Boolean =
+        consoleId?.trim()?.lowercase() in DUAL_SCREEN_CONSOLE_IDS
+
+    fun isEligibleSingleScreenGameSession(
+        hasActiveSession: Boolean,
+        isAndroidAppSession: Boolean,
+        consoleId: String?,
+        hasExternalAppOnCompanion: Boolean = false
+    ): Boolean {
+        if (!hasActiveSession || isAndroidAppSession) return false
+        if (hasExternalAppOnCompanion) return false
+        if (isDualScreenConsole(consoleId)) return false
+        return true
+    }
+
+    fun shouldSleepCompanion(
+        hasActiveSession: Boolean,
+        isAndroidAppSession: Boolean,
+        consoleId: String?,
+        dimMode: CompanionGameDimMode,
+        awakeOverrideForSession: Boolean,
+        hasExternalAppOnCompanion: Boolean = false
+    ): Boolean {
+        if (dimMode == CompanionGameDimMode.OFF) return false
+        if (!isEligibleSingleScreenGameSession(
+                hasActiveSession = hasActiveSession,
+                isAndroidAppSession = isAndroidAppSession,
+                consoleId = consoleId,
+                hasExternalAppOnCompanion = hasExternalAppOnCompanion
+            )
+        ) {
+            return false
+        }
+        return !awakeOverrideForSession
+    }
+}
+

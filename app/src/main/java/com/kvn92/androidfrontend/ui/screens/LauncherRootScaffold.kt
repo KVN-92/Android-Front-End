@@ -46,6 +46,7 @@ fun LauncherRootScaffold(
     onVirtualCommandRelease: ((ControllerCommand) -> Unit)? = null,
     onLeftStickChange: (Float, Float) -> Unit = { _, _ -> },
     onRightStickChange: (Float, Float) -> Unit = { _, _ -> },
+    swapFaceButtons: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     when (activeMode) {
@@ -135,6 +136,7 @@ fun LauncherRootScaffold(
                         onCommandRelease = onVirtualCommandRelease,
                         onLeftStickChange = onLeftStickChange,
                         onRightStickChange = onRightStickChange,
+                        swapFaceButtons = swapFaceButtons,
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)

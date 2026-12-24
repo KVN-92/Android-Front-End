@@ -6,6 +6,9 @@ package com.kvn92.androidfrontend.data.model
  */
 enum class SmartCollectionType(val id: String, val label: String) {
     ALL_FAVORITES("smart_favorites", "All Favorites"),
+    PLAYING("smart_playing", "Playing"),
+    BACKLOG("smart_backlog", "Backlog"),
+    BEATEN("smart_beaten", "Beaten"),
     RECENTLY_PLAYED("smart_recent", "Recently Played"),
     NEVER_PLAYED("smart_never_played", "Never Played")
 }
@@ -34,6 +37,9 @@ enum class LibrarySortOption(val label: String) {
 enum class LibraryFilterOption(val label: String) {
     ALL("All"),
     FAVORITES("Favorites"),
+    PLAYING("Playing"),
+    BACKLOG("Backlog"),
+    BEATEN("Beaten"),
     LOCAL_ONLY("Local"),
     CLOUD_ONLY("Cloud"),
     NEVER_PLAYED("Unplayed"),

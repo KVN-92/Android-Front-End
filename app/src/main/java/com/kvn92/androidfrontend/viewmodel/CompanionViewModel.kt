@@ -20,6 +20,8 @@ import com.kvn92.androidfrontend.data.local.dao.GameDao
 import com.kvn92.androidfrontend.data.local.dao.ShortcutDao
 import com.kvn92.androidfrontend.data.local.entity.toModel
 import com.kvn92.androidfrontend.data.model.ActiveScreenMode
+import com.kvn92.androidfrontend.data.model.CompanionDimPolicy
+import com.kvn92.androidfrontend.data.model.CompanionGameDimMode
 import com.kvn92.androidfrontend.data.model.CompanionTab
 import com.kvn92.androidfrontend.data.model.ConsoleInfo
 import com.kvn92.androidfrontend.data.model.FocusedItemPreview
@@ -61,7 +63,10 @@ data class CompanionUiState(
     val currentGameNotes: String = "",
     val searchQuery: String = "",
     val searchResults: List<SearchResultItem> = emptyList(),
-    val isSearchOverlayOpen: Boolean = false
+    val isSearchOverlayOpen: Boolean = false,
+    val companionDimMode: CompanionGameDimMode = CompanionGameDimMode.BLACKOUT,
+    val isCompanionSleeping: Boolean = false,
+    val canManualSleepCompanion: Boolean = false
 )
 
 /**
@@ -91,6 +96,8 @@ class CompanionViewModel(
     private val _guideError = MutableStateFlow<String?>(null)
     private val _notesTargetGameId = MutableStateFlow<String?>(null)
     private val _currentGameNotes = MutableStateFlow("")
+    private val _companionDimMode = MutableStateFlow(CompanionGameDimMode.BLACKOUT)
+    private val _awakeOverrideSessionStartMs = MutableStateFlow<Long?>(null)
 
     private var cachedConsoles: List<ConsoleInfo> = emptyList()
     private var cachedGames: List<GameItem> = emptyList()
@@ -136,13 +143,44 @@ class CompanionViewModel(
         GuideSnapshot(source, text, pdf, loading, error)
     }
 
+    private val notesSearchAndDimState = combine(
+        _notesTargetGameId,
+        _currentGameNotes,
+        _searchResults,
+        _companionDimMode,
+        _awakeOverrideSessionStartMs
+    ) { id, notes, results, dimMode, awakeStartMs ->
+        NotesSearchAndDimSnapshot(id, notes, results, dimMode, awakeStartMs)
+    }
+
     val uiState: StateFlow<CompanionUiState> = combine(
         coreState,
         sessionAndTabsState,
         raState,
         guideState,
-        combine(_notesTargetGameId, _currentGameNotes, _searchResults) { id, notes, results -> Triple(id, notes, results) }
-    ) { core, tabs, ra, guide, notesAndSearch ->
+        notesSearchAndDimState
+    ) { core, tabs, ra, guide, extra ->
+        val session = tabs.session
+        val hasExternalAppOnCompanion = core.display.externalAppOnSecondaryPackage != null ||
+            session?.launchedOnBottomScreen == true
+        val awakeOverride = session != null && extra.awakeOverrideSessionStartMs == session.startedAtEpochMs
+        val isSleeping = CompanionDimPolicy.shouldSleepCompanion(
+            hasActiveSession = session != null,
+            isAndroidAppSession = session?.appPackageName != null,
+            consoleId = session?.consoleId,
+            dimMode = extra.dimMode,
+            awakeOverrideForSession = awakeOverride,
+            hasExternalAppOnCompanion = hasExternalAppOnCompanion
+        )
+        val canManualSleep = extra.dimMode != CompanionGameDimMode.OFF &&
+            !isSleeping &&
+            CompanionDimPolicy.isEligibleSingleScreenGameSession(
+                hasActiveSession = session != null,
+                isAndroidAppSession = session?.appPackageName != null,
+                consoleId = session?.consoleId,
+                hasExternalAppOnCompanion = hasExternalAppOnCompanion
+            )
+
         CompanionUiState(
             activeHub = core.hub,
             activeTab = tabs.tab,
@@ -151,7 +189,7 @@ class CompanionViewModel(
             displayState = core.display,
             isQuickPanelOpen = core.quickPanelOpen,
             raProfileFeed = ra.feed,
-            activeSession = tabs.session,
+            activeSession = session,
             activeSessionElapsedLabel = tabs.elapsed,
             activeChecklist = ra.checklist,
             isChecklistLoading = ra.loading,
@@ -161,11 +199,14 @@ class CompanionViewModel(
             guidePdfPage = guide.pdf,
             isGuideLoading = guide.loading,
             guideError = guide.error,
-            notesTargetGameId = notesAndSearch.first,
-            currentGameNotes = notesAndSearch.second,
+            notesTargetGameId = extra.notesTargetGameId,
+            currentGameNotes = extra.currentGameNotes,
             searchQuery = tabs.query,
-            searchResults = notesAndSearch.third,
-            isSearchOverlayOpen = tabs.overlayOpen
+            searchResults = extra.searchResults,
+            isSearchOverlayOpen = tabs.overlayOpen,
+            companionDimMode = extra.dimMode,
+            isCompanionSleeping = isSleeping,
+            canManualSleepCompanion = canManualSleep
         )
     }.stateIn(
         scope = viewModelScope,
@@ -174,6 +215,11 @@ class CompanionViewModel(
     )
 
     init {
+        viewModelScope.launch {
+            preferencesDataSource.preferencesFlow.collect { prefs ->
+                _companionDimMode.value = prefs.companionGameDimMode
+            }
+        }
         viewModelScope.launch {
             consoleDao.observeAll().collect { list ->
                 cachedConsoles = list.map { it.toModel() }
@@ -193,7 +239,8 @@ class CompanionViewModel(
                     recentLaunchMap = shortcuts.filter { it.lastLaunchedEpochMs != null }
                         .associate { it.packageName to (it.lastLaunchedEpochMs ?: 0L) },
                     pinnedPackages = shortcuts.filter { it.isPinnedToHome }.map { it.packageName }.toSet(),
-                    playTimeMap = shortcuts.associate { it.packageName to it.playTimeMinutes }
+                    playTimeMap = shortcuts.associate { it.packageName to it.playTimeMinutes },
+                    preferredScreenMap = shortcuts.associate { it.packageName to it.preferredLaunchScreen }
                 )
                 recomputeSearch(coordinator.searchQuery.value)
             }
@@ -216,7 +263,12 @@ class CompanionViewModel(
         viewModelScope.launch {
             combine(playSessionTracker.activeSession, coordinator.focusedPreview) { session, preview ->
                 session to preview
-            }.collect {
+            }.collect { (session, _) ->
+                if (session == null || (_awakeOverrideSessionStartMs.value != null &&
+                        _awakeOverrideSessionStartMs.value != session.startedAtEpochMs)
+                ) {
+                    _awakeOverrideSessionStartMs.value = null
+                }
                 syncNotesForCurrentTarget()
             }
         }
@@ -244,6 +296,12 @@ class CompanionViewModel(
     fun selectHub(hub: LauncherHub) = coordinator.selectHub(hub)
     fun toggleQuickPanel() = coordinator.toggleQuickPanel()
     fun launchFocused() = coordinator.requestLaunchFocused()
+    fun wakeCompanionScreen() {
+        _awakeOverrideSessionStartMs.value = playSessionTracker.activeSession.value?.startedAtEpochMs
+    }
+    fun sleepCompanionScreen() {
+        _awakeOverrideSessionStartMs.value = null
+    }
     fun returnLauncherHome() {
         systemBridge.bringLauncherHome()
     }
@@ -251,6 +309,7 @@ class CompanionViewModel(
         val gameId = resolveTargetGameId() ?: return
         coordinator.requestOpenGameMenu(gameId)
     }
+    fun requestSurpriseMe() = coordinator.requestSurpriseMe()
 
     fun selectTab(tab: CompanionTab) {
         coordinator.selectCompanionTab(tab)
@@ -274,7 +333,10 @@ class CompanionViewModel(
             retroAchievementsClient.fetchChecklistForGame(
                 consoleId = target.consoleId,
                 gameTitle = target.title,
-                raGameIdOverride = target.raGameIdOverride
+                raGameIdOverride = target.raGameIdOverride,
+                romUri = target.romUri,
+                cachedRomMd5Hash = target.romMd5Hash,
+                onRomHashComputed = { hash -> gameDao.setRomMd5Hash(target.gameId, hash) }
             )
         }
     }
@@ -408,7 +470,9 @@ class CompanionViewModel(
                 consoleId = session.consoleId,
                 title = session.gameTitle,
                 raGameIdOverride = dbGame?.raGameIdOverride ?: session.raGameId,
-                guideUriOverride = dbGame?.guideUriOverride ?: session.guideUri
+                guideUriOverride = dbGame?.guideUriOverride ?: session.guideUri,
+                romUri = dbGame?.romUri,
+                romMd5Hash = dbGame?.romMd5Hash
             )
         }
         val preview = coordinator.focusedPreview.value ?: return null
@@ -420,7 +484,9 @@ class CompanionViewModel(
             consoleId = consoleId,
             title = dbGame?.displayTitle ?: preview.title,
             raGameIdOverride = dbGame?.raGameIdOverride ?: preview.raGameId,
-            guideUriOverride = dbGame?.guideUriOverride ?: preview.guideUri
+            guideUriOverride = dbGame?.guideUriOverride ?: preview.guideUri,
+            romUri = dbGame?.romUri,
+            romMd5Hash = dbGame?.romMd5Hash
         )
     }
 
@@ -429,7 +495,9 @@ class CompanionViewModel(
         val consoleId: String,
         val title: String,
         val raGameIdOverride: String?,
-        val guideUriOverride: String?
+        val guideUriOverride: String?,
+        val romUri: String?,
+        val romMd5Hash: String?
     )
 
     private data class CoreSnapshot(
@@ -461,5 +529,13 @@ class CompanionViewModel(
         val pdf: RenderedPdfPage?,
         val loading: Boolean,
         val error: String?
+    )
+
+    private data class NotesSearchAndDimSnapshot(
+        val notesTargetGameId: String?,
+        val currentGameNotes: String,
+        val searchResults: List<SearchResultItem>,
+        val dimMode: CompanionGameDimMode,
+        val awakeOverrideSessionStartMs: Long?
     )
 }

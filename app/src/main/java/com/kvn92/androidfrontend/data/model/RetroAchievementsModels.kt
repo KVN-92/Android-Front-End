@@ -26,7 +26,9 @@ data class RetroAchievementsProfileFeed(
     val rank: Int?,
     val motto: String,
     val recentGames: List<RecentRaGame>,
-    val recentAchievements: List<RecentRaAchievement>
+    val recentAchievements: List<RecentRaAchievement>,
+    val isFromCache: Boolean = false,
+    val cachedAtEpochMs: Long? = null
 )
 
 data class RaCatalogGame(
@@ -34,7 +36,8 @@ data class RaCatalogGame(
     val title: String,
     val consoleId: Int,
     val numAchievements: Int,
-    val points: Int
+    val points: Int,
+    val hashes: List<String> = emptyList()
 )
 
 data class RaAchievementItem(
@@ -56,5 +59,8 @@ data class RaGameChecklist(
     val totalCount: Int,
     val earnedPoints: Int,
     val totalPoints: Int,
-    val achievements: List<RaAchievementItem>
+    val achievements: List<RaAchievementItem>,
+    val isFromCache: Boolean = false,
+    val cachedAtEpochMs: Long? = null,
+    val matchSource: String = ""
 )

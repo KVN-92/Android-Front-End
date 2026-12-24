@@ -11,8 +11,9 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.kvn92.androidfrontend.data.model.AppLaunchScreen
+import com.kvn92.androidfrontend.data.model.CompanionGameDimMode
 import com.kvn92.androidfrontend.data.model.ConsoleThemePack
-import com.kvn92.androidfrontend.data.model.HeroStageMode
 import com.kvn92.androidfrontend.data.model.LayoutDensityPreset
 import com.kvn92.androidfrontend.data.model.RomDownloadTarget
 import com.kvn92.androidfrontend.data.model.ScreenModePreference
@@ -32,7 +33,6 @@ private val Context.launcherDataStore: DataStore<Preferences> by preferencesData
 data class LauncherPreferences(
     val screenModePreference: ScreenModePreference = ScreenModePreference.AUTO,
     val swapDisplays: Boolean = false,
-    val showLayoutPreviewPlaceholders: Boolean = false,
     val hapticsEnabled: Boolean = true,
     val romRootFolderUri: String? = null,
     val secondaryRomFolderUri: String? = null,
@@ -43,6 +43,10 @@ data class LauncherPreferences(
     val lastSeenChangelogVersion: String = "",
     val includePrereleases: Boolean = true,
     val steamGridDbApiKey: String = "",
+    val screenScraperUsername: String = "",
+    val screenScraperPassword: String = "",
+    val screenScraperDevId: String = "",
+    val screenScraperDevPassword: String = "",
     val lastRomScanEpochMs: Long = 0L,
     val lastUpdateCheckEpochMs: Long = 0L,
     val rommBaseUrl: String = "",
@@ -58,11 +62,13 @@ data class LauncherPreferences(
     val ambientBgmVolume: Float = 0.35f,
     val ambientBgmFolderUri: String? = null,
     val layoutDensity: LayoutDensityPreset = LayoutDensityPreset.BALANCED,
-    val heroStageMode: HeroStageMode = HeroStageMode.FULL,
     val customWallpaperUri: String? = null,
     val saveFolderEntriesJson: String = "[]",
     val bundleSavesWithBackup: Boolean = true,
-    val immersiveModeEnabled: Boolean = true
+    val immersiveModeEnabled: Boolean = true,
+    val defaultAppLaunchScreen: AppLaunchScreen = AppLaunchScreen.TOP_PRIMARY,
+    val companionGameDimMode: CompanionGameDimMode = CompanionGameDimMode.BLACKOUT,
+    val swapFaceButtons: Boolean = false
 )
 
 class LauncherPreferencesDataSource(context: Context) {
@@ -71,7 +77,6 @@ class LauncherPreferencesDataSource(context: Context) {
     private object Keys {
         val SCREEN_MODE = stringPreferencesKey("screen_mode_preference")
         val SWAP_DISPLAYS = booleanPreferencesKey("swap_displays")
-        val SHOW_PREVIEW_PLACEHOLDERS = booleanPreferencesKey("show_layout_preview_placeholders")
         val HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
         val ROM_ROOT_FOLDER_URI = stringPreferencesKey("rom_root_folder_uri")
         val SECONDARY_ROM_FOLDER_URI = stringPreferencesKey("secondary_rom_folder_uri")
@@ -82,6 +87,10 @@ class LauncherPreferencesDataSource(context: Context) {
         val LAST_SEEN_CHANGELOG_VERSION = stringPreferencesKey("last_seen_changelog_version")
         val INCLUDE_PRERELEASES = booleanPreferencesKey("include_prereleases")
         val STEAMGRIDDB_API_KEY = stringPreferencesKey("steamgriddb_api_key")
+        val SCREENSCRAPER_USERNAME = stringPreferencesKey("screenscraper_username")
+        val SCREENSCRAPER_PASSWORD = stringPreferencesKey("screenscraper_password")
+        val SCREENSCRAPER_DEV_ID = stringPreferencesKey("screenscraper_dev_id")
+        val SCREENSCRAPER_DEV_PASSWORD = stringPreferencesKey("screenscraper_dev_password")
         val LAST_ROM_SCAN_EPOCH_MS = longPreferencesKey("last_rom_scan_epoch_ms")
         val LAST_UPDATE_CHECK_EPOCH_MS = longPreferencesKey("last_update_check_epoch_ms")
         val ROMM_BASE_URL = stringPreferencesKey("romm_base_url")
@@ -97,11 +106,13 @@ class LauncherPreferencesDataSource(context: Context) {
         val AMBIENT_BGM_VOLUME = floatPreferencesKey("ambient_bgm_volume")
         val AMBIENT_BGM_FOLDER_URI = stringPreferencesKey("ambient_bgm_folder_uri")
         val LAYOUT_DENSITY = stringPreferencesKey("layout_density")
-        val HERO_STAGE_MODE = stringPreferencesKey("hero_stage_mode")
         val CUSTOM_WALLPAPER_URI = stringPreferencesKey("custom_wallpaper_uri")
         val SAVE_FOLDER_ENTRIES_JSON = stringPreferencesKey("save_folder_entries_json")
         val BUNDLE_SAVES_WITH_BACKUP = booleanPreferencesKey("bundle_saves_with_backup")
         val IMMERSIVE_MODE_ENABLED = booleanPreferencesKey("immersive_mode_enabled")
+        val DEFAULT_APP_LAUNCH_SCREEN = stringPreferencesKey("default_app_launch_screen")
+        val COMPANION_GAME_DIM_MODE = stringPreferencesKey("companion_game_dim_mode")
+        val SWAP_FACE_BUTTONS = booleanPreferencesKey("swap_face_buttons")
     }
 
     val preferencesFlow: Flow<LauncherPreferences> = dataStore.data
@@ -121,17 +132,19 @@ class LauncherPreferencesDataSource(context: Context) {
             val densityName = prefs[Keys.LAYOUT_DENSITY]
             val parsedDensity = LayoutDensityPreset.entries.firstOrNull { it.name == densityName }
                 ?: LayoutDensityPreset.BALANCED
-            val heroName = prefs[Keys.HERO_STAGE_MODE]
-            val parsedHero = HeroStageMode.entries.firstOrNull { it.name == heroName }
-                ?: HeroStageMode.FULL
             val downloadTargetName = prefs[Keys.ROM_DOWNLOAD_TARGET]
             val parsedDownloadTarget = RomDownloadTarget.entries.firstOrNull { it.name == downloadTargetName }
                 ?: RomDownloadTarget.INTERNAL
+            val appScreenName = prefs[Keys.DEFAULT_APP_LAUNCH_SCREEN]
+            val parsedAppScreen = AppLaunchScreen.entries.firstOrNull { it.name == appScreenName }
+                ?: AppLaunchScreen.TOP_PRIMARY
+            val dimModeName = prefs[Keys.COMPANION_GAME_DIM_MODE]
+            val parsedDimMode = CompanionGameDimMode.entries.firstOrNull { it.name == dimModeName }
+                ?: CompanionGameDimMode.BLACKOUT
 
             LauncherPreferences(
                 screenModePreference = parsedMode,
                 swapDisplays = prefs[Keys.SWAP_DISPLAYS] ?: false,
-                showLayoutPreviewPlaceholders = prefs[Keys.SHOW_PREVIEW_PLACEHOLDERS] ?: false,
                 hapticsEnabled = prefs[Keys.HAPTICS_ENABLED] ?: true,
                 romRootFolderUri = prefs[Keys.ROM_ROOT_FOLDER_URI],
                 secondaryRomFolderUri = prefs[Keys.SECONDARY_ROM_FOLDER_URI],
@@ -142,6 +155,10 @@ class LauncherPreferencesDataSource(context: Context) {
                 lastSeenChangelogVersion = prefs[Keys.LAST_SEEN_CHANGELOG_VERSION] ?: "",
                 includePrereleases = prefs[Keys.INCLUDE_PRERELEASES] ?: true,
                 steamGridDbApiKey = prefs[Keys.STEAMGRIDDB_API_KEY] ?: "",
+                screenScraperUsername = prefs[Keys.SCREENSCRAPER_USERNAME] ?: "",
+                screenScraperPassword = prefs[Keys.SCREENSCRAPER_PASSWORD] ?: "",
+                screenScraperDevId = prefs[Keys.SCREENSCRAPER_DEV_ID] ?: "",
+                screenScraperDevPassword = prefs[Keys.SCREENSCRAPER_DEV_PASSWORD] ?: "",
                 lastRomScanEpochMs = prefs[Keys.LAST_ROM_SCAN_EPOCH_MS] ?: 0L,
                 lastUpdateCheckEpochMs = prefs[Keys.LAST_UPDATE_CHECK_EPOCH_MS] ?: 0L,
                 rommBaseUrl = prefs[Keys.ROMM_BASE_URL] ?: "",
@@ -157,11 +174,13 @@ class LauncherPreferencesDataSource(context: Context) {
                 ambientBgmVolume = (prefs[Keys.AMBIENT_BGM_VOLUME] ?: 0.35f).coerceIn(0f, 1f),
                 ambientBgmFolderUri = prefs[Keys.AMBIENT_BGM_FOLDER_URI],
                 layoutDensity = parsedDensity,
-                heroStageMode = parsedHero,
                 customWallpaperUri = prefs[Keys.CUSTOM_WALLPAPER_URI],
                 saveFolderEntriesJson = prefs[Keys.SAVE_FOLDER_ENTRIES_JSON] ?: "[]",
                 bundleSavesWithBackup = prefs[Keys.BUNDLE_SAVES_WITH_BACKUP] ?: true,
-                immersiveModeEnabled = prefs[Keys.IMMERSIVE_MODE_ENABLED] ?: true
+                immersiveModeEnabled = prefs[Keys.IMMERSIVE_MODE_ENABLED] ?: true,
+                defaultAppLaunchScreen = parsedAppScreen,
+                companionGameDimMode = parsedDimMode,
+                swapFaceButtons = prefs[Keys.SWAP_FACE_BUTTONS] ?: false
             )
         }
 
@@ -177,8 +196,16 @@ class LauncherPreferencesDataSource(context: Context) {
         dataStore.edit { it[Keys.IMMERSIVE_MODE_ENABLED] = enabled }
     }
 
-    suspend fun setShowLayoutPreviewPlaceholders(enabled: Boolean) {
-        dataStore.edit { it[Keys.SHOW_PREVIEW_PLACEHOLDERS] = enabled }
+    suspend fun setDefaultAppLaunchScreen(screen: AppLaunchScreen) {
+        dataStore.edit { it[Keys.DEFAULT_APP_LAUNCH_SCREEN] = screen.name }
+    }
+
+    suspend fun setCompanionGameDimMode(mode: CompanionGameDimMode) {
+        dataStore.edit { it[Keys.COMPANION_GAME_DIM_MODE] = mode.name }
+    }
+
+    suspend fun setSwapFaceButtons(enabled: Boolean) {
+        dataStore.edit { it[Keys.SWAP_FACE_BUTTONS] = enabled }
     }
 
     suspend fun setHapticsEnabled(enabled: Boolean) {
@@ -313,8 +340,22 @@ class LauncherPreferencesDataSource(context: Context) {
         dataStore.edit { it[Keys.LAYOUT_DENSITY] = preset.name }
     }
 
-    suspend fun setHeroStageMode(mode: HeroStageMode) {
-        dataStore.edit { it[Keys.HERO_STAGE_MODE] = mode.name }
+    suspend fun setScreenScraperConfig(
+        username: String,
+        password: String,
+        devId: String,
+        devPassword: String
+    ) {
+        val cleanUser = username.trim()
+        val cleanPass = password.trim()
+        val cleanDevId = devId.trim()
+        val cleanDevPass = devPassword.trim()
+        dataStore.edit {
+            if (cleanUser.isEmpty()) it.remove(Keys.SCREENSCRAPER_USERNAME) else it[Keys.SCREENSCRAPER_USERNAME] = cleanUser
+            if (cleanPass.isEmpty()) it.remove(Keys.SCREENSCRAPER_PASSWORD) else it[Keys.SCREENSCRAPER_PASSWORD] = cleanPass
+            if (cleanDevId.isEmpty()) it.remove(Keys.SCREENSCRAPER_DEV_ID) else it[Keys.SCREENSCRAPER_DEV_ID] = cleanDevId
+            if (cleanDevPass.isEmpty()) it.remove(Keys.SCREENSCRAPER_DEV_PASSWORD) else it[Keys.SCREENSCRAPER_DEV_PASSWORD] = cleanDevPass
+        }
     }
 
     suspend fun setCustomWallpaperUri(uri: String?) {

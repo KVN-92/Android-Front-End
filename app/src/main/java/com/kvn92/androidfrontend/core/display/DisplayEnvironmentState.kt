@@ -20,7 +20,8 @@ data class DisplayEnvironmentState(
     val canDrawOverlays: Boolean = false,
     val needsOverlayPermissionPrompt: Boolean = false,
     val readinessMessage: String? = null,
-    val lastRestoreReason: String? = null
+    val lastRestoreReason: String? = null,
+    val externalAppOnSecondaryPackage: String? = null
 ) {
     val hasSecondaryDisplay: Boolean
         get() = secondaryDisplayId != null

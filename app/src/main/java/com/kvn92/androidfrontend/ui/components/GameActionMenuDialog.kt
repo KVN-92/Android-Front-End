@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kvn92.androidfrontend.data.model.GameCollection
 import com.kvn92.androidfrontend.data.model.GameItem
+import com.kvn92.androidfrontend.data.model.GamePlayStatus
 import com.kvn92.androidfrontend.data.model.LocalArtSlot
 import com.kvn92.androidfrontend.ui.theme.ConsolePlatformPalette
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
@@ -56,6 +57,8 @@ fun GameActionMenuDialog(
     onLaunch: () -> Unit,
     onChooseDisc: () -> Unit,
     onToggleFavorite: () -> Unit,
+    onSetPlayStatus: (GamePlayStatus) -> Unit = {},
+    onSurpriseMe: () -> Unit = {},
     onSetEmulatorOverride: (profileId: String?, retroArchCore: String?) -> Unit,
     onToggleInCollection: (collectionId: String) -> Unit,
     onCreateCollectionClick: () -> Unit,
@@ -143,13 +146,39 @@ fun GameActionMenuDialog(
                         highlighted = game.isFavorite,
                         onClick = onToggleFavorite
                     )
-                    MenuPill(label = "Fetch Artwork", tint = LauncherColors.FocusCyan, onClick = onFetchCoverArt)
+                    MenuPill(label = "Surprise Me", tint = LauncherColors.AccentAmber, onClick = onSurpriseMe)
+                    MenuPill(label = "Fetch Art & Info", tint = LauncherColors.FocusCyan, onClick = onFetchCoverArt)
                     MenuPill(label = "Attach Local Guide", tint = style.primaryAccent, onClick = onAttachLocalGuide)
                     MenuPill(
                         label = if (game.isHidden) "Unhide Game" else "Hide Game",
                         tint = if (game.isHidden) LauncherColors.StatusGreen else LauncherColors.AccentAmber,
                         onClick = onToggleHidden
                     )
+                }
+
+                HorizontalDivider(color = LauncherColors.GlassBorder)
+
+                // Play status tag selector
+                Text("PLAY STATUS", style = MaterialTheme.typography.labelSmall, color = style.primaryAccent)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    GamePlayStatus.entries.forEach { status ->
+                        val selected = game.playStatusEnum == status
+                        val tint = when (status) {
+                            GamePlayStatus.PLAYING -> LauncherColors.StatusGreen
+                            GamePlayStatus.BACKLOG -> LauncherColors.FocusCyan
+                            GamePlayStatus.BEATEN -> LauncherColors.AccentAmber
+                            GamePlayStatus.NONE -> LauncherColors.TextSecondary
+                        }
+                        MenuPill(
+                            label = if (selected && status != GamePlayStatus.NONE) "✓ ${status.label}" else status.label,
+                            tint = tint,
+                            highlighted = selected,
+                            onClick = { onSetPlayStatus(status) }
+                        )
+                    }
                 }
 
                 HorizontalDivider(color = LauncherColors.GlassBorder)

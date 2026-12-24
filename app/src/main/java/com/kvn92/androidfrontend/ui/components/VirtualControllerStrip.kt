@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.kvn92.androidfrontend.core.input.ControllerCommand
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
+import com.kvn92.androidfrontend.ui.theme.LocalSwapFaceButtons
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
@@ -79,7 +80,8 @@ fun VirtualControllerStrip(
     onCommandRelease: ((ControllerCommand) -> Unit)? = null,
     onLeftStickChange: (x: Float, y: Float) -> Unit,
     onRightStickChange: (x: Float, y: Float) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    swapFaceButtons: Boolean = LocalSwapFaceButtons.current
 ) {
     val chassisSurface = Color(0xFF0E1219)
     val bezelLine = Color(0xFF232B3A)
@@ -247,6 +249,7 @@ fun VirtualControllerStrip(
                         ThorAbxyDiamond(
                             onCommand = onCommand,
                             size = clusterSize,
+                            swapFaceButtons = swapFaceButtons,
                             modifier = Modifier
                                 .align(Alignment.Center)
                                 .padding(start = 14.dp)
@@ -803,6 +806,7 @@ private fun DpadArm(
 private fun ThorAbxyDiamond(
     onCommand: (ControllerCommand) -> Unit,
     size: Dp,
+    swapFaceButtons: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val btnSize = size * 0.36f
@@ -815,28 +819,36 @@ private fun ThorAbxyDiamond(
             accent = Color(0xFF38BDF8),
             buttonSize = btnSize,
             modifier = Modifier.align(Alignment.TopCenter),
-            onClick = { onCommand(ControllerCommand.ACTION_X) }
+            onClick = {
+                onCommand(if (swapFaceButtons) ControllerCommand.ACTION_Y else ControllerCommand.ACTION_X)
+            }
         )
         FaceDiamondButton(
             label = "Y",
             accent = Color(0xFF34D399),
             buttonSize = btnSize,
             modifier = Modifier.align(Alignment.CenterStart),
-            onClick = { onCommand(ControllerCommand.ACTION_Y) }
+            onClick = {
+                onCommand(if (swapFaceButtons) ControllerCommand.ACTION_X else ControllerCommand.ACTION_Y)
+            }
         )
         FaceDiamondButton(
             label = "A",
             accent = Color(0xFFF87171),
             buttonSize = btnSize,
             modifier = Modifier.align(Alignment.CenterEnd),
-            onClick = { onCommand(ControllerCommand.CONFIRM) }
+            onClick = {
+                onCommand(if (swapFaceButtons) ControllerCommand.BACK else ControllerCommand.CONFIRM)
+            }
         )
         FaceDiamondButton(
             label = "B",
             accent = Color(0xFFFBBF24),
             buttonSize = btnSize,
             modifier = Modifier.align(Alignment.BottomCenter),
-            onClick = { onCommand(ControllerCommand.BACK) }
+            onClick = {
+                onCommand(if (swapFaceButtons) ControllerCommand.CONFIRM else ControllerCommand.BACK)
+            }
         )
     }
 }

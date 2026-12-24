@@ -43,7 +43,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import com.kvn92.androidfrontend.core.system.InstalledAppInfo
+import com.kvn92.androidfrontend.data.model.AppLaunchScreen
 import com.kvn92.androidfrontend.data.model.AppsGridLayoutMath
+import com.kvn92.androidfrontend.data.model.PreferredAppScreen
 import com.kvn92.androidfrontend.ui.components.AlphabetFastScrollBar
 import com.kvn92.androidfrontend.ui.components.AppActionMenuDialog
 import com.kvn92.androidfrontend.ui.components.AppShortcutCard
@@ -59,6 +61,8 @@ fun AppsScreen(
     onAppClick: (Int) -> Unit,
     onSelectAlphabetBucket: (Char) -> Unit = {},
     onAppLaunchFromMenu: (InstalledAppInfo) -> Unit = {},
+    onAppLaunchOnScreen: (InstalledAppInfo, AppLaunchScreen) -> Unit = { app, _ -> onAppLaunchFromMenu(app) },
+    onSetAppPreferredScreen: (InstalledAppInfo, PreferredAppScreen) -> Unit = { _, _ -> },
     onTogglePinToHome: (InstalledAppInfo) -> Unit = {},
     onToggleAppInCollection: (collectionId: String, packageName: String) -> Unit = { _, _ -> },
     onDismissAppMenu: () -> Unit = {},
@@ -286,7 +290,12 @@ fun AppsScreen(
                 onLaunch = { onAppLaunchFromMenu(app) },
                 onTogglePinToHome = { onTogglePinToHome(app) },
                 onToggleInCollection = { colId -> onToggleAppInCollection(colId, app.shortcut.packageName) },
-                onDismiss = onDismissAppMenu
+                onDismiss = onDismissAppMenu,
+                defaultAppLaunchScreen = uiState.defaultAppLaunchScreen,
+                hasSecondaryDisplay = uiState.hasSecondaryDisplay,
+                focusedActionIndex = uiState.actionMenuFocusedIndex,
+                onLaunchOnScreen = { screen -> onAppLaunchOnScreen(app, screen) },
+                onSetPreferredScreen = { preferred -> onSetAppPreferredScreen(app, preferred) }
             )
         }
     }

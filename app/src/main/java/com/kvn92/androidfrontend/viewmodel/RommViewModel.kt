@@ -5,25 +5,62 @@ import androidx.lifecycle.viewModelScope
 import com.kvn92.androidfrontend.core.input.ControllerCommand
 import com.kvn92.androidfrontend.core.input.HapticFeedbackController
 import com.kvn92.androidfrontend.core.system.AppStorageManager
+import com.kvn92.androidfrontend.core.system.RomDownloadQueueManager
 import com.kvn92.androidfrontend.data.local.LauncherPreferencesDataSource
 import com.kvn92.androidfrontend.data.local.dao.ConsoleDao
 import com.kvn92.androidfrontend.data.local.dao.GameDao
 import com.kvn92.androidfrontend.data.local.entity.toModel
 import com.kvn92.androidfrontend.data.model.AlphabetBarState
 import com.kvn92.androidfrontend.data.model.AlphabetIndex
+import com.kvn92.androidfrontend.data.model.DownloadQueueItem
+import com.kvn92.androidfrontend.data.model.DownloadQueueStatus
 import com.kvn92.androidfrontend.data.model.FocusedItemPreview
 import com.kvn92.androidfrontend.data.model.GameItem
 import com.kvn92.androidfrontend.data.model.LauncherHub
 import com.kvn92.androidfrontend.data.remote.impl.HttpRommClient
 import com.kvn92.androidfrontend.data.remote.impl.RommDownloadState
-import com.kvn92.androidfrontend.data.remote.impl.RommJsonParser
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+
+data class RommSystemFilterOption(
+    val consoleId: String?,
+    val label: String,
+    val count: Int
+)
+
+/**
+ * Pure Kotlin helper for building RomM system filter chips and filtering cloud ROM lists.
+ */
+object RommFilterHelper {
+    fun buildFilters(
+        cloudGames: List<GameItem>,
+        consoleLabels: Map<String, String>
+    ): List<RommSystemFilterOption> {
+        if (cloudGames.isEmpty()) return emptyList()
+        val counts = cloudGames.groupingBy { it.consoleId }.eachCount()
+        val systems = counts.entries
+            .map { (consoleId, count) ->
+                RommSystemFilterOption(
+                    consoleId = consoleId,
+                    label = consoleLabels[consoleId] ?: consoleId.removePrefix("romm_").uppercase(),
+                    count = count
+                )
+            }
+            .sortedBy { it.label.lowercase() }
+        return listOf(RommSystemFilterOption(consoleId = null, label = "All", count = cloudGames.size)) + systems
+    }
+
+    fun applyFilter(
+        cloudGames: List<GameItem>,
+        selectedConsoleId: String?
+    ): List<GameItem> =
+        if (selectedConsoleId.isNullOrBlank()) cloudGames
+        else cloudGames.filter { it.consoleId == selectedConsoleId }
+}
 
 data class RommUiState(
     val serverUrl: String = "",
@@ -33,8 +70,16 @@ data class RommUiState(
     val isSyncing: Boolean = false,
     val statusMessage: String = "",
     val cloudGames: List<GameItem> = emptyList(),
+    val totalCloudCount: Int = 0,
     val localGamesCount: Int = 0,
     val platformCount: Int = 0,
+    val systemFilters: List<RommSystemFilterOption> = emptyList(),
+    val selectedConsoleId: String? = null,
+    val isBatchMode: Boolean = false,
+    val selectedGameIds: Set<String> = emptySet(),
+    val queueStatusesByGameId: Map<String, DownloadQueueItem> = emptyMap(),
+    val activeQueueCount: Int = 0,
+    val activeDownloadItem: DownloadQueueItem? = null,
     val downloadState: RommDownloadState = RommDownloadState.Idle,
     val focusedIndex: Int = 0,
     val alphabetBar: AlphabetBarState = AlphabetBarState()
@@ -47,53 +92,83 @@ class RommViewModel(
     private val gameDao: GameDao,
     private val preferencesDataSource: LauncherPreferencesDataSource,
     private val appStorageManager: AppStorageManager,
-    private val rommClient: HttpRommClient
+    private val rommClient: HttpRommClient,
+    private val romDownloadQueueManager: RomDownloadQueueManager
 ) : ViewModel(), HubInputHandler {
 
+    private val _localControls = MutableStateFlow(RommLocalControls())
     private val _uiState = MutableStateFlow(RommUiState())
     val uiState: StateFlow<RommUiState> = _uiState.asStateFlow()
 
     init {
         coordinator.registerHandler(LauncherHub.ROMM, this)
 
+        val externalSnapshot = combine(
+            preferencesDataSource.preferencesFlow,
+            appStorageManager.storageState,
+            consoleDao.observeAll(),
+            gameDao.observeAll(),
+            romDownloadQueueManager.queueItems
+        ) { prefs, _, consoles, games, queueItems ->
+            ExternalRommSnapshot(
+                serverUrl = prefs.rommBaseUrl,
+                effectiveRomFolder = appStorageManager.resolveEffectiveRomFolderUri(prefs.romRootFolderUri),
+                consoleLabels = consoles.associate { it.id to it.shortName },
+                platformCount = consoles.size,
+                games = games.map { it.toModel() }.filter { !it.isHidden },
+                queueItems = queueItems
+            )
+        }
+
         viewModelScope.launch {
-            combine(
-                preferencesDataSource.preferencesFlow,
-                appStorageManager.storageState,
-                consoleDao.observeAll(),
-                gameDao.observeAll(),
-                rommClient.downloadState
-            ) { prefs, _, consoles, games, dlState ->
-                val effectiveRomFolder = appStorageManager.resolveEffectiveRomFolderUri(prefs.romRootFolderUri)
-                val models = games.map { it.toModel() }.filter { !it.isHidden }
-                val cloud = models
+            combine(externalSnapshot, _localControls) { ext, controls ->
+                val allCloud = ext.games
                     .filter { it.romUri?.startsWith("romm://") == true }
                     .sortedWith(
                         compareBy<GameItem> { AlphabetIndex.sortTitleKey(it.displayTitle) }
                             .thenBy { it.displayTitle.lowercase() }
                     )
-                val localCount = models.size - cloud.size
+                val localCount = ext.games.size - allCloud.size
+                val filters = RommFilterHelper.buildFilters(allCloud, ext.consoleLabels)
+                val validSelectedConsole = controls.selectedConsoleId?.takeIf { selected ->
+                    filters.any { it.consoleId == selected }
+                }
+                val filteredCloud = RommFilterHelper.applyFilter(allCloud, validSelectedConsole)
+                val validBatchIds = controls.selectedGameIds.intersect(allCloud.mapTo(HashSet()) { it.id })
+
+                val queueByGame = ext.queueItems.associateBy { it.gameId }
+                val activeQueueCount = ext.queueItems.count { it.status.isActive }
+                val activeDownloadItem = ext.queueItems.firstOrNull { it.status == DownloadQueueStatus.DOWNLOADING }
+
                 val current = _uiState.value
-                val safeIndex = if (cloud.isNotEmpty()) {
-                    current.focusedIndex.coerceIn(0, cloud.lastIndex)
+                val safeIndex = if (filteredCloud.isNotEmpty()) {
+                    controls.focusedIndex.coerceIn(0, filteredCloud.lastIndex)
                 } else {
                     0
                 }
                 val alphabetBar = buildAlphabetBar(
-                    games = cloud,
+                    games = filteredCloud,
                     focusedIndex = safeIndex,
-                    isBarFocused = current.alphabetBar.isFocused,
+                    isBarFocused = current.alphabetBar.isFocused && filteredCloud.isNotEmpty(),
                     pulseToken = current.alphabetBar.jumpPulseToken
                 )
                 current.copy(
-                    serverUrl = prefs.rommBaseUrl,
-                    isConfigured = prefs.rommBaseUrl.isNotBlank(),
-                    hasRomFolder = !effectiveRomFolder.isNullOrBlank(),
-                    romRootFolderUri = effectiveRomFolder,
-                    cloudGames = cloud,
+                    serverUrl = ext.serverUrl,
+                    isConfigured = ext.serverUrl.isNotBlank(),
+                    hasRomFolder = !ext.effectiveRomFolder.isNullOrBlank(),
+                    romRootFolderUri = ext.effectiveRomFolder,
+                    cloudGames = filteredCloud,
+                    totalCloudCount = allCloud.size,
                     localGamesCount = localCount,
-                    platformCount = consoles.size,
-                    downloadState = dlState,
+                    platformCount = ext.platformCount,
+                    systemFilters = filters,
+                    selectedConsoleId = validSelectedConsole,
+                    isBatchMode = controls.isBatchMode,
+                    selectedGameIds = validBatchIds,
+                    queueStatusesByGameId = queueByGame,
+                    activeQueueCount = activeQueueCount,
+                    activeDownloadItem = activeDownloadItem,
+                    downloadState = rommClient.downloadState.value,
                     focusedIndex = safeIndex,
                     alphabetBar = alphabetBar
                 )
@@ -111,7 +186,12 @@ class RommViewModel(
     }
 
     override fun onBack(): Boolean {
-        if (_uiState.value.alphabetBar.isFocused) {
+        val state = _uiState.value
+        if (state.isBatchMode) {
+            _localControls.update { it.copy(isBatchMode = false, selectedGameIds = emptySet()) }
+            return true
+        }
+        if (state.alphabetBar.isFocused) {
             setAlphabetBarFocused(false)
             return true
         }
@@ -168,7 +248,11 @@ class RommViewModel(
             ControllerCommand.CONFIRM -> {
                 val game = state.cloudGames.getOrNull(state.focusedIndex)
                 if (game != null) {
-                    downloadCloudGame(game)
+                    if (state.isBatchMode) {
+                        toggleSelection(game.id)
+                    } else {
+                        downloadCloudGame(game)
+                    }
                 } else if (state.isConfigured) {
                     syncLibrary()
                 } else {
@@ -183,8 +267,16 @@ class RommViewModel(
         val state = _uiState.value
         val count = state.cloudGames.size
         when (command) {
-            ControllerCommand.ACTION_Y -> syncLibrary()
-            ControllerCommand.ACTION_X -> coordinator.selectHub(LauncherHub.DOWNLOADS)
+            ControllerCommand.PREV_HUB -> cycleSystemFilter(forward = false)
+            ControllerCommand.NEXT_HUB -> cycleSystemFilter(forward = true)
+            ControllerCommand.ACTION_X -> toggleBatchMode()
+            ControllerCommand.ACTION_Y -> {
+                if (state.isBatchMode && state.selectedGameIds.isNotEmpty()) {
+                    downloadSelectedBatch()
+                } else {
+                    syncLibrary()
+                }
+            }
             ControllerCommand.TRIGGER_L2 -> {
                 if (state.alphabetBar.showLetters) {
                     stepAlphabetLetter(forward = false, pulseBubble = true)
@@ -207,10 +299,78 @@ class RommViewModel(
         }
     }
 
+    fun selectSystemFilter(consoleId: String?) {
+        haptics.tick()
+        _localControls.update { it.copy(selectedConsoleId = consoleId, focusedIndex = 0) }
+    }
+
+    fun cycleSystemFilter(forward: Boolean) {
+        val filters = _uiState.value.systemFilters
+        if (filters.size <= 1) {
+            haptics.boundaryThud()
+            return
+        }
+        val currentIdx = filters.indexOfFirst { it.consoleId == _uiState.value.selectedConsoleId }.coerceAtLeast(0)
+        val nextIdx = if (forward) (currentIdx + 1) % filters.size else (currentIdx - 1 + filters.size) % filters.size
+        selectSystemFilter(filters[nextIdx].consoleId)
+    }
+
+    fun toggleBatchMode() {
+        haptics.tick()
+        _localControls.update { current ->
+            val nextMode = !current.isBatchMode
+            current.copy(
+                isBatchMode = nextMode,
+                selectedGameIds = if (nextMode) current.selectedGameIds else emptySet()
+            )
+        }
+    }
+
+    fun toggleSelectAllVisible() {
+        val visibleIds = _uiState.value.cloudGames.mapTo(HashSet()) { it.id }
+        if (visibleIds.isEmpty()) return
+        haptics.tick()
+        _localControls.update { current ->
+            val allSelected = visibleIds.all { it in current.selectedGameIds }
+            val nextSet = if (allSelected) {
+                current.selectedGameIds - visibleIds
+            } else {
+                current.selectedGameIds + visibleIds
+            }
+            current.copy(selectedGameIds = nextSet)
+        }
+    }
+
+    fun downloadSelectedBatch() {
+        val state = _uiState.value
+        val selectedGames = state.cloudGames.filter { it.id in state.selectedGameIds }
+        if (selectedGames.isEmpty()) {
+            haptics.boundaryThud()
+            return
+        }
+        haptics.confirm()
+        viewModelScope.launch {
+            romDownloadQueueManager.enqueueGames(selectedGames)
+                .onSuccess { count ->
+                    _localControls.update { it.copy(isBatchMode = false, selectedGameIds = emptySet()) }
+                    if (count > 0) {
+                        coordinator.postMessage("Added $count game${if (count == 1) "" else "s"} to Downloads.")
+                    } else {
+                        coordinator.postMessage("Selected games are already queued in Downloads.")
+                    }
+                }
+                .onFailure { err ->
+                    coordinator.postMessage(err.message ?: "Could not queue downloads.")
+                    coordinator.selectHub(LauncherHub.SETTINGS)
+                }
+        }
+    }
+
     fun selectAlphabetBucket(bucket: Char) {
         val state = _uiState.value
         val target = state.alphabetBar.firstIndexByBucket[bucket] ?: return
         val nextPulse = state.alphabetBar.jumpPulseToken + 1
+        _localControls.update { it.copy(focusedIndex = target) }
         _uiState.update { current ->
             current.copy(
                 focusedIndex = target,
@@ -254,6 +414,7 @@ class RommViewModel(
 
     fun onGameTapped(index: Int) {
         val game = _uiState.value.cloudGames.getOrNull(index) ?: return
+        _localControls.update { it.copy(focusedIndex = index) }
         _uiState.update { current ->
             current.copy(
                 focusedIndex = index,
@@ -266,38 +427,28 @@ class RommViewModel(
             )
         }
         publishCurrentFocus()
-        downloadCloudGame(game)
+        if (_uiState.value.isBatchMode) {
+            toggleSelection(game.id)
+        } else {
+            downloadCloudGame(game)
+        }
     }
 
     fun downloadCloudGame(game: GameItem) {
-        val rommRef = RommJsonParser.parseCloudRomUri(game.romUri) ?: return
         haptics.confirm()
         viewModelScope.launch {
-            val prefs = preferencesDataSource.preferencesFlow.first()
-            val target = appStorageManager.resolveDownloadTarget(
-                primaryRomUri = prefs.romRootFolderUri,
-                secondaryRomUri = prefs.secondaryRomFolderUri,
-                target = prefs.romDownloadTarget
-            )
-            if (target == null) {
-                coordinator.postMessage("Grant storage access in Settings to use /ConsoleFrontEnd/ROMs, or choose a custom ROM folder.")
-                coordinator.selectHub(LauncherHub.SETTINGS)
-                return@launch
-            }
-            val (folderUri, storageSource) = target
-            coordinator.postMessage("Downloading ${game.displayTitle}...")
-            rommClient.downloadRom(rommRef.first, folderUri)
-                .onSuccess { localUri ->
-                    gameDao.updateRomLocation(
-                        gameId = game.id,
-                        romUri = localUri,
-                        storageSource = storageSource,
-                        isStorageOffline = false
-                    )
-                    coordinator.postMessage("Downloaded ${game.displayTitle}.")
+            romDownloadQueueManager.enqueueGame(game)
+                .onSuccess { item ->
+                    val msg = when (item.status) {
+                        DownloadQueueStatus.DOWNLOADING -> "${game.displayTitle} is already downloading."
+                        DownloadQueueStatus.QUEUED -> "Added ${game.displayTitle} to Downloads."
+                        else -> "Queued ${game.displayTitle} in Downloads."
+                    }
+                    coordinator.postMessage(msg)
                 }
                 .onFailure { err ->
-                    coordinator.postMessage(err.message ?: "Download failed.")
+                    coordinator.postMessage(err.message ?: "Could not queue download.")
+                    coordinator.selectHub(LauncherHub.SETTINGS)
                 }
         }
     }
@@ -310,12 +461,25 @@ class RommViewModel(
         coordinator.selectHub(LauncherHub.DOWNLOADS)
     }
 
+    private fun toggleSelection(gameId: String) {
+        haptics.tick()
+        _localControls.update { current ->
+            val nextSet = if (gameId in current.selectedGameIds) {
+                current.selectedGameIds - gameId
+            } else {
+                current.selectedGameIds + gameId
+            }
+            current.copy(selectedGameIds = nextSet)
+        }
+    }
+
     private fun updateFocusIndex(target: Int) {
         val safeTarget = target.coerceIn(0, (_uiState.value.cloudGames.size - 1).coerceAtLeast(0))
         if (safeTarget == _uiState.value.focusedIndex) {
             haptics.boundaryThud()
             return
         }
+        _localControls.update { it.copy(focusedIndex = safeTarget) }
         _uiState.update { current ->
             current.copy(
                 focusedIndex = safeTarget,
@@ -351,6 +515,7 @@ class RommViewModel(
             return
         }
         val nextPulse = if (pulseBubble) state.alphabetBar.jumpPulseToken + 1 else state.alphabetBar.jumpPulseToken
+        _localControls.update { it.copy(focusedIndex = next.second) }
         _uiState.update { current ->
             current.copy(
                 focusedIndex = next.second,
@@ -385,16 +550,29 @@ class RommViewModel(
         val game = state.cloudGames.getOrNull(state.focusedIndex)
         coordinator.publishFocusedPreview(
             if (game != null) {
+                val queueStatus = state.queueStatusesByGameId[game.id]
+                val actionHint = when {
+                    state.isBatchMode -> "Press A to select • Y to download ${state.selectedGameIds.size} selected."
+                    queueStatus != null -> "Queue status: ${queueStatus.status.label}."
+                    else -> "Press A to queue download • X for multi-select."
+                }
                 FocusedItemPreview(
                     hub = LauncherHub.ROMM,
                     title = game.displayTitle,
                     subtitle = "RomM Cloud ROM • ${game.consoleId.uppercase()}",
-                    description = game.description.ifBlank { "Press A to download to your ROM folder." },
-                    badgeText = "CLOUD",
+                    description = game.description.ifBlank { actionHint },
+                    badgeText = queueStatus?.status?.label?.uppercase() ?: "CLOUD",
+                    releaseYear = game.releaseYear,
                     artUrl = game.boxArtUrl,
                     isCloudOnlyRom = true,
                     gameId = game.id,
-                    consoleId = game.consoleId
+                    consoleId = game.consoleId,
+                    developer = game.developer,
+                    publisher = game.publisher,
+                    genre = game.genre,
+                    players = game.players,
+                    rating = game.rating,
+                    playStatus = game.playStatusEnum
                 )
             } else {
                 FocusedItemPreview(
@@ -411,6 +589,22 @@ class RommViewModel(
             }
         )
     }
+
+    private data class ExternalRommSnapshot(
+        val serverUrl: String,
+        val effectiveRomFolder: String?,
+        val consoleLabels: Map<String, String>,
+        val platformCount: Int,
+        val games: List<GameItem>,
+        val queueItems: List<DownloadQueueItem>
+    )
+
+    private data class RommLocalControls(
+        val selectedConsoleId: String? = null,
+        val isBatchMode: Boolean = false,
+        val selectedGameIds: Set<String> = emptySet(),
+        val focusedIndex: Int = 0
+    )
 
     companion object {
         const val ROMM_ITEMS_PER_PAGE = 6

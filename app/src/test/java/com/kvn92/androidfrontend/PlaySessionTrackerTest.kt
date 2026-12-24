@@ -5,7 +5,6 @@ import com.kvn92.androidfrontend.data.local.dao.GameDao
 import com.kvn92.androidfrontend.data.local.dao.ShortcutDao
 import com.kvn92.androidfrontend.data.local.entity.AppShortcutEntity
 import com.kvn92.androidfrontend.data.local.entity.GameEntity
-import com.kvn92.androidfrontend.data.local.entity.StreamShortcutEntity
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
@@ -31,6 +30,7 @@ class PlaySessionTrackerTest {
         override suspend fun setCustomTitle(gameId: String, customTitle: String?) = Unit
         override suspend fun setEmulatorOverride(gameId: String, profileId: String?, retroArchCore: String?) = Unit
         override suspend fun setRaGameIdOverride(gameId: String, raGameId: String?) = Unit
+        override suspend fun setRomMd5Hash(gameId: String, md5Hash: String?) = Unit
         override suspend fun setGuideOverride(gameId: String, guideUri: String?, bookmarkPage: Int) = Unit
         override suspend fun setGuideBookmark(gameId: String, bookmarkPage: Int) = Unit
         override suspend fun setNotes(gameId: String, notes: String) = Unit
@@ -73,6 +73,30 @@ class PlaySessionTrackerTest {
             raGameIdOverride: String?,
             notes: String
         ) = Unit
+        override suspend fun setPlayStatus(gameId: String, playStatus: String) = Unit
+        override suspend fun updateScrapedArtworkAndMetadata(
+            gameId: String,
+            boxArtUrl: String?,
+            heroArtUrl: String?,
+            clearLogoUrl: String?,
+            screenshotUrl: String?,
+            description: String,
+            releaseYear: Int?,
+            developer: String?,
+            publisher: String?,
+            genre: String?,
+            players: String?,
+            rating: Float?
+        ) = Unit
+        override suspend fun restoreExtendedMetadata(
+            gameId: String,
+            playStatus: String,
+            developer: String?,
+            publisher: String?,
+            genre: String?,
+            players: String?,
+            rating: Float?
+        ) = Unit
         override suspend fun deleteNotIn(keepIds: List<String>) = Unit
         override suspend fun deleteAll() = Unit
     }
@@ -88,8 +112,7 @@ class PlaySessionTrackerTest {
         override suspend fun addAppPlayTime(packageName: String, deltaMinutes: Int, timestampMs: Long) {
             addedAppMinutes[packageName] = (addedAppMinutes[packageName] ?: 0) + deltaMinutes
         }
-        override fun observeStreamShortcuts(): Flow<List<StreamShortcutEntity>> = MutableStateFlow(emptyList())
-        override suspend fun upsertStreamShortcuts(shortcuts: List<StreamShortcutEntity>) = Unit
+        override suspend fun setPreferredLaunchScreen(packageName: String, preferredScreen: String?) = Unit
     }
 
     @Test

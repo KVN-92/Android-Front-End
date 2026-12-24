@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [v0.1.0-alpha.15] - 2026-12-24
+
+- Added a persistent, resumable **RomM download queue** and expanded **Downloads** page: browse with system filter chips and multi-select batch downloading in RomM, run sequential downloads with pause, resume, cancel, retry, and partial-file resume, safely restore queued downloads as paused after app restarts, automatically link finished games into your Library, and view **App Update** and **Artwork Scrape** progress in one place.
+- Added **offline RetroAchievements caching and file-fingerprint matching**: matches local ROMs (including single-ROM `.zip` files) by MD5 fingerprint before falling back to title matching, and caches your profile, game progress, trophy checklists, and badge icons locally for offline viewing.
+- Added **Top vs. Bottom Android app launching** and **bottom-screen blackout during games**: pick a default launch screen (**Top** or **Bottom**) in Settings, launch one-off on either display or save a preferred screen per app, and automatically black out or dim the bottom Companion screen during single-screen games (keeping DS, 3DS, Wii U, and Android apps awake, with tap-anywhere to wake).
+- Added a global **Swap A/B & X/Y Buttons** setting to switch between **AYN (A/B)** and **Xbox (B/A)** button layouts across physical controllers, the portrait virtual controller deck, and on-screen button prompts.
+- Added **richer game details and optional ScreenScraper login**: connect an optional **ScreenScraper Account** in Settings to match games by file fingerprint across all 52 systems and pull descriptions, 5-star ratings, genres, developers, publishers, player counts, and artwork (alongside ES-DE `gamelist.xml` ratings and RomM details), displayed as wrapped detail chips on the Companion screen and preserved in secret-free backups (passwords and developer keys are never exported).
+- Added **Playing / Backlog / Beaten** status tags and a **“Surprise Me”** random game picker: tag games individually or in bulk with card badges, filters, smart collections, and search by genre, developer, or publisher, and pick a random playable game with **Y** at the top of Library, from the Collections strip, from a game's options menu, or from the Companion screen (preferring downloaded local games and skipping hidden or offline entries).
+- Cleaned up leftover old **Home** and **Streaming** shortcuts, preview placeholder cards, video snap helpers, and obsolete Home banner settings.
+
 ## [v0.1.0-alpha.14] - 2026-12-24
 
 - Added **gradual navigation acceleration** when holding the D-pad or analog sticks, plus a far-right **`# / A–Z` alphabet jump bar** (`LT` / `RT` jumps letters) and transparent scroll bar for large Library, Apps, and RomM lists.

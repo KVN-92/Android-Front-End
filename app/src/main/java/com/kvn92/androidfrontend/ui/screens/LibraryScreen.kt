@@ -37,6 +37,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CollectionsBookmark
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material3.Icon
@@ -58,6 +59,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import com.kvn92.androidfrontend.core.system.MultiDiscGrouper
+import com.kvn92.androidfrontend.data.model.GamePlayStatus
 import com.kvn92.androidfrontend.data.model.GamesGridLayoutMath
 import com.kvn92.androidfrontend.data.model.LibraryFilterOption
 import com.kvn92.androidfrontend.data.model.SmartCollectionType
@@ -76,6 +78,7 @@ import com.kvn92.androidfrontend.viewmodel.LibraryUiState
 fun LibraryScreen(
     uiState: LibraryUiState,
     onConsoleClick: (Int) -> Unit,
+    onSurpriseMeClick: () -> Unit = {},
     onSmartCollectionClick: (SmartCollectionType) -> Unit,
     onCustomCollectionClick: (Int) -> Unit,
     onCreateCollectionClick: () -> Unit,
@@ -90,6 +93,7 @@ fun LibraryScreen(
     onCycleFilter: () -> Unit,
     onToggleBatchMode: () -> Unit,
     onBatchHide: (Boolean) -> Unit,
+    onBatchSetPlayStatus: (GamePlayStatus) -> Unit = {},
     onBatchScrapeArt: () -> Unit,
     onBatchAddToCollection: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -127,7 +131,7 @@ fun LibraryScreen(
                     columns = consoleColumns
                 )
 
-                // Dedicated Collections Strip (Smart + Custom) — no page header
+                // Dedicated Collections Strip (Surprise Me + Smart + Custom) — no page header
                 Text(
                     text = "COLLECTIONS",
                     style = MaterialTheme.typography.labelSmall,
@@ -139,21 +143,38 @@ fun LibraryScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(horizontal = 6.dp)
                 ) {
+                    item(key = "surprise_me_pill") {
+                        CollectionStripCard(
+                            label = "Surprise Me",
+                            countLabel = "Random",
+                            accent = LauncherColors.AccentAmber,
+                            pinned = false,
+                            focused = uiState.topSectionRow == 0 && uiState.focusedCollectionIndex == 0,
+                            isSurprise = true,
+                            onClick = onSurpriseMeClick
+                        )
+                    }
                     val smartEntries = SmartCollectionType.entries
                     itemsIndexed(smartEntries) { idx, smart ->
-                        val focused = uiState.topSectionRow == 0 && uiState.focusedCollectionIndex == idx
+                        val focused = uiState.topSectionRow == 0 && uiState.focusedCollectionIndex == (1 + idx)
                         val count = uiState.smartCollectionCounts[smart] ?: 0
+                        val smartAccent = when (smart) {
+                            SmartCollectionType.ALL_FAVORITES,
+                            SmartCollectionType.BEATEN -> LauncherColors.AccentAmber
+                            SmartCollectionType.PLAYING -> LauncherColors.StatusGreen
+                            else -> LauncherColors.FocusCyan
+                        }
                         CollectionStripCard(
                             label = smart.label,
                             countLabel = "$count",
-                            accent = if (smart == SmartCollectionType.ALL_FAVORITES) LauncherColors.AccentAmber else LauncherColors.FocusCyan,
+                            accent = smartAccent,
                             pinned = false,
                             focused = focused,
                             onClick = { onSmartCollectionClick(smart) }
                         )
                     }
                     itemsIndexed(uiState.collections) { idx, col ->
-                        val stripIdx = smartEntries.size + idx
+                        val stripIdx = 1 + smartEntries.size + idx
                         val focused = uiState.topSectionRow == 0 && uiState.focusedCollectionIndex == stripIdx
                         CollectionStripCard(
                             label = col.name,
@@ -229,7 +250,7 @@ fun LibraryScreen(
                 }
 
                 if (uiState.isBatchMode && uiState.selectedBatchGameIds.isNotEmpty()) {
-                    Row(
+                    LazyRow(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
@@ -239,23 +260,40 @@ fun LibraryScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "${uiState.selectedBatchGameIds.size} selected:",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = LauncherColors.StatusGreen
-                        )
-                        ActionChipButton(label = "Scrape Art", tint = LauncherColors.FocusCyan, onClick = onBatchScrapeArt)
-                        ActionChipButton(
-                            label = if (uiState.filterOption == LibraryFilterOption.HIDDEN) "Unhide" else "Hide",
-                            tint = LauncherColors.AccentAmber,
-                            onClick = { onBatchHide(uiState.filterOption != LibraryFilterOption.HIDDEN) }
-                        )
-                        uiState.collections.firstOrNull()?.let { firstCol ->
-                            ActionChipButton(
-                                label = "+ ${firstCol.name}",
-                                tint = activeStyle.primaryAccent,
-                                onClick = { onBatchAddToCollection(firstCol.id) }
+                        item(key = "batch_count") {
+                            Text(
+                                text = "${uiState.selectedBatchGameIds.size} selected:",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = LauncherColors.StatusGreen
                             )
+                        }
+                        item(key = "batch_playing") {
+                            ActionChipButton(label = "Playing", tint = LauncherColors.StatusGreen, onClick = { onBatchSetPlayStatus(GamePlayStatus.PLAYING) })
+                        }
+                        item(key = "batch_backlog") {
+                            ActionChipButton(label = "Backlog", tint = LauncherColors.FocusCyan, onClick = { onBatchSetPlayStatus(GamePlayStatus.BACKLOG) })
+                        }
+                        item(key = "batch_beaten") {
+                            ActionChipButton(label = "Beaten", tint = LauncherColors.AccentAmber, onClick = { onBatchSetPlayStatus(GamePlayStatus.BEATEN) })
+                        }
+                        item(key = "batch_scrape") {
+                            ActionChipButton(label = "Scrape Art", tint = LauncherColors.FocusCyan, onClick = onBatchScrapeArt)
+                        }
+                        item(key = "batch_hide") {
+                            ActionChipButton(
+                                label = if (uiState.filterOption == LibraryFilterOption.HIDDEN) "Unhide" else "Hide",
+                                tint = LauncherColors.AccentAmber,
+                                onClick = { onBatchHide(uiState.filterOption != LibraryFilterOption.HIDDEN) }
+                            )
+                        }
+                        uiState.collections.firstOrNull()?.let { firstCol ->
+                            item(key = "batch_col") {
+                                ActionChipButton(
+                                    label = "+ ${firstCol.name}",
+                                    tint = activeStyle.primaryAccent,
+                                    onClick = { onBatchAddToCollection(firstCol.id) }
+                                )
+                            }
                         }
                     }
                 }
@@ -448,6 +486,7 @@ private fun CollectionStripCard(
     accent: Color,
     pinned: Boolean,
     focused: Boolean,
+    isSurprise: Boolean = false,
     onClick: () -> Unit
 ) {
     Row(
@@ -465,7 +504,11 @@ private fun CollectionStripCard(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
-            imageVector = if (pinned) Icons.Rounded.PushPin else Icons.Rounded.CollectionsBookmark,
+            imageVector = when {
+                isSurprise -> Icons.Rounded.AutoAwesome
+                pinned -> Icons.Rounded.PushPin
+                else -> Icons.Rounded.CollectionsBookmark
+            },
             contentDescription = null,
             tint = accent,
             modifier = Modifier.size(14.dp)

@@ -5,7 +5,10 @@ import com.kvn92.androidfrontend.core.cache.ArtworkDiskCache
 import com.kvn92.androidfrontend.core.json.SimpleJson
 import com.kvn92.androidfrontend.core.json.arr
 import com.kvn92.androidfrontend.core.json.intVal
+import com.kvn92.androidfrontend.core.json.obj
 import com.kvn92.androidfrontend.core.json.str
+import com.kvn92.androidfrontend.core.system.EsdeGamelistParser
+import com.kvn92.androidfrontend.core.system.RomHashCalculator
 import com.kvn92.androidfrontend.data.local.LauncherPreferencesDataSource
 import com.kvn92.androidfrontend.data.model.BulkScrapeQueueState
 import com.kvn92.androidfrontend.data.model.GameItem
@@ -40,13 +43,54 @@ data class ArtworkSyncSummary(
     val skippedCustom: Int = 0
 )
 
+data class ScrapedGameMetadata(
+    val synopsis: String? = null,
+    val releaseYear: Int? = null,
+    val developer: String? = null,
+    val publisher: String? = null,
+    val genre: String? = null,
+    val players: String? = null,
+    val rating: Float? = null,
+    val boxArtUrl: String? = null,
+    val heroArtUrl: String? = null,
+    val clearLogoUrl: String? = null,
+    val screenshotUrl: String? = null
+)
+
 data class ExtendedArtworkResult(
     val boxArtUrl: String?,
     val heroArtUrl: String?,
     val clearLogoUrl: String?,
     val screenshotUrl: String?,
-    val skippedCustomCount: Int = 0
+    val skippedCustomCount: Int = 0,
+    val metadata: ScrapedGameMetadata? = null
 )
+
+/**
+ * Merges scraped artwork and rich metadata onto a [GameItem], preserving existing user-edited
+ * or non-fallback values unless [forceRefresh] is true for artwork slots.
+ */
+fun ExtendedArtworkResult.mergeOnto(game: GameItem, forceRefresh: Boolean = false): GameItem {
+    val meta = metadata
+    val nextDescription = when {
+        meta?.synopsis.isNullOrBlank() -> game.description
+        forceRefresh || EsdeGamelistParser.isFallbackAutoDescription(game.description) -> meta!!.synopsis!!
+        else -> game.description
+    }
+    return game.copy(
+        boxArtUrl = boxArtUrl,
+        heroArtUrl = heroArtUrl,
+        clearLogoUrl = clearLogoUrl,
+        screenshotUrl = screenshotUrl,
+        description = nextDescription,
+        releaseYear = if (forceRefresh) (meta?.releaseYear ?: game.releaseYear) else (game.releaseYear ?: meta?.releaseYear),
+        developer = game.developer?.takeIf { it.isNotBlank() } ?: meta?.developer,
+        publisher = game.publisher?.takeIf { it.isNotBlank() } ?: meta?.publisher,
+        genre = game.genre?.takeIf { it.isNotBlank() } ?: meta?.genre,
+        players = game.players?.takeIf { it.isNotBlank() } ?: meta?.players,
+        rating = game.rating ?: meta?.rating
+    )
+}
 
 /**
  * Pure Kotlin URL builder for the public Libretro Thumbnails CDN
@@ -120,18 +164,187 @@ object SteamGridJsonParser {
 }
 
 /**
- * Layered offline-first artwork pipeline:
+ * Pure Kotlin URL builder and JSON parser for ScreenScraper API v2
+ * (`jeuInfos.php` and `jeuRecherche.php`, zero Android imports for JVM testing).
+ */
+object ScreenScraperJsonParser {
+    private const val API_BASE = "https://api.screenscraper.fr/api2"
+    private const val SOFT_NAME = "ConsoleFrontEnd"
+    private val REGION_PRIORITY = listOf("us", "wor", "ss", "eu", "jp")
+    private val LANG_PRIORITY = listOf("en", "us")
+
+    fun isConfigured(
+        username: String,
+        password: String,
+        devId: String = "",
+        devPassword: String = ""
+    ): Boolean = (username.isNotBlank() && password.isNotBlank()) ||
+        (devId.isNotBlank() && devPassword.isNotBlank())
+
+    fun buildJeuInfosUrl(
+        username: String,
+        password: String,
+        devId: String,
+        devPassword: String,
+        systemId: Int?,
+        md5Hash: String?,
+        romFileName: String?
+    ): String {
+        val params = linkedMapOf<String, String>(
+            "devid" to devId.trim().ifBlank { username.trim() },
+            "devpassword" to devPassword.trim().ifBlank { password.trim() },
+            "softname" to SOFT_NAME,
+            "output" to "json"
+        )
+        if (username.isNotBlank()) params["ssid"] = username.trim()
+        if (password.isNotBlank()) params["sspassword"] = password.trim()
+        if (systemId != null && systemId > 0) params["systemeid"] = systemId.toString()
+        if (!md5Hash.isNullOrBlank()) params["md5"] = md5Hash.trim().lowercase()
+        if (!romFileName.isNullOrBlank()) params["romnom"] = romFileName.trim()
+        return "$API_BASE/jeuInfos.php?${encodeQuery(params)}"
+    }
+
+    fun buildJeuRechercheUrl(
+        username: String,
+        password: String,
+        devId: String,
+        devPassword: String,
+        systemId: Int?,
+        queryTitle: String
+    ): String {
+        val params = linkedMapOf<String, String>(
+            "devid" to devId.trim().ifBlank { username.trim() },
+            "devpassword" to devPassword.trim().ifBlank { password.trim() },
+            "softname" to SOFT_NAME,
+            "output" to "json",
+            "recherche" to queryTitle.trim()
+        )
+        if (username.isNotBlank()) params["ssid"] = username.trim()
+        if (password.isNotBlank()) params["sspassword"] = password.trim()
+        if (systemId != null && systemId > 0) params["systemeid"] = systemId.toString()
+        return "$API_BASE/jeuRecherche.php?${encodeQuery(params)}"
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    fun parseGameInfo(jsonText: String): ScrapedGameMetadata? = runCatching {
+        val root = SimpleJson.parse(jsonText) as? Map<String, Any?> ?: return@runCatching null
+        val response = root.obj("response") ?: return@runCatching null
+        val jeu = response.obj("jeu")
+            ?: (response.arr("jeux")?.firstOrNull() as? Map<String, Any?>)
+            ?: return@runCatching null
+
+        val synopsis = pickLocalizedText(jeu.arr("synopsis"))
+        val developer = jeu.obj("developpeur")?.str("text")?.trim()?.takeIf { it.isNotEmpty() }
+        val publisher = jeu.obj("editeur")?.str("text")?.trim()?.takeIf { it.isNotEmpty() }
+        val players = jeu.obj("joueurs")?.str("text")?.trim()?.takeIf { it.isNotEmpty() }
+        val rating = EsdeGamelistParser.parseNormalizedRating(jeu.obj("note")?.str("text"))
+
+        val genre = jeu.arr("genres").orEmpty()
+            .mapNotNull { entry ->
+                val genreObj = entry as? Map<String, Any?> ?: return@mapNotNull null
+                pickLocalizedText(genreObj.arr("noms"))
+            }
+            .distinct()
+            .take(2)
+            .joinToString(" / ")
+            .takeIf { it.isNotEmpty() }
+
+        val releaseYear = pickReleaseYear(jeu.arr("dates"))
+
+        val medias = jeu.arr("medias").orEmpty().mapNotNull { it as? Map<String, Any?> }
+        val boxArtUrl = pickMediaUrl(medias, listOf("box-2D", "box-3D"))
+        val heroArtUrl = pickMediaUrl(medias, listOf("fanart", "ss"))
+        val clearLogoUrl = pickMediaUrl(medias, listOf("wheel-hd", "wheel"))
+        val screenshotUrl = pickMediaUrl(medias, listOf("ss", "sstitle"))
+
+        ScrapedGameMetadata(
+            synopsis = synopsis,
+            releaseYear = releaseYear,
+            developer = developer,
+            publisher = publisher,
+            genre = genre,
+            players = players,
+            rating = rating,
+            boxArtUrl = boxArtUrl,
+            heroArtUrl = heroArtUrl,
+            clearLogoUrl = clearLogoUrl,
+            screenshotUrl = screenshotUrl
+        )
+    }.getOrNull()
+
+    private fun pickLocalizedText(items: List<Any?>?): String? {
+        if (items.isNullOrEmpty()) return null
+        val parsed = items.mapNotNull { entry ->
+            val obj = entry as? Map<String, Any?> ?: return@mapNotNull null
+            val lang = obj.str("langue")?.trim()?.lowercase().orEmpty()
+            val text = obj.str("text")?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            lang to text
+        }
+        if (parsed.isEmpty()) return null
+        for (lang in LANG_PRIORITY) {
+            parsed.firstOrNull { it.first == lang }?.let { return it.second }
+        }
+        return parsed.first().second
+    }
+
+    private fun pickReleaseYear(dates: List<Any?>?): Int? {
+        if (dates.isNullOrEmpty()) return null
+        val parsed = dates.mapNotNull { entry ->
+            val obj = entry as? Map<String, Any?> ?: return@mapNotNull null
+            val region = obj.str("region")?.trim()?.lowercase().orEmpty()
+            val year = EsdeGamelistParser.parseReleaseYear(obj.str("text")) ?: return@mapNotNull null
+            region to year
+        }
+        if (parsed.isEmpty()) return null
+        for (region in REGION_PRIORITY) {
+            parsed.firstOrNull { it.first == region }?.let { return it.second }
+        }
+        return parsed.first().second
+    }
+
+    private fun pickMediaUrl(medias: List<Map<String, Any?>>, typePriority: List<String>): String? {
+        for (targetType in typePriority) {
+            val candidates = medias.mapNotNull { media ->
+                val type = media.str("type")?.trim().orEmpty()
+                if (!type.equals(targetType, ignoreCase = true)) return@mapNotNull null
+                val region = media.str("region")?.trim()?.lowercase().orEmpty()
+                val url = media.str("url")?.trim()?.takeIf {
+                    it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true)
+                } ?: return@mapNotNull null
+                region to url
+            }
+            if (candidates.isNotEmpty()) {
+                for (region in REGION_PRIORITY) {
+                    candidates.firstOrNull { it.first == region }?.let { return it.second }
+                }
+                return candidates.first().second
+            }
+        }
+        return null
+    }
+
+    private fun encodeQuery(params: Map<String, String>): String =
+        params.entries.joinToString("&") { (key, value) ->
+            "${URLEncoder.encode(key, "UTF-8")}=${URLEncoder.encode(value, "UTF-8")}"
+        }
+}
+
+/**
+ * Layered offline-first artwork and rich metadata pipeline:
  * 1) User-picked custom local artwork (`custom_*.img` — never overwritten by bulk scrape)
  * 2) Local offline disk cache (`ArtworkDiskCache`)
  * 3) Existing HTTP artwork URL (e.g., RomM sync)
- * 4) Libretro Thumbnails public CDN (box art, titles, snaps; zero API key required)
- * 5) Optional SteamGridDB v2 API (grids, heroes, clear logos) when user supplies a key in Settings
+ * 4) Optional ScreenScraper API v2 (MD5 hash / filename / title search — pulls rich metadata + media)
+ * 5) Libretro Thumbnails public CDN (box art, titles, snaps; zero API key required)
+ * 6) Optional SteamGridDB v2 API (grids, heroes, clear logos) when user supplies a key in Settings
  */
 class LayeredArtworkScraper(
     private val httpClient: OkHttpClient,
     private val diskCache: ArtworkDiskCache,
     private val consoleCatalog: BuiltInConsoleCatalog,
-    private val preferencesDataSource: LauncherPreferencesDataSource
+    private val preferencesDataSource: LauncherPreferencesDataSource,
+    private val romHashCalculator: RomHashCalculator? = null,
+    private val onRomHashComputed: (suspend (gameId: String, md5: String) -> Unit)? = null
 ) : ArtworkScraper {
 
     private val _queueState = MutableStateFlow(BulkScrapeQueueState())
@@ -235,8 +448,8 @@ class LayeredArtworkScraper(
     }
 
     /**
-     * Resolves box art, hero art, clear logo, and screenshot for one game.
-     * Strictly preserves any user-picked custom local image (`custom_*.img`).
+     * Resolves box art, hero art, clear logo, screenshot, and optional ScreenScraper rich metadata
+     * for one game. Strictly preserves any user-picked custom local image (`custom_*.img`).
      */
     suspend fun syncExtendedArtworkForGame(
         game: GameItem,
@@ -266,10 +479,42 @@ class LayeredArtworkScraper(
             romStem
         )
 
+        val prefs = preferencesDataSource.preferencesFlow.first()
+        val hasScreenScraper = ScreenScraperJsonParser.isConfigured(
+            username = prefs.screenScraperUsername,
+            password = prefs.screenScraperPassword,
+            devId = prefs.screenScraperDevId,
+            devPassword = prefs.screenScraperDevPassword
+        )
+        val needsMetadata = game.developer.isNullOrBlank() ||
+            game.publisher.isNullOrBlank() ||
+            game.genre.isNullOrBlank() ||
+            game.players.isNullOrBlank() ||
+            game.rating == null ||
+            game.releaseYear == null ||
+            EsdeGamelistParser.isFallbackAutoDescription(game.description)
+        val needsAnyArt = game.boxArtUrl.isNullOrBlank() ||
+            game.heroArtUrl.isNullOrBlank() ||
+            game.clearLogoUrl.isNullOrBlank() ||
+            game.screenshotUrl.isNullOrBlank()
+
+        val ssMeta = if (hasScreenScraper && (forceRefresh || needsMetadata || needsAnyArt)) {
+            fetchScreenScraperMetadata(
+                game = game,
+                username = prefs.screenScraperUsername,
+                password = prefs.screenScraperPassword,
+                devId = prefs.screenScraperDevId,
+                devPassword = prefs.screenScraperDevPassword
+            )
+        } else {
+            null
+        }
+
         suspend fun resolveSlot(
             currentUrl: String?,
             cacheKey: String,
             alternateEsdeMediaTypes: List<String> = emptyList(),
+            preferredRemoteUrl: String? = null,
             fetcher: suspend () -> Result<String?>
         ): String? {
             if (ArtworkDiskCache.isCustomArtworkUri(currentUrl)) {
@@ -291,6 +536,9 @@ class LayeredArtworkScraper(
             if (!forceRefresh && !currentUrl.isNullOrBlank() && currentUrl.startsWith("http")) {
                 cacheArtworkLocally(currentUrl, cacheKey).getOrNull()?.let { return it }
             }
+            if (!preferredRemoteUrl.isNullOrBlank()) {
+                cacheArtworkLocally(preferredRemoteUrl, cacheKey).getOrNull()?.let { return it }
+            }
             val remote = fetcher().getOrNull() ?: return currentUrl
             return cacheArtworkLocally(remote, cacheKey).getOrNull() ?: currentUrl
         }
@@ -301,24 +549,35 @@ class LayeredArtworkScraper(
             alternateEsdeMediaTypes = listOf(
                 com.kvn92.androidfrontend.core.system.AppStorageLayout.ESDE_MEDIA_3DBOXES,
                 com.kvn92.androidfrontend.core.system.AppStorageLayout.ESDE_MEDIA_MIXIMAGES
-            )
+            ),
+            preferredRemoteUrl = ssMeta?.boxArtUrl
         ) { fetchBoxArtUrl(game.consoleId, game.title) }
         val heroUri = resolveSlot(
             currentUrl = game.heroArtUrl,
             cacheKey = heroKey,
             alternateEsdeMediaTypes = listOf(
                 com.kvn92.androidfrontend.core.system.AppStorageLayout.ESDE_MEDIA_TITLESCREENS
-            )
+            ),
+            preferredRemoteUrl = ssMeta?.heroArtUrl
         ) { fetchHeroArtUrl(game.consoleId, game.title) }
-        val logoUri = resolveSlot(game.clearLogoUrl, logoKey) { fetchClearLogoUrl(game.consoleId, game.title) }
-        val snapUri = resolveSlot(game.screenshotUrl, snapKey) { fetchScreenshotUrl(game.consoleId, game.title) }
+        val logoUri = resolveSlot(
+            currentUrl = game.clearLogoUrl,
+            cacheKey = logoKey,
+            preferredRemoteUrl = ssMeta?.clearLogoUrl
+        ) { fetchClearLogoUrl(game.consoleId, game.title) }
+        val snapUri = resolveSlot(
+            currentUrl = game.screenshotUrl,
+            cacheKey = snapKey,
+            preferredRemoteUrl = ssMeta?.screenshotUrl
+        ) { fetchScreenshotUrl(game.consoleId, game.title) }
 
         return ExtendedArtworkResult(
             boxArtUrl = boxUri,
             heroArtUrl = heroUri,
             clearLogoUrl = logoUri,
             screenshotUrl = snapUri,
-            skippedCustomCount = skippedCustom
+            skippedCustomCount = skippedCustom,
+            metadata = ssMeta
         )
     }
 
@@ -328,8 +587,7 @@ class LayeredArtworkScraper(
         onGameUpdated: suspend (gameId: String, result: ExtendedArtworkResult) -> Unit,
         onProgress: (completed: Int, total: Int, currentTitle: String) -> Unit = { _, _, _ -> }
     ): ArtworkSyncSummary = coroutineScope {
-        val targets = games.filter { !it.isPreviewPlaceholder }
-        val total = targets.size
+        val total = games.size
         if (total == 0) {
             return@coroutineScope ArtworkSyncSummary(processed = 0, updated = 0, failed = 0)
         }
@@ -340,7 +598,7 @@ class LayeredArtworkScraper(
         val failed = AtomicInteger(0)
         val skippedCustom = AtomicInteger(0)
 
-        targets.map { game ->
+        games.map { game ->
             async(Dispatchers.IO) {
                 semaphore.withPermit {
                     coroutineContext.ensureActive()
@@ -349,14 +607,18 @@ class LayeredArtworkScraper(
                         if (res.skippedCustomCount > 0) {
                             skippedCustom.addAndGet(res.skippedCustomCount)
                         }
+                        val merged = res.mergeOnto(game, forceRefresh = forceRefresh)
                         val changed = res.boxArtUrl != game.boxArtUrl ||
                             res.heroArtUrl != game.heroArtUrl ||
                             res.clearLogoUrl != game.clearLogoUrl ||
-                            res.screenshotUrl != game.screenshotUrl
+                            res.screenshotUrl != game.screenshotUrl ||
+                            merged != game
                         if (changed) {
                             onGameUpdated(game.id, res)
-                            if (res.boxArtUrl != null || res.heroArtUrl != null ||
-                                res.clearLogoUrl != null || res.screenshotUrl != null
+                            if (merged.boxArtUrl != null || merged.heroArtUrl != null ||
+                                merged.clearLogoUrl != null || merged.screenshotUrl != null ||
+                                merged.developer != game.developer || merged.genre != game.genre ||
+                                merged.rating != game.rating || merged.description != game.description
                             ) {
                                 updated.incrementAndGet()
                             }
@@ -385,27 +647,12 @@ class LayeredArtworkScraper(
         onGameUpdated: suspend (gameId: String, result: ExtendedArtworkResult) -> Unit
     ) {
         if (_queueState.value.isRunning) return
-        val realGames = games.filter { !it.isPreviewPlaceholder }
-        val targets = if (mode == ScrapeQueueMode.REFRESH_ALL) {
-            realGames
-        } else {
-            realGames.filter { game ->
-                game.boxArtUrl.isNullOrBlank() ||
-                    game.heroArtUrl.isNullOrBlank() ||
-                    game.screenshotUrl.isNullOrBlank() ||
-                    game.clearLogoUrl.isNullOrBlank()
-            }
-        }
-        if (targets.isEmpty()) {
+        if (games.isEmpty()) {
             _queueState.value = BulkScrapeQueueState(
                 isRunning = false,
                 mode = mode,
                 total = 0,
-                statusMessage = if (realGames.isEmpty()) {
-                    "No scanned games yet — scan a ROM folder first."
-                } else {
-                    "All games already have cached artwork."
-                }
+                statusMessage = "No scanned games yet — scan a ROM folder first."
             )
             return
         }
@@ -413,12 +660,47 @@ class LayeredArtworkScraper(
         _queueState.value = BulkScrapeQueueState(
             isRunning = true,
             mode = mode,
-            total = targets.size,
-            statusMessage = "Starting queue for ${targets.size} games..."
+            total = games.size,
+            statusMessage = "Preparing artwork queue..."
         )
 
         activeQueueJob = scope.launch(Dispatchers.IO) {
             try {
+                val prefs = preferencesDataSource.preferencesFlow.first()
+                val hasScreenScraper = ScreenScraperJsonParser.isConfigured(
+                    username = prefs.screenScraperUsername,
+                    password = prefs.screenScraperPassword,
+                    devId = prefs.screenScraperDevId,
+                    devPassword = prefs.screenScraperDevPassword
+                )
+                val targets = if (mode == ScrapeQueueMode.REFRESH_ALL) {
+                    games
+                } else {
+                    games.filter { game ->
+                        game.boxArtUrl.isNullOrBlank() ||
+                            game.heroArtUrl.isNullOrBlank() ||
+                            game.screenshotUrl.isNullOrBlank() ||
+                            game.clearLogoUrl.isNullOrBlank() ||
+                            (hasScreenScraper && game.developer.isNullOrBlank() && game.genre.isNullOrBlank())
+                    }
+                }
+                if (targets.isEmpty()) {
+                    _queueState.value = BulkScrapeQueueState(
+                        isRunning = false,
+                        mode = mode,
+                        total = 0,
+                        statusMessage = "All games already have cached artwork and details."
+                    )
+                    return@launch
+                }
+
+                _queueState.value = BulkScrapeQueueState(
+                    isRunning = true,
+                    mode = mode,
+                    total = targets.size,
+                    statusMessage = "Starting queue for ${targets.size} games..."
+                )
+
                 val summary = scrapeMissingForGames(
                     games = targets,
                     forceRefresh = (mode == ScrapeQueueMode.REFRESH_ALL),
@@ -460,6 +742,70 @@ class LayeredArtworkScraper(
     fun cancelBulkQueue() {
         activeQueueJob?.cancel()
     }
+
+    private suspend fun fetchScreenScraperMetadata(
+        game: GameItem,
+        username: String,
+        password: String,
+        devId: String,
+        devPassword: String
+    ): ScrapedGameMetadata? = withContext(Dispatchers.IO) {
+        runCatching {
+            val systemId = consoleCatalog.getSpecById(game.consoleId)?.screenScraperSystemId
+                ?: BuiltInConsoleCatalog.screenScraperSystemIdFor(game.consoleId)
+            val romUri = game.romUri
+            val romFileName = romUri?.let {
+                runCatching {
+                    java.net.URLDecoder.decode(it.substringAfterLast('/'), "UTF-8")
+                }.getOrDefault(it.substringAfterLast('/'))
+            }?.takeIf { it.isNotBlank() && !it.startsWith("romm:") }
+
+            val md5Hash = game.romMd5Hash?.takeIf { it.isNotBlank() }
+                ?: if (romHashCalculator != null && !romUri.isNullOrBlank() && !romUri.startsWith("romm://") && !game.isStorageOffline) {
+                    romHashCalculator.computeHashForUri(game.consoleId, romUri)?.also { computed ->
+                        onRomHashComputed?.invoke(game.id, computed)
+                    }
+                } else {
+                    null
+                }
+
+            if (!md5Hash.isNullOrBlank() || !romFileName.isNullOrBlank()) {
+                val infoUrl = ScreenScraperJsonParser.buildJeuInfosUrl(
+                    username = username,
+                    password = password,
+                    devId = devId,
+                    devPassword = devPassword,
+                    systemId = systemId,
+                    md5Hash = md5Hash,
+                    romFileName = romFileName
+                )
+                executeScreenScraperJson(infoUrl)?.let { return@runCatching it }
+            }
+
+            val searchUrl = ScreenScraperJsonParser.buildJeuRechercheUrl(
+                username = username,
+                password = password,
+                devId = devId,
+                devPassword = devPassword,
+                systemId = systemId,
+                queryTitle = game.title
+            )
+            executeScreenScraperJson(searchUrl)
+        }.getOrNull()
+    }
+
+    private fun executeScreenScraperJson(url: String): ScrapedGameMetadata? = runCatching {
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", USER_AGENT)
+            .header("Accept", "application/json")
+            .get()
+            .build()
+        httpClient.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) return@use null
+            ScreenScraperJsonParser.parseGameInfo(response.body?.string().orEmpty())
+        }
+    }.getOrNull()
 
     private fun isLocalUriAvailable(currentUrl: String?, cacheKey: String): Boolean {
         if (ArtworkDiskCache.isLocalArtworkUri(currentUrl)) {

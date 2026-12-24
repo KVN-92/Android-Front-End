@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import com.kvn92.androidfrontend.CompanionActivity
 import com.kvn92.androidfrontend.data.local.LauncherPreferences
 import com.kvn92.androidfrontend.data.model.ActiveScreenMode
+import com.kvn92.androidfrontend.data.model.AppLaunchScreen
 import com.kvn92.androidfrontend.data.model.ScreenModePreference
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -42,6 +43,7 @@ class DualScreenEngine(
     private var activePresentation: CompanionPresentation? = null
     private var presentationDisplayId: Int? = null
     private var companionActivityDisplayId: Int? = null
+    private var externalAppOnSecondaryPackage: String? = null
     private var listenerRegistered: Boolean = false
 
     private val _state = MutableStateFlow(DisplayEnvironmentState())
@@ -55,6 +57,9 @@ class DualScreenEngine(
             }
             if (companionActivityDisplayId == displayId) {
                 companionActivityDisplayId = null
+            }
+            if (_state.value.secondaryDisplayId == displayId) {
+                externalAppOnSecondaryPackage = null
             }
             refreshDisplayState()
         }
@@ -99,6 +104,22 @@ class DualScreenEngine(
         refreshDisplayState()
     }
 
+    fun markExternalAppOnSecondaryDisplay(packageName: String?) {
+        externalAppOnSecondaryPackage = packageName
+        _state.update { it.copy(externalAppOnSecondaryPackage = packageName) }
+    }
+
+    fun resolveAppLaunchDisplayId(targetScreen: AppLaunchScreen): Int? {
+        val current = _state.value
+        return resolveTargetDisplayId(
+            targetScreen = targetScreen,
+            activeMode = current.activeMode,
+            primaryDisplayId = current.primaryDisplayId,
+            secondaryDisplayId = current.secondaryDisplayId,
+            swapDisplays = current.swapDisplays
+        )
+    }
+
     fun onCompanionActivityStarted(displayId: Int) {
         companionActivityDisplayId = displayId
         dismissPresentation()
@@ -133,6 +154,9 @@ class DualScreenEngine(
         }
         val canDrawOverlays = runCatching { Settings.canDrawOverlays(context) }.getOrDefault(false)
         val hasSecondary = activeSecondary != null
+        if (!hasSecondary) {
+            externalAppOnSecondaryPackage = null
+        }
         val activeMode = ScreenModeResolver.resolveActiveMode(
             preference = currentPreference,
             hasSecondaryDisplay = hasSecondary,
@@ -164,7 +188,8 @@ class DualScreenEngine(
                 canDrawOverlays = canDrawOverlays,
                 readinessMessage = readinessMessage,
                 needsOverlayPermissionPrompt = previous.needsOverlayPermissionPrompt &&
-                    hasSecondary && !canDrawOverlays && !overlayPromptDismissed
+                    hasSecondary && !canDrawOverlays && !overlayPromptDismissed,
+                externalAppOnSecondaryPackage = if (hasSecondary) externalAppOnSecondaryPackage else null
             )
         }
     }
@@ -177,14 +202,22 @@ class DualScreenEngine(
     fun ensureCompanionOnSecondaryDisplay(
         hostActivity: ComponentActivity,
         reason: String,
+        forceRestore: Boolean = false,
         fallbackContent: @Composable () -> Unit
     ) {
+        if (forceRestore) {
+            externalAppOnSecondaryPackage = null
+        }
         refreshDisplayState()
         val current = _state.value
         val secondaryDisplayId = current.secondaryDisplayId
 
         if (current.activeMode != ActiveScreenMode.REAL_DUAL_DISPLAY || secondaryDisplayId == null) {
             dismissPresentation()
+            return
+        }
+
+        if (!forceRestore && externalAppOnSecondaryPackage != null) {
             return
         }
 
@@ -294,5 +327,25 @@ class DualScreenEngine(
         activePresentation = null
         presentationDisplayId = null
         _state.update { it.copy(presentationFallbackActive = false) }
+    }
+
+    companion object {
+        fun resolveTargetDisplayId(
+            targetScreen: AppLaunchScreen,
+            activeMode: ActiveScreenMode,
+            primaryDisplayId: Int,
+            secondaryDisplayId: Int?,
+            swapDisplays: Boolean
+        ): Int? {
+            if (activeMode != ActiveScreenMode.REAL_DUAL_DISPLAY || secondaryDisplayId == null) {
+                return null
+            }
+            val topPrimaryId = if (swapDisplays) secondaryDisplayId else primaryDisplayId
+            val bottomCompanionId = if (swapDisplays) primaryDisplayId else secondaryDisplayId
+            return when (targetScreen) {
+                AppLaunchScreen.TOP_PRIMARY -> topPrimaryId
+                AppLaunchScreen.BOTTOM_SECONDARY -> bottomCompanionId
+            }
+        }
     }
 }

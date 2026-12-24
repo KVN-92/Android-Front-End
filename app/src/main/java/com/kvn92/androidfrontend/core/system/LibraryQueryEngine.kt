@@ -3,13 +3,15 @@ package com.kvn92.androidfrontend.core.system
 import com.kvn92.androidfrontend.data.model.AlphabetIndex
 import com.kvn92.androidfrontend.data.model.ConsoleInfo
 import com.kvn92.androidfrontend.data.model.GameItem
+import com.kvn92.androidfrontend.data.model.GamePlayStatus
 import com.kvn92.androidfrontend.data.model.LibraryFilterOption
 import com.kvn92.androidfrontend.data.model.LibrarySortOption
 import com.kvn92.androidfrontend.data.model.SearchResultItem
 import com.kvn92.androidfrontend.data.model.SmartCollectionType
+import kotlin.random.Random
 
 /**
- * Pure Kotlin sorting, filtering, smart collections, and ranked cross-library search
+ * Pure Kotlin sorting, filtering, smart collections, random picker, and ranked cross-library search
  * (zero Android imports for fast JVM unit tests).
  */
 object LibraryQueryEngine {
@@ -22,6 +24,9 @@ object LibraryQueryEngine {
         val filtered = when (filter) {
             LibraryFilterOption.ALL -> games.filter { !it.isHidden }
             LibraryFilterOption.FAVORITES -> games.filter { !it.isHidden && it.isFavorite }
+            LibraryFilterOption.PLAYING -> games.filter { !it.isHidden && it.playStatusEnum == GamePlayStatus.PLAYING }
+            LibraryFilterOption.BACKLOG -> games.filter { !it.isHidden && it.playStatusEnum == GamePlayStatus.BACKLOG }
+            LibraryFilterOption.BEATEN -> games.filter { !it.isHidden && it.playStatusEnum == GamePlayStatus.BEATEN }
             LibraryFilterOption.LOCAL_ONLY -> games.filter { !it.isHidden && it.romUri?.startsWith("romm://") != true }
             LibraryFilterOption.CLOUD_ONLY -> games.filter { !it.isHidden && it.romUri?.startsWith("romm://") == true }
             LibraryFilterOption.NEVER_PLAYED -> games.filter { !it.isHidden && it.playTimeMinutes == 0 && it.lastPlayedEpochMs == null }
@@ -60,6 +65,24 @@ object LibraryQueryEngine {
                     compareBy<GameItem> { AlphabetIndex.sortTitleKey(it.displayTitle) }
                         .thenBy { it.displayTitle.lowercase() }
                 )
+            SmartCollectionType.PLAYING -> visible
+                .filter { it.playStatusEnum == GamePlayStatus.PLAYING }
+                .sortedWith(
+                    compareBy<GameItem> { AlphabetIndex.sortTitleKey(it.displayTitle) }
+                        .thenBy { it.displayTitle.lowercase() }
+                )
+            SmartCollectionType.BACKLOG -> visible
+                .filter { it.playStatusEnum == GamePlayStatus.BACKLOG }
+                .sortedWith(
+                    compareBy<GameItem> { AlphabetIndex.sortTitleKey(it.displayTitle) }
+                        .thenBy { it.displayTitle.lowercase() }
+                )
+            SmartCollectionType.BEATEN -> visible
+                .filter { it.playStatusEnum == GamePlayStatus.BEATEN }
+                .sortedWith(
+                    compareBy<GameItem> { AlphabetIndex.sortTitleKey(it.displayTitle) }
+                        .thenBy { it.displayTitle.lowercase() }
+                )
             SmartCollectionType.RECENTLY_PLAYED -> visible
                 .filter { it.lastPlayedEpochMs != null }
                 .sortedByDescending { it.lastPlayedEpochMs ?: 0L }
@@ -70,6 +93,27 @@ object LibraryQueryEngine {
                         .thenBy { it.displayTitle.lowercase() }
                 )
         }
+    }
+
+    /**
+     * Picks a random visible, online game. Prefers locally downloaded ROMs over cloud ROMs
+     * when at least one local ROM is available, and avoids repeating [excludeGameId] when possible.
+     */
+    fun pickRandomPlayableGame(
+        games: List<GameItem>,
+        excludeGameId: String? = null,
+        random: Random = Random.Default
+    ): GameItem? {
+        val eligible = games.filter { !it.isHidden && !it.isStorageOffline }
+        if (eligible.isEmpty()) return null
+        val localOnly = eligible.filter { it.romUri?.startsWith("romm://") != true }
+        val poolBase = if (localOnly.isNotEmpty()) localOnly else eligible
+        val pool = if (excludeGameId != null && poolBase.size > 1) {
+            poolBase.filter { it.id != excludeGameId }
+        } else {
+            poolBase
+        }
+        return pool[random.nextInt(pool.size)]
     }
 
     fun searchAll(
@@ -84,7 +128,7 @@ object LibraryQueryEngine {
 
         if (clean.isEmpty()) {
             return games
-                .filter { !it.isHidden && !it.isPreviewPlaceholder }
+                .filter { !it.isHidden }
                 .sortedByDescending { it.lastPlayedEpochMs ?: 0L }
                 .take(12)
                 .map { game ->
@@ -125,7 +169,15 @@ object LibraryQueryEngine {
         for (game in games) {
             if (game.isHidden) continue
             val consoleShort = consoleNames[game.consoleId] ?: game.consoleId.uppercase()
-            val score = matchScore(clean, game.displayTitle, game.title, consoleShort)
+            val score = matchScore(
+                clean,
+                game.displayTitle,
+                game.title,
+                consoleShort,
+                game.genre.orEmpty(),
+                game.developer.orEmpty(),
+                game.publisher.orEmpty()
+            )
             if (score > 0) {
                 val isCloud = game.romUri?.startsWith("romm://") == true
                 scored.add(

@@ -161,7 +161,7 @@ fun ConsoleFolderCard(
                         }
                     }
 
-                    // Top-right ROM count / SLOT pill
+                    // Top-right ROM count pill
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
@@ -170,16 +170,15 @@ fun ConsoleFolderCard(
                             .background(Color.Black.copy(alpha = 0.62f))
                             .border(
                                 1.dp,
-                                if (console.isPreviewPlaceholder) LauncherColors.AccentAmber.copy(alpha = 0.65f)
-                                else LauncherColors.GlassBorder,
+                                LauncherColors.GlassBorder,
                                 RoundedCornerShape(999.dp)
                             )
                             .padding(horizontal = 7.dp, vertical = 2.dp)
                     ) {
                         Text(
-                            text = if (console.isPreviewPlaceholder) "SLOT" else "${console.gameCount} ROMs",
+                            text = "${console.gameCount} ROMs",
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (console.isPreviewPlaceholder) LauncherColors.AccentAmber else LauncherColors.TextPrimary
+                            color = LauncherColors.TextPrimary
                         )
                     }
 

@@ -68,6 +68,24 @@ fun AppShortcutCard(
                     )
                     .padding(horizontal = 6.dp, vertical = 6.dp)
             ) {
+                appInfo.shortcut.preferredScreen.shortBadge?.let { badge ->
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(accent.copy(alpha = 0.22f))
+                            .border(0.8.dp, accent.copy(alpha = 0.65f), RoundedCornerShape(4.dp))
+                            .padding(horizontal = 4.dp, vertical = 1.dp)
+                    ) {
+                        Text(
+                            text = badge,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 7.5.sp),
+                            color = accent,
+                            maxLines = 1
+                        )
+                    }
+                }
+
                 if (appInfo.shortcut.isPinnedToHome) {
                     Icon(
                         imageVector = Icons.Rounded.PushPin,

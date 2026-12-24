@@ -15,6 +15,8 @@ import com.kvn92.androidfrontend.core.system.EmulatorPresetCatalog
 import com.kvn92.androidfrontend.core.system.GuideDocumentLoader
 import com.kvn92.androidfrontend.core.system.LauncherBackupManager
 import com.kvn92.androidfrontend.core.system.PlaySessionTracker
+import com.kvn92.androidfrontend.core.system.RomDownloadQueueManager
+import com.kvn92.androidfrontend.core.system.RomHashCalculator
 import com.kvn92.androidfrontend.core.system.SafRomScanner
 import com.kvn92.androidfrontend.core.system.SaveSnapshotManager
 import com.kvn92.androidfrontend.core.system.VideoSnapResolver
@@ -63,11 +65,14 @@ class AppContainer(context: Context) {
         storageManager = appStorageManager,
         preferencesDataSource = preferencesDataSource
     )
+    val romHashCalculator = RomHashCalculator(appContext)
     val artworkScraper = LayeredArtworkScraper(
         httpClient = httpClient,
         diskCache = artworkDiskCache,
         consoleCatalog = consoleCatalog,
-        preferencesDataSource = preferencesDataSource
+        preferencesDataSource = preferencesDataSource,
+        romHashCalculator = romHashCalculator,
+        onRomHashComputed = { gameId, md5 -> database.gameDao().setRomMd5Hash(gameId, md5) }
     )
     val appUpdater = GitHubAppUpdater(
         context = appContext,
@@ -84,7 +89,9 @@ class AppContainer(context: Context) {
     )
     val retroAchievementsClient = HttpRetroAchievementsClient(
         httpClient = httpClient,
-        preferencesDataSource = preferencesDataSource
+        preferencesDataSource = preferencesDataSource,
+        raCacheDao = database.raCacheDao(),
+        romHashCalculator = romHashCalculator
     )
 
     // Pass 2B completes all 5/5 remote service integrations.
@@ -146,6 +153,17 @@ class AppContainer(context: Context) {
         scope = appScope
     )
 
+    val romDownloadQueueManager = RomDownloadQueueManager(
+        context = appContext,
+        scope = appScope,
+        downloadQueueDao = database.downloadQueueDao(),
+        gameDao = database.gameDao(),
+        preferencesDataSource = preferencesDataSource,
+        appStorageManager = appStorageManager,
+        rommClient = rommClient,
+        onStatusMessage = { msg -> sessionCoordinator.postMessage(msg) }
+    )
+
     val libraryViewModel: LibraryViewModel by lazy {
         LibraryViewModel(
             coordinator = sessionCoordinator,
@@ -156,6 +174,7 @@ class AppContainer(context: Context) {
             collectionDao = database.collectionDao(),
             shortcutDao = database.shortcutDao(),
             systemBridge = systemBridge,
+            dualScreenEngine = dualScreenEngine,
             preferencesDataSource = preferencesDataSource,
             appStorageManager = appStorageManager,
             emulatorLauncher = emulatorLauncher,
@@ -163,6 +182,7 @@ class AppContainer(context: Context) {
             artworkScraper = artworkScraper,
             artworkDiskCache = artworkDiskCache,
             rommClient = rommClient,
+            romDownloadQueueManager = romDownloadQueueManager,
             retroAchievementsClient = retroAchievementsClient
         )
     }
@@ -175,7 +195,8 @@ class AppContainer(context: Context) {
             gameDao = database.gameDao(),
             preferencesDataSource = preferencesDataSource,
             appStorageManager = appStorageManager,
-            rommClient = rommClient
+            rommClient = rommClient,
+            romDownloadQueueManager = romDownloadQueueManager
         )
     }
 
@@ -194,6 +215,7 @@ class AppContainer(context: Context) {
             haptics = haptics,
             gameDao = database.gameDao(),
             rommClient = rommClient,
+            romDownloadQueueManager = romDownloadQueueManager,
             artworkScraper = artworkScraper,
             appUpdateFlow = appUpdater.flowState,
             onTriggerAppUpdate = { settingsViewModel.handleCheckOrInstallUpdate() }
@@ -205,6 +227,7 @@ class AppContainer(context: Context) {
             coordinator = sessionCoordinator,
             haptics = haptics,
             systemBridge = systemBridge,
+            dualScreenEngine = dualScreenEngine,
             shortcutDao = database.shortcutDao(),
             collectionDao = database.collectionDao(),
             preferencesDataSource = preferencesDataSource,
@@ -302,11 +325,13 @@ class AppContainer(context: Context) {
             appStorageManager.ensureAppFoldersCreated()
             runSilentStartupScan()
         }
+        romDownloadQueueManager.initialize()
 
         appScope.launch {
             var didAttemptInitialRaSync = false
             preferencesDataSource.preferencesFlow.collect { prefs ->
                 haptics.enabled = prefs.hapticsEnabled
+                inputRouter.swapFaceButtons = prefs.swapFaceButtons
                 dualScreenEngine.updatePreferences(prefs)
                 artworkDiskCache.setCustomArtworkFolderUri(prefs.artworkFolderUri)
                 ambientBgmController.updateSettings(

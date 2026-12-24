@@ -110,9 +110,12 @@ val LocalConsoleTheme = staticCompositionLocalOf {
     ConsoleThemeCatalog.forPack(ConsoleThemePack.OBSIDIAN_GLASS)
 }
 
+val LocalSwapFaceButtons = staticCompositionLocalOf { false }
+
 @Composable
 fun ConsoleLauncherTheme(
     themePack: ConsoleThemePack = ConsoleThemePack.OBSIDIAN_GLASS,
+    swapFaceButtons: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val tokens = ConsoleThemeCatalog.forPack(themePack)
@@ -130,7 +133,10 @@ fun ConsoleLauncherTheme(
         outline = LauncherColors.BorderSubtle
     )
 
-    CompositionLocalProvider(LocalConsoleTheme provides tokens) {
+    CompositionLocalProvider(
+        LocalConsoleTheme provides tokens,
+        LocalSwapFaceButtons provides swapFaceButtons
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = LauncherTypography,

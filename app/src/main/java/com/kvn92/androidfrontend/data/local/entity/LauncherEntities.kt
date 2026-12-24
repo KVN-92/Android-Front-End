@@ -6,8 +6,8 @@ import com.kvn92.androidfrontend.data.model.AppShortcut
 import com.kvn92.androidfrontend.data.model.ConsoleInfo
 import com.kvn92.androidfrontend.data.model.EmulatorProfile
 import com.kvn92.androidfrontend.data.model.GameItem
+import com.kvn92.androidfrontend.data.model.GamePlayStatus
 import com.kvn92.androidfrontend.data.model.GameStorageSource
-import com.kvn92.androidfrontend.data.model.StreamShortcut
 
 @Entity(tableName = "consoles")
 data class ConsoleEntity(
@@ -49,7 +49,41 @@ data class GameEntity(
     val screenshotUrl: String? = null,
     val videoUriOverride: String? = null,
     val storageSource: String = GameStorageSource.INTERNAL,
-    val isStorageOffline: Boolean = false
+    val isStorageOffline: Boolean = false,
+    val romMd5Hash: String? = null,
+    val developer: String? = null,
+    val publisher: String? = null,
+    val genre: String? = null,
+    val players: String? = null,
+    val rating: Float? = null,
+    val playStatus: String = GamePlayStatus.NONE.name
+)
+
+@Entity(tableName = "download_queue")
+data class DownloadQueueEntity(
+    @PrimaryKey val id: String,
+    val gameId: String,
+    val rommRomId: String,
+    val consoleId: String,
+    val title: String,
+    val fileName: String,
+    val targetFolderUri: String,
+    val storageSource: String,
+    val partFilePath: String? = null,
+    val downloadedUri: String? = null,
+    val status: String = com.kvn92.androidfrontend.data.model.DownloadQueueStatus.QUEUED.name,
+    val bytesDownloaded: Long = 0L,
+    val totalBytes: Long = -1L,
+    val errorMessage: String? = null,
+    val createdAtEpochMs: Long = 0L,
+    val updatedAtEpochMs: Long = 0L
+)
+
+@Entity(tableName = "ra_cache")
+data class RaCacheEntity(
+    @PrimaryKey val cacheKey: String,
+    val payloadJson: String,
+    val updatedAtEpochMs: Long = 0L
 )
 
 @Entity(tableName = "emulator_profiles")
@@ -73,18 +107,8 @@ data class AppShortcutEntity(
     val isGame: Boolean,
     val isPinnedToHome: Boolean = false,
     val lastLaunchedEpochMs: Long? = null,
-    val playTimeMinutes: Int = 0
-)
-
-@Entity(tableName = "stream_shortcuts")
-data class StreamShortcutEntity(
-    @PrimaryKey val id: String,
-    val label: String,
-    val providerName: String,
-    val packageName: String? = null,
-    val hostHint: String = "",
-    val isInstalled: Boolean = false,
-    val isPlaceholder: Boolean = false
+    val playTimeMinutes: Int = 0,
+    val preferredLaunchScreen: String? = null
 )
 
 @Entity(tableName = "collections")
@@ -115,8 +139,7 @@ fun ConsoleEntity.toModel(): ConsoleInfo = ConsoleInfo(
     photoUrl = photoUrl,
     logoUrl = logoUrl,
     romFolderUri = romFolderUri,
-    gameCount = gameCount,
-    isPreviewPlaceholder = false
+    gameCount = gameCount
 )
 
 fun ConsoleInfo.toEntity(): ConsoleEntity = ConsoleEntity(
@@ -144,7 +167,6 @@ fun GameEntity.toModel(): GameItem = GameItem(
     lastPlayedEpochMs = lastPlayedEpochMs,
     playTimeMinutes = playTimeMinutes,
     isFavorite = isFavorite,
-    isPreviewPlaceholder = false,
     customTitle = customTitle,
     isHidden = isHidden,
     overrideEmulatorProfileId = overrideEmulatorProfileId,
@@ -158,7 +180,14 @@ fun GameEntity.toModel(): GameItem = GameItem(
     screenshotUrl = screenshotUrl,
     videoUriOverride = videoUriOverride,
     storageSource = storageSource,
-    isStorageOffline = isStorageOffline
+    isStorageOffline = isStorageOffline,
+    romMd5Hash = romMd5Hash,
+    developer = developer,
+    publisher = publisher,
+    genre = genre,
+    players = players,
+    rating = rating,
+    playStatus = playStatus
 )
 
 fun GameItem.toEntity(): GameEntity = GameEntity(
@@ -186,8 +215,57 @@ fun GameItem.toEntity(): GameEntity = GameEntity(
     screenshotUrl = screenshotUrl,
     videoUriOverride = videoUriOverride,
     storageSource = storageSource,
-    isStorageOffline = isStorageOffline
+    isStorageOffline = isStorageOffline,
+    romMd5Hash = romMd5Hash,
+    developer = developer,
+    publisher = publisher,
+    genre = genre,
+    players = players,
+    rating = rating,
+    playStatus = playStatus
 )
+
+fun DownloadQueueEntity.toModel(): com.kvn92.androidfrontend.data.model.DownloadQueueItem =
+    com.kvn92.androidfrontend.data.model.DownloadQueueItem(
+        id = id,
+        gameId = gameId,
+        rommRomId = rommRomId,
+        consoleId = consoleId,
+        title = title,
+        fileName = fileName,
+        targetFolderUri = targetFolderUri,
+        storageSource = storageSource,
+        partFilePath = partFilePath,
+        downloadedUri = downloadedUri,
+        status = runCatching {
+            com.kvn92.androidfrontend.data.model.DownloadQueueStatus.valueOf(status)
+        }.getOrDefault(com.kvn92.androidfrontend.data.model.DownloadQueueStatus.QUEUED),
+        bytesDownloaded = bytesDownloaded,
+        totalBytes = totalBytes,
+        errorMessage = errorMessage,
+        createdAtEpochMs = createdAtEpochMs,
+        updatedAtEpochMs = updatedAtEpochMs
+    )
+
+fun com.kvn92.androidfrontend.data.model.DownloadQueueItem.toEntity(): DownloadQueueEntity =
+    DownloadQueueEntity(
+        id = id,
+        gameId = gameId,
+        rommRomId = rommRomId,
+        consoleId = consoleId,
+        title = title,
+        fileName = fileName,
+        targetFolderUri = targetFolderUri,
+        storageSource = storageSource,
+        partFilePath = partFilePath,
+        downloadedUri = downloadedUri,
+        status = status.name,
+        bytesDownloaded = bytesDownloaded,
+        totalBytes = totalBytes,
+        errorMessage = errorMessage,
+        createdAtEpochMs = createdAtEpochMs,
+        updatedAtEpochMs = updatedAtEpochMs
+    )
 
 fun EmulatorProfileEntity.toModel(): EmulatorProfile = EmulatorProfile(
     id = id,
@@ -220,7 +298,8 @@ fun AppShortcutEntity.toModel(): AppShortcut = AppShortcut(
     isGame = isGame,
     isPinnedToHome = isPinnedToHome,
     lastLaunchedEpochMs = lastLaunchedEpochMs,
-    playTimeMinutes = playTimeMinutes
+    playTimeMinutes = playTimeMinutes,
+    preferredLaunchScreen = preferredLaunchScreen
 )
 
 fun AppShortcut.toEntity(): AppShortcutEntity = AppShortcutEntity(
@@ -230,15 +309,6 @@ fun AppShortcut.toEntity(): AppShortcutEntity = AppShortcutEntity(
     isGame = isGame,
     isPinnedToHome = isPinnedToHome,
     lastLaunchedEpochMs = lastLaunchedEpochMs,
-    playTimeMinutes = playTimeMinutes
-)
-
-fun StreamShortcutEntity.toModel(): StreamShortcut = StreamShortcut(
-    id = id,
-    label = label,
-    providerName = providerName,
-    packageName = packageName,
-    hostHint = hostHint,
-    isInstalled = isInstalled,
-    isPlaceholder = isPlaceholder
+    playTimeMinutes = playTimeMinutes,
+    preferredLaunchScreen = preferredLaunchScreen
 )

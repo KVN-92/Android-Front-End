@@ -8,9 +8,10 @@ import com.kvn92.androidfrontend.data.local.entity.AppShortcutEntity
 import com.kvn92.androidfrontend.data.local.entity.CollectionEntity
 import com.kvn92.androidfrontend.data.local.entity.CollectionItemEntity
 import com.kvn92.androidfrontend.data.local.entity.ConsoleEntity
+import com.kvn92.androidfrontend.data.local.entity.DownloadQueueEntity
 import com.kvn92.androidfrontend.data.local.entity.EmulatorProfileEntity
 import com.kvn92.androidfrontend.data.local.entity.GameEntity
-import com.kvn92.androidfrontend.data.local.entity.StreamShortcutEntity
+import com.kvn92.androidfrontend.data.local.entity.RaCacheEntity
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -62,6 +63,9 @@ interface GameDao {
 
     @Query("UPDATE games SET raGameIdOverride = :raGameId WHERE id = :gameId")
     suspend fun setRaGameIdOverride(gameId: String, raGameId: String?)
+
+    @Query("UPDATE games SET romMd5Hash = :md5Hash WHERE id = :gameId")
+    suspend fun setRomMd5Hash(gameId: String, md5Hash: String?)
 
     @Query("UPDATE games SET guideUriOverride = :guideUri, guideBookmarkPage = :bookmarkPage WHERE id = :gameId")
     suspend fun setGuideOverride(gameId: String, guideUri: String?, bookmarkPage: Int)
@@ -127,10 +131,143 @@ interface GameDao {
         notes: String
     )
 
+    @Query("UPDATE games SET playStatus = :playStatus WHERE id = :gameId")
+    suspend fun setPlayStatus(gameId: String, playStatus: String)
+
+    @Query(
+        "UPDATE games SET boxArtUrl = :boxArtUrl, heroArtUrl = :heroArtUrl, " +
+            "clearLogoUrl = :clearLogoUrl, screenshotUrl = :screenshotUrl, " +
+            "description = :description, releaseYear = :releaseYear, " +
+            "developer = :developer, publisher = :publisher, " +
+            "genre = :genre, players = :players, rating = :rating " +
+            "WHERE id = :gameId"
+    )
+    suspend fun updateScrapedArtworkAndMetadata(
+        gameId: String,
+        boxArtUrl: String?,
+        heroArtUrl: String?,
+        clearLogoUrl: String?,
+        screenshotUrl: String?,
+        description: String,
+        releaseYear: Int?,
+        developer: String?,
+        publisher: String?,
+        genre: String?,
+        players: String?,
+        rating: Float?
+    )
+
+    @Query(
+        "UPDATE games SET playStatus = :playStatus, " +
+            "developer = COALESCE(:developer, developer), " +
+            "publisher = COALESCE(:publisher, publisher), " +
+            "genre = COALESCE(:genre, genre), " +
+            "players = COALESCE(:players, players), " +
+            "rating = COALESCE(:rating, rating) " +
+            "WHERE id = :gameId"
+    )
+    suspend fun restoreExtendedMetadata(
+        gameId: String,
+        playStatus: String,
+        developer: String?,
+        publisher: String?,
+        genre: String?,
+        players: String?,
+        rating: Float?
+    )
+
     @Query("DELETE FROM games WHERE id NOT IN (:keepIds)")
     suspend fun deleteNotIn(keepIds: List<String>)
 
     @Query("DELETE FROM games")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface DownloadQueueDao {
+    @Query(
+        "SELECT * FROM download_queue ORDER BY " +
+            "CASE status " +
+            "WHEN 'DOWNLOADING' THEN 0 " +
+            "WHEN 'QUEUED' THEN 1 " +
+            "WHEN 'PAUSED' THEN 2 " +
+            "WHEN 'FAILED' THEN 3 " +
+            "WHEN 'COMPLETED' THEN 4 " +
+            "ELSE 5 END, " +
+            "createdAtEpochMs ASC"
+    )
+    fun observeAll(): Flow<List<DownloadQueueEntity>>
+
+    @Query("SELECT * FROM download_queue ORDER BY createdAtEpochMs ASC")
+    suspend fun getAllOnce(): List<DownloadQueueEntity>
+
+    @Query("SELECT * FROM download_queue WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): DownloadQueueEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(item: DownloadQueueEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(items: List<DownloadQueueEntity>)
+
+    @Query(
+        "UPDATE download_queue SET bytesDownloaded = :bytesDownloaded, totalBytes = :totalBytes, " +
+            "partFilePath = :partFilePath, updatedAtEpochMs = :updatedAtEpochMs WHERE id = :id"
+    )
+    suspend fun updateProgress(
+        id: String,
+        bytesDownloaded: Long,
+        totalBytes: Long,
+        partFilePath: String?,
+        updatedAtEpochMs: Long
+    )
+
+    @Query(
+        "UPDATE download_queue SET status = :status, errorMessage = :errorMessage, " +
+            "updatedAtEpochMs = :updatedAtEpochMs WHERE id = :id"
+    )
+    suspend fun updateStatus(
+        id: String,
+        status: String,
+        errorMessage: String?,
+        updatedAtEpochMs: Long
+    )
+
+    @Query(
+        "UPDATE download_queue SET status = 'COMPLETED', downloadedUri = :downloadedUri, " +
+            "bytesDownloaded = :bytesDownloaded, totalBytes = :totalBytes, " +
+            "partFilePath = NULL, errorMessage = NULL, updatedAtEpochMs = :updatedAtEpochMs WHERE id = :id"
+    )
+    suspend fun markCompleted(
+        id: String,
+        downloadedUri: String,
+        bytesDownloaded: Long,
+        totalBytes: Long,
+        updatedAtEpochMs: Long
+    )
+
+    @Query("UPDATE download_queue SET status = 'QUEUED', updatedAtEpochMs = :updatedAtEpochMs WHERE status = 'DOWNLOADING'")
+    suspend fun resetInterruptedDownloads(updatedAtEpochMs: Long)
+
+    @Query("DELETE FROM download_queue WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM download_queue WHERE status IN (:statuses)")
+    suspend fun deleteByStatuses(statuses: List<String>)
+}
+
+@Dao
+interface RaCacheDao {
+    @Query("SELECT * FROM ra_cache WHERE cacheKey = :cacheKey LIMIT 1")
+    suspend fun get(cacheKey: String): RaCacheEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entry: RaCacheEntity)
+
+    @Query("DELETE FROM ra_cache WHERE cacheKey LIKE :prefix || '%'")
+    suspend fun deleteByPrefix(prefix: String)
+
+    @Query("DELETE FROM ra_cache")
     suspend fun deleteAll()
 }
 
@@ -184,11 +321,8 @@ interface ShortcutDao {
     @Query("UPDATE app_shortcuts SET playTimeMinutes = playTimeMinutes + :deltaMinutes, lastLaunchedEpochMs = :timestampMs WHERE packageName = :packageName")
     suspend fun addAppPlayTime(packageName: String, deltaMinutes: Int, timestampMs: Long)
 
-    @Query("SELECT * FROM stream_shortcuts ORDER BY isInstalled DESC, label ASC")
-    fun observeStreamShortcuts(): Flow<List<StreamShortcutEntity>>
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertStreamShortcuts(shortcuts: List<StreamShortcutEntity>)
+    @Query("UPDATE app_shortcuts SET preferredLaunchScreen = :preferredScreen WHERE packageName = :packageName")
+    suspend fun setPreferredLaunchScreen(packageName: String, preferredScreen: String?)
 }
 
 @Dao

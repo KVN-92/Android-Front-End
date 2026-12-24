@@ -4,8 +4,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kvn92.androidfrontend.core.input.ControllerCommand
 import com.kvn92.androidfrontend.core.input.HapticFeedbackController
+import com.kvn92.androidfrontend.core.system.RomDownloadQueueManager
 import com.kvn92.androidfrontend.data.local.dao.GameDao
 import com.kvn92.androidfrontend.data.model.BulkScrapeQueueState
+import com.kvn92.androidfrontend.data.model.DownloadQueueItem
+import com.kvn92.androidfrontend.data.model.DownloadQueueStatus
 import com.kvn92.androidfrontend.data.model.FocusedItemPreview
 import com.kvn92.androidfrontend.data.model.LauncherHub
 import com.kvn92.androidfrontend.data.remote.impl.HttpRommClient
@@ -20,6 +23,10 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class DownloadsUiState(
+    val queueItems: List<DownloadQueueItem> = emptyList(),
+    val activeCount: Int = 0,
+    val pausedCount: Int = 0,
+    val completedCount: Int = 0,
     val rommDownloadState: RommDownloadState = RommDownloadState.Idle,
     val updateState: UpdateFlowState = UpdateFlowState.Idle,
     val artworkQueueState: BulkScrapeQueueState = BulkScrapeQueueState(),
@@ -33,6 +40,7 @@ class DownloadsViewModel(
     private val haptics: HapticFeedbackController,
     private val gameDao: GameDao,
     private val rommClient: HttpRommClient,
+    private val romDownloadQueueManager: RomDownloadQueueManager,
     private val artworkScraper: LayeredArtworkScraper,
     private val appUpdateFlow: StateFlow<UpdateFlowState>,
     private val onTriggerAppUpdate: () -> Unit
@@ -46,19 +54,27 @@ class DownloadsViewModel(
 
         viewModelScope.launch {
             combine(
+                romDownloadQueueManager.queueItems,
                 rommClient.downloadState,
                 appUpdateFlow,
                 artworkScraper.queueState,
                 gameDao.observeAll()
-            ) { rommDl, update, artQueue, games ->
+            ) { queueItems, rommDl, update, artQueue, games ->
                 val cloudCount = games.count { !it.isHidden && it.romUri?.startsWith("romm://") == true }
                 val localCount = games.count { !it.isHidden } - cloudCount
+                val totalRows = queueItems.size + CARD_COUNT
+                val safeFocus = _uiState.value.focusedIndex.coerceIn(0, (totalRows - 1).coerceAtLeast(0))
                 _uiState.value.copy(
+                    queueItems = queueItems,
+                    activeCount = queueItems.count { it.status.isActive },
+                    pausedCount = queueItems.count { it.status == DownloadQueueStatus.PAUSED || it.status == DownloadQueueStatus.FAILED },
+                    completedCount = queueItems.count { it.status.isFinished },
                     rommDownloadState = rommDl,
                     updateState = update,
                     artworkQueueState = artQueue,
                     localGamesCount = localCount,
-                    cloudGamesCount = cloudCount
+                    cloudGamesCount = cloudCount,
+                    focusedIndex = safeFocus
                 )
             }.collect { updated ->
                 _uiState.value = updated
@@ -74,37 +90,116 @@ class DownloadsViewModel(
     }
 
     override fun onDirectionOrConfirm(command: ControllerCommand) {
-        val idx = _uiState.value.focusedIndex
+        val state = _uiState.value
+        val maxIdx = (state.queueItems.size + CARD_COUNT - 1).coerceAtLeast(0)
+        val idx = state.focusedIndex.coerceIn(0, maxIdx)
+
         when (command) {
             ControllerCommand.MOVE_UP,
             ControllerCommand.RIGHT_STICK_UP -> {
                 if (idx <= 0) haptics.boundaryThud() else {
                     _uiState.update { it.copy(focusedIndex = idx - 1) }
                     haptics.tick()
+                    publishCurrentFocus()
                 }
             }
             ControllerCommand.MOVE_DOWN,
             ControllerCommand.RIGHT_STICK_DOWN -> {
-                if (idx >= CARD_COUNT - 1) haptics.boundaryThud() else {
+                if (idx >= maxIdx) haptics.boundaryThud() else {
                     _uiState.update { it.copy(focusedIndex = idx + 1) }
                     haptics.tick()
+                    publishCurrentFocus()
                 }
             }
             ControllerCommand.CONFIRM -> {
                 haptics.confirm()
-                when (idx) {
-                    CARD_ROMM -> coordinator.selectHub(LauncherHub.ROMM)
-                    CARD_UPDATE -> onTriggerAppUpdate()
-                    CARD_ARTWORK -> {
-                        if (_uiState.value.artworkQueueState.isRunning) {
-                            artworkScraper.cancelBulkQueue()
-                        } else {
-                            coordinator.selectHub(LauncherHub.SETTINGS)
+                if (idx < state.queueItems.size) {
+                    val item = state.queueItems[idx]
+                    if (item.status == DownloadQueueStatus.COMPLETED) {
+                        coordinator.selectHub(LauncherHub.ROMM)
+                    } else {
+                        togglePauseResumeOrRetry(item.id)
+                    }
+                } else {
+                    when (idx - state.queueItems.size) {
+                        CARD_ROMM -> coordinator.selectHub(LauncherHub.ROMM)
+                        CARD_UPDATE -> onTriggerAppUpdate()
+                        CARD_ARTWORK -> {
+                            if (state.artworkQueueState.isRunning) {
+                                artworkScraper.cancelBulkQueue()
+                            } else {
+                                coordinator.selectHub(LauncherHub.SETTINGS)
+                            }
                         }
                     }
                 }
             }
             else -> Unit
+        }
+    }
+
+    override fun onSecondaryAction(command: ControllerCommand) {
+        val state = _uiState.value
+        when (command) {
+            ControllerCommand.ACTION_X -> {
+                val item = state.queueItems.getOrNull(state.focusedIndex)
+                if (item != null) {
+                    cancelItem(item.id)
+                } else {
+                    haptics.boundaryThud()
+                }
+            }
+            ControllerCommand.ACTION_Y -> {
+                when {
+                    state.completedCount > 0 -> clearFinished()
+                    state.activeCount > 0 -> pauseAll()
+                    state.pausedCount > 0 -> resumeAll()
+                    else -> haptics.boundaryThud()
+                }
+            }
+            ControllerCommand.RIGHT_STICK_UP -> onDirectionOrConfirm(ControllerCommand.MOVE_UP)
+            ControllerCommand.RIGHT_STICK_DOWN -> onDirectionOrConfirm(ControllerCommand.MOVE_DOWN)
+            else -> Unit
+        }
+    }
+
+    fun togglePauseResumeOrRetry(itemId: String) {
+        val item = _uiState.value.queueItems.firstOrNull { it.id == itemId } ?: return
+        haptics.confirm()
+        viewModelScope.launch {
+            when {
+                item.status.canPause -> romDownloadQueueManager.pause(itemId)
+                item.status.canResume -> romDownloadQueueManager.resume(itemId)
+                item.status.canRetry -> romDownloadQueueManager.retry(itemId)
+            }
+        }
+    }
+
+    fun cancelItem(itemId: String) {
+        haptics.back()
+        viewModelScope.launch {
+            romDownloadQueueManager.cancel(itemId)
+        }
+    }
+
+    fun pauseAll() {
+        haptics.tick()
+        viewModelScope.launch {
+            romDownloadQueueManager.pauseAll()
+        }
+    }
+
+    fun resumeAll() {
+        haptics.confirm()
+        viewModelScope.launch {
+            romDownloadQueueManager.resumeAll()
+        }
+    }
+
+    fun clearFinished() {
+        haptics.tick()
+        viewModelScope.launch {
+            romDownloadQueueManager.clearFinished()
         }
     }
 
@@ -127,8 +222,27 @@ class DownloadsViewModel(
 
     private fun publishCurrentFocus() {
         val state = _uiState.value
-        val activeTransfers = listOf(
-            state.rommDownloadState is RommDownloadState.Downloading,
+        val focusedQueueItem = state.queueItems.getOrNull(state.focusedIndex)
+        if (focusedQueueItem != null) {
+            val hint = when {
+                focusedQueueItem.status.canPause -> "Press A to pause • X to cancel."
+                focusedQueueItem.status.canResume -> "Press A to resume • X to remove."
+                focusedQueueItem.status.canRetry -> "Press A to retry • X to remove."
+                else -> "Press Y to clear completed downloads."
+            }
+            coordinator.publishFocusedPreview(
+                FocusedItemPreview(
+                    hub = LauncherHub.DOWNLOADS,
+                    title = focusedQueueItem.title,
+                    subtitle = "${focusedQueueItem.status.label} • ${focusedQueueItem.progressDetailLabel}",
+                    description = focusedQueueItem.errorMessage ?: hint,
+                    badgeText = focusedQueueItem.status.label.uppercase()
+                )
+            )
+            return
+        }
+
+        val activeTransfers = state.activeCount + listOf(
             state.updateState is UpdateFlowState.Downloading || state.updateState is UpdateFlowState.Verifying,
             state.artworkQueueState.isRunning
         ).count { it }
@@ -137,7 +251,7 @@ class DownloadsViewModel(
                 hub = LauncherHub.DOWNLOADS,
                 title = "Downloads & Transfers",
                 subtitle = if (activeTransfers > 0) "$activeTransfers active" else "Idle • ${state.localGamesCount} local ROMs",
-                description = "Track RomM ROM downloads, app updates, and offline artwork scraping.",
+                description = "Track, pause, resume, or retry RomM downloads, app updates, and artwork scraping.",
                 badgeText = "DL"
             )
         )

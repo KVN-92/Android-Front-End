@@ -44,7 +44,7 @@ class Pass3ThemeAndAudioTest {
     }
 
     @Test
-    fun `palette covers all launcher hubs and streaming providers`() {
+    fun `palette covers all launcher hubs`() {
         LauncherHub.entries.forEach { hub ->
             val style = ConsolePlatformPalette.forHub(hub)
             assertTrue("Transparent primaryAccent for hub $hub", style.primaryAccent.alpha > 0f)
@@ -52,30 +52,6 @@ class Pass3ThemeAndAudioTest {
             assertTrue("Blank eraLabel for hub $hub", style.eraLabel.isNotBlank())
             assertTrue("Blank monogram for hub $hub", style.monogram.isNotBlank())
         }
-
-        val providerIds = listOf(
-            "moonlight",
-            "steam_link",
-            "pxplay",
-            "xbox",
-            "geforce_now",
-            "parsec",
-            "unknown_client"
-        )
-        providerIds.forEach { id ->
-            val style = ConsolePlatformPalette.forStreamProvider(id)
-            assertTrue("Transparent primaryAccent for $id", style.primaryAccent.alpha > 0f)
-            assertTrue("Transparent secondaryAccent for $id", style.secondaryAccent.alpha > 0f)
-            assertTrue("Blank eraLabel for $id", style.eraLabel.isNotBlank())
-            assertTrue("Blank monogram for $id", style.monogram.isNotBlank())
-        }
-        assertEquals("ML", ConsolePlatformPalette.forStreamProvider("moonlight").monogram)
-        assertEquals("STM", ConsolePlatformPalette.forStreamProvider("steam_link").monogram)
-        assertEquals("PS", ConsolePlatformPalette.forStreamProvider("pxplay").monogram)
-        assertEquals("XB", ConsolePlatformPalette.forStreamProvider("xbox").monogram)
-        assertEquals("GFN", ConsolePlatformPalette.forStreamProvider("geforce_now").monogram)
-        assertEquals("PRC", ConsolePlatformPalette.forStreamProvider("parsec").monogram)
-        assertEquals("STR", ConsolePlatformPalette.forStreamProvider("unknown_client").monogram)
     }
 
     @Test

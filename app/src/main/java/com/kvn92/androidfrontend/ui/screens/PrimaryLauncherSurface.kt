@@ -43,11 +43,14 @@ import com.kvn92.androidfrontend.core.system.ChangelogSection
 import com.kvn92.androidfrontend.core.system.InstalledAppInfo
 import com.kvn92.androidfrontend.core.system.MultiDiscGrouper
 import com.kvn92.androidfrontend.core.system.SystemStatusSnapshot
+import com.kvn92.androidfrontend.data.model.AppLaunchScreen
 import com.kvn92.androidfrontend.data.model.DiscEntry
 import com.kvn92.androidfrontend.data.model.GameItem
+import com.kvn92.androidfrontend.data.model.GamePlayStatus
 import com.kvn92.androidfrontend.data.model.LauncherHub
 import com.kvn92.androidfrontend.data.model.LeftBladeTab
 import com.kvn92.androidfrontend.data.model.LocalArtSlot
+import com.kvn92.androidfrontend.data.model.PreferredAppScreen
 import com.kvn92.androidfrontend.data.model.ScrapeQueueMode
 import com.kvn92.androidfrontend.data.model.SearchResultItem
 import com.kvn92.androidfrontend.data.model.SmartCollectionType
@@ -107,6 +110,7 @@ fun PrimaryLauncherSurface(
     onVolumeChange: (Float) -> Unit,
     onOpenSystemSettings: () -> Unit,
     onLibraryConsoleClick: (Int) -> Unit,
+    onLibrarySurpriseMeClick: () -> Unit = {},
     onLibrarySmartCollectionClick: (SmartCollectionType) -> Unit = {},
     onLibraryCustomCollectionClick: (Int) -> Unit = {},
     onLibraryCreateCollectionClick: () -> Unit = {},
@@ -122,11 +126,13 @@ fun PrimaryLauncherSurface(
     onLibraryCycleFilter: () -> Unit = {},
     onLibraryToggleBatchMode: () -> Unit = {},
     onLibraryBatchHide: (Boolean) -> Unit = {},
+    onLibraryBatchSetPlayStatus: (GamePlayStatus) -> Unit = {},
     onLibraryBatchScrapeArt: () -> Unit = {},
     onLibraryBatchAddToCollection: (String) -> Unit = {},
     onGameMenuLaunch: (GameItem) -> Unit = {},
     onGameMenuChooseDisc: (GameItem) -> Unit = {},
     onGameMenuToggleFavorite: (GameItem) -> Unit = {},
+    onGameMenuSetPlayStatus: (gameId: String, status: GamePlayStatus) -> Unit = { _, _ -> },
     onGameMenuSetEmulatorOverride: (gameId: String, profileId: String?, core: String?) -> Unit = { _, _, _ -> },
     onGameMenuToggleCollection: (collectionId: String, gameId: String) -> Unit = { _, _ -> },
     onGameMenuScrapeArt: (GameItem) -> Unit = {},
@@ -144,16 +150,27 @@ fun PrimaryLauncherSurface(
     onAppsItemClick: (Int) -> Unit,
     onAppsSelectAlphabetBucket: (Char) -> Unit = {},
     onAppsLaunchFromMenu: (InstalledAppInfo) -> Unit = {},
+    onAppsLaunchOnScreen: (InstalledAppInfo, AppLaunchScreen) -> Unit = { app, _ -> onAppsLaunchFromMenu(app) },
+    onAppsSetPreferredScreen: (InstalledAppInfo, PreferredAppScreen) -> Unit = { _, _ -> },
     onAppsTogglePinToHome: (InstalledAppInfo) -> Unit = {},
     onAppsToggleInCollection: (collectionId: String, packageName: String) -> Unit = { _, _ -> },
     onAppsDismissMenu: () -> Unit = {},
     onRommSyncClick: () -> Unit = {},
     onRommGameClick: (Int) -> Unit = {},
+    onRommSelectSystemFilter: (String?) -> Unit = {},
+    onRommToggleBatchMode: () -> Unit = {},
+    onRommToggleSelectAll: () -> Unit = {},
+    onRommDownloadSelectedBatch: () -> Unit = {},
     onRommSelectAlphabetBucket: (Char) -> Unit = {},
     onRommOpenSettings: () -> Unit = {},
     onRommOpenDownloads: () -> Unit = {},
     onRaRefreshClick: () -> Unit = {},
     onRaOpenSettings: () -> Unit = {},
+    onDownloadsToggleItem: (String) -> Unit = {},
+    onDownloadsCancelItem: (String) -> Unit = {},
+    onDownloadsPauseAll: () -> Unit = {},
+    onDownloadsResumeAll: () -> Unit = {},
+    onDownloadsClearFinished: () -> Unit = {},
     onDownloadsOpenRomm: () -> Unit = {},
     onDownloadsTriggerAppUpdate: () -> Unit = {},
     onDownloadsCancelArtworkQueue: () -> Unit = {},
@@ -166,6 +183,8 @@ fun PrimaryLauncherSurface(
     onDismissCustomEmulatorDialog: () -> Unit = {},
     onSaveCustomEmulator: (String, String, String, String, String, String, Boolean) -> Unit = { _, _, _, _, _, _, _ -> },
     onDeleteCustomEmulator: (String) -> Unit = {},
+    onSaveScreenScraperConfig: (String, String, String, String) -> Unit = { _, _, _, _ -> },
+    onDismissScreenScraperDialog: () -> Unit = {},
     onSaveSteamGridKey: (String) -> Unit,
     onDismissSteamGridKeyDialog: () -> Unit,
     onSaveRommConfig: (String, String) -> Unit,
@@ -316,6 +335,7 @@ fun PrimaryLauncherSurface(
                         LauncherHub.LIBRARY -> LibraryScreen(
                             uiState = libraryUiState,
                             onConsoleClick = onLibraryConsoleClick,
+                            onSurpriseMeClick = onLibrarySurpriseMeClick,
                             onSmartCollectionClick = onLibrarySmartCollectionClick,
                             onCustomCollectionClick = onLibraryCustomCollectionClick,
                             onCreateCollectionClick = onLibraryCreateCollectionClick,
@@ -330,6 +350,7 @@ fun PrimaryLauncherSurface(
                             onCycleFilter = onLibraryCycleFilter,
                             onToggleBatchMode = onLibraryToggleBatchMode,
                             onBatchHide = onLibraryBatchHide,
+                            onBatchSetPlayStatus = onLibraryBatchSetPlayStatus,
                             onBatchScrapeArt = onLibraryBatchScrapeArt,
                             onBatchAddToCollection = onLibraryBatchAddToCollection
                         )
@@ -338,6 +359,8 @@ fun PrimaryLauncherSurface(
                             onAppClick = onAppsItemClick,
                             onSelectAlphabetBucket = onAppsSelectAlphabetBucket,
                             onAppLaunchFromMenu = onAppsLaunchFromMenu,
+                            onAppLaunchOnScreen = onAppsLaunchOnScreen,
+                            onSetAppPreferredScreen = onAppsSetPreferredScreen,
                             onTogglePinToHome = onAppsTogglePinToHome,
                             onToggleAppInCollection = onAppsToggleInCollection,
                             onDismissAppMenu = onAppsDismissMenu
@@ -346,6 +369,10 @@ fun PrimaryLauncherSurface(
                             uiState = rommUiState,
                             onSyncClick = onRommSyncClick,
                             onGameClick = onRommGameClick,
+                            onSelectSystemFilter = onRommSelectSystemFilter,
+                            onToggleBatchMode = onRommToggleBatchMode,
+                            onToggleSelectAll = onRommToggleSelectAll,
+                            onDownloadSelectedBatch = onRommDownloadSelectedBatch,
                             onSelectAlphabetBucket = onRommSelectAlphabetBucket,
                             onOpenSettings = onRommOpenSettings,
                             onOpenDownloads = onRommOpenDownloads
@@ -357,6 +384,11 @@ fun PrimaryLauncherSurface(
                         )
                         LauncherHub.DOWNLOADS -> DownloadsScreen(
                             uiState = downloadsUiState,
+                            onToggleItem = onDownloadsToggleItem,
+                            onCancelItem = onDownloadsCancelItem,
+                            onPauseAll = onDownloadsPauseAll,
+                            onResumeAll = onDownloadsResumeAll,
+                            onClearFinished = onDownloadsClearFinished,
                             onOpenRomm = onDownloadsOpenRomm,
                             onTriggerAppUpdate = onDownloadsTriggerAppUpdate,
                             onCancelArtworkQueue = onDownloadsCancelArtworkQueue,
@@ -372,6 +404,8 @@ fun PrimaryLauncherSurface(
                             onDismissCustomEmulatorDialog = onDismissCustomEmulatorDialog,
                             onSaveCustomEmulator = onSaveCustomEmulator,
                             onDeleteCustomEmulator = onDeleteCustomEmulator,
+                            onSaveScreenScraperConfig = onSaveScreenScraperConfig,
+                            onDismissScreenScraperDialog = onDismissScreenScraperDialog,
                             onSaveSteamGridKey = onSaveSteamGridKey,
                             onDismissSteamGridKeyDialog = onDismissSteamGridKeyDialog,
                             onSaveRommConfig = onSaveRommConfig,
@@ -450,6 +484,11 @@ fun PrimaryLauncherSurface(
                     onLaunch = { onGameMenuLaunch(menuGame) },
                     onChooseDisc = { onGameMenuChooseDisc(menuGame) },
                     onToggleFavorite = { onGameMenuToggleFavorite(menuGame) },
+                    onSetPlayStatus = { status -> onGameMenuSetPlayStatus(menuGame.id, status) },
+                    onSurpriseMe = {
+                        onGameMenuDismiss()
+                        onLibrarySurpriseMeClick()
+                    },
                     onSetEmulatorOverride = { profileId, core ->
                         onGameMenuSetEmulatorOverride(menuGame.id, profileId, core)
                     },

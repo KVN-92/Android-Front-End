@@ -102,6 +102,9 @@ class ControllerInputRouter(
     private val _events = MutableSharedFlow<RoutedInputEvent>(extraBufferCapacity = 64)
     val events: SharedFlow<RoutedInputEvent> = _events.asSharedFlow()
 
+    @Volatile
+    var swapFaceButtons: Boolean = false
+
     private var activeLeftStickDirection: ControllerCommand? = null
     private var leftStickRepeatJob: Job? = null
 
@@ -140,7 +143,7 @@ class ControllerInputRouter(
             return false
         }
 
-        val command = mapKeyCodeToCommand(event.keyCode) ?: return false
+        val command = mapKeyCodeToCommand(event.keyCode, swapFaceButtons = swapFaceButtons) ?: return false
         val isRelease = event.action == KeyEvent.ACTION_UP || (event.flags and KeyEvent.FLAG_CANCELED) != 0
         val isDown = event.action == KeyEvent.ACTION_DOWN
         return handleKeyCommand(
@@ -543,19 +546,22 @@ class ControllerInputRouter(
         const val TRIGGER_DEDUP_WINDOW_MS = 280L
         const val DIRECTION_DEDUP_WINDOW_MS = 180L
 
-        fun mapKeyCodeToCommand(keyCode: Int): ControllerCommand? = when (keyCode) {
+        fun mapKeyCodeToCommand(
+            keyCode: Int,
+            swapFaceButtons: Boolean = false
+        ): ControllerCommand? = when (keyCode) {
             KeyEvent.KEYCODE_DPAD_UP -> ControllerCommand.MOVE_UP
             KeyEvent.KEYCODE_DPAD_DOWN -> ControllerCommand.MOVE_DOWN
             KeyEvent.KEYCODE_DPAD_LEFT -> ControllerCommand.MOVE_LEFT
             KeyEvent.KEYCODE_DPAD_RIGHT -> ControllerCommand.MOVE_RIGHT
-            KeyEvent.KEYCODE_BUTTON_A,
+            KeyEvent.KEYCODE_BUTTON_A -> if (swapFaceButtons) ControllerCommand.BACK else ControllerCommand.CONFIRM
             KeyEvent.KEYCODE_DPAD_CENTER,
             KeyEvent.KEYCODE_ENTER -> ControllerCommand.CONFIRM
-            KeyEvent.KEYCODE_BUTTON_B,
+            KeyEvent.KEYCODE_BUTTON_B -> if (swapFaceButtons) ControllerCommand.CONFIRM else ControllerCommand.BACK
             KeyEvent.KEYCODE_BACK,
             KeyEvent.KEYCODE_ESCAPE -> ControllerCommand.BACK
-            KeyEvent.KEYCODE_BUTTON_X -> ControllerCommand.ACTION_X
-            KeyEvent.KEYCODE_BUTTON_Y -> ControllerCommand.ACTION_Y
+            KeyEvent.KEYCODE_BUTTON_X -> if (swapFaceButtons) ControllerCommand.ACTION_Y else ControllerCommand.ACTION_X
+            KeyEvent.KEYCODE_BUTTON_Y -> if (swapFaceButtons) ControllerCommand.ACTION_X else ControllerCommand.ACTION_Y
             KeyEvent.KEYCODE_BUTTON_L1 -> ControllerCommand.PREV_HUB
             KeyEvent.KEYCODE_BUTTON_R1 -> ControllerCommand.NEXT_HUB
             KeyEvent.KEYCODE_BUTTON_L2 -> ControllerCommand.TRIGGER_L2

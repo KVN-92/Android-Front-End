@@ -14,7 +14,8 @@ data class ConsolePlatformSpec(
     val romExtensions: Set<String>,
     val libretroSystemName: String,
     val steamGridPlatformHint: String,
-    val esdeFolderName: String = EsdeNaming.systemFolderForConsoleId(info.id)
+    val esdeFolderName: String = EsdeNaming.systemFolderForConsoleId(info.id),
+    val screenScraperSystemId: Int? = BuiltInConsoleCatalog.screenScraperSystemIdFor(info.id)
 )
 
 /**
@@ -788,6 +789,64 @@ class BuiltInConsoleCatalog : ConsoleCatalog {
     }
 
     companion object {
+        private val SCREEN_SCRAPER_SYSTEM_IDS: Map<String, Int> = mapOf(
+            "nes" to 3,
+            "snes" to 4,
+            "n64" to 14,
+            "gc" to 13,
+            "wii" to 16,
+            "wiiu" to 18,
+            "switch" to 225,
+            "gb" to 9,
+            "gbc" to 10,
+            "gba" to 12,
+            "nds" to 15,
+            "3ds" to 17,
+            "psx" to 57,
+            "ps2" to 58,
+            "psp" to 61,
+            "sms" to 2,
+            "genesis" to 1,
+            "saturn" to 22,
+            "dreamcast" to 23,
+            "arcade" to 75,
+            "psvita" to 62,
+            "ps3" to 59,
+            "fds" to 106,
+            "virtualboy" to 11,
+            "pokemini" to 211,
+            "gamegear" to 21,
+            "segacd" to 20,
+            "sega32x" to 19,
+            "sg1000" to 109,
+            "pcengine" to 31,
+            "pcenginecd" to 114,
+            "neogeo" to 142,
+            "neogeocd" to 70,
+            "ngp" to 25,
+            "ngpc" to 82,
+            "wonderswan" to 45,
+            "wonderswancolor" to 46,
+            "atari2600" to 26,
+            "atari5200" to 40,
+            "atari7800" to 41,
+            "atarilynx" to 28,
+            "atarijaguar" to 27,
+            "colecovision" to 48,
+            "intellivision" to 115,
+            "3do" to 29,
+            "msx" to 113,
+            "c64" to 66,
+            "amiga" to 64,
+            "pico8" to 234,
+            "dos" to 135,
+            "scummvm" to 123,
+            "windows" to 138
+        )
+
+        fun screenScraperSystemIdFor(consoleId: String): Int? =
+            SCREEN_SCRAPER_SYSTEM_IDS[consoleId.lowercase().removePrefix("romm_")]
+
         internal fun normalizeFolderKey(raw: String): String =
             raw.lowercase().replace(Regex("[^a-z0-9]"), "")
     }

@@ -32,12 +32,14 @@ import androidx.lifecycle.lifecycleScope
 import com.kvn92.androidfrontend.core.display.ImmersiveModeController
 import com.kvn92.androidfrontend.core.display.LauncherOrientationPolicy
 import com.kvn92.androidfrontend.data.model.ActiveScreenMode
+import com.kvn92.androidfrontend.data.model.CompanionGameDimMode
 import com.kvn92.androidfrontend.data.model.LocalArtSlot
 import com.kvn92.androidfrontend.ui.screens.LauncherRootScaffold
 import com.kvn92.androidfrontend.ui.theme.ConsoleLauncherTheme
 import com.kvn92.androidfrontend.viewmodel.LibraryUiEffect
 import com.kvn92.androidfrontend.viewmodel.SettingsUiEffect
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -212,9 +214,22 @@ class MainActivity : ComponentActivity() {
         }
 
         lifecycleScope.launch {
-            container.systemBridge.windowBrightnessOverride.collect { override ->
+            combine(
+                container.systemBridge.windowBrightnessOverride,
+                container.dualScreenEngine.state,
+                container.companionViewModel.uiState
+            ) { override, displayState, companionState ->
+                val dimThisWindow = displayState.activeMode == ActiveScreenMode.REAL_DUAL_DISPLAY &&
+                    displayState.swapDisplays &&
+                    companionState.isCompanionSleeping
+                if (dimThisWindow) {
+                    if (companionState.companionDimMode == CompanionGameDimMode.BLACKOUT) 0.01f else 0.04f
+                } else {
+                    override ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                }
+            }.distinctUntilChanged().collect { brightness ->
                 val attrs = window.attributes
-                attrs.screenBrightness = override ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                attrs.screenBrightness = brightness
                 window.attributes = attrs
             }
         }
@@ -327,7 +342,7 @@ class MainActivity : ComponentActivity() {
 
         lifecycleScope.launch {
             container.sessionCoordinator.homeRestoreEvents.collect { reason ->
-                ensureCompanion(reason)
+                ensureCompanion(reason, forceRestore = true)
             }
         }
 
@@ -339,7 +354,7 @@ class MainActivity : ComponentActivity() {
                 if (key != lastKey) {
                     lastKey = key
                     if (displayState.activeMode == ActiveScreenMode.REAL_DUAL_DISPLAY) {
-                        ensureCompanion("Display Topology Update")
+                        ensureCompanion("Display Topology Update", forceRestore = true)
                     }
                 }
             }
@@ -347,7 +362,10 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val settingsState by container.settingsViewModel.uiState.collectAsStateWithLifecycle()
-            ConsoleLauncherTheme(themePack = settingsState.preferences.themePack) {
+            ConsoleLauncherTheme(
+                themePack = settingsState.preferences.themePack,
+                swapFaceButtons = settingsState.preferences.swapFaceButtons
+            ) {
                 val displayState by container.dualScreenEngine.state.collectAsStateWithLifecycle()
                 var statusBanner by remember { mutableStateOf<String?>(null) }
 
@@ -396,6 +414,7 @@ class MainActivity : ComponentActivity() {
                     onRightStickChange = { x, y ->
                         container.inputRouter.updateVirtualRightStick(x, y, lifecycleScope)
                     },
+                    swapFaceButtons = settingsState.preferences.swapFaceButtons,
                     modifier = when {
                         !settingsState.preferences.immersiveModeEnabled ->
                             Modifier
@@ -419,7 +438,7 @@ class MainActivity : ComponentActivity() {
         if (isHomeIntent) {
             container.sessionCoordinator.requestHomeRestore("Hardware Home Intent")
         } else {
-            ensureCompanion("Activity NewIntent")
+            ensureCompanion("Activity NewIntent", forceRestore = false)
         }
     }
 
@@ -440,7 +459,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         applyOrientationPolicy()
-        ensureCompanion("MainActivity Resume")
+        ensureCompanion("MainActivity Resume", forceRestore = false)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -479,13 +498,17 @@ class MainActivity : ComponentActivity() {
         return super.dispatchGenericMotionEvent(event)
     }
 
-    private fun ensureCompanion(reason: String) {
+    private fun ensureCompanion(reason: String, forceRestore: Boolean = false) {
         container.dualScreenEngine.ensureCompanionOnSecondaryDisplay(
             hostActivity = this,
             reason = reason,
+            forceRestore = forceRestore,
             fallbackContent = {
                 val settingsState by container.settingsViewModel.uiState.collectAsStateWithLifecycle()
-                ConsoleLauncherTheme(themePack = settingsState.preferences.themePack) {
+                ConsoleLauncherTheme(
+                    themePack = settingsState.preferences.themePack,
+                    swapFaceButtons = settingsState.preferences.swapFaceButtons
+                ) {
                     val state by container.dualScreenEngine.state.collectAsStateWithLifecycle()
                     if (state.swapDisplays) {
                         BoundPrimarySurface(

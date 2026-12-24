@@ -5,7 +5,10 @@ import com.kvn92.androidfrontend.core.json.arr
 import com.kvn92.androidfrontend.core.json.intVal
 import com.kvn92.androidfrontend.core.json.obj
 import com.kvn92.androidfrontend.core.json.str
+import com.kvn92.androidfrontend.core.system.RomHashCalculator
 import com.kvn92.androidfrontend.data.local.LauncherPreferencesDataSource
+import com.kvn92.androidfrontend.data.local.dao.RaCacheDao
+import com.kvn92.androidfrontend.data.local.entity.RaCacheEntity
 import com.kvn92.androidfrontend.data.model.RaAchievementItem
 import com.kvn92.androidfrontend.data.model.RaCatalogGame
 import com.kvn92.androidfrontend.data.model.RaGameChecklist
@@ -24,6 +27,16 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Pure Kotlin cache key builder for offline RetroAchievements snapshots.
+ */
+object RaCacheKeys {
+    fun profileKey(username: String): String = "profile:${username.trim().lowercase()}"
+    fun consoleCatalogKey(raConsoleId: Int): String = "catalog:$raConsoleId"
+    fun checklistKey(username: String, raGameId: String): String =
+        "checklist:${username.trim().lowercase()}:${raGameId.trim()}"
+}
 
 /**
  * Pure Kotlin parser for RetroAchievements Web API JSON responses
@@ -178,14 +191,23 @@ object RetroAchievementsJsonParser {
             val obj = entry as? Map<String, Any?> ?: return@mapNotNull null
             val id = obj["ID"]?.toString()?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
             val title = obj.str("Title")?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            val hashes = obj.arr("Hashes")
+                ?.mapNotNull { it?.toString()?.trim()?.lowercase()?.takeIf { h -> h.isNotEmpty() } }
+                .orEmpty()
             RaCatalogGame(
                 gameId = id,
                 title = title,
                 consoleId = obj.intVal("ConsoleID") ?: 0,
                 numAchievements = obj.intVal("NumAchievements") ?: 0,
-                points = obj.intVal("Points") ?: 0
+                points = obj.intVal("Points") ?: 0,
+                hashes = hashes
             )
         }
+    }
+
+    fun matchCatalogGameByHash(catalog: List<RaCatalogGame>, md5Hash: String?): RaCatalogGame? {
+        val normalized = md5Hash?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return null
+        return catalog.firstOrNull { normalized in it.hashes }
     }
 
     fun matchCatalogGame(catalog: List<RaCatalogGame>, gameTitle: String): RaCatalogGame? {
@@ -270,11 +292,13 @@ object RetroAchievementsJsonParser {
 
 /**
  * RetroAchievements Web API client syncing profile points, rank, recently played
- * games, cached console catalogs, and live per-game achievement checklists.
+ * games, offline-cached console catalogs with ROM MD5 hashes, and per-game checklists.
  */
 class HttpRetroAchievementsClient(
     private val httpClient: OkHttpClient,
-    private val preferencesDataSource: LauncherPreferencesDataSource
+    private val preferencesDataSource: LauncherPreferencesDataSource,
+    private val raCacheDao: RaCacheDao? = null,
+    private val romHashCalculator: RomHashCalculator? = null
 ) : RetroAchievementsClient {
 
     @Volatile
@@ -298,12 +322,27 @@ class HttpRetroAchievementsClient(
     val checklistError: StateFlow<String?> = _checklistError.asStateFlow()
 
     override suspend fun configure(username: String, apiKey: String) {
-        this.username = username.trim()
-        this.apiKey = apiKey.trim()
-        if (this.username.isEmpty() || this.apiKey.isEmpty()) {
+        val cleanUser = username.trim()
+        val cleanKey = apiKey.trim()
+        val userChanged = !cleanUser.equals(this.username, ignoreCase = true)
+        this.username = cleanUser
+        this.apiKey = cleanKey
+        if (cleanUser.isEmpty() || cleanKey.isEmpty()) {
             _profileFeed.value = null
             _activeChecklist.value = null
             _checklistError.value = null
+            return
+        }
+        if (userChanged || _profileFeed.value == null) {
+            withContext(Dispatchers.IO) {
+                val cached = raCacheDao?.get(RaCacheKeys.profileKey(cleanUser)) ?: return@withContext
+                runCatching {
+                    RetroAchievementsJsonParser.parseUserSummary(cached.payloadJson, cleanUser)
+                        .copy(isFromCache = true, cachedAtEpochMs = cached.updatedAtEpochMs)
+                }.getOrNull()?.let { hydrated ->
+                    _profileFeed.value = hydrated
+                }
+            }
         }
     }
 
@@ -314,13 +353,15 @@ class HttpRetroAchievementsClient(
 
     override suspend fun fetchUserSummary(): Result<UserAchievementSummary> =
         withContext(Dispatchers.IO) {
-            runCatching {
-                val user = username
-                val key = apiKey
-                if (user.isBlank() || key.isBlank()) {
-                    error("Enter your RetroAchievements username and Web API key in Settings first.")
-                }
+            val user = username
+            val key = apiKey
+            if (user.isBlank() || key.isBlank()) {
+                return@withContext Result.failure(
+                    IllegalStateException("Enter your RetroAchievements username and Web API key in Settings first.")
+                )
+            }
 
+            runCatching {
                 val encUser = URLEncoder.encode(user, "UTF-8")
                 val encKey = URLEncoder.encode(key, "UTF-8")
                 val url = "$API_BASE/API_GetUserSummary.php?u=$encUser&y=$encKey&g=5&a=5"
@@ -339,15 +380,33 @@ class HttpRetroAchievementsClient(
                     }
                 }
 
+                val now = System.currentTimeMillis()
                 val feed = RetroAchievementsJsonParser.parseUserSummary(json, user)
+                    .copy(isFromCache = false, cachedAtEpochMs = now)
                 _profileFeed.value = feed
-                preferencesDataSource.setLastRaSyncEpochMs(System.currentTimeMillis())
+                runCatching {
+                    raCacheDao?.upsert(RaCacheEntity(RaCacheKeys.profileKey(user), json, now))
+                }
+                preferencesDataSource.setLastRaSyncEpochMs(now)
 
                 UserAchievementSummary(
                     username = feed.username,
                     totalPoints = feed.totalPoints,
                     rank = feed.rank
                 )
+            }.recoverCatching { err ->
+                val cached = raCacheDao?.get(RaCacheKeys.profileKey(user))
+                val cachedFeed = cached?.let { entry ->
+                    runCatching {
+                        RetroAchievementsJsonParser.parseUserSummary(entry.payloadJson, user)
+                            .copy(isFromCache = true, cachedAtEpochMs = entry.updatedAtEpochMs)
+                    }.getOrNull()
+                }
+                if (cachedFeed != null) {
+                    _profileFeed.value = cachedFeed
+                    throw IllegalStateException("Offline — showing saved RetroAchievements profile.", err)
+                }
+                throw err
             }
         }
 
@@ -383,78 +442,201 @@ class HttpRetroAchievementsClient(
     suspend fun fetchChecklistForGame(
         consoleId: String,
         gameTitle: String,
-        raGameIdOverride: String?
+        raGameIdOverride: String?,
+        romUri: String? = null,
+        cachedRomMd5Hash: String? = null,
+        onRomHashComputed: (suspend (String) -> Unit)? = null
     ): Result<RaGameChecklist> = withContext(Dispatchers.IO) {
         _isChecklistLoading.value = true
         _checklistError.value = null
-        runCatching {
+        try {
             val user = username
             val key = apiKey
             if (user.isBlank() || key.isBlank()) {
-                error("Connect RetroAchievements in Settings first.")
+                val err = IllegalStateException("Connect RetroAchievements in Settings first.")
+                _checklistError.value = err.message
+                return@withContext Result.failure(err)
             }
 
-            val resolvedId = raGameIdOverride?.trim()?.takeIf { it.isNotEmpty() }
-                ?: RetroAchievementsJsonParser.findMatchingRecentGame(_profileFeed.value, gameTitle)?.gameId
-                ?: resolveViaConsoleCatalog(consoleId, gameTitle, key)
-                ?: error("No RetroAchievements match found for '$gameTitle'. Set an RA Game ID in the game menu.")
+            var resolvedId: String? = raGameIdOverride?.trim()?.takeIf { it.isNotEmpty() }
+            var matchSource = if (resolvedId != null) "Custom ID" else ""
 
-            val encUser = URLEncoder.encode(user, "UTF-8")
-            val encKey = URLEncoder.encode(key, "UTF-8")
-            val encId = URLEncoder.encode(resolvedId, "UTF-8")
-            val url = "$API_BASE/API_GetGameInfoAndUserProgress.php?g=$encId&u=$encUser&y=$encKey&a=1"
-            val request = Request.Builder()
-                .url(url)
-                .header("User-Agent", USER_AGENT)
-                .get()
-                .build()
+            val cleanConsoleKey = consoleId.lowercase().removePrefix("romm_")
+            val raConsoleId = RetroAchievementsJsonParser.RA_CONSOLE_IDS[cleanConsoleKey]
+            var loadedCatalog: List<RaCatalogGame>? = null
 
-            val json = httpClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    error("RetroAchievements checklist failed (HTTP ${response.code}).")
+            // Step 2: Exact ROM file-hash match (rcheevos MD5 rules).
+            if (resolvedId == null &&
+                !romUri.isNullOrBlank() &&
+                !romUri.startsWith("romm://") &&
+                raConsoleId != null
+            ) {
+                val hash = cachedRomMd5Hash?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: romHashCalculator?.computeHashForUri(consoleId, romUri)?.also { computed ->
+                        runCatching { onRomHashComputed?.invoke(computed) }
+                    }
+                if (hash != null) {
+                    val catalog = loadConsoleCatalog(raConsoleId, key).also { loadedCatalog = it }
+                    val hashMatch = RetroAchievementsJsonParser.matchCatalogGameByHash(catalog, hash)
+                    if (hashMatch != null) {
+                        resolvedId = hashMatch.gameId
+                        matchSource = "ROM hash"
+                    }
                 }
-                response.body?.string().orEmpty()
             }
 
-            RetroAchievementsJsonParser.parseGameChecklist(json, resolvedId).also { checklist ->
-                _activeChecklist.value = checklist
+            // Step 3: Match against recently played games on profile.
+            if (resolvedId == null) {
+                val recentMatch = RetroAchievementsJsonParser.findMatchingRecentGame(_profileFeed.value, gameTitle)
+                if (recentMatch != null) {
+                    resolvedId = recentMatch.gameId
+                    matchSource = "Recent play"
+                }
             }
-        }.onFailure { err ->
+
+            // Step 4: Fallback to title match in console catalog.
+            if (resolvedId == null && raConsoleId != null) {
+                val catalog = loadedCatalog ?: loadConsoleCatalog(raConsoleId, key)
+                val titleMatch = RetroAchievementsJsonParser.matchCatalogGame(catalog, gameTitle)
+                if (titleMatch != null) {
+                    resolvedId = titleMatch.gameId
+                    matchSource = "Title match"
+                }
+            }
+
+            if (resolvedId == null) {
+                val err = IllegalStateException(
+                    "No RetroAchievements match found for '$gameTitle'. Set an RA Game ID in the game menu."
+                )
+                _checklistError.value = err.message
+                return@withContext Result.failure(err)
+            }
+
+            val cacheKey = RaCacheKeys.checklistKey(user, resolvedId)
+            val cachedEntry = raCacheDao?.get(cacheKey)
+            val cachedChecklist = cachedEntry?.let { entry ->
+                runCatching {
+                    RetroAchievementsJsonParser.parseGameChecklist(entry.payloadJson, resolvedId)
+                        .copy(
+                            isFromCache = true,
+                            cachedAtEpochMs = entry.updatedAtEpochMs,
+                            matchSource = matchSource
+                        )
+                }.getOrNull()
+            }
+            if (cachedChecklist != null) {
+                _activeChecklist.value = cachedChecklist
+            }
+
+            val liveResult = runCatching {
+                val encUser = URLEncoder.encode(user, "UTF-8")
+                val encKey = URLEncoder.encode(key, "UTF-8")
+                val encId = URLEncoder.encode(resolvedId, "UTF-8")
+                val url = "$API_BASE/API_GetGameInfoAndUserProgress.php?g=$encId&u=$encUser&y=$encKey&a=1"
+                val request = Request.Builder()
+                    .url(url)
+                    .header("User-Agent", USER_AGENT)
+                    .get()
+                    .build()
+
+                val json = httpClient.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        error("RetroAchievements checklist failed (HTTP ${response.code}).")
+                    }
+                    response.body?.string().orEmpty()
+                }
+                val now = System.currentTimeMillis()
+                val parsed = RetroAchievementsJsonParser.parseGameChecklist(json, resolvedId)
+                    .copy(
+                        isFromCache = false,
+                        cachedAtEpochMs = now,
+                        matchSource = matchSource
+                    )
+                runCatching {
+                    raCacheDao?.upsert(RaCacheEntity(cacheKey, json, now))
+                }
+                _activeChecklist.value = parsed
+                parsed
+            }
+
+            if (liveResult.isSuccess) {
+                return@withContext liveResult
+            }
+
+            if (cachedChecklist != null) {
+                _activeChecklist.value = cachedChecklist
+                _checklistError.value = null
+                return@withContext Result.success(cachedChecklist)
+            }
+
+            val err = liveResult.exceptionOrNull()
+                ?: IllegalStateException("Could not load RetroAchievements checklist.")
             _checklistError.value = err.message ?: "Could not load RetroAchievements checklist."
-        }.also {
+            return@withContext Result.failure(err)
+        } finally {
             _isChecklistLoading.value = false
         }
     }
 
-    private fun resolveViaConsoleCatalog(
-        consoleId: String,
-        gameTitle: String,
+    private suspend fun loadConsoleCatalog(
+        raConsoleId: Int,
         apiKey: String
-    ): String? {
-        val cleanKey = consoleId.lowercase().removePrefix("romm_")
-        val raConsoleId = RetroAchievementsJsonParser.RA_CONSOLE_IDS[cleanKey] ?: return null
-        val cached = consoleCatalogCache[raConsoleId] ?: runCatching {
+    ): List<RaCatalogGame> {
+        consoleCatalogCache[raConsoleId]?.let { return it }
+
+        val cacheKey = RaCacheKeys.consoleCatalogKey(raConsoleId)
+        val cachedEntry = runCatching { raCacheDao?.get(cacheKey) }.getOrNull()
+        val now = System.currentTimeMillis()
+        if (cachedEntry != null && (now - cachedEntry.updatedAtEpochMs) < CATALOG_CACHE_TTL_MS) {
+            val parsed = runCatching {
+                RetroAchievementsJsonParser.parseConsoleGameList(cachedEntry.payloadJson)
+            }.getOrNull().orEmpty()
+            if (parsed.isNotEmpty()) {
+                consoleCatalogCache[raConsoleId] = parsed
+                return parsed
+            }
+        }
+
+        val fetched = runCatching {
             val encKey = URLEncoder.encode(apiKey, "UTF-8")
-            val url = "$API_BASE/API_GetGameList.php?i=$raConsoleId&f=1&y=$encKey"
+            val url = "$API_BASE/API_GetGameList.php?i=$raConsoleId&f=1&h=1&y=$encKey"
             val req = Request.Builder()
                 .url(url)
                 .header("User-Agent", USER_AGENT)
                 .get()
                 .build()
             val body = httpClient.newCall(req).execute().use { response ->
-                if (!response.isSuccessful) return null
+                if (!response.isSuccessful) return@runCatching emptyList()
                 response.body?.string().orEmpty()
             }
-            RetroAchievementsJsonParser.parseConsoleGameList(body).also { list ->
-                if (list.isNotEmpty()) consoleCatalogCache[raConsoleId] = list
+            val list = RetroAchievementsJsonParser.parseConsoleGameList(body)
+            if (list.isNotEmpty()) {
+                consoleCatalogCache[raConsoleId] = list
+                runCatching {
+                    raCacheDao?.upsert(RaCacheEntity(cacheKey, body, now))
+                }
             }
+            list
         }.getOrNull().orEmpty()
 
-        return RetroAchievementsJsonParser.matchCatalogGame(cached, gameTitle)?.gameId
+        if (fetched.isNotEmpty()) return fetched
+
+        // Fallback to stale cached catalog when offline.
+        if (cachedEntry != null) {
+            val stale = runCatching {
+                RetroAchievementsJsonParser.parseConsoleGameList(cachedEntry.payloadJson)
+            }.getOrNull().orEmpty()
+            if (stale.isNotEmpty()) {
+                consoleCatalogCache[raConsoleId] = stale
+                return stale
+            }
+        }
+        return emptyList()
     }
 
     companion object {
         private const val API_BASE = "https://retroachievements.org/API"
         private const val USER_AGENT = "ConsoleFrontEnd-Android"
+        private const val CATALOG_CACHE_TTL_MS = 7L * 24L * 60L * 60L * 1000L
     }
 }

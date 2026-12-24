@@ -8,16 +8,19 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.kvn92.androidfrontend.data.local.dao.CollectionDao
 import com.kvn92.androidfrontend.data.local.dao.ConsoleDao
+import com.kvn92.androidfrontend.data.local.dao.DownloadQueueDao
 import com.kvn92.androidfrontend.data.local.dao.EmulatorProfileDao
 import com.kvn92.androidfrontend.data.local.dao.GameDao
+import com.kvn92.androidfrontend.data.local.dao.RaCacheDao
 import com.kvn92.androidfrontend.data.local.dao.ShortcutDao
 import com.kvn92.androidfrontend.data.local.entity.AppShortcutEntity
 import com.kvn92.androidfrontend.data.local.entity.CollectionEntity
 import com.kvn92.androidfrontend.data.local.entity.CollectionItemEntity
 import com.kvn92.androidfrontend.data.local.entity.ConsoleEntity
+import com.kvn92.androidfrontend.data.local.entity.DownloadQueueEntity
 import com.kvn92.androidfrontend.data.local.entity.EmulatorProfileEntity
 import com.kvn92.androidfrontend.data.local.entity.GameEntity
-import com.kvn92.androidfrontend.data.local.entity.StreamShortcutEntity
+import com.kvn92.androidfrontend.data.local.entity.RaCacheEntity
 
 @Database(
     entities = [
@@ -25,11 +28,12 @@ import com.kvn92.androidfrontend.data.local.entity.StreamShortcutEntity
         GameEntity::class,
         EmulatorProfileEntity::class,
         AppShortcutEntity::class,
-        StreamShortcutEntity::class,
         CollectionEntity::class,
-        CollectionItemEntity::class
+        CollectionItemEntity::class,
+        DownloadQueueEntity::class,
+        RaCacheEntity::class
     ],
-    version = 4,
+    version = 7,
     exportSchema = false
 )
 abstract class LauncherDatabase : RoomDatabase() {
@@ -38,6 +42,8 @@ abstract class LauncherDatabase : RoomDatabase() {
     abstract fun emulatorProfileDao(): EmulatorProfileDao
     abstract fun shortcutDao(): ShortcutDao
     abstract fun collectionDao(): CollectionDao
+    abstract fun downloadQueueDao(): DownloadQueueDao
+    abstract fun raCacheDao(): RaCacheDao
 
     companion object {
         private const val DATABASE_NAME = "console_frontend.db"
@@ -87,13 +93,69 @@ abstract class LauncherDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE games ADD COLUMN romMd5Hash TEXT")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS download_queue (" +
+                        "id TEXT NOT NULL PRIMARY KEY, " +
+                        "gameId TEXT NOT NULL, " +
+                        "rommRomId TEXT NOT NULL, " +
+                        "consoleId TEXT NOT NULL, " +
+                        "title TEXT NOT NULL, " +
+                        "fileName TEXT NOT NULL, " +
+                        "targetFolderUri TEXT NOT NULL, " +
+                        "storageSource TEXT NOT NULL, " +
+                        "partFilePath TEXT, " +
+                        "downloadedUri TEXT, " +
+                        "status TEXT NOT NULL, " +
+                        "bytesDownloaded INTEGER NOT NULL DEFAULT 0, " +
+                        "totalBytes INTEGER NOT NULL DEFAULT -1, " +
+                        "errorMessage TEXT, " +
+                        "createdAtEpochMs INTEGER NOT NULL DEFAULT 0, " +
+                        "updatedAtEpochMs INTEGER NOT NULL DEFAULT 0)"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS ra_cache (" +
+                        "cacheKey TEXT NOT NULL PRIMARY KEY, " +
+                        "payloadJson TEXT NOT NULL, " +
+                        "updatedAtEpochMs INTEGER NOT NULL DEFAULT 0)"
+                )
+            }
+        }
+
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE app_shortcuts ADD COLUMN preferredLaunchScreen TEXT")
+            }
+        }
+
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE games ADD COLUMN developer TEXT")
+                db.execSQL("ALTER TABLE games ADD COLUMN publisher TEXT")
+                db.execSQL("ALTER TABLE games ADD COLUMN genre TEXT")
+                db.execSQL("ALTER TABLE games ADD COLUMN players TEXT")
+                db.execSQL("ALTER TABLE games ADD COLUMN rating REAL")
+                db.execSQL("ALTER TABLE games ADD COLUMN playStatus TEXT NOT NULL DEFAULT 'NONE'")
+                db.execSQL("DROP TABLE IF EXISTS stream_shortcuts")
+            }
+        }
+
         fun create(context: Context): LauncherDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
                 LauncherDatabase::class.java,
                 DATABASE_NAME
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(
+                    MIGRATION_1_2,
+                    MIGRATION_2_3,
+                    MIGRATION_3_4,
+                    MIGRATION_4_5,
+                    MIGRATION_5_6,
+                    MIGRATION_6_7
+                )
                 .build()
     }
 }

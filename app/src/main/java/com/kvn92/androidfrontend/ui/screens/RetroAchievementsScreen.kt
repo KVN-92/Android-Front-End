@@ -163,7 +163,19 @@ fun RetroAchievementsScreen(
                         Icon(Icons.Rounded.EmojiEvents, null, tint = accent, modifier = Modifier.size(20.dp))
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(feed.username, style = MaterialTheme.typography.titleMedium)
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(feed.username, style = MaterialTheme.typography.titleMedium)
+                            if (feed.isFromCache) {
+                                Text(
+                                    text = "Offline cache",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = LauncherColors.AccentAmber
+                                )
+                            }
+                        }
                         if (feed.motto.isNotBlank()) {
                             Text(
                                 text = feed.motto,

@@ -2,6 +2,7 @@ package com.kvn92.androidfrontend.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.kvn92.androidfrontend.core.display.DualScreenEngine
 import com.kvn92.androidfrontend.core.input.ControllerCommand
 import com.kvn92.androidfrontend.core.input.HapticFeedbackController
 import com.kvn92.androidfrontend.core.system.AndroidSystemBridge
@@ -14,11 +15,13 @@ import com.kvn92.androidfrontend.data.local.entity.CollectionItemEntity
 import com.kvn92.androidfrontend.data.local.entity.toEntity
 import com.kvn92.androidfrontend.data.model.AlphabetBarState
 import com.kvn92.androidfrontend.data.model.AlphabetIndex
+import com.kvn92.androidfrontend.data.model.AppLaunchScreen
 import com.kvn92.androidfrontend.data.model.AppsGridLayoutMath
 import com.kvn92.androidfrontend.data.model.FocusedItemPreview
 import com.kvn92.androidfrontend.data.model.GameCollection
 import com.kvn92.androidfrontend.data.model.LauncherHub
 import com.kvn92.androidfrontend.data.model.LayoutDensityPreset
+import com.kvn92.androidfrontend.data.model.PreferredAppScreen
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -39,9 +42,12 @@ data class AppsUiState(
     val focusedIndex: Int = 0,
     val columns: Int = AppsGridLayoutMath.COLUMNS,
     val layoutDensity: LayoutDensityPreset = LayoutDensityPreset.BALANCED,
+    val defaultAppLaunchScreen: AppLaunchScreen = AppLaunchScreen.TOP_PRIMARY,
+    val hasSecondaryDisplay: Boolean = false,
     val isLoading: Boolean = true,
     val collections: List<GameCollection> = emptyList(),
     val actionMenuApp: InstalledAppInfo? = null,
+    val actionMenuFocusedIndex: Int = 0,
     val alphabetBar: AlphabetBarState = AlphabetBarState()
 )
 
@@ -49,6 +55,7 @@ class AppsViewModel(
     private val coordinator: LauncherSessionCoordinator,
     private val haptics: HapticFeedbackController,
     private val systemBridge: AndroidSystemBridge,
+    private val dualScreenEngine: DualScreenEngine,
     private val shortcutDao: ShortcutDao,
     private val collectionDao: CollectionDao,
     private val preferencesDataSource: LauncherPreferencesDataSource,
@@ -67,9 +74,16 @@ class AppsViewModel(
                 _uiState.update {
                     it.copy(
                         layoutDensity = prefs.layoutDensity,
+                        defaultAppLaunchScreen = prefs.defaultAppLaunchScreen,
                         columns = AppsGridLayoutMath.COLUMNS
                     )
                 }
+            }
+        }
+
+        viewModelScope.launch {
+            dualScreenEngine.state.collect { display ->
+                _uiState.update { it.copy(hasSecondaryDisplay = display.hasSecondaryDisplay) }
             }
         }
 
@@ -125,7 +139,12 @@ class AppsViewModel(
                 if (app != null) {
                     launchApp(app)
                 } else {
-                    systemBridge.launchApp(pkg)
+                    val defaultScreen = _uiState.value.defaultAppLaunchScreen
+                    val targetDisplayId = dualScreenEngine.resolveAppLaunchDisplayId(defaultScreen)
+                    val ok = systemBridge.launchApp(pkg, targetDisplayId = targetDisplayId)
+                    if (ok && targetDisplayId != null && targetDisplayId == dualScreenEngine.state.value.secondaryDisplayId) {
+                        dualScreenEngine.markExternalAppOnSecondaryDisplay(pkg)
+                    }
                 }
             }
         }
@@ -143,11 +162,13 @@ class AppsViewModel(
                 .map { it.packageName }
                 .toSet()
             val playTimeMap = existingShortcuts.associate { it.packageName to it.playTimeMinutes }
+            val preferredScreenMap = existingShortcuts.associate { it.packageName to it.preferredLaunchScreen }
 
             val apps = systemBridge.loadInstalledApps(
                 recentLaunchMap = recentMap,
                 pinnedPackages = pinned,
-                playTimeMap = playTimeMap
+                playTimeMap = playTimeMap,
+                preferredScreenMap = preferredScreenMap
             )
             _uiState.update { current ->
                 val filtered = applyFilter(apps, current.activeFilter)
@@ -198,6 +219,7 @@ class AppsViewModel(
         _uiState.update {
             it.copy(
                 actionMenuApp = app,
+                actionMenuFocusedIndex = 0,
                 alphabetBar = it.alphabetBar.copy(isFocused = false)
             )
         }
@@ -205,7 +227,7 @@ class AppsViewModel(
     }
 
     fun dismissAppActionMenu() {
-        _uiState.update { it.copy(actionMenuApp = null) }
+        _uiState.update { it.copy(actionMenuApp = null, actionMenuFocusedIndex = 0) }
     }
 
     fun togglePinnedToHome(app: InstalledAppInfo) {
@@ -215,9 +237,30 @@ class AppsViewModel(
             shortcutDao.setPinnedToHome(app.shortcut.packageName, nextPinned)
             refreshInstalledApps()
             coordinator.postMessage(
-                if (nextPinned) "Pinned ${app.shortcut.label} to Home." else "Unpinned ${app.shortcut.label} from Home."
+                if (nextPinned) "Pinned ${app.shortcut.label}." else "Unpinned ${app.shortcut.label}."
             )
         }
+    }
+
+    fun setAppPreferredScreen(app: InstalledAppInfo, preferred: PreferredAppScreen) {
+        val storedValue = if (preferred == PreferredAppScreen.DEFAULT) null else preferred.name
+        viewModelScope.launch {
+            shortcutDao.upsertAppShortcut(
+                app.shortcut.copy(preferredLaunchScreen = storedValue).toEntity()
+            )
+            shortcutDao.setPreferredLaunchScreen(app.shortcut.packageName, storedValue)
+            refreshInstalledApps()
+            val label = when (preferred) {
+                PreferredAppScreen.DEFAULT -> "Default (${_uiState.value.defaultAppLaunchScreen.label})"
+                PreferredAppScreen.TOP_PRIMARY -> "Top Screen"
+                PreferredAppScreen.BOTTOM_SECONDARY -> "Bottom Screen"
+            }
+            coordinator.postMessage("${app.shortcut.label}: always open on $label.")
+        }
+    }
+
+    fun cycleAppPreferredScreen(app: InstalledAppInfo) {
+        setAppPreferredScreen(app, app.shortcut.preferredScreen.next())
     }
 
     fun toggleAppInCollection(collectionId: String, packageName: String) {
@@ -270,7 +313,11 @@ class AppsViewModel(
 
     override fun onDirectionOrConfirm(command: ControllerCommand) {
         val state = _uiState.value
-        if (state.actionMenuApp != null) return
+        val menuApp = state.actionMenuApp
+        if (menuApp != null) {
+            handleActionMenuCommand(command, menuApp, state.actionMenuFocusedIndex)
+            return
+        }
         val count = state.filteredApps.size
         if (count == 0) {
             if (command != ControllerCommand.CONFIRM) haptics.boundaryThud()
@@ -311,6 +358,37 @@ class AppsViewModel(
                 val app = state.filteredApps.getOrNull(idx) ?: return
                 haptics.confirm()
                 launchApp(app)
+            }
+            else -> Unit
+        }
+    }
+
+    private fun handleActionMenuCommand(
+        command: ControllerCommand,
+        app: InstalledAppInfo,
+        currentIndex: Int
+    ) {
+        when (command) {
+            ControllerCommand.MOVE_UP,
+            ControllerCommand.MOVE_LEFT -> {
+                val next = (currentIndex - 1).coerceAtLeast(0)
+                if (next == currentIndex) haptics.boundaryThud() else haptics.tick()
+                _uiState.update { it.copy(actionMenuFocusedIndex = next) }
+            }
+            ControllerCommand.MOVE_DOWN,
+            ControllerCommand.MOVE_RIGHT -> {
+                val next = (currentIndex + 1).coerceAtMost(ACTION_MENU_LAST_INDEX)
+                if (next == currentIndex) haptics.boundaryThud() else haptics.tick()
+                _uiState.update { it.copy(actionMenuFocusedIndex = next) }
+            }
+            ControllerCommand.CONFIRM -> {
+                haptics.confirm()
+                when (currentIndex) {
+                    ACTION_MENU_LAUNCH_TOP -> launchFromMenuOnScreen(app, AppLaunchScreen.TOP_PRIMARY)
+                    ACTION_MENU_LAUNCH_BOTTOM -> launchFromMenuOnScreen(app, AppLaunchScreen.BOTTOM_SECONDARY)
+                    ACTION_MENU_CYCLE_PREFERRED -> cycleAppPreferredScreen(app)
+                    ACTION_MENU_TOGGLE_PIN -> togglePinnedToHome(app)
+                }
             }
             else -> Unit
         }
@@ -399,14 +477,40 @@ class AppsViewModel(
         launchApp(app)
     }
 
-    private fun launchApp(app: InstalledAppInfo) {
-        val ok = systemBridge.launchApp(app.shortcut.packageName, app.shortcut.activityName)
+    fun launchFromMenuOnScreen(app: InstalledAppInfo, screen: AppLaunchScreen) {
+        dismissAppActionMenu()
+        launchApp(app, explicitScreen = screen)
+    }
+
+    private fun launchApp(app: InstalledAppInfo, explicitScreen: AppLaunchScreen? = null) {
+        val effectiveScreen = explicitScreen ?: app.shortcut.preferredScreen.resolveEffective(
+            _uiState.value.defaultAppLaunchScreen
+        )
+        val targetDisplayId = dualScreenEngine.resolveAppLaunchDisplayId(effectiveScreen)
+        val ok = systemBridge.launchApp(
+            packageName = app.shortcut.packageName,
+            activityName = app.shortcut.activityName,
+            targetDisplayId = targetDisplayId
+        )
         if (ok) {
+            val launchedOnSecondary = targetDisplayId != null &&
+                targetDisplayId == dualScreenEngine.state.value.secondaryDisplayId
+            if (launchedOnSecondary) {
+                dualScreenEngine.markExternalAppOnSecondaryDisplay(app.shortcut.packageName)
+            }
+            if (explicitScreen != null && dualScreenEngine.state.value.hasSecondaryDisplay) {
+                val where = if (effectiveScreen == AppLaunchScreen.BOTTOM_SECONDARY) "bottom screen" else "top screen"
+                coordinator.postMessage("Opening ${app.shortcut.label} on $where.")
+            }
             viewModelScope.launch {
                 shortcutDao.upsertAppShortcut(
                     app.shortcut.copy(lastLaunchedEpochMs = System.currentTimeMillis()).toEntity()
                 )
-                playSessionTracker.onAppLaunched(app.shortcut.packageName, app.shortcut.label)
+                playSessionTracker.onAppLaunched(
+                    packageName = app.shortcut.packageName,
+                    label = app.shortcut.label,
+                    launchedOnBottomScreen = effectiveScreen == AppLaunchScreen.BOTTOM_SECONDARY
+                )
             }
         } else {
             coordinator.postMessage("Could not launch ${app.shortcut.label}.")
@@ -519,5 +623,13 @@ class AppsViewModel(
                 )
             }
         )
+    }
+
+    companion object {
+        const val ACTION_MENU_LAUNCH_TOP = 0
+        const val ACTION_MENU_LAUNCH_BOTTOM = 1
+        const val ACTION_MENU_CYCLE_PREFERRED = 2
+        const val ACTION_MENU_TOGGLE_PIN = 3
+        const val ACTION_MENU_LAST_INDEX = 3
     }
 }

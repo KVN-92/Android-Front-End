@@ -13,6 +13,5 @@ data class ConsoleInfo(
     val photoUrl: String? = null,
     val logoUrl: String? = null,
     val romFolderUri: String? = null,
-    val gameCount: Int = 0,
-    val isPreviewPlaceholder: Boolean = false
+    val gameCount: Int = 0
 )

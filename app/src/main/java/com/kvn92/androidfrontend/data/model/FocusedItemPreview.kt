@@ -28,5 +28,11 @@ data class FocusedItemPreview(
     val notes: String = "",
     val clearLogoUrl: String? = null,
     val screenshotUrl: String? = null,
-    val videoUri: String? = null
+    val videoUri: String? = null,
+    val developer: String? = null,
+    val publisher: String? = null,
+    val genre: String? = null,
+    val players: String? = null,
+    val rating: Float? = null,
+    val playStatus: GamePlayStatus = GamePlayStatus.NONE
 )

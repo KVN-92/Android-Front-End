@@ -422,61 +422,6 @@ object ConsolePlatformPalette {
         )
     }
 
-    fun forStreamProvider(shortcutId: String): PlatformVisualStyle {
-        val id = shortcutId.lowercase()
-        return when {
-            id.contains("moonlight") || id.contains("artemis") -> PlatformVisualStyle(
-                key = id,
-                primaryAccent = Color(0xFF2DD4BF),
-                secondaryAccent = Color(0xFF38BDF8),
-                eraLabel = "PC STREAM",
-                monogram = "ML"
-            )
-            id.contains("steam") -> PlatformVisualStyle(
-                key = id,
-                primaryAccent = Color(0xFF60A5FA),
-                secondaryAccent = Color(0xFF1E40AF),
-                eraLabel = "REMOTE PLAY",
-                monogram = "STM"
-            )
-            id.contains("ps") || id.contains("pxplay") -> PlatformVisualStyle(
-                key = id,
-                primaryAccent = Color(0xFF3B82F6),
-                secondaryAccent = Color(0xFF6366F1),
-                eraLabel = "PLAYSTATION",
-                monogram = "PS"
-            )
-            id.contains("xbox") || id.contains("console") -> PlatformVisualStyle(
-                key = id,
-                primaryAccent = Color(0xFF22C55E),
-                secondaryAccent = Color(0xFF15803D),
-                eraLabel = "CLOUD / REMOTE",
-                monogram = "XB"
-            )
-            id.contains("geforce") -> PlatformVisualStyle(
-                key = id,
-                primaryAccent = Color(0xFF84CC16),
-                secondaryAccent = Color(0xFF16A34A),
-                eraLabel = "CLOUD RIG",
-                monogram = "GFN"
-            )
-            id.contains("parsec") -> PlatformVisualStyle(
-                key = id,
-                primaryAccent = Color(0xFFA855F7),
-                secondaryAccent = Color(0xFFEC4899),
-                eraLabel = "LOW LATENCY",
-                monogram = "PRC"
-            )
-            else -> PlatformVisualStyle(
-                key = id,
-                primaryAccent = Color(0xFF38BDF8),
-                secondaryAccent = Color(0xFF0EA5E9),
-                eraLabel = "STREAM CLIENT",
-                monogram = "STR"
-            )
-        }
-    }
-
     fun forHub(hub: LauncherHub): PlatformVisualStyle = when (hub) {
         LauncherHub.LIBRARY -> PlatformVisualStyle(
             key = "hub_library",

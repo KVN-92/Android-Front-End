@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.view.Display
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -16,7 +17,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.kvn92.androidfrontend.core.display.ImmersiveModeController
 import com.kvn92.androidfrontend.data.model.ActiveScreenMode
+import com.kvn92.androidfrontend.data.model.CompanionGameDimMode
 import com.kvn92.androidfrontend.ui.theme.ConsoleLauncherTheme
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -54,6 +57,24 @@ class CompanionActivity : ComponentActivity() {
         }
 
         lifecycleScope.launch {
+            combine(
+                container.companionViewModel.uiState,
+                container.dualScreenEngine.state,
+                container.systemBridge.windowBrightnessOverride
+            ) { companionState, displayState, override ->
+                if (!displayState.swapDisplays && companionState.isCompanionSleeping) {
+                    if (companionState.companionDimMode == CompanionGameDimMode.BLACKOUT) 0.01f else 0.04f
+                } else {
+                    override ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                }
+            }.distinctUntilChanged().collect { brightness ->
+                val attrs = window.attributes
+                attrs.screenBrightness = brightness
+                window.attributes = attrs
+            }
+        }
+
+        lifecycleScope.launch {
             container.dualScreenEngine.state.collect { state ->
                 if (state.activeMode != ActiveScreenMode.REAL_DUAL_DISPLAY || !state.hasSecondaryDisplay) {
                     finish()
@@ -63,7 +84,10 @@ class CompanionActivity : ComponentActivity() {
 
         setContent {
             val settingsState by container.settingsViewModel.uiState.collectAsStateWithLifecycle()
-            ConsoleLauncherTheme(themePack = settingsState.preferences.themePack) {
+            ConsoleLauncherTheme(
+                themePack = settingsState.preferences.themePack,
+                swapFaceButtons = settingsState.preferences.swapFaceButtons
+            ) {
                 val displayState by container.dualScreenEngine.state.collectAsStateWithLifecycle()
                 val rootModifier = if (settingsState.preferences.immersiveModeEnabled) {
                     Modifier.fillMaxSize()

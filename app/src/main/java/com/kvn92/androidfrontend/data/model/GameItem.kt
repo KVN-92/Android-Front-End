@@ -1,7 +1,22 @@
 package com.kvn92.androidfrontend.data.model
 
 /**
- * Library game metadata with play tracking fields prepared for Pass 2.
+ * User-assigned play progress status for games across the Library.
+ */
+enum class GamePlayStatus(val label: String, val badgeText: String?) {
+    NONE("None", null),
+    PLAYING("Playing", "PLAYING"),
+    BACKLOG("Backlog", "BACKLOG"),
+    BEATEN("Beaten", "BEATEN");
+
+    companion object {
+        fun fromStored(raw: String?): GamePlayStatus =
+            entries.firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) } ?: NONE
+    }
+}
+
+/**
+ * Library game metadata with play tracking and rich scraped details.
  */
 data class GameItem(
     val id: String,
@@ -15,7 +30,6 @@ data class GameItem(
     val lastPlayedEpochMs: Long? = null,
     val playTimeMinutes: Int = 0,
     val isFavorite: Boolean = false,
-    val isPreviewPlaceholder: Boolean = false,
     val customTitle: String? = null,
     val isHidden: Boolean = false,
     val overrideEmulatorProfileId: String? = null,
@@ -29,8 +43,18 @@ data class GameItem(
     val screenshotUrl: String? = null,
     val videoUriOverride: String? = null,
     val storageSource: String = GameStorageSource.INTERNAL,
-    val isStorageOffline: Boolean = false
+    val isStorageOffline: Boolean = false,
+    val romMd5Hash: String? = null,
+    val developer: String? = null,
+    val publisher: String? = null,
+    val genre: String? = null,
+    val players: String? = null,
+    val rating: Float? = null,
+    val playStatus: String = GamePlayStatus.NONE.name
 ) {
     val displayTitle: String
         get() = customTitle?.takeIf { it.isNotBlank() } ?: title
+
+    val playStatusEnum: GamePlayStatus
+        get() = GamePlayStatus.fromStored(playStatus)
 }

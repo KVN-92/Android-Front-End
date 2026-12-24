@@ -37,15 +37,6 @@ enum class LayoutDensityPreset(
 }
 
 /**
- * Hero Stage display mode on the Home screen.
- */
-enum class HeroStageMode(val displayName: String) {
-    FULL("Full"),
-    COMPACT("Compact"),
-    HIDDEN("Hidden")
-}
-
-/**
  * Slots for user-picked local artwork stored persistently in `ArtworkDiskCache`.
  */
 enum class LocalArtSlot(

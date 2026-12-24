@@ -17,7 +17,8 @@ data class EsdeGamelistEntry(
     val developer: String? = null,
     val publisher: String? = null,
     val genre: String? = null,
-    val players: String? = null
+    val players: String? = null,
+    val rating: Float? = null
 )
 
 /**
@@ -50,6 +51,7 @@ object EsdeGamelistParser {
             val publisher = extractTag(block, "publisher")?.takeIf { it.isNotBlank() }
             val genre = extractTag(block, "genre")?.takeIf { it.isNotBlank() }
             val players = extractTag(block, "players")?.takeIf { it.isNotBlank() }
+            val rating = parseNormalizedRating(extractTag(block, "rating"))
 
             entries.add(
                 EsdeGamelistEntry(
@@ -65,7 +67,8 @@ object EsdeGamelistParser {
                     developer = developer,
                     publisher = publisher,
                     genre = genre,
-                    players = players
+                    players = players,
+                    rating = rating
                 )
             )
         }
@@ -81,6 +84,23 @@ object EsdeGamelistParser {
         }
         val match = YEAR_REGEX.find(trimmed)?.groupValues?.getOrNull(1)?.toIntOrNull()
         return match?.takeIf { it in 1970..2035 }
+    }
+
+    /**
+     * Normalizes ratings from 0..1 (ES-DE), 0..5, 0..10, 0..20 (ScreenScraper), or 0..100 scales
+     * into a rounded 0.1..5.0 star rating.
+     */
+    fun parseNormalizedRating(rawRating: String?): Float? {
+        val value = rawRating?.trim()?.toFloatOrNull() ?: return null
+        if (!value.isFinite() || value <= 0f) return null
+        val normalized = when {
+            value <= 1.0f -> value * 5f
+            value <= 5.0f -> value
+            value <= 10.0f -> value / 2f
+            value <= 20.0f -> value / 4f
+            else -> (value / 20f).coerceAtMost(5f)
+        }
+        return (kotlin.math.round(normalized.coerceIn(0f, 5f) * 10f) / 10f).takeIf { it > 0f }
     }
 
     fun buildLookupMap(entries: List<EsdeGamelistEntry>): Map<String, EsdeGamelistEntry> {
@@ -125,7 +145,9 @@ object EsdeGamelistParser {
 
     fun isFallbackAutoDescription(description: String?): Boolean {
         val trimmed = description?.trim().orEmpty()
-        return trimmed.isEmpty() || AUTO_DESCRIPTION_REGEX.matches(trimmed)
+        return trimmed.isEmpty() ||
+            trimmed.startsWith("Hosted on RomM", ignoreCase = true) ||
+            AUTO_DESCRIPTION_REGEX.matches(trimmed)
     }
 
     private fun extractTag(block: String, tagName: String): String? {

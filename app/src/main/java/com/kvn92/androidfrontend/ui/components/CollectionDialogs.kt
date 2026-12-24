@@ -31,7 +31,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.kvn92.androidfrontend.core.system.InstalledAppInfo
+import com.kvn92.androidfrontend.data.model.AppLaunchScreen
 import com.kvn92.androidfrontend.data.model.GameCollection
+import com.kvn92.androidfrontend.data.model.PreferredAppScreen
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
 import com.kvn92.androidfrontend.ui.theme.LocalPlatformStyle
 
@@ -60,7 +62,7 @@ fun CreateCollectionDialog(
                     modifier = Modifier.clickable { pinToHome = !pinToHome }
                 ) {
                     Checkbox(checked = pinToHome, onCheckedChange = { pinToHome = it })
-                    Text("Pin collection ribbon to Home", style = MaterialTheme.typography.bodySmall)
+                    Text("Pin collection to front", style = MaterialTheme.typography.bodySmall)
                 }
             }
         },
@@ -86,10 +88,17 @@ fun AppActionMenuDialog(
     onLaunch: () -> Unit,
     onTogglePinToHome: () -> Unit,
     onToggleInCollection: (collectionId: String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    defaultAppLaunchScreen: AppLaunchScreen = AppLaunchScreen.TOP_PRIMARY,
+    hasSecondaryDisplay: Boolean = false,
+    focusedActionIndex: Int = 0,
+    onLaunchOnScreen: (AppLaunchScreen) -> Unit = { onLaunch() },
+    onSetPreferredScreen: (PreferredAppScreen) -> Unit = {}
 ) {
     val accent = LocalPlatformStyle.current.primaryAccent
     val appKey = "app:${app.shortcut.packageName}"
+    val preferred = app.shortcut.preferredScreen
+    val effectiveDefault = preferred.resolveEffective(defaultAppLaunchScreen)
 
     Box(
         modifier = Modifier
@@ -121,33 +130,118 @@ fun AppActionMenuDialog(
                 ControllerGlyph(button = "B", actionLabel = "Close", tint = accent)
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(accent.copy(alpha = 0.22f))
-                        .border(1.dp, accent, RoundedCornerShape(999.dp))
-                        .clickable(onClick = onLaunch)
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                ) {
-                    Text("Launch", style = MaterialTheme.typography.labelMedium, color = LauncherColors.TextPrimary)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val topFocused = focusedActionIndex == 0
+                val topLabel = if (effectiveDefault == AppLaunchScreen.TOP_PRIMARY) {
+                    "Open on Top Screen (Default)"
+                } else {
+                    "Open on Top Screen"
                 }
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
-                        .background(if (app.shortcut.isPinnedToHome) LauncherColors.AccentAmber.copy(alpha = 0.2f) else LauncherColors.Surface)
+                        .background(if (topFocused) accent.copy(alpha = 0.28f) else accent.copy(alpha = 0.14f))
+                        .border(if (topFocused) 1.6.dp else 1.dp, accent, RoundedCornerShape(999.dp))
+                        .clickable { onLaunchOnScreen(AppLaunchScreen.TOP_PRIMARY) }
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Text(topLabel, style = MaterialTheme.typography.labelMedium, color = LauncherColors.TextPrimary)
+                }
+
+                val bottomFocused = focusedActionIndex == 1
+                val bottomLabel = buildString {
+                    append("Open on Bottom Screen")
+                    if (effectiveDefault == AppLaunchScreen.BOTTOM_SECONDARY) append(" (Default)")
+                    if (!hasSecondaryDisplay) append(" *")
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (bottomFocused) accent.copy(alpha = 0.28f) else LauncherColors.Surface)
                         .border(
-                            1.dp,
-                            if (app.shortcut.isPinnedToHome) LauncherColors.AccentAmber else LauncherColors.GlassBorder,
+                            if (bottomFocused) 1.6.dp else 1.dp,
+                            if (bottomFocused) accent else LauncherColors.GlassBorder,
+                            RoundedCornerShape(999.dp)
+                        )
+                        .clickable { onLaunchOnScreen(AppLaunchScreen.BOTTOM_SECONDARY) }
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Text(bottomLabel, style = MaterialTheme.typography.labelMedium, color = LauncherColors.TextPrimary)
+                }
+
+                val pinFocused = focusedActionIndex == 3
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(
+                            when {
+                                pinFocused -> LauncherColors.AccentAmber.copy(alpha = 0.28f)
+                                app.shortcut.isPinnedToHome -> LauncherColors.AccentAmber.copy(alpha = 0.2f)
+                                else -> LauncherColors.Surface
+                            }
+                        )
+                        .border(
+                            if (pinFocused) 1.6.dp else 1.dp,
+                            if (pinFocused || app.shortcut.isPinnedToHome) LauncherColors.AccentAmber else LauncherColors.GlassBorder,
                             RoundedCornerShape(999.dp)
                         )
                         .clickable(onClick = onTogglePinToHome)
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                 ) {
                     Text(
-                        text = if (app.shortcut.isPinnedToHome) "Unpin from Home" else "Pin to Home",
+                        text = if (app.shortcut.isPinnedToHome) "Unpin App" else "Pin App",
                         style = MaterialTheme.typography.labelMedium,
-                        color = if (app.shortcut.isPinnedToHome) LauncherColors.AccentAmber else LauncherColors.TextSecondary
+                        color = if (app.shortcut.isPinnedToHome || pinFocused) LauncherColors.AccentAmber else LauncherColors.TextSecondary
+                    )
+                }
+            }
+
+            val prefRowFocused = focusedActionIndex == 2
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text(
+                    text = if (prefRowFocused) "ALWAYS OPEN ON  (PRESS A TO CYCLE)" else "ALWAYS OPEN ON",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (prefRowFocused) accent else LauncherColors.TextSecondary
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    PreferredAppScreen.entries.forEach { option ->
+                        val selected = option == preferred
+                        val optionLabel = if (option == PreferredAppScreen.DEFAULT) {
+                            "Default (${if (defaultAppLaunchScreen == AppLaunchScreen.BOTTOM_SECONDARY) "Bottom" else "Top"})"
+                        } else {
+                            option.label
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(if (selected) accent.copy(alpha = 0.24f) else LauncherColors.Surface)
+                                .border(
+                                    if (selected && prefRowFocused) 1.6.dp else 1.dp,
+                                    if (selected) accent else LauncherColors.GlassBorder,
+                                    RoundedCornerShape(999.dp)
+                                )
+                                .clickable { onSetPreferredScreen(option) }
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = if (selected) "✓ $optionLabel" else optionLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (selected) LauncherColors.TextPrimary else LauncherColors.TextSecondary
+                            )
+                        }
+                    }
+                }
+                if (!hasSecondaryDisplay) {
+                    Text(
+                        text = "* Single-screen mode right now. Bottom screen takes effect on dual-screen hardware.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = LauncherColors.TextMuted
                     )
                 }
             }

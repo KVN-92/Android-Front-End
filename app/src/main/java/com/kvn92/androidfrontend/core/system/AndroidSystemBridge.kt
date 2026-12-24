@@ -2,6 +2,7 @@ package com.kvn92.androidfrontend.core.system
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.ActivityOptions
 import android.app.role.RoleManager
 import android.bluetooth.BluetoothManager
 import android.content.BroadcastReceiver
@@ -28,7 +29,6 @@ import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toBitmap
 import com.kvn92.androidfrontend.data.model.AlphabetIndex
 import com.kvn92.androidfrontend.data.model.AppShortcut
-import com.kvn92.androidfrontend.data.model.StreamShortcut
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -42,7 +42,7 @@ import kotlin.math.roundToInt
 
 /**
  * Isolates all Android OS system reads/writes: PackageManager app discovery and launching,
- * streaming client detection, battery/Wi-Fi/Bluetooth/clock, volume, brightness,
+ * battery/Wi-Fi/Bluetooth/clock, volume, brightness,
  * system settings intents, and persistable SAF folder URI grants.
  */
 class AndroidSystemBridge(
@@ -133,7 +133,8 @@ class AndroidSystemBridge(
     suspend fun loadInstalledApps(
         recentLaunchMap: Map<String, Long> = emptyMap(),
         pinnedPackages: Set<String> = emptySet(),
-        playTimeMap: Map<String, Int> = emptyMap()
+        playTimeMap: Map<String, Int> = emptyMap(),
+        preferredScreenMap: Map<String, String?> = emptyMap()
     ): List<InstalledAppInfo> = withContext(Dispatchers.IO) {
         val intent = Intent(Intent.ACTION_MAIN).apply {
             addCategory(Intent.CATEGORY_LAUNCHER)
@@ -165,7 +166,8 @@ class AndroidSystemBridge(
                         isGame = isGame,
                         isPinnedToHome = pkg in pinnedPackages,
                         lastLaunchedEpochMs = recentLaunchMap[pkg],
-                        playTimeMinutes = playTimeMap[pkg] ?: 0
+                        playTimeMinutes = playTimeMap[pkg] ?: 0,
+                        preferredLaunchScreen = preferredScreenMap[pkg]
                     ),
                     icon = icon
                 )
@@ -177,71 +179,11 @@ class AndroidSystemBridge(
             .toList()
     }
 
-    suspend fun detectStreamingShortcuts(): List<StreamShortcut> = withContext(Dispatchers.IO) {
-        val knownClients = listOf(
-            Triple("moonlight", "Moonlight", "com.limelight"),
-            Triple("artemis", "Artemis (Apollo)", "com.limelight.noir"),
-            Triple("steam_link", "Steam Link", "com.valvesoftware.steamlink"),
-            Triple("pxplay", "PXPlay", "psplay.grill.com"),
-            Triple("ps_remote", "PS Remote Play", "com.playstation.remoteplay"),
-            Triple("xbox", "Xbox Cloud / Remote", "com.microsoft.xcloud"),
-            Triple("geforce_now", "GeForce NOW", "com.nvidia.geforcenow"),
-            Triple("parsec", "Parsec", "tv.parsec.client")
-        )
-
-        val detected = knownClients.mapNotNull { (id, label, pkg) ->
-            val installed = isPackageInstalled(pkg)
-            if (installed) {
-                StreamShortcut(
-                    id = id,
-                    label = label,
-                    providerName = label,
-                    packageName = pkg,
-                    hostHint = "Installed on device",
-                    isInstalled = true,
-                    isPlaceholder = false
-                )
-            } else {
-                null
-            }
-        }
-
-        val placeholders = listOf(
-            StreamShortcut(
-                id = "slot_moonlight",
-                label = "PC Stream (Moonlight)",
-                providerName = "Moonlight / Sunshine",
-                packageName = "com.limelight",
-                hostHint = "Install client or configure host in Pass 2",
-                isInstalled = false,
-                isPlaceholder = true
-            ),
-            StreamShortcut(
-                id = "slot_steam",
-                label = "Steam Remote Play",
-                providerName = "Steam Link",
-                packageName = "com.valvesoftware.steamlink",
-                hostHint = "Install Steam Link to launch directly",
-                isInstalled = false,
-                isPlaceholder = true
-            ),
-            StreamShortcut(
-                id = "slot_console",
-                label = "Console Remote Slot",
-                providerName = "Xbox / PlayStation",
-                packageName = null,
-                hostHint = "Placeholder slot for Pass 2 stream profiles",
-                isInstalled = false,
-                isPlaceholder = true
-            )
-        ).filter { placeholder ->
-            placeholder.packageName == null || detected.none { it.packageName == placeholder.packageName }
-        }
-
-        detected + placeholders
-    }
-
-    fun launchApp(packageName: String, activityName: String? = null): Boolean {
+    fun launchApp(
+        packageName: String,
+        activityName: String? = null,
+        targetDisplayId: Int? = null
+    ): Boolean {
         val intent = if (!activityName.isNullOrBlank()) {
             Intent(Intent.ACTION_MAIN).apply {
                 addCategory(Intent.CATEGORY_LAUNCHER)
@@ -253,6 +195,19 @@ class AndroidSystemBridge(
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
         } ?: return false
+
+        if (targetDisplayId != null) {
+            val launchedOnTarget = runCatching {
+                val options = ActivityOptions.makeBasic()
+                options.setLaunchDisplayId(targetDisplayId)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    options.setLaunchBounds(null)
+                }
+                context.startActivity(intent, options.toBundle())
+                true
+            }.getOrDefault(false)
+            if (launchedOnTarget) return true
+        }
 
         return runCatching {
             context.startActivity(intent)
@@ -414,10 +369,6 @@ class AndroidSystemBridge(
             true
         }.getOrDefault(false)
     }
-
-    private fun isPackageInstalled(packageName: String): Boolean = runCatching {
-        packageManager.getLaunchIntentForPackage(packageName) != null
-    }.getOrDefault(false)
 
     @Suppress("DEPRECATION")
     private fun isGameApplication(appInfo: ApplicationInfo): Boolean {

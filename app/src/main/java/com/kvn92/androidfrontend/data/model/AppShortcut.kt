@@ -10,5 +10,9 @@ data class AppShortcut(
     val isGame: Boolean,
     val isPinnedToHome: Boolean = false,
     val lastLaunchedEpochMs: Long? = null,
-    val playTimeMinutes: Int = 0
-)
+    val playTimeMinutes: Int = 0,
+    val preferredLaunchScreen: String? = null
+) {
+    val preferredScreen: PreferredAppScreen
+        get() = PreferredAppScreen.fromStored(preferredLaunchScreen)
+}

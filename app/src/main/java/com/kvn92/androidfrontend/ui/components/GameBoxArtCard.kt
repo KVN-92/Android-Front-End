@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.kvn92.androidfrontend.data.model.GameItem
+import com.kvn92.androidfrontend.data.model.GamePlayStatus
 import com.kvn92.androidfrontend.ui.theme.ConsolePlatformPalette
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
 
@@ -163,9 +164,19 @@ fun GameBoxArtCard(
                 ) {
                     when {
                         game.isStorageOffline -> GlassMicroPill(text = "SD OFFLINE", tint = LauncherColors.AccentAmber)
-                        game.isPreviewPlaceholder -> GlassMicroPill(text = "SLOT", tint = LauncherColors.AccentAmber)
                         game.isHidden -> GlassMicroPill(text = "HIDDEN", tint = LauncherColors.TextMuted)
                         game.romUri?.startsWith("romm://") == true -> GlassMicroPill(text = "CLOUD", tint = LauncherColors.FocusCyan)
+                    }
+                    val status = game.playStatusEnum
+                    val statusBadge = status.badgeText
+                    if (statusBadge != null && !game.isStorageOffline) {
+                        val statusTint = when (status) {
+                            GamePlayStatus.PLAYING -> LauncherColors.StatusGreen
+                            GamePlayStatus.BACKLOG -> LauncherColors.FocusCyan
+                            GamePlayStatus.BEATEN -> LauncherColors.AccentAmber
+                            GamePlayStatus.NONE -> LauncherColors.TextMuted
+                        }
+                        GlassMicroPill(text = statusBadge, tint = statusTint)
                     }
                     if (discCount >= 2) {
                         GlassMicroPill(text = "${discCount}D", tint = style.primaryAccent)
@@ -244,6 +255,14 @@ fun GameBoxArtCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                val ratingText = game.rating?.takeIf { it > 0f }?.let { "★%.1f".format(it) }
+                val metaRight = when {
+                    game.releaseYear != null && ratingText != null -> "${game.releaseYear} • $ratingText"
+                    game.releaseYear != null -> game.releaseYear.toString()
+                    ratingText != null -> ratingText
+                    game.isFavorite -> "FAV"
+                    else -> "—"
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -255,12 +274,12 @@ fun GameBoxArtCard(
                         color = style.primaryAccent
                     )
                     Text(
-                        text = game.releaseYear?.toString() ?: if (game.isFavorite) "FAV" else "—",
+                        text = metaRight,
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (game.isFavorite && game.releaseYear == null) {
-                            LauncherColors.AccentAmber
-                        } else {
-                            LauncherColors.TextMuted
+                        color = when {
+                            ratingText != null -> LauncherColors.AccentAmber
+                            game.isFavorite && game.releaseYear == null -> LauncherColors.AccentAmber
+                            else -> LauncherColors.TextMuted
                         }
                     )
                 }

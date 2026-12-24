@@ -10,6 +10,7 @@ import com.kvn92.androidfrontend.core.system.StorageUriUtils
 import com.kvn92.androidfrontend.core.json.SimpleJson
 import com.kvn92.androidfrontend.core.json.arr
 import com.kvn92.androidfrontend.core.json.boolVal
+import com.kvn92.androidfrontend.core.json.doubleVal
 import com.kvn92.androidfrontend.core.json.intVal
 import com.kvn92.androidfrontend.core.json.longVal
 import com.kvn92.androidfrontend.core.json.obj
@@ -20,19 +21,26 @@ import com.kvn92.androidfrontend.data.local.dao.GameDao
 import com.kvn92.androidfrontend.data.local.entity.ConsoleEntity
 import com.kvn92.androidfrontend.data.local.entity.GameEntity
 import com.kvn92.androidfrontend.data.model.ConsoleInfo
+import com.kvn92.androidfrontend.data.model.DownloadQueuePolicy
 import com.kvn92.androidfrontend.data.model.GameItem
 import com.kvn92.androidfrontend.data.remote.RommClient
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -65,6 +73,11 @@ data class RommSyncSummary(
     val platformsSynced: Int,
     val romsSynced: Int,
     val coversCached: Int
+)
+
+data class ResumableRomDownloadResult(
+    val localUri: String,
+    val totalBytes: Long
 )
 
 sealed interface RommDownloadState {
@@ -254,6 +267,31 @@ object RommJsonParser {
             }.getOrNull()?.takeIf { it in 1950..2100 }
         }
 
+        val genre = (metadatum?.arr("genres") ?: obj.arr("genres")).orEmpty()
+            .mapNotNull { (it as? String)?.trim()?.takeIf(String::isNotEmpty) }
+            .distinct()
+            .take(2)
+            .joinToString(" / ")
+            .takeIf { it.isNotEmpty() }
+            ?: metadatum?.str("genre")?.trim()?.takeIf { it.isNotEmpty() }
+
+        val companies = (metadatum?.arr("companies") ?: obj.arr("companies")).orEmpty()
+            .mapNotNull { (it as? String)?.trim()?.takeIf(String::isNotEmpty) }
+        val developer = metadatum?.str("developer")?.trim()?.takeIf { it.isNotEmpty() }
+            ?: companies.getOrNull(0)
+        val publisher = metadatum?.str("publisher")?.trim()?.takeIf { it.isNotEmpty() }
+            ?: companies.getOrNull(1)
+            ?: companies.getOrNull(0)
+
+        val players = (metadatum?.str("player_count") ?: obj.str("player_count"))
+            ?.trim()?.takeIf { it.isNotEmpty() }
+            ?: (metadatum?.arr("game_modes") ?: obj.arr("game_modes")).orEmpty()
+                .mapNotNull { (it as? String)?.trim()?.takeIf(String::isNotEmpty) }
+                .firstOrNull()
+
+        val rawRating = metadatum?.doubleVal("average_rating") ?: obj.doubleVal("average_rating")
+        val rating = normalizeRommRating(rawRating)
+
         val multi = obj.boolVal("multi") ?: false
         val gameItem = GameItem(
             id = "romm_$romId",
@@ -262,7 +300,12 @@ object RommJsonParser {
             romUri = buildCloudRomUri(romId, fileName),
             boxArtUrl = coverUrl,
             description = summary.ifBlank { "Hosted on RomM • $fileName" },
-            releaseYear = releaseYear
+            releaseYear = releaseYear,
+            developer = developer,
+            publisher = publisher,
+            genre = genre,
+            players = players,
+            rating = rating
         )
         return RommRomRecord(
             romId = romId,
@@ -270,6 +313,13 @@ object RommJsonParser {
             multi = multi,
             gameItem = gameItem
         )
+    }
+
+    fun normalizeRommRating(rawRating: Double?): Float? {
+        if (rawRating == null || !rawRating.isFinite() || rawRating <= 0.0) return null
+        val outOfFive = if (rawRating > 5.0) (rawRating / 20.0) else rawRating
+        return (kotlin.math.round(outOfFive.coerceIn(0.0, 5.0) * 10.0) / 10.0).toFloat()
+            .takeIf { it > 0f }
     }
 }
 
@@ -340,149 +390,201 @@ class HttpRommClient(
         }
 
     override suspend fun downloadRom(romId: String, targetFolderUri: String): Result<String> =
-        withContext(Dispatchers.IO) {
-            _downloadState.value = RommDownloadState.Downloading("Preparing download...", 0f)
-            runCatching {
-                val url = requireBaseUrl()
-                val detail = fetchRomDetail(romId)
-                val fileName = detail.fileName
-                val title = detail.title
-                val folderSlug = consoleCatalog.esdeFolderForConsoleId(detail.consoleId)
+        downloadRomResumable(
+            romId = romId,
+            targetFolderUri = targetFolderUri,
+            existingPartFilePath = null,
+            onProgress = { _, _, _ -> }
+        ).map { it.localUri }
 
-                val encodedName = LibretroThumbnailUrlBuilder.encodePathSegment(fileName)
-                val downloadUrl = "$url/api/roms/$romId/content/$encodedName"
-                val request = authedRequest(downloadUrl).get().build()
+    suspend fun downloadRomResumable(
+        romId: String,
+        targetFolderUri: String,
+        existingPartFilePath: String?,
+        onProgress: suspend (bytesDownloaded: Long, totalBytes: Long, partFilePath: String?) -> Unit
+    ): Result<ResumableRomDownloadResult> = withContext(Dispatchers.IO) {
+        _downloadState.value = RommDownloadState.Downloading("Preparing download...", 0f)
+        try {
+            val url = requireBaseUrl()
+            val detail = fetchRomDetail(romId)
+            val fileName = detail.fileName
+            val title = detail.title
+            val folderSlug = consoleCatalog.esdeFolderForConsoleId(detail.consoleId)
+            val encodedName = LibretroThumbnailUrlBuilder.encodePathSegment(fileName)
+            val downloadUrl = "$url/api/roms/$romId/content/$encodedName"
 
-                if (StorageUriUtils.isFileUri(targetFolderUri)) {
-                    val rootDir = StorageUriUtils.fileFromUriString(targetFolderUri)
-                        ?: error("Default ROM folder path is invalid.")
-                    if (!rootDir.exists() && !rootDir.mkdirs()) {
-                        error("Could not create ${rootDir.absolutePath}. Check storage access in Settings.")
-                    }
-                    if (!rootDir.canWrite()) {
-                        error("No write permission for ${rootDir.absolutePath}. Check storage access in Settings.")
-                    }
-                    val systemDir = File(rootDir, folderSlug).apply { mkdirs() }
-                    val targetFile = File(systemDir, fileName)
-                    val partFile = File(systemDir, "$fileName.part")
-                    if (partFile.exists()) partFile.delete()
+            val isDirectFile = StorageUriUtils.isFileUri(targetFolderUri)
+            var directSystemDir: File? = null
+            var safSystemDir: DocumentFile? = null
+            val partFile: File
 
-                    httpClient.newCall(request).execute().use { response ->
-                        if (!response.isSuccessful) {
-                            when (response.code) {
-                                401 -> error("Invalid or expired RomM API token.")
-                                403 -> error("RomM token lacks permission to download ROMs.")
-                                else -> error("RomM download failed (HTTP ${response.code}).")
-                            }
-                        }
-                        val body = response.body ?: error("RomM returned an empty ROM file.")
-                        val totalBytes = body.contentLength()
-                        try {
-                            FileOutputStream(partFile).use { output ->
-                                body.byteStream().use { input ->
-                                    val buffer = ByteArray(32 * 1024)
-                                    var copied = 0L
-                                    var lastPct = -1
-                                    while (true) {
-                                        val read = input.read(buffer)
-                                        if (read <= 0) break
-                                        output.write(buffer, 0, read)
-                                        copied += read
-                                        if (totalBytes > 0L) {
-                                            val pct = ((copied * 100L) / totalBytes).toInt()
-                                            if (pct != lastPct) {
-                                                lastPct = pct
-                                                _downloadState.value = RommDownloadState.Downloading(
-                                                    title = title,
-                                                    progressFraction = (copied.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
-                                                )
-                                            }
-                                        }
-                                    }
-                                    output.flush()
-                                }
-                            }
-                            if (targetFile.exists()) targetFile.delete()
-                            if (!partFile.renameTo(targetFile)) {
-                                partFile.copyTo(targetFile, overwrite = true)
-                                partFile.delete()
-                            }
-                        } catch (t: Throwable) {
-                            runCatching { partFile.delete() }
-                            throw t
-                        }
-                    }
-
-                    _downloadState.value = RommDownloadState.Idle
-                    return@runCatching StorageUriUtils.fileToUriString(targetFile)
+            if (isDirectFile) {
+                val rootDir = StorageUriUtils.fileFromUriString(targetFolderUri)
+                    ?: error("Default ROM folder path is invalid.")
+                if (!rootDir.exists() && !rootDir.mkdirs()) {
+                    error("Could not create ${rootDir.absolutePath}. Check storage access in Settings.")
                 }
-
+                if (!rootDir.canWrite()) {
+                    error("No write permission for ${rootDir.absolutePath}. Check storage access in Settings.")
+                }
+                val sysDir = File(rootDir, folderSlug).apply { mkdirs() }
+                directSystemDir = sysDir
+                val existing = existingPartFilePath?.let(::File)
+                    ?.takeIf { it.parentFile?.exists() == true }
+                partFile = existing ?: File(sysDir, "$fileName.part")
+            } else {
                 val rootUri = Uri.parse(targetFolderUri)
                 val rootDoc = DocumentFile.fromTreeUri(context, rootUri)
                     ?: error("Selected ROM folder could not be opened. Re-select it in Settings.")
                 if (!rootDoc.canWrite()) {
                     error("No write permission for the ROM folder. Re-select it in Settings.")
                 }
-
-                val systemDir = rootDoc.findFile(folderSlug)?.takeIf { it.isDirectory }
+                safSystemDir = rootDoc.findFile(folderSlug)?.takeIf { it.isDirectory }
                     ?: rootDoc.createDirectory(folderSlug)
                     ?: error("Could not create the '$folderSlug' subfolder in your ROM directory.")
+                val stagingDir = File(context.cacheDir, "rom_dl_parts").apply { mkdirs() }
+                val existing = existingPartFilePath?.let(::File)?.takeIf {
+                    runCatching { it.parentFile?.canonicalPath == stagingDir.canonicalPath }.getOrDefault(false)
+                }
+                partFile = existing ?: File(stagingDir, "${romId}_${fileName.hashCode().toUInt()}.part")
+            }
 
-                systemDir.findFile(fileName)?.takeIf { it.isFile }?.delete()
-                val targetDoc = systemDir.createFile("application/octet-stream", fileName)
+            val finalBytes = downloadToPartFileWithRange(
+                downloadUrl = downloadUrl,
+                title = title,
+                partFile = partFile,
+                onProgress = onProgress
+            )
+
+            val localUri = if (isDirectFile) {
+                val targetFile = File(directSystemDir!!, fileName)
+                if (targetFile.exists()) targetFile.delete()
+                if (!partFile.renameTo(targetFile)) {
+                    partFile.copyTo(targetFile, overwrite = true)
+                    partFile.delete()
+                }
+                StorageUriUtils.fileToUriString(targetFile)
+            } else {
+                val sysDir = safSystemDir!!
+                sysDir.findFile(fileName)?.takeIf { it.isFile }?.delete()
+                val targetDoc = sysDir.createFile("application/octet-stream", fileName)
                     ?: error("Could not create '$fileName' inside '$folderSlug'.")
+                val copiedOk = runCatching {
+                    context.contentResolver.openOutputStream(targetDoc.uri)?.use { output ->
+                        partFile.inputStream().use { input ->
+                            input.copyTo(output, bufferSize = 32 * 1024)
+                            output.flush()
+                        }
+                    } ?: error("Could not write to '$fileName' in your ROM folder.")
+                    true
+                }.getOrElse { err ->
+                    runCatching { targetDoc.delete() }
+                    throw err
+                }
+                if (copiedOk) {
+                    runCatching { partFile.delete() }
+                }
+                targetDoc.uri.toString()
+            }
 
-                httpClient.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) {
-                        targetDoc.delete()
-                        when (response.code) {
+            _downloadState.value = RommDownloadState.Idle
+            Result.success(ResumableRomDownloadResult(localUri = localUri, totalBytes = finalBytes))
+        } catch (cancel: CancellationException) {
+            // Preserve .part file on pause/cancellation so resume continues where it left off.
+            _downloadState.value = RommDownloadState.Idle
+            throw cancel
+        } catch (err: Throwable) {
+            _downloadState.value = RommDownloadState.Error(err.message ?: "RomM download failed.")
+            Result.failure(err)
+        }
+    }
+
+    private suspend fun downloadToPartFileWithRange(
+        downloadUrl: String,
+        title: String,
+        partFile: File,
+        onProgress: suspend (bytesDownloaded: Long, totalBytes: Long, partFilePath: String?) -> Unit
+    ): Long {
+        var didRetryAfter416 = false
+        while (true) {
+            val existingOffset = if (partFile.exists()) partFile.length().coerceAtLeast(0L) else 0L
+            val reqBuilder = authedRequest(downloadUrl).get()
+            if (existingOffset > 0L) {
+                reqBuilder.header("Range", "bytes=$existingOffset-")
+            }
+            val call = httpClient.newCall(reqBuilder.build())
+            val cancelHandle = currentCoroutineContext()[Job]?.invokeOnCompletion { cause ->
+                if (cause != null) call.cancel()
+            }
+            try {
+                call.execute().use { response ->
+                    val code = response.code
+                    if (code == 416 && existingOffset > 0L && !didRetryAfter416) {
+                        didRetryAfter416 = true
+                        runCatching { partFile.delete() }
+                        return@use
+                    }
+                    if (code != 200 && code != 206) {
+                        when (code) {
                             401 -> error("Invalid or expired RomM API token.")
                             403 -> error("RomM token lacks permission to download ROMs.")
-                            else -> error("RomM download failed (HTTP ${response.code}).")
+                            else -> error("RomM download failed (HTTP $code).")
                         }
                     }
-                    val body = response.body ?: run {
-                        targetDoc.delete()
-                        error("RomM returned an empty ROM file.")
+                    val body = response.body ?: error("RomM returned an empty ROM file.")
+                    val append = code == 206 && existingOffset > 0L
+                    var copied = if (append) existingOffset else 0L
+                    val totalBytes = if (append) {
+                        DownloadQueuePolicy.parseContentRangeTotal(response.header("Content-Range"))
+                            ?: body.contentLength().takeIf { it > 0L }?.let { existingOffset + it }
+                            ?: -1L
+                    } else {
+                        body.contentLength()
                     }
-                    val totalBytes = body.contentLength()
-                    context.contentResolver.openOutputStream(targetDoc.uri)?.use { output ->
+
+                    onProgress(copied, totalBytes, partFile.absolutePath)
+                    FileOutputStream(partFile, append).use { output ->
                         body.byteStream().use { input ->
                             val buffer = ByteArray(32 * 1024)
-                            var copied = 0L
-                            var lastPct = -1
+                            var bytesSinceReport = 0L
+                            var lastPct = if (totalBytes > 0L) ((copied * 100L) / totalBytes).toInt() else -1
                             while (true) {
+                                currentCoroutineContext().ensureActive()
                                 val read = input.read(buffer)
                                 if (read <= 0) break
                                 output.write(buffer, 0, read)
                                 copied += read
-                                if (totalBytes > 0L) {
-                                    val pct = ((copied * 100L) / totalBytes).toInt()
-                                    if (pct != lastPct) {
-                                        lastPct = pct
+                                bytesSinceReport += read
+                                val pct = if (totalBytes > 0L) ((copied * 100L) / totalBytes).toInt() else -1
+                                if (pct != lastPct || bytesSinceReport >= 256L * 1024L) {
+                                    lastPct = pct
+                                    bytesSinceReport = 0L
+                                    if (totalBytes > 0L) {
                                         _downloadState.value = RommDownloadState.Downloading(
                                             title = title,
                                             progressFraction = (copied.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
                                         )
                                     }
+                                    onProgress(copied, totalBytes, partFile.absolutePath)
                                 }
                             }
                             output.flush()
                         }
-                    } ?: run {
-                        targetDoc.delete()
-                        error("Could not write to '$fileName' in your ROM folder.")
                     }
+                    val resolvedTotal = if (totalBytes > 0L) maxOf(totalBytes, copied) else copied
+                    onProgress(copied, resolvedTotal, partFile.absolutePath)
+                    return resolvedTotal
                 }
-
-                _downloadState.value = RommDownloadState.Idle
-                targetDoc.uri.toString()
-            }.onFailure { err ->
-                _downloadState.value = RommDownloadState.Error(
-                    err.message ?: "RomM download failed."
-                )
+            } catch (ioe: IOException) {
+                if (!currentCoroutineContext().isActive) {
+                    throw CancellationException("Download paused", ioe)
+                }
+                throw ioe
+            } finally {
+                cancelHandle?.dispose()
             }
         }
+    }
 
     override suspend fun syncArtwork(romId: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
@@ -581,7 +683,16 @@ class HttpRommClient(
                         notes = previous?.notes.orEmpty(),
                         clearLogoUrl = previous?.clearLogoUrl,
                         screenshotUrl = previous?.screenshotUrl,
-                        videoUriOverride = previous?.videoUriOverride
+                        videoUriOverride = previous?.videoUriOverride,
+                        storageSource = previous?.storageSource ?: com.kvn92.androidfrontend.data.model.GameStorageSource.CLOUD,
+                        isStorageOffline = previous?.isStorageOffline ?: false,
+                        romMd5Hash = previous?.romMd5Hash,
+                        developer = previous?.developer ?: remoteGame.developer,
+                        publisher = previous?.publisher ?: remoteGame.publisher,
+                        genre = previous?.genre ?: remoteGame.genre,
+                        players = previous?.players ?: remoteGame.players,
+                        rating = previous?.rating ?: remoteGame.rating,
+                        playStatus = previous?.playStatus ?: com.kvn92.androidfrontend.data.model.GamePlayStatus.NONE.name
                     )
                 }
             }

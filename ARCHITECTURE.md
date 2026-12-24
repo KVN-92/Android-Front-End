@@ -118,39 +118,30 @@ app/src/main/java/com/kvn92/androidfrontend/
 - **Controller mapping & dedup (`core/input/`, `viewmodel/LauncherSessionCoordinator.kt`):** `ControllerInputRouter` deduplicates cross-source hardware `KeyEvent`/`MotionEvent` duplicates (`LT`/`RT` and analog stick/D-pad directions), while `LauncherSessionCoordinator` forwards `L1`/`R1` to the active hub's secondary action and `LT`/`RT` swaps Left Blade tabs.
 - **Paged 5×3 Apps & 4×3 Games grids, titles & cleaner Companion:** pure-Kotlin `AppsGridLayoutMath` (15 unclipped tiles/page) and `GamesGridLayoutMath` (12 unclipped cards/page), headerless Consoles & Games pages, `StylizedPageTitle`, removed default placeholders, removed Companion border and top time/battery bar, and global `KeepGridItemVisible` / `KeepListItemVisible` auto-scroll helpers.
 
-### Hub Restructure Baseline (Uncommitted — Pre-`alpha.13`)
+### 6-Page Hub Restructure & ES-DE Storage (`v0.1.0-alpha.13`)
 - Replaced the hub roster with **6 hubs in exact order:** `Library`, `Apps`, `RomM`, `RetroAchievements`, `Downloads`, `Settings` (removed `Home` and `Streaming` hubs, ViewModels, and screens; default/fallback hub is `Library`).
-- Added baseline `RommViewModel`/`RommScreen`, `RetroAchievementsViewModel`/`RetroAchievementsScreen`, and `DownloadsViewModel`/`DownloadsScreen`.
+- Added shared `/ConsoleFrontEnd/` root Android storage (`AppStorageManager`) adopting the **ES-DE** folder and media naming convention across ROMs, scraped artwork, videos, manuals, music, backups, and updates.
 
-### Pass 5 — Full RomM, RetroAchievements & Unified Downloads Queue (Planned)
-- **Unified Downloads Queue (`data/local/`, `core/system/`, `viewmodel/DownloadsViewModel.kt`, `ui/screens/DownloadsScreen.kt`):**
-  - Additive Room migration persisting the ROM download queue across app restarts (`id`, `gameId`, `rommId`, `title`, `consoleId`, `targetFolderUri`, `status`, `bytesDownloaded`, `totalBytes`, `errorMessage`, `createdAt`, `updatedAt`).
-  - **Sequential execution** (1 active ROM download at a time) with pause, cancel, retry, progress bars, and completed/failed history log.
-  - On app restart, previously queued/in-progress/paused items restore in **`PAUSED`** state so nothing downloads unexpectedly.
-  - Completed ROM downloads automatically update the game's local `romUri` in Room so the title is immediately ready to launch in **Library**.
-  - Unified status view also surfaces **App Update** and **Bulk Artwork Scrape** progress alongside ROM downloads.
-- **RomM Hub (`viewmodel/RommViewModel.kt`, `ui/screens/RommScreen.kt`):**
-  - Download-only browser (**no launching from RomM** — launching stays in `Library`).
-  - Console filter chips, live search, and **Installed / Cloud** badges in a paged **4×3** box-art grid matching `Library` (zero clipped rows).
-  - **Multi-select batch download:** press **`X`** (or toggle the Select button) to enter multi-select mode, **`A`** / tap toggles checkmarks on cloud titles, and **`Y`** / confirm action enqueues all selected titles into the Downloads queue.
-- **RetroAchievements Hub (`data/local/`, `data/remote/impl/`, `viewmodel/RetroAchievementsViewModel.kt`, `ui/screens/RetroAchievementsScreen.kt`):**
-  - Tabs / filter pills: **In Progress** (default), **Mastered**, and **Recent Unlocks**, with completion rings and mastery badges.
-  - Per-game **drill-down detail view** showing earned vs. locked achievements, hardcore/softcore earned state, points, descriptions, and badge icons.
-  - On-demand **Refresh** plus local cache (stats/checklists cached locally + RA badge icons cached on disk via `ArtworkDiskCache`) so the hub works offline.
-  - On dual-screen devices, automatically mirror the focused RA game to the Companion screen's **Trophies** tab.
+### Foundation Pass 1 (`v0.1.0-alpha.14`)
+- Expanded built-in catalog and emulator presets from 20 to **52 ES-DE systems**, added **Internal + SD Card** combined library support with offline tracking, quiet automatic ROM scanning, automatic ES-DE `gamelist.xml` & media import, gradual D-pad/stick acceleration, `# / A–Z` alphabet jump bar with transparent scroll indicator, and `UI_GUIDELINES.md`.
 
-### Pass 6 — AYN Thor Dual-Screen & Companion Polish (Planned)
-- Contextual Companion views tailored to all 6 hubs (`Library`, `Apps`, `RomM`, `RetroAchievements`, `Downloads`, `Settings`).
-- Tighter focus sync, faster Companion tab handoffs, and cleaner quick game launch / active-session return flows.
+### Foundation Passes 2–4 (`v0.1.0-alpha.15`, Room `v1 → v7`)
+- **Foundation Pass 2 — RomM Queue & Offline RetroAchievements:**
+  - Persistent, resumable sequential ROM download queue in Room (`DownloadQueueEntity` / `RomDownloadQueueManager`) with pause/resume/cancel/retry, partial-file resume, safe `PAUSED` restoration on restart, automatic Library `romUri` linking, RomM system filters & multi-select batch enqueue, and unified Downloads hub (also surfacing App Update & Artwork Scrape progress).
+  - Offline RetroAchievements cache (`RaCacheEntity`, disk-cached badge icons) and MD5 ROM hash matching (`RomHashCalculator`, including single-ROM `.zip` archives) ahead of title fallback.
+- **Foundation Pass 3 — Dual-Screen Controls & Input Layout:**
+  - Configurable Top vs. Bottom Android app launching (global default in Settings, one-off launch on either screen, and per-app preferred display override).
+  - Automatic bottom-screen blackout/dim during single-screen games (`CompanionDimPolicy` — skips `nds`, `3ds`, `wiiu`, and Android apps; tap anywhere to wake).
+  - Global **Swap A/B & X/Y Buttons** toggle wired across physical controllers, the portrait virtual controller deck, and on-screen button prompts.
+- **Foundation Pass 4 — Rich Metadata, Play Status, Surprise Me & Cleanup:**
+  - Optional ScreenScraper API v2 login (MD5 lookup across all 52 systems; passwords/dev keys never exported in backups), ES-DE `<rating>` normalization, and RomM rich metadata (`developer`, `publisher`, `genre`, `players`, `rating` normalized `0.0f..5.0f`) persisted in Room `v7` and secret-free JSON backups.
+  - `GamePlayStatus` (`NONE`, `PLAYING`, `BACKLOG`, `BEATEN`) badges, filters, smart collections, batch actions, and rich-field search.
+  - **Surprise Me** random playable game picker (prefers local over cloud, skips hidden/offline, avoids immediate repeats).
+  - Removed leftover Home/Streaming code (`StreamShortcut`, `StreamShortcutCard`, `Pass1PreviewCatalog`, `HeroVideoSnapPlayer`, `HeroStageMode`, `forStreamProvider`, `detectStreamingShortcuts`, `isPreviewPlaceholder`, and `"Pin to Home"` wording).
 
-### Pass 7 — Visual Craft, Motion & Dead-Code Cleanup (Planned)
-- Remove leftover unused `Streaming`/`Home` code and obsolete preferences (`StreamShortcut`, unused `show_layout_preview_placeholders` paths, etc.).
-- Motion/transition polish, theme pack refinements, and controller glyph consistency strictly inside `ui/`.
-
-### Pass 8 — Packaging, Performance & Stability (Planned)
-- Large-library scrolling performance tuning and smooth paged grid prefetching.
-- Artwork cache size inspection & safe pruning controls.
-- Expanded unit and UI regression tests across the new hubs, queue persistence, and dual-screen flows.
+### Next Pass — Console-First Visual UI Redesign (Planned)
+- Full art-first visual overhaul strictly inside `ui/` guided by `UI_GUIDELINES.md`.
+- Large-library performance tuning, polish, motion consistency, and expanded regression tests.
 
 ---
 

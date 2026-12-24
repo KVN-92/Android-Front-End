@@ -9,6 +9,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.BatteryStd
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDownload
@@ -45,12 +48,14 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -60,8 +65,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.kvn92.androidfrontend.data.model.CompanionGameDimMode
 import com.kvn92.androidfrontend.data.model.CompanionTab
 import com.kvn92.androidfrontend.data.model.ConsoleThemePack
+import com.kvn92.androidfrontend.data.model.GamePlayStatus
 import com.kvn92.androidfrontend.data.model.LauncherHub
 import com.kvn92.androidfrontend.data.model.SearchResultItem
 import com.kvn92.androidfrontend.ui.components.SearchResultRow
@@ -69,6 +76,7 @@ import com.kvn92.androidfrontend.ui.theme.ConsolePlatformPalette
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
 import com.kvn92.androidfrontend.ui.theme.LocalConsoleTheme
 import com.kvn92.androidfrontend.viewmodel.CompanionUiState
+import kotlinx.coroutines.delay
 
 /**
  * Shared Personal Tactile Desk rendered 1:1 on BOTH:
@@ -99,6 +107,9 @@ fun CompanionScreen(
     onBrightnessChange: (Float) -> Unit = {},
     onReturnHome: () -> Unit = {},
     onOpenFocusedGameMenu: () -> Unit = {},
+    onSurpriseMe: () -> Unit = {},
+    onWakeCompanion: () -> Unit = {},
+    onSleepCompanion: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val theme = LocalConsoleTheme.current
@@ -167,17 +178,41 @@ fun CompanionScreen(
                         }
                     }
                     Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(LauncherColors.GlassSurfaceStrong)
-                            .border(1.dp, LauncherColors.StatusGreen.copy(alpha = 0.5f), RoundedCornerShape(999.dp))
-                            .clickable(onClick = onReturnHome)
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Rounded.Home, "Return Home", tint = LauncherColors.StatusGreen, modifier = Modifier.size(13.dp))
-                        Text("Home", style = MaterialTheme.typography.labelSmall, color = LauncherColors.StatusGreen)
+                        if (uiState.canManualSleepCompanion) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(LauncherColors.GlassSurfaceStrong)
+                                    .border(1.dp, LauncherColors.TextSecondary.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
+                                    .clickable(onClick = onSleepCompanion)
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Rounded.Bedtime, "Sleep screen", tint = LauncherColors.TextSecondary, modifier = Modifier.size(12.dp))
+                                Text(
+                                    text = if (uiState.companionDimMode == CompanionGameDimMode.BLACKOUT) "Blackout" else "Dim",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = LauncherColors.TextSecondary
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(LauncherColors.GlassSurfaceStrong)
+                                .border(1.dp, LauncherColors.StatusGreen.copy(alpha = 0.5f), RoundedCornerShape(999.dp))
+                                .clickable(onClick = onReturnHome)
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.Home, "Return Home", tint = LauncherColors.StatusGreen, modifier = Modifier.size(13.dp))
+                            Text("Home", style = MaterialTheme.typography.labelSmall, color = LauncherColors.StatusGreen)
+                        }
                     }
                 }
             }
@@ -195,7 +230,8 @@ fun CompanionScreen(
                         secondaryAccent = hubStyle.secondaryAccent,
                         monogram = hubStyle.monogram,
                         onLaunchFocused = onLaunchFocused,
-                        onOpenOptions = onOpenFocusedGameMenu
+                        onOpenOptions = onOpenFocusedGameMenu,
+                        onSurpriseMe = onSurpriseMe
                     )
                     CompanionTab.TROPHIES -> TrophiesTabBody(
                         uiState = uiState,
@@ -265,9 +301,50 @@ fun CompanionScreen(
                 }
             }
         }
+
+        if (uiState.isCompanionSleeping) {
+            val isBlackout = uiState.companionDimMode == CompanionGameDimMode.BLACKOUT
+            var showBlackoutHint by remember(uiState.activeSession?.startedAtEpochMs, isBlackout) {
+                mutableStateOf(true)
+            }
+            LaunchedEffect(uiState.activeSession?.startedAtEpochMs, isBlackout) {
+                if (isBlackout) {
+                    showBlackoutHint = true
+                    delay(1800L)
+                    showBlackoutHint = false
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        if (isBlackout) Color.Black else Color.Black.copy(alpha = 0.86f)
+                    )
+                    .clickable(onClick = onWakeCompanion),
+                contentAlignment = Alignment.Center
+            ) {
+                val hintAlpha = if (isBlackout && !showBlackoutHint) 0f else 1f
+                Text(
+                    text = if (isBlackout) {
+                        "Bottom screen blackout • Tap anywhere to wake"
+                    } else {
+                        "${uiState.activeSession?.gameTitle ?: "In Game"} • Tap anywhere to wake Companion"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = LauncherColors.TextMuted.copy(alpha = if (isBlackout) 0.55f else 0.72f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .alpha(hintAlpha)
+                        .padding(horizontal = 20.dp)
+                )
+            }
+        }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun InspectorTabBody(
     uiState: CompanionUiState,
@@ -275,7 +352,8 @@ private fun InspectorTabBody(
     secondaryAccent: Color,
     monogram: String,
     onLaunchFocused: () -> Unit,
-    onOpenOptions: () -> Unit
+    onOpenOptions: () -> Unit,
+    onSurpriseMe: () -> Unit
 ) {
     val preview = uiState.focusedPreview
     var showSnap by remember(preview?.gameId, preview?.screenshotUrl) { mutableStateOf(false) }
@@ -405,7 +483,36 @@ private fun InspectorTabBody(
                         overflow = TextOverflow.Ellipsis
                     )
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        preview?.playStatus?.takeIf { it != GamePlayStatus.NONE }?.let { status ->
+                            val statusTint = when (status) {
+                                GamePlayStatus.PLAYING -> LauncherColors.FocusCyan
+                                GamePlayStatus.BACKLOG -> LauncherColors.AccentAmber
+                                GamePlayStatus.BEATEN -> LauncherColors.StatusGreen
+                                GamePlayStatus.NONE -> accent
+                            }
+                            DeskChip(text = status.label, tint = statusTint)
+                        }
+                        preview?.rating?.takeIf { it > 0f }?.let { rating ->
+                            DeskChip(
+                                text = "★ ${String.format(java.util.Locale.US, "%.1f", rating)}",
+                                tint = LauncherColors.AccentAmber
+                            )
+                        }
+                        preview?.genre?.takeIf { it.isNotBlank() }?.let { genre ->
+                            DeskChip(text = genre, tint = accent)
+                        }
+                        (preview?.developer?.takeIf { it.isNotBlank() }
+                            ?: preview?.publisher?.takeIf { it.isNotBlank() })?.let { studio ->
+                            DeskChip(text = studio, tint = LauncherColors.TextSecondary)
+                        }
+                        preview?.players?.takeIf { it.isNotBlank() }?.let { players ->
+                            val label = if (players.all(Char::isDigit)) "${players}P" else players
+                            DeskChip(text = label, tint = LauncherColors.TextSecondary)
+                        }
                         preview?.emulatorLabel?.let { DeskChip(text = it, tint = accent) }
                         preview?.achievementLabel?.let { DeskChip(text = it, tint = LauncherColors.AccentAmber) }
                         val mins = preview?.playTimeMinutes ?: 0
@@ -484,6 +591,33 @@ private fun InspectorTabBody(
                             Text("Options", style = MaterialTheme.typography.labelMedium, color = accent)
                         }
                     }
+                    if (preview.hub == LauncherHub.LIBRARY) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(LauncherColors.SurfaceVariant)
+                                .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                                .clickable(onClick = onSurpriseMe)
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("Random", style = MaterialTheme.typography.labelMedium, color = accent)
+                        }
+                    }
+                }
+            } else if (preview?.hub == LauncherHub.LIBRARY) {
+                Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(LauncherColors.SurfaceVariant)
+                            .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                            .clickable(onClick = onSurpriseMe)
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("Surprise Me", style = MaterialTheme.typography.labelMedium, color = accent)
+                    }
                 }
             }
         }
@@ -519,10 +653,16 @@ private fun TrophiesTabBody(
                     overflow = TextOverflow.Ellipsis
                 )
                 uiState.activeChecklist?.let { cl ->
+                    val suffix = buildString {
+                        if (cl.matchSource.isNotBlank()) append(" • ${cl.matchSource}")
+                        if (cl.isFromCache) append(" • Offline cache")
+                    }
                     Text(
-                        text = "${cl.unlockedCount}/${cl.totalCount} unlocked • ${cl.earnedPoints}/${cl.totalPoints} pts",
+                        text = "${cl.unlockedCount}/${cl.totalCount} unlocked • ${cl.earnedPoints}/${cl.totalPoints} pts$suffix",
                         style = MaterialTheme.typography.labelSmall,
-                        color = LauncherColors.TextSecondary
+                        color = LauncherColors.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

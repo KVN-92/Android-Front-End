@@ -31,12 +31,13 @@ import com.kvn92.androidfrontend.data.local.dao.EmulatorProfileDao
 import com.kvn92.androidfrontend.data.local.dao.GameDao
 import com.kvn92.androidfrontend.data.local.entity.EmulatorProfileEntity
 import com.kvn92.androidfrontend.data.local.entity.toModel
+import com.kvn92.androidfrontend.data.model.AppLaunchScreen
 import com.kvn92.androidfrontend.data.model.AppStorageState
 import com.kvn92.androidfrontend.data.model.BulkScrapeQueueState
+import com.kvn92.androidfrontend.data.model.CompanionGameDimMode
 import com.kvn92.androidfrontend.data.model.ConsoleThemePack
 import com.kvn92.androidfrontend.data.model.EmulatorProfile
 import com.kvn92.androidfrontend.data.model.FocusedItemPreview
-import com.kvn92.androidfrontend.data.model.HeroStageMode
 import com.kvn92.androidfrontend.data.model.LauncherHub
 import com.kvn92.androidfrontend.data.model.LayoutDensityPreset
 import com.kvn92.androidfrontend.data.model.RomDownloadTarget
@@ -50,6 +51,7 @@ import com.kvn92.androidfrontend.data.remote.impl.HttpRetroAchievementsClient
 import com.kvn92.androidfrontend.data.remote.impl.HttpRommClient
 import com.kvn92.androidfrontend.data.remote.impl.LayeredArtworkScraper
 import com.kvn92.androidfrontend.data.remote.impl.UpdateFlowState
+import com.kvn92.androidfrontend.data.remote.impl.mergeOnto
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -72,6 +74,8 @@ enum class SettingsRow(val title: String) {
     SCREEN_MODE("Display Mode"),
     SWAP_DISPLAYS("Swap Primary & Companion Displays"),
     IMMERSIVE_MODE("Immersive Full-Screen Mode"),
+    APP_LAUNCH_SCREEN("Default Android App Screen"),
+    COMPANION_GAME_DIM("Bottom Screen During Games"),
     DEFAULT_HOME("Set as Default Home Launcher"),
     OVERLAY_PERMISSION("Second-Screen Overlay Permission"),
     BRIGHTNESS_PERMISSION("System Brightness Permission"),
@@ -86,6 +90,7 @@ enum class SettingsRow(val title: String) {
     ROMM_SYNC("Sync RomM Library"),
     RETRO_ACHIEVEMENTS("RetroAchievements Account"),
     SCRAPE_ARTWORK("Artwork Scrape Queue"),
+    SCREENSCRAPER_ACCOUNT("ScreenScraper Account"),
     STEAMGRIDDB_KEY("SteamGridDB API Key"),
     CLEAR_ARTWORK_CACHE("Clear Offline Artwork Cache"),
     BACKUP_EXPORT("Export Backup (JSON)"),
@@ -95,7 +100,6 @@ enum class SettingsRow(val title: String) {
     SAVE_SNAPSHOT_RESTORE("Restore Save Snapshot (ZIP)"),
     THEME_PACK("Console Theme Pack"),
     LAYOUT_DENSITY("Layout Density"),
-    HERO_STAGE_MODE("Hero Stage Mode"),
     CUSTOM_WALLPAPER("Fallback Wallpaper"),
     UI_SOUND_PACK("UI Sound Pack"),
     UI_SFX_VOLUME("UI SFX Volume"),
@@ -105,7 +109,7 @@ enum class SettingsRow(val title: String) {
     CHECK_UPDATES("Check for App Updates"),
     INCLUDE_PRERELEASES("Include Pre-Releases"),
     WHATS_NEW("What's New (Changelog)"),
-    PREVIEW_CARDS("Show Layout Preview Placeholders"),
+    SWAP_FACE_BUTTONS("Swap A/B & X/Y Buttons"),
     HAPTICS("Controller Haptic Detents")
 }
 
@@ -171,6 +175,7 @@ data class SettingsUiState(
     val showEmulatorDialog: Boolean = false,
     val showCustomEmulatorDialog: Boolean = false,
     val emulatorDialogFocusedIndex: Int = 0,
+    val showScreenScraperDialog: Boolean = false,
     val showSteamGridKeyDialog: Boolean = false,
     val showRommDialog: Boolean = false,
     val showRaDialog: Boolean = false,
@@ -321,6 +326,10 @@ class SettingsViewModel(
             dismissEmulatorDialog()
             return true
         }
+        if (state.showScreenScraperDialog) {
+            dismissScreenScraperDialog()
+            return true
+        }
         if (state.showSteamGridKeyDialog) {
             dismissSteamGridKeyDialog()
             return true
@@ -338,8 +347,9 @@ class SettingsViewModel(
 
     override fun onDirectionOrConfirm(command: ControllerCommand) {
         val state = _uiState.value
-        if (state.showCustomEmulatorDialog || state.showSteamGridKeyDialog || state.showRommDialog ||
-            state.showRaDialog || state.showScraperQueueModal || state.showSaveFoldersModal || state.showWallpaperModal
+        if (state.showCustomEmulatorDialog || state.showScreenScraperDialog || state.showSteamGridKeyDialog ||
+            state.showRommDialog || state.showRaDialog || state.showScraperQueueModal ||
+            state.showSaveFoldersModal || state.showWallpaperModal
         ) return
 
         if (state.showEmulatorDialog) {
@@ -379,13 +389,15 @@ class SettingsViewModel(
         val delta = if (forward) 0.10f else -0.10f
         when (row) {
             SettingsRow.SCREEN_MODE -> cycleScreenMode(forward)
+            SettingsRow.APP_LAUNCH_SCREEN -> cycleDefaultAppLaunchScreen()
+            SettingsRow.COMPANION_GAME_DIM -> cycleCompanionGameDimMode(forward)
             SettingsRow.THEME_PACK -> cycleThemePack(forward)
             SettingsRow.LAYOUT_DENSITY -> cycleLayoutDensity(forward)
-            SettingsRow.HERO_STAGE_MODE -> cycleHeroStageMode(forward)
             SettingsRow.UI_SOUND_PACK -> cycleUiSoundPack(forward)
             SettingsRow.UI_SFX_VOLUME -> setUiSfxVolume(_uiState.value.preferences.uiSfxVolume + delta)
             SettingsRow.AMBIENT_BGM_VOLUME -> setAmbientBgmVolume(_uiState.value.preferences.ambientBgmVolume + delta)
             SettingsRow.ROM_DOWNLOAD_TARGET -> toggleRomDownloadTarget()
+            SettingsRow.SWAP_FACE_BUTTONS -> toggleSwapFaceButtons()
             SettingsRow.ROM_FOLDER,
             SettingsRow.SECONDARY_ROM_FOLDER,
             SettingsRow.ARTWORK_FOLDER,
@@ -400,9 +412,9 @@ class SettingsViewModel(
 
     override fun onSecondaryAction(command: ControllerCommand) {
         val state = _uiState.value
-        if (state.showCustomEmulatorDialog || state.showEmulatorDialog || state.showSteamGridKeyDialog ||
-            state.showRommDialog || state.showRaDialog || state.showScraperQueueModal ||
-            state.showSaveFoldersModal || state.showWallpaperModal
+        if (state.showCustomEmulatorDialog || state.showEmulatorDialog || state.showScreenScraperDialog ||
+            state.showSteamGridKeyDialog || state.showRommDialog || state.showRaDialog ||
+            state.showScraperQueueModal || state.showSaveFoldersModal || state.showWallpaperModal
         ) return
 
         val rows = SettingsRow.entries
@@ -426,11 +438,7 @@ class SettingsViewModel(
                     cycleScreenMode(forward = true)
                 }
             }
-            ControllerCommand.ACTION_Y -> {
-                haptics.confirm()
-                togglePreviewPlaceholders()
-                coordinator.postMessage("Toggled layout preview placeholders.")
-            }
+            ControllerCommand.ACTION_Y -> haptics.boundaryThud()
             else -> Unit
         }
     }
@@ -486,6 +494,8 @@ class SettingsViewModel(
             SettingsRow.SCREEN_MODE -> cycleScreenMode(forward = true)
             SettingsRow.SWAP_DISPLAYS -> toggleSwapDisplays()
             SettingsRow.IMMERSIVE_MODE -> toggleImmersiveMode()
+            SettingsRow.APP_LAUNCH_SCREEN -> cycleDefaultAppLaunchScreen()
+            SettingsRow.COMPANION_GAME_DIM -> cycleCompanionGameDimMode(forward = true)
             SettingsRow.DEFAULT_HOME -> _effects.tryEmit(SettingsUiEffect.RequestDefaultHomeRole)
             SettingsRow.OVERLAY_PERMISSION -> systemBridge.openOverlayPermissionSettings()
             SettingsRow.BRIGHTNESS_PERMISSION -> systemBridge.openWriteSettingsPermission()
@@ -512,6 +522,7 @@ class SettingsViewModel(
             SettingsRow.ROMM_SYNC -> syncRommLibrary()
             SettingsRow.RETRO_ACHIEVEMENTS -> _uiState.update { it.copy(showRaDialog = true) }
             SettingsRow.SCRAPE_ARTWORK -> _uiState.update { it.copy(showScraperQueueModal = true) }
+            SettingsRow.SCREENSCRAPER_ACCOUNT -> _uiState.update { it.copy(showScreenScraperDialog = true) }
             SettingsRow.STEAMGRIDDB_KEY -> _uiState.update { it.copy(showSteamGridKeyDialog = true) }
             SettingsRow.CLEAR_ARTWORK_CACHE -> clearArtworkCache()
             SettingsRow.BACKUP_EXPORT -> exportBackupDefaultOrPicker()
@@ -521,7 +532,6 @@ class SettingsViewModel(
             SettingsRow.SAVE_SNAPSHOT_RESTORE -> _effects.tryEmit(SettingsUiEffect.LaunchSaveSnapshotRestore)
             SettingsRow.THEME_PACK -> cycleThemePack(forward = true)
             SettingsRow.LAYOUT_DENSITY -> cycleLayoutDensity(forward = true)
-            SettingsRow.HERO_STAGE_MODE -> cycleHeroStageMode(forward = true)
             SettingsRow.CUSTOM_WALLPAPER -> _uiState.update { it.copy(showWallpaperModal = true) }
             SettingsRow.UI_SOUND_PACK -> cycleUiSoundPack(forward = true)
             SettingsRow.UI_SFX_VOLUME -> setUiSfxVolume(
@@ -535,7 +545,7 @@ class SettingsViewModel(
             SettingsRow.CHECK_UPDATES -> handleCheckOrInstallUpdate()
             SettingsRow.INCLUDE_PRERELEASES -> toggleIncludePrereleases()
             SettingsRow.WHATS_NEW -> openWhatsNew()
-            SettingsRow.PREVIEW_CARDS -> togglePreviewPlaceholders()
+            SettingsRow.SWAP_FACE_BUTTONS -> toggleSwapFaceButtons()
             SettingsRow.HAPTICS -> toggleHaptics()
         }
         publishCurrentFocus()
@@ -565,6 +575,39 @@ class SettingsViewModel(
         )
     }
 
+    private fun cycleDefaultAppLaunchScreen() {
+        val next = if (_uiState.value.preferences.defaultAppLaunchScreen == AppLaunchScreen.TOP_PRIMARY) {
+            AppLaunchScreen.BOTTOM_SECONDARY
+        } else {
+            AppLaunchScreen.TOP_PRIMARY
+        }
+        viewModelScope.launch {
+            preferencesDataSource.setDefaultAppLaunchScreen(next)
+        }
+        coordinator.postMessage("Default Android app screen: ${next.label}.")
+    }
+
+    private fun cycleCompanionGameDimMode(forward: Boolean) {
+        val modes = CompanionGameDimMode.entries
+        val idx = modes.indexOf(_uiState.value.preferences.companionGameDimMode).coerceAtLeast(0)
+        val next = if (forward) modes[(idx + 1) % modes.size] else modes[(idx - 1 + modes.size) % modes.size]
+        viewModelScope.launch {
+            preferencesDataSource.setCompanionGameDimMode(next)
+        }
+        coordinator.postMessage("Bottom screen during games: ${next.label}.")
+    }
+
+    fun toggleSwapFaceButtons() {
+        val next = !_uiState.value.preferences.swapFaceButtons
+        viewModelScope.launch {
+            preferencesDataSource.setSwapFaceButtons(next)
+        }
+        coordinator.postMessage(
+            if (next) "Swapped face buttons (B Confirm / A Back, Y/X swapped)."
+            else "Standard face buttons (A Confirm / B Back)."
+        )
+    }
+
     fun toggleIncludePrereleases() {
         val next = !_uiState.value.preferences.includePrereleases
         viewModelScope.launch {
@@ -573,13 +616,6 @@ class SettingsViewModel(
         coordinator.postMessage(
             if (next) "Pre-release updates enabled." else "Switched to stable releases only."
         )
-    }
-
-    fun togglePreviewPlaceholders() {
-        val next = !_uiState.value.preferences.showLayoutPreviewPlaceholders
-        viewModelScope.launch {
-            preferencesDataSource.setShowLayoutPreviewPlaceholders(next)
-        }
     }
 
     fun toggleHaptics() {
@@ -859,12 +895,21 @@ class SettingsViewModel(
                 games = games,
                 mode = mode,
                 onGameUpdated = { gameId, res ->
-                    gameDao.updateExtendedArtwork(
+                    val latest = gameDao.getById(gameId)?.toModel() ?: return@startBulkQueue
+                    val merged = res.mergeOnto(latest, forceRefresh = (mode == ScrapeQueueMode.REFRESH_ALL))
+                    gameDao.updateScrapedArtworkAndMetadata(
                         gameId = gameId,
-                        boxArtUrl = res.boxArtUrl,
-                        heroArtUrl = res.heroArtUrl,
-                        clearLogoUrl = res.clearLogoUrl,
-                        screenshotUrl = res.screenshotUrl
+                        boxArtUrl = merged.boxArtUrl,
+                        heroArtUrl = merged.heroArtUrl,
+                        clearLogoUrl = merged.clearLogoUrl,
+                        screenshotUrl = merged.screenshotUrl,
+                        description = merged.description,
+                        releaseYear = merged.releaseYear,
+                        developer = merged.developer,
+                        publisher = merged.publisher,
+                        genre = merged.genre,
+                        players = merged.players,
+                        rating = merged.rating
                     )
                 }
             )
@@ -1044,18 +1089,6 @@ class SettingsViewModel(
         setLayoutDensity(values[next])
     }
 
-    fun setHeroStageMode(mode: HeroStageMode) {
-        viewModelScope.launch { preferencesDataSource.setHeroStageMode(mode) }
-        haptics.tick()
-    }
-
-    private fun cycleHeroStageMode(forward: Boolean) {
-        val values = HeroStageMode.entries
-        val idx = values.indexOf(_uiState.value.preferences.heroStageMode).coerceAtLeast(0)
-        val next = if (forward) (idx + 1) % values.size else (idx - 1 + values.size) % values.size
-        setHeroStageMode(values[next])
-    }
-
     fun requestPickCustomWallpaper() {
         _effects.tryEmit(SettingsUiEffect.LaunchCustomWallpaperPicker)
     }
@@ -1220,6 +1253,31 @@ class SettingsViewModel(
         }
     }
 
+    fun saveScreenScraperConfig(
+        username: String,
+        password: String,
+        devId: String,
+        devPassword: String
+    ) {
+        viewModelScope.launch {
+            preferencesDataSource.setScreenScraperConfig(
+                username = username,
+                password = password,
+                devId = devId,
+                devPassword = devPassword
+            )
+        }
+        _uiState.update { it.copy(showScreenScraperDialog = false) }
+        val cleared = username.isBlank() && password.isBlank() && devId.isBlank() && devPassword.isBlank()
+        coordinator.postMessage(
+            if (cleared) "ScreenScraper account cleared." else "ScreenScraper account saved."
+        )
+    }
+
+    fun dismissScreenScraperDialog() {
+        _uiState.update { it.copy(showScreenScraperDialog = false) }
+    }
+
     fun saveSteamGridDbApiKey(apiKey: String) {
         viewModelScope.launch {
             preferencesDataSource.setSteamGridDbApiKey(apiKey)
@@ -1345,6 +1403,8 @@ class SettingsViewModel(
             SettingsRow.SCREEN_MODE -> state.preferences.screenModePreference.subtitle
             SettingsRow.SWAP_DISPLAYS -> "Swaps which physical display hosts the Primary launcher and Companion desk."
             SettingsRow.IMMERSIVE_MODE -> "Hides Android status and navigation bars edge-to-edge (swipe an edge to peek). Portrait simulator keeps camera-cutout clearance."
+            SettingsRow.APP_LAUNCH_SCREEN -> state.preferences.defaultAppLaunchScreen.subtitle
+            SettingsRow.COMPANION_GAME_DIM -> state.preferences.companionGameDimMode.subtitle
             SettingsRow.DEFAULT_HOME -> if (state.systemStatus.isDefaultHomeLauncher) {
                 "Console Front-End is currently your default Android Home launcher."
             } else {
@@ -1388,7 +1448,19 @@ class SettingsViewModel(
             SettingsRow.ROMM_SERVER -> state.preferences.rommBaseUrl.ifBlank { "Enter your self-hosted RomM URL and read-only Client API Token." }
             SettingsRow.ROMM_SYNC -> state.rommStatus.ifBlank { "Sync platforms, metadata, and offline covers from your RomM server." }
             SettingsRow.RETRO_ACHIEVEMENTS -> state.raStatus.ifBlank { "Sign in with your RetroAchievements username and Web API key." }
-            SettingsRow.SCRAPE_ARTWORK -> "Open the cancellable bulk artwork queue for box art, hero banners, clear logos, and screenshots."
+            SettingsRow.SCRAPE_ARTWORK -> "Open the cancellable bulk artwork queue for box art, hero banners, clear logos, screenshots, and details."
+            SettingsRow.SCREENSCRAPER_ACCOUNT -> if (
+                com.kvn92.androidfrontend.data.remote.impl.ScreenScraperJsonParser.isConfigured(
+                    username = state.preferences.screenScraperUsername,
+                    password = state.preferences.screenScraperPassword,
+                    devId = state.preferences.screenScraperDevId,
+                    devPassword = state.preferences.screenScraperDevPassword
+                )
+            ) {
+                "ScreenScraper connected for descriptions, developer, publisher, genre, players, ratings, and artwork."
+            } else {
+                "Optional: connect ScreenScraper to scrape rich game details, ratings, and artwork automatically."
+            }
             SettingsRow.STEAMGRIDDB_KEY -> if (state.preferences.steamGridDbApiKey.isNotBlank()) {
                 "Optional API key configured for SteamGridDB hero banners, grids, and clear logos."
             } else {
@@ -1396,11 +1468,11 @@ class SettingsViewModel(
             }
             SettingsRow.CLEAR_ARTWORK_CACHE -> "Remove downloaded image cache (${state.artworkCacheLabel}); keeps videos, manuals, and custom art."
             SettingsRow.BACKUP_EXPORT -> if (state.storageState.hasAllFilesAccess) {
-                "Saves settings, themes, collections, custom emulators, favorites & play time directly to ${state.storageState.defaultBackupsDisplayPath}."
+                "Saves settings, themes, collections, custom emulators, favorites, status tags & play time directly to ${state.storageState.defaultBackupsDisplayPath}."
             } else {
-                "Save settings, themes, collections, custom emulators, notes, favorites, and play time as JSON (API keys excluded)."
+                "Save settings, themes, collections, custom emulators, notes, status tags, favorites, and play time as JSON (API keys & passwords excluded)."
             }
-            SettingsRow.BACKUP_RESTORE -> "Restore a saved v1 or v2 JSON backup without overwriting your API keys."
+            SettingsRow.BACKUP_RESTORE -> "Restore a saved v1 or v2 JSON backup without overwriting your API keys or passwords."
             SettingsRow.SAVE_FOLDERS -> "Manage SAF emulator save folders included in ZIP snapshots (${state.saveFolders.size} saved)."
             SettingsRow.SAVE_SNAPSHOT_EXPORT -> if (state.storageState.hasAllFilesAccess) {
                 "Packs registered save folders into a timestamped ZIP directly inside ${state.storageState.defaultBackupsDisplayPath}."
@@ -1410,11 +1482,10 @@ class SettingsViewModel(
             SettingsRow.SAVE_SNAPSHOT_RESTORE -> "Restore save files from a snapshot ZIP archive with Zip-Slip path protection."
             SettingsRow.THEME_PACK -> "${state.preferences.themePack.displayName} — ${state.preferences.themePack.tagline}."
             SettingsRow.LAYOUT_DENSITY -> "Adjust grid columns and card sizing (${state.preferences.layoutDensity.displayName})."
-            SettingsRow.HERO_STAGE_MODE -> "Choose Home Hero Stage presentation (${state.preferences.heroStageMode.displayName})."
             SettingsRow.CUSTOM_WALLPAPER -> if (state.preferences.customWallpaperUri != null) {
                 "Custom fallback wallpaper active for items without hero art."
             } else {
-                "Pick a local image used as fallback backdrop behind Home and Companion."
+                "Pick a local image used as fallback backdrop behind the launcher and Companion."
             }
             SettingsRow.UI_SOUND_PACK -> "${state.preferences.uiSoundPack.displayName} — ${state.preferences.uiSoundPack.description}."
             SettingsRow.UI_SFX_VOLUME -> "Independent volume for controller navigation and button sound effects (${(state.preferences.uiSfxVolume * 100).toInt()}%)."
@@ -1435,7 +1506,7 @@ class SettingsViewModel(
             SettingsRow.CHECK_UPDATES -> "Check GitHub Releases for a newer signed Console Front-End APK."
             SettingsRow.INCLUDE_PRERELEASES -> "Include alpha pre-release builds when checking for updates."
             SettingsRow.WHATS_NEW -> "Read release notes for v${state.versionName} offline anytime."
-            SettingsRow.PREVIEW_CARDS -> "Toggle local UI layout-preview Console and Game slots on Home and Library."
+            SettingsRow.SWAP_FACE_BUTTONS -> "Swap A/B (Confirm/Back) and X/Y actions across physical controllers, the portrait test deck, and on-screen button prompts."
             SettingsRow.HAPTICS -> "Subtle controller micro-detents on D-pad movement and button presses."
         }
 
