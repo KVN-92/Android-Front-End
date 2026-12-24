@@ -21,6 +21,8 @@ fun BoundPrimarySurface(
 ) {
     val activeHub by container.sessionCoordinator.activeHub.collectAsStateWithLifecycle()
     val isQuickPanelOpen by container.sessionCoordinator.isQuickPanelOpen.collectAsStateWithLifecycle()
+    val leftBladeTab by container.sessionCoordinator.leftBladeTab.collectAsStateWithLifecycle()
+    val leftBladePageFocus by container.sessionCoordinator.leftBladePageFocusedIndex.collectAsStateWithLifecycle()
     val quickPanelFocus by container.sessionCoordinator.quickPanelFocusedIndex.collectAsStateWithLifecycle()
     val whatsNewSection by container.sessionCoordinator.whatsNewSection.collectAsStateWithLifecycle()
     val systemStatus by container.systemBridge.systemStatus.collectAsStateWithLifecycle()
@@ -36,10 +38,11 @@ fun BoundPrimarySurface(
         activeHub = activeHub,
         systemStatus = systemStatus,
         isQuickPanelOpen = isQuickPanelOpen,
+        leftBladeTab = leftBladeTab,
+        leftBladePageFocusedIndex = leftBladePageFocus,
         quickPanelFocusedIndex = quickPanelFocus,
         whatsNewSection = whatsNewSection,
         statusBanner = statusBanner,
-        compact = compact,
         homeUiState = homeState,
         libraryUiState = libraryState,
         appsUiState = appsState,
@@ -53,8 +56,10 @@ fun BoundPrimarySurface(
         onDismissSearchOverlay = container.companionViewModel::closeSearchOverlay,
         onOpenSearch = container.sessionCoordinator::requestOpenSearch,
         onSelectHub = container.sessionCoordinator::selectHub,
+        onSelectLeftBladeTab = container.sessionCoordinator::setLeftBladeTab,
         onOpenQuickPanel = container.sessionCoordinator::toggleQuickPanel,
         onDismissQuickPanel = { container.sessionCoordinator.setQuickPanelOpen(false) },
+        onToggleAppsFilter = container.sessionCoordinator::requestToggleAppsFilter,
         onDismissWhatsNew = container::dismissWhatsNew,
         onOpenWifi = { container.systemBridge.openWifiPanel() },
         onOpenBluetooth = { container.systemBridge.openBluetoothSettings() },
@@ -100,9 +105,7 @@ fun BoundPrimarySurface(
         onGameMenuDismiss = container.libraryViewModel::dismissGameActionMenu,
         onDiscSelected = container.libraryViewModel::launchSpecificDisc,
         onDiscPickerDismiss = container.libraryViewModel::dismissDiscPicker,
-        onAppsFilterClick = container.appsViewModel::selectFilter,
         onAppsItemClick = container.appsViewModel::onAppTapped,
-        onAppsRefresh = container.appsViewModel::refreshInstalledApps,
         onAppsLaunchFromMenu = container.appsViewModel::launchFromMenu,
         onAppsTogglePinToHome = container.appsViewModel::togglePinnedToHome,
         onAppsToggleInCollection = container.appsViewModel::toggleAppInCollection,

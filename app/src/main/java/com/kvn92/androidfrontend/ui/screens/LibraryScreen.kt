@@ -16,7 +16,9 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -45,6 +47,8 @@ import com.kvn92.androidfrontend.ui.components.ConsoleFolderCard
 import com.kvn92.androidfrontend.ui.components.ControllerGlyph
 import com.kvn92.androidfrontend.ui.components.ControllerLegendBar
 import com.kvn92.androidfrontend.ui.components.GameBoxArtCard
+import com.kvn92.androidfrontend.ui.components.KeepGridItemVisible
+import com.kvn92.androidfrontend.ui.components.KeepListItemVisible
 import com.kvn92.androidfrontend.ui.theme.ConsolePlatformPalette
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
 import com.kvn92.androidfrontend.ui.theme.LocalPlatformStyle
@@ -81,6 +85,10 @@ fun LibraryScreen(
         }
         else -> ConsolePlatformPalette.defaultStyle
     }
+    val columns = uiState.columns.coerceAtLeast(1)
+    val collectionsRowState = rememberLazyListState()
+    val consolesGridState = rememberLazyGridState()
+    val detailGridState = rememberLazyGridState()
 
     CompositionLocalProvider(LocalPlatformStyle provides activeStyle) {
         Column(
@@ -90,6 +98,16 @@ fun LibraryScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (!uiState.isInDetailView) {
+                KeepListItemVisible(
+                    state = collectionsRowState,
+                    focusedIndex = if (uiState.topSectionRow == 0) uiState.focusedCollectionIndex else -1
+                )
+                KeepGridItemVisible(
+                    state = consolesGridState,
+                    focusedIndex = if (uiState.topSectionRow == 1) uiState.focusedIndex else -1,
+                    columns = columns
+                )
+
                 val focusedConsole = uiState.consoles.getOrNull(uiState.focusedIndex)
                 val statusLabel = when {
                     uiState.hasScannedLibrary -> "${uiState.consoles.size} SYSTEMS"
@@ -172,6 +190,7 @@ fun LibraryScreen(
                     modifier = Modifier.padding(start = 6.dp)
                 )
                 LazyRow(
+                    state = collectionsRowState,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(horizontal = 6.dp)
                 ) {
@@ -219,7 +238,8 @@ fun LibraryScreen(
                     }
                 } else {
                     LazyVerticalGrid(
-                        columns = GridCells.Fixed(uiState.columns.coerceAtLeast(1)),
+                        state = consolesGridState,
+                        columns = GridCells.Fixed(columns),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
@@ -333,13 +353,13 @@ fun LibraryScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         ActionChipButton(
-                            label = "L2 Sort: ${uiState.sortOption.label}",
+                            label = "LB / L2 Sort: ${uiState.sortOption.label}",
                             tint = activeStyle.primaryAccent,
                             onClick = onCycleSort
                         )
                         if (uiState.selectedSmartCollection == null) {
                             ActionChipButton(
-                                label = "R2 Filter: ${uiState.filterOption.label}",
+                                label = "RB / R2 Filter: ${uiState.filterOption.label}",
                                 tint = if (uiState.filterOption == LibraryFilterOption.HIDDEN) LauncherColors.AccentAmber else LauncherColors.FocusCyan,
                                 onClick = onCycleFilter
                             )
@@ -390,6 +410,12 @@ fun LibraryScreen(
                     }
                 }
 
+                KeepGridItemVisible(
+                    state = detailGridState,
+                    focusedIndex = uiState.focusedIndex,
+                    columns = columns
+                )
+
                 if (totalItems == 0) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
@@ -404,7 +430,8 @@ fun LibraryScreen(
                     }
                 } else {
                     LazyVerticalGrid(
-                        columns = GridCells.Fixed(uiState.columns.coerceAtLeast(1)),
+                        state = detailGridState,
+                        columns = GridCells.Fixed(columns),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),

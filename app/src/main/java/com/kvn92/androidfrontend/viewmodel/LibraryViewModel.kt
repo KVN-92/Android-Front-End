@@ -454,6 +454,24 @@ class LibraryViewModel(
             ControllerCommand.RIGHT_STICK_DOWN -> onDirectionOrConfirm(ControllerCommand.MOVE_DOWN)
             ControllerCommand.RIGHT_STICK_LEFT -> onDirectionOrConfirm(ControllerCommand.MOVE_LEFT)
             ControllerCommand.RIGHT_STICK_RIGHT -> onDirectionOrConfirm(ControllerCommand.MOVE_RIGHT)
+            ControllerCommand.PREV_HUB -> {
+                if (state.isInDetailView) {
+                    cycleSort()
+                } else {
+                    _uiState.update { it.copy(topSectionRow = 0) }
+                    haptics.tick()
+                    publishCurrentFocus()
+                }
+            }
+            ControllerCommand.NEXT_HUB -> {
+                if (state.isInDetailView) {
+                    cycleFilter()
+                } else {
+                    _uiState.update { it.copy(topSectionRow = 1) }
+                    haptics.tick()
+                    publishCurrentFocus()
+                }
+            }
             ControllerCommand.TRIGGER_L2 -> {
                 if (state.isInDetailView) cycleSort() else {
                     val count = state.consoles.size

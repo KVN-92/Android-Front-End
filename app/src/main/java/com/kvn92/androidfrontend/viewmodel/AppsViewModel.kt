@@ -12,6 +12,7 @@ import com.kvn92.androidfrontend.data.local.dao.CollectionDao
 import com.kvn92.androidfrontend.data.local.dao.ShortcutDao
 import com.kvn92.androidfrontend.data.local.entity.CollectionItemEntity
 import com.kvn92.androidfrontend.data.local.entity.toEntity
+import com.kvn92.androidfrontend.data.model.AppsGridLayoutMath
 import com.kvn92.androidfrontend.data.model.FocusedItemPreview
 import com.kvn92.androidfrontend.data.model.GameCollection
 import com.kvn92.androidfrontend.data.model.LauncherHub
@@ -34,7 +35,7 @@ data class AppsUiState(
     val filteredApps: List<InstalledAppInfo> = emptyList(),
     val activeFilter: AppsFilter = AppsFilter.ALL,
     val focusedIndex: Int = 0,
-    val columns: Int = 4,
+    val columns: Int = AppsGridLayoutMath.COLUMNS,
     val layoutDensity: LayoutDensityPreset = LayoutDensityPreset.BALANCED,
     val isLoading: Boolean = true,
     val collections: List<GameCollection> = emptyList(),
@@ -63,9 +64,21 @@ class AppsViewModel(
                 _uiState.update {
                     it.copy(
                         layoutDensity = prefs.layoutDensity,
-                        columns = prefs.layoutDensity.wideGridColumns
+                        columns = AppsGridLayoutMath.COLUMNS
                     )
                 }
+            }
+        }
+
+        viewModelScope.launch {
+            coordinator.toggleAppsFilterRequests.collect {
+                val next = if (_uiState.value.activeFilter == AppsFilter.ALL) {
+                    AppsFilter.GAMES
+                } else {
+                    AppsFilter.ALL
+                }
+                selectFilter(next)
+                coordinator.postMessage("Filter: ${next.label}")
             }
         }
 
@@ -244,7 +257,9 @@ class AppsViewModel(
             ControllerCommand.RIGHT_STICK_DOWN -> onDirectionOrConfirm(ControllerCommand.MOVE_DOWN)
             ControllerCommand.RIGHT_STICK_LEFT -> onDirectionOrConfirm(ControllerCommand.MOVE_LEFT)
             ControllerCommand.RIGHT_STICK_RIGHT -> onDirectionOrConfirm(ControllerCommand.MOVE_RIGHT)
+            ControllerCommand.PREV_HUB,
             ControllerCommand.TRIGGER_L2 -> selectFilter(AppsFilter.ALL)
+            ControllerCommand.NEXT_HUB,
             ControllerCommand.TRIGGER_R2 -> selectFilter(AppsFilter.GAMES)
             ControllerCommand.LEFT_STICK_CLICK -> coordinator.requestOpenSearch()
             ControllerCommand.RIGHT_STICK_CLICK -> jumpTo((count - 1).coerceAtLeast(0), count)

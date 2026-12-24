@@ -100,3 +100,50 @@ data class SaveSnapshotSummary(
     val totalBytes: Long,
     val includedBackupJson: Boolean
 )
+
+/**
+ * Active tab inside the Left Blade overlay (swapped via LT/RT or swipe).
+ */
+enum class LeftBladeTab(val label: String) {
+    PAGES("Pages"),
+    QUICK_SETTINGS("Quick Settings")
+}
+
+/**
+ * Computed sizing metrics ensuring the Apps hub displays a full 5x3 grid with zero cut-off rows.
+ */
+data class AppsGridMetrics(
+    val columns: Int,
+    val visibleRows: Int,
+    val tileHeightDp: Float,
+    val iconBoxDp: Float,
+    val iconDp: Float
+)
+
+/**
+ * Pure Kotlin layout calculator for the Apps 5x3 scaling grid (testable on JVM).
+ */
+object AppsGridLayoutMath {
+    const val COLUMNS = 5
+    const val VISIBLE_ROWS = 3
+
+    fun computeMetrics(
+        viewportHeightDp: Float,
+        spacingDp: Float = 8f,
+        innerPaddingDp: Float = 4f
+    ): AppsGridMetrics {
+        val rawTileHeight =
+            (viewportHeightDp - innerPaddingDp * 2f - spacingDp * (VISIBLE_ROWS - 1)) / VISIBLE_ROWS
+        val tileHeightDp = rawTileHeight.coerceAtLeast(56f)
+        val iconBoxDp = (tileHeightDp * 0.48f).coerceIn(32f, 68f)
+        val iconDp = iconBoxDp * 0.84f
+        return AppsGridMetrics(
+            columns = COLUMNS,
+            visibleRows = VISIBLE_ROWS,
+            tileHeightDp = tileHeightDp,
+            iconBoxDp = iconBoxDp,
+            iconDp = iconDp
+        )
+    }
+}
+

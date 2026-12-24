@@ -57,7 +57,8 @@ data class LauncherPreferences(
     val heroStageMode: HeroStageMode = HeroStageMode.FULL,
     val customWallpaperUri: String? = null,
     val saveFolderEntriesJson: String = "[]",
-    val bundleSavesWithBackup: Boolean = true
+    val bundleSavesWithBackup: Boolean = true,
+    val immersiveModeEnabled: Boolean = true
 )
 
 class LauncherPreferencesDataSource(context: Context) {
@@ -93,6 +94,7 @@ class LauncherPreferencesDataSource(context: Context) {
         val CUSTOM_WALLPAPER_URI = stringPreferencesKey("custom_wallpaper_uri")
         val SAVE_FOLDER_ENTRIES_JSON = stringPreferencesKey("save_folder_entries_json")
         val BUNDLE_SAVES_WITH_BACKUP = booleanPreferencesKey("bundle_saves_with_backup")
+        val IMMERSIVE_MODE_ENABLED = booleanPreferencesKey("immersive_mode_enabled")
     }
 
     val preferencesFlow: Flow<LauncherPreferences> = dataStore.data
@@ -145,7 +147,8 @@ class LauncherPreferencesDataSource(context: Context) {
                 heroStageMode = parsedHero,
                 customWallpaperUri = prefs[Keys.CUSTOM_WALLPAPER_URI],
                 saveFolderEntriesJson = prefs[Keys.SAVE_FOLDER_ENTRIES_JSON] ?: "[]",
-                bundleSavesWithBackup = prefs[Keys.BUNDLE_SAVES_WITH_BACKUP] ?: true
+                bundleSavesWithBackup = prefs[Keys.BUNDLE_SAVES_WITH_BACKUP] ?: true,
+                immersiveModeEnabled = prefs[Keys.IMMERSIVE_MODE_ENABLED] ?: true
             )
         }
 
@@ -155,6 +158,10 @@ class LauncherPreferencesDataSource(context: Context) {
 
     suspend fun setSwapDisplays(enabled: Boolean) {
         dataStore.edit { it[Keys.SWAP_DISPLAYS] = enabled }
+    }
+
+    suspend fun setImmersiveModeEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.IMMERSIVE_MODE_ENABLED] = enabled }
     }
 
     suspend fun setShowLayoutPreviewPlaceholders(enabled: Boolean) {

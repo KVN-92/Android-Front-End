@@ -14,8 +14,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import com.kvn92.androidfrontend.core.display.ImmersiveModeController
 import com.kvn92.androidfrontend.data.model.ActiveScreenMode
 import com.kvn92.androidfrontend.ui.theme.ConsoleLauncherTheme
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -24,9 +27,13 @@ import kotlinx.coroutines.launch
  */
 class CompanionActivity : ComponentActivity() {
     private val container get() = (application as ConsoleLauncherApp).container
+    private var immersiveModeEnabled: Boolean = true
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        immersiveModeEnabled = container.settingsViewModel.uiState.value.preferences.immersiveModeEnabled
+        ImmersiveModeController.apply(window, immersiveModeEnabled)
 
         val currentDisplayId = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
             display?.displayId ?: Display.DEFAULT_DISPLAY
@@ -35,6 +42,16 @@ class CompanionActivity : ComponentActivity() {
             windowManager.defaultDisplay?.displayId ?: Display.DEFAULT_DISPLAY
         }
         container.dualScreenEngine.onCompanionActivityStarted(currentDisplayId)
+
+        lifecycleScope.launch {
+            container.settingsViewModel.uiState
+                .map { it.preferences.immersiveModeEnabled }
+                .distinctUntilChanged()
+                .collect { enabled ->
+                    immersiveModeEnabled = enabled
+                    ImmersiveModeController.apply(window, enabled)
+                }
+        }
 
         lifecycleScope.launch {
             container.dualScreenEngine.state.collect { state ->
@@ -48,6 +65,13 @@ class CompanionActivity : ComponentActivity() {
             val settingsState by container.settingsViewModel.uiState.collectAsStateWithLifecycle()
             ConsoleLauncherTheme(themePack = settingsState.preferences.themePack) {
                 val displayState by container.dualScreenEngine.state.collectAsStateWithLifecycle()
+                val rootModifier = if (settingsState.preferences.immersiveModeEnabled) {
+                    Modifier.fillMaxSize()
+                } else {
+                    Modifier
+                        .fillMaxSize()
+                        .safeDrawingPadding()
+                }
 
                 BackHandler(enabled = true) {
                     container.inputRouter.emitSystemBack()
@@ -58,19 +82,27 @@ class CompanionActivity : ComponentActivity() {
                         container = container,
                         compact = false,
                         statusBanner = null,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .safeDrawingPadding()
+                        modifier = rootModifier
                     )
                 } else {
                     BoundCompanionSurface(
                         container = container,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .safeDrawingPadding()
+                        modifier = rootModifier
                     )
                 }
             }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        ImmersiveModeController.apply(window, immersiveModeEnabled)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            ImmersiveModeController.apply(window, immersiveModeEnabled)
         }
     }
 

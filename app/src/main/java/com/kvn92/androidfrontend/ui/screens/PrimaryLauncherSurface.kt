@@ -1,5 +1,6 @@
 package com.kvn92.androidfrontend.ui.screens
 
+import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -11,11 +12,14 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -30,7 +34,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import com.kvn92.androidfrontend.core.system.ChangelogSection
 import com.kvn92.androidfrontend.core.system.InstalledAppInfo
@@ -39,6 +46,7 @@ import com.kvn92.androidfrontend.core.system.SystemStatusSnapshot
 import com.kvn92.androidfrontend.data.model.DiscEntry
 import com.kvn92.androidfrontend.data.model.GameItem
 import com.kvn92.androidfrontend.data.model.LauncherHub
+import com.kvn92.androidfrontend.data.model.LeftBladeTab
 import com.kvn92.androidfrontend.data.model.LocalArtSlot
 import com.kvn92.androidfrontend.data.model.ScrapeQueueMode
 import com.kvn92.androidfrontend.data.model.SearchResultItem
@@ -48,15 +56,13 @@ import com.kvn92.androidfrontend.ui.components.AtmosphericBackdrop
 import com.kvn92.androidfrontend.ui.components.CreateCollectionDialog
 import com.kvn92.androidfrontend.ui.components.DiscPickerDialog
 import com.kvn92.androidfrontend.ui.components.GameActionMenuDialog
-import com.kvn92.androidfrontend.ui.components.QuickAndroidPanelOverlay
+import com.kvn92.androidfrontend.ui.components.LeftBladeOverlay
 import com.kvn92.androidfrontend.ui.components.SearchOverlayDialog
-import com.kvn92.androidfrontend.ui.components.TopHubBar
 import com.kvn92.androidfrontend.ui.components.WhatsNewDialog
 import com.kvn92.androidfrontend.ui.theme.ConsolePlatformPalette
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
 import com.kvn92.androidfrontend.ui.theme.LocalPlatformStyle
 import com.kvn92.androidfrontend.ui.theme.PlatformVisualStyle
-import com.kvn92.androidfrontend.viewmodel.AppsFilter
 import com.kvn92.androidfrontend.viewmodel.AppsUiState
 import com.kvn92.androidfrontend.viewmodel.HomeUiState
 import com.kvn92.androidfrontend.viewmodel.LibraryUiState
@@ -69,10 +75,11 @@ fun PrimaryLauncherSurface(
     activeHub: LauncherHub,
     systemStatus: SystemStatusSnapshot,
     isQuickPanelOpen: Boolean,
+    leftBladeTab: LeftBladeTab,
+    leftBladePageFocusedIndex: Int,
     quickPanelFocusedIndex: Int,
     whatsNewSection: ChangelogSection?,
     statusBanner: String?,
-    compact: Boolean,
     homeUiState: HomeUiState,
     libraryUiState: LibraryUiState,
     appsUiState: AppsUiState,
@@ -86,8 +93,10 @@ fun PrimaryLauncherSurface(
     onDismissSearchOverlay: () -> Unit = {},
     onOpenSearch: () -> Unit = {},
     onSelectHub: (LauncherHub) -> Unit,
+    onSelectLeftBladeTab: (LeftBladeTab) -> Unit,
     onOpenQuickPanel: () -> Unit,
     onDismissQuickPanel: () -> Unit,
+    onToggleAppsFilter: () -> Unit,
     onDismissWhatsNew: () -> Unit,
     onOpenWifi: () -> Unit,
     onOpenBluetooth: () -> Unit,
@@ -133,9 +142,7 @@ fun PrimaryLauncherSurface(
     onGameMenuDismiss: () -> Unit = {},
     onDiscSelected: (GameItem, DiscEntry) -> Unit = { _, _ -> },
     onDiscPickerDismiss: () -> Unit = {},
-    onAppsFilterClick: (AppsFilter) -> Unit,
     onAppsItemClick: (Int) -> Unit,
-    onAppsRefresh: () -> Unit,
     onAppsLaunchFromMenu: (InstalledAppInfo) -> Unit = {},
     onAppsTogglePinToHome: (InstalledAppInfo) -> Unit = {},
     onAppsToggleInCollection: (collectionId: String, packageName: String) -> Unit = { _, _ -> },
@@ -188,6 +195,7 @@ fun PrimaryLauncherSurface(
 
     var previousHubOrdinal by remember { mutableIntStateOf(activeHub.ordinal) }
     var previousQuickPanelOpen by remember { mutableStateOf(isQuickPanelOpen) }
+    var previousBladeTab by remember { mutableStateOf(leftBladeTab) }
     var previousWhatsNewOpen by remember { mutableStateOf(whatsNewSection != null) }
     var previousLibraryDetailKey by remember {
         mutableStateOf(
@@ -198,7 +206,7 @@ fun PrimaryLauncherSurface(
     }
 
     val focusKey = when {
-        isQuickPanelOpen -> "qp:$quickPanelFocusedIndex"
+        isQuickPanelOpen -> "blade:${leftBladeTab.name}:${if (leftBladeTab == LeftBladeTab.PAGES) leftBladePageFocusedIndex else quickPanelFocusedIndex}"
         activeHub == LauncherHub.HOME -> "home:${homeUiState.focusedRow}:${homeUiState.focusedCol}"
         activeHub == LauncherHub.LIBRARY -> "lib:${libraryUiState.topSectionRow}:${libraryUiState.focusedCollectionIndex}:${libraryUiState.selectedConsole?.id}:${libraryUiState.focusedIndex}"
         activeHub == LauncherHub.APPS -> "apps:${appsUiState.activeFilter}:${appsUiState.focusedIndex}"
@@ -218,6 +226,14 @@ fun PrimaryLauncherSurface(
         if (isQuickPanelOpen != previousQuickPanelOpen) {
             soundPlayer.playSwoosh(rising = isQuickPanelOpen)
             previousQuickPanelOpen = isQuickPanelOpen
+        }
+    }
+    LaunchedEffect(leftBladeTab) {
+        if (leftBladeTab != previousBladeTab) {
+            if (isQuickPanelOpen) {
+                soundPlayer.playSwoosh(rising = leftBladeTab == LeftBladeTab.QUICK_SETTINGS)
+            }
+            previousBladeTab = leftBladeTab
         }
     }
     LaunchedEffect(whatsNewSection != null) {
@@ -250,141 +266,157 @@ fun PrimaryLauncherSurface(
         }
     }
 
+    val blurActive = isQuickPanelOpen && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val backdropScrimAlpha = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 0.50f else 0.72f
+    val contentBlurModifier = if (blurActive) Modifier.blur(12.dp) else Modifier
+
     CompositionLocalProvider(LocalPlatformStyle provides activeStyle) {
         Box(modifier = modifier.fillMaxSize()) {
-            AtmosphericBackdrop(
-                artUrl = activeArtUrl,
-                platformStyle = activeStyle,
-                wallpaperUrl = settingsUiState.preferences.customWallpaperUri
-            )
-
-            Column(modifier = Modifier.fillMaxSize()) {
-                TopHubBar(
-                    activeHub = activeHub,
-                    systemStatus = systemStatus,
-                    compact = compact,
-                    onSelectHub = onSelectHub,
-                    onOpenQuickPanel = onOpenQuickPanel
+            // Main launcher surface (blurred behind the Left Blade on Android 12+)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(contentBlurModifier)
+            ) {
+                AtmosphericBackdrop(
+                    artUrl = activeArtUrl,
+                    platformStyle = activeStyle,
+                    wallpaperUrl = settingsUiState.preferences.customWallpaperUri
                 )
 
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                ) {
-                    AnimatedContent(
-                        targetState = activeHub,
-                        transitionSpec = {
-                            val forward = targetState.ordinal >= initialState.ordinal
-                            val slideOffset = { fullWidth: Int ->
-                                if (forward) fullWidth / 12 else -fullWidth / 12
-                            }
-                            (fadeIn(tween(170, easing = FastOutSlowInEasing)) +
-                                slideInHorizontally(tween(170, easing = FastOutSlowInEasing), slideOffset))
-                                .togetherWith(
-                                    fadeOut(tween(120)) +
-                                        slideOutHorizontally(tween(120)) { fullWidth ->
-                                            if (forward) -fullWidth / 16 else fullWidth / 16
-                                        }
-                                )
-                        },
-                        label = "hubBladeTransition"
-                    ) { hub ->
-                        when (hub) {
-                            LauncherHub.HOME -> HomeScreen(
-                                uiState = homeUiState,
-                                onRecentAppClick = onRecentAppClick,
-                                onRecentGameClick = onRecentGameClick,
-                                onConsoleClick = onHomeConsoleClick,
-                                onPinnedCollectionClick = onHomePinnedCollectionClick
-                            )
-                            LauncherHub.LIBRARY -> LibraryScreen(
-                                uiState = libraryUiState,
-                                onConsoleClick = onLibraryConsoleClick,
-                                onSmartCollectionClick = onLibrarySmartCollectionClick,
-                                onCustomCollectionClick = onLibraryCustomCollectionClick,
-                                onCreateCollectionClick = onLibraryCreateCollectionClick,
-                                onToggleCollectionPin = onLibraryToggleCollectionPin,
-                                onDeleteCollection = onLibraryDeleteCollection,
-                                onOpenSearch = onOpenSearch,
-                                onGameClick = onLibraryGameClick,
-                                onCollectionAppClick = onLibraryCollectionAppClick,
-                                onBackToConsoles = onLibraryBack,
-                                onCycleSort = onLibraryCycleSort,
-                                onCycleFilter = onLibraryCycleFilter,
-                                onToggleBatchMode = onLibraryToggleBatchMode,
-                                onBatchHide = onLibraryBatchHide,
-                                onBatchScrapeArt = onLibraryBatchScrapeArt,
-                                onBatchAddToCollection = onLibraryBatchAddToCollection
-                            )
-                            LauncherHub.APPS -> AppsScreen(
-                                uiState = appsUiState,
-                                onSelectFilter = onAppsFilterClick,
-                                onAppClick = onAppsItemClick,
-                                onRefresh = onAppsRefresh,
-                                onAppLaunchFromMenu = onAppsLaunchFromMenu,
-                                onTogglePinToHome = onAppsTogglePinToHome,
-                                onToggleAppInCollection = onAppsToggleInCollection,
-                                onDismissAppMenu = onAppsDismissMenu
-                            )
-                            LauncherHub.STREAMING -> StreamingScreen(
-                                uiState = streamingUiState,
-                                onShortcutClick = onStreamingItemClick
-                            )
-                            LauncherHub.SETTINGS -> SettingsScreen(
-                                uiState = settingsUiState,
-                                onActivateRow = onSettingsRowClick,
-                                onCycleEmulator = onCycleEmulator,
-                                onDismissEmulatorDialog = onDismissEmulatorDialog,
-                                onOpenCustomEmulatorDialog = onOpenCustomEmulatorDialog,
-                                onDismissCustomEmulatorDialog = onDismissCustomEmulatorDialog,
-                                onSaveCustomEmulator = onSaveCustomEmulator,
-                                onDeleteCustomEmulator = onDeleteCustomEmulator,
-                                onSaveSteamGridKey = onSaveSteamGridKey,
-                                onDismissSteamGridKeyDialog = onDismissSteamGridKeyDialog,
-                                onSaveRommConfig = onSaveRommConfig,
-                                onDismissRommDialog = onDismissRommDialog,
-                                onSaveRaConfig = onSaveRaConfig,
-                                onDismissRaDialog = onDismissRaDialog,
-                                onStartScrapeQueue = onStartScrapeQueue,
-                                onCancelScrapeQueue = onCancelScrapeQueue,
-                                onDismissScrapeQueueModal = onDismissScrapeQueueModal,
-                                onAddSaveFolder = onAddSaveFolder,
-                                onRemoveSaveFolder = onRemoveSaveFolder,
-                                onToggleBundleSavesWithBackup = onToggleBundleSavesWithBackup,
-                                onExportSaveSnapshot = onExportSaveSnapshot,
-                                onRestoreSaveSnapshot = onRestoreSaveSnapshot,
-                                onDismissSaveFoldersModal = onDismissSaveFoldersModal,
-                                onPickCustomWallpaper = onPickCustomWallpaper,
-                                onClearCustomWallpaper = onClearCustomWallpaper,
-                                onDismissWallpaperModal = onDismissWallpaperModal
-                            )
+                AnimatedContent(
+                    targetState = activeHub,
+                    transitionSpec = {
+                        val forward = targetState.ordinal >= initialState.ordinal
+                        val slideOffset = { fullWidth: Int ->
+                            if (forward) fullWidth / 12 else -fullWidth / 12
                         }
-                    }
-
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = !statusBanner.isNullOrBlank(),
-                        enter = fadeIn(tween(140)),
-                        exit = fadeOut(tween(180)),
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(bottom = 12.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(LauncherColors.GlassSurfaceStrong)
-                                .border(1.dp, activeStyle.primaryAccent.copy(alpha = 0.6f), RoundedCornerShape(999.dp))
-                                .padding(horizontal = 16.dp, vertical = 7.dp)
-                        ) {
-                            Text(
-                                text = statusBanner.orEmpty(),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = LauncherColors.TextPrimary
+                        (fadeIn(tween(170, easing = FastOutSlowInEasing)) +
+                            slideInHorizontally(tween(170, easing = FastOutSlowInEasing), slideOffset))
+                            .togetherWith(
+                                fadeOut(tween(120)) +
+                                    slideOutHorizontally(tween(120)) { fullWidth ->
+                                        if (forward) -fullWidth / 16 else fullWidth / 16
+                                    }
                             )
-                        }
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                    label = "hubBladeTransition"
+                ) { hub ->
+                    when (hub) {
+                        LauncherHub.HOME -> HomeScreen(
+                            uiState = homeUiState,
+                            onRecentAppClick = onRecentAppClick,
+                            onRecentGameClick = onRecentGameClick,
+                            onConsoleClick = onHomeConsoleClick,
+                            onPinnedCollectionClick = onHomePinnedCollectionClick
+                        )
+                        LauncherHub.LIBRARY -> LibraryScreen(
+                            uiState = libraryUiState,
+                            onConsoleClick = onLibraryConsoleClick,
+                            onSmartCollectionClick = onLibrarySmartCollectionClick,
+                            onCustomCollectionClick = onLibraryCustomCollectionClick,
+                            onCreateCollectionClick = onLibraryCreateCollectionClick,
+                            onToggleCollectionPin = onLibraryToggleCollectionPin,
+                            onDeleteCollection = onLibraryDeleteCollection,
+                            onOpenSearch = onOpenSearch,
+                            onGameClick = onLibraryGameClick,
+                            onCollectionAppClick = onLibraryCollectionAppClick,
+                            onBackToConsoles = onLibraryBack,
+                            onCycleSort = onLibraryCycleSort,
+                            onCycleFilter = onLibraryCycleFilter,
+                            onToggleBatchMode = onLibraryToggleBatchMode,
+                            onBatchHide = onLibraryBatchHide,
+                            onBatchScrapeArt = onLibraryBatchScrapeArt,
+                            onBatchAddToCollection = onLibraryBatchAddToCollection
+                        )
+                        LauncherHub.APPS -> AppsScreen(
+                            uiState = appsUiState,
+                            onAppClick = onAppsItemClick,
+                            onAppLaunchFromMenu = onAppsLaunchFromMenu,
+                            onTogglePinToHome = onAppsTogglePinToHome,
+                            onToggleAppInCollection = onAppsToggleInCollection,
+                            onDismissAppMenu = onAppsDismissMenu
+                        )
+                        LauncherHub.STREAMING -> StreamingScreen(
+                            uiState = streamingUiState,
+                            onShortcutClick = onStreamingItemClick
+                        )
+                        LauncherHub.SETTINGS -> SettingsScreen(
+                            uiState = settingsUiState,
+                            onActivateRow = onSettingsRowClick,
+                            onCycleEmulator = onCycleEmulator,
+                            onDismissEmulatorDialog = onDismissEmulatorDialog,
+                            onOpenCustomEmulatorDialog = onOpenCustomEmulatorDialog,
+                            onDismissCustomEmulatorDialog = onDismissCustomEmulatorDialog,
+                            onSaveCustomEmulator = onSaveCustomEmulator,
+                            onDeleteCustomEmulator = onDeleteCustomEmulator,
+                            onSaveSteamGridKey = onSaveSteamGridKey,
+                            onDismissSteamGridKeyDialog = onDismissSteamGridKeyDialog,
+                            onSaveRommConfig = onSaveRommConfig,
+                            onDismissRommDialog = onDismissRommDialog,
+                            onSaveRaConfig = onSaveRaConfig,
+                            onDismissRaDialog = onDismissRaDialog,
+                            onStartScrapeQueue = onStartScrapeQueue,
+                            onCancelScrapeQueue = onCancelScrapeQueue,
+                            onDismissScrapeQueueModal = onDismissScrapeQueueModal,
+                            onAddSaveFolder = onAddSaveFolder,
+                            onRemoveSaveFolder = onRemoveSaveFolder,
+                            onToggleBundleSavesWithBackup = onToggleBundleSavesWithBackup,
+                            onExportSaveSnapshot = onExportSaveSnapshot,
+                            onRestoreSaveSnapshot = onRestoreSaveSnapshot,
+                            onDismissSaveFoldersModal = onDismissSaveFoldersModal,
+                            onPickCustomWallpaper = onPickCustomWallpaper,
+                            onClearCustomWallpaper = onClearCustomWallpaper,
+                            onDismissWallpaperModal = onDismissWallpaperModal
+                        )
                     }
                 }
+
+                AnimatedVisibility(
+                    visible = !statusBanner.isNullOrBlank(),
+                    enter = fadeIn(tween(140)),
+                    exit = fadeOut(tween(180)),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(LauncherColors.GlassSurfaceStrong)
+                            .border(1.dp, activeStyle.primaryAccent.copy(alpha = 0.6f), RoundedCornerShape(999.dp))
+                            .padding(horizontal = 16.dp, vertical = 7.dp)
+                    ) {
+                        Text(
+                            text = statusBanner.orEmpty(),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = LauncherColors.TextPrimary
+                        )
+                    }
+                }
+            }
+
+            // Left-edge swipe-right gesture handle to open the Left Blade menu
+            if (!isQuickPanelOpen && !isSearchOverlayOpen && whatsNewSection == null) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .fillMaxHeight()
+                        .width(28.dp)
+                        .pointerInput(Unit) {
+                            var dragAccum = 0f
+                            detectHorizontalDragGestures(
+                                onDragStart = { dragAccum = 0f },
+                                onHorizontalDrag = { _, dragAmount -> dragAccum += dragAmount },
+                                onDragEnd = {
+                                    if (dragAccum > 40f) {
+                                        onOpenQuickPanel()
+                                    }
+                                }
+                            )
+                        }
+                )
             }
 
             // Global Pass 4A/4B Game Action Menu (accessible from both Home and Library via X)
@@ -445,21 +477,49 @@ fun PrimaryLauncherSurface(
                 )
             }
 
+            // Dimmed backdrop behind Left Blade
             AnimatedVisibility(
                 visible = isQuickPanelOpen,
-                enter = fadeIn(tween(160)) + slideInHorizontally(tween(180, easing = FastOutSlowInEasing)) { it / 2 },
-                exit = fadeOut(tween(140)) + slideOutHorizontally(tween(160)) { it / 2 }
+                enter = fadeIn(tween(150)),
+                exit = fadeOut(tween(140))
             ) {
-                QuickAndroidPanelOverlay(
+                val scrimInteraction = remember { MutableInteractionSource() }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = backdropScrimAlpha))
+                        .clickable(
+                            interactionSource = scrimInteraction,
+                            indication = null,
+                            onClick = onDismissQuickPanel
+                        )
+                )
+            }
+
+            // Sliding Left Blade (40% screen width)
+            AnimatedVisibility(
+                visible = isQuickPanelOpen,
+                enter = slideInHorizontally(tween(180, easing = FastOutSlowInEasing)) { -it },
+                exit = slideOutHorizontally(tween(150)) { -it },
+                modifier = Modifier.align(Alignment.CenterStart)
+            ) {
+                LeftBladeOverlay(
+                    activeHub = activeHub,
+                    activeTab = leftBladeTab,
+                    pageFocusedIndex = leftBladePageFocusedIndex,
+                    quickFocusedIndex = quickPanelFocusedIndex,
+                    appsFilter = appsUiState.activeFilter,
                     systemStatus = systemStatus,
-                    focusedIndex = quickPanelFocusedIndex,
+                    onSelectTab = onSelectLeftBladeTab,
+                    onSelectHub = onSelectHub,
                     onDismiss = onDismissQuickPanel,
                     onOpenWifi = onOpenWifi,
                     onOpenBluetooth = onOpenBluetooth,
                     onBrightnessChange = onBrightnessChange,
                     onRequestBrightnessPermission = onRequestBrightnessPermission,
                     onVolumeChange = onVolumeChange,
-                    onOpenSystemSettings = onOpenSystemSettings
+                    onOpenSystemSettings = onOpenSystemSettings,
+                    onToggleAppsFilter = onToggleAppsFilter
                 )
             }
 

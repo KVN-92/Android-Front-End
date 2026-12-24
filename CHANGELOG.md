@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [v0.1.0-alpha.10] - 2026-12-23
+
+- Enabled **full-screen immersive mode by default** across both displays, hiding Android status and navigation bars edge-to-edge (swipe an edge to peek), keeping top camera-cutout clearance in Portrait Dual-Screen testing mode, and adding an **Immersive Full-Screen Mode** toggle in Settings (included in JSON backups).
+- Replaced the top hub bar, top-right status/Guide pills, and right-side Quick Panel with a unified frosted **Left Blade menu** (`40%` width, dimmed and blurred backdrop on Android 12+) opened with **`START`** or a **left-edge swipe right**: shows time, Wi-Fi, Bluetooth, and battery at the top, always opens on **Pages** (left-aligned and vertically centered with your current page pre-focused), and swaps cleanly to **Quick Settings** via **`LT` / `RT`** or swiping right again (plus a contextual **Apps Filter** row when on Apps).
+- Repurposed **`LB` / `RB`** for in-page navigation and filtering (Apps switches *All Apps / Games Only*; Library switches *Collections / Console Decks* or cycles *Sort / Filter* inside a system; Settings jumps ±5 rows) while keeping **`SELECT`** for *Settings ↔ Home*.
+- Renamed the Companion screen's **"Guide"** button label to **"Menu"**.
+- Redesigned the **Apps** screen with no header bar and a locked **5×3 scaling grid** (15 clean console tiles visible with icon, 1-line title, and pin icon only — zero cut-off rows).
+- Added **focus-following auto-scroll** across **Apps**, **Library**, **Home**, **Streaming**, **Settings**, the **Emulator Profiles** dialog, and the **Left Blade** menu so your controller highlight never moves off-screen.
+
 ## [v0.1.0-alpha.9] - 2026-12-23
 
 - Added **richer game media** including clear logos (when using an optional SteamGridDB key), gameplay screenshots, a **Cover/Snap toggle** on the Companion desk, and a cancellable **Artwork Scrape Queue** in Settings (*Missing Only* or *Refresh All*).

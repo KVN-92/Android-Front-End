@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,11 +14,15 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.BrightnessMedium
@@ -27,6 +32,7 @@ import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.DisplaySettings
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Key
@@ -43,7 +49,6 @@ import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -68,6 +73,7 @@ import com.kvn92.androidfrontend.data.remote.impl.UpdateFlowState
 import com.kvn92.androidfrontend.ui.components.ControllerGlyph
 import com.kvn92.androidfrontend.ui.components.CustomWallpaperModal
 import com.kvn92.androidfrontend.ui.components.FocusFrame
+import com.kvn92.androidfrontend.ui.components.KeepListItemVisible
 import com.kvn92.androidfrontend.ui.components.SaveFoldersModal
 import com.kvn92.androidfrontend.ui.components.ScraperQueueModal
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
@@ -115,61 +121,70 @@ fun SettingsScreen(
     modifier: Modifier = Modifier
 ) {
     val accent = LocalPlatformStyle.current.primaryAccent
+    val listState = rememberLazyListState()
+    val headerItemCount = 1 + if (uiState.displayState.readinessMessage != null) 1 else 0
+    KeepListItemVisible(
+        state = listState,
+        focusedIndex = headerItemCount + uiState.focusedIndex
+    )
 
     Box(modifier = modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(LauncherColors.GlassSurfaceStrong)
-                    .border(1.dp, LauncherColors.GlassBorder, RoundedCornerShape(14.dp))
-                    .padding(horizontal = 14.dp, vertical = 9.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("System Settings", style = MaterialTheme.typography.titleLarge)
+            item(key = "settings_header") {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(LauncherColors.GlassSurfaceStrong)
+                        .border(1.dp, LauncherColors.GlassBorder, RoundedCornerShape(14.dp))
+                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(accent.copy(alpha = 0.16f))
-                            .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(999.dp))
-                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                    Text("System Settings", style = MaterialTheme.typography.titleLarge)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(accent.copy(alpha = 0.16f))
+                                .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(999.dp))
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "${uiState.pass2ServicesConnected}/5 SERVICES",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = accent
+                            )
+                        }
                         Text(
-                            text = "${uiState.pass2ServicesConnected}/5 SERVICES",
+                            text = "v${uiState.versionName} (${uiState.versionCode})",
                             style = MaterialTheme.typography.labelSmall,
-                            color = accent
+                            color = LauncherColors.TextMuted
                         )
                     }
-                    Text(
-                        text = "v${uiState.versionName} (${uiState.versionCode})",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = LauncherColors.TextMuted
-                    )
                 }
             }
 
             uiState.displayState.readinessMessage?.let { message ->
-                Text(
-                    text = message,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = LauncherColors.AccentAmber,
-                    modifier = Modifier.padding(horizontal = 4.dp)
-                )
+                item(key = "settings_readiness") {
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LauncherColors.AccentAmber,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+                }
             }
 
-            SettingsRow.entries.forEach { row ->
+            itemsIndexed(SettingsRow.entries) { _, row ->
                 val sectionTitle = when (row) {
                     SettingsRow.SCREEN_MODE -> "DISPLAY & DUAL-SCREEN"
                     SettingsRow.ROM_FOLDER -> "LIBRARY, EMULATORS & CLOUD"
@@ -177,14 +192,6 @@ fun SettingsScreen(
                     SettingsRow.THEME_PACK -> "THEMES, AUDIO & EXPERIENCE"
                     SettingsRow.CHECK_UPDATES -> "UPDATES & FEEDBACK"
                     else -> null
-                }
-                if (sectionTitle != null) {
-                    Text(
-                        text = sectionTitle,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = accent,
-                        modifier = Modifier.padding(start = 6.dp, top = 8.dp, bottom = 2.dp)
-                    )
                 }
 
                 val (valueText, detailText, okTint) = when (row) {
@@ -198,6 +205,11 @@ fun SettingsScreen(
                         "Swap which physical screen hosts Primary vs. Companion.",
                         uiState.preferences.swapDisplays
                     )
+                    SettingsRow.IMMERSIVE_MODE -> Triple(
+                        if (uiState.preferences.immersiveModeEnabled) "On" else "Off",
+                        "Hide status & nav bars edge-to-edge (swipe an edge to peek). Portrait simulator keeps cutout padding.",
+                        uiState.preferences.immersiveModeEnabled
+                    )
                     SettingsRow.DEFAULT_HOME -> Triple(
                         if (uiState.systemStatus.isDefaultHomeLauncher) "Active" else "Set Home",
                         "Pressing Home restores the launcher and secondary Companion screen.",
@@ -210,7 +222,7 @@ fun SettingsScreen(
                     )
                     SettingsRow.BRIGHTNESS_PERMISSION -> Triple(
                         if (uiState.systemStatus.canWriteSystemSettings) "Granted" else "Window Only",
-                        "Allows Quick Guide to change global device screen brightness.",
+                        "Allows Quick Settings to change global device screen brightness.",
                         uiState.systemStatus.canWriteSystemSettings
                     )
                     SettingsRow.ROM_FOLDER -> Triple(
@@ -363,75 +375,87 @@ fun SettingsScreen(
                 }
 
                 val pillColor = if (okTint) LauncherColors.FocusCyan else LauncherColors.AccentAmber
-                FocusFrame(
-                    focused = uiState.focusedIndex == row.ordinal,
-                    onClick = { onActivateRow(row) },
-                    cornerRadius = 11.dp,
-                    accentColor = accent,
-                    surfaceColor = LauncherColors.GlassSurface,
-                    focusedScale = 1.012f,
-                    unfocusedAlpha = 0.94f
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 9.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (sectionTitle != null) {
+                        Text(
+                            text = sectionTitle,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = accent,
+                            modifier = Modifier.padding(start = 6.dp, top = 8.dp, bottom = 2.dp)
+                        )
+                    }
+                    FocusFrame(
+                        focused = uiState.focusedIndex == row.ordinal,
+                        onClick = { onActivateRow(row) },
+                        cornerRadius = 11.dp,
+                        accentColor = accent,
+                        surfaceColor = LauncherColors.GlassSurface,
+                        focusedScale = 1.012f,
+                        unfocusedAlpha = 0.94f
                     ) {
-                        Box(
+                        Row(
                             modifier = Modifier
-                                .size(30.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(LauncherColors.SurfaceVariant.copy(alpha = 0.9f)),
-                            contentAlignment = Alignment.Center
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = settingsRowIcon(row),
-                                contentDescription = null,
-                                tint = if (uiState.focusedIndex == row.ordinal) accent else LauncherColors.TextSecondary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(LauncherColors.SurfaceVariant.copy(alpha = 0.9f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = settingsRowIcon(row),
+                                    contentDescription = null,
+                                    tint = if (uiState.focusedIndex == row.ordinal) accent else LauncherColors.TextSecondary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
 
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(row.title, style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                text = detailText,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = LauncherColors.TextSecondary,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(row.title, style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    text = detailText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = LauncherColors.TextSecondary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
 
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(pillColor.copy(alpha = 0.14f))
-                                .border(1.dp, pillColor.copy(alpha = 0.48f), RoundedCornerShape(999.dp))
-                                .padding(horizontal = 9.dp, vertical = 3.dp)
-                        ) {
-                            Text(
-                                text = valueText,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = pillColor,
-                                maxLines = 1
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(pillColor.copy(alpha = 0.14f))
+                                    .border(1.dp, pillColor.copy(alpha = 0.48f), RoundedCornerShape(999.dp))
+                                    .padding(horizontal = 9.dp, vertical = 3.dp)
+                            ) {
+                                Text(
+                                    text = valueText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = pillColor,
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
                 }
             }
 
-            Text(
-                text = "Console Front-End • Pass 4B Rich Media, Themes, Audio & Save Snapshots • Connected: ${uiState.pass2ServicesConnected}/5 (RomM, RetroAchievements, Artwork, Catalog, Updater).",
-                style = MaterialTheme.typography.labelSmall,
-                color = LauncherColors.TextMuted,
-                modifier = Modifier.padding(top = 6.dp, bottom = 6.dp, start = 4.dp)
-            )
+            item(key = "settings_footer") {
+                Text(
+                    text = "Console Front-End • Pass 4B Rich Media, Themes, Audio & Save Snapshots • Connected: ${uiState.pass2ServicesConnected}/5 (RomM, RetroAchievements, Artwork, Catalog, Updater).",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = LauncherColors.TextMuted,
+                    modifier = Modifier.padding(top = 6.dp, bottom = 6.dp, start = 4.dp)
+                )
+            }
         }
 
         if (uiState.showEmulatorDialog) {
@@ -519,6 +543,7 @@ fun SettingsScreen(
 private fun settingsRowIcon(row: SettingsRow): ImageVector = when (row) {
     SettingsRow.SCREEN_MODE -> Icons.Rounded.DisplaySettings
     SettingsRow.SWAP_DISPLAYS -> Icons.Rounded.SwapHoriz
+    SettingsRow.IMMERSIVE_MODE -> Icons.Rounded.Fullscreen
     SettingsRow.DEFAULT_HOME -> Icons.Rounded.Home
     SettingsRow.OVERLAY_PERMISSION -> Icons.Rounded.Layers
     SettingsRow.BRIGHTNESS_PERMISSION -> Icons.Rounded.BrightnessMedium
@@ -541,9 +566,9 @@ private fun settingsRowIcon(row: SettingsRow): ImageVector = when (row) {
     SettingsRow.HERO_STAGE_MODE -> Icons.Rounded.Wallpaper
     SettingsRow.CUSTOM_WALLPAPER -> Icons.Rounded.Wallpaper
     SettingsRow.UI_SOUND_PACK -> Icons.Rounded.MusicNote
-    SettingsRow.UI_SFX_VOLUME -> Icons.Rounded.VolumeUp
+    SettingsRow.UI_SFX_VOLUME -> Icons.AutoMirrored.Rounded.VolumeUp
     SettingsRow.AMBIENT_BGM -> Icons.Rounded.MusicNote
-    SettingsRow.AMBIENT_BGM_VOLUME -> Icons.Rounded.VolumeUp
+    SettingsRow.AMBIENT_BGM_VOLUME -> Icons.AutoMirrored.Rounded.VolumeUp
     SettingsRow.AMBIENT_BGM_FOLDER -> Icons.Rounded.FolderOpen
     SettingsRow.CHECK_UPDATES -> Icons.Rounded.SystemUpdate
     SettingsRow.INCLUDE_PRERELEASES -> Icons.Rounded.NewReleases
@@ -590,6 +615,9 @@ private fun EmulatorProfilesModal(
     onDismiss: () -> Unit
 ) {
     val accent = LocalPlatformStyle.current.primaryAccent
+    val emuListState = rememberLazyListState()
+    KeepListItemVisible(state = emuListState, focusedIndex = focusedIndex)
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -634,14 +662,14 @@ private fun EmulatorProfilesModal(
                 }
             }
 
-            Column(
+            LazyColumn(
+                state = emuListState,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState()),
+                    .weight(1f, fill = false),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                rows.forEachIndexed { idx, assignment ->
+                itemsIndexed(rows) { idx, assignment ->
                     val focused = idx == focusedIndex
                     FocusFrame(
                         focused = focused,
@@ -696,13 +724,15 @@ private fun EmulatorProfilesModal(
                 }
 
                 if (customEmulators.isNotEmpty()) {
-                    Text(
-                        text = "CUSTOM EMULATORS",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = accent,
-                        modifier = Modifier.padding(top = 8.dp, bottom = 2.dp, start = 4.dp)
-                    )
-                    customEmulators.forEach { custom ->
+                    item(key = "custom_emulators_header") {
+                        Text(
+                            text = "CUSTOM EMULATORS",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = accent,
+                            modifier = Modifier.padding(top = 8.dp, bottom = 2.dp, start = 4.dp)
+                        )
+                    }
+                    itemsIndexed(customEmulators) { _, custom ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()

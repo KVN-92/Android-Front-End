@@ -112,6 +112,12 @@ app/src/main/java/com/kvn92/androidfrontend/
 - Procedural sound packs (`UiSoundPack` in `ui/audio/ConsoleSoundEffects.kt`) with independent SFX volume control, plus opt-in `AmbientBgmController` (`core/audio/`, **off by default**, seamless integer-cycle synth pad loop or SAF music folder, auto-paused on game launch / `onPause`).
 - `SaveSnapshotManager` (`core/system/`): SAF emulator save folder registry, timestamped ZIP snapshot export/restore with optional bundled `launcher_backup.json` (schema v2 with backwards-compatible v1 and `alpha.8` v2 decoding, zero secrets), and strict Zip-Slip path sanitization.
 
+### UI & Ergonomics Pass (`v0.1.0-alpha.10`)
+- `ImmersiveModeController` (`core/display/`): default-ON edge-to-edge full-screen system bar hiding (`BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE`, API 30+ `LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS` / API 29 `SHORT_EDGES`) applied on `MainActivity` and `CompanionActivity`, persisted in DataStore (`immersiveModeEnabled`) and JSON backups (backwards-compatible default `true`), keeping top camera-cutout clearance strictly in `SIMULATED_DUAL_PORTRAIT`.
+- **Unified Left Blade Overlay (`ui/components/LeftBladeOverlay.kt`):** replaced `TopHubBar` and `QuickAndroidPanel` with a frosted dark-glass `40%`-width left blade (`START` or left-edge swipe right) over a dimmed + blurred backdrop (`Modifier.blur(12.dp)` on Android 12+, deeper scrim on API 29–30). Hosts top vitals (clock, Wi-Fi, Bluetooth, battery), **Pages** (left-aligned, vertically centered hub list, default tab on open), and **Quick Settings** (`LT`/`RT` or swipe right, plus contextual Apps Filter row on `Apps`).
+- **Controller mapping updates (`viewmodel/LauncherSessionCoordinator.kt`):** `ControllerInputRouter` preserves its raw `L1/R1 → PREV_HUB/NEXT_HUB` events; the coordinator forwards `PREV_HUB`/`NEXT_HUB` to the active hub's `onSecondaryAction` (Apps: `All Apps / Games Only`; Library: Collections vs. Console Decks or Sort/Filter; Settings: ±5 rows) while `LT`/`RT` swaps Left Blade tabs.
+- **Apps 5×3 scaling grid & global auto-scroll:** pure-Kotlin `AppsGridLayoutMath` (`data/model/PersonalizationModels.kt`) sizes 5×3 clean console tiles to fit the viewport with zero clipped rows; `KeepGridItemVisible` / `KeepListItemVisible` (`ui/components/AutoScrollHelpers.kt`) keep controller focus visible across all grids, lists, and modals.
+
 ---
 
 Before adding a feature, check ARCHITECTURE.md and keep each change inside the right layer and pass.

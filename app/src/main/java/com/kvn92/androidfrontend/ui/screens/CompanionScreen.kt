@@ -918,7 +918,7 @@ private fun QuickControlsTabBody(
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             DeskActionPill(Icons.Rounded.Wifi, "Wi-Fi", uiState.systemStatus.isWifiConnected, accent, onOpenWifi, Modifier.weight(1f))
             DeskActionPill(Icons.Rounded.Bluetooth, "BT", uiState.systemStatus.isBluetoothEnabled, accent, onOpenBluetooth, Modifier.weight(1f))
-            DeskActionPill(Icons.Rounded.Tune, if (uiState.isQuickPanelOpen) "Close" else "Guide", uiState.isQuickPanelOpen, accent, onToggleQuickPanel, Modifier.weight(1f))
+            DeskActionPill(Icons.Rounded.Tune, if (uiState.isQuickPanelOpen) "Close" else "Menu", uiState.isQuickPanelOpen, accent, onToggleQuickPanel, Modifier.weight(1f))
             DeskActionPill(Icons.Rounded.Settings, "Sys", false, accent, onOpenSystemSettings, Modifier.weight(1f))
         }
     }

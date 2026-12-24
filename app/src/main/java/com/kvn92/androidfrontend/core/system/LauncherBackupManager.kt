@@ -44,7 +44,8 @@ data class BackupPreferencesSnapshot(
     val ambientBgmVolume: Float = 0.35f,
     val layoutDensity: String = LayoutDensityPreset.BALANCED.name,
     val heroStageMode: String = HeroStageMode.FULL.name,
-    val bundleSavesWithBackup: Boolean = true
+    val bundleSavesWithBackup: Boolean = true,
+    val immersiveModeEnabled: Boolean = true
 )
 
 data class BackupGameMetadata(
@@ -149,7 +150,8 @@ object LauncherBackupCodec {
                 "ambientBgmVolume" to payload.preferences.ambientBgmVolume.toDouble(),
                 "layoutDensity" to payload.preferences.layoutDensity,
                 "heroStageMode" to payload.preferences.heroStageMode,
-                "bundleSavesWithBackup" to payload.preferences.bundleSavesWithBackup
+                "bundleSavesWithBackup" to payload.preferences.bundleSavesWithBackup,
+                "immersiveModeEnabled" to payload.preferences.immersiveModeEnabled
             ),
             "emulatorDefaults" to payload.emulatorDefaults,
             "games" to payload.games.map { game ->
@@ -235,7 +237,8 @@ object LauncherBackupCodec {
             ambientBgmVolume = (prefsObj.doubleVal("ambientBgmVolume")?.toFloat() ?: 0.35f).coerceIn(0f, 1f),
             layoutDensity = prefsObj.str("layoutDensity") ?: LayoutDensityPreset.BALANCED.name,
             heroStageMode = prefsObj.str("heroStageMode") ?: HeroStageMode.FULL.name,
-            bundleSavesWithBackup = prefsObj.boolVal("bundleSavesWithBackup") ?: true
+            bundleSavesWithBackup = prefsObj.boolVal("bundleSavesWithBackup") ?: true,
+            immersiveModeEnabled = prefsObj.boolVal("immersiveModeEnabled") ?: true
         )
 
         val emulatorDefaults = root.obj("emulatorDefaults")
@@ -405,6 +408,7 @@ class LauncherBackupManager(
                 preferencesDataSource.setLayoutDensity(restoredDensity)
                 preferencesDataSource.setHeroStageMode(restoredHero)
                 preferencesDataSource.setBundleSavesWithBackup(payload.preferences.bundleSavesWithBackup)
+                preferencesDataSource.setImmersiveModeEnabled(payload.preferences.immersiveModeEnabled)
 
                 if (existingPrefs.rommBaseUrl.isBlank() && payload.preferences.rommBaseUrl.isNotBlank()) {
                     preferencesDataSource.setRommConfig(payload.preferences.rommBaseUrl, existingPrefs.rommApiToken)
@@ -572,7 +576,8 @@ class LauncherBackupManager(
                 ambientBgmVolume = prefs.ambientBgmVolume,
                 layoutDensity = prefs.layoutDensity.name,
                 heroStageMode = prefs.heroStageMode.name,
-                bundleSavesWithBackup = prefs.bundleSavesWithBackup
+                bundleSavesWithBackup = prefs.bundleSavesWithBackup,
+                immersiveModeEnabled = prefs.immersiveModeEnabled
             ),
             emulatorDefaults = emulatorDefaults,
             games = games.map { game ->

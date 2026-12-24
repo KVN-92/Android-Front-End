@@ -63,6 +63,7 @@ import java.util.UUID
 enum class SettingsRow(val title: String) {
     SCREEN_MODE("Display Mode"),
     SWAP_DISPLAYS("Swap Primary & Companion Displays"),
+    IMMERSIVE_MODE("Immersive Full-Screen Mode"),
     DEFAULT_HOME("Set as Default Home Launcher"),
     OVERLAY_PERMISSION("Second-Screen Overlay Permission"),
     BRIGHTNESS_PERMISSION("System Brightness Permission"),
@@ -378,6 +379,8 @@ class SettingsViewModel(
             ControllerCommand.RIGHT_STICK_RIGHT -> onDirectionOrConfirm(ControllerCommand.MOVE_RIGHT)
             ControllerCommand.LEFT_STICK_CLICK -> jumpTo(0)
             ControllerCommand.RIGHT_STICK_CLICK -> jumpTo(rows.lastIndex)
+            ControllerCommand.PREV_HUB -> jumpTo((idx - 5).coerceAtLeast(0))
+            ControllerCommand.NEXT_HUB -> jumpTo((idx + 5).coerceAtMost(rows.lastIndex))
             ControllerCommand.TRIGGER_L2 -> jumpTo((idx - 3).coerceAtLeast(0))
             ControllerCommand.TRIGGER_R2 -> jumpTo((idx + 3).coerceAtMost(rows.lastIndex))
             ControllerCommand.ACTION_X -> cycleScreenMode(forward = true)
@@ -429,6 +432,7 @@ class SettingsViewModel(
         when (row) {
             SettingsRow.SCREEN_MODE -> cycleScreenMode(forward = true)
             SettingsRow.SWAP_DISPLAYS -> toggleSwapDisplays()
+            SettingsRow.IMMERSIVE_MODE -> toggleImmersiveMode()
             SettingsRow.DEFAULT_HOME -> _effects.tryEmit(SettingsUiEffect.RequestDefaultHomeRole)
             SettingsRow.OVERLAY_PERMISSION -> systemBridge.openOverlayPermissionSettings()
             SettingsRow.BRIGHTNESS_PERMISSION -> systemBridge.openWriteSettingsPermission()
@@ -485,6 +489,16 @@ class SettingsViewModel(
         viewModelScope.launch {
             preferencesDataSource.setSwapDisplays(next)
         }
+    }
+
+    fun toggleImmersiveMode() {
+        val next = !_uiState.value.preferences.immersiveModeEnabled
+        viewModelScope.launch {
+            preferencesDataSource.setImmersiveModeEnabled(next)
+        }
+        coordinator.postMessage(
+            if (next) "Immersive full-screen enabled." else "System bars restored."
+        )
     }
 
     fun toggleIncludePrereleases() {
@@ -1144,6 +1158,7 @@ class SettingsViewModel(
         val description = when (row) {
             SettingsRow.SCREEN_MODE -> state.preferences.screenModePreference.subtitle
             SettingsRow.SWAP_DISPLAYS -> "Swaps which physical display hosts the Primary launcher and Companion desk."
+            SettingsRow.IMMERSIVE_MODE -> "Hides Android status and navigation bars edge-to-edge (swipe an edge to peek). Portrait simulator keeps camera-cutout clearance."
             SettingsRow.DEFAULT_HOME -> if (state.systemStatus.isDefaultHomeLauncher) {
                 "Console Front-End is currently your default Android Home launcher."
             } else {

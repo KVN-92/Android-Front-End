@@ -21,11 +21,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Icon
@@ -49,6 +49,7 @@ import com.kvn92.androidfrontend.ui.components.ConsoleFolderCard
 import com.kvn92.androidfrontend.ui.components.ControllerLegendBar
 import com.kvn92.androidfrontend.ui.components.GameBoxArtCard
 import com.kvn92.androidfrontend.ui.components.HeroVideoSnapPlayer
+import com.kvn92.androidfrontend.ui.components.KeepListItemVisible
 import com.kvn92.androidfrontend.ui.theme.ConsolePlatformPalette
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
 import com.kvn92.androidfrontend.ui.theme.PlatformVisualStyle
@@ -85,6 +86,16 @@ fun HomeScreen(
     val homeCardWidth = uiState.layoutDensity.homeCardWidthDp.dp
     val homeArtHeight = uiState.layoutDensity.cardArtHeightDp.dp
 
+    val shelfState = rememberLazyListState()
+    val row0State = rememberLazyListState()
+    val row1State = rememberLazyListState()
+    val row2State = rememberLazyListState()
+
+    KeepListItemVisible(state = shelfState, focusedIndex = uiState.focusedRow)
+    KeepListItemVisible(state = row0State, focusedIndex = if (uiState.focusedRow == 0) uiState.focusedCol else -1)
+    KeepListItemVisible(state = row1State, focusedIndex = if (uiState.focusedRow == 1) uiState.focusedCol else -1)
+    KeepListItemVisible(state = row2State, focusedIndex = if (uiState.focusedRow == 2) uiState.focusedCol else -1)
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -100,130 +111,139 @@ fun HomeScreen(
         }
 
         // Lower Scrollable Ribbon Shelf
-        Column(
+        LazyColumn(
+            state = shelfState,
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f)
-                .verticalScroll(rememberScrollState()),
+                .weight(1f),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                ShelfHeader(
-                    title = "CONTINUE PLAYING",
-                    active = uiState.focusedRow == 0,
-                    counterText = if (row0Total > 0) "${(uiState.focusedCol + 1).coerceIn(1, row0Total)} / $row0Total" else "0",
-                    accentColor = spotlight.style.primaryAccent
-                )
-
-                if (uiState.recentApps.isEmpty() && uiState.recentGames.isEmpty()) {
-                    Text(
-                        text = "Launch any app from Apps, scan a ROM folder in Settings, or sync your RomM library to populate this shelf.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = LauncherColors.TextMuted,
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
+            item(key = "row_continue") {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ShelfHeader(
+                        title = "CONTINUE PLAYING",
+                        active = uiState.focusedRow == 0,
+                        counterText = if (row0Total > 0) "${(uiState.focusedCol + 1).coerceIn(1, row0Total)} / $row0Total" else "0",
+                        accentColor = spotlight.style.primaryAccent
                     )
-                } else {
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
-                    ) {
-                        itemsIndexed(uiState.recentApps) { index, app ->
-                            AppShortcutCard(
-                                appInfo = app,
-                                focused = uiState.focusedRow == 0 && uiState.focusedCol == index,
-                                onClick = { onRecentAppClick(index) },
-                                modifier = Modifier.width((homeCardWidth - 10.dp).coerceAtLeast(100.dp))
-                            )
-                        }
-                        itemsIndexed(uiState.recentGames) { index, game ->
-                            val colIndex = uiState.recentApps.size + index
-                            GameBoxArtCard(
-                                game = game,
-                                focused = uiState.focusedRow == 0 && uiState.focusedCol == colIndex,
-                                onClick = { onRecentGameClick(index) },
-                                artHeight = homeArtHeight,
-                                modifier = Modifier.width(homeCardWidth)
-                            )
+
+                    if (uiState.recentApps.isEmpty() && uiState.recentGames.isEmpty()) {
+                        Text(
+                            text = "Launch any app from Apps, scan a ROM folder in Settings, or sync your RomM library to populate this shelf.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = LauncherColors.TextMuted,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
+                        )
+                    } else {
+                        LazyRow(
+                            state = row0State,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                        ) {
+                            itemsIndexed(uiState.recentApps) { index, app ->
+                                AppShortcutCard(
+                                    appInfo = app,
+                                    focused = uiState.focusedRow == 0 && uiState.focusedCol == index,
+                                    onClick = { onRecentAppClick(index) },
+                                    modifier = Modifier.width((homeCardWidth - 10.dp).coerceAtLeast(100.dp))
+                                )
+                            }
+                            itemsIndexed(uiState.recentGames) { index, game ->
+                                val colIndex = uiState.recentApps.size + index
+                                GameBoxArtCard(
+                                    game = game,
+                                    focused = uiState.focusedRow == 0 && uiState.focusedCol == colIndex,
+                                    onClick = { onRecentGameClick(index) },
+                                    artHeight = homeArtHeight,
+                                    modifier = Modifier.width(homeCardWidth)
+                                )
+                            }
                         }
                     }
                 }
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                ShelfHeader(
-                    title = "CONSOLE DECKS",
-                    active = uiState.focusedRow == 1,
-                    counterText = if (uiState.highlightedConsoles.isNotEmpty()) {
-                        "${if (uiState.focusedRow == 1) (uiState.focusedCol + 1).coerceIn(1, uiState.highlightedConsoles.size) else uiState.highlightedConsoles.size} / ${uiState.highlightedConsoles.size}"
-                    } else {
-                        "0"
-                    },
-                    accentColor = spotlight.style.primaryAccent
-                )
-
-                if (uiState.highlightedConsoles.isEmpty()) {
-                    Text(
-                        text = "Console deck plates appear once a ROM folder is scanned, RomM syncs, or preview slots are enabled in Settings.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = LauncherColors.TextMuted,
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
+            item(key = "row_consoles") {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ShelfHeader(
+                        title = "CONSOLE DECKS",
+                        active = uiState.focusedRow == 1,
+                        counterText = if (uiState.highlightedConsoles.isNotEmpty()) {
+                            "${if (uiState.focusedRow == 1) (uiState.focusedCol + 1).coerceIn(1, uiState.highlightedConsoles.size) else uiState.highlightedConsoles.size} / ${uiState.highlightedConsoles.size}"
+                        } else {
+                            "0"
+                        },
+                        accentColor = spotlight.style.primaryAccent
                     )
-                } else {
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
-                    ) {
-                        itemsIndexed(uiState.highlightedConsoles) { index, console ->
-                            ConsoleFolderCard(
-                                console = console,
-                                focused = uiState.focusedRow == 1 && uiState.focusedCol == index,
-                                onClick = { onConsoleClick(index) },
-                                modifier = Modifier.width(214.dp)
-                            )
+
+                    if (uiState.highlightedConsoles.isEmpty()) {
+                        Text(
+                            text = "Console deck plates appear once a ROM folder is scanned, RomM syncs, or preview slots are enabled in Settings.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = LauncherColors.TextMuted,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
+                        )
+                    } else {
+                        LazyRow(
+                            state = row1State,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                        ) {
+                            itemsIndexed(uiState.highlightedConsoles) { index, console ->
+                                ConsoleFolderCard(
+                                    console = console,
+                                    focused = uiState.focusedRow == 1 && uiState.focusedCol == index,
+                                    onClick = { onConsoleClick(index) },
+                                    modifier = Modifier.width(214.dp)
+                                )
+                            }
                         }
                     }
                 }
             }
 
             if (uiState.pinnedCollections.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ShelfHeader(
-                        title = "PINNED COLLECTIONS",
-                        active = uiState.focusedRow == 2,
-                        counterText = "${if (uiState.focusedRow == 2) (uiState.focusedCol + 1).coerceIn(1, uiState.pinnedCollections.size) else uiState.pinnedCollections.size} / ${uiState.pinnedCollections.size}",
-                        accentColor = spotlight.style.primaryAccent
-                    )
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
-                    ) {
-                        itemsIndexed(uiState.pinnedCollections) { index, col ->
-                            val focused = uiState.focusedRow == 2 && uiState.focusedCol == index
-                            com.kvn92.androidfrontend.ui.components.FocusFrame(
-                                focused = focused,
-                                onClick = { onPinnedCollectionClick(index) },
-                                cornerRadius = 11.dp,
-                                accentColor = spotlight.style.primaryAccent,
-                                surfaceColor = LauncherColors.GlassSurface
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .width(168.dp)
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                item(key = "row_collections") {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ShelfHeader(
+                            title = "PINNED COLLECTIONS",
+                            active = uiState.focusedRow == 2,
+                            counterText = "${if (uiState.focusedRow == 2) (uiState.focusedCol + 1).coerceIn(1, uiState.pinnedCollections.size) else uiState.pinnedCollections.size} / ${uiState.pinnedCollections.size}",
+                            accentColor = spotlight.style.primaryAccent
+                        )
+                        LazyRow(
+                            state = row2State,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                        ) {
+                            itemsIndexed(uiState.pinnedCollections) { index, col ->
+                                val focused = uiState.focusedRow == 2 && uiState.focusedCol == index
+                                com.kvn92.androidfrontend.ui.components.FocusFrame(
+                                    focused = focused,
+                                    onClick = { onPinnedCollectionClick(index) },
+                                    cornerRadius = 11.dp,
+                                    accentColor = spotlight.style.primaryAccent,
+                                    surfaceColor = LauncherColors.GlassSurface
                                 ) {
-                                    Text(
-                                        text = col.name,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = LauncherColors.TextPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = "${col.itemKeys.size} items • Pinned",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = spotlight.style.primaryAccent
-                                    )
+                                    Column(
+                                        modifier = Modifier
+                                            .width(168.dp)
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            text = col.name,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = LauncherColors.TextPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "${col.itemKeys.size} items • Pinned",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = spotlight.style.primaryAccent
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -557,8 +577,8 @@ private fun resolveHeroSpotlight(uiState: HomeUiState): HeroSpotlightModel {
         badge = "HOME",
         metaText = "CONSOLE FRONT-END",
         title = "Your Gaming Sanctuary",
-        description = "Press LB / RB to glide across hubs, L3 to search, START for the Quick Guide, or connect your ROM folder and RomM server in Settings.",
+        description = "Press START or swipe from the left edge to switch pages and quick settings, L3 to search, or connect your ROM folder and RomM server in Settings.",
         style = ConsolePlatformPalette.defaultStyle,
-        legend = listOf("START" to "Quick Guide", "L3" to "Search", "SELECT" to "Settings")
+        legend = listOf("START" to "Menu", "L3" to "Search", "SELECT" to "Settings")
     )
 }

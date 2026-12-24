@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -22,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.kvn92.androidfrontend.ui.components.ControllerGlyph
+import com.kvn92.androidfrontend.ui.components.KeepGridItemVisible
 import com.kvn92.androidfrontend.ui.components.StreamShortcutCard
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
 import com.kvn92.androidfrontend.ui.theme.LocalPlatformStyle
@@ -35,6 +37,14 @@ fun StreamingScreen(
 ) {
     val accent = LocalPlatformStyle.current.primaryAccent
     val readyCount = uiState.shortcuts.count { it.isInstalled }
+    val columns = uiState.columns.coerceAtLeast(1)
+    val gridState = rememberLazyGridState()
+
+    KeepGridItemVisible(
+        state = gridState,
+        focusedIndex = uiState.focusedIndex,
+        columns = columns
+    )
 
     Column(
         modifier = modifier
@@ -83,7 +93,8 @@ fun StreamingScreen(
         }
 
         LazyVerticalGrid(
-            columns = GridCells.Fixed(uiState.columns.coerceAtLeast(1)),
+            state = gridState,
+            columns = GridCells.Fixed(columns),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),

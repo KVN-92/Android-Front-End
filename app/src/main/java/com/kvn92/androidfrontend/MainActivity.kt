@@ -12,8 +12,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -22,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import com.kvn92.androidfrontend.core.display.ImmersiveModeController
 import com.kvn92.androidfrontend.core.display.LauncherOrientationPolicy
 import com.kvn92.androidfrontend.data.model.ActiveScreenMode
 import com.kvn92.androidfrontend.data.model.LocalArtSlot
@@ -30,6 +36,8 @@ import com.kvn92.androidfrontend.ui.theme.ConsoleLauncherTheme
 import com.kvn92.androidfrontend.viewmodel.LibraryUiEffect
 import com.kvn92.androidfrontend.viewmodel.SettingsUiEffect
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -39,6 +47,7 @@ import kotlinx.coroutines.launch
  */
 class MainActivity : ComponentActivity() {
     private val container get() = (application as ConsoleLauncherApp).container
+    private var immersiveModeEnabled: Boolean = true
     private var pendingGuideGameId: String? = null
     private var pendingLocalArtTarget: Pair<String, LocalArtSlot>? = null
     private var pendingVideoSnapGameId: String? = null
@@ -153,8 +162,21 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        immersiveModeEnabled = container.settingsViewModel.uiState.value.preferences.immersiveModeEnabled
+        ImmersiveModeController.apply(window, immersiveModeEnabled)
+
         container.dualScreenEngine.updateConfiguration(resources.configuration)
         applyOrientationPolicy()
+
+        lifecycleScope.launch {
+            container.settingsViewModel.uiState
+                .map { it.preferences.immersiveModeEnabled }
+                .distinctUntilChanged()
+                .collect { enabled ->
+                    immersiveModeEnabled = enabled
+                    ImmersiveModeController.apply(window, enabled)
+                }
+        }
 
         lifecycleScope.launch {
             container.systemBridge.windowBrightnessOverride.collect { override ->
@@ -314,9 +336,17 @@ class MainActivity : ComponentActivity() {
                     onRightStickChange = { x, y ->
                         container.inputRouter.updateVirtualRightStick(x, y, lifecycleScope)
                     },
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .safeDrawingPadding()
+                    modifier = when {
+                        !settingsState.preferences.immersiveModeEnabled ->
+                            Modifier
+                                .fillMaxSize()
+                                .safeDrawingPadding()
+                        displayState.activeMode == ActiveScreenMode.SIMULATED_DUAL_PORTRAIT ->
+                            Modifier
+                                .fillMaxSize()
+                                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Top))
+                        else -> Modifier.fillMaxSize()
+                    }
                 )
             }
         }
@@ -335,6 +365,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        ImmersiveModeController.apply(window, immersiveModeEnabled)
         container.onLauncherResumed()
         container.systemBridge.refreshStatus()
         container.dualScreenEngine.updateConfiguration(resources.configuration)
@@ -350,6 +381,13 @@ class MainActivity : ComponentActivity() {
         }
         applyOrientationPolicy()
         ensureCompanion("MainActivity Resume")
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            ImmersiveModeController.apply(window, immersiveModeEnabled)
+        }
     }
 
     override fun onPause() {

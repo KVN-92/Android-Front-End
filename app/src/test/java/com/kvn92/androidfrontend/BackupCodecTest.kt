@@ -35,7 +35,8 @@ class BackupCodecTest {
                 ambientBgmVolume = 0.25f,
                 layoutDensity = "COMPACT",
                 heroStageMode = "COMPACT",
-                bundleSavesWithBackup = false
+                bundleSavesWithBackup = false,
+                immersiveModeEnabled = false
             ),
             emulatorDefaults = mapOf("snes" to "snes_ra64", "psx" to "custom_psx_1"),
             games = listOf(
@@ -140,6 +141,7 @@ class BackupCodecTest {
         assertFalse(decoded.preferences.ambientBgmEnabled)
         assertEquals("BALANCED", decoded.preferences.layoutDensity)
         assertEquals("FULL", decoded.preferences.heroStageMode)
+        assertTrue(decoded.preferences.immersiveModeEnabled)
         assertTrue(decoded.collections.isEmpty())
         assertTrue(decoded.customEmulators.isEmpty())
     }
@@ -178,6 +180,7 @@ class BackupCodecTest {
         assertEquals("BALANCED", decoded.preferences.layoutDensity)
         assertEquals("FULL", decoded.preferences.heroStageMode)
         assertTrue(decoded.preferences.bundleSavesWithBackup)
+        assertTrue(decoded.preferences.immersiveModeEnabled)
     }
 
     @Test

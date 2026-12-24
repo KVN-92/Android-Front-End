@@ -8,6 +8,7 @@ import com.kvn92.androidfrontend.core.system.ChangelogSection
 import com.kvn92.androidfrontend.data.model.CompanionTab
 import com.kvn92.androidfrontend.data.model.FocusedItemPreview
 import com.kvn92.androidfrontend.data.model.LauncherHub
+import com.kvn92.androidfrontend.data.model.LeftBladeTab
 import com.kvn92.androidfrontend.data.model.SearchResultItem
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -26,7 +27,7 @@ interface HubInputHandler {
 }
 
 /**
- * Coordinates top-level hub navigation, Quick Panel focus trapping, focused item
+ * Coordinates top-level hub navigation, Left Blade focus trapping, focused item
  * mirroring to Screen 2 (Companion), cross-library search, game action menu routing,
  * and Home-restore lifecycle events.
  */
@@ -43,6 +44,12 @@ class LauncherSessionCoordinator(
 
     private val _isQuickPanelOpen = MutableStateFlow(false)
     val isQuickPanelOpen: StateFlow<Boolean> = _isQuickPanelOpen.asStateFlow()
+
+    private val _leftBladeTab = MutableStateFlow(LeftBladeTab.PAGES)
+    val leftBladeTab: StateFlow<LeftBladeTab> = _leftBladeTab.asStateFlow()
+
+    private val _leftBladePageFocusedIndex = MutableStateFlow(0)
+    val leftBladePageFocusedIndex: StateFlow<Int> = _leftBladePageFocusedIndex.asStateFlow()
 
     private val _quickPanelFocusedIndex = MutableStateFlow(0)
     val quickPanelFocusedIndex: StateFlow<Int> = _quickPanelFocusedIndex.asStateFlow()
@@ -83,6 +90,9 @@ class LauncherSessionCoordinator(
     private val _openSearchRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
     val openSearchRequests: SharedFlow<Unit> = _openSearchRequests.asSharedFlow()
 
+    private val _toggleAppsFilterRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+    val toggleAppsFilterRequests: SharedFlow<Unit> = _toggleAppsFilterRequests.asSharedFlow()
+
     init {
         scope.launch {
             inputRouter.events.collect { routed ->
@@ -115,6 +125,8 @@ class LauncherSessionCoordinator(
         if (_isQuickPanelOpen.value == open) return
         _isQuickPanelOpen.value = open
         if (open) {
+            _leftBladeTab.value = LeftBladeTab.PAGES
+            _leftBladePageFocusedIndex.value = _activeHub.value.ordinal
             _quickPanelFocusedIndex.value = 0
             systemBridge.refreshStatus()
         }
@@ -123,9 +135,37 @@ class LauncherSessionCoordinator(
 
     fun toggleQuickPanel() = setQuickPanelOpen(!_isQuickPanelOpen.value)
 
-    fun setQuickPanelFocus(index: Int) {
-        _quickPanelFocusedIndex.value = index.coerceIn(0, QUICK_PANEL_ITEM_COUNT - 1)
+    fun setLeftBladeTab(tab: LeftBladeTab) {
+        if (_leftBladeTab.value == tab) return
+        _leftBladeTab.value = tab
+        if (tab == LeftBladeTab.PAGES) {
+            _leftBladePageFocusedIndex.value = _activeHub.value.ordinal
+        } else {
+            _quickPanelFocusedIndex.value = _quickPanelFocusedIndex.value.coerceIn(0, quickPanelMaxIndex())
+        }
+        haptics.tick()
     }
+
+    fun swapLeftBladeTab() {
+        val next = if (_leftBladeTab.value == LeftBladeTab.PAGES) {
+            LeftBladeTab.QUICK_SETTINGS
+        } else {
+            LeftBladeTab.PAGES
+        }
+        setLeftBladeTab(next)
+    }
+
+    fun requestToggleAppsFilter() {
+        haptics.tick()
+        _toggleAppsFilterRequests.tryEmit(Unit)
+    }
+
+    fun setQuickPanelFocus(index: Int) {
+        _quickPanelFocusedIndex.value = index.coerceIn(0, quickPanelMaxIndex())
+    }
+
+    private fun quickPanelMaxIndex(): Int =
+        if (_activeHub.value == LauncherHub.APPS) QUICK_ITEM_APPS_FILTER else QUICK_ITEM_SETTINGS
 
     fun openSearchOverlay() {
         _isQuickPanelOpen.value = false
@@ -256,15 +296,9 @@ class LauncherSessionCoordinator(
         }
 
         when (command) {
-            ControllerCommand.PREV_HUB -> {
-                _activeHub.value = _activeHub.value.previous()
-                haptics.tick()
-                handlers[_activeHub.value]?.onHubActivated()
-            }
+            ControllerCommand.PREV_HUB,
             ControllerCommand.NEXT_HUB -> {
-                _activeHub.value = _activeHub.value.next()
-                haptics.tick()
-                handlers[_activeHub.value]?.onHubActivated()
+                handlers[_activeHub.value]?.onSecondaryAction(command)
             }
             ControllerCommand.BACK -> {
                 val handledByHub = handlers[_activeHub.value]?.onBack() == true
@@ -305,16 +339,30 @@ class LauncherSessionCoordinator(
     }
 
     private fun handleQuickPanelCommand(command: ControllerCommand) {
-        val index = _quickPanelFocusedIndex.value
+        if (command == ControllerCommand.BACK) {
+            setQuickPanelOpen(false)
+            return
+        }
+        if (command == ControllerCommand.TRIGGER_L2 || command == ControllerCommand.TRIGGER_R2) {
+            swapLeftBladeTab()
+            return
+        }
+
+        if (_leftBladeTab.value == LeftBladeTab.PAGES) {
+            handlePagesBladeCommand(command)
+            return
+        }
+
+        val maxIdx = quickPanelMaxIndex()
+        val index = _quickPanelFocusedIndex.value.coerceIn(0, maxIdx)
         when (command) {
-            ControllerCommand.BACK -> setQuickPanelOpen(false)
             ControllerCommand.MOVE_UP -> {
                 val next = (index - 1).coerceAtLeast(0)
                 if (next == index) haptics.boundaryThud() else haptics.tick()
                 _quickPanelFocusedIndex.value = next
             }
             ControllerCommand.MOVE_DOWN -> {
-                val next = (index + 1).coerceAtMost(QUICK_PANEL_ITEM_COUNT - 1)
+                val next = (index + 1).coerceAtMost(maxIdx)
                 if (next == index) haptics.boundaryThud() else haptics.tick()
                 _quickPanelFocusedIndex.value = next
             }
@@ -328,6 +376,7 @@ class LauncherSessionCoordinator(
                         systemBridge.adjustMediaVolumeStep(-1)
                         haptics.tick()
                     }
+                    QUICK_ITEM_APPS_FILTER -> requestToggleAppsFilter()
                     else -> haptics.boundaryThud()
                 }
             }
@@ -341,32 +390,7 @@ class LauncherSessionCoordinator(
                         systemBridge.adjustMediaVolumeStep(1)
                         haptics.tick()
                     }
-                    else -> haptics.boundaryThud()
-                }
-            }
-            ControllerCommand.TRIGGER_L2 -> {
-                when (index) {
-                    QUICK_ITEM_BRIGHTNESS -> {
-                        systemBridge.adjustBrightnessStep(-0.10f)
-                        haptics.tick()
-                    }
-                    QUICK_ITEM_VOLUME -> {
-                        systemBridge.adjustMediaVolumeStep(-1)
-                        haptics.tick()
-                    }
-                    else -> haptics.boundaryThud()
-                }
-            }
-            ControllerCommand.TRIGGER_R2 -> {
-                when (index) {
-                    QUICK_ITEM_BRIGHTNESS -> {
-                        systemBridge.adjustBrightnessStep(0.10f)
-                        haptics.tick()
-                    }
-                    QUICK_ITEM_VOLUME -> {
-                        systemBridge.adjustMediaVolumeStep(1)
-                        haptics.tick()
-                    }
+                    QUICK_ITEM_APPS_FILTER -> requestToggleAppsFilter()
                     else -> haptics.boundaryThud()
                 }
             }
@@ -423,8 +447,36 @@ class LauncherSessionCoordinator(
                         setQuickPanelOpen(false)
                         systemBridge.openSystemSettings()
                     }
+                    QUICK_ITEM_APPS_FILTER -> requestToggleAppsFilter()
                 }
             }
+            else -> Unit
+        }
+    }
+
+    private fun handlePagesBladeCommand(command: ControllerCommand) {
+        val lastIdx = LauncherHub.entries.lastIndex
+        val index = _leftBladePageFocusedIndex.value.coerceIn(0, lastIdx)
+        when (command) {
+            ControllerCommand.MOVE_UP,
+            ControllerCommand.RIGHT_STICK_UP -> {
+                val next = (index - 1).coerceAtLeast(0)
+                if (next == index) haptics.boundaryThud() else haptics.tick()
+                _leftBladePageFocusedIndex.value = next
+            }
+            ControllerCommand.MOVE_DOWN,
+            ControllerCommand.RIGHT_STICK_DOWN -> {
+                val next = (index + 1).coerceAtMost(lastIdx)
+                if (next == index) haptics.boundaryThud() else haptics.tick()
+                _leftBladePageFocusedIndex.value = next
+            }
+            ControllerCommand.CONFIRM -> {
+                val hub = LauncherHub.entries.getOrNull(index) ?: return
+                haptics.confirm()
+                selectHub(hub)
+            }
+            ControllerCommand.MOVE_LEFT,
+            ControllerCommand.MOVE_RIGHT -> haptics.boundaryThud()
             else -> Unit
         }
     }
@@ -435,6 +487,7 @@ class LauncherSessionCoordinator(
         const val QUICK_ITEM_BRIGHTNESS = 2
         const val QUICK_ITEM_VOLUME = 3
         const val QUICK_ITEM_SETTINGS = 4
-        const val QUICK_PANEL_ITEM_COUNT = 5
+        const val QUICK_ITEM_APPS_FILTER = 5
+        const val QUICK_PANEL_ITEM_COUNT = 6
     }
 }
