@@ -11,5 +11,6 @@ data class EmulatorProfile(
     val activityName: String? = null,
     val launchAction: String = "android.intent.action.VIEW",
     val extraArgsJson: String = "{}",
-    val isDefault: Boolean = false
+    val isDefault: Boolean = false,
+    val isCustom: Boolean = false
 )

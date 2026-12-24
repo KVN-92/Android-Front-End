@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -46,10 +47,14 @@ fun GameBoxArtCard(
     game: GameItem,
     focused: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    discCount: Int = 1,
+    isBatchSelected: Boolean = false,
+    showBatchCheckbox: Boolean = false
 ) {
     val style = ConsolePlatformPalette.forConsoleId(game.consoleId)
-    val initials = game.title
+    val labelTitle = game.displayTitle
+    val initials = labelTitle
         .split(Regex("\\s+"))
         .filter { it.isNotBlank() && it.first().isLetterOrDigit() }
         .take(2)
@@ -57,11 +62,11 @@ fun GameBoxArtCard(
         .ifEmpty { style.monogram.take(2) }
 
     FocusFrame(
-        focused = focused,
+        focused = focused || isBatchSelected,
         onClick = onClick,
         modifier = modifier,
         cornerRadius = 13.dp,
-        accentColor = style.primaryAccent,
+        accentColor = if (isBatchSelected) LauncherColors.StatusGreen else style.primaryAccent,
         surfaceColor = LauncherColors.GlassSurface
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -120,7 +125,7 @@ fun GameBoxArtCard(
                 if (!game.boxArtUrl.isNullOrBlank()) {
                     AsyncImage(
                         model = game.boxArtUrl,
-                        contentDescription = game.title,
+                        contentDescription = labelTitle,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -140,26 +145,44 @@ fun GameBoxArtCard(
                 )
 
                 // Top-left status badge
-                if (game.isPreviewPlaceholder) {
-                    GlassMicroPill(
-                        text = "SLOT",
-                        tint = LauncherColors.AccentAmber,
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(6.dp)
-                    )
-                } else if (game.romUri?.startsWith("romm://") == true) {
-                    GlassMicroPill(
-                        text = "CLOUD",
-                        tint = LauncherColors.FocusCyan,
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(6.dp)
-                    )
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    when {
+                        game.isPreviewPlaceholder -> GlassMicroPill(text = "SLOT", tint = LauncherColors.AccentAmber)
+                        game.isHidden -> GlassMicroPill(text = "HIDDEN", tint = LauncherColors.TextMuted)
+                        game.romUri?.startsWith("romm://") == true -> GlassMicroPill(text = "CLOUD", tint = LauncherColors.FocusCyan)
+                    }
+                    if (discCount >= 2) {
+                        GlassMicroPill(text = "${discCount}D", tint = style.primaryAccent)
+                    }
                 }
 
-                // Top-right glowing favorite star pill
-                if (game.isFavorite) {
+                // Top-right favorite star or batch checkbox
+                if (showBatchCheckbox) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(6.dp)
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(if (isBatchSelected) LauncherColors.StatusGreen else Color.Black.copy(alpha = 0.72f))
+                            .border(1.dp, if (isBatchSelected) LauncherColors.StatusGreen else LauncherColors.GlassBorder, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (isBatchSelected) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = "Selected",
+                                tint = LauncherColors.Background,
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
+                    }
+                } else if (game.isFavorite) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
@@ -204,7 +227,7 @@ fun GameBoxArtCard(
                 verticalArrangement = Arrangement.Center
             ) {
                 Text(
-                    text = game.title,
+                    text = labelTitle,
                     style = MaterialTheme.typography.titleSmall,
                     color = if (focused) LauncherColors.TextPrimary else LauncherColors.TextPrimary.copy(alpha = 0.88f),
                     maxLines = 1,

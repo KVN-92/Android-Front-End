@@ -15,5 +15,17 @@ data class GameItem(
     val lastPlayedEpochMs: Long? = null,
     val playTimeMinutes: Int = 0,
     val isFavorite: Boolean = false,
-    val isPreviewPlaceholder: Boolean = false
-)
+    val isPreviewPlaceholder: Boolean = false,
+    val customTitle: String? = null,
+    val isHidden: Boolean = false,
+    val overrideEmulatorProfileId: String? = null,
+    val overrideRetroArchCore: String? = null,
+    val discUrisJson: String = "[]",
+    val raGameIdOverride: String? = null,
+    val guideUriOverride: String? = null,
+    val guideBookmarkPage: Int = 0,
+    val notes: String = ""
+) {
+    val displayTitle: String
+        get() = customTitle?.takeIf { it.isNotBlank() } ?: title
+}

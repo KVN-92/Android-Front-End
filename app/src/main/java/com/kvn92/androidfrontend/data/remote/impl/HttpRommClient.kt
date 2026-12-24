@@ -489,7 +489,16 @@ class HttpRommClient(
                         releaseYear = previous?.releaseYear ?: remoteGame.releaseYear,
                         lastPlayedEpochMs = previous?.lastPlayedEpochMs,
                         playTimeMinutes = previous?.playTimeMinutes ?: 0,
-                        isFavorite = previous?.isFavorite ?: false
+                        isFavorite = previous?.isFavorite ?: false,
+                        customTitle = previous?.customTitle,
+                        isHidden = previous?.isHidden ?: false,
+                        overrideEmulatorProfileId = previous?.overrideEmulatorProfileId,
+                        overrideRetroArchCore = previous?.overrideRetroArchCore,
+                        discUrisJson = previous?.discUrisJson ?: "[]",
+                        raGameIdOverride = previous?.raGameIdOverride,
+                        guideUriOverride = previous?.guideUriOverride,
+                        guideBookmarkPage = previous?.guideBookmarkPage ?: 0,
+                        notes = previous?.notes.orEmpty()
                     )
                 }
             }

@@ -18,5 +18,12 @@ data class FocusedItemPreview(
     val artUrl: String? = null,
     val emulatorLabel: String? = null,
     val achievementLabel: String? = null,
-    val isCloudOnlyRom: Boolean = false
+    val isCloudOnlyRom: Boolean = false,
+    val gameId: String? = null,
+    val consoleId: String? = null,
+    val appPackageName: String? = null,
+    val discCount: Int = 1,
+    val raGameId: String? = null,
+    val guideUri: String? = null,
+    val notes: String = ""
 )

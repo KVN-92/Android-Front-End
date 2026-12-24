@@ -28,3 +28,33 @@ data class RetroAchievementsProfileFeed(
     val recentGames: List<RecentRaGame>,
     val recentAchievements: List<RecentRaAchievement>
 )
+
+data class RaCatalogGame(
+    val gameId: String,
+    val title: String,
+    val consoleId: Int,
+    val numAchievements: Int,
+    val points: Int
+)
+
+data class RaAchievementItem(
+    val id: String,
+    val title: String,
+    val description: String,
+    val points: Int,
+    val isUnlocked: Boolean,
+    val isHardcore: Boolean,
+    val dateEarned: String?,
+    val badgeName: String
+)
+
+data class RaGameChecklist(
+    val gameId: String,
+    val gameTitle: String,
+    val consoleName: String,
+    val unlockedCount: Int,
+    val totalCount: Int,
+    val earnedPoints: Int,
+    val totalPoints: Int,
+    val achievements: List<RaAchievementItem>
+)

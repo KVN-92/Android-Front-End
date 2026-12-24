@@ -1,0 +1,62 @@
+package com.kvn92.androidfrontend.data.model
+
+/**
+ * Pure Kotlin models for Pass 4A collections, multi-disc entries, library
+ * sort/filter controls, Companion tabs, and cross-library search results.
+ */
+enum class SmartCollectionType(val id: String, val label: String) {
+    ALL_FAVORITES("smart_favorites", "All Favorites"),
+    RECENTLY_PLAYED("smart_recent", "Recently Played"),
+    NEVER_PLAYED("smart_never_played", "Never Played")
+}
+
+data class GameCollection(
+    val id: String,
+    val name: String,
+    val isPinnedToHome: Boolean = false,
+    val createdAtEpochMs: Long = 0L,
+    val itemKeys: List<String> = emptyList()
+)
+
+data class DiscEntry(
+    val label: String,
+    val uri: String,
+    val discNumber: Int
+)
+
+enum class LibrarySortOption(val label: String) {
+    TITLE_ASC("A–Z"),
+    RECENTLY_PLAYED("Recent"),
+    MOST_PLAYED("Most Played"),
+    RELEASE_YEAR("Year")
+}
+
+enum class LibraryFilterOption(val label: String) {
+    ALL("All"),
+    FAVORITES("Favorites"),
+    LOCAL_ONLY("Local"),
+    CLOUD_ONLY("Cloud"),
+    NEVER_PLAYED("Unplayed"),
+    HIDDEN("Hidden")
+}
+
+enum class CompanionTab(val label: String) {
+    INSPECTOR("Desk"),
+    TROPHIES("Trophies"),
+    GUIDES("Guide"),
+    SEARCH("Search"),
+    NOTES("Notes"),
+    CONTROLS("Quick")
+}
+
+data class SearchResultItem(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val badgeText: String,
+    val consoleId: String? = null,
+    val artUrl: String? = null,
+    val isGame: Boolean = false,
+    val isCloud: Boolean = false,
+    val targetKey: String
+)

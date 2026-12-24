@@ -9,8 +9,10 @@ import com.kvn92.androidfrontend.core.system.AndroidSystemBridge
 import com.kvn92.androidfrontend.core.system.EmulatorLaunchResult
 import com.kvn92.androidfrontend.core.system.EmulatorLauncher
 import com.kvn92.androidfrontend.core.system.InstalledAppInfo
+import com.kvn92.androidfrontend.core.system.MultiDiscGrouper
 import com.kvn92.androidfrontend.core.system.PlaySessionTracker
 import com.kvn92.androidfrontend.data.local.LauncherPreferencesDataSource
+import com.kvn92.androidfrontend.data.local.dao.CollectionDao
 import com.kvn92.androidfrontend.data.local.dao.ConsoleDao
 import com.kvn92.androidfrontend.data.local.dao.EmulatorProfileDao
 import com.kvn92.androidfrontend.data.local.dao.GameDao
@@ -18,7 +20,9 @@ import com.kvn92.androidfrontend.data.local.dao.ShortcutDao
 import com.kvn92.androidfrontend.data.local.entity.toEntity
 import com.kvn92.androidfrontend.data.local.entity.toModel
 import com.kvn92.androidfrontend.data.model.ConsoleInfo
+import com.kvn92.androidfrontend.data.model.EmulatorProfile
 import com.kvn92.androidfrontend.data.model.FocusedItemPreview
+import com.kvn92.androidfrontend.data.model.GameCollection
 import com.kvn92.androidfrontend.data.model.GameItem
 import com.kvn92.androidfrontend.data.model.LauncherHub
 import com.kvn92.androidfrontend.data.remote.impl.HttpRetroAchievementsClient
@@ -37,6 +41,7 @@ data class HomeUiState(
     val recentGames: List<GameItem> = emptyList(),
     val recentApps: List<InstalledAppInfo> = emptyList(),
     val highlightedConsoles: List<ConsoleInfo> = emptyList(),
+    val pinnedCollections: List<GameCollection> = emptyList(),
     val focusedRow: Int = 0,
     val focusedCol: Int = 0,
     val showPreviewPlaceholders: Boolean = true
@@ -50,15 +55,17 @@ class HomeViewModel(
     private val gameDao: GameDao,
     private val shortcutDao: ShortcutDao,
     private val emulatorProfileDao: EmulatorProfileDao,
+    private val collectionDao: CollectionDao,
     private val preferencesDataSource: LauncherPreferencesDataSource,
     private val emulatorLauncher: EmulatorLauncher,
     private val playSessionTracker: PlaySessionTracker,
     private val rommClient: HttpRommClient,
     private val retroAchievementsClient: HttpRetroAchievementsClient,
-    private val onOpenConsoleInLibrary: (String) -> Unit
+    private val onOpenConsoleInLibrary: (String) -> Unit,
+    private val onOpenCollectionInLibrary: (String) -> Unit = {}
 ) : ViewModel(), HubInputHandler {
 
-    private var defaultEmulatorsByConsole: Map<String, String> = emptyMap()
+    private var allProfiles: List<EmulatorProfile> = emptyList()
 
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
@@ -66,28 +73,63 @@ class HomeViewModel(
     init {
         coordinator.registerHandler(LauncherHub.HOME, this)
 
+        val collectionsFlow = combine(
+            collectionDao.observeCollections(),
+            collectionDao.observeAllItems()
+        ) { cols, items ->
+            val grouped = items.groupBy { it.collectionId }
+            cols.filter { it.isPinnedToHome }.map { c ->
+                GameCollection(
+                    id = c.id,
+                    name = c.name,
+                    isPinnedToHome = true,
+                    createdAtEpochMs = c.createdAtEpochMs,
+                    itemKeys = grouped[c.id].orEmpty().map { it.itemKey }
+                )
+            }
+        }
+
         viewModelScope.launch {
             combine(
                 gameDao.observeAll(),
                 consoleDao.observeAll(),
                 shortcutDao.observeAppShortcuts(),
                 preferencesDataSource.preferencesFlow,
-                emulatorProfileDao.observeAll()
-            ) { games, consoles, shortcuts, prefs, profiles ->
-                defaultEmulatorsByConsole = profiles
-                    .groupBy { it.consoleId }
-                    .mapValues { (_, list) ->
-                        (list.firstOrNull { it.isDefault } ?: list.first()).displayName
-                    }
+                emulatorProfileDao.observeAll(),
+                collectionsFlow
+            ) { values ->
+                @Suppress("UNCHECKED_CAST")
+                val games = values[0] as List<com.kvn92.androidfrontend.data.local.entity.GameEntity>
+                @Suppress("UNCHECKED_CAST")
+                val consoles = values[1] as List<com.kvn92.androidfrontend.data.local.entity.ConsoleEntity>
+                @Suppress("UNCHECKED_CAST")
+                val shortcuts = values[2] as List<com.kvn92.androidfrontend.data.local.entity.AppShortcutEntity>
+                val prefs = values[3] as com.kvn92.androidfrontend.data.local.LauncherPreferences
+                @Suppress("UNCHECKED_CAST")
+                val profiles = values[4] as List<com.kvn92.androidfrontend.data.local.entity.EmulatorProfileEntity>
+                @Suppress("UNCHECKED_CAST")
+                val pinnedCols = values[5] as List<GameCollection>
+
+                allProfiles = profiles.map { it.toModel() }
 
                 val recentMap = shortcuts
                     .filter { it.lastLaunchedEpochMs != null }
                     .associate { it.packageName to (it.lastLaunchedEpochMs ?: 0L) }
-                val installed = systemBridge.loadInstalledApps(recentLaunchMap = recentMap)
-                val recentApps = installed
-                    .filter { it.shortcut.lastLaunchedEpochMs != null }
-                    .sortedByDescending { it.shortcut.lastLaunchedEpochMs }
-                    .take(6)
+                val pinnedPackages = shortcuts.filter { it.isPinnedToHome }.map { it.packageName }.toSet()
+                val playTimeMap = shortcuts.associate { it.packageName to it.playTimeMinutes }
+
+                val installed = systemBridge.loadInstalledApps(
+                    recentLaunchMap = recentMap,
+                    pinnedPackages = pinnedPackages,
+                    playTimeMap = playTimeMap
+                )
+                val pinnedOrRecentApps = installed
+                    .filter { it.shortcut.isPinnedToHome || it.shortcut.lastLaunchedEpochMs != null }
+                    .sortedWith(
+                        compareByDescending<InstalledAppInfo> { it.shortcut.isPinnedToHome }
+                            .thenByDescending { it.shortcut.lastLaunchedEpochMs ?: 0L }
+                    )
+                    .take(8)
 
                 val resolvedConsoles = if (consoles.isNotEmpty()) {
                     consoles.map { it.toModel() }
@@ -97,8 +139,9 @@ class HomeViewModel(
                     emptyList()
                 }
 
-                val resolvedGames = if (games.isNotEmpty()) {
-                    games.map { it.toModel() }.take(8)
+                val visibleGames = games.map { it.toModel() }.filter { !it.isHidden }
+                val resolvedGames = if (visibleGames.isNotEmpty()) {
+                    visibleGames.take(8)
                 } else if (prefs.showLayoutPreviewPlaceholders) {
                     Pass1PreviewCatalog.previewGames.take(6)
                 } else {
@@ -107,14 +150,15 @@ class HomeViewModel(
 
                 HomeUiState(
                     recentGames = resolvedGames,
-                    recentApps = recentApps,
+                    recentApps = pinnedOrRecentApps,
                     highlightedConsoles = resolvedConsoles,
+                    pinnedCollections = pinnedCols,
                     focusedRow = _uiState.value.focusedRow,
                     focusedCol = _uiState.value.focusedCol,
                     showPreviewPlaceholders = prefs.showLayoutPreviewPlaceholders
                 )
             }.collect { merged ->
-                val maxRow = if (merged.highlightedConsoles.isNotEmpty()) 1 else 0
+                val maxRow = maxRowIndex(merged)
                 val safeRow = merged.focusedRow.coerceIn(0, maxRow)
                 val rowCount = rowItemCount(merged, safeRow)
                 val safeCol = if (rowCount > 0) merged.focusedCol.coerceIn(0, rowCount - 1) else 0
@@ -148,6 +192,10 @@ class HomeViewModel(
                         onOpenConsoleInLibrary(target.removePrefix("console:"))
                         coordinator.selectHub(LauncherHub.LIBRARY)
                     }
+                    target.startsWith("collection:") -> {
+                        onOpenCollectionInLibrary(target.removePrefix("collection:"))
+                        coordinator.selectHub(LauncherHub.LIBRARY)
+                    }
                 }
             }
         }
@@ -159,8 +207,7 @@ class HomeViewModel(
 
     override fun onDirectionOrConfirm(command: ControllerCommand) {
         val state = _uiState.value
-        val hasConsoles = state.highlightedConsoles.isNotEmpty()
-        val maxRow = if (hasConsoles) 1 else 0
+        val maxRow = maxRowIndex(state)
 
         when (command) {
             ControllerCommand.MOVE_LEFT -> {
@@ -220,7 +267,7 @@ class HomeViewModel(
             ControllerCommand.RIGHT_STICK_DOWN -> onDirectionOrConfirm(ControllerCommand.MOVE_DOWN)
             ControllerCommand.RIGHT_STICK_LEFT -> onDirectionOrConfirm(ControllerCommand.MOVE_LEFT)
             ControllerCommand.RIGHT_STICK_RIGHT -> onDirectionOrConfirm(ControllerCommand.MOVE_RIGHT)
-            ControllerCommand.LEFT_STICK_CLICK,
+            ControllerCommand.LEFT_STICK_CLICK -> coordinator.requestOpenSearch()
             ControllerCommand.TRIGGER_L2 -> {
                 if (count == 0 || state.focusedCol <= 0) {
                     haptics.boundaryThud()
@@ -243,20 +290,32 @@ class HomeViewModel(
             }
             ControllerCommand.ACTION_X -> {
                 haptics.confirm()
-                if (state.focusedRow == 0) {
-                    val appsSize = state.recentApps.size
-                    if (state.focusedCol < appsSize) {
-                        val app = state.recentApps[state.focusedCol]
-                        coordinator.postMessage("Package: ${app.shortcut.packageName}")
-                    } else {
-                        val game = state.recentGames.getOrNull(state.focusedCol - appsSize) ?: return
-                        onOpenConsoleInLibrary(game.consoleId)
+                when (state.focusedRow) {
+                    0 -> {
+                        val appsSize = state.recentApps.size
+                        if (state.focusedCol < appsSize) {
+                            val app = state.recentApps[state.focusedCol]
+                            coordinator.postMessage("Package: ${app.shortcut.packageName}")
+                        } else {
+                            val game = state.recentGames.getOrNull(state.focusedCol - appsSize) ?: return
+                            if (game.isPreviewPlaceholder) {
+                                onOpenConsoleInLibrary(game.consoleId)
+                                coordinator.selectHub(LauncherHub.LIBRARY)
+                            } else {
+                                coordinator.requestOpenGameMenu(game.id)
+                            }
+                        }
+                    }
+                    1 -> {
+                        val console = state.highlightedConsoles.getOrNull(state.focusedCol) ?: return
+                        onOpenConsoleInLibrary(console.id)
                         coordinator.selectHub(LauncherHub.LIBRARY)
                     }
-                } else {
-                    val console = state.highlightedConsoles.getOrNull(state.focusedCol) ?: return
-                    onOpenConsoleInLibrary(console.id)
-                    coordinator.selectHub(LauncherHub.LIBRARY)
+                    2 -> {
+                        val col = state.pinnedCollections.getOrNull(state.focusedCol) ?: return
+                        onOpenCollectionInLibrary(col.id)
+                        coordinator.selectHub(LauncherHub.LIBRARY)
+                    }
                 }
             }
             ControllerCommand.ACTION_Y -> {
@@ -273,15 +332,11 @@ class HomeViewModel(
                                 }
                             )
                         }
-                        coordinator.postMessage(
-                            if (toggled) "Pinned favorite on ${game.title}." else "Removed favorite on ${game.title}."
-                        )
+                        coordinator.postMessage(if (toggled) "Pinned favorite on ${game.displayTitle}." else "Removed favorite on ${game.displayTitle}.")
                     } else {
                         val nextFav = !game.isFavorite
                         viewModelScope.launch { gameDao.setFavorite(game.id, nextFav) }
-                        coordinator.postMessage(
-                            if (nextFav) "Added ${game.title} to favorites." else "Removed ${game.title} from favorites."
-                        )
+                        coordinator.postMessage(if (nextFav) "Added ${game.displayTitle} to favorites." else "Removed ${game.displayTitle} from favorites.")
                     }
                     publishCurrentFocus()
                 } else {
@@ -324,30 +379,47 @@ class HomeViewModel(
         coordinator.selectHub(LauncherHub.LIBRARY)
     }
 
+    fun focusAndActivatePinnedCollection(index: Int) {
+        _uiState.update { it.copy(focusedRow = 2, focusedCol = index) }
+        publishCurrentFocus()
+        val collection = _uiState.value.pinnedCollections.getOrNull(index) ?: return
+        haptics.confirm()
+        onOpenCollectionInLibrary(collection.id)
+        coordinator.selectHub(LauncherHub.LIBRARY)
+    }
+
     private fun activateFocusedItem() {
         val state = _uiState.value
-        if (state.focusedRow == 0) {
-            val appsSize = state.recentApps.size
-            if (state.focusedCol < appsSize) {
-                val app = state.recentApps[state.focusedCol]
-                haptics.confirm()
-                launchAppByPackage(app.shortcut.packageName, app.shortcut.activityName)
-            } else {
-                val gameIndex = state.focusedCol - appsSize
-                val game = state.recentGames.getOrNull(gameIndex) ?: return
-                haptics.confirm()
-                if (game.isPreviewPlaceholder) {
-                    onOpenConsoleInLibrary(game.consoleId)
-                    coordinator.selectHub(LauncherHub.LIBRARY)
+        when (state.focusedRow) {
+            0 -> {
+                val appsSize = state.recentApps.size
+                if (state.focusedCol < appsSize) {
+                    val app = state.recentApps[state.focusedCol]
+                    haptics.confirm()
+                    launchAppByPackage(app.shortcut.packageName, app.shortcut.activityName)
                 } else {
-                    launchGameItem(game)
+                    val game = state.recentGames.getOrNull(state.focusedCol - appsSize) ?: return
+                    haptics.confirm()
+                    if (game.isPreviewPlaceholder) {
+                        onOpenConsoleInLibrary(game.consoleId)
+                        coordinator.selectHub(LauncherHub.LIBRARY)
+                    } else {
+                        launchGameItem(game)
+                    }
                 }
             }
-        } else {
-            val console = state.highlightedConsoles.getOrNull(state.focusedCol) ?: return
-            haptics.confirm()
-            onOpenConsoleInLibrary(console.id)
-            coordinator.selectHub(LauncherHub.LIBRARY)
+            1 -> {
+                val console = state.highlightedConsoles.getOrNull(state.focusedCol) ?: return
+                haptics.confirm()
+                onOpenConsoleInLibrary(console.id)
+                coordinator.selectHub(LauncherHub.LIBRARY)
+            }
+            2 -> {
+                val col = state.pinnedCollections.getOrNull(state.focusedCol) ?: return
+                haptics.confirm()
+                onOpenCollectionInLibrary(col.id)
+                coordinator.selectHub(LauncherHub.LIBRARY)
+            }
         }
     }
 
@@ -361,13 +433,13 @@ class HomeViewModel(
                 }
                 val parsed = RommJsonParser.parseCloudRomUri(game.romUri)
                 if (parsed == null) {
-                    coordinator.postMessage("Invalid RomM link for ${game.title}.")
+                    coordinator.postMessage("Invalid RomM link for ${game.displayTitle}.")
                     return@launch
                 }
-                coordinator.postMessage("Downloading ${game.title} from RomM...")
+                coordinator.postMessage("Downloading ${game.displayTitle} from RomM...")
                 val localUri = rommClient.downloadRom(parsed.first, targetRoot)
                     .getOrElse { err ->
-                        coordinator.postMessage(err.message ?: "Could not download ${game.title}.")
+                        coordinator.postMessage(err.message ?: "Could not download ${game.displayTitle}.")
                         return@launch
                     }
                 gameDao.updateRomUri(game.id, localUri)
@@ -378,8 +450,8 @@ class HomeViewModel(
 
             when (val result = emulatorLauncher.launchGame(gameToLaunch)) {
                 is EmulatorLaunchResult.Launched -> {
-                    playSessionTracker.onGameLaunched(gameToLaunch.id, gameToLaunch.title)
-                    coordinator.postMessage("Launching ${gameToLaunch.title} in ${result.emulatorName}...")
+                    playSessionTracker.onGameLaunched(gameToLaunch, result.emulatorName)
+                    coordinator.postMessage("Launching ${gameToLaunch.displayTitle} in ${result.emulatorName}...")
                 }
                 is EmulatorLaunchResult.NotInstalled -> {
                     coordinator.postMessage(
@@ -394,82 +466,112 @@ class HomeViewModel(
     }
 
     private fun launchAppByPackage(packageName: String, activityName: String? = null) {
-        val launched = systemBridge.launchApp(packageName, activityName)
+        val match = _uiState.value.recentApps.firstOrNull { it.shortcut.packageName == packageName }
+        val launched = systemBridge.launchApp(packageName, activityName ?: match?.shortcut?.activityName)
         if (launched) {
-            val match = _uiState.value.recentApps.firstOrNull { it.shortcut.packageName == packageName }
             viewModelScope.launch {
                 val now = System.currentTimeMillis()
                 if (match != null) {
                     shortcutDao.upsertAppShortcut(match.shortcut.copy(lastLaunchedEpochMs = now).toEntity())
-                } else {
-                    shortcutDao.recordAppLaunch(packageName, now)
                 }
+                playSessionTracker.onAppLaunched(packageName, match?.shortcut?.label ?: packageName)
             }
         } else {
             coordinator.postMessage("Unable to launch $packageName.")
         }
     }
 
-    private fun rowItemCount(state: HomeUiState, row: Int): Int =
-        if (row == 0) state.recentApps.size + state.recentGames.size
-        else state.highlightedConsoles.size
+    private fun maxRowIndex(state: HomeUiState): Int = when {
+        state.pinnedCollections.isNotEmpty() -> 2
+        state.highlightedConsoles.isNotEmpty() -> 1
+        else -> 0
+    }
+
+    private fun rowItemCount(state: HomeUiState, row: Int): Int = when (row) {
+        0 -> state.recentApps.size + state.recentGames.size
+        1 -> state.highlightedConsoles.size
+        2 -> state.pinnedCollections.size
+        else -> 0
+    }
 
     private fun publishCurrentFocus() {
         val state = _uiState.value
-        val preview = if (state.focusedRow == 0) {
-            val appsSize = state.recentApps.size
-            if (state.focusedCol < appsSize) {
-                val app = state.recentApps[state.focusedCol]
-                FocusedItemPreview(
-                    hub = LauncherHub.HOME,
-                    title = app.shortcut.label,
-                    subtitle = if (app.shortcut.isGame) "Recently Played Android Game" else "Recently Launched App",
-                    description = "Package: ${app.shortcut.packageName}. Tap Launch or press A to open immediately.",
-                    badgeText = if (app.shortcut.isGame) "GAME" else "APP",
-                    canLaunch = true,
-                    launchTargetId = "app:${app.shortcut.packageName}"
-                )
-            } else {
-                val game = state.recentGames.getOrNull(state.focusedCol - appsSize)
-                if (game != null) {
-                    val isCloud = game.romUri?.startsWith("romm://") == true
-                    val raMatch = RetroAchievementsJsonParser.findMatchingRecentGame(
-                        retroAchievementsClient.profileFeed.value,
-                        game.title
-                    )
+        val preview = when (state.focusedRow) {
+            0 -> {
+                val appsSize = state.recentApps.size
+                if (state.focusedCol < appsSize) {
+                    val app = state.recentApps[state.focusedCol]
                     FocusedItemPreview(
                         hub = LauncherHub.HOME,
-                        title = game.title,
-                        subtitle = if (game.isPreviewPlaceholder) "Preview Box Art Slot" else if (isCloud) "RomM Cloud Game" else "Library Game",
-                        description = game.description,
-                        badgeText = if (game.isPreviewPlaceholder) "PREVIEW" else if (isCloud) "CLOUD" else "ROM",
-                        releaseYear = game.releaseYear,
-                        playTimeMinutes = game.playTimeMinutes,
-                        isFavorite = game.isFavorite,
+                        title = app.shortcut.label,
+                        subtitle = if (app.shortcut.isPinnedToHome) "Pinned Android ${if (app.shortcut.isGame) "Game" else "App"}" else if (app.shortcut.isGame) "Recently Played Android Game" else "Recently Launched App",
+                        description = "Package: ${app.shortcut.packageName}. Tap Launch or press A to open immediately.",
+                        badgeText = if (app.shortcut.isPinnedToHome) "PIN" else if (app.shortcut.isGame) "GAME" else "APP",
+                        playTimeMinutes = app.shortcut.playTimeMinutes,
                         canLaunch = true,
-                        launchTargetId = if (game.isPreviewPlaceholder) "console:${game.consoleId}" else "game:${game.id}",
-                        artUrl = game.boxArtUrl ?: game.heroArtUrl,
-                        emulatorLabel = if (game.isPreviewPlaceholder) null else defaultEmulatorsByConsole[game.consoleId],
-                        achievementLabel = raMatch?.let { "RA ${it.unlockedCount}/${it.totalCount}" },
-                        isCloudOnlyRom = isCloud
+                        launchTargetId = "app:${app.shortcut.packageName}",
+                        appPackageName = app.shortcut.packageName
                     )
-                } else null
+                } else {
+                    val game = state.recentGames.getOrNull(state.focusedCol - appsSize)
+                    game?.let {
+                        val isCloud = it.romUri?.startsWith("romm://") == true
+                        val raMatch = RetroAchievementsJsonParser.findMatchingRecentGame(
+                            retroAchievementsClient.profileFeed.value,
+                            it.displayTitle
+                        )
+                        FocusedItemPreview(
+                            hub = LauncherHub.HOME,
+                            title = it.displayTitle,
+                            subtitle = if (it.isPreviewPlaceholder) "Preview Box Art Slot" else if (isCloud) "RomM Cloud Game" else "Library Game",
+                            description = it.description,
+                            badgeText = if (it.isPreviewPlaceholder) "PREVIEW" else if (isCloud) "CLOUD" else "ROM",
+                            releaseYear = it.releaseYear,
+                            playTimeMinutes = it.playTimeMinutes,
+                            isFavorite = it.isFavorite,
+                            canLaunch = true,
+                            launchTargetId = if (it.isPreviewPlaceholder) "console:${it.consoleId}" else "game:${it.id}",
+                            artUrl = it.boxArtUrl ?: it.heroArtUrl,
+                            emulatorLabel = if (it.isPreviewPlaceholder) null else emulatorLauncher.resolveEffectiveEmulatorLabel(it, allProfiles),
+                            achievementLabel = raMatch?.let { m -> "RA ${m.unlockedCount}/${m.totalCount}" },
+                            isCloudOnlyRom = isCloud,
+                            gameId = it.id,
+                            consoleId = it.consoleId,
+                            discCount = MultiDiscGrouper.decodeDiscs(it.discUrisJson).size.coerceAtLeast(1),
+                            raGameId = it.raGameIdOverride ?: raMatch?.gameId,
+                            guideUri = it.guideUriOverride,
+                            notes = it.notes
+                        )
+                    }
+                }
             }
-        } else {
-            val console = state.highlightedConsoles.getOrNull(state.focusedCol)
-            console?.let {
+            1 -> state.highlightedConsoles.getOrNull(state.focusedCol)?.let { c ->
+                val defaultEmu = allProfiles.filter { it.consoleId == c.id }
+                    .let { list -> (list.firstOrNull { it.isDefault } ?: list.firstOrNull())?.displayName }
                 FocusedItemPreview(
                     hub = LauncherHub.HOME,
-                    title = it.name,
-                    subtitle = "${it.manufacturer} • ${it.releaseYear}",
-                    description = it.bio,
-                    badgeText = it.shortName,
-                    releaseYear = it.releaseYear,
-                    manufacturer = it.manufacturer,
+                    title = c.name,
+                    subtitle = "${c.manufacturer} • ${c.releaseYear}",
+                    description = c.bio,
+                    badgeText = c.shortName,
+                    releaseYear = c.releaseYear,
+                    manufacturer = c.manufacturer,
                     canLaunch = true,
-                    launchTargetId = "console:${it.id}",
-                    artUrl = it.photoUrl ?: it.logoUrl,
-                    emulatorLabel = defaultEmulatorsByConsole[it.id]
+                    launchTargetId = "console:${c.id}",
+                    artUrl = c.photoUrl ?: c.logoUrl,
+                    emulatorLabel = defaultEmu,
+                    consoleId = c.id
+                )
+            }
+            else -> state.pinnedCollections.getOrNull(state.focusedCol)?.let { col ->
+                FocusedItemPreview(
+                    hub = LauncherHub.HOME,
+                    title = col.name,
+                    subtitle = "Pinned Collection • ${col.itemKeys.size} items",
+                    description = "Open this playlist directly in the Library hub.",
+                    badgeText = "LIST",
+                    canLaunch = true,
+                    launchTargetId = "collection:${col.id}"
                 )
             }
         }

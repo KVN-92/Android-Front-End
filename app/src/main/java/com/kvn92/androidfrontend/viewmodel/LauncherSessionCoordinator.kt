@@ -5,8 +5,10 @@ import com.kvn92.androidfrontend.core.input.ControllerInputRouter
 import com.kvn92.androidfrontend.core.input.HapticFeedbackController
 import com.kvn92.androidfrontend.core.system.AndroidSystemBridge
 import com.kvn92.androidfrontend.core.system.ChangelogSection
+import com.kvn92.androidfrontend.data.model.CompanionTab
 import com.kvn92.androidfrontend.data.model.FocusedItemPreview
 import com.kvn92.androidfrontend.data.model.LauncherHub
+import com.kvn92.androidfrontend.data.model.SearchResultItem
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,7 +27,8 @@ interface HubInputHandler {
 
 /**
  * Coordinates top-level hub navigation, Quick Panel focus trapping, focused item
- * mirroring to Screen 2 (Companion), and Home-restore lifecycle events.
+ * mirroring to Screen 2 (Companion), cross-library search, game action menu routing,
+ * and Home-restore lifecycle events.
  */
 class LauncherSessionCoordinator(
     private val inputRouter: ControllerInputRouter,
@@ -44,6 +47,15 @@ class LauncherSessionCoordinator(
     private val _quickPanelFocusedIndex = MutableStateFlow(0)
     val quickPanelFocusedIndex: StateFlow<Int> = _quickPanelFocusedIndex.asStateFlow()
 
+    private val _isSearchOverlayOpen = MutableStateFlow(false)
+    val isSearchOverlayOpen: StateFlow<Boolean> = _isSearchOverlayOpen.asStateFlow()
+
+    private val _searchQuery = MutableStateFlow("")
+    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+    private val _companionTab = MutableStateFlow(CompanionTab.INSPECTOR)
+    val companionTab: StateFlow<CompanionTab> = _companionTab.asStateFlow()
+
     private val _focusedPreview = MutableStateFlow<FocusedItemPreview?>(null)
     val focusedPreview: StateFlow<FocusedItemPreview?> = _focusedPreview.asStateFlow()
 
@@ -61,6 +73,15 @@ class LauncherSessionCoordinator(
 
     private val _launchFocusedEvents = MutableSharedFlow<FocusedItemPreview>(extraBufferCapacity = 8)
     val launchFocusedEvents: SharedFlow<FocusedItemPreview> = _launchFocusedEvents.asSharedFlow()
+
+    private val _activateSearchResultEvents = MutableSharedFlow<SearchResultItem>(extraBufferCapacity = 8)
+    val activateSearchResultEvents: SharedFlow<SearchResultItem> = _activateSearchResultEvents.asSharedFlow()
+
+    private val _openGameMenuEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val openGameMenuEvents: SharedFlow<String> = _openGameMenuEvents.asSharedFlow()
+
+    private val _openSearchRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+    val openSearchRequests: SharedFlow<Unit> = _openSearchRequests.asSharedFlow()
 
     init {
         scope.launch {
@@ -106,6 +127,42 @@ class LauncherSessionCoordinator(
         _quickPanelFocusedIndex.value = index.coerceIn(0, QUICK_PANEL_ITEM_COUNT - 1)
     }
 
+    fun openSearchOverlay() {
+        _isQuickPanelOpen.value = false
+        _isSearchOverlayOpen.value = true
+        haptics.tick()
+    }
+
+    fun closeSearchOverlay() {
+        if (!_isSearchOverlayOpen.value) return
+        _isSearchOverlayOpen.value = false
+        haptics.back()
+    }
+
+    fun updateSearchQuery(query: String) {
+        _searchQuery.value = query
+    }
+
+    fun selectCompanionTab(tab: CompanionTab) {
+        _companionTab.value = tab
+    }
+
+    fun requestOpenSearch() {
+        haptics.tick()
+        _openSearchRequests.tryEmit(Unit)
+    }
+
+    fun activateSearchResult(item: SearchResultItem) {
+        _isSearchOverlayOpen.value = false
+        haptics.confirm()
+        _activateSearchResultEvents.tryEmit(item)
+    }
+
+    fun requestOpenGameMenu(gameId: String) {
+        haptics.confirm()
+        _openGameMenuEvents.tryEmit(gameId)
+    }
+
     fun publishFocusedPreview(preview: FocusedItemPreview) {
         if (_activeHub.value == preview.hub || _focusedPreview.value == null) {
             _focusedPreview.value = preview
@@ -118,6 +175,7 @@ class LauncherSessionCoordinator(
 
     fun requestHomeRestore(reason: String) {
         _isQuickPanelOpen.value = false
+        _isSearchOverlayOpen.value = false
         _activeHub.value = LauncherHub.HOME
         handlers[LauncherHub.HOME]?.onHubActivated()
         _homeRestoreEvents.tryEmit(reason)
@@ -133,6 +191,7 @@ class LauncherSessionCoordinator(
 
     fun showWhatsNew(section: ChangelogSection) {
         _isQuickPanelOpen.value = false
+        _isSearchOverlayOpen.value = false
         _whatsNewSection.value = section
     }
 
@@ -154,6 +213,16 @@ class LauncherSessionCoordinator(
                     dismissWhatsNew()
                 }
                 else -> Unit
+            }
+            return
+        }
+
+        if (_isSearchOverlayOpen.value) {
+            if (command == ControllerCommand.BACK) {
+                closeSearchOverlay()
+            } else if (command == ControllerCommand.HOME) {
+                haptics.confirm()
+                requestHomeRestore("Home from Search")
             }
             return
         }

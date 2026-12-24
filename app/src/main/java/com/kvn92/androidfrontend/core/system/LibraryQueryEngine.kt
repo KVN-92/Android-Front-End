@@ -1,0 +1,175 @@
+package com.kvn92.androidfrontend.core.system
+
+import com.kvn92.androidfrontend.data.model.ConsoleInfo
+import com.kvn92.androidfrontend.data.model.GameItem
+import com.kvn92.androidfrontend.data.model.LibraryFilterOption
+import com.kvn92.androidfrontend.data.model.LibrarySortOption
+import com.kvn92.androidfrontend.data.model.SearchResultItem
+import com.kvn92.androidfrontend.data.model.SmartCollectionType
+
+/**
+ * Pure Kotlin sorting, filtering, smart collections, and ranked cross-library search
+ * (zero Android imports for fast JVM unit tests).
+ */
+object LibraryQueryEngine {
+
+    fun applySortAndFilter(
+        games: List<GameItem>,
+        sort: LibrarySortOption,
+        filter: LibraryFilterOption
+    ): List<GameItem> {
+        val filtered = when (filter) {
+            LibraryFilterOption.ALL -> games.filter { !it.isHidden }
+            LibraryFilterOption.FAVORITES -> games.filter { !it.isHidden && it.isFavorite }
+            LibraryFilterOption.LOCAL_ONLY -> games.filter { !it.isHidden && it.romUri?.startsWith("romm://") != true }
+            LibraryFilterOption.CLOUD_ONLY -> games.filter { !it.isHidden && it.romUri?.startsWith("romm://") == true }
+            LibraryFilterOption.NEVER_PLAYED -> games.filter { !it.isHidden && it.playTimeMinutes == 0 && it.lastPlayedEpochMs == null }
+            LibraryFilterOption.HIDDEN -> games.filter { it.isHidden }
+        }
+
+        return when (sort) {
+            LibrarySortOption.TITLE_ASC -> filtered.sortedBy { it.displayTitle.lowercase() }
+            LibrarySortOption.RECENTLY_PLAYED -> filtered.sortedWith(
+                compareByDescending<GameItem> { it.lastPlayedEpochMs ?: -1L }
+                    .thenBy { it.displayTitle.lowercase() }
+            )
+            LibrarySortOption.MOST_PLAYED -> filtered.sortedWith(
+                compareByDescending<GameItem> { it.playTimeMinutes }
+                    .thenBy { it.displayTitle.lowercase() }
+            )
+            LibrarySortOption.RELEASE_YEAR -> filtered.sortedWith(
+                compareByDescending<GameItem> { it.releaseYear ?: -1 }
+                    .thenBy { it.displayTitle.lowercase() }
+            )
+        }
+    }
+
+    fun resolveSmartCollection(
+        type: SmartCollectionType,
+        allGames: List<GameItem>
+    ): List<GameItem> {
+        val visible = allGames.filter { !it.isHidden }
+        return when (type) {
+            SmartCollectionType.ALL_FAVORITES -> visible
+                .filter { it.isFavorite }
+                .sortedBy { it.displayTitle.lowercase() }
+            SmartCollectionType.RECENTLY_PLAYED -> visible
+                .filter { it.lastPlayedEpochMs != null }
+                .sortedByDescending { it.lastPlayedEpochMs ?: 0L }
+            SmartCollectionType.NEVER_PLAYED -> visible
+                .filter { it.playTimeMinutes == 0 && it.lastPlayedEpochMs == null }
+                .sortedBy { it.displayTitle.lowercase() }
+        }
+    }
+
+    fun searchAll(
+        query: String,
+        consoles: List<ConsoleInfo>,
+        games: List<GameItem>,
+        apps: List<InstalledAppInfo>,
+        maxResults: Int = 40
+    ): List<SearchResultItem> {
+        val clean = query.trim().lowercase()
+        val consoleNames = consoles.associate { it.id to it.shortName }
+
+        if (clean.isEmpty()) {
+            return games
+                .filter { !it.isHidden && !it.isPreviewPlaceholder }
+                .sortedByDescending { it.lastPlayedEpochMs ?: 0L }
+                .take(12)
+                .map { game ->
+                    val isCloud = game.romUri?.startsWith("romm://") == true
+                    SearchResultItem(
+                        id = "game:${game.id}",
+                        title = game.displayTitle,
+                        subtitle = consoleNames[game.consoleId] ?: game.consoleId.uppercase(),
+                        badgeText = if (isCloud) "CLOUD" else "ROM",
+                        consoleId = game.consoleId,
+                        artUrl = game.boxArtUrl ?: game.heroArtUrl,
+                        isGame = true,
+                        isCloud = isCloud,
+                        targetKey = "game:${game.id}"
+                    )
+                }
+        }
+
+        val scored = mutableListOf<Pair<Int, SearchResultItem>>()
+
+        for (console in consoles) {
+            val score = matchScore(clean, console.name, console.shortName)
+            if (score > 0) {
+                scored.add(
+                    (score + 5) to SearchResultItem(
+                        id = "console:${console.id}",
+                        title = console.name,
+                        subtitle = "${console.manufacturer} • ${console.gameCount} ROMs",
+                        badgeText = console.shortName,
+                        consoleId = console.id,
+                        artUrl = console.photoUrl ?: console.logoUrl,
+                        targetKey = "console:${console.id}"
+                    )
+                )
+            }
+        }
+
+        for (game in games) {
+            if (game.isHidden) continue
+            val consoleShort = consoleNames[game.consoleId] ?: game.consoleId.uppercase()
+            val score = matchScore(clean, game.displayTitle, game.title, consoleShort)
+            if (score > 0) {
+                val isCloud = game.romUri?.startsWith("romm://") == true
+                scored.add(
+                    (score + if (game.isFavorite) 4 else 0) to SearchResultItem(
+                        id = "game:${game.id}",
+                        title = game.displayTitle,
+                        subtitle = "$consoleShort${if (isCloud) " • RomM Cloud" else ""}",
+                        badgeText = if (isCloud) "CLOUD" else consoleShort,
+                        consoleId = game.consoleId,
+                        artUrl = game.boxArtUrl ?: game.heroArtUrl,
+                        isGame = true,
+                        isCloud = isCloud,
+                        targetKey = "game:${game.id}"
+                    )
+                )
+            }
+        }
+
+        for (app in apps) {
+            val score = matchScore(clean, app.shortcut.label, app.shortcut.packageName)
+            if (score > 0) {
+                scored.add(
+                    score to SearchResultItem(
+                        id = "app:${app.shortcut.packageName}",
+                        title = app.shortcut.label,
+                        subtitle = if (app.shortcut.isGame) "Android Game" else "Android App",
+                        badgeText = if (app.shortcut.isGame) "GAME" else "APP",
+                        isGame = app.shortcut.isGame,
+                        targetKey = "app:${app.shortcut.packageName}"
+                    )
+                )
+            }
+        }
+
+        return scored
+            .sortedWith(compareByDescending<Pair<Int, SearchResultItem>> { it.first }.thenBy { it.second.title.lowercase() })
+            .take(maxResults)
+            .map { it.second }
+    }
+
+    private fun matchScore(query: String, vararg fields: String): Int {
+        var best = 0
+        for ((idx, raw) in fields.withIndex()) {
+            val f = raw.lowercase()
+            val weightBonus = if (idx == 0) 2 else 0
+            val s = when {
+                f == query -> 100 + weightBonus
+                f.startsWith(query) -> 80 + weightBonus
+                f.contains(" $query") -> 65 + weightBonus
+                f.contains(query) -> 50 + weightBonus
+                else -> 0
+            }
+            if (s > best) best = s
+        }
+        return best
+    }
+}

@@ -34,7 +34,16 @@ data class GameEntity(
     val releaseYear: Int? = null,
     val lastPlayedEpochMs: Long? = null,
     val playTimeMinutes: Int = 0,
-    val isFavorite: Boolean = false
+    val isFavorite: Boolean = false,
+    val customTitle: String? = null,
+    val isHidden: Boolean = false,
+    val overrideEmulatorProfileId: String? = null,
+    val overrideRetroArchCore: String? = null,
+    val discUrisJson: String = "[]",
+    val raGameIdOverride: String? = null,
+    val guideUriOverride: String? = null,
+    val guideBookmarkPage: Int = 0,
+    val notes: String = ""
 )
 
 @Entity(tableName = "emulator_profiles")
@@ -46,7 +55,8 @@ data class EmulatorProfileEntity(
     val activityName: String? = null,
     val launchAction: String = "android.intent.action.VIEW",
     val extraArgsJson: String = "{}",
-    val isDefault: Boolean = false
+    val isDefault: Boolean = false,
+    val isCustom: Boolean = false
 )
 
 @Entity(tableName = "app_shortcuts")
@@ -56,7 +66,8 @@ data class AppShortcutEntity(
     val label: String,
     val isGame: Boolean,
     val isPinnedToHome: Boolean = false,
-    val lastLaunchedEpochMs: Long? = null
+    val lastLaunchedEpochMs: Long? = null,
+    val playTimeMinutes: Int = 0
 )
 
 @Entity(tableName = "stream_shortcuts")
@@ -68,6 +79,24 @@ data class StreamShortcutEntity(
     val hostHint: String = "",
     val isInstalled: Boolean = false,
     val isPlaceholder: Boolean = false
+)
+
+@Entity(tableName = "collections")
+data class CollectionEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val isPinnedToHome: Boolean = false,
+    val createdAtEpochMs: Long = 0L
+)
+
+@Entity(
+    tableName = "collection_items",
+    primaryKeys = ["collectionId", "itemKey"]
+)
+data class CollectionItemEntity(
+    val collectionId: String,
+    val itemKey: String,
+    val addedAtEpochMs: Long = 0L
 )
 
 fun ConsoleEntity.toModel(): ConsoleInfo = ConsoleInfo(
@@ -109,7 +138,16 @@ fun GameEntity.toModel(): GameItem = GameItem(
     lastPlayedEpochMs = lastPlayedEpochMs,
     playTimeMinutes = playTimeMinutes,
     isFavorite = isFavorite,
-    isPreviewPlaceholder = false
+    isPreviewPlaceholder = false,
+    customTitle = customTitle,
+    isHidden = isHidden,
+    overrideEmulatorProfileId = overrideEmulatorProfileId,
+    overrideRetroArchCore = overrideRetroArchCore,
+    discUrisJson = discUrisJson,
+    raGameIdOverride = raGameIdOverride,
+    guideUriOverride = guideUriOverride,
+    guideBookmarkPage = guideBookmarkPage,
+    notes = notes
 )
 
 fun GameItem.toEntity(): GameEntity = GameEntity(
@@ -123,7 +161,16 @@ fun GameItem.toEntity(): GameEntity = GameEntity(
     releaseYear = releaseYear,
     lastPlayedEpochMs = lastPlayedEpochMs,
     playTimeMinutes = playTimeMinutes,
-    isFavorite = isFavorite
+    isFavorite = isFavorite,
+    customTitle = customTitle,
+    isHidden = isHidden,
+    overrideEmulatorProfileId = overrideEmulatorProfileId,
+    overrideRetroArchCore = overrideRetroArchCore,
+    discUrisJson = discUrisJson,
+    raGameIdOverride = raGameIdOverride,
+    guideUriOverride = guideUriOverride,
+    guideBookmarkPage = guideBookmarkPage,
+    notes = notes
 )
 
 fun EmulatorProfileEntity.toModel(): EmulatorProfile = EmulatorProfile(
@@ -134,7 +181,8 @@ fun EmulatorProfileEntity.toModel(): EmulatorProfile = EmulatorProfile(
     activityName = activityName,
     launchAction = launchAction,
     extraArgsJson = extraArgsJson,
-    isDefault = isDefault
+    isDefault = isDefault,
+    isCustom = isCustom
 )
 
 fun EmulatorProfile.toEntity(): EmulatorProfileEntity = EmulatorProfileEntity(
@@ -145,7 +193,8 @@ fun EmulatorProfile.toEntity(): EmulatorProfileEntity = EmulatorProfileEntity(
     activityName = activityName,
     launchAction = launchAction,
     extraArgsJson = extraArgsJson,
-    isDefault = isDefault
+    isDefault = isDefault,
+    isCustom = isCustom
 )
 
 fun AppShortcutEntity.toModel(): AppShortcut = AppShortcut(
@@ -154,7 +203,8 @@ fun AppShortcutEntity.toModel(): AppShortcut = AppShortcut(
     label = label,
     isGame = isGame,
     isPinnedToHome = isPinnedToHome,
-    lastLaunchedEpochMs = lastLaunchedEpochMs
+    lastLaunchedEpochMs = lastLaunchedEpochMs,
+    playTimeMinutes = playTimeMinutes
 )
 
 fun AppShortcut.toEntity(): AppShortcutEntity = AppShortcutEntity(
@@ -163,7 +213,8 @@ fun AppShortcut.toEntity(): AppShortcutEntity = AppShortcutEntity(
     label = label,
     isGame = isGame,
     isPinnedToHome = isPinnedToHome,
-    lastLaunchedEpochMs = lastLaunchedEpochMs
+    lastLaunchedEpochMs = lastLaunchedEpochMs,
+    playTimeMinutes = playTimeMinutes
 )
 
 fun StreamShortcutEntity.toModel(): StreamShortcut = StreamShortcut(

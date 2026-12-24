@@ -1,41 +1,88 @@
 package com.kvn92.androidfrontend.core.system
 
 import com.kvn92.androidfrontend.data.local.dao.GameDao
+import com.kvn92.androidfrontend.data.local.dao.ShortcutDao
+import com.kvn92.androidfrontend.data.model.GameItem
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 data class ActivePlaySession(
     val gameId: String,
     val gameTitle: String,
-    val startedAtEpochMs: Long
+    val startedAtEpochMs: Long,
+    val appPackageName: String? = null,
+    val consoleId: String? = null,
+    val artUrl: String? = null,
+    val raGameId: String? = null,
+    val guideUri: String? = null,
+    val emulatorLabel: String? = null
 )
 
 /**
- * Tracks active game launch duration and persists rounded play minutes into Room
- * when the user returns to the launcher.
+ * Tracks active game or Android app launch duration, exposes it to the live
+ * In-Game Companion screen, and persists rounded play minutes into Room on return.
  */
 class PlaySessionTracker(
     private val gameDao: GameDao,
+    private val shortcutDao: ShortcutDao? = null,
     private val clockMs: () -> Long = System::currentTimeMillis
 ) {
     private val mutex = Mutex()
-    private var activeSession: ActivePlaySession? = null
+    private val _activeSession = MutableStateFlow<ActivePlaySession?>(null)
+    val activeSession: StateFlow<ActivePlaySession?> = _activeSession.asStateFlow()
 
     suspend fun onGameLaunched(gameId: String, gameTitle: String) {
         val now = clockMs()
+        val session = ActivePlaySession(
+            gameId = gameId,
+            gameTitle = gameTitle,
+            startedAtEpochMs = now
+        )
         mutex.withLock {
-            activeSession = ActivePlaySession(
-                gameId = gameId,
-                gameTitle = gameTitle,
-                startedAtEpochMs = now
-            )
+            _activeSession.value = session
         }
         gameDao.recordLaunched(gameId, now)
     }
 
+    suspend fun onGameLaunched(game: GameItem, emulatorLabel: String? = null) {
+        val now = clockMs()
+        val session = ActivePlaySession(
+            gameId = game.id,
+            gameTitle = game.displayTitle,
+            startedAtEpochMs = now,
+            consoleId = game.consoleId,
+            artUrl = game.boxArtUrl ?: game.heroArtUrl,
+            raGameId = game.raGameIdOverride,
+            guideUri = game.guideUriOverride,
+            emulatorLabel = emulatorLabel
+        )
+        mutex.withLock {
+            _activeSession.value = session
+        }
+        gameDao.recordLaunched(game.id, now)
+    }
+
+    suspend fun onAppLaunched(packageName: String, label: String) {
+        val now = clockMs()
+        val session = ActivePlaySession(
+            gameId = "app:$packageName",
+            gameTitle = label,
+            startedAtEpochMs = now,
+            appPackageName = packageName,
+            emulatorLabel = "Android App"
+        )
+        mutex.withLock {
+            _activeSession.value = session
+        }
+        shortcutDao?.recordAppLaunch(packageName, now)
+    }
+
     suspend fun finishActiveSessionIfAny(): Int {
         val session = mutex.withLock {
-            activeSession.also { activeSession = null }
+            _activeSession.value.also { _activeSession.value = null }
         } ?: return 0
 
         val now = clockMs()
@@ -43,7 +90,12 @@ class PlaySessionTracker(
         if (elapsedMs < MIN_COUNTED_DURATION_MS) return 0
 
         val minutes = ((elapsedMs + 30_000L) / 60_000L).toInt().coerceAtLeast(1)
-        gameDao.addPlayTime(session.gameId, minutes, now)
+        val appPkg = session.appPackageName
+        if (appPkg != null) {
+            shortcutDao?.addAppPlayTime(appPkg, minutes, now)
+        } else {
+            gameDao.addPlayTime(session.gameId, minutes, now)
+        }
         return minutes
     }
 

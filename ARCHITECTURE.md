@@ -95,6 +95,19 @@ app/src/main/java/com/kvn92/androidfrontend/
   - Redesigned hubs & Companion deck (`ui/screens/`): pinned Home Hero Stage with Continue Playing & Console Decks ribbons, platform-tinted Library spotlight, trigger-flanked Apps/Streaming bars, grouped Settings configuration deck, Companion diorama inspector & Ignition launch bar, and directional hub/blade transitions.
   - `ConsoleSoundEffects` (`ui/audio/`): pure-Kotlin `ConsoleWaveforms` procedural foley synthesizer and non-blocking `ConsoleUiSoundPlayer` (`MODE_STATIC` `AudioTrack`, auto-muted at media volume `0`).
 
+### Pass 4A — Library Power Tools, Dual-Screen Companion & Emulator Workflows (Implemented in `v0.1.0-alpha.8`)
+- Additive Room migration `v1 → v2` (`LauncherDatabase.MIGRATION_1_2`) adding per-game metadata columns (`customTitle`, `isHidden`, `overrideEmulatorProfileId`, `overrideRetroArchCore`, `discUrisJson`, `raGameIdOverride`, `guideUriOverride`, `guideBookmarkPage`, `notes`), `emulator_profiles.isCustom`, `app_shortcuts.playTimeMinutes`, plus `collections` and `collection_items` tables.
+- `LibraryQueryEngine` & `MultiDiscGrouper` (`core/system/`): sorting, filtering (including Hidden visibility), smart collections (`All Favorites`, `Recently Played`, `Never Played`), custom collections, ranked cross-library search, and multi-disc / `.m3u` collapsing with disc selection.
+- `GuideDocumentLoader` (`core/system/`): zero-permission SAF manual/walkthrough discovery (`manuals/`, `guides/`, per-game override) with `PdfRenderer` page viewer, scroll bookmarks, and `.txt`/`.md` reading.
+- `HttpRetroAchievementsClient` (`data/remote/impl/`): cached per-console catalog matching, manual RA Game ID override, and on-demand trophy checklist refresh (zero background polling).
+- `EmulatorPresetCatalog` / `EmulatorLauncher` (`core/system/`): per-game emulator & RetroArch core overrides, `SimpleJson`-backed `EmulatorLaunchMeta`, `STRATEGY_CUSTOM`, and Settings Custom Emulator Builder.
+- `LauncherBackupManager` (`core/system/`): upgraded to **schema v2** (backwards-compatible with v1 backups; includes collections, custom emulators, app play time, and per-game metadata; API keys and tokens excluded).
+- `CompanionScreen` (`ui/screens/`): live In-Game session banner with Home return and 6 touch tabs (`Desk`, `Trophies`, `Guide`, `Search`, `Notes`, `Quick`).
+
+### Pass 4B — Richer Media, Themes/Soundscapes & Save Backup (Next)
+- Clear logos, screenshots/fanart, cancellable bulk scrape queue, local image picker, and Hero Stage video preview snaps (`videos/`).
+- Built-in theme packs, UI sound packs & SFX volume slider, opt-in Ambient BGM loop, layout density presets, and SAF save folder ZIP snapshots.
+
 ---
 
 Before adding a feature, check ARCHITECTURE.md and keep each change inside the right layer and pass.

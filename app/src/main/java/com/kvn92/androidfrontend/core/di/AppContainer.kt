@@ -10,6 +10,7 @@ import com.kvn92.androidfrontend.core.system.AndroidSystemBridge
 import com.kvn92.androidfrontend.core.system.ChangelogParser
 import com.kvn92.androidfrontend.core.system.EmulatorLauncher
 import com.kvn92.androidfrontend.core.system.EmulatorPresetCatalog
+import com.kvn92.androidfrontend.core.system.GuideDocumentLoader
 import com.kvn92.androidfrontend.core.system.LauncherBackupManager
 import com.kvn92.androidfrontend.core.system.PlaySessionTracker
 import com.kvn92.androidfrontend.core.system.SafRomScanner
@@ -88,6 +89,7 @@ class AppContainer(context: Context) {
     val inputRouter = ControllerInputRouter()
     val systemBridge = AndroidSystemBridge(appContext)
     val dualScreenEngine = DualScreenEngine(appContext)
+    val guideDocumentLoader = GuideDocumentLoader(appContext)
 
     val safRomScanner = SafRomScanner(
         context = appContext,
@@ -102,14 +104,16 @@ class AppContainer(context: Context) {
         consoleCatalog = consoleCatalog
     )
     val playSessionTracker = PlaySessionTracker(
-        gameDao = database.gameDao()
+        gameDao = database.gameDao(),
+        shortcutDao = database.shortcutDao()
     )
     val backupManager = LauncherBackupManager(
         context = appContext,
         preferencesDataSource = preferencesDataSource,
         gameDao = database.gameDao(),
         emulatorProfileDao = database.emulatorProfileDao(),
-        shortcutDao = database.shortcutDao()
+        shortcutDao = database.shortcutDao(),
+        collectionDao = database.collectionDao()
     )
 
     val sessionCoordinator = LauncherSessionCoordinator(
@@ -126,6 +130,9 @@ class AppContainer(context: Context) {
             consoleDao = database.consoleDao(),
             gameDao = database.gameDao(),
             emulatorProfileDao = database.emulatorProfileDao(),
+            collectionDao = database.collectionDao(),
+            shortcutDao = database.shortcutDao(),
+            systemBridge = systemBridge,
             preferencesDataSource = preferencesDataSource,
             emulatorLauncher = emulatorLauncher,
             playSessionTracker = playSessionTracker,
@@ -144,12 +151,14 @@ class AppContainer(context: Context) {
             gameDao = database.gameDao(),
             shortcutDao = database.shortcutDao(),
             emulatorProfileDao = database.emulatorProfileDao(),
+            collectionDao = database.collectionDao(),
             preferencesDataSource = preferencesDataSource,
             emulatorLauncher = emulatorLauncher,
             playSessionTracker = playSessionTracker,
             rommClient = rommClient,
             retroAchievementsClient = retroAchievementsClient,
-            onOpenConsoleInLibrary = { consoleId -> libraryViewModel.openConsole(consoleId) }
+            onOpenConsoleInLibrary = { consoleId -> libraryViewModel.openConsole(consoleId) },
+            onOpenCollectionInLibrary = { collectionId -> libraryViewModel.openCustomCollection(collectionId) }
         )
     }
 
@@ -158,7 +167,9 @@ class AppContainer(context: Context) {
             coordinator = sessionCoordinator,
             haptics = haptics,
             systemBridge = systemBridge,
-            shortcutDao = database.shortcutDao()
+            shortcutDao = database.shortcutDao(),
+            collectionDao = database.collectionDao(),
+            playSessionTracker = playSessionTracker
         )
     }
 
@@ -175,7 +186,13 @@ class AppContainer(context: Context) {
             coordinator = sessionCoordinator,
             systemBridge = systemBridge,
             dualScreenEngine = dualScreenEngine,
-            retroAchievementsClient = retroAchievementsClient
+            retroAchievementsClient = retroAchievementsClient,
+            playSessionTracker = playSessionTracker,
+            guideDocumentLoader = guideDocumentLoader,
+            preferencesDataSource = preferencesDataSource,
+            consoleDao = database.consoleDao(),
+            gameDao = database.gameDao(),
+            shortcutDao = database.shortcutDao()
         )
     }
 

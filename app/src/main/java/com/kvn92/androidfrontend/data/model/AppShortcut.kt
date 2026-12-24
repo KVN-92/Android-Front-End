@@ -9,5 +9,6 @@ data class AppShortcut(
     val label: String,
     val isGame: Boolean,
     val isPinnedToHome: Boolean = false,
-    val lastLaunchedEpochMs: Long? = null
+    val lastLaunchedEpochMs: Long? = null,
+    val playTimeMinutes: Int = 0
 )

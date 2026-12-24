@@ -4,11 +4,16 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+import com.kvn92.androidfrontend.data.local.dao.CollectionDao
 import com.kvn92.androidfrontend.data.local.dao.ConsoleDao
 import com.kvn92.androidfrontend.data.local.dao.EmulatorProfileDao
 import com.kvn92.androidfrontend.data.local.dao.GameDao
 import com.kvn92.androidfrontend.data.local.dao.ShortcutDao
 import com.kvn92.androidfrontend.data.local.entity.AppShortcutEntity
+import com.kvn92.androidfrontend.data.local.entity.CollectionEntity
+import com.kvn92.androidfrontend.data.local.entity.CollectionItemEntity
 import com.kvn92.androidfrontend.data.local.entity.ConsoleEntity
 import com.kvn92.androidfrontend.data.local.entity.EmulatorProfileEntity
 import com.kvn92.androidfrontend.data.local.entity.GameEntity
@@ -20,9 +25,11 @@ import com.kvn92.androidfrontend.data.local.entity.StreamShortcutEntity
         GameEntity::class,
         EmulatorProfileEntity::class,
         AppShortcutEntity::class,
-        StreamShortcutEntity::class
+        StreamShortcutEntity::class,
+        CollectionEntity::class,
+        CollectionItemEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class LauncherDatabase : RoomDatabase() {
@@ -30,15 +37,48 @@ abstract class LauncherDatabase : RoomDatabase() {
     abstract fun gameDao(): GameDao
     abstract fun emulatorProfileDao(): EmulatorProfileDao
     abstract fun shortcutDao(): ShortcutDao
+    abstract fun collectionDao(): CollectionDao
 
     companion object {
         private const val DATABASE_NAME = "console_frontend.db"
+
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE games ADD COLUMN customTitle TEXT")
+                db.execSQL("ALTER TABLE games ADD COLUMN isHidden INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE games ADD COLUMN overrideEmulatorProfileId TEXT")
+                db.execSQL("ALTER TABLE games ADD COLUMN overrideRetroArchCore TEXT")
+                db.execSQL("ALTER TABLE games ADD COLUMN discUrisJson TEXT NOT NULL DEFAULT '[]'")
+                db.execSQL("ALTER TABLE games ADD COLUMN raGameIdOverride TEXT")
+                db.execSQL("ALTER TABLE games ADD COLUMN guideUriOverride TEXT")
+                db.execSQL("ALTER TABLE games ADD COLUMN guideBookmarkPage INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE games ADD COLUMN notes TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE emulator_profiles ADD COLUMN isCustom INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE app_shortcuts ADD COLUMN playTimeMinutes INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS collections (" +
+                        "id TEXT NOT NULL PRIMARY KEY, " +
+                        "name TEXT NOT NULL, " +
+                        "isPinnedToHome INTEGER NOT NULL DEFAULT 0, " +
+                        "createdAtEpochMs INTEGER NOT NULL DEFAULT 0)"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS collection_items (" +
+                        "collectionId TEXT NOT NULL, " +
+                        "itemKey TEXT NOT NULL, " +
+                        "addedAtEpochMs INTEGER NOT NULL DEFAULT 0, " +
+                        "PRIMARY KEY(collectionId, itemKey))"
+                )
+            }
+        }
 
         fun create(context: Context): LauncherDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
                 LauncherDatabase::class.java,
                 DATABASE_NAME
-            ).build()
+            )
+                .addMigrations(MIGRATION_1_2)
+                .build()
     }
 }

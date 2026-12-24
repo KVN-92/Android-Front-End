@@ -11,7 +11,9 @@ import com.kvn92.androidfrontend.core.input.ControllerCommand
 import com.kvn92.androidfrontend.core.input.HapticFeedbackController
 import com.kvn92.androidfrontend.core.system.AndroidSystemBridge
 import com.kvn92.androidfrontend.core.system.ChangelogParser
+import com.kvn92.androidfrontend.core.system.EmulatorLaunchMeta
 import com.kvn92.androidfrontend.core.system.EmulatorLauncher
+import com.kvn92.androidfrontend.core.system.InstalledAppInfo
 import com.kvn92.androidfrontend.core.system.LauncherBackupManager
 import com.kvn92.androidfrontend.core.system.SafRomScanner
 import com.kvn92.androidfrontend.core.system.SystemStatusSnapshot
@@ -22,6 +24,7 @@ import com.kvn92.androidfrontend.data.local.dao.EmulatorProfileDao
 import com.kvn92.androidfrontend.data.local.dao.GameDao
 import com.kvn92.androidfrontend.data.local.entity.EmulatorProfileEntity
 import com.kvn92.androidfrontend.data.local.entity.toModel
+import com.kvn92.androidfrontend.data.model.EmulatorProfile
 import com.kvn92.androidfrontend.data.model.FocusedItemPreview
 import com.kvn92.androidfrontend.data.model.LauncherHub
 import com.kvn92.androidfrontend.data.model.ScreenModePreference
@@ -40,6 +43,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.UUID
 
 enum class SettingsRow(val title: String) {
     SCREEN_MODE("Display Mode"),
@@ -69,7 +73,8 @@ data class EmulatorOptionUi(
     val profileId: String,
     val displayName: String,
     val packageName: String,
-    val isInstalled: Boolean
+    val isInstalled: Boolean,
+    val isCustom: Boolean = false
 )
 
 data class ConsoleEmulatorAssignment(
@@ -109,7 +114,10 @@ data class SettingsUiState(
     val artworkCacheLabel: String = "0 cached",
     val updateState: UpdateFlowState = UpdateFlowState.Idle,
     val consoleEmulatorRows: List<ConsoleEmulatorAssignment> = emptyList(),
+    val customEmulators: List<EmulatorProfile> = emptyList(),
+    val installedAppsForPicker: List<InstalledAppInfo> = emptyList(),
     val showEmulatorDialog: Boolean = false,
+    val showCustomEmulatorDialog: Boolean = false,
     val emulatorDialogFocusedIndex: Int = 0,
     val showSteamGridKeyDialog: Boolean = false,
     val showRommDialog: Boolean = false,
@@ -157,7 +165,8 @@ class SettingsViewModel(
                 emulatorProfileDao.observeAll()
             ) { prefs, display, status, updateState, profiles ->
                 val assignments = buildEmulatorAssignments(profiles)
-                CombinedSettingsData(prefs, display, status, updateState, assignments)
+                val customList = profiles.filter { it.isCustom }.map { it.toModel() }
+                CombinedSettingsData(prefs, display, status, updateState, assignments, customList)
             }.collect { data ->
                 _uiState.update { current ->
                     val safeEmuIdx = if (data.assignments.isNotEmpty()) {
@@ -172,6 +181,7 @@ class SettingsViewModel(
                         pass2ServicesConnected = remoteServices.connectedCount,
                         updateState = data.updateState,
                         consoleEmulatorRows = data.assignments,
+                        customEmulators = data.customEmulators,
                         emulatorDialogFocusedIndex = safeEmuIdx
                     )
                 }
@@ -202,6 +212,10 @@ class SettingsViewModel(
 
     override fun onBack(): Boolean {
         val state = _uiState.value
+        if (state.showCustomEmulatorDialog) {
+            dismissCustomEmulatorDialog()
+            return true
+        }
         if (state.showEmulatorDialog) {
             dismissEmulatorDialog()
             return true
@@ -223,7 +237,7 @@ class SettingsViewModel(
 
     override fun onDirectionOrConfirm(command: ControllerCommand) {
         val state = _uiState.value
-        if (state.showSteamGridKeyDialog || state.showRommDialog || state.showRaDialog) return
+        if (state.showCustomEmulatorDialog || state.showSteamGridKeyDialog || state.showRommDialog || state.showRaDialog) return
 
         if (state.showEmulatorDialog) {
             handleEmulatorDialogCommand(command)
@@ -272,7 +286,7 @@ class SettingsViewModel(
 
     override fun onSecondaryAction(command: ControllerCommand) {
         val state = _uiState.value
-        if (state.showEmulatorDialog || state.showSteamGridKeyDialog || state.showRommDialog || state.showRaDialog) return
+        if (state.showCustomEmulatorDialog || state.showEmulatorDialog || state.showSteamGridKeyDialog || state.showRommDialog || state.showRaDialog) return
 
         val rows = SettingsRow.entries
         val idx = state.focusedIndex
@@ -619,6 +633,70 @@ class SettingsViewModel(
         _uiState.update { it.copy(showEmulatorDialog = false) }
     }
 
+    fun openCustomEmulatorDialog() {
+        _uiState.update { it.copy(showCustomEmulatorDialog = true) }
+        viewModelScope.launch {
+            val installed = systemBridge.loadInstalledApps()
+            _uiState.update { it.copy(installedAppsForPicker = installed) }
+        }
+    }
+
+    fun dismissCustomEmulatorDialog() {
+        _uiState.update { it.copy(showCustomEmulatorDialog = false) }
+    }
+
+    fun saveCustomEmulator(
+        consoleId: String,
+        displayName: String,
+        packageName: String,
+        activityName: String,
+        launchAction: String,
+        uriExtraKey: String,
+        setAsDefault: Boolean
+    ) {
+        val cleanName = displayName.trim()
+        val cleanPkg = packageName.trim()
+        if (cleanName.isEmpty() || cleanPkg.isEmpty()) {
+            coordinator.postMessage("Enter both an emulator name and package name.")
+            return
+        }
+        val cleanConsole = consoleId.lowercase().trim()
+        val cleanAction = launchAction.trim().ifEmpty { "android.intent.action.VIEW" }
+        val extraJson = EmulatorLaunchMeta(
+            strategy = EmulatorLaunchMeta.STRATEGY_CUSTOM,
+            customUriExtraKey = uriExtraKey.trim().takeIf { it.isNotEmpty() }
+        ).toJson()
+        val id = "custom_${cleanConsole}_${UUID.randomUUID().toString().take(6)}"
+
+        _uiState.update { it.copy(showCustomEmulatorDialog = false) }
+        viewModelScope.launch {
+            emulatorProfileDao.upsert(
+                EmulatorProfileEntity(
+                    id = id,
+                    consoleId = cleanConsole,
+                    displayName = cleanName,
+                    packageName = cleanPkg,
+                    activityName = activityName.trim().takeIf { it.isNotEmpty() },
+                    launchAction = cleanAction,
+                    extraArgsJson = extraJson,
+                    isDefault = false,
+                    isCustom = true
+                )
+            )
+            if (setAsDefault) {
+                emulatorProfileDao.setDefaultForConsole(cleanConsole, id)
+            }
+            coordinator.postMessage("Saved custom emulator '$cleanName'.")
+        }
+    }
+
+    fun deleteCustomEmulator(profileId: String) {
+        viewModelScope.launch {
+            emulatorProfileDao.deleteById(profileId)
+            coordinator.postMessage("Removed custom emulator.")
+        }
+    }
+
     fun saveSteamGridDbApiKey(apiKey: String) {
         viewModelScope.launch {
             preferencesDataSource.setSteamGridDbApiKey(apiKey)
@@ -712,7 +790,8 @@ class SettingsViewModel(
                     profileId = entity.id,
                     displayName = entity.displayName,
                     packageName = entity.packageName,
-                    isInstalled = emulatorLauncher.isPackageInstalled(entity.packageName)
+                    isInstalled = emulatorLauncher.isPackageInstalled(entity.packageName),
+                    isCustom = entity.isCustom
                 )
             }
             val selectedEntity = consoleProfiles.firstOrNull { it.isDefault } ?: consoleProfiles.first()
@@ -762,8 +841,8 @@ class SettingsViewModel(
                 "Optional: add a SteamGridDB API key for additional hero banners and covers."
             }
             SettingsRow.CLEAR_ARTWORK_CACHE -> "Remove locally cached artwork images (${state.artworkCacheLabel})."
-            SettingsRow.BACKUP_EXPORT -> "Save settings, emulator picks, favorites, and play time as JSON (API keys excluded)."
-            SettingsRow.BACKUP_RESTORE -> "Restore a saved JSON backup without overwriting your API keys."
+            SettingsRow.BACKUP_EXPORT -> "Save settings, collections, custom emulators, notes, favorites, and play time as JSON (API keys excluded)."
+            SettingsRow.BACKUP_RESTORE -> "Restore a saved v1 or v2 JSON backup without overwriting your API keys."
             SettingsRow.CHECK_UPDATES -> "Check GitHub Releases for a newer signed Console Front-End APK."
             SettingsRow.INCLUDE_PRERELEASES -> "Include alpha pre-release builds when checking for updates."
             SettingsRow.WHATS_NEW -> "Read release notes for v${state.versionName} offline anytime."
@@ -787,6 +866,7 @@ class SettingsViewModel(
         val display: DisplayEnvironmentState,
         val status: SystemStatusSnapshot,
         val updateState: UpdateFlowState,
-        val assignments: List<ConsoleEmulatorAssignment>
+        val assignments: List<ConsoleEmulatorAssignment>,
+        val customEmulators: List<EmulatorProfile>
     )
 }

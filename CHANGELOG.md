@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [v0.1.0-alpha.8] - 2026-12-23
+
+- Added **Collections** at the top of Library with automatic smart lists (*All Favorites*, *Recently Played*, *Never Played*) and custom playlists you can create, delete, and pin to Home (supporting both ROMs and Android games/apps).
+- Added **Cross-Library Search** (`L3` or Search tab) spanning consoles, games, and Android apps — opening a touch search tab on Screen 2 in dual-screen mode and a clean search overlay on single-screen devices.
+- Added **Sort & Filter** (`L2` / `R2`), **Batch Multi-Select** (`R3` to hide, scrape artwork, or add multiple games to a collection at once), and **Multi-Disc Grouping** that collapses Disc 1/2/3 and `.m3u` sets into one card with a disc picker.
+- Added a unified **Per-Game Options Menu (`X`)** for Launch / Choose Disc, Favorite (`Y` stays instant toggle), per-game emulator or RetroArch core override, collections, cover art lookup, local manual attachment, custom display title, RetroAchievements Game ID override, scratchpad notes, and hide/unhide.
+- Upgraded **Screen 2 Companion** into a 6-tab live desk (*Desk*, *Trophies*, *Guide*, *Search*, *Notes*, *Quick*) with a live In-Game session banner and one-tap Home button, an on-demand RetroAchievements trophy checklist, an offline PDF/TXT/MD manuals reader (from `manuals/` or `guides/` with saved PDF page bookmarks), and per-game notes.
+- Added a **Custom Emulator Builder** inside Settings → Emulator Profiles so you can register any installed Android app and launch action without losing it on future preset refreshes, plus Home pinning and play-time tracking for Android games and apps.
+- Upgraded **Room storage (`v1 → v2`)** with seamless additive migrations and upgraded **JSON Backup to schema v2** (still backwards-compatible with v1 backups and still excluding all API keys and tokens).
+
 ## [v0.1.0-alpha.7] - 2026-12-23
 
 - Redesigned every launcher screen with an art-first console look: deep obsidian glass surfaces, subtle flowing wave backdrops tinted to the active system or game art, and cleaner display and status typography.

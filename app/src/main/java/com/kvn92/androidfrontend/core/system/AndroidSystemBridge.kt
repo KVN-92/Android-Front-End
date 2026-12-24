@@ -131,7 +131,8 @@ class AndroidSystemBridge(
 
     suspend fun loadInstalledApps(
         recentLaunchMap: Map<String, Long> = emptyMap(),
-        pinnedPackages: Set<String> = emptySet()
+        pinnedPackages: Set<String> = emptySet(),
+        playTimeMap: Map<String, Int> = emptyMap()
     ): List<InstalledAppInfo> = withContext(Dispatchers.IO) {
         val intent = Intent(Intent.ACTION_MAIN).apply {
             addCategory(Intent.CATEGORY_LAUNCHER)
@@ -162,7 +163,8 @@ class AndroidSystemBridge(
                         label = label,
                         isGame = isGame,
                         isPinnedToHome = pkg in pinnedPackages,
-                        lastLaunchedEpochMs = recentLaunchMap[pkg]
+                        lastLaunchedEpochMs = recentLaunchMap[pkg],
+                        playTimeMinutes = playTimeMap[pkg] ?: 0
                     ),
                     icon = icon
                 )
@@ -370,6 +372,27 @@ class AndroidSystemBridge(
             treeUri,
             Intent.FLAG_GRANT_READ_URI_PERMISSION
         )
+        true
+    }.getOrDefault(false)
+
+    fun persistSafDocumentReadPermission(uri: Uri): Boolean = runCatching {
+        context.contentResolver.takePersistableUriPermission(
+            uri,
+            Intent.FLAG_GRANT_READ_URI_PERMISSION
+        )
+        true
+    }.getOrDefault(false)
+
+    fun bringLauncherHome(): Boolean = runCatching {
+        val homeIntent = Intent().apply {
+            component = ComponentName(context.packageName, "${context.packageName}.MainActivity")
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                    Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+            )
+        }
+        context.startActivity(homeIntent)
         true
     }.getOrDefault(false)
 

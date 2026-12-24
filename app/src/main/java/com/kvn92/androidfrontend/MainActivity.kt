@@ -26,6 +26,7 @@ import com.kvn92.androidfrontend.core.display.LauncherOrientationPolicy
 import com.kvn92.androidfrontend.data.model.ActiveScreenMode
 import com.kvn92.androidfrontend.ui.screens.LauncherRootScaffold
 import com.kvn92.androidfrontend.ui.theme.ConsoleLauncherTheme
+import com.kvn92.androidfrontend.viewmodel.LibraryUiEffect
 import com.kvn92.androidfrontend.viewmodel.SettingsUiEffect
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -37,6 +38,7 @@ import kotlinx.coroutines.launch
  */
 class MainActivity : ComponentActivity() {
     private val container get() = (application as ConsoleLauncherApp).container
+    private var pendingGuideGameId: String? = null
 
     private val defaultHomeLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -69,6 +71,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val guideFilePickerLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        val targetGameId = pendingGuideGameId
+        pendingGuideGameId = null
+        if (uri != null && !targetGameId.isNullOrBlank()) {
+            container.systemBridge.persistSafDocumentReadPermission(uri)
+            container.libraryViewModel.attachLocalGuide(targetGameId, uri.toString())
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -80,6 +93,22 @@ class MainActivity : ComponentActivity() {
                 val attrs = window.attributes
                 attrs.screenBrightness = override ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
                 window.attributes = attrs
+            }
+        }
+
+        lifecycleScope.launch {
+            container.libraryViewModel.effects.collect { effect ->
+                when (effect) {
+                    is LibraryUiEffect.LaunchGuideFilePicker -> {
+                        pendingGuideGameId = effect.gameId
+                        runCatching {
+                            guideFilePickerLauncher.launch(arrayOf("application/pdf", "text/plain", "text/markdown", "*/*"))
+                        }.onFailure {
+                            pendingGuideGameId = null
+                            container.sessionCoordinator.postMessage("Document picker unavailable on this device.")
+                        }
+                    }
+                }
             }
         }
 

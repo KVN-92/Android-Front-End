@@ -1,6 +1,8 @@
 package com.kvn92.androidfrontend
 
 import com.kvn92.androidfrontend.core.system.BackupAppShortcut
+import com.kvn92.androidfrontend.core.system.BackupCollection
+import com.kvn92.androidfrontend.core.system.BackupCustomEmulator
 import com.kvn92.androidfrontend.core.system.BackupGameMetadata
 import com.kvn92.androidfrontend.core.system.BackupPreferencesSnapshot
 import com.kvn92.androidfrontend.core.system.LauncherBackupCodec
@@ -13,11 +15,11 @@ import org.junit.Test
 class BackupCodecTest {
 
     @Test
-    fun roundTripsBackupAndExcludesSecrets() {
+    fun roundTripsV2BackupWithCollectionsCustomEmulatorsAndZeroSecrets() {
         val payload = LauncherBackupPayload(
-            schemaVersion = 1,
+            schemaVersion = 2,
             exportedAtEpochMs = 1766520000000L,
-            appVersionName = "0.1.0-alpha.6",
+            appVersionName = "0.1.0-alpha.8",
             preferences = BackupPreferencesSnapshot(
                 screenMode = "AUTO",
                 swapDisplays = true,
@@ -27,7 +29,7 @@ class BackupCodecTest {
                 rommBaseUrl = "https://romm.example.com",
                 raUsername = "PlayerOne"
             ),
-            emulatorDefaults = mapOf("snes" to "snes_ra64", "psx" to "psx_duckstation"),
+            emulatorDefaults = mapOf("snes" to "snes_ra64", "psx" to "custom_psx_1"),
             games = listOf(
                 BackupGameMetadata(
                     id = "snes_abc",
@@ -37,7 +39,13 @@ class BackupCodecTest {
                     playTimeMinutes = 145,
                     lastPlayedEpochMs = 1766510000000L,
                     description = "Classic RPG",
-                    releaseYear = 1995
+                    releaseYear = 1995,
+                    customTitle = "Chrono Trigger (Director Cut)",
+                    isHidden = false,
+                    overrideEmulatorProfileId = "snes_ra64",
+                    overrideRetroArchCore = "bsnes",
+                    raGameIdOverride = "319",
+                    notes = "Bring Epoch to 1999 A.D."
                 )
             ),
             appShortcuts = listOf(
@@ -47,7 +55,29 @@ class BackupCodecTest {
                     label = "Steam Link",
                     isGame = false,
                     isPinnedToHome = true,
-                    lastLaunchedEpochMs = 1766500000000L
+                    lastLaunchedEpochMs = 1766500000000L,
+                    playTimeMinutes = 65
+                )
+            ),
+            collections = listOf(
+                BackupCollection(
+                    id = "col_rpg",
+                    name = "Best RPGs",
+                    isPinnedToHome = true,
+                    createdAtEpochMs = 1766505000000L,
+                    itemKeys = listOf("game:snes_abc", "app:com.valvesoftware.steamlink")
+                )
+            ),
+            customEmulators = listOf(
+                BackupCustomEmulator(
+                    id = "custom_psx_1",
+                    consoleId = "psx",
+                    displayName = "My PSX Emu",
+                    packageName = "org.example.psx",
+                    activityName = "org.example.psx.Main",
+                    launchAction = "android.intent.action.VIEW",
+                    extraArgsJson = """{"strategy":"CUSTOM","customUriExtraKey":"ROM"}""",
+                    isDefault = true
                 )
             )
         )
@@ -59,6 +89,47 @@ class BackupCodecTest {
 
         val decoded = LauncherBackupCodec.decode(encoded).getOrThrow()
         assertEquals(payload, decoded)
+    }
+
+    @Test
+    fun decodesLegacyV1BackupCleanly() {
+        val v1Json = """
+            {
+              "schemaVersion": 1,
+              "exportedAtEpochMs": 1766520000000,
+              "appVersionName": "0.1.0-alpha.6",
+              "preferences": {
+                "screenMode": "AUTO",
+                "swapDisplays": false,
+                "showPreviewPlaceholders": true,
+                "hapticsEnabled": true,
+                "includePrereleases": true,
+                "rommBaseUrl": "https://romm.example.com",
+                "raUsername": "OldUser"
+              },
+              "emulatorDefaults": {"snes": "snes_ra64"},
+              "games": [
+                {
+                  "id": "snes_1",
+                  "consoleId": "snes",
+                  "title": "Super Metroid",
+                  "isFavorite": true,
+                  "playTimeMinutes": 90,
+                  "lastPlayedEpochMs": 1766500000000,
+                  "description": "SNES Classic",
+                  "releaseYear": 1994
+                }
+              ],
+              "appShortcuts": []
+            }
+        """.trimIndent()
+
+        val decoded = LauncherBackupCodec.decode(v1Json).getOrThrow()
+        assertEquals(1, decoded.schemaVersion)
+        assertEquals("Super Metroid", decoded.games.single().title)
+        assertEquals("", decoded.games.single().notes)
+        assertTrue(decoded.collections.isEmpty())
+        assertTrue(decoded.customEmulators.isEmpty())
     }
 
     @Test

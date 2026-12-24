@@ -2,11 +2,16 @@ package com.kvn92.androidfrontend
 
 import com.kvn92.androidfrontend.core.system.PlaySessionTracker
 import com.kvn92.androidfrontend.data.local.dao.GameDao
+import com.kvn92.androidfrontend.data.local.dao.ShortcutDao
+import com.kvn92.androidfrontend.data.local.entity.AppShortcutEntity
 import com.kvn92.androidfrontend.data.local.entity.GameEntity
+import com.kvn92.androidfrontend.data.local.entity.StreamShortcutEntity
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class PlaySessionTrackerTest {
@@ -22,6 +27,13 @@ class PlaySessionTrackerTest {
         override suspend fun getById(gameId: String): GameEntity? = null
         override suspend fun upsertAll(games: List<GameEntity>) = Unit
         override suspend fun setFavorite(gameId: String, isFavorite: Boolean) = Unit
+        override suspend fun setHidden(gameId: String, isHidden: Boolean) = Unit
+        override suspend fun setCustomTitle(gameId: String, customTitle: String?) = Unit
+        override suspend fun setEmulatorOverride(gameId: String, profileId: String?, retroArchCore: String?) = Unit
+        override suspend fun setRaGameIdOverride(gameId: String, raGameId: String?) = Unit
+        override suspend fun setGuideOverride(gameId: String, guideUri: String?, bookmarkPage: Int) = Unit
+        override suspend fun setGuideBookmark(gameId: String, bookmarkPage: Int) = Unit
+        override suspend fun setNotes(gameId: String, notes: String) = Unit
         override suspend fun recordLaunched(gameId: String, timestampMs: Long) {
             lastLaunchedGameId = gameId
             lastLaunchedTs = timestampMs
@@ -38,8 +50,32 @@ class PlaySessionTrackerTest {
             playTimeMinutes: Int,
             lastPlayedEpochMs: Long?
         ) = Unit
+        override suspend fun restorePass4Metadata(
+            gameId: String,
+            customTitle: String?,
+            isHidden: Boolean,
+            overrideEmulatorProfileId: String?,
+            overrideRetroArchCore: String?,
+            raGameIdOverride: String?,
+            notes: String
+        ) = Unit
         override suspend fun deleteNotIn(keepIds: List<String>) = Unit
         override suspend fun deleteAll() = Unit
+    }
+
+    private class FakeShortcutDao : ShortcutDao {
+        val addedAppMinutes = mutableMapOf<String, Int>()
+        override fun observeAppShortcuts(): Flow<List<AppShortcutEntity>> = MutableStateFlow(emptyList())
+        override suspend fun getAppShortcutsOnce(): List<AppShortcutEntity> = emptyList()
+        override suspend fun upsertAppShortcut(shortcut: AppShortcutEntity) = Unit
+        override suspend fun upsertAppShortcuts(shortcuts: List<AppShortcutEntity>) = Unit
+        override suspend fun recordAppLaunch(packageName: String, timestampMs: Long) = Unit
+        override suspend fun setPinnedToHome(packageName: String, pinned: Boolean) = Unit
+        override suspend fun addAppPlayTime(packageName: String, deltaMinutes: Int, timestampMs: Long) {
+            addedAppMinutes[packageName] = (addedAppMinutes[packageName] ?: 0) + deltaMinutes
+        }
+        override fun observeStreamShortcuts(): Flow<List<StreamShortcutEntity>> = MutableStateFlow(emptyList())
+        override suspend fun upsertStreamShortcuts(shortcuts: List<StreamShortcutEntity>) = Unit
     }
 
     @Test
@@ -48,10 +84,14 @@ class PlaySessionTrackerTest {
         val dao = FakeGameDao()
         val tracker = PlaySessionTracker(gameDao = dao, clockMs = { fakeClock })
 
+        assertNull(tracker.activeSession.value)
+
         // < 30s adds 0 minutes
         tracker.onGameLaunched("snes_1", "Chrono Trigger")
+        assertNotNull(tracker.activeSession.value)
         fakeClock += 29_000L
         assertEquals(0, tracker.finishActiveSessionIfAny())
+        assertNull(tracker.activeSession.value)
         assertEquals(null, dao.addedMinutes["snes_1"])
 
         // 45s rounds to 1 minute
@@ -69,5 +109,21 @@ class PlaySessionTrackerTest {
         // Calling finish again with no active session is a no-op
         assertEquals(0, tracker.finishActiveSessionIfAny())
         assertEquals(4, dao.addedMinutes["snes_1"])
+    }
+
+    @Test
+    fun tracksNativeAppPlayTimeAndLiveSessionState() = runTest {
+        var fakeClock = 5_000L
+        val gameDao = FakeGameDao()
+        val shortcutDao = FakeShortcutDao()
+        val tracker = PlaySessionTracker(gameDao = gameDao, shortcutDao = shortcutDao, clockMs = { fakeClock })
+
+        tracker.onAppLaunched("com.example.game", "Indie Game")
+        assertEquals("com.example.game", tracker.activeSession.value?.appPackageName)
+        fakeClock += 125_000L
+        val minutes = tracker.finishActiveSessionIfAny()
+        assertEquals(2, minutes)
+        assertEquals(2, shortcutDao.addedAppMinutes["com.example.game"])
+        assertNull(tracker.activeSession.value)
     }
 }

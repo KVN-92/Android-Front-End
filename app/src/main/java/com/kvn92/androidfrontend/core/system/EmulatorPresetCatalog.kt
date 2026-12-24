@@ -1,20 +1,24 @@
 package com.kvn92.androidfrontend.core.system
 
+import com.kvn92.androidfrontend.core.json.SimpleJson
+import com.kvn92.androidfrontend.core.json.str
 import com.kvn92.androidfrontend.data.local.dao.EmulatorProfileDao
 import com.kvn92.androidfrontend.data.local.entity.EmulatorProfileEntity
 import com.kvn92.androidfrontend.data.model.EmulatorProfile
-import org.json.JSONObject
 
 data class EmulatorLaunchMeta(
     val strategy: String,
-    val retroArchCore: String? = null
+    val retroArchCore: String? = null,
+    val customUriExtraKey: String? = null
 ) {
-    fun toJson(): String = JSONObject().apply {
-        put("strategy", strategy)
-        if (!retroArchCore.isNullOrBlank()) {
-            put("retroArchCore", retroArchCore)
-        }
-    }.toString()
+    fun toJson(): String = SimpleJson.stringify(
+        linkedMapOf<String, Any?>(
+            "strategy" to strategy,
+            "retroArchCore" to retroArchCore?.takeIf { it.isNotBlank() },
+            "customUriExtraKey" to customUriExtraKey?.takeIf { it.isNotBlank() }
+        ),
+        pretty = false
+    )
 
     companion object {
         const val STRATEGY_RETROARCH = "RETROARCH"
@@ -22,13 +26,17 @@ data class EmulatorLaunchMeta(
         const val STRATEGY_DUCKSTATION = "DUCKSTATION"
         const val STRATEGY_AETHERSX2 = "AETHERSX2"
         const val STRATEGY_PPSSPP = "PPSSPP"
+        const val STRATEGY_CUSTOM = "CUSTOM"
         const val STRATEGY_GENERIC_VIEW = "GENERIC_VIEW"
 
+        @Suppress("UNCHECKED_CAST")
         fun fromJson(raw: String): EmulatorLaunchMeta = runCatching {
-            val obj = JSONObject(raw)
+            val obj = SimpleJson.parse(raw) as? Map<String, Any?>
+                ?: return@runCatching EmulatorLaunchMeta(STRATEGY_GENERIC_VIEW)
             EmulatorLaunchMeta(
-                strategy = obj.optString("strategy", STRATEGY_GENERIC_VIEW),
-                retroArchCore = obj.optString("retroArchCore").takeIf { it.isNotBlank() }
+                strategy = obj.str("strategy")?.takeIf { it.isNotBlank() } ?: STRATEGY_GENERIC_VIEW,
+                retroArchCore = obj.str("retroArchCore")?.takeIf { it.isNotBlank() },
+                customUriExtraKey = obj.str("customUriExtraKey")?.takeIf { it.isNotBlank() }
             )
         }.getOrDefault(EmulatorLaunchMeta(STRATEGY_GENERIC_VIEW))
     }
@@ -252,35 +260,61 @@ object EmulatorPresetCatalog {
         add(standalone("arcade_lemuroid", "arcade", "Lemuroid", PKG_LEMUROID))
     }
 
+    val retroArchCoresByConsole: Map<String, List<String>> = mapOf(
+        "nes" to listOf("nestopia", "fceumm", "mesen"),
+        "snes" to listOf("snes9x", "bsnes", "mesen-s", "snes9x2010"),
+        "n64" to listOf("mupen64plus_next_gles3", "parallel_n64"),
+        "gc" to listOf("dolphin"),
+        "wii" to listOf("dolphin"),
+        "gb" to listOf("gambatte", "sameboy", "mgba"),
+        "gbc" to listOf("gambatte", "sameboy", "mgba"),
+        "gba" to listOf("mgba", "vba_next", "gpsp"),
+        "nds" to listOf("melondsds", "desmume"),
+        "psx" to listOf("swanstation", "pcsx_rearmed", "beetle_psx_hw"),
+        "psp" to listOf("ppsspp"),
+        "sms" to listOf("genesis_plus_gx", "picodrive"),
+        "genesis" to listOf("genesis_plus_gx", "picodrive"),
+        "saturn" to listOf("yabasanshiro", "beetle_saturn"),
+        "dreamcast" to listOf("flycast"),
+        "arcade" to listOf("fbneo", "mame2003_plus")
+    )
+
     fun allPackageNames(): Set<String> = allPresets.mapTo(HashSet()) { it.packageName }
 
     fun presetsForConsole(consoleId: String): List<EmulatorProfile> =
         allPresets.filter { it.consoleId == consoleId.lowercase() }
 
+    fun coresForConsole(consoleId: String): List<String> =
+        retroArchCoresByConsole[consoleId.lowercase()].orEmpty()
+
     /**
      * Upserts curated presets into Room while preserving any existing user-selected
-     * default per console (or promoting the highest-priority installed emulator).
+     * default per console and all user-created custom emulator profiles (`isCustom = true`).
      */
     suspend fun syncProfilesToDatabase(
         installedPackages: Set<String>,
         emulatorProfileDao: EmulatorProfileDao
     ) {
-        val existingByConsole = emulatorProfileDao.getAllOnce().groupBy { it.consoleId }
+        val existingAll = emulatorProfileDao.getAllOnce()
+        val existingByConsole = existingAll.groupBy { it.consoleId }
         val presetsByConsole = allPresets.groupBy { it.consoleId }
 
         val merged = mutableListOf<EmulatorProfileEntity>()
         for ((consoleId, presets) in presetsByConsole) {
             val existing = existingByConsole[consoleId].orEmpty()
             val previousDefault = existing.firstOrNull { it.isDefault }
-            val keepPreviousDefault = previousDefault != null &&
+            val hasCustomDefault = previousDefault != null && previousDefault.isCustom
+
+            val keepPreviousPresetDefault = !hasCustomDefault &&
+                previousDefault != null &&
                 presets.any { it.id == previousDefault.id } &&
                 (previousDefault.packageName in installedPackages ||
                     presets.none { it.packageName in installedPackages })
 
-            val chosenDefaultId = if (keepPreviousDefault) {
-                previousDefault!!.id
-            } else {
-                presets.firstOrNull { it.packageName in installedPackages }?.id
+            val chosenDefaultId = when {
+                hasCustomDefault -> previousDefault!!.id
+                keepPreviousPresetDefault -> previousDefault!!.id
+                else -> presets.firstOrNull { it.packageName in installedPackages }?.id
                     ?: presets.first().id
             }
 
@@ -294,7 +328,8 @@ object EmulatorPresetCatalog {
                         activityName = preset.activityName,
                         launchAction = preset.launchAction,
                         extraArgsJson = preset.extraArgsJson,
-                        isDefault = preset.id == chosenDefaultId
+                        isDefault = preset.id == chosenDefaultId,
+                        isCustom = false
                     )
                 )
             }

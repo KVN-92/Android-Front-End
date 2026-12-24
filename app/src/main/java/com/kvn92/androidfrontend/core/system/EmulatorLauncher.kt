@@ -52,20 +52,40 @@ class EmulatorLauncher(
         return if (installedFallback != null) installedFallback to true else preferred to false
     }
 
-    suspend fun launchGame(game: GameItem): EmulatorLaunchResult {
-        val romUriString = game.romUri
+    suspend fun launchGame(game: GameItem, overrideRomUri: String? = null): EmulatorLaunchResult {
+        val romUriString = overrideRomUri?.takeIf { it.isNotBlank() } ?: game.romUri
         if (romUriString.isNullOrBlank()) {
-            return EmulatorLaunchResult.Failed("No ROM file path is linked to ${game.title}.")
+            return EmulatorLaunchResult.Failed("No ROM file path is linked to ${game.displayTitle}.")
         }
         val romUri = runCatching { Uri.parse(romUriString) }.getOrElse {
-            return EmulatorLaunchResult.Failed("The ROM link for ${game.title} is invalid.")
+            return EmulatorLaunchResult.Failed("The ROM link for ${game.displayTitle} is invalid.")
         }
 
         val consoleName = consoleCatalog.getSpecById(game.consoleId)?.info?.name
             ?: game.consoleId.uppercase()
         val profiles = emulatorProfileDao.getByConsole(game.consoleId.lowercase()).map { it.toModel() }
-        val installedProfile = profiles.firstOrNull { it.isDefault && isPackageInstalled(it.packageName) }
+
+        val installedOverride = game.overrideEmulatorProfileId?.let { overrideId ->
+            profiles.firstOrNull { it.id == overrideId && isPackageInstalled(it.packageName) }
+        }
+        val coreOverride = game.overrideRetroArchCore?.takeIf { it.isNotBlank() }
+        val baseProfile = installedOverride
+            ?: profiles.firstOrNull { it.isDefault && isPackageInstalled(it.packageName) }
             ?: profiles.firstOrNull { isPackageInstalled(it.packageName) }
+
+        val installedProfile = if (coreOverride != null && baseProfile != null) {
+            val baseMeta = EmulatorLaunchMeta.fromJson(baseProfile.extraArgsJson)
+            if (baseMeta.strategy == EmulatorLaunchMeta.STRATEGY_RETROARCH) {
+                baseProfile
+            } else {
+                profiles.firstOrNull {
+                    EmulatorLaunchMeta.fromJson(it.extraArgsJson).strategy == EmulatorLaunchMeta.STRATEGY_RETROARCH &&
+                        isPackageInstalled(it.packageName)
+                } ?: baseProfile
+            }
+        } else {
+            baseProfile
+        }
 
         if (installedProfile == null) {
             val suggestions = profiles.map { it.displayName }.distinct().take(3)
@@ -76,8 +96,19 @@ class EmulatorLauncher(
             )
         }
 
-        val meta = EmulatorLaunchMeta.fromJson(installedProfile.extraArgsJson)
-        val primaryIntent = buildPrimaryIntent(installedProfile, meta, romUri, game.title)
+        val rawMeta = EmulatorLaunchMeta.fromJson(installedProfile.extraArgsJson)
+        val meta = if (coreOverride != null && rawMeta.strategy == EmulatorLaunchMeta.STRATEGY_RETROARCH) {
+            rawMeta.copy(retroArchCore = coreOverride)
+        } else {
+            rawMeta
+        }
+        val launchLabel = if (coreOverride != null && meta.strategy == EmulatorLaunchMeta.STRATEGY_RETROARCH) {
+            "${installedProfile.displayName.substringBefore(" (")} ($coreOverride)"
+        } else {
+            installedProfile.displayName
+        }
+
+        val primaryIntent = buildPrimaryIntent(installedProfile, meta, romUri, game.displayTitle)
         grantUriSafely(installedProfile.packageName, romUri)
 
         val primaryStarted = runCatching {
@@ -87,7 +118,7 @@ class EmulatorLauncher(
 
         if (primaryStarted) {
             return EmulatorLaunchResult.Launched(
-                emulatorName = installedProfile.displayName,
+                emulatorName = launchLabel,
                 packageName = installedProfile.packageName
             )
         }
@@ -96,7 +127,7 @@ class EmulatorLauncher(
         val fallbackIntent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(romUri, "*/*")
             setPackage(installedProfile.packageName)
-            clipData = ClipData.newUri(context.contentResolver, game.title, romUri)
+            clipData = ClipData.newUri(context.contentResolver, game.displayTitle, romUri)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
 
@@ -107,13 +138,35 @@ class EmulatorLauncher(
 
         return if (fallbackStarted) {
             EmulatorLaunchResult.Launched(
-                emulatorName = installedProfile.displayName,
+                emulatorName = launchLabel,
                 packageName = installedProfile.packageName
             )
         } else {
             EmulatorLaunchResult.Failed(
-                "${installedProfile.displayName} could not open this ROM directly. Try launching it inside the emulator once to grant folder access."
+                "$launchLabel could not open this ROM directly. Try launching it inside the emulator once to grant folder access."
             )
+        }
+    }
+
+    fun resolveEffectiveEmulatorLabel(
+        game: GameItem,
+        profiles: List<EmulatorProfile>
+    ): String? {
+        val consoleProfiles = profiles.filter { it.consoleId == game.consoleId.lowercase() }
+        if (consoleProfiles.isEmpty()) return null
+        val chosen = game.overrideEmulatorProfileId?.let { id -> consoleProfiles.firstOrNull { it.id == id } }
+            ?: consoleProfiles.firstOrNull { it.isDefault }
+            ?: consoleProfiles.first()
+        val coreOverride = game.overrideRetroArchCore?.takeIf { it.isNotBlank() }
+        return if (coreOverride != null) {
+            val baseName = if (EmulatorLaunchMeta.fromJson(chosen.extraArgsJson).strategy == EmulatorLaunchMeta.STRATEGY_RETROARCH) {
+                chosen.displayName.substringBefore(" (")
+            } else {
+                "RetroArch"
+            }
+            "$baseName ($coreOverride)"
+        } else {
+            chosen.displayName
         }
     }
 
@@ -172,6 +225,22 @@ class EmulatorLauncher(
                     profile.activityName ?: "org.ppsspp.ppsspp.PpssppActivity"
                 )
                 data = romUri
+                clipData = clip
+                addFlags(baseFlags)
+            }
+            EmulatorLaunchMeta.STRATEGY_CUSTOM -> Intent(
+                profile.launchAction.ifBlank { Intent.ACTION_VIEW }
+            ).apply {
+                if (!profile.activityName.isNullOrBlank()) {
+                    component = ComponentName(profile.packageName, profile.activityName)
+                } else {
+                    setPackage(profile.packageName)
+                }
+                if (!meta.customUriExtraKey.isNullOrBlank()) {
+                    putExtra(meta.customUriExtraKey, romUri.toString())
+                } else {
+                    data = romUri
+                }
                 clipData = clip
                 addFlags(baseFlags)
             }

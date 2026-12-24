@@ -111,13 +111,27 @@ fun AppShortcutCard(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
-                        .background(accent.copy(alpha = if (appInfo.shortcut.isGame) 0.16f else 0.08f))
+                        .background(
+                            when {
+                                appInfo.shortcut.isPinnedToHome -> LauncherColors.AccentAmber.copy(alpha = 0.18f)
+                                appInfo.shortcut.isGame -> accent.copy(alpha = 0.16f)
+                                else -> accent.copy(alpha = 0.08f)
+                            }
+                        )
                         .padding(horizontal = 7.dp, vertical = 1.dp)
                 ) {
                     Text(
-                        text = if (appInfo.shortcut.isGame) "GAME" else "APP",
+                        text = when {
+                            appInfo.shortcut.isPinnedToHome -> "PINNED"
+                            appInfo.shortcut.isGame -> "GAME"
+                            else -> "APP"
+                        },
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp),
-                        color = if (appInfo.shortcut.isGame) accent else LauncherColors.TextMuted
+                        color = when {
+                            appInfo.shortcut.isPinnedToHome -> LauncherColors.AccentAmber
+                            appInfo.shortcut.isGame -> accent
+                            else -> LauncherColors.TextMuted
+                        }
                     )
                 }
             }

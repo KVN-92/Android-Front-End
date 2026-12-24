@@ -73,6 +73,7 @@ fun HomeScreen(
     onRecentAppClick: (Int) -> Unit,
     onRecentGameClick: (Int) -> Unit,
     onConsoleClick: (Int) -> Unit,
+    onPinnedCollectionClick: (Int) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val spotlight = resolveHeroSpotlight(uiState)
@@ -167,6 +168,52 @@ fun HomeScreen(
                                 onClick = { onConsoleClick(index) },
                                 modifier = Modifier.width(214.dp)
                             )
+                        }
+                    }
+                }
+            }
+
+            if (uiState.pinnedCollections.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ShelfHeader(
+                        title = "PINNED COLLECTIONS",
+                        active = uiState.focusedRow == 2,
+                        counterText = "${if (uiState.focusedRow == 2) (uiState.focusedCol + 1).coerceIn(1, uiState.pinnedCollections.size) else uiState.pinnedCollections.size} / ${uiState.pinnedCollections.size}",
+                        accentColor = spotlight.style.primaryAccent
+                    )
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                    ) {
+                        itemsIndexed(uiState.pinnedCollections) { index, col ->
+                            val focused = uiState.focusedRow == 2 && uiState.focusedCol == index
+                            com.kvn92.androidfrontend.ui.components.FocusFrame(
+                                focused = focused,
+                                onClick = { onPinnedCollectionClick(index) },
+                                cornerRadius = 11.dp,
+                                accentColor = spotlight.style.primaryAccent,
+                                surfaceColor = LauncherColors.GlassSurface
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .width(168.dp)
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = col.name,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = LauncherColors.TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${col.itemKeys.size} items • Pinned",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = spotlight.style.primaryAccent
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -406,7 +453,7 @@ private fun resolveHeroSpotlight(uiState: HomeUiState): HeroSpotlightModel {
                     style.eraLabel,
                     game.releaseYear?.toString()
                 ).joinToString(" • "),
-                title = game.title,
+                title = game.displayTitle,
                 description = game.description.ifBlank { "Ready to launch from your console library." },
                 style = style,
                 artUrl = game.heroArtUrl ?: game.boxArtUrl,
@@ -416,11 +463,12 @@ private fun resolveHeroSpotlight(uiState: HomeUiState): HeroSpotlightModel {
                 legend = listOf(
                     "A" to if (isCloud) "Download & Play" else if (game.isPreviewPlaceholder) "Open Deck" else "Play",
                     "Y" to if (game.isFavorite) "Unfavorite" else "Favorite",
-                    "X" to "Console"
+                    "X" to if (game.isPreviewPlaceholder) "Console" else "Options",
+                    "L3" to "Search"
                 )
             )
         }
-    } else {
+    } else if (uiState.focusedRow == 1) {
         val console = uiState.highlightedConsoles.getOrNull(uiState.focusedCol)
         if (console != null) {
             val style = ConsolePlatformPalette.forConsoleId(console.id)
@@ -432,7 +480,20 @@ private fun resolveHeroSpotlight(uiState: HomeUiState): HeroSpotlightModel {
                 description = console.bio,
                 style = style,
                 artUrl = console.photoUrl ?: console.logoUrl,
-                legend = listOf("A" to "Open Deck", "X" to "Browse")
+                legend = listOf("A" to "Open Deck", "L3" to "Search")
+            )
+        }
+    } else {
+        val col = uiState.pinnedCollections.getOrNull(uiState.focusedCol)
+        if (col != null) {
+            return HeroSpotlightModel(
+                key = "col:${col.id}",
+                badge = "PLAYLIST",
+                metaText = "PINNED COLLECTION • ${col.itemKeys.size} ITEMS",
+                title = col.name,
+                description = "Jump directly into your pinned collection of ROMs and Android games in Library.",
+                style = ConsolePlatformPalette.defaultStyle,
+                legend = listOf("A" to "Open Collection", "L3" to "Search")
             )
         }
     }
@@ -442,8 +503,8 @@ private fun resolveHeroSpotlight(uiState: HomeUiState): HeroSpotlightModel {
         badge = "HOME",
         metaText = "CONSOLE FRONT-END",
         title = "Your Gaming Sanctuary",
-        description = "Press LB / RB to glide across hubs, START for the Quick Guide, or connect your ROM folder and RomM server in Settings.",
+        description = "Press LB / RB to glide across hubs, L3 to search, START for the Quick Guide, or connect your ROM folder and RomM server in Settings.",
         style = ConsolePlatformPalette.defaultStyle,
-        legend = listOf("START" to "Quick Guide", "SELECT" to "Settings")
+        legend = listOf("START" to "Quick Guide", "L3" to "Search", "SELECT" to "Settings")
     )
 }

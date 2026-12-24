@@ -11,10 +11,14 @@ import com.kvn92.androidfrontend.core.json.longVal
 import com.kvn92.androidfrontend.core.json.obj
 import com.kvn92.androidfrontend.core.json.str
 import com.kvn92.androidfrontend.data.local.LauncherPreferencesDataSource
+import com.kvn92.androidfrontend.data.local.dao.CollectionDao
 import com.kvn92.androidfrontend.data.local.dao.EmulatorProfileDao
 import com.kvn92.androidfrontend.data.local.dao.GameDao
 import com.kvn92.androidfrontend.data.local.dao.ShortcutDao
 import com.kvn92.androidfrontend.data.local.entity.AppShortcutEntity
+import com.kvn92.androidfrontend.data.local.entity.CollectionEntity
+import com.kvn92.androidfrontend.data.local.entity.CollectionItemEntity
+import com.kvn92.androidfrontend.data.local.entity.EmulatorProfileEntity
 import com.kvn92.androidfrontend.data.model.ScreenModePreference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -38,7 +42,13 @@ data class BackupGameMetadata(
     val playTimeMinutes: Int,
     val lastPlayedEpochMs: Long?,
     val description: String,
-    val releaseYear: Int?
+    val releaseYear: Int?,
+    val customTitle: String? = null,
+    val isHidden: Boolean = false,
+    val overrideEmulatorProfileId: String? = null,
+    val overrideRetroArchCore: String? = null,
+    val raGameIdOverride: String? = null,
+    val notes: String = ""
 )
 
 data class BackupAppShortcut(
@@ -47,7 +57,27 @@ data class BackupAppShortcut(
     val label: String,
     val isGame: Boolean,
     val isPinnedToHome: Boolean,
-    val lastLaunchedEpochMs: Long?
+    val lastLaunchedEpochMs: Long?,
+    val playTimeMinutes: Int = 0
+)
+
+data class BackupCollection(
+    val id: String,
+    val name: String,
+    val isPinnedToHome: Boolean,
+    val createdAtEpochMs: Long,
+    val itemKeys: List<String>
+)
+
+data class BackupCustomEmulator(
+    val id: String,
+    val consoleId: String,
+    val displayName: String,
+    val packageName: String,
+    val activityName: String?,
+    val launchAction: String,
+    val extraArgsJson: String,
+    val isDefault: Boolean
 )
 
 data class LauncherBackupPayload(
@@ -57,28 +87,32 @@ data class LauncherBackupPayload(
     val preferences: BackupPreferencesSnapshot,
     val emulatorDefaults: Map<String, String>,
     val games: List<BackupGameMetadata>,
-    val appShortcuts: List<BackupAppShortcut>
+    val appShortcuts: List<BackupAppShortcut>,
+    val collections: List<BackupCollection> = emptyList(),
+    val customEmulators: List<BackupCustomEmulator> = emptyList()
 ) {
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 1
+        const val CURRENT_SCHEMA_VERSION = 2
     }
 }
 
 data class BackupExportSummary(
     val gameCount: Int,
     val emulatorDefaultCount: Int,
-    val shortcutCount: Int
+    val shortcutCount: Int,
+    val collectionCount: Int = 0
 )
 
 data class BackupRestoreSummary(
     val gamesUpdated: Int,
     val emulatorDefaultsRestored: Int,
-    val shortcutsRestored: Int
+    val shortcutsRestored: Int,
+    val collectionsRestored: Int = 0
 )
 
 /**
  * Pure Kotlin JSON encoder/decoder for launcher backups (zero Android imports).
- * Explicitly omits API keys and tokens (`rommApiToken`, `raApiKey`, `steamGridDbApiKey`).
+ * Supports schema v1 & v2 on decode; explicitly omits API keys and tokens.
  */
 object LauncherBackupCodec {
 
@@ -106,7 +140,13 @@ object LauncherBackupCodec {
                     "playTimeMinutes" to game.playTimeMinutes,
                     "lastPlayedEpochMs" to game.lastPlayedEpochMs,
                     "description" to game.description,
-                    "releaseYear" to game.releaseYear
+                    "releaseYear" to game.releaseYear,
+                    "customTitle" to game.customTitle,
+                    "isHidden" to game.isHidden,
+                    "overrideEmulatorProfileId" to game.overrideEmulatorProfileId,
+                    "overrideRetroArchCore" to game.overrideRetroArchCore,
+                    "raGameIdOverride" to game.raGameIdOverride,
+                    "notes" to game.notes
                 )
             },
             "appShortcuts" to payload.appShortcuts.map { shortcut ->
@@ -116,7 +156,29 @@ object LauncherBackupCodec {
                     "label" to shortcut.label,
                     "isGame" to shortcut.isGame,
                     "isPinnedToHome" to shortcut.isPinnedToHome,
-                    "lastLaunchedEpochMs" to shortcut.lastLaunchedEpochMs
+                    "lastLaunchedEpochMs" to shortcut.lastLaunchedEpochMs,
+                    "playTimeMinutes" to shortcut.playTimeMinutes
+                )
+            },
+            "collections" to payload.collections.map { col ->
+                linkedMapOf<String, Any?>(
+                    "id" to col.id,
+                    "name" to col.name,
+                    "isPinnedToHome" to col.isPinnedToHome,
+                    "createdAtEpochMs" to col.createdAtEpochMs,
+                    "itemKeys" to col.itemKeys
+                )
+            },
+            "customEmulators" to payload.customEmulators.map { emu ->
+                linkedMapOf<String, Any?>(
+                    "id" to emu.id,
+                    "consoleId" to emu.consoleId,
+                    "displayName" to emu.displayName,
+                    "packageName" to emu.packageName,
+                    "activityName" to emu.activityName,
+                    "launchAction" to emu.launchAction,
+                    "extraArgsJson" to emu.extraArgsJson,
+                    "isDefault" to emu.isDefault
                 )
             }
         )
@@ -169,7 +231,13 @@ object LauncherBackupCodec {
                 playTimeMinutes = (obj.intVal("playTimeMinutes") ?: 0).coerceAtLeast(0),
                 lastPlayedEpochMs = obj.longVal("lastPlayedEpochMs"),
                 description = obj.str("description").orEmpty(),
-                releaseYear = obj.intVal("releaseYear")
+                releaseYear = obj.intVal("releaseYear"),
+                customTitle = obj.str("customTitle")?.takeIf { it.isNotBlank() },
+                isHidden = obj.boolVal("isHidden") ?: false,
+                overrideEmulatorProfileId = obj.str("overrideEmulatorProfileId")?.takeIf { it.isNotBlank() },
+                overrideRetroArchCore = obj.str("overrideRetroArchCore")?.takeIf { it.isNotBlank() },
+                raGameIdOverride = obj.str("raGameIdOverride")?.takeIf { it.isNotBlank() },
+                notes = obj.str("notes").orEmpty()
             )
         }
 
@@ -182,7 +250,39 @@ object LauncherBackupCodec {
                 label = obj.str("label").orEmpty().ifEmpty { pkg },
                 isGame = obj.boolVal("isGame") ?: false,
                 isPinnedToHome = obj.boolVal("isPinnedToHome") ?: false,
-                lastLaunchedEpochMs = obj.longVal("lastLaunchedEpochMs")
+                lastLaunchedEpochMs = obj.longVal("lastLaunchedEpochMs"),
+                playTimeMinutes = (obj.intVal("playTimeMinutes") ?: 0).coerceAtLeast(0)
+            )
+        }
+
+        val collections = root.arr("collections").orEmpty().mapNotNull { entry ->
+            val obj = entry as? Map<String, Any?> ?: return@mapNotNull null
+            val id = obj.str("id")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val name = obj.str("name")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val itemKeys = obj.arr("itemKeys").orEmpty().mapNotNull { it?.toString()?.takeIf(String::isNotBlank) }
+            BackupCollection(
+                id = id,
+                name = name,
+                isPinnedToHome = obj.boolVal("isPinnedToHome") ?: false,
+                createdAtEpochMs = obj.longVal("createdAtEpochMs") ?: 0L,
+                itemKeys = itemKeys
+            )
+        }
+
+        val customEmulators = root.arr("customEmulators").orEmpty().mapNotNull { entry ->
+            val obj = entry as? Map<String, Any?> ?: return@mapNotNull null
+            val id = obj.str("id")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val consoleId = obj.str("consoleId")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val pkg = obj.str("packageName")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            BackupCustomEmulator(
+                id = id,
+                consoleId = consoleId,
+                displayName = obj.str("displayName").orEmpty().ifEmpty { pkg },
+                packageName = pkg,
+                activityName = obj.str("activityName")?.takeIf { it.isNotBlank() },
+                launchAction = obj.str("launchAction").orEmpty().ifEmpty { "android.intent.action.VIEW" },
+                extraArgsJson = obj.str("extraArgsJson").orEmpty().ifEmpty { "{}" },
+                isDefault = obj.boolVal("isDefault") ?: false
             )
         }
 
@@ -193,14 +293,16 @@ object LauncherBackupCodec {
             preferences = preferences,
             emulatorDefaults = emulatorDefaults,
             games = games,
-            appShortcuts = appShortcuts
+            appShortcuts = appShortcuts,
+            collections = collections,
+            customEmulators = customEmulators
         )
     }
 }
 
 /**
- * Exports and imports launcher settings, emulator defaults, pinned shortcuts,
- * and game favorites/play time using Android SAF document URIs.
+ * Exports and imports launcher settings, emulator defaults, custom emulators,
+ * collections, pinned shortcuts, and game metadata using Android SAF document URIs.
  * Never exports secret API keys or tokens.
  */
 class LauncherBackupManager(
@@ -208,7 +310,8 @@ class LauncherBackupManager(
     private val preferencesDataSource: LauncherPreferencesDataSource,
     private val gameDao: GameDao,
     private val emulatorProfileDao: EmulatorProfileDao,
-    private val shortcutDao: ShortcutDao
+    private val shortcutDao: ShortcutDao,
+    private val collectionDao: CollectionDao
 ) {
     suspend fun exportToUri(targetUri: Uri): Result<BackupExportSummary> =
         withContext(Dispatchers.IO) {
@@ -217,12 +320,30 @@ class LauncherBackupManager(
                 val games = gameDao.getAllOnce()
                 val profiles = emulatorProfileDao.getAllOnce()
                 val shortcuts = shortcutDao.getAppShortcutsOnce()
+                val collections = collectionDao.getCollectionsOnce()
+                val collectionItems = collectionDao.getAllItemsOnce().groupBy { it.collectionId }
 
                 val emulatorDefaults = profiles
                     .filter { it.isDefault }
                     .associate { it.consoleId to it.id }
 
+                val customEmulators = profiles
+                    .filter { it.isCustom }
+                    .map { emu ->
+                        BackupCustomEmulator(
+                            id = emu.id,
+                            consoleId = emu.consoleId,
+                            displayName = emu.displayName,
+                            packageName = emu.packageName,
+                            activityName = emu.activityName,
+                            launchAction = emu.launchAction,
+                            extraArgsJson = emu.extraArgsJson,
+                            isDefault = emu.isDefault
+                        )
+                    }
+
                 val payload = LauncherBackupPayload(
+                    schemaVersion = LauncherBackupPayload.CURRENT_SCHEMA_VERSION,
                     exportedAtEpochMs = System.currentTimeMillis(),
                     appVersionName = BuildConfig.VERSION_NAME,
                     preferences = BackupPreferencesSnapshot(
@@ -244,7 +365,13 @@ class LauncherBackupManager(
                             playTimeMinutes = game.playTimeMinutes,
                             lastPlayedEpochMs = game.lastPlayedEpochMs,
                             description = game.description,
-                            releaseYear = game.releaseYear
+                            releaseYear = game.releaseYear,
+                            customTitle = game.customTitle,
+                            isHidden = game.isHidden,
+                            overrideEmulatorProfileId = game.overrideEmulatorProfileId,
+                            overrideRetroArchCore = game.overrideRetroArchCore,
+                            raGameIdOverride = game.raGameIdOverride,
+                            notes = game.notes
                         )
                     },
                     appShortcuts = shortcuts.map { shortcut ->
@@ -254,9 +381,20 @@ class LauncherBackupManager(
                             label = shortcut.label,
                             isGame = shortcut.isGame,
                             isPinnedToHome = shortcut.isPinnedToHome,
-                            lastLaunchedEpochMs = shortcut.lastLaunchedEpochMs
+                            lastLaunchedEpochMs = shortcut.lastLaunchedEpochMs,
+                            playTimeMinutes = shortcut.playTimeMinutes
                         )
-                    }
+                    },
+                    collections = collections.map { col ->
+                        BackupCollection(
+                            id = col.id,
+                            name = col.name,
+                            isPinnedToHome = col.isPinnedToHome,
+                            createdAtEpochMs = col.createdAtEpochMs,
+                            itemKeys = collectionItems[col.id].orEmpty().map { it.itemKey }
+                        )
+                    },
+                    customEmulators = customEmulators
                 )
 
                 val json = LauncherBackupCodec.encode(payload)
@@ -268,7 +406,8 @@ class LauncherBackupManager(
                 BackupExportSummary(
                     gameCount = payload.games.size,
                     emulatorDefaultCount = payload.emulatorDefaults.size,
-                    shortcutCount = payload.appShortcuts.size
+                    shortcutCount = payload.appShortcuts.size,
+                    collectionCount = payload.collections.size
                 )
             }
         }
@@ -299,7 +438,25 @@ class LauncherBackupManager(
                     preferencesDataSource.setRetroAchievementsConfig(payload.preferences.raUsername, existingPrefs.raApiKey)
                 }
 
-                // Restore emulator defaults only for profile IDs that exist in the catalog.
+                // Restore custom emulators before restoring console default selections.
+                if (payload.customEmulators.isNotEmpty()) {
+                    emulatorProfileDao.upsertAll(
+                        payload.customEmulators.map { emu ->
+                            EmulatorProfileEntity(
+                                id = emu.id,
+                                consoleId = emu.consoleId,
+                                displayName = emu.displayName,
+                                packageName = emu.packageName,
+                                activityName = emu.activityName,
+                                launchAction = emu.launchAction,
+                                extraArgsJson = emu.extraArgsJson,
+                                isDefault = false,
+                                isCustom = true
+                            )
+                        }
+                    )
+                }
+
                 val existingProfilesByConsole = emulatorProfileDao.getAllOnce().groupBy { it.consoleId }
                 var emuRestored = 0
                 for ((consoleId, profileId) in payload.emulatorDefaults) {
@@ -310,23 +467,51 @@ class LauncherBackupManager(
                     }
                 }
 
-                // Restore app shortcuts / Home pins.
+                // Restore app shortcuts / Home pins / play time.
                 if (payload.appShortcuts.isNotEmpty()) {
+                    val existingByPkg = shortcutDao.getAppShortcutsOnce().associateBy { it.packageName }
                     shortcutDao.upsertAppShortcuts(
                         payload.appShortcuts.map { item ->
+                            val prev = existingByPkg[item.packageName]
                             AppShortcutEntity(
                                 packageName = item.packageName,
                                 activityName = item.activityName,
                                 label = item.label,
                                 isGame = item.isGame,
                                 isPinnedToHome = item.isPinnedToHome,
-                                lastLaunchedEpochMs = item.lastLaunchedEpochMs
+                                lastLaunchedEpochMs = listOfNotNull(prev?.lastLaunchedEpochMs, item.lastLaunchedEpochMs).maxOrNull(),
+                                playTimeMinutes = maxOf(prev?.playTimeMinutes ?: 0, item.playTimeMinutes)
                             )
                         }
                     )
                 }
 
-                // Restore game favorites, play time, and last-played timestamps on matching games.
+                // Restore collections and memberships.
+                var collectionsRestored = 0
+                for (col in payload.collections) {
+                    collectionDao.upsertCollection(
+                        CollectionEntity(
+                            id = col.id,
+                            name = col.name,
+                            isPinnedToHome = col.isPinnedToHome,
+                            createdAtEpochMs = col.createdAtEpochMs
+                        )
+                    )
+                    if (col.itemKeys.isNotEmpty()) {
+                        collectionDao.upsertItems(
+                            col.itemKeys.map { key ->
+                                CollectionItemEntity(
+                                    collectionId = col.id,
+                                    itemKey = key,
+                                    addedAtEpochMs = System.currentTimeMillis()
+                                )
+                            }
+                        )
+                    }
+                    collectionsRestored++
+                }
+
+                // Restore game progress and Pass 4A metadata on matching games.
                 val existingGames = gameDao.getAllOnce()
                 val existingById = existingGames.associateBy { it.id }
                 val existingByConsoleTitle = existingGames.associateBy {
@@ -343,13 +528,25 @@ class LauncherBackupManager(
                         playTimeMinutes = maxOf(match.playTimeMinutes, backupGame.playTimeMinutes),
                         lastPlayedEpochMs = listOfNotNull(match.lastPlayedEpochMs, backupGame.lastPlayedEpochMs).maxOrNull()
                     )
+                    if (payload.schemaVersion >= 2) {
+                        gameDao.restorePass4Metadata(
+                            gameId = match.id,
+                            customTitle = backupGame.customTitle,
+                            isHidden = backupGame.isHidden,
+                            overrideEmulatorProfileId = backupGame.overrideEmulatorProfileId,
+                            overrideRetroArchCore = backupGame.overrideRetroArchCore,
+                            raGameIdOverride = backupGame.raGameIdOverride,
+                            notes = backupGame.notes
+                        )
+                    }
                     gamesUpdated++
                 }
 
                 BackupRestoreSummary(
                     gamesUpdated = gamesUpdated,
                     emulatorDefaultsRestored = emuRestored,
-                    shortcutsRestored = payload.appShortcuts.size
+                    shortcutsRestored = payload.appShortcuts.size,
+                    collectionsRestored = collectionsRestored
                 )
             }
         }

@@ -72,6 +72,18 @@ fun SettingsScreen(
     onActivateRow: (SettingsRow) -> Unit,
     onCycleEmulator: (String) -> Unit,
     onDismissEmulatorDialog: () -> Unit,
+    onOpenCustomEmulatorDialog: () -> Unit = {},
+    onDismissCustomEmulatorDialog: () -> Unit = {},
+    onSaveCustomEmulator: (
+        consoleId: String,
+        displayName: String,
+        packageName: String,
+        activityName: String,
+        launchAction: String,
+        uriExtraKey: String,
+        setAsDefault: Boolean
+    ) -> Unit = { _, _, _, _, _, _, _ -> },
+    onDeleteCustomEmulator: (String) -> Unit = {},
     onSaveSteamGridKey: (String) -> Unit,
     onDismissSteamGridKeyDialog: () -> Unit,
     onSaveRommConfig: (String, String) -> Unit,
@@ -332,7 +344,7 @@ fun SettingsScreen(
             }
 
             Text(
-                text = "Console Front-End • Pass 3 Art-First UI • Connected: ${uiState.pass2ServicesConnected}/5 (RomM, RetroAchievements, Artwork, Catalog, Updater).",
+                text = "Console Front-End • Pass 4A Library, Companion & Emulator Workflows • Connected: ${uiState.pass2ServicesConnected}/5 (RomM, RetroAchievements, Artwork, Catalog, Updater).",
                 style = MaterialTheme.typography.labelSmall,
                 color = LauncherColors.TextMuted,
                 modifier = Modifier.padding(top = 6.dp, bottom = 6.dp, start = 4.dp)
@@ -342,9 +354,21 @@ fun SettingsScreen(
         if (uiState.showEmulatorDialog) {
             EmulatorProfilesModal(
                 rows = uiState.consoleEmulatorRows,
+                customEmulators = uiState.customEmulators,
                 focusedIndex = uiState.emulatorDialogFocusedIndex,
                 onCycleEmulator = onCycleEmulator,
+                onOpenCustomBuilder = onOpenCustomEmulatorDialog,
+                onDeleteCustomEmulator = onDeleteCustomEmulator,
                 onDismiss = onDismissEmulatorDialog
+            )
+        }
+
+        if (uiState.showCustomEmulatorDialog) {
+            CustomEmulatorBuilderDialog(
+                availableConsoles = uiState.consoleEmulatorRows,
+                installedApps = uiState.installedAppsForPicker,
+                onSave = onSaveCustomEmulator,
+                onDismiss = onDismissCustomEmulatorDialog
             )
         }
 
@@ -430,8 +454,11 @@ private fun describeUpdateRow(state: UpdateFlowState): Triple<String, String, Bo
 @Composable
 private fun EmulatorProfilesModal(
     rows: List<ConsoleEmulatorAssignment>,
+    customEmulators: List<com.kvn92.androidfrontend.data.model.EmulatorProfile>,
     focusedIndex: Int,
     onCycleEmulator: (String) -> Unit,
+    onOpenCustomBuilder: () -> Unit,
+    onDeleteCustomEmulator: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
     val accent = LocalPlatformStyle.current.primaryAccent
@@ -460,7 +487,20 @@ private fun EmulatorProfilesModal(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("Emulator Profiles", style = MaterialTheme.typography.titleMedium, color = accent)
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(accent.copy(alpha = 0.2f))
+                            .border(1.dp, accent, RoundedCornerShape(999.dp))
+                            .clickable(onClick = onOpenCustomBuilder)
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text("+ Custom", style = MaterialTheme.typography.labelSmall, color = accent)
+                    }
                     ControllerGlyph(button = "A", actionLabel = "Cycle", tint = accent)
                     ControllerGlyph(button = "B", actionLabel = "Close", tint = accent)
                 }
@@ -526,6 +566,35 @@ private fun EmulatorProfilesModal(
                         }
                     }
                 }
+
+                if (customEmulators.isNotEmpty()) {
+                    Text(
+                        text = "CUSTOM EMULATORS",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = accent,
+                        modifier = Modifier.padding(top = 8.dp, bottom = 2.dp, start = 4.dp)
+                    )
+                    customEmulators.forEach { custom ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(LauncherColors.BackgroundElevated)
+                                .border(1.dp, LauncherColors.GlassBorder, RoundedCornerShape(8.dp))
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("${custom.displayName} (${custom.consoleId.uppercase()})", style = MaterialTheme.typography.labelMedium, color = LauncherColors.TextPrimary)
+                                Text(custom.packageName, style = MaterialTheme.typography.labelSmall, color = LauncherColors.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            TextButton(onClick = { onDeleteCustomEmulator(custom.id) }) {
+                                Text("Remove", style = MaterialTheme.typography.labelSmall, color = LauncherColors.StatusRed)
+                            }
+                        }
+                    }
+                }
             }
 
             Row(
@@ -545,6 +614,139 @@ private fun EmulatorProfilesModal(
             }
         }
     }
+}
+
+@Composable
+private fun CustomEmulatorBuilderDialog(
+    availableConsoles: List<ConsoleEmulatorAssignment>,
+    installedApps: List<com.kvn92.androidfrontend.core.system.InstalledAppInfo>,
+    onSave: (
+        consoleId: String,
+        displayName: String,
+        packageName: String,
+        activityName: String,
+        launchAction: String,
+        uriExtraKey: String,
+        setAsDefault: Boolean
+    ) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val accent = LocalPlatformStyle.current.primaryAccent
+    var consoleIndex by remember { mutableStateOf(0) }
+    var displayName by remember { mutableStateOf("") }
+    var packageName by remember { mutableStateOf("") }
+    var activityName by remember { mutableStateOf("") }
+    var launchAction by remember { mutableStateOf("android.intent.action.VIEW") }
+    var uriExtraKey by remember { mutableStateOf("") }
+    var setAsDefault by remember { mutableStateOf(true) }
+    val selectedConsole = availableConsoles.getOrNull(consoleIndex)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add Custom Emulator") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 360.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (availableConsoles.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(LauncherColors.SurfaceVariant)
+                            .clickable { consoleIndex = (consoleIndex + 1) % availableConsoles.size }
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Platform: ${selectedConsole?.consoleName ?: ""}", style = MaterialTheme.typography.labelMedium)
+                        Text("Tap to switch", style = MaterialTheme.typography.labelSmall, color = accent)
+                    }
+                }
+                OutlinedTextField(
+                    value = displayName,
+                    onValueChange = { displayName = it },
+                    label = { Text("Display Name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = packageName,
+                    onValueChange = { packageName = it },
+                    label = { Text("Package Name (e.g., org.example.emu)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (installedApps.isNotEmpty()) {
+                    Text("Or tap an installed app:", style = MaterialTheme.typography.labelSmall, color = LauncherColors.TextMuted)
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        installedApps.take(6).forEach { app ->
+                            Text(
+                                text = "${app.shortcut.label} • ${app.shortcut.packageName}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = accent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        if (displayName.isBlank()) displayName = app.shortcut.label
+                                        packageName = app.shortcut.packageName
+                                        activityName = app.shortcut.activityName
+                                    }
+                                    .padding(vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = activityName,
+                    onValueChange = { activityName = it },
+                    label = { Text("Activity Name (optional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = launchAction,
+                    onValueChange = { launchAction = it },
+                    label = { Text("Intent Action") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = uriExtraKey,
+                    onValueChange = { uriExtraKey = it },
+                    label = { Text("ROM Extra Key (optional, e.g., ROM)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.clickable { setAsDefault = !setAsDefault }
+                ) {
+                    androidx.compose.material3.Checkbox(checked = setAsDefault, onCheckedChange = { setAsDefault = it })
+                    Text("Set as console default", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val cid = selectedConsole?.consoleId ?: "snes"
+                    onSave(cid, displayName, packageName, activityName, launchAction, uriExtraKey, setAsDefault)
+                },
+                enabled = displayName.isNotBlank() && packageName.isNotBlank()
+            ) {
+                Text("Save")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
 }
 
 @Composable
