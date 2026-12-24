@@ -1,6 +1,8 @@
 package com.kvn92.androidfrontend.ui.components
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,9 +12,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesomeMosaic
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -21,17 +23,23 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.kvn92.androidfrontend.data.model.GameItem
+import com.kvn92.androidfrontend.ui.theme.ConsolePlatformPalette
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
 
 /**
- * Reusable vertical box-art card slot rendering cached/scraped artwork via Coil
- * with a clean placeholder fallback when artwork is unavailable.
+ * Art-first vertical game box-art card.
+ * Renders full-bleed cached/scraped cover artwork via Coil, or a procedural
+ * console-branded physical cartridge/disc label when artwork is not yet cached.
  */
 @Composable
 fun GameBoxArtCard(
@@ -40,37 +48,74 @@ fun GameBoxArtCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val style = ConsolePlatformPalette.forConsoleId(game.consoleId)
+    val initials = game.title
+        .split(Regex("\\s+"))
+        .filter { it.isNotBlank() && it.first().isLetterOrDigit() }
+        .take(2)
+        .joinToString("") { it.first().uppercase() }
+        .ifEmpty { style.monogram.take(2) }
+
     FocusFrame(
         focused = focused,
         onClick = onClick,
         modifier = modifier,
-        cornerRadius = 12.dp,
-        surfaceColor = LauncherColors.Surface
+        cornerRadius = 13.dp,
+        accentColor = style.primaryAccent,
+        surfaceColor = LauncherColors.GlassSurface
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            // Cover Art Slot
+            // Full-bleed Cover Art Stage
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(104.dp)
+                    .height(118.dp)
                     .background(
-                        Brush.verticalGradient(
+                        Brush.linearGradient(
                             colors = listOf(
+                                style.primaryAccent.copy(alpha = 0.28f),
                                 LauncherColors.SurfaceVariant,
-                                LauncherColors.BackgroundElevated
+                                style.secondaryAccent.copy(alpha = 0.22f)
                             )
                         )
                     )
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.AutoAwesomeMosaic,
-                    contentDescription = null,
-                    tint = if (focused) LauncherColors.FocusCyan.copy(alpha = 0.65f)
-                    else LauncherColors.TextMuted.copy(alpha = 0.4f),
+                // Procedural physical media cartridge/disc backing when no cover art is cached
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawLine(
+                        color = Color.White.copy(alpha = 0.06f),
+                        start = Offset(0f, size.height * 0.72f),
+                        end = Offset(size.width * 0.85f, 0f),
+                        strokeWidth = 24.dp.toPx()
+                    )
+                    drawCircle(
+                        color = style.primaryAccent.copy(alpha = 0.14f),
+                        radius = size.minDimension * 0.44f,
+                        center = Offset(size.width * 0.78f, size.height * 0.24f)
+                    )
+                }
+
+                Column(
                     modifier = Modifier
-                        .size(30.dp)
                         .align(Alignment.Center)
-                )
+                        .padding(horizontal = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = style.monogram,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = style.primaryAccent.copy(alpha = 0.9f)
+                    )
+                    Text(
+                        text = initials,
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = 1.sp
+                        ),
+                        color = LauncherColors.TextPrimary.copy(alpha = 0.35f)
+                    )
+                }
 
                 if (!game.boxArtUrl.isNullOrBlank()) {
                     AsyncImage(
@@ -81,100 +126,133 @@ fun GameBoxArtCard(
                     )
                 }
 
-                if (game.isPreviewPlaceholder) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(8.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(LauncherColors.AccentAmberSoft)
-                            .padding(horizontal = 5.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = "ART SLOT",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = LauncherColors.AccentAmber
+                // Bottom readability vignette over cover art
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(36.dp)
+                        .align(Alignment.BottomCenter)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f))
+                            )
                         )
-                    }
-                } else if (game.romUri?.startsWith("romm://") == true) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(8.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(LauncherColors.FocusCyanSoft)
-                            .padding(horizontal = 5.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = "CLOUD",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = LauncherColors.FocusCyan
-                        )
-                    }
-                }
+                )
 
-                if (game.isFavorite) {
-                    Icon(
-                        imageVector = Icons.Rounded.Star,
-                        contentDescription = "Favorite",
+                // Top-left status badge
+                if (game.isPreviewPlaceholder) {
+                    GlassMicroPill(
+                        text = "SLOT",
                         tint = LauncherColors.AccentAmber,
                         modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(8.dp)
-                            .size(16.dp)
+                            .align(Alignment.TopStart)
+                            .padding(6.dp)
+                    )
+                } else if (game.romUri?.startsWith("romm://") == true) {
+                    GlassMicroPill(
+                        text = "CLOUD",
+                        tint = LauncherColors.FocusCyan,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(6.dp)
                     )
                 }
 
-                if (game.playTimeMinutes > 0) {
+                // Top-right glowing favorite star pill
+                if (game.isFavorite) {
                     Box(
                         modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(8.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(LauncherColors.Background.copy(alpha = 0.85f))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                            .align(Alignment.TopEnd)
+                            .padding(6.dp)
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.65f))
+                            .border(1.dp, LauncherColors.AccentAmber.copy(alpha = 0.7f), CircleShape),
+                        contentAlignment = Alignment.Center
                     ) {
-                        val hours = game.playTimeMinutes / 60
-                        val mins = game.playTimeMinutes % 60
-                        val text = if (hours > 0) "${hours}h ${mins}m" else "${mins}m"
-                        Text(
-                            text = text,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = LauncherColors.TextPrimary
+                        Icon(
+                            imageVector = Icons.Rounded.Star,
+                            contentDescription = "Favorite",
+                            tint = LauncherColors.AccentAmber,
+                            modifier = Modifier.size(13.dp)
                         )
                     }
                 }
+
+                // Bottom-left tabular play-time chip
+                if (game.playTimeMinutes > 0) {
+                    val hours = game.playTimeMinutes / 60
+                    val mins = game.playTimeMinutes % 60
+                    val text = if (hours > 0) "${hours}h ${mins}m" else "${mins}m"
+                    GlassMicroPill(
+                        text = text,
+                        tint = LauncherColors.TextPrimary,
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(6.dp)
+                    )
+                }
             }
 
+            // Frosted Metadata Footer
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                    .height(44.dp)
+                    .background(LauncherColors.BackgroundElevated.copy(alpha = 0.90f))
+                    .padding(horizontal = 9.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.Center
             ) {
                 Text(
                     text = game.title,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = if (focused) LauncherColors.TextPrimary else LauncherColors.TextPrimary.copy(alpha = 0.88f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = game.releaseYear?.toString() ?: "—",
-                        style = MaterialTheme.typography.labelSmall
+                        text = style.monogram,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = style.primaryAccent
                     )
-                    if (game.isFavorite) {
-                        Text(
-                            text = "FAV",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = LauncherColors.AccentAmber
-                        )
-                    }
+                    Text(
+                        text = game.releaseYear?.toString() ?: if (game.isFavorite) "FAV" else "—",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (game.isFavorite && game.releaseYear == null) {
+                            LauncherColors.AccentAmber
+                        } else {
+                            LauncherColors.TextMuted
+                        }
+                    )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun GlassMicroPill(
+    text: String,
+    tint: Color,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(5.dp))
+            .background(Color.Black.copy(alpha = 0.68f))
+            .border(0.8.dp, tint.copy(alpha = 0.55f), RoundedCornerShape(5.dp))
+            .padding(horizontal = 5.dp, vertical = 2.dp)
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp),
+            color = tint,
+            maxLines = 1
+        )
     }
 }

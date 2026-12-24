@@ -87,9 +87,13 @@ app/src/main/java/com/kvn92/androidfrontend/
 - `HttpRetroAchievementsClient` (`data/remote/impl/`) & `RetroAchievementsModels` (`data/model/`): Web API profile summary, rank, points, recently played games, and unlocked achievement progress shown on the Companion screen.
 - `LauncherBackupManager` & `LauncherBackupCodec` (`core/system/`): secret-free SAF JSON export/import of launcher settings, emulator defaults, pinned shortcuts, favorites, and play time (API keys and tokens excluded).
 
-### Pass 3 — Art-First Console UI Redesign (Next)
-- Strictly inside `ui/` (zero changes required to `data/`, `core/`, or `viewmodel/` contracts):
-  - Full art-first visual redesign, atmospheric backdrops, animated transitions, precision outer focus glows, custom typography/theme packs, and tactile console audio polish.
+### Pass 3 — Art-First Console UI Redesign (Implemented in `v0.1.0-alpha.7`)
+- Strictly inside `ui/` (zero changes to `data/`, `core/`, `viewmodel/`, `MainActivity`, `CompanionActivity`, or `LauncherActivityHost`):
+  - `ConsolePlatformPalette` (`ui/theme/`): hardware-authentic dual-tone accents, era tags, and monograms across all 20 built-in consoles (plus custom `romm_*` fallback), launcher hubs, and streaming clients.
+  - `AtmosphericBackdrop` & `ControllerGlyph` (`ui/components/`): crossfaded key-art backdrop with dual accent blooms, silk waves, bokeh motes, and sculpted button caps / legend bars.
+  - Optical `FocusFrame` (`ui/components/`): GPU-scaled focus lift, sibling dimming, breathing halo glow, corner reticle ticks, and frosted rim highlight.
+  - Redesigned hubs & Companion deck (`ui/screens/`): pinned Home Hero Stage with Continue Playing & Console Decks ribbons, platform-tinted Library spotlight, trigger-flanked Apps/Streaming bars, grouped Settings configuration deck, Companion diorama inspector & Ignition launch bar, and directional hub/blade transitions.
+  - `ConsoleSoundEffects` (`ui/audio/`): pure-Kotlin `ConsoleWaveforms` procedural foley synthesizer and non-blocking `ConsoleUiSoundPlayer` (`MODE_STATIC` `AudioTrack`, auto-muted at media volume `0`).
 
 ---
 

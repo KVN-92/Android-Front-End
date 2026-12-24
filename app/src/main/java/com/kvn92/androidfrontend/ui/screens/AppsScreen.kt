@@ -24,7 +24,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.kvn92.androidfrontend.ui.components.AppShortcutCard
+import com.kvn92.androidfrontend.ui.components.ControllerGlyph
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
+import com.kvn92.androidfrontend.ui.theme.LocalPlatformStyle
 import com.kvn92.androidfrontend.viewmodel.AppsFilter
 import com.kvn92.androidfrontend.viewmodel.AppsUiState
 
@@ -36,14 +38,21 @@ fun AppsScreen(
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val accent = LocalPlatformStyle.current.primaryAccent
+
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(LauncherColors.GlassSurfaceStrong)
+                .border(1.dp, LauncherColors.GlassBorder, RoundedCornerShape(14.dp))
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -52,64 +61,82 @@ fun AppsScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("Apps", style = MaterialTheme.typography.titleLarge)
+                ControllerGlyph(button = "L2", tint = accent)
                 AppsFilter.entries.forEach { filter ->
                     val selected = filter == uiState.activeFilter
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (selected) LauncherColors.FocusCyanSoft else LauncherColors.Surface)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (selected) accent.copy(alpha = 0.22f) else LauncherColors.Surface)
                             .border(
                                 width = 1.dp,
-                                color = if (selected) LauncherColors.FocusCyan else LauncherColors.BorderSubtle,
-                                shape = RoundedCornerShape(8.dp)
+                                color = if (selected) accent.copy(alpha = 0.85f) else LauncherColors.GlassBorder,
+                                shape = RoundedCornerShape(999.dp)
                             )
                             .clickable { onSelectFilter(filter) }
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                            .padding(horizontal = 11.dp, vertical = 4.dp)
                     ) {
                         Text(
                             text = filter.label,
                             style = MaterialTheme.typography.labelMedium,
-                            color = if (selected) LauncherColors.FocusCyan else LauncherColors.TextSecondary
+                            color = if (selected) LauncherColors.TextPrimary else LauncherColors.TextSecondary
                         )
                     }
                 }
+                ControllerGlyph(button = "R2", tint = accent)
             }
 
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(LauncherColors.SurfaceVariant)
-                    .border(1.dp, LauncherColors.BorderSubtle, RoundedCornerShape(8.dp))
-                    .clickable(onClick = onRefresh)
-                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Refresh", style = MaterialTheme.typography.labelSmall, color = LauncherColors.TextPrimary)
+                if (!uiState.isLoading) {
+                    Text(
+                        text = "${uiState.filteredApps.size} installed",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = accent
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(LauncherColors.SurfaceVariant)
+                        .border(1.dp, LauncherColors.GlassBorder, RoundedCornerShape(999.dp))
+                        .clickable(onClick = onRefresh)
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ControllerGlyph(button = "Y", actionLabel = "Refresh", tint = accent)
+                }
             }
         }
 
         when {
             uiState.isLoading -> {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = LauncherColors.FocusCyan)
+                    CircularProgressIndicator(color = accent)
                 }
             }
             uiState.filteredApps.isEmpty() -> {
-                Text(
-                    text = if (uiState.activeFilter == AppsFilter.GAMES) {
-                        "No installed apps are marked as games by Android."
-                    } else {
-                        "No launchable installed apps were found."
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = LauncherColors.TextMuted
-                )
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = if (uiState.activeFilter == AppsFilter.GAMES) {
+                            "No installed apps are marked as games by Android."
+                        } else {
+                            "No launchable installed apps were found."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = LauncherColors.TextMuted
+                    )
+                }
             }
             else -> {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(uiState.columns.coerceAtLeast(1)),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(bottom = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
                     itemsIndexed(uiState.filteredApps) { index, app ->

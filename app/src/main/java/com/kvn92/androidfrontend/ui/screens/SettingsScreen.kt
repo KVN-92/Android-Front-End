@@ -17,7 +17,30 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Backup
+import androidx.compose.material.icons.rounded.BrightnessMedium
+import androidx.compose.material.icons.rounded.CloudSync
+import androidx.compose.material.icons.rounded.Collections
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.DisplaySettings
+import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.NewReleases
+import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.Vibration
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -31,11 +54,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kvn92.androidfrontend.data.remote.impl.UpdateFlowState
+import com.kvn92.androidfrontend.ui.components.ControllerGlyph
 import com.kvn92.androidfrontend.ui.components.FocusFrame
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
+import com.kvn92.androidfrontend.ui.theme.LocalPlatformStyle
 import com.kvn92.androidfrontend.viewmodel.ConsoleEmulatorAssignment
 import com.kvn92.androidfrontend.viewmodel.SettingsRow
 import com.kvn92.androidfrontend.viewmodel.SettingsUiState
@@ -54,36 +80,78 @@ fun SettingsScreen(
     onDismissRaDialog: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val accent = LocalPlatformStyle.current.primaryAccent
+
     Box(modifier = modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(LauncherColors.GlassSurfaceStrong)
+                    .border(1.dp, LauncherColors.GlassBorder, RoundedCornerShape(14.dp))
+                    .padding(horizontal = 14.dp, vertical = 9.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Settings", style = MaterialTheme.typography.titleLarge)
-                Text(
-                    text = "Pass 2 • v${uiState.versionName} (${uiState.versionCode})",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = LauncherColors.TextMuted
-                )
+                Text("System Settings", style = MaterialTheme.typography.titleLarge)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(accent.copy(alpha = 0.16f))
+                            .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(999.dp))
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = "${uiState.pass2ServicesConnected}/5 SERVICES",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = accent
+                        )
+                    }
+                    Text(
+                        text = "v${uiState.versionName} (${uiState.versionCode})",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = LauncherColors.TextMuted
+                    )
+                }
             }
 
             uiState.displayState.readinessMessage?.let { message ->
                 Text(
                     text = message,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = LauncherColors.AccentAmber
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LauncherColors.AccentAmber,
+                    modifier = Modifier.padding(horizontal = 4.dp)
                 )
             }
 
             SettingsRow.entries.forEach { row ->
+                val sectionTitle = when (row) {
+                    SettingsRow.SCREEN_MODE -> "DISPLAY & DUAL-SCREEN"
+                    SettingsRow.ROM_FOLDER -> "LIBRARY, EMULATORS & CLOUD"
+                    SettingsRow.BACKUP_EXPORT -> "BACKUP & UPDATES"
+                    SettingsRow.PREVIEW_CARDS -> "EXPERIENCE & FEEDBACK"
+                    else -> null
+                }
+                if (sectionTitle != null) {
+                    Text(
+                        text = sectionTitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = accent,
+                        modifier = Modifier.padding(start = 6.dp, top = 8.dp, bottom = 2.dp)
+                    )
+                }
+
                 val (valueText, detailText, okTint) = when (row) {
                     SettingsRow.SCREEN_MODE -> Triple(
                         uiState.preferences.screenModePreference.label,
@@ -107,7 +175,7 @@ fun SettingsScreen(
                     )
                     SettingsRow.BRIGHTNESS_PERMISSION -> Triple(
                         if (uiState.systemStatus.canWriteSystemSettings) "Granted" else "Window Only",
-                        "Allows Quick Panel to change global device screen brightness.",
+                        "Allows Quick Guide to change global device screen brightness.",
                         uiState.systemStatus.canWriteSystemSettings
                     )
                     SettingsRow.ROM_FOLDER -> Triple(
@@ -144,7 +212,7 @@ fun SettingsScreen(
                         } else {
                             "Connect"
                         },
-                        uiState.raStatus.ifBlank { "Show points, rank, and unlocked counts on the Companion screen." },
+                        uiState.raStatus.ifBlank { "Show points, rank, and unlocked counts on the Companion desk." },
                         uiState.preferences.raUsername.isNotBlank()
                     )
                     SettingsRow.SCRAPE_ARTWORK -> Triple(
@@ -199,45 +267,75 @@ fun SettingsScreen(
                     )
                 }
 
+                val pillColor = if (okTint) LauncherColors.FocusCyan else LauncherColors.AccentAmber
                 FocusFrame(
                     focused = uiState.focusedIndex == row.ordinal,
                     onClick = { onActivateRow(row) },
-                    cornerRadius = 10.dp,
-                    surfaceColor = LauncherColors.Surface
+                    cornerRadius = 11.dp,
+                    accentColor = accent,
+                    surfaceColor = LauncherColors.GlassSurface,
+                    focusedScale = 1.012f,
+                    unfocusedAlpha = 0.94f
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(LauncherColors.SurfaceVariant.copy(alpha = 0.9f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = settingsRowIcon(row),
+                                contentDescription = null,
+                                tint = if (uiState.focusedIndex == row.ordinal) accent else LauncherColors.TextSecondary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+
                         Column(
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            Text(row.title, style = MaterialTheme.typography.titleMedium)
+                            Text(row.title, style = MaterialTheme.typography.titleSmall)
                             Text(
                                 text = detailText,
                                 style = MaterialTheme.typography.labelSmall,
+                                color = LauncherColors.TextSecondary,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Text(
-                            text = valueText,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (okTint) LauncherColors.FocusCyan else LauncherColors.AccentAmber
-                        )
+
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(pillColor.copy(alpha = 0.14f))
+                                .border(1.dp, pillColor.copy(alpha = 0.48f), RoundedCornerShape(999.dp))
+                                .padding(horizontal = 9.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = valueText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = pillColor,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
             }
 
             Text(
-                text = "Pass 2 services connected: ${uiState.pass2ServicesConnected}/5 (RomM, RetroAchievements, Artwork, Catalog, Updater).",
+                text = "Console Front-End • Pass 3 Art-First UI • Connected: ${uiState.pass2ServicesConnected}/5 (RomM, RetroAchievements, Artwork, Catalog, Updater).",
                 style = MaterialTheme.typography.labelSmall,
                 color = LauncherColors.TextMuted,
-                modifier = Modifier.padding(top = 4.dp)
+                modifier = Modifier.padding(top = 6.dp, bottom = 6.dp, start = 4.dp)
             )
         }
 
@@ -278,6 +376,30 @@ fun SettingsScreen(
     }
 }
 
+private fun settingsRowIcon(row: SettingsRow): ImageVector = when (row) {
+    SettingsRow.SCREEN_MODE -> Icons.Rounded.DisplaySettings
+    SettingsRow.SWAP_DISPLAYS -> Icons.Rounded.SwapHoriz
+    SettingsRow.DEFAULT_HOME -> Icons.Rounded.Home
+    SettingsRow.OVERLAY_PERMISSION -> Icons.Rounded.Layers
+    SettingsRow.BRIGHTNESS_PERMISSION -> Icons.Rounded.BrightnessMedium
+    SettingsRow.ROM_FOLDER -> Icons.Rounded.FolderOpen
+    SettingsRow.SCAN_ROMS -> Icons.Rounded.Search
+    SettingsRow.EMULATOR_PROFILES -> Icons.Rounded.SportsEsports
+    SettingsRow.ROMM_SERVER -> Icons.Rounded.Storage
+    SettingsRow.ROMM_SYNC -> Icons.Rounded.CloudSync
+    SettingsRow.RETRO_ACHIEVEMENTS -> Icons.Rounded.EmojiEvents
+    SettingsRow.SCRAPE_ARTWORK -> Icons.Rounded.Collections
+    SettingsRow.STEAMGRIDDB_KEY -> Icons.Rounded.Key
+    SettingsRow.CLEAR_ARTWORK_CACHE -> Icons.Rounded.DeleteSweep
+    SettingsRow.BACKUP_EXPORT -> Icons.Rounded.Backup
+    SettingsRow.BACKUP_RESTORE -> Icons.Rounded.Restore
+    SettingsRow.CHECK_UPDATES -> Icons.Rounded.SystemUpdate
+    SettingsRow.INCLUDE_PRERELEASES -> Icons.Rounded.NewReleases
+    SettingsRow.WHATS_NEW -> Icons.Rounded.AutoAwesome
+    SettingsRow.PREVIEW_CARDS -> Icons.Rounded.Visibility
+    SettingsRow.HAPTICS -> Icons.Rounded.Vibration
+}
+
 private fun describeUpdateRow(state: UpdateFlowState): Triple<String, String, Boolean> = when (state) {
     UpdateFlowState.Idle -> Triple("Check", "Check GitHub Releases for a newer signed APK.", true)
     UpdateFlowState.Checking -> Triple("Checking...", "Contacting GitHub Releases...", true)
@@ -312,21 +434,22 @@ private fun EmulatorProfilesModal(
     onCycleEmulator: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val accent = LocalPlatformStyle.current.primaryAccent
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.72f))
+            .background(Color.Black.copy(alpha = 0.74f))
             .clickable(onClick = onDismiss)
             .padding(16.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(
             modifier = Modifier
-                .widthIn(max = 560.dp)
+                .widthIn(max = 580.dp)
                 .heightIn(max = 420.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(LauncherColors.BackgroundElevated)
-                .border(1.5.dp, LauncherColors.FocusCyan, RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(16.dp))
+                .background(LauncherColors.GlassSurfaceStrong)
+                .border(1.5.dp, accent.copy(alpha = 0.8f), RoundedCornerShape(16.dp))
                 .clickable(onClick = {})
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -336,8 +459,11 @@ private fun EmulatorProfilesModal(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Emulator Profiles", style = MaterialTheme.typography.titleMedium, color = LauncherColors.FocusCyan)
-                Text("[A / Tap] Cycle • [B] Close", style = MaterialTheme.typography.labelSmall, color = LauncherColors.TextMuted)
+                Text("Emulator Profiles", style = MaterialTheme.typography.titleMedium, color = accent)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ControllerGlyph(button = "A", actionLabel = "Cycle", tint = accent)
+                    ControllerGlyph(button = "B", actionLabel = "Close", tint = accent)
+                }
             }
 
             Column(
@@ -345,56 +471,59 @@ private fun EmulatorProfilesModal(
                     .fillMaxWidth()
                     .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 rows.forEachIndexed { idx, assignment ->
                     val focused = idx == focusedIndex
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (focused) LauncherColors.FocusCyanSoft else LauncherColors.Surface)
-                            .border(
-                                width = if (focused) 1.5.dp else 1.dp,
-                                color = if (focused) LauncherColors.FocusCyan else LauncherColors.BorderSubtle,
-                                shape = RoundedCornerShape(8.dp)
-                            )
-                            .clickable { onCycleEmulator(assignment.consoleId) }
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                    FocusFrame(
+                        focused = focused,
+                        onClick = { onCycleEmulator(assignment.consoleId) },
+                        cornerRadius = 9.dp,
+                        accentColor = accent,
+                        surfaceColor = LauncherColors.GlassSurface,
+                        focusedScale = 1.01f,
+                        unfocusedAlpha = 0.92f
                     ) {
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(if (assignment.isInstalled) LauncherColors.StatusGreen else LauncherColors.TextMuted)
-                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(if (assignment.isInstalled) LauncherColors.StatusGreen else LauncherColors.TextMuted)
+                                )
+                                Text(
+                                    text = assignment.shortName,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = accent
+                                )
+                                Text(
+                                    text = assignment.consoleName,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = LauncherColors.TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
                             Text(
-                                text = assignment.shortName,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = LauncherColors.FocusCyan
-                            )
-                            Text(
-                                text = assignment.consoleName,
-                                style = MaterialTheme.typography.bodyMedium,
+                                text = assignment.selectedEmulatorName,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (assignment.isInstalled) LauncherColors.StatusGreen else LauncherColors.AccentAmber,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-
-                        Text(
-                            text = assignment.selectedEmulatorName,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (assignment.isInstalled) LauncherColors.StatusGreen else LauncherColors.AccentAmber,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
                     }
                 }
             }
@@ -405,12 +534,13 @@ private fun EmulatorProfilesModal(
             ) {
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(999.dp))
                         .background(LauncherColors.SurfaceVariant)
+                        .border(1.dp, LauncherColors.GlassBorder, RoundedCornerShape(999.dp))
                         .clickable(onClick = onDismiss)
                         .padding(horizontal = 14.dp, vertical = 6.dp)
                 ) {
-                    Text("Done [B]", style = MaterialTheme.typography.labelMedium, color = LauncherColors.TextPrimary)
+                    ControllerGlyph(button = "B", actionLabel = "Done", tint = accent)
                 }
             }
         }
@@ -443,20 +573,14 @@ private fun SteamGridKeyDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(draftKey) }) {
-                Text("Save")
-            }
+            TextButton(onClick = { onSave(draftKey) }) { Text("Save") }
         },
         dismissButton = {
             Row {
                 if (initialKey.isNotBlank()) {
-                    TextButton(onClick = { onSave("") }) {
-                        Text("Clear")
-                    }
+                    TextButton(onClick = { onSave("") }) { Text("Clear") }
                 }
-                TextButton(onClick = onDismiss) {
-                    Text("Cancel")
-                }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
             }
         }
     )
@@ -497,20 +621,14 @@ private fun RommConfigDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(draftUrl, draftToken) }) {
-                Text("Test & Save")
-            }
+            TextButton(onClick = { onSave(draftUrl, draftToken) }) { Text("Test & Save") }
         },
         dismissButton = {
             Row {
                 if (initialUrl.isNotBlank() || initialToken.isNotBlank()) {
-                    TextButton(onClick = { onSave("", "") }) {
-                        Text("Clear")
-                    }
+                    TextButton(onClick = { onSave("", "") }) { Text("Clear") }
                 }
-                TextButton(onClick = onDismiss) {
-                    Text("Cancel")
-                }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
             }
         }
     )
@@ -531,7 +649,7 @@ private fun RetroAchievementsDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Connect your RetroAchievements username and Web API key to display points, rank, and game progress on the Companion screen.",
+                    text = "Connect your RetroAchievements username and Web API key to display points, rank, and game progress on the Companion desk.",
                     style = MaterialTheme.typography.bodyMedium
                 )
                 OutlinedTextField(
@@ -551,20 +669,14 @@ private fun RetroAchievementsDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(draftUser, draftKey) }) {
-                Text("Save & Sync")
-            }
+            TextButton(onClick = { onSave(draftUser, draftKey) }) { Text("Save & Sync") }
         },
         dismissButton = {
             Row {
                 if (initialUsername.isNotBlank() || initialApiKey.isNotBlank()) {
-                    TextButton(onClick = { onSave("", "") }) {
-                        Text("Clear")
-                    }
+                    TextButton(onClick = { onSave("", "") }) { Text("Clear") }
                 }
-                TextButton(onClick = onDismiss) {
-                    Text("Cancel")
-                }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
             }
         }
     )

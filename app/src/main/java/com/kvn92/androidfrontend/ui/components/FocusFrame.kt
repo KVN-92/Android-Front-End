@@ -1,5 +1,13 @@
 package com.kvn92.androidfrontend.ui.components
 
+import android.animation.ValueAnimator
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -13,6 +21,7 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -21,14 +30,20 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
+import com.kvn92.androidfrontend.ui.theme.LocalPlatformStyle
 
 /**
- * Reusable console focus container rendering a crisp border OUTSIDE the content bounds
- * with zero Material ripple clutter and automatic scroll-into-view when focused.
+ * Precision optical console focus container:
+ * - Scales and eases sibling alpha smoothly in `graphicsLayer` (zero relayout)
+ * - Renders breathing outer halo, crisp contour, and corner reticle ticks strictly OUTSIDE bounds
+ * - Automatically scrolls focused items into view with zero Material ripple clutter
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -37,12 +52,17 @@ fun FocusFrame(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 12.dp,
-    accentColor: Color = LauncherColors.FocusCyan,
-    surfaceColor: Color = LauncherColors.Surface,
+    accentColor: Color = LocalPlatformStyle.current.primaryAccent,
+    surfaceColor: Color = LauncherColors.GlassSurface,
+    focusedScale: Float = 1.028f,
+    unfocusedAlpha: Float = 0.88f,
     content: @Composable BoxScope.() -> Unit
 ) {
     val bringIntoViewRequester = remember { BringIntoViewRequester() }
     val interactionSource = remember { MutableInteractionSource() }
+    val animationsEnabled = remember {
+        runCatching { ValueAnimator.areAnimatorsEnabled() }.getOrDefault(true)
+    }
 
     LaunchedEffect(focused) {
         if (focused) {
@@ -55,37 +75,96 @@ fun FocusFrame(
         }
     }
 
+    val scale by animateFloatAsState(
+        targetValue = if (focused) focusedScale else 1f,
+        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
+        label = "focusScale"
+    )
+    val contentAlpha by animateFloatAsState(
+        targetValue = if (focused) 1f else unfocusedAlpha,
+        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
+        label = "focusAlpha"
+    )
+
+    val pulseAlpha = if (focused && animationsEnabled) {
+        val pulseTransition = rememberInfiniteTransition(label = "focusPulseTransition")
+        val value by pulseTransition.animateFloat(
+            initialValue = 0.20f,
+            targetValue = 0.38f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1400, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "focusPulseAlpha"
+        )
+        value
+    } else if (focused) {
+        0.28f
+    } else {
+        0f
+    }
+
     val shape = RoundedCornerShape(cornerRadius)
     Box(
         modifier = modifier
+            .zIndex(if (focused) 2f else 0f)
             .bringIntoViewRequester(bringIntoViewRequester)
-            .padding(4.dp)
+            .padding(5.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                alpha = contentAlpha
+            }
             .drawBehind {
                 if (focused) {
-                    val strokePx = 2.5.dp.toPx()
-                    val outset = 3.dp.toPx()
-                    val glowOutset = 5.dp.toPx()
+                    val outerGlow = 5.5.dp.toPx()
+                    val strokeOutset = 2.8.dp.toPx()
+                    val strokeWidth = 2.dp.toPx()
+
+                    // Soft breathing outer halo
                     drawRoundRect(
-                        color = accentColor.copy(alpha = 0.24f),
-                        topLeft = Offset(-glowOutset, -glowOutset),
-                        size = Size(size.width + glowOutset * 2, size.height + glowOutset * 2),
-                        cornerRadius = CornerRadius((cornerRadius + 5.dp).toPx()),
-                        style = Stroke(width = 4.dp.toPx())
+                        color = accentColor.copy(alpha = pulseAlpha),
+                        topLeft = Offset(-outerGlow, -outerGlow),
+                        size = Size(size.width + outerGlow * 2, size.height + outerGlow * 2),
+                        cornerRadius = CornerRadius((cornerRadius + 5.5.dp).toPx()),
+                        style = Stroke(width = 4.5.dp.toPx())
                     )
+                    // Crisp optical rim
                     drawRoundRect(
                         color = accentColor,
-                        topLeft = Offset(-outset, -outset),
-                        size = Size(size.width + outset * 2, size.height + outset * 2),
-                        cornerRadius = CornerRadius((cornerRadius + 3.dp).toPx()),
-                        style = Stroke(width = strokePx)
+                        topLeft = Offset(-strokeOutset, -strokeOutset),
+                        size = Size(size.width + strokeOutset * 2, size.height + strokeOutset * 2),
+                        cornerRadius = CornerRadius((cornerRadius + 2.8.dp).toPx()),
+                        style = Stroke(width = strokeWidth)
                     )
+
+                    // 4 subtle corner reticle ticks outside the border
+                    val tickOut = 6.5.dp.toPx()
+                    val tickLen = 7.dp.toPx()
+                    val tickStroke = 1.6.dp.toPx()
+                    val tickColor = Color.White.copy(alpha = (pulseAlpha + 0.35f).coerceAtMost(0.85f))
+                    val r = -tickOut
+                    val right = size.width + tickOut
+                    val b = size.height + tickOut
+                    // Top-left
+                    drawLine(tickColor, Offset(r, r + tickLen), Offset(r, r), tickStroke, StrokeCap.Round)
+                    drawLine(tickColor, Offset(r, r), Offset(r + tickLen, r), tickStroke, StrokeCap.Round)
+                    // Top-right
+                    drawLine(tickColor, Offset(right - tickLen, r), Offset(right, r), tickStroke, StrokeCap.Round)
+                    drawLine(tickColor, Offset(right, r), Offset(right, r + tickLen), tickStroke, StrokeCap.Round)
+                    // Bottom-left
+                    drawLine(tickColor, Offset(r, b - tickLen), Offset(r, b), tickStroke, StrokeCap.Round)
+                    drawLine(tickColor, Offset(r, b), Offset(r + tickLen, b), tickStroke, StrokeCap.Round)
+                    // Bottom-right
+                    drawLine(tickColor, Offset(right - tickLen, b), Offset(right, b), tickStroke, StrokeCap.Round)
+                    drawLine(tickColor, Offset(right, b - tickLen), Offset(right, b), tickStroke, StrokeCap.Round)
                 }
             }
             .clip(shape)
             .background(surfaceColor)
             .border(
                 width = 1.dp,
-                color = if (focused) Color.Transparent else LauncherColors.BorderSubtle,
+                color = if (focused) LauncherColors.GlassRimLight else LauncherColors.GlassBorder,
                 shape = shape
             )
             .clickable(

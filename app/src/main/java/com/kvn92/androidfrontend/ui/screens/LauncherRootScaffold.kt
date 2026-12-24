@@ -51,7 +51,11 @@ fun LauncherRootScaffold(
             BoxWithConstraints(
                 modifier = modifier
                     .fillMaxSize()
-                    .background(Color(0xFF06080C))
+                    .background(
+                        androidx.compose.ui.graphics.Brush.verticalGradient(
+                            colors = listOf(Color(0xFF04060A), Color(0xFF090D14), Color(0xFF06090F))
+                        )
+                    )
             ) {
                 val dims = AynThorSpecs.solvePortraitSimulatorLayout(
                     availableWidthDp = maxWidth.value,
@@ -82,8 +86,8 @@ fun LauncherRootScaffold(
                         modifier = Modifier
                             .width(dims.topWidthDp.dp)
                             .height(dims.topHeightDp.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .border(1.dp, LauncherColors.BorderSubtle, RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(10.dp))
+                            .border(1.2.dp, LauncherColors.GlassBorder, RoundedCornerShape(10.dp))
                     ) {
                         CompositionLocalProvider(LocalDensity provides topScaledDensity) {
                             if (swapDisplays) {
@@ -101,8 +105,8 @@ fun LauncherRootScaffold(
                         modifier = Modifier
                             .width(dims.bottomWidthDp.dp)
                             .height(dims.bottomHeightDp.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .border(1.dp, LauncherColors.BorderSubtle, RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(10.dp))
+                            .border(1.2.dp, LauncherColors.GlassBorder, RoundedCornerShape(10.dp))
                     ) {
                         CompositionLocalProvider(LocalDensity provides bottomScaledDensity) {
                             if (swapDisplays) {

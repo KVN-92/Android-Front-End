@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [v0.1.0-alpha.7] - 2026-12-23
+
+- Redesigned every launcher screen with an art-first console look: deep obsidian glass surfaces, subtle flowing wave backdrops tinted to the active system or game art, and cleaner display and status typography.
+- Added authentic dual-tone colors, era labels, and crisp fallback cover plates for all 20 built-in consoles, custom RomM systems, launcher tabs, and streaming apps so every tile looks distinct even before artwork downloads.
+- Upgraded controller focus and navigation feedback with smooth lifted cards, outer corner glow ticks, breathing highlights, sculpted button icon legends (`A`, `B`, `X`, `Y`, `LB`/`RB`, `L2`/`R2`, `START`), and smooth slide/fade transitions between hubs and the Quick Panel.
+- Rebuilt the Home screen around a pinned Hero Stage spotlight above scrollable Continue Playing and Console Decks ribbons, refreshed the Library, Apps, and Streaming headers, and grouped Settings into clean sections with icons and status pills.
+- Redesigned the Companion screen as a tactile dual-screen desk with a cover inspector card, RetroAchievements trophy summary, quick toggles, and a full-width Play / Download & Play launch bar.
+- Added soft built-in console navigation sounds (focus ticks, confirm/back chimes, and panel swooshes) that automatically mute when your media volume is turned down to zero.
+- Updated the portrait dual-screen simulator frame styling without changing the exact AYN Thor screen sizes or enlarged virtual controller layout.
+
 ## [v0.1.0-alpha.6] - 2026-12-23
 
 - Added **RomM** server integration using a read-only Client API Token: test and save your server in Settings, sync systems, descriptions, and offline cover artwork, and see cloud-hosted games marked with a `CLOUD` badge.

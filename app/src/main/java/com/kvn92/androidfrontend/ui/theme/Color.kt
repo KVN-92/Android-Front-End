@@ -3,12 +3,19 @@ package com.kvn92.androidfrontend.ui.theme
 import androidx.compose.ui.graphics.Color
 
 object LauncherColors {
-    val Background = Color(0xFF0B0E14)
-    val BackgroundElevated = Color(0xFF10151F)
-    val Surface = Color(0xFF151A24)
-    val SurfaceVariant = Color(0xFF1D2432)
-    val SurfaceHighlight = Color(0xFF232C3D)
-    val BorderSubtle = Color(0xFF2A3447)
+    val Background = Color(0xFF070A10)
+    val BackgroundElevated = Color(0xFF0C111B)
+    val Surface = Color(0xFF121926)
+    val SurfaceVariant = Color(0xFF1A2334)
+    val SurfaceHighlight = Color(0xFF233047)
+    val BorderSubtle = Color(0xFF2B3952)
+
+    // Translucent frosted glass & optical rim tokens for Pass 3
+    val GlassSurface = Color(0xCC111826)
+    val GlassSurfaceStrong = Color(0xE60D131F)
+    val GlassBorder = Color(0x3894A3B8)
+    val GlassRimLight = Color(0x26FFFFFF)
+    val ScrimDeep = Color(0xD905080E)
 
     val FocusCyan = Color(0xFF38BDF8)
     val FocusCyanSoft = Color(0x3338BDF8)
