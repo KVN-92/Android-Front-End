@@ -89,7 +89,7 @@ enum class SettingsRow(val title: String) {
     BRIGHTNESS_PERMISSION("System Brightness Permission"),
     STORAGE_ACCESS("App Folder & Storage Access"),
     ROM_FOLDER("ROM Folder"),
-    SECONDARY_ROM_FOLDER("SD Card / Extra ROM Folder"),
+    SECONDARY_ROM_FOLDER("SD Card ROM Folder"),
     ROM_DOWNLOAD_TARGET("New Downloads Folder"),
     SCAN_ROMS("Scan ROM Folder"),
     ARTWORK_FOLDER("Game Art & Media Folder (ES-DE)"),
@@ -118,6 +118,7 @@ enum class SettingsRow(val title: String) {
     AMBIENT_BGM_FOLDER("Ambient Music Folder"),
     PERMISSIONS_CHECKLIST("Permissions & Readiness"),
     CURRENT_VERSION("Current Version"),
+    AUTO_CHECK_UPDATES("Auto-Check for Updates"),
     CHECK_UPDATES("Check for App Updates"),
     INCLUDE_PRERELEASES("Include Pre-Releases"),
     WHATS_NEW("What's New (Changelog)"),
@@ -310,6 +311,7 @@ enum class SettingsCategory(
                 title = "Updates & About",
                 rows = listOf(
                     SettingsRow.CURRENT_VERSION,
+                    SettingsRow.AUTO_CHECK_UPDATES,
                     SettingsRow.CHECK_UPDATES,
                     SettingsRow.INCLUDE_PRERELEASES,
                     SettingsRow.WHATS_NEW
@@ -321,7 +323,25 @@ enum class SettingsCategory(
     val rows: List<SettingsRow>
         get() = sections.flatMap { it.rows }
 
+    fun visibleSections(hasRemovableSdCard: Boolean): List<SettingsSubSection> =
+        if (hasRemovableSdCard) {
+            sections
+        } else {
+            sections.mapNotNull { section ->
+                val filtered = section.rows.filterNot { it in SD_CARD_ONLY_ROWS }
+                if (filtered.isEmpty()) null else section.copy(rows = filtered)
+            }
+        }
+
+    fun visibleRows(hasRemovableSdCard: Boolean): List<SettingsRow> =
+        visibleSections(hasRemovableSdCard).flatMap { it.rows }
+
     companion object {
+        val SD_CARD_ONLY_ROWS: Set<SettingsRow> = setOf(
+            SettingsRow.SECONDARY_ROM_FOLDER,
+            SettingsRow.ROM_DOWNLOAD_TARGET
+        )
+
         fun categoryForRow(row: SettingsRow): SettingsCategory =
             entries.first { row in it.rows }
 
@@ -353,8 +373,8 @@ data class ConsoleEmulatorAssignment(
 sealed interface SettingsUiEffect {
     data object RequestDefaultHomeRole : SettingsUiEffect
     data object RequestAllFilesStorageAccess : SettingsUiEffect
-    data object LaunchSafFolderPicker : SettingsUiEffect
-    data object LaunchSecondaryRomFolderPicker : SettingsUiEffect
+    data class LaunchSafFolderPicker(val initialUri: String? = null) : SettingsUiEffect
+    data class LaunchSecondaryRomFolderPicker(val initialUri: String? = null) : SettingsUiEffect
     data object LaunchArtworkFolderPicker : SettingsUiEffect
     data object OpenUnknownSourcesSettings : SettingsUiEffect
     data class LaunchBackupExport(val suggestedFileName: String) : SettingsUiEffect
@@ -423,6 +443,10 @@ data class SettingsUiState(
         get() = showEmulatorDialog || showCustomEmulatorDialog || showScreenScraperDialog ||
             showSteamGridKeyDialog || showRommDialog || showRaDialog ||
             showScraperQueueModal || showSaveFoldersModal || showWallpaperModal
+
+    val hasAppUpdateAvailable: Boolean
+        get() = updateState is UpdateFlowState.UpdateAvailable ||
+            updateState is UpdateFlowState.ReadyToInstall
 }
 
 class SettingsViewModel(
@@ -486,7 +510,18 @@ class SettingsViewModel(
 
         viewModelScope.launch {
             appStorageManager.storageState.collect { storage ->
-                _uiState.update { it.copy(storageState = storage) }
+                _uiState.update { current ->
+                    val visibleRows = current.selectedCategory.visibleRows(storage.hasRemovableSdCard)
+                    val safeFocusedIndex = if (current.focusedRow in visibleRows || visibleRows.isEmpty()) {
+                        current.focusedIndex
+                    } else {
+                        visibleRows.first().ordinal
+                    }
+                    current.copy(
+                        storageState = storage,
+                        focusedIndex = safeFocusedIndex
+                    )
+                }
                 if (coordinator.activeHub.value == LauncherHub.SETTINGS) {
                     publishCurrentFocus()
                 }
@@ -689,7 +724,7 @@ class SettingsViewModel(
                 }
                 ControllerCommand.CONFIRM -> {
                     _uiState.update { current ->
-                        val catRows = current.selectedCategory.rows
+                        val catRows = current.selectedCategory.visibleRows(current.storageState.hasRemovableSdCard)
                         val validIdx = if (current.focusedRow in catRows) {
                             current.focusedIndex
                         } else {
@@ -710,7 +745,7 @@ class SettingsViewModel(
             return
         }
 
-        val catRows = state.selectedCategory.rows
+        val catRows = state.selectedCategory.visibleRows(state.storageState.hasRemovableSdCard)
         val currentRow = state.focusedRow
         val catRowIdx = catRows.indexOf(currentRow).takeIf { it >= 0 } ?: 0
         val activeRow = catRows.getOrElse(catRowIdx) { catRows.first() }
@@ -749,9 +784,10 @@ class SettingsViewModel(
     }
 
     fun selectCategory(category: SettingsCategory, focusContent: Boolean = false) {
-        val firstRow = category.rows.first()
         _uiState.update { current ->
-            val keepCurrentRow = current.focusedRow in category.rows
+            val visibleRows = category.visibleRows(current.storageState.hasRemovableSdCard)
+            val firstRow = visibleRows.firstOrNull() ?: category.rows.first()
+            val keepCurrentRow = current.focusedRow in visibleRows
             current.copy(
                 selectedCategory = category,
                 focusedIndex = if (keepCurrentRow) current.focusedIndex else firstRow.ordinal,
@@ -836,7 +872,7 @@ class SettingsViewModel(
         }
         if (state.hasOpenModal) return
 
-        val catRows = state.selectedCategory.rows
+        val catRows = state.selectedCategory.visibleRows(state.storageState.hasRemovableSdCard)
         when (command) {
             ControllerCommand.RIGHT_STICK_UP -> onDirectionOrConfirm(ControllerCommand.MOVE_UP)
             ControllerCommand.RIGHT_STICK_DOWN -> onDirectionOrConfirm(ControllerCommand.MOVE_DOWN)
@@ -1128,8 +1164,24 @@ class SettingsViewModel(
                     _effects.tryEmit(SettingsUiEffect.RequestAllFilesStorageAccess)
                 }
             }
-            SettingsRow.ROM_FOLDER -> _effects.tryEmit(SettingsUiEffect.LaunchSafFolderPicker)
-            SettingsRow.SECONDARY_ROM_FOLDER -> _effects.tryEmit(SettingsUiEffect.LaunchSecondaryRomFolderPicker)
+            SettingsRow.ROM_FOLDER -> _effects.tryEmit(
+                SettingsUiEffect.LaunchSafFolderPicker(
+                    initialUri = StorageUriUtils.buildInitialDocumentUriForVolume("primary")
+                )
+            )
+            SettingsRow.SECONDARY_ROM_FOLDER -> {
+                val sdUuid = _uiState.value.storageState.primarySdCardVolumeUuid
+                if (sdUuid.isNullOrBlank()) {
+                    haptics.boundaryThud()
+                    coordinator.postMessage("No removable SD card detected.")
+                } else {
+                    _effects.tryEmit(
+                        SettingsUiEffect.LaunchSecondaryRomFolderPicker(
+                            initialUri = StorageUriUtils.buildInitialDocumentUriForVolume(sdUuid)
+                        )
+                    )
+                }
+            }
             SettingsRow.ROM_DOWNLOAD_TARGET -> toggleRomDownloadTarget()
             SettingsRow.SCAN_ROMS -> scanRomFolder()
             SettingsRow.ARTWORK_FOLDER -> _effects.tryEmit(SettingsUiEffect.LaunchArtworkFolderPicker)
@@ -1164,6 +1216,7 @@ class SettingsViewModel(
             SettingsRow.CURRENT_VERSION -> coordinator.postMessage(
                 "Console Front-End v${_uiState.value.versionName} (build ${_uiState.value.versionCode})."
             )
+            SettingsRow.AUTO_CHECK_UPDATES -> toggleAutoCheckUpdates()
             SettingsRow.CHECK_UPDATES -> handleCheckOrInstallUpdate()
             SettingsRow.INCLUDE_PRERELEASES -> toggleIncludePrereleases()
             SettingsRow.WHATS_NEW -> openWhatsNew()
@@ -1254,6 +1307,17 @@ class SettingsViewModel(
         cycleFloatingPromptMode(forward = true)
     }
 
+    fun toggleAutoCheckUpdates() {
+        val next = !_uiState.value.preferences.autoCheckUpdatesEnabled
+        viewModelScope.launch {
+            preferencesDataSource.setAutoCheckUpdatesEnabled(next)
+        }
+        coordinator.postMessage(
+            if (next) "Auto-check for updates enabled (checks on launch every 24h)."
+            else "Auto-check for updates turned off."
+        )
+    }
+
     fun toggleIncludePrereleases() {
         val next = !_uiState.value.preferences.includePrereleases
         viewModelScope.launch {
@@ -1273,18 +1337,28 @@ class SettingsViewModel(
 
     fun onRomFolderSelected(uriString: String?) {
         if (uriString.isNullOrBlank()) return
+        if (StorageUriUtils.classifyStorageVolume(uriString) == StorageUriUtils.StorageVolumeKind.REMOVABLE_SD) {
+            haptics.boundaryThud()
+            coordinator.postMessage("Please select a folder on Internal Storage for Internal ROMs.")
+            return
+        }
         viewModelScope.launch {
             preferencesDataSource.setRomRootFolderUri(uriString)
-            coordinator.postMessage("Custom ROM folder saved. Scanning games...")
+            coordinator.postMessage("Internal ROM folder saved. Scanning games...")
             scanRomFolder()
         }
     }
 
     fun onSecondaryRomFolderSelected(uriString: String?) {
         if (uriString.isNullOrBlank()) return
+        if (StorageUriUtils.classifyStorageVolume(uriString) == StorageUriUtils.StorageVolumeKind.INTERNAL) {
+            haptics.boundaryThud()
+            coordinator.postMessage("Please select a folder on your SD Card — Internal Storage isn't allowed here.")
+            return
+        }
         viewModelScope.launch {
             preferencesDataSource.setSecondaryRomFolderUri(uriString)
-            coordinator.postMessage("SD Card / extra ROM folder saved. Scanning combined library...")
+            coordinator.postMessage("SD Card ROM folder saved. Scanning combined library...")
             scanRomFolder()
         }
     }
@@ -2162,6 +2236,7 @@ class SettingsViewModel(
             SettingsRow.FLOATING_PROMPTS -> "Show compact console-tinted button prompts in the bottom corners of every screen."
             SettingsRow.PERMISSIONS_CHECKLIST -> "Review and toggle all Android permissions (${state.permissionsReadiness.grantedCount}/${state.permissionsReadiness.totalCount} ready)."
             SettingsRow.CURRENT_VERSION -> "Currently installed release of Console Front-End (v${state.versionName}, build ${state.versionCode})."
+            SettingsRow.AUTO_CHECK_UPDATES -> "Automatically checks GitHub Releases on launch (at most once every 24 hours) and highlights Settings & Downloads when a newer build is out."
             SettingsRow.CHECK_UPDATES -> "Check GitHub Releases for a newer signed Console Front-End APK."
             SettingsRow.INCLUDE_PRERELEASES -> "Include alpha pre-release builds when checking for updates."
             SettingsRow.WHATS_NEW -> "Read release notes for v${state.versionName} offline anytime."
@@ -2273,6 +2348,7 @@ class SettingsViewModel(
         SettingsRow.AMBIENT_BGM_FOLDER -> if (!state.preferences.ambientBgmFolderUri.isNullOrBlank()) "Custom" else "Default"
         SettingsRow.PERMISSIONS_CHECKLIST -> "${state.permissionsReadiness.grantedCount}/${state.permissionsReadiness.totalCount} Ready"
         SettingsRow.CURRENT_VERSION -> "v${state.versionName}"
+        SettingsRow.AUTO_CHECK_UPDATES -> if (state.preferences.autoCheckUpdatesEnabled) "On" else "Off"
         SettingsRow.CHECK_UPDATES -> when (state.updateState) {
             is UpdateFlowState.Checking -> "Checking..."
             is UpdateFlowState.Downloading -> "Downloading"

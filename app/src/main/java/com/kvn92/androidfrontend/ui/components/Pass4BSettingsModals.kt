@@ -675,93 +675,102 @@ fun SaveFoldersModal(
                         }
                     }
                 } else {
-                    LazyColumn(
-                        state = folderListState,
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .weight(1f),
-                        contentPadding = PaddingValues(bottom = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(7.dp)
+                            .weight(1f)
                     ) {
-                        itemsIndexed(folders, key = { _, item -> item.id }) { idx, folder ->
-                            val isFocused = rightActive && navState.rightIndex == idx + 1
-                            val shape = RoundedCornerShape(10.dp)
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 52.dp)
-                                    .clip(shape)
-                                    .background(if (isFocused) accent.copy(alpha = 0.16f) else cardBg)
-                                    .border(
-                                        width = if (isFocused) 2.dp else 1.dp,
-                                        color = if (isFocused) accent else theme.glassBorder,
-                                        shape = shape
-                                    )
-                                    .consoleClickable {
-                                        navState = navState.copy(
-                                            pane = SaveFoldersPane.FOLDERS_LIST,
-                                            rightIndex = idx + 1
-                                        )
-                                        onRemoveFolder(folder.id)
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 9.dp)
-                                    .testTag("save_folder_row_${folder.id}"),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.FolderSpecial,
-                                    contentDescription = null,
-                                    tint = if (isFocused) accent else LauncherColors.TextSecondary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = folder.label,
-                                        style = MaterialTheme.typography.titleSmall.copy(
-                                            fontFamily = CollectorDisplayFontFamily,
-                                            fontWeight = FontWeight.Bold
-                                        ),
-                                        color = LauncherColors.TextPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = StorageUriUtils.friendlyFolderName(folder.treeUri),
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontFamily = CollectorHudMonoFontFamily,
-                                            fontSize = 10.5.sp
-                                        ),
-                                        color = LauncherColors.TextMuted,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
+                        LazyColumn(
+                            state = folderListState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(top = 2.dp, bottom = 28.dp, end = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
+                            itemsIndexed(folders, key = { _, item -> item.id }) { idx, folder ->
+                                val isFocused = rightActive && navState.rightIndex == idx + 1
+                                val shape = RoundedCornerShape(10.dp)
                                 Row(
                                     modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(LauncherColors.StatusRed.copy(alpha = 0.14f))
-                                        .border(1.dp, LauncherColors.StatusRed.copy(alpha = 0.65f), RoundedCornerShape(8.dp))
-                                        .consoleClickable { onRemoveFolder(folder.id) }
-                                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        .fillMaxWidth()
+                                        .heightIn(min = 52.dp)
+                                        .clip(shape)
+                                        .background(if (isFocused) accent.copy(alpha = 0.16f) else cardBg)
+                                        .border(
+                                            width = if (isFocused) 2.dp else 1.dp,
+                                            color = if (isFocused) accent else theme.glassBorder,
+                                            shape = shape
+                                        )
+                                        .consoleClickable {
+                                            navState = navState.copy(
+                                                pane = SaveFoldersPane.FOLDERS_LIST,
+                                                rightIndex = idx + 1
+                                            )
+                                            onRemoveFolder(folder.id)
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 9.dp)
+                                        .testTag("save_folder_row_${folder.id}"),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.DeleteOutline,
-                                        contentDescription = "Remove save folder",
-                                        tint = LauncherColors.StatusRed,
-                                        modifier = Modifier.size(14.dp)
+                                        imageVector = Icons.Rounded.FolderSpecial,
+                                        contentDescription = null,
+                                        tint = if (isFocused) accent else LauncherColors.TextSecondary,
+                                        modifier = Modifier.size(20.dp)
                                     )
-                                    Text(
-                                        text = "Remove",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = LauncherColors.StatusRed
-                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = folder.label,
+                                            style = MaterialTheme.typography.titleSmall.copy(
+                                                fontFamily = CollectorDisplayFontFamily,
+                                                fontWeight = FontWeight.Bold
+                                            ),
+                                            color = LauncherColors.TextPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = StorageUriUtils.friendlyFolderName(folder.treeUri),
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = CollectorHudMonoFontFamily,
+                                                fontSize = 10.5.sp
+                                            ),
+                                            color = LauncherColors.TextMuted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(LauncherColors.StatusRed.copy(alpha = 0.14f))
+                                            .border(1.dp, LauncherColors.StatusRed.copy(alpha = 0.65f), RoundedCornerShape(8.dp))
+                                            .consoleClickable { onRemoveFolder(folder.id) }
+                                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.DeleteOutline,
+                                            contentDescription = "Remove save folder",
+                                            tint = LauncherColors.StatusRed,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Text(
+                                            text = "Remove",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = LauncherColors.StatusRed
+                                        )
+                                    }
                                 }
                             }
                         }
+                        ConsoleLazyColumnScrollbar(
+                            state = folderListState,
+                            accentColor = accent,
+                            modifier = Modifier.align(Alignment.CenterEnd)
+                        )
                     }
                 }
             }

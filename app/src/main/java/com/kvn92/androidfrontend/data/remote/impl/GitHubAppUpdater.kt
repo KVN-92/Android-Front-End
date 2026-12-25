@@ -42,6 +42,25 @@ sealed interface UpdateFlowState {
 }
 
 /**
+ * Pure Kotlin throttle guard for 24-hour automatic update checks on launch.
+ */
+object GitHubUpdateSchedule {
+    const val AUTO_CHECK_INTERVAL_MS: Long = 24L * 60L * 60L * 1000L
+
+    fun shouldAutoCheck(
+        autoCheckEnabled: Boolean,
+        lastCheckEpochMs: Long,
+        nowEpochMs: Long,
+        minIntervalMs: Long = AUTO_CHECK_INTERVAL_MS
+    ): Boolean {
+        if (!autoCheckEnabled) return false
+        if (lastCheckEpochMs <= 0L) return true
+        val elapsed = nowEpochMs - lastCheckEpochMs
+        return elapsed < 0L || elapsed >= minIntervalMs
+    }
+}
+
+/**
  * Pure Kotlin GitHub Releases parser and SemVer/versionCode comparator.
  */
 object GitHubReleaseParser {
@@ -230,6 +249,65 @@ class GitHubAppUpdater(
                 )
             }
         }
+
+    /**
+     * Silent startup update check throttled to once every 24 hours.
+     * Does not flash an Error state if offline; only promotes `_flowState` to
+     * `UpdateAvailable` when a newer release is found.
+     */
+    suspend fun checkForUpdateSilentlyIfDue(
+        currentVersionCode: Int,
+        autoCheckEnabled: Boolean,
+        lastCheckEpochMs: Long,
+        minIntervalMs: Long = GitHubUpdateSchedule.AUTO_CHECK_INTERVAL_MS
+    ): ReleaseUpdateInfo? = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        if (!GitHubUpdateSchedule.shouldAutoCheck(autoCheckEnabled, lastCheckEpochMs, now, minIntervalMs)) {
+            return@withContext null
+        }
+        val activeState = _flowState.value
+        if (activeState is UpdateFlowState.Checking ||
+            activeState is UpdateFlowState.Downloading ||
+            activeState is UpdateFlowState.Verifying ||
+            activeState is UpdateFlowState.UpdateAvailable ||
+            activeState is UpdateFlowState.ReadyToInstall
+        ) {
+            return@withContext null
+        }
+        runCatching {
+            val includePrereleases = preferencesDataSource.preferencesFlow.first().includePrereleases
+            val request = Request.Builder()
+                .url(RELEASES_API_URL)
+                .header("Accept", "application/vnd.github+json")
+                .header("User-Agent", USER_AGENT)
+                .get()
+                .build()
+
+            val jsonText = httpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@runCatching null
+                response.body?.string().orEmpty()
+            }
+
+            preferencesDataSource.setLastUpdateCheckEpochMs(System.currentTimeMillis())
+
+            val candidate = GitHubReleaseParser.parseLatestApplicableRelease(
+                jsonArrayText = jsonText,
+                includePrereleases = includePrereleases,
+                currentVersionCode = currentVersionCode,
+                currentVersionName = BuildConfig.VERSION_NAME
+            )
+            lastCandidate = candidate
+            if (candidate != null) {
+                _flowState.value = UpdateFlowState.UpdateAvailable(
+                    info = candidate.info,
+                    sha256Url = candidate.sha256Url
+                )
+                candidate.info
+            } else {
+                null
+            }
+        }.getOrNull()
+    }
 
     override suspend fun downloadUpdateApk(downloadUrl: String): Result<String> =
         withContext(Dispatchers.IO) {

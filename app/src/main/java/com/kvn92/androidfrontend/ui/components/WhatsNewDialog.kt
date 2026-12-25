@@ -132,7 +132,7 @@ fun WhatsNewDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 760.dp),
-                contentPadding = PaddingValues(top = 4.dp, bottom = 16.dp),
+                contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp, end = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 itemsIndexed(section.bullets) { _, bullet ->
@@ -161,6 +161,11 @@ fun WhatsNewDialog(
                     }
                 }
             }
+            ConsoleLazyColumnScrollbar(
+                state = listState,
+                accentColor = accent,
+                modifier = Modifier.align(Alignment.CenterEnd)
+            )
         }
 
         Row(

@@ -56,10 +56,11 @@ class UiPass4HubsAndSettingsTest {
         assertTrue(allSections.all { it.rows.isNotEmpty() })
 
         val flattened = SettingsCategory.entries.flatMap { it.rows }
-        assertEquals(44, SettingsRow.entries.size)
+        assertEquals(45, SettingsRow.entries.size)
         assertEquals(SettingsRow.entries.size, flattened.size)
         assertEquals(flattened.size, flattened.toSet().size)
         assertEquals(SettingsRow.entries.toSet(), flattened.toSet())
+        assertEquals(SettingsCategory.SYSTEM_UPDATES, SettingsCategory.categoryForRow(SettingsRow.AUTO_CHECK_UPDATES))
 
         for (row in SettingsRow.entries) {
             val category = SettingsCategory.categoryForRow(row)

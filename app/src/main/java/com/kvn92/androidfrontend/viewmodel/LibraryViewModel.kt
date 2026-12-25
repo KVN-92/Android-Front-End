@@ -57,6 +57,8 @@ import com.kvn92.androidfrontend.data.remote.impl.HttpRommClient
 import com.kvn92.androidfrontend.data.remote.impl.LayeredArtworkScraper
 import com.kvn92.androidfrontend.data.remote.impl.RetroAchievementsJsonParser
 import com.kvn92.androidfrontend.data.remote.impl.mergeOnto
+import com.kvn92.androidfrontend.ui.components.GameLaunchErrorState
+import com.kvn92.androidfrontend.ui.components.LaunchErrorAction
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -115,7 +117,8 @@ data class LibraryUiState(
     val createCollectionFocusedRow: Int = 0,
     val availableEmulatorOptionsForMenu: List<EmulatorOptionUi> = emptyList(),
     val availableRetroArchCoresForMenu: List<String> = emptyList(),
-    val alphabetBar: AlphabetBarState = AlphabetBarState()
+    val alphabetBar: AlphabetBarState = AlphabetBarState(),
+    val launchError: GameLaunchErrorState? = null
 ) {
     val isInDetailView: Boolean
         get() = selectedConsole != null || selectedSmartCollection != null || selectedCustomCollection != null
@@ -381,6 +384,10 @@ class LibraryViewModel(
 
     override fun onBack(): Boolean {
         val state = _uiState.value
+        if (state.launchError != null) {
+            dismissLaunchError()
+            return true
+        }
         if (state.activeTextEditField != null) {
             dismissGameTextEditSheet()
             return true
@@ -415,6 +422,11 @@ class LibraryViewModel(
 
     override fun onDirectionOrConfirm(command: ControllerCommand) {
         val state = _uiState.value
+        val activeError = state.launchError
+        if (activeError != null) {
+            handleLaunchErrorCommand(command, activeError)
+            return
+        }
         if (state.activeTextEditField != null) {
             return
         }
@@ -827,7 +839,7 @@ class LibraryViewModel(
 
     override fun onSecondaryAction(command: ControllerCommand) {
         val state = _uiState.value
-        if (state.activeTextEditField != null || state.showCreateCollectionDialog || state.discPickerGame != null) {
+        if (state.launchError != null || state.activeTextEditField != null || state.showCreateCollectionDialog || state.discPickerGame != null) {
             return
         }
         if (state.actionMenuGame != null) {
@@ -1843,6 +1855,7 @@ class LibraryViewModel(
             return
         }
         if (ignitionJob?.isActive == true) return
+        _uiState.update { it.copy(launchError = null) }
 
         val consoleLabel = _uiState.value.consoles
             .firstOrNull { it.id == game.consoleId }
@@ -1874,18 +1887,116 @@ class LibraryViewModel(
                         coordinator.postMessage(result.tipMessage)
                     }
                     is EmulatorLaunchResult.NotInstalled -> {
-                        coordinator.postMessage(
-                            "Install ${result.suggestedEmulators.joinToString(" / ")} to play ${result.consoleName} games."
-                        )
+                        haptics.boundaryThud()
+                        _uiState.update {
+                            it.copy(
+                                launchError = GameLaunchErrorState(
+                                    game = game,
+                                    overrideRomUri = overrideRomUri,
+                                    emulatorName = result.suggestedEmulators.firstOrNull(),
+                                    packageName = null,
+                                    headline = "Emulator Not Installed",
+                                    reason = "Install ${result.suggestedEmulators.joinToString(" / ")} to play ${result.consoleName} games, or choose another installed emulator.",
+                                    technicalDetail = "Console: ${result.consoleName}\nSuggested: ${result.suggestedEmulators.joinToString(", ")}",
+                                    canOpenAppDirectly = false,
+                                    focusedActionIndex = 0
+                                )
+                            )
+                        }
                     }
                     is EmulatorLaunchResult.Failed -> {
-                        coordinator.postMessage(result.message)
+                        haptics.boundaryThud()
+                        _uiState.update {
+                            it.copy(
+                                launchError = GameLaunchErrorState(
+                                    game = game,
+                                    overrideRomUri = overrideRomUri,
+                                    emulatorName = result.emulatorName,
+                                    packageName = result.packageName,
+                                    headline = "Could Not Launch Game",
+                                    reason = result.message,
+                                    technicalDetail = result.technicalDetail,
+                                    canOpenAppDirectly = result.canOpenAppDirectly,
+                                    focusedActionIndex = 0
+                                )
+                            )
+                        }
                     }
                 }
             } finally {
                 coordinator.clearLaunchIgnition()
             }
         }
+    }
+
+    private fun handleLaunchErrorCommand(command: ControllerCommand, error: GameLaunchErrorState) {
+        val actions = error.availableActions
+        if (actions.isEmpty()) {
+            dismissLaunchError()
+            return
+        }
+        val current = error.focusedActionIndex.coerceIn(0, actions.lastIndex)
+        when (command) {
+            ControllerCommand.MOVE_UP,
+            ControllerCommand.MOVE_LEFT -> {
+                val next = (current - 1).coerceAtLeast(0)
+                if (next == current) haptics.boundaryThud() else haptics.tick()
+                _uiState.update { it.copy(launchError = error.copy(focusedActionIndex = next)) }
+            }
+            ControllerCommand.MOVE_DOWN,
+            ControllerCommand.MOVE_RIGHT -> {
+                val next = (current + 1).coerceAtMost(actions.lastIndex)
+                if (next == current) haptics.boundaryThud() else haptics.tick()
+                _uiState.update { it.copy(launchError = error.copy(focusedActionIndex = next)) }
+            }
+            ControllerCommand.CONFIRM -> {
+                when (actions[current]) {
+                    LaunchErrorAction.RETRY -> retryFailedLaunch()
+                    LaunchErrorAction.OPEN_APP_DIRECTLY -> openFailedEmulatorAppDirectly()
+                    LaunchErrorAction.CHANGE_EMULATOR -> changeEmulatorForFailedLaunch()
+                    LaunchErrorAction.DISMISS -> dismissLaunchError()
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    fun dismissLaunchError() {
+        if (_uiState.value.launchError != null) {
+            haptics.tick()
+            _uiState.update { it.copy(launchError = null) }
+        }
+    }
+
+    fun retryFailedLaunch() {
+        val error = _uiState.value.launchError ?: return
+        _uiState.update { it.copy(launchError = null) }
+        launchGame(error.game, error.overrideRomUri)
+    }
+
+    fun openFailedEmulatorAppDirectly() {
+        val error = _uiState.value.launchError ?: return
+        val pkg = error.packageName ?: return
+        val label = error.emulatorName ?: pkg
+        haptics.confirm()
+        val opened = emulatorLauncher.openEmulatorAppDirectly(pkg)
+        if (opened) {
+            _uiState.update { it.copy(launchError = null) }
+            viewModelScope.launch {
+                playSessionTracker.onGameLaunched(error.game, label)
+            }
+            coordinator.postMessage("Opened $label — select ${error.game.displayTitle} inside the emulator.")
+        } else {
+            haptics.boundaryThud()
+            coordinator.postMessage("Could not open $label directly.")
+        }
+    }
+
+    fun changeEmulatorForFailedLaunch() {
+        val error = _uiState.value.launchError ?: return
+        haptics.confirm()
+        _uiState.update { it.copy(launchError = null) }
+        openGameActionMenu(error.game)
     }
 
     private fun launchAndroidApp(packageName: String, activityName: String? = null) {

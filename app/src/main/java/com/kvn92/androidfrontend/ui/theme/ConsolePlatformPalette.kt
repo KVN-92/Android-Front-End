@@ -439,7 +439,7 @@ object ConsolePlatformPalette {
         )
         LauncherHub.ROMM -> PlatformVisualStyle(
             key = "hub_romm",
-            primaryAccent = Color(0xFF60A5FA),
+            primaryAccent = Color(0xFF38BDF8),
             secondaryAccent = Color(0xFF818CF8),
             eraLabel = "ROMM SERVER",
             monogram = "RMM"
@@ -460,7 +460,7 @@ object ConsolePlatformPalette {
         )
         LauncherHub.SETTINGS -> PlatformVisualStyle(
             key = "hub_settings",
-            primaryAccent = Color(0xFFF59E0B),
+            primaryAccent = Color(0xFFF97316),
             secondaryAccent = Color(0xFF38BDF8),
             eraLabel = "SYSTEM",
             monogram = "SYS"

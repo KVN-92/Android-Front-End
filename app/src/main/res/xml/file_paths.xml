@@ -6,4 +6,10 @@
     <external-path
         name="console_frontend_root"
         path="ConsoleFrontEnd/" />
+    <external-path
+        name="external_storage_root"
+        path="." />
+    <root-path
+        name="removable_storage_root"
+        path="." />
 </paths>

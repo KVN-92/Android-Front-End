@@ -65,7 +65,9 @@ import com.kvn92.androidfrontend.data.model.EmulatorProfile
 import com.kvn92.androidfrontend.ui.components.ConsoleActionPillButton
 import com.kvn92.androidfrontend.ui.components.ConsoleDarkTextField
 import com.kvn92.androidfrontend.ui.components.ConsoleHardwareEmblem
+import com.kvn92.androidfrontend.ui.components.ConsoleLazyColumnScrollbar
 import com.kvn92.androidfrontend.ui.components.ConsoleMechanicalSwitch
+import com.kvn92.androidfrontend.ui.components.ConsoleScrollStateScrollbar
 import com.kvn92.androidfrontend.ui.components.ConsoleSegmentedBar
 import com.kvn92.androidfrontend.ui.components.ConsoleValueStepper
 import com.kvn92.androidfrontend.ui.components.KeepListItemVisible
@@ -355,14 +357,17 @@ fun EmulatorProfilesFullScreenPage(
                     }
                 }
             } else {
-                LazyColumn(
-                    state = customListState,
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f),
-                    contentPadding = PaddingValues(bottom = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                        .weight(1f)
                 ) {
+                    LazyColumn(
+                        state = customListState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(top = 2.dp, bottom = 28.dp, end = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                     itemsIndexed(customEmulators, key = { _, item -> item.id }) { idx, custom ->
                         val focused = idx == focusedConsoleIndex
                         val cardShape = RoundedCornerShape(10.dp)
@@ -445,6 +450,12 @@ fun EmulatorProfilesFullScreenPage(
                             }
                         }
                     }
+                    }
+                    ConsoleLazyColumnScrollbar(
+                        state = customListState,
+                        accentColor = accent,
+                        modifier = Modifier.align(Alignment.CenterEnd)
+                    )
                 }
             }
         } else if (filteredRows.isEmpty()) {
@@ -473,19 +484,22 @@ fun EmulatorProfilesFullScreenPage(
                 horizontalArrangement = Arrangement.spacedBy(0.dp)
             ) {
                 // LEFT PANE: Consoles List
-                LazyColumn(
-                    state = consoleListState,
+                Box(
                     modifier = Modifier
                         .weight(0.36f)
                         .fillMaxHeight()
                         .graphicsLayer {
                             alpha = if (paneFocus == EmulatorProfilesPaneFocus.CONSOLES) 1f else 0.78f
                         }
-                        .padding(end = 10.dp)
-                        .testTag("emulator_consoles_pane"),
-                    contentPadding = PaddingValues(top = 2.dp, bottom = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                        .padding(end = 6.dp)
+                        .testTag("emulator_consoles_pane")
                 ) {
+                    LazyColumn(
+                        state = consoleListState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(top = 2.dp, bottom = 28.dp, end = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
                     itemsIndexed(filteredRows, key = { _, assignment -> assignment.consoleId }) { idx, assignment ->
                         val isSelectedConsole = idx == safeConsoleIdx
                         val isConsoleFocused = isSelectedConsole && paneFocus == EmulatorProfilesPaneFocus.CONSOLES
@@ -573,6 +587,12 @@ fun EmulatorProfilesFullScreenPage(
                             }
                         }
                     }
+                    }
+                    ConsoleLazyColumnScrollbar(
+                        state = consoleListState,
+                        accentColor = accent,
+                        modifier = Modifier.align(Alignment.CenterEnd)
+                    )
                 }
 
                 // Crisp 2dp Solid Dividing Edge matching Settings
@@ -629,14 +649,17 @@ fun EmulatorProfilesFullScreenPage(
                             }
                         }
 
-                        LazyColumn(
-                            state = coreListState,
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .weight(1f),
-                            contentPadding = PaddingValues(bottom = 14.dp),
-                            verticalArrangement = Arrangement.spacedBy(7.dp)
+                                .weight(1f)
                         ) {
+                            LazyColumn(
+                                state = coreListState,
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(top = 2.dp, bottom = 28.dp, end = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
                             itemsIndexed(
                                 selectedAssignment.availableOptions,
                                 key = { _, opt -> opt.profileId }
@@ -654,6 +677,12 @@ fun EmulatorProfilesFullScreenPage(
                                     }
                                 )
                             }
+                            }
+                            ConsoleLazyColumnScrollbar(
+                                state = coreListState,
+                                accentColor = accent,
+                                modifier = Modifier.align(Alignment.CenterEnd)
+                            )
                         }
                     }
                 }
@@ -1014,14 +1043,20 @@ fun AddCustomEmulatorFullScreenPage(
                 .weight(1f)
         ) {
             // LEFT COLUMN (56%): Custom Emulator Form Fields
-            Column(
+            val formScrollState = rememberScrollState()
+            Box(
                 modifier = Modifier
                     .weight(0.56f)
                     .fillMaxHeight()
-                    .verticalScroll(rememberScrollState())
-                    .padding(end = 14.dp, bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(end = 6.dp)
             ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(formScrollState)
+                        .padding(end = 16.dp, bottom = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                 val formActive = navState.pane == CustomEmulatorBuilderPane.FORM
 
                 if (availableConsoles.isNotEmpty()) {
@@ -1278,6 +1313,12 @@ fun AddCustomEmulatorFullScreenPage(
                         color = if (canSave) buttonTextColor else LauncherColors.TextMuted
                     )
                 }
+                }
+                ConsoleScrollStateScrollbar(
+                    state = formScrollState,
+                    accentColor = accent,
+                    modifier = Modifier.align(Alignment.CenterEnd)
+                )
             }
 
             // Crisp 2dp Solid Dividing Edge
@@ -1338,14 +1379,17 @@ fun AddCustomEmulatorFullScreenPage(
                         )
                     }
                 } else {
-                    LazyColumn(
-                        state = appsListState,
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .weight(1f),
-                        contentPadding = PaddingValues(bottom = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                            .weight(1f)
                     ) {
+                        LazyColumn(
+                            state = appsListState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(top = 2.dp, bottom = 28.dp, end = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
                         itemsIndexed(installedApps, key = { _, app -> app.shortcut.packageName }) { idx, app ->
                             val isSelected = packageName == app.shortcut.packageName
                             val isFocused = navState.pane == CustomEmulatorBuilderPane.INSTALLED_APPS && navState.appIndex == idx
@@ -1405,6 +1449,12 @@ fun AddCustomEmulatorFullScreenPage(
                                 )
                             }
                         }
+                        }
+                        ConsoleLazyColumnScrollbar(
+                            state = appsListState,
+                            accentColor = accent,
+                            modifier = Modifier.align(Alignment.CenterEnd)
+                        )
                     }
                 }
             }

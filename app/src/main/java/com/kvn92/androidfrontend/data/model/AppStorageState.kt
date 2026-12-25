@@ -12,12 +12,14 @@ data class AppStorageState(
     val defaultRomsDisplayPath: String = "/ConsoleFrontEnd/ROMs",
     val defaultGameArtDisplayPath: String = "/ConsoleFrontEnd/downloaded_media",
     val defaultMusicDisplayPath: String = "/ConsoleFrontEnd/music",
-    val defaultBackupsDisplayPath: String = "/ConsoleFrontEnd/backups"
+    val defaultBackupsDisplayPath: String = "/ConsoleFrontEnd/backups",
+    val hasRemovableSdCard: Boolean = false,
+    val primarySdCardVolumeUuid: String? = null
 )
 
 enum class RomDownloadTarget(val label: String) {
     INTERNAL("Internal (/ConsoleFrontEnd/ROMs)"),
-    SECONDARY_SD("SD Card / Extra Folder")
+    SECONDARY_SD("SD Card")
 }
 
 object GameStorageSource {

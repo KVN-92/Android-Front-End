@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -46,6 +47,7 @@ import com.kvn92.androidfrontend.data.model.GameStorageSource
 import com.kvn92.androidfrontend.data.remote.impl.RommDownloadState
 import com.kvn92.androidfrontend.data.remote.impl.UpdateFlowState
 import com.kvn92.androidfrontend.ui.components.ConsoleHardwareEmblem
+import com.kvn92.androidfrontend.ui.components.ConsoleLazyColumnScrollbar
 import com.kvn92.androidfrontend.ui.components.ConsoleSegmentedBar
 import com.kvn92.androidfrontend.ui.components.FocusFrame
 import com.kvn92.androidfrontend.ui.components.KeepListItemVisible
@@ -129,13 +131,21 @@ fun DownloadsScreen(
             }
         }
 
-        LazyColumn(
-            state = listState,
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .weight(1f)
         ) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    top = 2.dp,
+                    bottom = if (showFloatingPrompts) 52.dp else 28.dp,
+                    end = 14.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
             if (activeHeroItem != null) {
                 item(key = "hero_${activeHeroItem.id}") {
                     ActiveTransferHeroCard(
@@ -245,6 +255,13 @@ fun DownloadsScreen(
                     onClick = { if (q.isRunning) onCancelArtworkQueue() else onOpenSettings() }
                 )
             }
+            }
+            ConsoleLazyColumnScrollbar(
+                state = listState,
+                accentColor = accent,
+                bottomPadding = if (showFloatingPrompts) 42.dp else 8.dp,
+                modifier = Modifier.align(Alignment.CenterEnd)
+            )
         }
     }
 }

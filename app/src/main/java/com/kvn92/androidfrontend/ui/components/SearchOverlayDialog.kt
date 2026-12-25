@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -95,20 +96,30 @@ fun SearchOverlayDialog(
                 )
             }
         } else {
-            LazyColumn(
-                state = listState,
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f, fill = false),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                    .weight(1f, fill = false)
             ) {
-                itemsIndexed(results, key = { _, item -> item.id }) { index, item ->
-                    SearchResultRow(
-                        item = item,
-                        focused = index == focusedResultIndex,
-                        onClick = { onSelectResult(item) }
-                    )
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(top = 2.dp, bottom = 20.dp, end = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    itemsIndexed(results, key = { _, item -> item.id }) { index, item ->
+                        SearchResultRow(
+                            item = item,
+                            focused = index == focusedResultIndex,
+                            onClick = { onSelectResult(item) }
+                        )
+                    }
                 }
+                ConsoleLazyColumnScrollbar(
+                    state = listState,
+                    accentColor = accent,
+                    modifier = Modifier.align(Alignment.CenterEnd)
+                )
             }
         }
     }

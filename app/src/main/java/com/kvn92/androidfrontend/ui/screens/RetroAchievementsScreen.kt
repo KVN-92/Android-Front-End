@@ -12,6 +12,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -54,6 +55,7 @@ import com.kvn92.androidfrontend.data.model.RecentRaGame
 import com.kvn92.androidfrontend.data.model.TrophyRoomMatcher
 import com.kvn92.androidfrontend.ui.components.ConsoleActionPillButton
 import com.kvn92.androidfrontend.ui.components.ConsoleHardwareEmblem
+import com.kvn92.androidfrontend.ui.components.ConsoleLazyColumnScrollbar
 import com.kvn92.androidfrontend.ui.components.ConsolePulsingLoader
 import com.kvn92.androidfrontend.ui.components.ConsoleSegmentedBar
 import com.kvn92.androidfrontend.ui.components.ControllerGlyph
@@ -339,13 +341,21 @@ private fun RetroAchievementsTrophyRoomPage(
                 }
             }
 
-            LazyColumn(
-                state = listState,
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f),
-                verticalArrangement = Arrangement.spacedBy(7.dp)
+                    .weight(1f)
             ) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        top = 2.dp,
+                        bottom = if (showFloatingPrompts) 52.dp else 28.dp,
+                        end = 14.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
                 if (feed.recentGames.isNotEmpty()) {
                     item(key = "ra_recent_games_hdr") {
                         Text(
@@ -447,6 +457,13 @@ private fun RetroAchievementsTrophyRoomPage(
                         }
                     }
                 }
+                }
+                ConsoleLazyColumnScrollbar(
+                    state = listState,
+                    accentColor = accent,
+                    bottomPadding = if (showFloatingPrompts) 42.dp else 8.dp,
+                    modifier = Modifier.align(Alignment.CenterEnd)
+                )
             }
         }
     }
@@ -747,18 +764,35 @@ private fun RetroAchievementsChecklistPage(
                 }
             }
             else -> {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxWidth().weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
                 ) {
-                    itemsIndexed(filteredItems, key = { _, ach -> ach.id }) { idx, ach ->
-                        ChecklistAchievementRow(
-                            ach = ach,
-                            focused = idx == uiState.checklistFocusedIndex,
-                            accent = accent
-                        )
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            top = 2.dp,
+                            bottom = if (showFloatingPrompts) 52.dp else 28.dp,
+                            end = 14.dp
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        itemsIndexed(filteredItems, key = { _, ach -> ach.id }) { idx, ach ->
+                            ChecklistAchievementRow(
+                                ach = ach,
+                                focused = idx == uiState.checklistFocusedIndex,
+                                accent = accent
+                            )
+                        }
                     }
+                    ConsoleLazyColumnScrollbar(
+                        state = listState,
+                        accentColor = accent,
+                        bottomPadding = if (showFloatingPrompts) 42.dp else 8.dp,
+                        modifier = Modifier.align(Alignment.CenterEnd)
+                    )
                 }
             }
         }

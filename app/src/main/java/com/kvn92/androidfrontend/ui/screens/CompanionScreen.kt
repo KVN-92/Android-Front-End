@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -105,8 +106,10 @@ import com.kvn92.androidfrontend.data.model.SearchResultItem
 import com.kvn92.androidfrontend.ui.components.CompanionVideoPreviewPlayer
 import com.kvn92.androidfrontend.ui.components.ConsoleDarkTextField
 import com.kvn92.androidfrontend.ui.components.ConsoleHardwareEmblem
+import com.kvn92.androidfrontend.ui.components.ConsoleLazyColumnScrollbar
 import com.kvn92.androidfrontend.ui.components.ConsoleMechanicalSlider
 import com.kvn92.androidfrontend.ui.components.ConsolePulsingLoader
+import com.kvn92.androidfrontend.ui.components.ConsoleScrollStateScrollbar
 import com.kvn92.androidfrontend.ui.components.ConsoleSegmentedBar
 import com.kvn92.androidfrontend.ui.components.SearchResultRow
 import com.kvn92.androidfrontend.ui.components.consoleClickable
@@ -1653,10 +1656,14 @@ private fun TrophiesTabBody(
                         )
                     }
                 } else {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
+                    val trophyListState = rememberLazyListState()
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        LazyColumn(
+                            state = trophyListState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(top = 2.dp, bottom = 20.dp, end = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
                         items(filtered, key = { it.id }) { ach ->
                             val badgeUrl = remember(ach.badgeName, ach.isUnlocked) {
                                 CompanionDeskResolver.buildRaBadgeUrl(ach.badgeName, ach.isUnlocked)
@@ -1752,6 +1759,12 @@ private fun TrophiesTabBody(
                                 )
                             }
                         }
+                        }
+                        ConsoleLazyColumnScrollbar(
+                            state = trophyListState,
+                            accentColor = LauncherColors.AccentAmber,
+                            modifier = Modifier.align(Alignment.CenterEnd)
+                        )
                     }
                 }
             }
@@ -2011,11 +2024,12 @@ private fun GuidesTabBody(
                         .clip(RoundedCornerShape(9.dp))
                         .background(readerWellBg)
                         .border(0.8.dp, theme.glassBorder, RoundedCornerShape(9.dp))
-                        .padding(horizontal = 9.dp, vertical = 7.dp)
+                        .padding(start = 9.dp, top = 7.dp, bottom = 7.dp, end = 4.dp)
                 ) {
                     LazyColumn(
                         state = textListState,
                         modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = 16.dp, end = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         itemsIndexed(textLines) { lineIndex, line ->
@@ -2042,6 +2056,11 @@ private fun GuidesTabBody(
                             )
                         }
                     }
+                    ConsoleLazyColumnScrollbar(
+                        state = textListState,
+                        accentColor = accent,
+                        modifier = Modifier.align(Alignment.CenterEnd)
+                    )
                 }
 
                 Row(
@@ -2217,13 +2236,23 @@ private fun SearchTabBody(
                 Text("No matching items.", style = MaterialTheme.typography.bodySmall, color = LauncherColors.TextMuted)
             }
         } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                items(filteredResults, key = { it.id }) { item ->
-                    SearchResultRow(item = item, onClick = { onSelectResult(item) })
+            val searchListState = rememberLazyListState()
+            Box(modifier = Modifier.fillMaxSize()) {
+                LazyColumn(
+                    state = searchListState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(top = 2.dp, bottom = 20.dp, end = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    items(filteredResults, key = { it.id }) { item ->
+                        SearchResultRow(item = item, onClick = { onSelectResult(item) })
+                    }
                 }
+                ConsoleLazyColumnScrollbar(
+                    state = searchListState,
+                    accentColor = accent,
+                    modifier = Modifier.align(Alignment.CenterEnd)
+                )
             }
         }
     }
@@ -2396,13 +2425,16 @@ private fun QuickControlsTabBody(
 ) {
     val theme = LocalConsoleTheme.current
     val cardBg = if (theme.pack == ConsoleThemePack.OLED_PITCH_BLACK) Color(0xFF06080C) else theme.glassSurface
+    val quickScrollState = rememberScrollState()
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(quickScrollState)
+                .padding(end = 12.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
         // Brightness & Media Volume Machined Sliders
         Column(
             modifier = Modifier
@@ -2521,6 +2553,12 @@ private fun QuickControlsTabBody(
             }
             DeskActionPill(Icons.Rounded.Settings, "Sys", false, accent, onOpenSystemSettings, Modifier.weight(1f))
         }
+        }
+        ConsoleScrollStateScrollbar(
+            state = quickScrollState,
+            accentColor = accent,
+            modifier = Modifier.align(Alignment.CenterEnd)
+        )
     }
 }
 

@@ -461,6 +461,20 @@ class AppContainer(context: Context) {
                     )
                 }
             }
+            if (prefs.autoCheckUpdatesEnabled) {
+                launch(Dispatchers.IO) {
+                    val release = appUpdater.checkForUpdateSilentlyIfDue(
+                        currentVersionCode = BuildConfig.VERSION_CODE,
+                        autoCheckEnabled = prefs.autoCheckUpdatesEnabled,
+                        lastCheckEpochMs = prefs.lastUpdateCheckEpochMs
+                    )
+                    if (release != null) {
+                        sessionCoordinator.postMessage(
+                            "Update v${release.versionName} available — open Settings or Downloads to install."
+                        )
+                    }
+                }
+            }
         }
     }
 }

@@ -77,6 +77,7 @@ import com.kvn92.androidfrontend.ui.components.ConsoleFloatingPromptBar
 import com.kvn92.androidfrontend.ui.components.CreateCollectionDialog
 import com.kvn92.androidfrontend.ui.components.DiscPickerDialog
 import com.kvn92.androidfrontend.ui.components.GameActionMenuDialog
+import com.kvn92.androidfrontend.ui.components.GameLaunchErrorDialog
 import com.kvn92.androidfrontend.ui.components.LaunchIgnitionOverlay
 import com.kvn92.androidfrontend.ui.components.LeftBladeOverlay
 import com.kvn92.androidfrontend.ui.components.PermissionsSetupOverlay
@@ -189,6 +190,10 @@ fun PrimaryLauncherSurface(
     onGameDismissTextEdit: () -> Unit = {},
     onDiscSelected: (GameItem, DiscEntry) -> Unit = { _, _ -> },
     onDiscPickerDismiss: () -> Unit = {},
+    onLaunchErrorRetry: () -> Unit = {},
+    onLaunchErrorOpenApp: () -> Unit = {},
+    onLaunchErrorChangeEmulator: () -> Unit = {},
+    onLaunchErrorDismiss: () -> Unit = {},
     onAppsItemClick: (Int) -> Unit,
     onAppsSelectAlphabetBucket: (Char) -> Unit = {},
     onAppsLaunchFromMenu: (InstalledAppInfo) -> Unit = {},
@@ -307,6 +312,7 @@ fun PrimaryLauncherSurface(
     }
 
     val focusKey = when {
+        libraryUiState.launchError != null -> "launcherr:${libraryUiState.launchError.focusedActionIndex}"
         isPermissionsChecklistOpen -> "perms:$permissionsChecklistFocusedIndex"
         isSearchOverlayOpen -> "search:$searchOverlayFocusedIndex"
         libraryUiState.showCreateCollectionDialog -> "newcol:${libraryUiState.createCollectionFocusedRow}:${libraryUiState.createCollectionPresetIndex}"
@@ -432,6 +438,7 @@ fun PrimaryLauncherSurface(
         appsUiState.actionMenuApp != null ||
         libraryUiState.discPickerGame != null ||
         libraryUiState.showCreateCollectionDialog ||
+        libraryUiState.launchError != null ||
         settingsUiState.hasOpenModal ||
         launchIgnition != null
 
@@ -869,6 +876,16 @@ fun PrimaryLauncherSurface(
                 )
             }
 
+            libraryUiState.launchError?.let { errorState ->
+                GameLaunchErrorDialog(
+                    state = errorState,
+                    onRetry = onLaunchErrorRetry,
+                    onOpenEmulatorApp = onLaunchErrorOpenApp,
+                    onChangeEmulator = onLaunchErrorChangeEmulator,
+                    onDismiss = onLaunchErrorDismiss
+                )
+            }
+
             if (isSearchOverlayOpen) {
                 SearchOverlayDialog(
                     query = searchQuery,
@@ -922,6 +939,7 @@ fun PrimaryLauncherSurface(
                         settingsUiState.permissionsReadiness.totalCount -
                             settingsUiState.permissionsReadiness.grantedCount
                         ).coerceAtLeast(0),
+                    hasAppUpdateAvailable = settingsUiState.hasAppUpdateAvailable,
                     showClockAndBattery = isSingleScreenMode
                 )
             }

@@ -5,7 +5,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -163,13 +165,17 @@ fun AppActionMenuDialog(
         onDismiss = onDismiss,
         showScrim = showScrim
     ) {
-        LazyColumn(
-            state = listState,
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+                .weight(1f)
         ) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(top = 2.dp, bottom = 24.dp, end = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
             when (activeTab) {
                 ActionDrawerTab.QUICK -> {
                     itemsIndexed(quickRows) { index, row ->
@@ -300,6 +306,12 @@ fun AppActionMenuDialog(
                     }
                 }
             }
+            }
+            ConsoleLazyColumnScrollbar(
+                state = listState,
+                accentColor = accent,
+                modifier = Modifier.align(Alignment.CenterEnd)
+            )
         }
     }
 }

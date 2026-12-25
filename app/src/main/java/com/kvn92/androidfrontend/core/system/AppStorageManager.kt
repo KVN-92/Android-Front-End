@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.storage.StorageManager
 import android.provider.Settings
 import androidx.core.content.ContextCompat
 import com.kvn92.androidfrontend.data.model.AppStorageState
@@ -17,6 +18,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
 import java.net.URI
 import java.net.URLDecoder
+import java.net.URLEncoder
 
 /**
  * Pure-Kotlin ES-DE folder and media layout constants under `/storage/emulated/0/ConsoleFrontEnd/`.
@@ -211,6 +213,106 @@ object StorageUriUtils {
             File(File(storageBasePath), volumeId)
         }
         return if (rawRelative.isEmpty()) baseDir else File(baseDir, rawRelative)
+    }
+
+    fun resolveDirectFileFromSafDocumentUri(
+        uriString: String?,
+        primaryExternalRootPath: String = "/storage/emulated/0",
+        storageBasePath: String = "/storage"
+    ): File? {
+        if (uriString.isNullOrBlank()) return null
+        if (!uriString.startsWith("content://com.android.externalstorage.documents/")) return null
+        val docPart = when {
+            uriString.contains("/document/") -> uriString
+                .substringAfterLast("/document/")
+                .substringBefore('?')
+                .substringBefore('#')
+            uriString.contains("/tree/") -> uriString
+                .substringAfter("/tree/")
+                .substringBefore('?')
+                .substringBefore('#')
+            else -> ""
+        }
+        if (docPart.isBlank()) return null
+
+        val decoded = runCatching {
+            URLDecoder.decode(docPart, Charsets.UTF_8.name())
+        }.getOrNull()?.trim() ?: return null
+        val colonIdx = decoded.indexOf(':')
+        if (colonIdx <= 0) return null
+
+        val volumeId = decoded.substring(0, colonIdx)
+        val rawRelative = decoded.substring(colonIdx + 1).trim('/')
+        if (volumeId.contains('/') || volumeId.contains('\\') || volumeId == "." || volumeId == ".." || volumeId.contains("..")) {
+            return null
+        }
+        val segments = if (rawRelative.isEmpty()) emptyList() else rawRelative.split('/')
+        if (segments.any { it == ".." || it.contains('\\') }) return null
+
+        val baseDir = if (volumeId.equals("primary", ignoreCase = true)) {
+            File(primaryExternalRootPath)
+        } else {
+            File(File(storageBasePath), volumeId)
+        }
+        return if (rawRelative.isEmpty()) baseDir else File(baseDir, rawRelative)
+    }
+
+    enum class StorageVolumeKind {
+        INTERNAL,
+        REMOVABLE_SD,
+        UNKNOWN
+    }
+
+    /**
+     * Classifies a SAF tree/document URI or file:// URI into INTERNAL vs REMOVABLE_SD
+     * so Settings strictly blocks selecting an SD card folder for Internal ROMs and vice versa.
+     */
+    fun classifyStorageVolume(uriString: String?): StorageVolumeKind {
+        if (uriString.isNullOrBlank()) return StorageVolumeKind.UNKNOWN
+        if (uriString.startsWith("content://com.android.externalstorage.documents/")) {
+            val part = when {
+                uriString.contains("/document/") -> uriString.substringAfterLast("/document/")
+                uriString.contains("/tree/") -> uriString.substringAfter("/tree/")
+                else -> ""
+            }.substringBefore('?').substringBefore('#')
+            if (part.isBlank()) return StorageVolumeKind.UNKNOWN
+            val decoded = runCatching {
+                URLDecoder.decode(part, Charsets.UTF_8.name())
+            }.getOrDefault(part).trim()
+            val volumeId = decoded.substringBefore(':', missingDelimiterValue = "").trim()
+            if (volumeId.isBlank()) return StorageVolumeKind.UNKNOWN
+            return when {
+                volumeId.equals("primary", ignoreCase = true) ||
+                    volumeId.equals("home", ignoreCase = true) -> StorageVolumeKind.INTERNAL
+                else -> StorageVolumeKind.REMOVABLE_SD
+            }
+        }
+        if (isFileUri(uriString)) {
+            val path = fileFromUriString(uriString)?.path?.replace('\\', '/').orEmpty()
+            return when {
+                path.startsWith("/storage/emulated/") ||
+                    path.startsWith("/sdcard/") ||
+                    path == "/sdcard" ||
+                    path.startsWith("/data/") -> StorageVolumeKind.INTERNAL
+                path.startsWith("/storage/") -> {
+                    val seg = path.removePrefix("/storage/").substringBefore('/')
+                    if (seg.isNotBlank() && seg != "emulated" && seg != "self") {
+                        StorageVolumeKind.REMOVABLE_SD
+                    } else {
+                        StorageVolumeKind.INTERNAL
+                    }
+                }
+                else -> StorageVolumeKind.UNKNOWN
+            }
+        }
+        return StorageVolumeKind.UNKNOWN
+    }
+
+    fun buildInitialDocumentUriForVolume(volumeId: String): String {
+        val encoded = runCatching {
+            URLEncoder.encode("$volumeId:", Charsets.UTF_8.name())
+        }.getOrDefault("$volumeId%3A")
+        return "content://com.android.externalstorage.documents/document/$encoded"
     }
 
     fun shortTreeLabel(uriString: String?): String {
@@ -429,6 +531,7 @@ class AppStorageManager(
         target: com.kvn92.androidfrontend.data.model.RomDownloadTarget
     ): Pair<String, String>? {
         if (target == com.kvn92.androidfrontend.data.model.RomDownloadTarget.SECONDARY_SD &&
+            _storageState.value.hasRemovableSdCard &&
             !secondaryRomUri.isNullOrBlank()
         ) {
             val folder = resolveFolderForUri(secondaryRomUri)
@@ -518,6 +621,17 @@ class AppStorageManager(
         return if (dir.exists() && dir.canWrite()) dir else null
     }
 
+    fun detectPrimaryRemovableSdCardUuid(): String? = runCatching {
+        val sm = context.getSystemService(Context.STORAGE_SERVICE) as? StorageManager ?: return@runCatching null
+        val mountedRemovable = sm.storageVolumes.firstOrNull { volume ->
+            volume.isRemovable &&
+                !volume.isPrimary &&
+                volume.state == Environment.MEDIA_MOUNTED &&
+                !volume.uuid.isNullOrBlank()
+        }
+        mountedRemovable?.uuid
+    }.getOrNull()
+
     private fun buildSnapshot(
         hasAccess: Boolean = hasAllFilesAccess(),
         isReady: Boolean = runCatching {
@@ -526,6 +640,7 @@ class AppStorageManager(
         }.getOrDefault(false)
     ): AppStorageState {
         val absPath = runCatching { appRootDir().absolutePath }.getOrDefault("")
+        val sdUuid = detectPrimaryRemovableSdCardUuid()
         return AppStorageState(
             hasAllFilesAccess = hasAccess,
             isRootReady = isReady,
@@ -534,7 +649,9 @@ class AppStorageManager(
             defaultRomsDisplayPath = "/${AppStorageLayout.ROOT_FOLDER_NAME}/${AppStorageLayout.SUBDIR_ROMS}",
             defaultGameArtDisplayPath = "/${AppStorageLayout.ROOT_FOLDER_NAME}/${AppStorageLayout.SUBDIR_DOWNLOADED_MEDIA}",
             defaultMusicDisplayPath = "/${AppStorageLayout.ROOT_FOLDER_NAME}/${AppStorageLayout.SUBDIR_MUSIC}",
-            defaultBackupsDisplayPath = "/${AppStorageLayout.ROOT_FOLDER_NAME}/${AppStorageLayout.SUBDIR_BACKUPS}"
+            defaultBackupsDisplayPath = "/${AppStorageLayout.ROOT_FOLDER_NAME}/${AppStorageLayout.SUBDIR_BACKUPS}",
+            hasRemovableSdCard = !sdUuid.isNullOrBlank(),
+            primarySdCardVolumeUuid = sdUuid
         )
     }
 }

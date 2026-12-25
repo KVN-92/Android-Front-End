@@ -70,6 +70,7 @@ import com.kvn92.androidfrontend.core.input.ControllerCommand
 import com.kvn92.androidfrontend.data.model.ConsoleThemePack
 import com.kvn92.androidfrontend.ui.components.ConsoleActionPillButton
 import com.kvn92.androidfrontend.ui.components.ConsoleDarkTextField
+import com.kvn92.androidfrontend.ui.components.ConsoleScrollStateScrollbar
 import com.kvn92.androidfrontend.ui.components.StylizedPageTitle
 import com.kvn92.androidfrontend.ui.components.consoleClickable
 import com.kvn92.androidfrontend.ui.theme.CollectorDisplayFontFamily
@@ -327,6 +328,7 @@ fun IllustratedCredentialFullScreenPage(
             }
 
             // Right 60%: Centered Scrollable Obsidian Credential Form Card
+            val formScrollState = rememberScrollState()
             Box(
                 modifier = Modifier
                     .weight(0.60f)
@@ -338,11 +340,11 @@ fun IllustratedCredentialFullScreenPage(
                     modifier = Modifier
                         .fillMaxWidth()
                         .widthIn(max = 500.dp)
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(formScrollState)
                         .clip(RoundedCornerShape(16.dp))
                         .background(cardBg)
                         .border(1.dp, accent.copy(alpha = 0.28f), RoundedCornerShape(16.dp))
-                        .padding(horizontal = 22.dp, vertical = 16.dp),
+                        .padding(horizontal = 22.dp, vertical = 18.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
@@ -559,6 +561,11 @@ fun IllustratedCredentialFullScreenPage(
                         }
                     }
                 }
+                ConsoleScrollStateScrollbar(
+                    state = formScrollState,
+                    accentColor = accent,
+                    modifier = Modifier.align(Alignment.CenterEnd)
+                )
             }
         }
     }

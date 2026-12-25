@@ -13,9 +13,13 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -50,6 +54,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -106,6 +111,7 @@ fun LeftBladeOverlay(
     modifier: Modifier = Modifier,
     activeDownloadsCount: Int = 0,
     permissionsMissingCount: Int = 0,
+    hasAppUpdateAvailable: Boolean = false,
     showClockAndBattery: Boolean = true
 ) {
     val accent = LocalPlatformStyle.current.primaryAccent
@@ -235,6 +241,7 @@ fun LeftBladeOverlay(
                         focusedIndex = pageFocusedIndex,
                         activeDownloadsCount = activeDownloadsCount,
                         permissionsMissingCount = permissionsMissingCount,
+                        hasAppUpdateAvailable = hasAppUpdateAvailable,
                         onSelectHub = onSelectHub
                     )
                     LeftBladeTab.QUICK_SETTINGS -> QuickSettingsBladeContent(
@@ -378,129 +385,183 @@ private fun PagesBladeContent(
     focusedIndex: Int,
     activeDownloadsCount: Int,
     permissionsMissingCount: Int,
+    hasAppUpdateAvailable: Boolean,
     onSelectHub: (LauncherHub) -> Unit
 ) {
     val reduceMotion = LocalReduceMotion.current
     val density = LocalDensity.current
     val popAnimMs = if (reduceMotion) 0 else 160
+    val scrollState = rememberScrollState()
+    val currentHubAccent = ConsolePlatformPalette.forHub(activeHub).primaryAccent
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(vertical = 8.dp)
-            .testTag("left_blade_pages_rail"),
-        verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.Start
-    ) {
-        LauncherHub.entries.forEachIndexed { index, hub ->
-            val focused = index == focusedIndex
-            val isCurrent = hub == activeHub
-            val hubAccent = ConsolePlatformPalette.forHub(hub).primaryAccent
-            val badgeText = when (hub) {
-                LauncherHub.DOWNLOADS -> if (activeDownloadsCount > 0) "$activeDownloadsCount" else null
-                LauncherHub.SETTINGS -> if (permissionsMissingCount > 0) "${permissionsMissingCount}!" else null
-                else -> null
-            }
-            val badgeColor = when (hub) {
-                LauncherHub.SETTINGS -> LauncherColors.AccentAmber
-                else -> hubAccent
-            }
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(scrollState)
+                .padding(top = 8.dp, bottom = 20.dp)
+                .testTag("left_blade_pages_rail"),
+            verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+            horizontalAlignment = Alignment.Start
+        ) {
+            LauncherHub.entries.forEachIndexed { index, hub ->
+                val interactionSource = remember { MutableInteractionSource() }
+                val isHovered by interactionSource.collectIsHoveredAsState()
+                val focused = index == focusedIndex
+                val highlighted = focused || isHovered
+                val isCurrent = hub == activeHub
+                val hubAccent = ConsolePlatformPalette.forHub(hub).primaryAccent
+                val badgeText = when (hub) {
+                    LauncherHub.DOWNLOADS -> when {
+                        hasAppUpdateAvailable && activeDownloadsCount > 0 -> "$activeDownloadsCount • UPD"
+                        hasAppUpdateAvailable -> "UPD"
+                        activeDownloadsCount > 0 -> "$activeDownloadsCount"
+                        else -> null
+                    }
+                    LauncherHub.SETTINGS -> when {
+                        hasAppUpdateAvailable && permissionsMissingCount > 0 -> "UPD • ${permissionsMissingCount}!"
+                        hasAppUpdateAvailable -> "UPD"
+                        permissionsMissingCount > 0 -> "${permissionsMissingCount}!"
+                        else -> null
+                    }
+                    else -> null
+                }
+                val badgeColor = when {
+                    hasAppUpdateAvailable && (hub == LauncherHub.DOWNLOADS || hub == LauncherHub.SETTINGS) -> hubAccent
+                    hub == LauncherHub.SETTINGS -> LauncherColors.AccentAmber
+                    else -> hubAccent
+                }
 
-            val popProgress by animateFloatAsState(
-                targetValue = if (focused) 1f else 0f,
-                animationSpec = tween(durationMillis = popAnimMs, easing = FastOutSlowInEasing),
-                label = "bladePagePop_${hub.name}"
-            )
-            val iconSize by animateDpAsState(
-                targetValue = (18f + 4.5f * popProgress).dp,
-                animationSpec = tween(durationMillis = popAnimMs, easing = FastOutSlowInEasing),
-                label = "bladePageIconSize_${hub.name}"
-            )
-            val rightPopPx = with(density) {
-                (if (reduceMotion) 0.dp else (7f * popProgress).dp).toPx()
-            }
-            val labelFontSize = (14f + 2.5f * popProgress).sp
+                val popProgress by animateFloatAsState(
+                    targetValue = if (highlighted) 1f else 0f,
+                    animationSpec = tween(durationMillis = popAnimMs, easing = FastOutSlowInEasing),
+                    label = "bladePagePop_${hub.name}"
+                )
+                val iconSize by animateDpAsState(
+                    targetValue = (18f + 4.5f * popProgress).dp,
+                    animationSpec = tween(durationMillis = popAnimMs, easing = FastOutSlowInEasing),
+                    label = "bladePageIconSize_${hub.name}"
+                )
+                val rightPopPx = with(density) {
+                    (if (reduceMotion) 0.dp else (7f * popProgress).dp).toPx()
+                }
+                val labelFontSize = (14f + 2.5f * popProgress).sp
+                val rowShape = RoundedCornerShape(10.dp)
 
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .consoleClickable { onSelectHub(hub) }
-                    .testTag("left_blade_page_${hub.name.lowercase()}"),
-                contentAlignment = Alignment.CenterStart
-            ) {
-                Row(
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .graphicsLayer {
-                            translationX = rightPopPx
-                        }
-                        .padding(start = 8.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = hubIcon(hub),
-                        contentDescription = hub.label,
-                        tint = when {
-                            focused -> Color.White
-                            isCurrent -> LauncherColors.TextPrimary.copy(alpha = 0.84f)
-                            else -> LauncherColors.TextSecondary.copy(alpha = 0.68f)
-                        },
-                        modifier = Modifier.size(iconSize)
-                    )
-                    Text(
-                        text = hub.label,
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontFamily = CollectorDisplayFontFamily,
-                            fontSize = labelFontSize,
-                            fontWeight = when {
-                                focused -> FontWeight.ExtraBold
-                                isCurrent -> FontWeight.SemiBold
-                                else -> FontWeight.Medium
+                        .heightIn(min = 48.dp)
+                        .clip(rowShape)
+                        .background(
+                            if (popProgress > 0.01f) {
+                                Brush.horizontalGradient(
+                                    colorStops = arrayOf(
+                                        0.0f to hubAccent.copy(alpha = 0.34f * popProgress),
+                                        0.52f to hubAccent.copy(alpha = 0.12f * popProgress),
+                                        1.0f to Color.Transparent
+                                    )
+                                )
+                            } else {
+                                Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
                             }
-                        ),
-                        color = when {
-                            focused -> Color.White
-                            isCurrent -> LauncherColors.TextPrimary.copy(alpha = 0.86f)
-                            else -> LauncherColors.TextSecondary.copy(alpha = 0.72f)
-                        },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (isCurrent) {
+                        )
+                        .hoverable(interactionSource)
+                        .consoleClickable { onSelectHub(hub) }
+                        .testTag("left_blade_page_${hub.name.lowercase()}"),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    // Crisp 3dp left-edge glow bar in this page's signature color
+                    if (popProgress > 0.02f) {
                         Box(
                             modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(hubAccent)
+                                .align(Alignment.CenterStart)
+                                .width(3.dp)
+                                .height(26.dp)
+                                .clip(RoundedCornerShape(topEnd = 3.dp, bottomEnd = 3.dp))
+                                .background(hubAccent.copy(alpha = 0.95f * popProgress))
                         )
                     }
-                    if (badgeText != null) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(badgeColor.copy(alpha = 0.20f))
-                                .border(0.8.dp, badgeColor.copy(alpha = 0.75f), RoundedCornerShape(6.dp))
-                                .padding(horizontal = 6.dp, vertical = 1.5.dp)
-                        ) {
-                            Text(
-                                text = badgeText,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = CollectorHudMonoFontFamily,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold
-                                ),
-                                color = badgeColor,
-                                maxLines = 1
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer {
+                                translationX = rightPopPx
+                            }
+                            .padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = hubIcon(hub),
+                            contentDescription = hub.label,
+                            tint = when {
+                                highlighted -> hubAccent
+                                isCurrent -> hubAccent.copy(alpha = 0.92f)
+                                else -> hubAccent.copy(alpha = 0.76f)
+                            },
+                            modifier = Modifier.size(iconSize)
+                        )
+                        Text(
+                            text = hub.label,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontFamily = CollectorDisplayFontFamily,
+                                fontSize = labelFontSize,
+                                fontWeight = when {
+                                    highlighted -> FontWeight.ExtraBold
+                                    isCurrent -> FontWeight.SemiBold
+                                    else -> FontWeight.Medium
+                                }
+                            ),
+                            color = when {
+                                highlighted -> Color.White
+                                isCurrent -> LauncherColors.TextPrimary.copy(alpha = 0.90f)
+                                else -> LauncherColors.TextSecondary.copy(alpha = 0.78f)
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (isCurrent) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(hubAccent)
                             )
+                        }
+                        if (badgeText != null) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(badgeColor.copy(alpha = 0.22f))
+                                    .border(0.8.dp, badgeColor.copy(alpha = 0.80f), RoundedCornerShape(6.dp))
+                                    .padding(horizontal = 6.dp, vertical = 1.5.dp)
+                                    .testTag("left_blade_badge_${hub.name.lowercase()}")
+                            ) {
+                                Text(
+                                    text = badgeText,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = CollectorHudMonoFontFamily,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = badgeColor,
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
                 }
             }
         }
+
+        ConsoleScrollStateScrollbar(
+            state = scrollState,
+            accentColor = currentHubAccent,
+            modifier = Modifier.align(Alignment.CenterEnd)
+        )
     }
 }
 
@@ -523,11 +584,13 @@ private fun QuickSettingsBladeContent(
     val listState = rememberLazyListState()
     KeepListItemVisible(state = listState, focusedIndex = focusedIndex)
 
-    LazyColumn(
-        state = listState,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.fillMaxWidth().fillMaxHeight()
-    ) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
+            state = listState,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(bottom = 24.dp),
+            modifier = Modifier.fillMaxSize()
+        ) {
         item {
             BladeQuickSwitchRow(
                 icon = Icons.Rounded.Wifi,
@@ -687,6 +750,13 @@ private fun QuickSettingsBladeContent(
                 )
             }
         }
+        }
+
+        ConsoleLazyColumnScrollbar(
+            state = listState,
+            accentColor = accent,
+            modifier = Modifier.align(Alignment.CenterEnd)
+        )
     }
 }
 

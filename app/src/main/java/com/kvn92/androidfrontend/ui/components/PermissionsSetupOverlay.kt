@@ -145,52 +145,61 @@ fun PermissionsSetupOverlay(
             overflow = TextOverflow.Ellipsis
         )
 
-        LazyColumn(
-            state = listState,
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f),
-            contentPadding = PaddingValues(bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(7.dp)
+                .weight(1f)
         ) {
-            if (essentialItems.isNotEmpty()) {
-                item(key = "tier_essential") {
-                    TierSectionLabel(
-                        text = PermissionTier.ESSENTIAL.label,
-                        accent = LauncherColors.StatusGreen
-                    )
-                }
-                essentialItems.forEachIndexed { idx, perm ->
-                    item(key = "perm_${perm.id.name}") {
-                        PermissionRowCard(
-                            item = perm,
-                            focused = focusedIndex == idx,
-                            accent = accent,
-                            onClick = { onActivatePermission(perm.id) }
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(top = 2.dp, bottom = 28.dp, end = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                if (essentialItems.isNotEmpty()) {
+                    item(key = "tier_essential") {
+                        TierSectionLabel(
+                            text = PermissionTier.ESSENTIAL.label,
+                            accent = LauncherColors.StatusGreen
                         )
+                    }
+                    essentialItems.forEachIndexed { idx, perm ->
+                        item(key = "perm_${perm.id.name}") {
+                            PermissionRowCard(
+                                item = perm,
+                                focused = focusedIndex == idx,
+                                accent = accent,
+                                onClick = { onActivatePermission(perm.id) }
+                            )
+                        }
+                    }
+                }
+                if (enhancedItems.isNotEmpty()) {
+                    item(key = "tier_enhanced") {
+                        TierSectionLabel(
+                            text = PermissionTier.ENHANCED.label,
+                            accent = accent,
+                            modifier = Modifier.padding(top = 6.dp)
+                        )
+                    }
+                    val baseIdx = essentialItems.size
+                    enhancedItems.forEachIndexed { idx, perm ->
+                        item(key = "perm_${perm.id.name}") {
+                            PermissionRowCard(
+                                item = perm,
+                                focused = focusedIndex == baseIdx + idx,
+                                accent = accent,
+                                onClick = { onActivatePermission(perm.id) }
+                            )
+                        }
                     }
                 }
             }
-            if (enhancedItems.isNotEmpty()) {
-                item(key = "tier_enhanced") {
-                    TierSectionLabel(
-                        text = PermissionTier.ENHANCED.label,
-                        accent = accent,
-                        modifier = Modifier.padding(top = 6.dp)
-                    )
-                }
-                val baseIdx = essentialItems.size
-                enhancedItems.forEachIndexed { idx, perm ->
-                    item(key = "perm_${perm.id.name}") {
-                        PermissionRowCard(
-                            item = perm,
-                            focused = focusedIndex == baseIdx + idx,
-                            accent = accent,
-                            onClick = { onActivatePermission(perm.id) }
-                        )
-                    }
-                }
-            }
+            ConsoleLazyColumnScrollbar(
+                state = listState,
+                accentColor = accent,
+                modifier = Modifier.align(Alignment.CenterEnd)
+            )
         }
 
         // Clean Bottom Action Bar

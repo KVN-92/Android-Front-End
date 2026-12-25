@@ -42,6 +42,7 @@ data class LauncherPreferences(
     val overlayPromptDismissed: Boolean = false,
     val lastSeenVersionCode: Int = 0,
     val lastSeenChangelogVersion: String = "",
+    val autoCheckUpdatesEnabled: Boolean = true,
     val includePrereleases: Boolean = true,
     val steamGridDbApiKey: String = "",
     val screenScraperUsername: String = "",
@@ -92,6 +93,7 @@ class LauncherPreferencesDataSource(context: Context) {
         val OVERLAY_PROMPT_DISMISSED = booleanPreferencesKey("overlay_prompt_dismissed")
         val LAST_SEEN_VERSION_CODE = intPreferencesKey("last_seen_version_code")
         val LAST_SEEN_CHANGELOG_VERSION = stringPreferencesKey("last_seen_changelog_version")
+        val AUTO_CHECK_UPDATES_ENABLED = booleanPreferencesKey("auto_check_updates_enabled")
         val INCLUDE_PRERELEASES = booleanPreferencesKey("include_prereleases")
         val STEAMGRIDDB_API_KEY = stringPreferencesKey("steamgriddb_api_key")
         val SCREENSCRAPER_USERNAME = stringPreferencesKey("screenscraper_username")
@@ -170,6 +172,7 @@ class LauncherPreferencesDataSource(context: Context) {
                 overlayPromptDismissed = prefs[Keys.OVERLAY_PROMPT_DISMISSED] ?: false,
                 lastSeenVersionCode = prefs[Keys.LAST_SEEN_VERSION_CODE] ?: 0,
                 lastSeenChangelogVersion = prefs[Keys.LAST_SEEN_CHANGELOG_VERSION] ?: "",
+                autoCheckUpdatesEnabled = prefs[Keys.AUTO_CHECK_UPDATES_ENABLED] ?: true,
                 includePrereleases = prefs[Keys.INCLUDE_PRERELEASES] ?: true,
                 steamGridDbApiKey = prefs[Keys.STEAMGRIDDB_API_KEY] ?: "",
                 screenScraperUsername = prefs[Keys.SCREENSCRAPER_USERNAME] ?: "",
@@ -309,6 +312,10 @@ class LauncherPreferencesDataSource(context: Context) {
             it[Keys.LAST_SEEN_VERSION_CODE] = versionCode
             it[Keys.LAST_SEEN_CHANGELOG_VERSION] = versionName
         }
+    }
+
+    suspend fun setAutoCheckUpdatesEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.AUTO_CHECK_UPDATES_ENABLED] = enabled }
     }
 
     suspend fun setIncludePrereleases(enabled: Boolean) {

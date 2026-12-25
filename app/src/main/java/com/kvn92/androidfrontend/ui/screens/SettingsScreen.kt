@@ -13,6 +13,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -108,8 +111,10 @@ import com.kvn92.androidfrontend.data.remote.impl.UpdateFlowState
 import com.kvn92.androidfrontend.ui.components.ConsoleActionPillButton
 import com.kvn92.androidfrontend.ui.components.ConsoleDarkTextField
 import com.kvn92.androidfrontend.ui.components.ConsoleHardwareEmblem
+import com.kvn92.androidfrontend.ui.components.ConsoleLazyColumnScrollbar
 import com.kvn92.androidfrontend.ui.components.ConsoleMechanicalSwitch
 import com.kvn92.androidfrontend.ui.components.ConsoleModalFrame
+import com.kvn92.androidfrontend.ui.components.ConsoleScrollStateScrollbar
 import com.kvn92.androidfrontend.ui.components.ConsoleSegmentedBar
 import com.kvn92.androidfrontend.ui.components.ConsoleValueStepper
 import com.kvn92.androidfrontend.ui.components.ControllerGlyph
@@ -213,9 +218,10 @@ fun SettingsScreen(
     val reduceMotion = LocalReduceMotion.current
     val isOled = theme.pack == ConsoleThemePack.OLED_PITCH_BLACK
     val isRailExpanded = uiState.paneFocus == SettingsPaneFocus.RAIL
-    val paneItems = remember(uiState.selectedCategory) {
+    val hasRemovableSdCard = uiState.storageState.hasRemovableSdCard
+    val paneItems = remember(uiState.selectedCategory, hasRemovableSdCard) {
         buildList {
-            uiState.selectedCategory.sections.forEachIndexed { sectionIndex, section ->
+            uiState.selectedCategory.visibleSections(hasRemovableSdCard).forEachIndexed { sectionIndex, section ->
                 add(SettingsPaneItem.SectionHeader(section = section, isFirst = sectionIndex == 0))
                 section.rows.forEach { row ->
                     add(SettingsPaneItem.OptionRow(row = row))
@@ -294,142 +300,204 @@ fun SettingsScreen(
                     LauncherColors.TextPrimary.copy(alpha = 0.40f)
                 }
 
+                val railScrollState = rememberScrollState()
                 Row(modifier = Modifier.fillMaxSize()) {
                     // Left Categories Rail: vertically centered in both 30% expanded and 10% icon-only modes
-                    Column(
+                    Box(
                         modifier = Modifier
                             .width(railWidth)
                             .fillMaxHeight()
-                            .verticalScroll(rememberScrollState())
-                            .padding(
-                                top = if (isRailExpanded) 8.dp else 6.dp,
-                                bottom = 12.dp
-                            )
-                            .testTag("settings_category_rail"),
-                        verticalArrangement = Arrangement.spacedBy(
-                            space = if (isRailExpanded) 6.dp else 4.dp,
-                            alignment = Alignment.CenterVertically
-                        )
                     ) {
-                        SettingsCategory.entries.forEach { category ->
-                            val selected = category == uiState.selectedCategory
-                            val statusChip: Pair<String, Color>? = when (category) {
-                                SettingsCategory.LIBRARY_EMULATORS -> "$installedEmulatorsCount/$totalEmulatorsCount" to
-                                    if (installedEmulatorsCount > 0) LauncherColors.StatusGreen else LauncherColors.AccentAmber
-                                SettingsCategory.SYSTEM_UPDATES -> if (!uiState.permissionsReadiness.allEssentialGranted && missingPermsCount > 0) {
-                                    "${missingPermsCount}!" to LauncherColors.AccentAmber
-                                } else {
-                                    null
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(railScrollState)
+                                .padding(
+                                    top = if (isRailExpanded) 8.dp else 6.dp,
+                                    bottom = if (showFloatingPrompts) 44.dp else 20.dp
+                                )
+                                .testTag("settings_category_rail"),
+                            verticalArrangement = Arrangement.spacedBy(
+                                space = if (isRailExpanded) 6.dp else 4.dp,
+                                alignment = Alignment.CenterVertically
+                            )
+                        ) {
+                            SettingsCategory.entries.forEach { category ->
+                                val interactionSource = remember { MutableInteractionSource() }
+                                val isHovered by interactionSource.collectIsHoveredAsState()
+                                val selected = category == uiState.selectedCategory
+                                val highlighted = selected || isHovered
+                                val statusChip: Pair<String, Color>? = when (category) {
+                                    SettingsCategory.LIBRARY_EMULATORS -> "$installedEmulatorsCount/$totalEmulatorsCount" to
+                                        if (installedEmulatorsCount > 0) LauncherColors.StatusGreen else LauncherColors.AccentAmber
+                                    SettingsCategory.SYSTEM_UPDATES -> when {
+                                        uiState.hasAppUpdateAvailable -> "UPD" to LauncherColors.StatusGreen
+                                        !uiState.permissionsReadiness.allEssentialGranted && missingPermsCount > 0 ->
+                                            "${missingPermsCount}!" to LauncherColors.AccentAmber
+                                        else -> null
+                                    }
+                                    else -> null
                                 }
-                                else -> null
-                            }
-                            val showConnectedDot = category == SettingsCategory.CLOUD_SERVICES && uiState.pass2ServicesConnected > 0
+                                val showConnectedDot = category == SettingsCategory.CLOUD_SERVICES && uiState.pass2ServicesConnected > 0
 
-                            val popAnimMs = if (reduceMotion) 0 else 160
-                            val expandedPopProgress by animateFloatAsState(
-                                targetValue = if (selected && isRailExpanded) 1f else 0f,
-                                animationSpec = tween(durationMillis = popAnimMs, easing = FastOutSlowInEasing),
-                                label = "settingsCategoryPop_${category.name}"
-                            )
-                            val targetIconSize = when {
-                                isRailExpanded -> (18f + 4.5f * expandedPopProgress).dp
-                                selected -> 28.dp
-                                else -> 22.dp
-                            }
-                            val iconSize by animateDpAsState(
-                                targetValue = targetIconSize,
-                                animationSpec = tween(durationMillis = popAnimMs, easing = FastOutSlowInEasing),
-                                label = "settingsCategoryIconSize_${category.name}"
-                            )
-                            val rightPopPx = with(LocalDensity.current) {
-                                (if (reduceMotion) 0.dp else (7f * expandedPopProgress).dp).toPx()
-                            }
-                            val labelFontSize = (13f + 2.5f * expandedPopProgress).sp
+                                val popAnimMs = if (reduceMotion) 0 else 160
+                                val expandedPopProgress by animateFloatAsState(
+                                    targetValue = if ((selected || isHovered) && isRailExpanded) 1f else 0f,
+                                    animationSpec = tween(durationMillis = popAnimMs, easing = FastOutSlowInEasing),
+                                    label = "settingsCategoryPop_${category.name}"
+                                )
+                                val highlightAlpha by animateFloatAsState(
+                                    targetValue = when {
+                                        (selected && isRailExpanded) || isHovered -> 1f
+                                        selected -> 0.72f
+                                        else -> 0f
+                                    },
+                                    animationSpec = tween(durationMillis = popAnimMs, easing = FastOutSlowInEasing),
+                                    label = "settingsCategoryHighlight_${category.name}"
+                                )
+                                val targetIconSize = when {
+                                    isRailExpanded -> (18f + 4.5f * expandedPopProgress).dp
+                                    highlighted -> 28.dp
+                                    else -> 22.dp
+                                }
+                                val iconSize by animateDpAsState(
+                                    targetValue = targetIconSize,
+                                    animationSpec = tween(durationMillis = popAnimMs, easing = FastOutSlowInEasing),
+                                    label = "settingsCategoryIconSize_${category.name}"
+                                )
+                                val rightPopPx = with(LocalDensity.current) {
+                                    (if (reduceMotion) 0.dp else (7f * expandedPopProgress).dp).toPx()
+                                }
+                                val labelFontSize = (13f + 2.5f * expandedPopProgress).sp
 
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .consoleClickable(
-                                        onClick = {
-                                            // In 30% expanded mode: tap selects & enters (collapses to 10%).
-                                            // In 10% collapsed mode: tap selects & expands menu back to 30%.
-                                            onSelectCategory(category, isRailExpanded)
-                                        }
-                                    )
-                                    .testTag("settings_category_${category.name.lowercase()}"),
-                                contentAlignment = Alignment.CenterStart
-                            ) {
-                                if (expandedContentAlpha > 0.02f) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .graphicsLayer {
-                                                alpha = expandedContentAlpha
-                                                translationX = rightPopPx
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .background(
+                                            if (highlightAlpha > 0.01f) {
+                                                Brush.horizontalGradient(
+                                                    colorStops = arrayOf(
+                                                        0.0f to accent.copy(alpha = 0.30f * highlightAlpha),
+                                                        0.55f to accent.copy(alpha = 0.10f * highlightAlpha),
+                                                        1.0f to Color.Transparent
+                                                    )
+                                                )
+                                            } else {
+                                                Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
                                             }
-                                            .padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(
-                                            imageVector = settingsCategoryIcon(category),
-                                            contentDescription = category.label,
-                                            tint = if (selected) Color.White else LauncherColors.TextSecondary.copy(alpha = 0.68f),
-                                            modifier = Modifier.size(iconSize)
                                         )
-                                        Text(
-                                            text = category.label,
-                                            style = MaterialTheme.typography.titleSmall.copy(
-                                                fontFamily = CollectorDisplayFontFamily,
-                                                fontSize = labelFontSize,
-                                                fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium
-                                            ),
-                                            color = if (selected) Color.White else LauncherColors.TextSecondary.copy(alpha = 0.70f),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f)
+                                        .hoverable(interactionSource)
+                                        .consoleClickable(
+                                            onClick = {
+                                                // In 30% expanded mode: tap selects & enters (collapses to 10%).
+                                                // In 10% collapsed mode: tap selects & expands menu back to 30%.
+                                                onSelectCategory(category, isRailExpanded)
+                                            }
                                         )
-                                        if (statusChip != null) {
+                                        .testTag("settings_category_${category.name.lowercase()}"),
+                                    contentAlignment = Alignment.CenterStart
+                                ) {
+                                    if (highlightAlpha > 0.02f) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.CenterStart)
+                                                .width(3.dp)
+                                                .height(26.dp)
+                                                .clip(RoundedCornerShape(topEnd = 3.dp, bottomEnd = 3.dp))
+                                                .background(accent.copy(alpha = 0.95f * highlightAlpha))
+                                        )
+                                    }
+
+                                    if (expandedContentAlpha > 0.02f) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .graphicsLayer {
+                                                    alpha = expandedContentAlpha
+                                                    translationX = rightPopPx
+                                                }
+                                                .padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                imageVector = settingsCategoryIcon(category),
+                                                contentDescription = category.label,
+                                                tint = if (highlighted) Color.White else LauncherColors.TextSecondary.copy(alpha = 0.68f),
+                                                modifier = Modifier.size(iconSize)
+                                            )
                                             Text(
-                                                text = statusChip.first,
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontFamily = CollectorHudMonoFontFamily,
-                                                    fontSize = 9.5.sp,
-                                                    fontWeight = FontWeight.Bold
+                                                text = category.label,
+                                                style = MaterialTheme.typography.titleSmall.copy(
+                                                    fontFamily = CollectorDisplayFontFamily,
+                                                    fontSize = labelFontSize,
+                                                    fontWeight = if (highlighted) FontWeight.ExtraBold else FontWeight.Medium
                                                 ),
-                                                color = statusChip.second,
-                                                maxLines = 1
+                                                color = if (highlighted) Color.White else LauncherColors.TextSecondary.copy(alpha = 0.70f),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
                                             )
-                                        } else if (showConnectedDot) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(6.dp)
-                                                    .clip(CircleShape)
-                                                    .background(LauncherColors.StatusGreen)
+                                            if (statusChip != null) {
+                                                Text(
+                                                    text = statusChip.first,
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        fontFamily = CollectorHudMonoFontFamily,
+                                                        fontSize = 9.5.sp,
+                                                        fontWeight = FontWeight.Bold
+                                                    ),
+                                                    color = statusChip.second,
+                                                    maxLines = 1
+                                                )
+                                            } else if (showConnectedDot) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(6.dp)
+                                                        .clip(CircleShape)
+                                                        .background(LauncherColors.StatusGreen)
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    val collapsedIconAlpha = 1f - expandedContentAlpha
+                                    if (collapsedIconAlpha > 0.02f) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .graphicsLayer { alpha = collapsedIconAlpha }
+                                                .padding(vertical = 8.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = settingsCategoryIcon(category),
+                                                contentDescription = category.label,
+                                                tint = if (highlighted) accent else LauncherColors.TextSecondary.copy(alpha = 0.56f),
+                                                modifier = Modifier.size(iconSize)
                                             )
+                                            if (category == SettingsCategory.SYSTEM_UPDATES && uiState.hasAppUpdateAvailable) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .padding(end = 10.dp)
+                                                        .size(7.dp)
+                                                        .clip(CircleShape)
+                                                        .background(LauncherColors.StatusGreen)
+                                                )
+                                            }
                                         }
                                     }
                                 }
-
-                                val collapsedIconAlpha = 1f - expandedContentAlpha
-                                if (collapsedIconAlpha > 0.02f) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .graphicsLayer { alpha = collapsedIconAlpha }
-                                            .padding(vertical = 8.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = settingsCategoryIcon(category),
-                                            contentDescription = category.label,
-                                            tint = if (selected) accent else LauncherColors.TextSecondary.copy(alpha = 0.56f),
-                                            modifier = Modifier.size(iconSize)
-                                        )
-                                    }
-                                }
                             }
+                        }
+
+                        if (isRailExpanded) {
+                            ConsoleScrollStateScrollbar(
+                                state = railScrollState,
+                                accentColor = accent,
+                                modifier = Modifier.align(Alignment.CenterEnd)
+                            )
                         }
                     }
 
@@ -443,40 +511,55 @@ fun SettingsScreen(
                     )
 
                     // Right Content Pane (flush against the 2dp rail divider, slim expandable rows + 152dp aligned control boxes)
-                    LazyColumn(
-                        state = contentListState,
+                    Box(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
                             .graphicsLayer { alpha = rightPaneAlpha }
-                            .testTag("settings_content_pane"),
-                        contentPadding = PaddingValues(top = 2.dp, bottom = 18.dp),
-                        verticalArrangement = Arrangement.spacedBy(1.dp)
                     ) {
-                        items(paneItems, key = { it.key }) { item ->
-                            when (item) {
-                                is SettingsPaneItem.SectionHeader -> {
-                                    SettingsSubCategoryHeader(
-                                        section = item.section,
-                                        isFirst = item.isFirst,
-                                        accent = accent
-                                    )
-                                }
-                                is SettingsPaneItem.OptionRow -> {
-                                    val isRowFocused = uiState.paneFocus == SettingsPaneFocus.CONTENT &&
-                                        uiState.focusedRow == item.row
-                                    SettingsOptionRow(
-                                        row = item.row,
-                                        uiState = uiState,
-                                        focused = isRowFocused,
-                                        accent = accent,
-                                        onActivate = { onActivateRow(item.row) },
-                                        onStep = { forward -> onStepRow(item.row, forward) },
-                                        onResetCustomFolder = { onResetCustomFolder(item.row) }
-                                    )
+                        LazyColumn(
+                            state = contentListState,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .testTag("settings_content_pane"),
+                            contentPadding = PaddingValues(
+                                top = 2.dp,
+                                bottom = if (showFloatingPrompts) 52.dp else 28.dp
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(1.dp)
+                        ) {
+                            items(paneItems, key = { it.key }) { item ->
+                                when (item) {
+                                    is SettingsPaneItem.SectionHeader -> {
+                                        SettingsSubCategoryHeader(
+                                            section = item.section,
+                                            isFirst = item.isFirst,
+                                            accent = accent
+                                        )
+                                    }
+                                    is SettingsPaneItem.OptionRow -> {
+                                        val isRowFocused = uiState.paneFocus == SettingsPaneFocus.CONTENT &&
+                                            uiState.focusedRow == item.row
+                                        SettingsOptionRow(
+                                            row = item.row,
+                                            uiState = uiState,
+                                            focused = isRowFocused,
+                                            accent = accent,
+                                            onActivate = { onActivateRow(item.row) },
+                                            onStep = { forward -> onStepRow(item.row, forward) },
+                                            onResetCustomFolder = { onResetCustomFolder(item.row) }
+                                        )
+                                    }
                                 }
                             }
                         }
+
+                        ConsoleLazyColumnScrollbar(
+                            state = contentListState,
+                            accentColor = accent,
+                            bottomPadding = if (showFloatingPrompts) 44.dp else 12.dp,
+                            modifier = Modifier.align(Alignment.CenterEnd)
+                        )
                     }
                 }
             }
@@ -743,6 +826,7 @@ private fun SettingsOptionRow(
         SettingsRow.IMMERSIVE_MODE -> uiState.preferences.immersiveModeEnabled
         SettingsRow.REDUCE_MOTION -> uiState.preferences.reduceMotion
         SettingsRow.AMBIENT_BGM -> uiState.preferences.ambientBgmEnabled
+        SettingsRow.AUTO_CHECK_UPDATES -> uiState.preferences.autoCheckUpdatesEnabled
         SettingsRow.INCLUDE_PRERELEASES -> uiState.preferences.includePrereleases
         SettingsRow.HAPTICS -> uiState.preferences.hapticsEnabled
         else -> null
@@ -1300,6 +1384,11 @@ private fun describeSettingsRow(row: SettingsRow, uiState: SettingsUiState): Tri
         "v${uiState.versionName}",
         "Currently installed build of Console Front-End (v${uiState.versionName}, build ${uiState.versionCode}).",
         true
+    )
+    SettingsRow.AUTO_CHECK_UPDATES -> Triple(
+        if (uiState.preferences.autoCheckUpdatesEnabled) "On" else "Off",
+        "Automatically checks GitHub Releases on launch (at most once every 24 hours) and alerts you with a toast and badge on Settings & Downloads.",
+        uiState.preferences.autoCheckUpdatesEnabled
     )
     SettingsRow.CHECK_UPDATES -> describeUpdateRow(uiState.updateState)
     SettingsRow.INCLUDE_PRERELEASES -> Triple(

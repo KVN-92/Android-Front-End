@@ -1,6 +1,8 @@
 package com.kvn92.androidfrontend.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -61,55 +63,65 @@ fun DiscPickerDialog(
             }
         }
     ) {
-        LazyColumn(
-            state = listState,
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f, fill = false),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+                .weight(1f, fill = false)
         ) {
-            itemsIndexed(discs) { index, disc ->
-                val focused = index == focusedIndex
-                FocusFrame(
-                    focused = focused,
-                    onClick = { onSelectDisc(disc) },
-                    modifier = Modifier.fillMaxWidth(),
-                    cornerRadius = 10.dp,
-                    accentColor = style.primaryAccent,
-                    surfaceColor = theme.glassSurface,
-                    focusedScale = 1.015f,
-                    unfocusedAlpha = 0.92f
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(top = 2.dp, bottom = 20.dp, end = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                itemsIndexed(discs) { index, disc ->
+                    val focused = index == focusedIndex
+                    FocusFrame(
+                        focused = focused,
+                        onClick = { onSelectDisc(disc) },
+                        modifier = Modifier.fillMaxWidth(),
+                        cornerRadius = 10.dp,
+                        accentColor = style.primaryAccent,
+                        surfaceColor = theme.glassSurface,
+                        focusedScale = 1.015f,
+                        unfocusedAlpha = 0.92f
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Album,
-                            contentDescription = null,
-                            tint = style.primaryAccent,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = String.format(Locale.US, "DISC %02d", index + 1),
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = style.primaryAccent,
-                            maxLines = 1
-                        )
-                        Text(
-                            text = disc.label,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = LauncherColors.TextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Album,
+                                contentDescription = null,
+                                tint = style.primaryAccent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = String.format(Locale.US, "DISC %02d", index + 1),
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = style.primaryAccent,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = disc.label,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = LauncherColors.TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
                 }
             }
+            ConsoleLazyColumnScrollbar(
+                state = listState,
+                accentColor = style.primaryAccent,
+                modifier = Modifier.align(Alignment.CenterEnd)
+            )
         }
     }
 }

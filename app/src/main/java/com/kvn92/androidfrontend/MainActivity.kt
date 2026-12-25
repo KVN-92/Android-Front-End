@@ -2,11 +2,16 @@ package com.kvn92.androidfrontend
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import androidx.core.content.ContextCompat
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.WindowManager
@@ -58,6 +63,13 @@ class MainActivity : ComponentActivity() {
     private var pendingGuideGameId: String? = null
     private var pendingLocalArtTarget: Pair<String, LocalArtSlot>? = null
     private var pendingVideoSnapGameId: String? = null
+    private var isMediaReceiverRegistered: Boolean = false
+
+    private val sdCardStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            container.onStorageAccessRefreshed()
+        }
+    }
 
     private val defaultHomeLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -321,12 +333,14 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
-                    SettingsUiEffect.LaunchSafFolderPicker -> {
-                        runCatching { safFolderPickerLauncher.launch(null) }
+                    is SettingsUiEffect.LaunchSafFolderPicker -> {
+                        val initial = effect.initialUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
+                        runCatching { safFolderPickerLauncher.launch(initial) }
                             .onFailure { container.sessionCoordinator.postMessage("Folder picker unavailable on this device.") }
                     }
-                    SettingsUiEffect.LaunchSecondaryRomFolderPicker -> {
-                        runCatching { secondaryRomFolderPickerLauncher.launch(null) }
+                    is SettingsUiEffect.LaunchSecondaryRomFolderPicker -> {
+                        val initial = effect.initialUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
+                        runCatching { secondaryRomFolderPickerLauncher.launch(initial) }
                             .onFailure { container.sessionCoordinator.postMessage("Folder picker unavailable on this device.") }
                     }
                     SettingsUiEffect.LaunchArtworkFolderPicker -> {
@@ -477,8 +491,39 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        if (!isMediaReceiverRegistered) {
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_MEDIA_MOUNTED)
+                addAction(Intent.ACTION_MEDIA_UNMOUNTED)
+                addAction(Intent.ACTION_MEDIA_EJECT)
+                addAction(Intent.ACTION_MEDIA_REMOVED)
+                addDataScheme("file")
+            }
+            runCatching {
+                ContextCompat.registerReceiver(
+                    this,
+                    sdCardStateReceiver,
+                    filter,
+                    ContextCompat.RECEIVER_EXPORTED
+                )
+                isMediaReceiverRegistered = true
+            }
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (isMediaReceiverRegistered) {
+            runCatching { unregisterReceiver(sdCardStateReceiver) }
+            isMediaReceiverRegistered = false
+        }
+    }
+
     override fun onResume() {
         super.onResume()
+        container.emulatorLauncher.setForegroundActivityStarter { intent -> startActivity(intent) }
         ImmersiveModeController.reapplySystemBarsIfNeeded(window, immersiveModeEnabled)
         container.onLauncherResumed()
         container.systemBridge.refreshStatus()
@@ -509,6 +554,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
+        container.emulatorLauncher.setForegroundActivityStarter(null)
         container.onLauncherPaused()
         container.inputRouter.cancelAxisRepeat()
     }
