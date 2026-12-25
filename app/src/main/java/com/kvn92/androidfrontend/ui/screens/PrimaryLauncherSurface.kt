@@ -89,6 +89,7 @@ import com.kvn92.androidfrontend.ui.theme.LocalReduceMotion
 import com.kvn92.androidfrontend.ui.theme.PlatformVisualStyle
 import com.kvn92.androidfrontend.viewmodel.AppsUiState
 import com.kvn92.androidfrontend.viewmodel.DownloadsUiState
+import com.kvn92.androidfrontend.viewmodel.EmulatorFilterTab
 import com.kvn92.androidfrontend.viewmodel.LibraryUiState
 import com.kvn92.androidfrontend.viewmodel.RetroAchievementsUiState
 import com.kvn92.androidfrontend.viewmodel.RommUiState
@@ -223,6 +224,8 @@ fun PrimaryLauncherSurface(
     onSettingsStepRow: (SettingsRow, Boolean) -> Unit = { _, _ -> },
     onResetCustomFolder: (SettingsRow) -> Unit = {},
     onCycleEmulator: (String) -> Unit,
+    onCycleEmulatorDirection: (String, Boolean) -> Unit = { consoleId, _ -> onCycleEmulator(consoleId) },
+    onSelectEmulatorFilterTab: (EmulatorFilterTab) -> Unit = {},
     onDismissEmulatorDialog: () -> Unit,
     onOpenCustomEmulatorDialog: () -> Unit = {},
     onDismissCustomEmulatorDialog: () -> Unit = {},
@@ -571,12 +574,14 @@ fun PrimaryLauncherSurface(
                             onSelectAlphabetBucket = onRommSelectAlphabetBucket,
                             onOpenSettings = onRommOpenSettings,
                             onOpenDownloads = onRommOpenDownloads,
+                            onConnectRomm = onSaveRommConfig,
                             showFloatingPrompts = settingsUiState.preferences.showFloatingPrompts
                         )
                         LauncherHub.RETRO_ACHIEVEMENTS -> RetroAchievementsScreen(
                             uiState = raUiState,
                             onRefreshClick = onRaRefreshClick,
                             onOpenSettings = onRaOpenSettings,
+                            onConnectRa = onSaveRaConfig,
                             onOpenGameChecklist = onRaOpenGameChecklist,
                             onCloseGameChecklist = onRaCloseGameChecklist,
                             onSelectChecklistFilter = onRaSelectChecklistFilter,
@@ -603,6 +608,8 @@ fun PrimaryLauncherSurface(
                             onStepRow = onSettingsStepRow,
                             onResetCustomFolder = onResetCustomFolder,
                             onCycleEmulator = onCycleEmulator,
+                            onCycleEmulatorDirection = onCycleEmulatorDirection,
+                            onSelectEmulatorFilterTab = onSelectEmulatorFilterTab,
                             onDismissEmulatorDialog = onDismissEmulatorDialog,
                             onOpenCustomEmulatorDialog = onOpenCustomEmulatorDialog,
                             onDismissCustomEmulatorDialog = onDismissCustomEmulatorDialog,

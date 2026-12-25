@@ -26,7 +26,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
@@ -44,6 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.kvn92.androidfrontend.R
 import com.kvn92.androidfrontend.data.model.CompanionDeskResolver
 import com.kvn92.androidfrontend.data.model.CompanionTrophyFilter
 import com.kvn92.androidfrontend.data.model.RaAchievementItem
@@ -56,6 +59,7 @@ import com.kvn92.androidfrontend.ui.components.ConsoleSegmentedBar
 import com.kvn92.androidfrontend.ui.components.ControllerGlyph
 import com.kvn92.androidfrontend.ui.components.FocusFrame
 import com.kvn92.androidfrontend.ui.components.KeepListItemVisible
+import com.kvn92.androidfrontend.ui.components.ServiceSplitLoginPage
 import com.kvn92.androidfrontend.ui.components.StylizedPageTitle
 import com.kvn92.androidfrontend.ui.components.consoleClickable
 import com.kvn92.androidfrontend.ui.theme.CollectorHudMonoFontFamily
@@ -72,6 +76,7 @@ fun RetroAchievementsScreen(
     onRefreshClick: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    onConnectRa: (String, String) -> Unit = { _, _ -> },
     onOpenGameChecklist: (Int) -> Unit = {},
     onCloseGameChecklist: () -> Unit = {},
     onSelectChecklistFilter: (CompanionTrophyFilter) -> Unit = {},
@@ -79,6 +84,35 @@ fun RetroAchievementsScreen(
     showFloatingPrompts: Boolean = true
 ) {
     val reduceMotion = LocalReduceMotion.current
+
+    if (!uiState.isConfigured) {
+        val accent = LocalPlatformStyle.current.primaryAccent
+        ServiceSplitLoginPage(
+            illustrationResId = R.drawable.img_ra_login_art_1798170912804,
+            illustrationContentDescription = "RetroAchievements dark neon trophy hall illustration",
+            serviceBadge = "RetroAchievements",
+            artHeadline = "Trophy Hall & Mastery",
+            artTagline = "Track hardcore points, global rank, mastered classics, and live per-game achievement checklists.",
+            formTitle = "Sign In to RetroAchievements",
+            formSubtitle = "Connect your account to sync achievements across your library.",
+            primaryFieldLabel = "Username",
+            primaryFieldPlaceholder = "Your RetroAchievements username",
+            primaryFieldIcon = Icons.Rounded.Person,
+            initialPrimaryValue = uiState.username,
+            secretFieldLabel = "Web API Key",
+            secretFieldPlaceholder = "Paste your RetroAchievements Web API key",
+            secretFieldIcon = Icons.Rounded.Key,
+            setupHint = "Tip: Copy your Web API Key from RetroAchievements.org → Settings → Keys.",
+            connectButtonLabel = "Connect Account",
+            accentColor = accent,
+            isBusy = uiState.isRefreshing,
+            statusError = uiState.errorMessage,
+            testTagPrefix = "ra",
+            onConnect = onConnectRa,
+            modifier = modifier
+        )
+        return
+    }
 
     AnimatedContent(
         targetState = uiState.selectedGame,

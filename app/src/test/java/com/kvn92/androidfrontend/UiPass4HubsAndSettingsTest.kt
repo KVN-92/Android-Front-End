@@ -8,6 +8,8 @@ import com.kvn92.androidfrontend.data.model.GameItem
 import com.kvn92.androidfrontend.data.model.RecentRaGame
 import com.kvn92.androidfrontend.data.model.SettingsPaneFocus
 import com.kvn92.androidfrontend.data.model.TrophyRoomMatcher
+import com.kvn92.androidfrontend.viewmodel.ConsoleEmulatorAssignment
+import com.kvn92.androidfrontend.viewmodel.EmulatorFilterTab
 import com.kvn92.androidfrontend.viewmodel.RommViewModel
 import com.kvn92.androidfrontend.viewmodel.SettingsCategory
 import com.kvn92.androidfrontend.viewmodel.SettingsRow
@@ -40,7 +42,7 @@ class UiPass4HubsAndSettingsTest {
         assertTrue(allSections.all { it.rows.isNotEmpty() })
 
         val flattened = SettingsCategory.entries.flatMap { it.rows }
-        assertEquals(43, SettingsRow.entries.size)
+        assertEquals(44, SettingsRow.entries.size)
         assertEquals(SettingsRow.entries.size, flattened.size)
         assertEquals(flattened.size, flattened.toSet().size)
         assertEquals(SettingsRow.entries.toSet(), flattened.toSet())
@@ -55,13 +57,32 @@ class UiPass4HubsAndSettingsTest {
         // Verify relocated settings
         assertEquals(SettingsCategory.DISPLAY_CONTROLS, SettingsCategory.categoryForRow(SettingsRow.HAPTICS))
         assertEquals(SettingsSubSectionId.CONTROLLER_HAPTICS, SettingsCategory.subSectionForRow(SettingsRow.HAPTICS).id)
-        assertEquals(SettingsCategory.LIBRARY_EMULATORS, SettingsCategory.categoryForRow(SettingsRow.SCREENSCRAPER_ACCOUNT))
+        assertEquals(SettingsCategory.CLOUD_SERVICES, SettingsCategory.categoryForRow(SettingsRow.SCREENSCRAPER_ACCOUNT))
         assertEquals(SettingsSubSectionId.ARTWORK_SCRAPERS, SettingsCategory.subSectionForRow(SettingsRow.SCREENSCRAPER_ACCOUNT).id)
-        assertEquals(SettingsCategory.LIBRARY_EMULATORS, SettingsCategory.categoryForRow(SettingsRow.STEAMGRIDDB_KEY))
+        assertEquals(SettingsCategory.CLOUD_SERVICES, SettingsCategory.categoryForRow(SettingsRow.STEAMGRIDDB_KEY))
+        assertEquals(SettingsSubSectionId.ARTWORK_SCRAPERS, SettingsCategory.subSectionForRow(SettingsRow.STEAMGRIDDB_KEY).id)
+        assertEquals(SettingsCategory.LIBRARY_EMULATORS, SettingsCategory.categoryForRow(SettingsRow.ARTWORK_FOLDER))
+        assertEquals(SettingsSubSectionId.ARTWORK_MEDIA, SettingsCategory.subSectionForRow(SettingsRow.ARTWORK_FOLDER).id)
         assertEquals(SettingsCategory.LIBRARY_EMULATORS, SettingsCategory.categoryForRow(SettingsRow.EMULATOR_PROFILES))
         assertEquals(SettingsSubSectionId.EMULATORS, SettingsCategory.subSectionForRow(SettingsRow.EMULATOR_PROFILES).id)
         assertEquals(SettingsCategory.BACKUPS_SAVES, SettingsCategory.categoryForRow(SettingsRow.BACKUP_EXPORT))
         assertEquals(SettingsCategory.BACKUPS_SAVES, SettingsCategory.categoryForRow(SettingsRow.SAVE_FOLDERS))
+        assertEquals(SettingsCategory.SYSTEM_UPDATES, SettingsCategory.categoryForRow(SettingsRow.CURRENT_VERSION))
+        assertEquals(SettingsSubSectionId.UPDATES_ABOUT, SettingsCategory.subSectionForRow(SettingsRow.CURRENT_VERSION).id)
+    }
+
+    @Test
+    fun emulatorFilterTabsPartitionInstalledAndMissingRows() {
+        val sampleRows = listOf(
+            ConsoleEmulatorAssignment("snes", "Super Nintendo", "SNES", "retroarch", "RetroArch", true, emptyList()),
+            ConsoleEmulatorAssignment("ps2", "PlayStation 2", "PS2", "nethersx2", "NetherSX2", false, emptyList()),
+            ConsoleEmulatorAssignment("gba", "Game Boy Advance", "GBA", "mgba", "mGBA", true, emptyList())
+        )
+        val base = SettingsUiState(consoleEmulatorRows = sampleRows)
+        assertEquals(3, base.copy(emulatorFilterTab = EmulatorFilterTab.ALL).filteredEmulatorRows.size)
+        assertEquals(listOf("snes", "gba"), base.copy(emulatorFilterTab = EmulatorFilterTab.INSTALLED).filteredEmulatorRows.map { it.consoleId })
+        assertEquals(listOf("ps2"), base.copy(emulatorFilterTab = EmulatorFilterTab.MISSING).filteredEmulatorRows.map { it.consoleId })
+        assertTrue(base.copy(emulatorFilterTab = EmulatorFilterTab.CUSTOM).filteredEmulatorRows.isEmpty())
     }
 
     @Test

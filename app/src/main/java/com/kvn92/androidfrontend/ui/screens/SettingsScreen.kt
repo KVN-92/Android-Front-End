@@ -1,16 +1,16 @@
 package com.kvn92.androidfrontend.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -84,11 +84,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -105,13 +107,13 @@ import com.kvn92.androidfrontend.data.remote.impl.ScreenScraperJsonParser
 import com.kvn92.androidfrontend.data.remote.impl.UpdateFlowState
 import com.kvn92.androidfrontend.ui.components.ConsoleActionPillButton
 import com.kvn92.androidfrontend.ui.components.ConsoleDarkTextField
+import com.kvn92.androidfrontend.ui.components.ConsoleHardwareEmblem
 import com.kvn92.androidfrontend.ui.components.ConsoleMechanicalSwitch
 import com.kvn92.androidfrontend.ui.components.ConsoleModalFrame
 import com.kvn92.androidfrontend.ui.components.ConsoleSegmentedBar
 import com.kvn92.androidfrontend.ui.components.ConsoleValueStepper
 import com.kvn92.androidfrontend.ui.components.ControllerGlyph
 import com.kvn92.androidfrontend.ui.components.CustomWallpaperModal
-import com.kvn92.androidfrontend.ui.components.FocusFrame
 import com.kvn92.androidfrontend.ui.components.KeepListItemVisible
 import com.kvn92.androidfrontend.ui.components.SaveFoldersModal
 import com.kvn92.androidfrontend.ui.components.ScraperQueueModal
@@ -119,16 +121,20 @@ import com.kvn92.androidfrontend.ui.components.StylizedPageTitle
 import com.kvn92.androidfrontend.ui.components.consoleClickable
 import com.kvn92.androidfrontend.ui.theme.CollectorDisplayFontFamily
 import com.kvn92.androidfrontend.ui.theme.CollectorHudMonoFontFamily
+import com.kvn92.androidfrontend.ui.theme.ConsolePlatformPalette
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
 import com.kvn92.androidfrontend.ui.theme.LocalConsoleTheme
 import com.kvn92.androidfrontend.ui.theme.LocalPlatformStyle
 import com.kvn92.androidfrontend.ui.theme.LocalReduceMotion
 import com.kvn92.androidfrontend.viewmodel.ConsoleEmulatorAssignment
+import com.kvn92.androidfrontend.viewmodel.EmulatorFilterTab
 import com.kvn92.androidfrontend.viewmodel.SettingsCategory
 import com.kvn92.androidfrontend.viewmodel.SettingsRow
 import com.kvn92.androidfrontend.viewmodel.SettingsSubSection
 import com.kvn92.androidfrontend.viewmodel.SettingsSubSectionId
 import com.kvn92.androidfrontend.viewmodel.SettingsUiState
+
+private val SETTINGS_CONTROL_BOX_WIDTH = 152.dp
 
 private sealed interface SettingsPaneItem {
     val key: String
@@ -144,10 +150,6 @@ private sealed interface SettingsPaneItem {
         val row: SettingsRow
     ) : SettingsPaneItem {
         override val key: String = "row_${row.name}"
-    }
-
-    data object EmulatorReadiness : SettingsPaneItem {
-        override val key: String = "emulators_readiness_inline"
     }
 }
 
@@ -193,6 +195,8 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
     onSelectCategory: (SettingsCategory, Boolean) -> Unit = { _, _ -> },
     onStepRow: (SettingsRow, Boolean) -> Unit = { _, _ -> },
+    onSelectEmulatorFilterTab: (EmulatorFilterTab) -> Unit = {},
+    onCycleEmulatorDirection: (String, Boolean) -> Unit = { consoleId, _ -> onCycleEmulator(consoleId) },
     showFloatingPrompts: Boolean = true
 ) {
     val theme = LocalConsoleTheme.current
@@ -206,9 +210,6 @@ fun SettingsScreen(
                 add(SettingsPaneItem.SectionHeader(section = section, isFirst = sectionIndex == 0))
                 section.rows.forEach { row ->
                     add(SettingsPaneItem.OptionRow(row = row))
-                }
-                if (section.id == SettingsSubSectionId.EMULATORS) {
-                    add(SettingsPaneItem.EmulatorReadiness)
                 }
             }
         }
@@ -247,37 +248,12 @@ fun SettingsScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                    .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 StylizedPageTitle(
                     title = "Settings",
-                    accentColor = accent,
-                    trailing = {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(accent.copy(alpha = 0.16f))
-                                    .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(999.dp))
-                                    .padding(horizontal = 8.dp, vertical = 2.dp)
-                            ) {
-                                Text(
-                                    text = "${uiState.permissionsReadiness.grantedCount}/${uiState.permissionsReadiness.totalCount} READY",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = CollectorHudMonoFontFamily),
-                                    color = accent
-                                )
-                            }
-                            Text(
-                                text = "v${uiState.versionName} (${uiState.versionCode})",
-                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = CollectorHudMonoFontFamily),
-                                color = LauncherColors.TextMuted
-                            )
-                        }
-                    }
+                    accentColor = accent
                 )
 
                 uiState.displayState.readinessMessage?.let { message ->
@@ -310,15 +286,22 @@ fun SettingsScreen(
                 }
 
                 Row(modifier = Modifier.fillMaxSize()) {
-                    // Left Categories Rail: transparent over backdrop, flush left, borderless, full height to bottom edge
+                    // Left Categories Rail: vertically centered ONLY in 30% expanded mode, top-aligned in 10% icon mode
                     Column(
                         modifier = Modifier
                             .width(railWidth)
                             .fillMaxHeight()
                             .verticalScroll(rememberScrollState())
-                            .padding(top = 6.dp, bottom = 12.dp)
+                            .padding(
+                                top = if (isRailExpanded) 8.dp else 6.dp,
+                                bottom = 12.dp
+                            )
                             .testTag("settings_category_rail"),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        verticalArrangement = if (isRailExpanded) {
+                            Arrangement.spacedBy(6.dp, Alignment.CenterVertically)
+                        } else {
+                            Arrangement.spacedBy(4.dp, Alignment.Top)
+                        }
                     ) {
                         SettingsCategory.entries.forEach { category ->
                             val selected = category == uiState.selectedCategory
@@ -334,37 +317,31 @@ fun SettingsScreen(
                             }
                             val showConnectedDot = category == SettingsCategory.CLOUD_SERVICES && uiState.pass2ServicesConnected > 0
 
+                            val popAnimMs = if (reduceMotion) 0 else 160
+                            val expandedPopProgress by animateFloatAsState(
+                                targetValue = if (selected && isRailExpanded) 1f else 0f,
+                                animationSpec = tween(durationMillis = popAnimMs, easing = FastOutSlowInEasing),
+                                label = "settingsCategoryPop_${category.name}"
+                            )
                             val targetIconSize = when {
-                                isRailExpanded -> 18.dp
+                                isRailExpanded -> (18f + 4.5f * expandedPopProgress).dp
                                 selected -> 28.dp
                                 else -> 22.dp
                             }
                             val iconSize by animateDpAsState(
                                 targetValue = targetIconSize,
-                                animationSpec = tween(durationMillis = animDurationMs, easing = FastOutSlowInEasing),
+                                animationSpec = tween(durationMillis = popAnimMs, easing = FastOutSlowInEasing),
                                 label = "settingsCategoryIconSize_${category.name}"
                             )
-
-                            val rowHighlightModifier = if (selected && expandedContentAlpha > 0.01f) {
-                                Modifier.background(
-                                    Brush.horizontalGradient(
-                                        colorStops = arrayOf(
-                                            0.0f to accent.copy(alpha = 0.62f * expandedContentAlpha),
-                                            0.42f to accent.copy(alpha = 0.28f * expandedContentAlpha),
-                                            0.80f to accent.copy(alpha = 0.07f * expandedContentAlpha),
-                                            1.0f to Color.Transparent
-                                        )
-                                    )
-                                )
-                            } else {
-                                Modifier
+                            val rightPopPx = with(LocalDensity.current) {
+                                (if (reduceMotion) 0.dp else (7f * expandedPopProgress).dp).toPx()
                             }
+                            val labelFontSize = (13f + 2.5f * expandedPopProgress).sp
 
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = 48.dp)
-                                    .then(rowHighlightModifier)
                                     .consoleClickable(
                                         onClick = {
                                             // In 30% expanded mode: tap selects & enters (collapses to 10%).
@@ -379,24 +356,28 @@ fun SettingsScreen(
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .graphicsLayer { alpha = expandedContentAlpha }
-                                            .padding(start = 16.dp, end = 12.dp, top = 11.dp, bottom = 11.dp),
+                                            .graphicsLayer {
+                                                alpha = expandedContentAlpha
+                                                translationX = rightPopPx
+                                            }
+                                            .padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
                                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Icon(
                                             imageVector = settingsCategoryIcon(category),
                                             contentDescription = category.label,
-                                            tint = if (selected) accent else LauncherColors.TextSecondary,
+                                            tint = if (selected) Color.White else LauncherColors.TextSecondary.copy(alpha = 0.68f),
                                             modifier = Modifier.size(iconSize)
                                         )
                                         Text(
                                             text = category.label,
                                             style = MaterialTheme.typography.titleSmall.copy(
-                                                fontSize = 13.sp,
-                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                                fontFamily = CollectorDisplayFontFamily,
+                                                fontSize = labelFontSize,
+                                                fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium
                                             ),
-                                            color = if (selected) LauncherColors.TextPrimary else LauncherColors.TextSecondary,
+                                            color = if (selected) Color.White else LauncherColors.TextSecondary.copy(alpha = 0.70f),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f)
@@ -453,7 +434,7 @@ fun SettingsScreen(
                             .testTag("settings_rail_divider")
                     )
 
-                    // Right Content Pane (flush against the 2dp rail divider, borderless pure-text rows & icon-led sub-categories)
+                    // Right Content Pane (flush against the 2dp rail divider, slim expandable rows + 152dp aligned control boxes)
                     LazyColumn(
                         state = contentListState,
                         modifier = Modifier
@@ -461,8 +442,8 @@ fun SettingsScreen(
                             .fillMaxHeight()
                             .graphicsLayer { alpha = rightPaneAlpha }
                             .testTag("settings_content_pane"),
-                        contentPadding = PaddingValues(top = 4.dp, bottom = 18.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                        contentPadding = PaddingValues(top = 2.dp, bottom = 18.dp),
+                        verticalArrangement = Arrangement.spacedBy(1.dp)
                     ) {
                         items(paneItems, key = { it.key }) { item ->
                             when (item) {
@@ -486,15 +467,6 @@ fun SettingsScreen(
                                         onResetCustomFolder = { onResetCustomFolder(item.row) }
                                     )
                                 }
-                                SettingsPaneItem.EmulatorReadiness -> {
-                                    BorderlessEmulatorReadiness(
-                                        rows = uiState.consoleEmulatorRows,
-                                        customEmulators = uiState.customEmulators,
-                                        accent = accent,
-                                        onManageProfiles = { onActivateRow(SettingsRow.EMULATOR_PROFILES) },
-                                        onAddCustomEmulator = onOpenCustomEmulatorDialog
-                                    )
-                                }
                             }
                         }
                     }
@@ -502,12 +474,19 @@ fun SettingsScreen(
             }
         }
 
-        if (uiState.showEmulatorDialog) {
-            EmulatorProfilesModal(
-                rows = uiState.consoleEmulatorRows,
+        AnimatedVisibility(
+            visible = uiState.showEmulatorDialog,
+            enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(150)),
+            exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(120))
+        ) {
+            EmulatorProfilesFullScreenPage(
+                allRows = uiState.consoleEmulatorRows,
+                filteredRows = uiState.filteredEmulatorRows,
                 customEmulators = uiState.customEmulators,
+                selectedTab = uiState.emulatorFilterTab,
                 focusedIndex = uiState.emulatorDialogFocusedIndex,
-                onCycleEmulator = onCycleEmulator,
+                onSelectTab = onSelectEmulatorFilterTab,
+                onCycleEmulator = onCycleEmulatorDirection,
                 onOpenCustomBuilder = onOpenCustomEmulatorDialog,
                 onDeleteCustomEmulator = onDeleteCustomEmulator,
                 onDismiss = onDismissEmulatorDialog
@@ -604,46 +583,46 @@ private fun SettingsSubCategoryHeader(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = if (isFirst) 6.dp else 20.dp, bottom = 4.dp)
+            .padding(top = if (isFirst) 6.dp else 18.dp, bottom = 4.dp)
             .testTag("settings_subsection_${section.id.name.lowercase()}")
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 18.dp, end = 20.dp, bottom = 7.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(start = 18.dp, end = 20.dp, bottom = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
                 imageVector = settingsSubSectionIcon(section.id),
                 contentDescription = null,
                 tint = accent,
-                modifier = Modifier.size(16.dp)
+                modifier = Modifier.size(22.dp)
             )
             Text(
                 text = section.title.uppercase(),
-                style = MaterialTheme.typography.labelMedium.copy(
+                style = MaterialTheme.typography.titleMedium.copy(
                     fontFamily = CollectorDisplayFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 12.sp,
-                    letterSpacing = 1.1.sp
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 18.sp,
+                    letterSpacing = 1.2.sp
                 ),
                 color = accent,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
-        // Crisp 1dp gradient underline flush against the 2dp rail divider on the left
+        // Stronger 2dp gradient underline flush against the 2dp rail divider on the left
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(1.dp)
+                .height(2.dp)
                 .background(
                     Brush.horizontalGradient(
                         colorStops = arrayOf(
-                            0.0f to accent.copy(alpha = 0.88f),
-                            0.42f to accent.copy(alpha = 0.34f),
-                            0.82f to LauncherColors.TextPrimary.copy(alpha = 0.12f),
+                            0.0f to accent.copy(alpha = 0.95f),
+                            0.46f to accent.copy(alpha = 0.42f),
+                            0.84f to LauncherColors.TextPrimary.copy(alpha = 0.14f),
                             1.0f to Color.Transparent
                         )
                     )
@@ -665,7 +644,7 @@ private fun SettingsOptionRow(
     val theme = LocalConsoleTheme.current
     val reduceMotion = LocalReduceMotion.current
     val isOled = theme.pack == ConsoleThemePack.OLED_PITCH_BLACK
-    val animDurationMs = if (reduceMotion) 0 else 180
+    val animDurationMs = if (reduceMotion) 0 else 160
 
     val focusProgress by animateFloatAsState(
         targetValue = if (focused) 1f else 0f,
@@ -682,7 +661,7 @@ private fun SettingsOptionRow(
     }
 
     val (valueText, detailText, okTint) = describeSettingsRow(row, uiState)
-    val valueTint = if (okTint) LauncherColors.FocusCyan else LauncherColors.AccentAmber
+    val valueTint = if (okTint) LauncherColors.TextPrimary else LauncherColors.AccentAmber
 
     val switchChecked: Boolean? = when (row) {
         SettingsRow.SWAP_DISPLAYS -> uiState.preferences.swapDisplays
@@ -720,23 +699,28 @@ private fun SettingsOptionRow(
         SettingsRow.CLEAR_ARTWORK_CACHE,
         SettingsRow.SAVE_FOLDERS,
         SettingsRow.PERMISSIONS_CHECKLIST,
-        SettingsRow.WHATS_NEW,
+        SettingsRow.CURRENT_VERSION,
         SettingsRow.CHECK_UPDATES
     )
 
-    val rowBgAlpha = (if (isOled) 0.16f else 0.12f) * focusProgress
-    val popShiftPx = with(LocalDensity.current) {
-        (if (reduceMotion) 0.dp else (4f * focusProgress).dp).toPx()
-    }
-    val titleFontSize = (14f + 2.5f * focusProgress).sp
+    val rowBgAlpha = (if (isOled) 0.11f else 0.08f) * focusProgress
+    val boxShape = RoundedCornerShape(8.dp)
+    val darkBoxFill = if (isOled) Color(0xFF080A0F) else theme.backgroundElevated.copy(alpha = 0.78f)
+    val boxBorderColor = if (focused) accent else LauncherColors.TextPrimary.copy(alpha = 0.22f)
+    val boxBorderWidth = if (focused) 1.5.dp else 1.dp
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp)
+            .heightIn(min = 38.dp)
             .background(if (rowBgAlpha > 0.002f) accent.copy(alpha = rowBgAlpha) else Color.Transparent)
             .consoleClickable(onClick = onActivate)
-            .padding(start = 18.dp, end = 20.dp, top = if (focused) 11.dp else 9.dp, bottom = if (focused) 11.dp else 9.dp)
+            .padding(
+                start = 18.dp,
+                end = 20.dp,
+                top = if (focused) 7.dp else 5.dp,
+                bottom = if (focused) 7.dp else 5.dp
+            )
             .testTag("settings_row_${row.name.lowercase()}")
     ) {
         Row(
@@ -747,55 +731,47 @@ private fun SettingsOptionRow(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .graphicsLayer { translationX = popShiftPx },
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                    .then(
+                        if (reduceMotion) Modifier
+                        else Modifier.animateContentSize(animationSpec = tween(150, easing = FastOutSlowInEasing))
+                    ),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text(
                     text = row.title,
                     style = MaterialTheme.typography.titleSmall.copy(
                         fontFamily = CollectorDisplayFontFamily,
-                        fontSize = titleFontSize,
-                        fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium
+                        fontSize = if (focused) 14.5.sp else 13.5.sp,
+                        fontWeight = if (focused) FontWeight.Bold else FontWeight.SemiBold
                     ),
-                    color = if (focused) LauncherColors.TextPrimary else LauncherColors.TextPrimary.copy(alpha = 0.84f),
+                    color = if (focused) LauncherColors.TextPrimary else LauncherColors.TextPrimary.copy(alpha = 0.88f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
 
-                AnimatedVisibility(
-                    visible = focused,
-                    enter = if (reduceMotion) {
-                        EnterTransition.None
+                Text(
+                    text = detailText,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontSize = if (focused) 12.sp else 11.5.sp,
+                        lineHeight = if (focused) 16.sp else 14.5.sp
+                    ),
+                    color = if (focused) {
+                        LauncherColors.TextSecondary.copy(alpha = 0.96f)
                     } else {
-                        expandVertically(tween(animDurationMs, easing = FastOutSlowInEasing)) +
-                            fadeIn(tween(animDurationMs))
+                        LauncherColors.TextSecondary.copy(alpha = 0.72f)
                     },
-                    exit = if (reduceMotion) {
-                        ExitTransition.None
-                    } else {
-                        shrinkVertically(tween(140)) + fadeOut(tween(110))
-                    }
-                ) {
-                    Text(
-                        text = detailText,
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontSize = 13.sp,
-                            lineHeight = 18.sp
-                        ),
-                        color = LauncherColors.TextSecondary.copy(alpha = 0.96f),
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                    maxLines = if (focused) 3 else 1,
+                    overflow = TextOverflow.Ellipsis
+                )
 
                 if (inlineProgress != null) {
                     ConsoleSegmentedBar(
                         progress = inlineProgress,
                         accentColor = if (focused) accent else accent.copy(alpha = 0.65f),
                         segments = 16,
-                        height = if (focused) 6.dp else 5.dp,
+                        height = 4.dp,
                         modifier = Modifier
-                            .fillMaxWidth(0.72f)
+                            .fillMaxWidth(0.70f)
                             .padding(top = 2.dp)
                     )
                 }
@@ -820,50 +796,60 @@ private fun SettingsOptionRow(
                 }
             }
 
-            // Borderless inline right-side controls
+            // Uniform 152dp right-aligned bordered control boxes
             when {
                 switchChecked != null -> {
-                    val activeColor = if (switchChecked) accent else LauncherColors.TextMuted
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    val onTextColor = if (accent.luminance() > 0.45f) Color(0xFF0A0D12) else Color.White
+                    val fillColor = if (switchChecked) accent else darkBoxFill
+                    val strokeColor = when {
+                        focused && switchChecked -> Color.White.copy(alpha = 0.88f)
+                        focused -> accent
+                        switchChecked -> accent
+                        else -> LauncherColors.TextPrimary.copy(alpha = 0.22f)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .width(SETTINGS_CONTROL_BOX_WIDTH)
+                            .height(30.dp)
+                            .clip(boxShape)
+                            .background(fillColor)
+                            .border(boxBorderWidth, strokeColor, boxShape),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(if (focused) 8.dp else 7.dp)
-                                .clip(CircleShape)
-                                .background(if (switchChecked) activeColor else Color.White.copy(alpha = 0.24f))
-                        )
                         Text(
                             text = if (switchChecked) "ON" else "OFF",
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontFamily = CollectorHudMonoFontFamily,
-                                fontSize = if (focused) 12.5.sp else 11.5.sp,
-                                fontWeight = FontWeight.Bold
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 0.9.sp
                             ),
-                            color = if (switchChecked) activeColor else LauncherColors.TextMuted,
+                            color = if (switchChecked) onTextColor else LauncherColors.TextMuted,
                             maxLines = 1
                         )
                     }
                 }
                 isStepperRow -> {
-                    val arrowColor = if (focused) accent else LauncherColors.TextMuted.copy(alpha = 0.45f)
+                    val arrowColor = if (focused) accent else LauncherColors.TextMuted.copy(alpha = 0.65f)
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        modifier = Modifier
+                            .width(SETTINGS_CONTROL_BOX_WIDTH)
+                            .height(30.dp)
+                            .clip(boxShape)
+                            .background(darkBoxFill)
+                            .border(boxBorderWidth, boxBorderColor, boxShape),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
                             modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .consoleClickable { onStep(false) }
-                                .padding(horizontal = 6.dp, vertical = 4.dp),
+                                .fillMaxHeight()
+                                .width(28.dp)
+                                .consoleClickable { onStep(false) },
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = "◄",
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontSize = if (focused) 12.sp else 10.5.sp
-                                ),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                 color = arrowColor
                             )
                         }
@@ -871,185 +857,68 @@ private fun SettingsOptionRow(
                             text = valueText,
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontFamily = CollectorDisplayFontFamily,
-                                fontSize = if (focused) 14.sp else 12.5.sp,
-                                fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium
+                                fontSize = 11.5.sp,
+                                fontWeight = if (focused) FontWeight.Bold else FontWeight.SemiBold
                             ),
                             color = if (focused) LauncherColors.TextPrimary else LauncherColors.TextSecondary,
+                            textAlign = TextAlign.Center,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
                         )
                         Box(
                             modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .consoleClickable { onStep(true) }
-                                .padding(horizontal = 6.dp, vertical = 4.dp),
+                                .fillMaxHeight()
+                                .width(28.dp)
+                                .consoleClickable { onStep(true) },
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = "►",
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontSize = if (focused) 12.sp else 10.5.sp
-                                ),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                 color = arrowColor
                             )
                         }
                     }
                 }
                 else -> {
-                    Text(
-                        text = valueText,
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontFamily = if (useMonoValue) CollectorHudMonoFontFamily else CollectorDisplayFontFamily,
-                            fontSize = if (focused) 13.5.sp else 12.sp,
-                            fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium
-                        ),
-                        color = if (focused) valueTint else valueTint.copy(alpha = 0.82f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun BorderlessEmulatorReadiness(
-    rows: List<ConsoleEmulatorAssignment>,
-    customEmulators: List<EmulatorProfile>,
-    accent: Color,
-    onManageProfiles: () -> Unit,
-    onAddCustomEmulator: () -> Unit
-) {
-    val installedCount = rows.count { it.isInstalled }
-    val totalCount = rows.size
-    val progress = if (totalCount > 0) installedCount.toFloat() / totalCount.toFloat() else 0f
-    val sampleReady = rows.filter { it.isInstalled }.take(6)
-    val statusColor = if (installedCount > 0) LauncherColors.StatusGreen else LauncherColors.AccentAmber
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 18.dp, end = 20.dp, top = 8.dp, bottom = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "$installedCount of $totalCount systems have a detected Android emulator",
-                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                color = LauncherColors.TextSecondary,
-                modifier = Modifier.weight(1f)
-            )
-            Text(
-                text = "${(progress * 100).toInt()}%",
-                style = MaterialTheme.typography.titleSmall.copy(
-                    fontFamily = CollectorHudMonoFontFamily,
-                    fontWeight = FontWeight.Bold
-                ),
-                color = statusColor
-            )
-        }
-
-        ConsoleSegmentedBar(
-            progress = progress,
-            accentColor = statusColor,
-            segments = 20,
-            height = 6.dp,
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        if (sampleReady.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                sampleReady.forEach { entry ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                    val isReadOnly = row == SettingsRow.CURRENT_VERSION
+                    Box(
+                        modifier = Modifier
+                            .width(SETTINGS_CONTROL_BOX_WIDTH)
+                            .height(30.dp)
+                            .clip(boxShape)
+                            .background(if (isReadOnly) darkBoxFill.copy(alpha = 0.45f) else darkBoxFill)
+                            .border(
+                                width = boxBorderWidth,
+                                color = if (isReadOnly && !focused) {
+                                    LauncherColors.TextPrimary.copy(alpha = 0.14f)
+                                } else {
+                                    boxBorderColor
+                                },
+                                shape = boxShape
+                            )
+                            .padding(horizontal = 8.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .clip(CircleShape)
-                                    .background(LauncherColors.StatusGreen)
-                            )
-                            Text(
-                                text = "${entry.shortName} • ${entry.consoleName}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = LauncherColors.TextPrimary.copy(alpha = 0.88f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
                         Text(
-                            text = entry.selectedEmulatorName,
-                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = CollectorHudMonoFontFamily),
-                            color = LauncherColors.StatusGreen,
-                            maxLines = 1
+                            text = valueText,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontFamily = if (useMonoValue) CollectorHudMonoFontFamily else CollectorDisplayFontFamily,
+                                fontSize = 11.5.sp,
+                                fontWeight = if (focused || isReadOnly) FontWeight.Bold else FontWeight.SemiBold
+                            ),
+                            color = when {
+                                isReadOnly -> accent
+                                focused -> valueTint
+                                else -> valueTint.copy(alpha = 0.86f)
+                            },
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
-            }
-        } else {
-            Text(
-                text = "Install emulators (e.g. RetroArch, DuckStation, Dolphin) or link custom apps below.",
-                style = MaterialTheme.typography.bodySmall,
-                color = LauncherColors.TextMuted
-            )
-        }
-
-        if (customEmulators.isNotEmpty()) {
-            Text(
-                text = "${customEmulators.size} custom emulator profile${if (customEmulators.size == 1) "" else "s"} registered.",
-                style = MaterialTheme.typography.labelSmall.copy(fontFamily = CollectorHudMonoFontFamily),
-                color = accent
-            )
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(18.dp, Alignment.End),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .consoleClickable(onClick = onManageProfiles)
-                    .padding(horizontal = 4.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "Manage All",
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontFamily = CollectorDisplayFontFamily,
-                        fontWeight = FontWeight.SemiBold
-                    ),
-                    color = LauncherColors.TextSecondary
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .consoleClickable(onClick = onAddCustomEmulator)
-                    .padding(horizontal = 4.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "+ Add Custom Emulator",
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontFamily = CollectorDisplayFontFamily,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = accent
-                )
             }
         }
     }
@@ -1058,50 +927,50 @@ private fun BorderlessEmulatorReadiness(
 private fun describeSettingsRow(row: SettingsRow, uiState: SettingsUiState): Triple<String, String, Boolean> = when (row) {
     SettingsRow.SCREEN_MODE -> Triple(
         uiState.preferences.screenModePreference.label,
-        "Active: ${uiState.displayState.activeMode.friendlyLabel} • Displays detected: ${uiState.displayState.displayCount}",
+        "Choose between Single-Screen, automatic Dual-Screen, or Portrait Dual-Screen simulator. Active mode: ${uiState.displayState.activeMode.friendlyLabel} (${uiState.displayState.displayCount} display${if (uiState.displayState.displayCount == 1) "" else "s"} detected).",
         true
     )
     SettingsRow.SWAP_DISPLAYS -> Triple(
         if (uiState.preferences.swapDisplays) "Swapped" else "Normal",
-        "Swap which physical screen hosts Primary vs. Companion.",
+        "Flip which physical screen displays the Primary console launcher and which hosts the bottom Companion desk on dual-screen handhelds.",
         uiState.preferences.swapDisplays
     )
     SettingsRow.IMMERSIVE_MODE -> Triple(
         if (uiState.preferences.immersiveModeEnabled) "On" else "Off",
-        "Hide status & nav bars edge-to-edge (swipe an edge to peek). Portrait simulator keeps cutout padding.",
+        "Hides Android status and navigation bars edge-to-edge for a true console look (swipe any screen edge to peek system bars).",
         uiState.preferences.immersiveModeEnabled
     )
     SettingsRow.APP_LAUNCH_SCREEN -> Triple(
         uiState.preferences.defaultAppLaunchScreen.label,
-        uiState.preferences.defaultAppLaunchScreen.subtitle,
+        "Controls whether installed Android apps launched from the Apps drawer open on your top Primary display or bottom Companion screen.",
         true
     )
     SettingsRow.COMPANION_GAME_DIM -> Triple(
         uiState.preferences.companionGameDimMode.label,
-        uiState.preferences.companionGameDimMode.subtitle,
+        "Automatically dims or turns off the bottom Companion screen while you play a game to save battery and reduce screen glare.",
         uiState.preferences.companionGameDimMode != CompanionGameDimMode.OFF
     )
     SettingsRow.DEFAULT_HOME -> Triple(
         if (uiState.systemStatus.isDefaultHomeLauncher) "Active" else "Set Home",
-        "Pressing Home restores the launcher and secondary Companion screen.",
+        "Makes Console Front-End your Android Home launcher so pressing the Home button always returns straight to your game library.",
         uiState.systemStatus.isDefaultHomeLauncher
     )
     SettingsRow.OVERLAY_PERMISSION -> Triple(
         if (uiState.displayState.canDrawOverlays) "Granted" else "Optional",
-        "Needed only if your device blocks second-screen Companion windows.",
+        "Allows the launcher to present the Companion desk on a secondary display if your device firmware restricts multi-display windows.",
         uiState.displayState.canDrawOverlays
     )
     SettingsRow.BRIGHTNESS_PERMISSION -> Triple(
         if (uiState.systemStatus.canWriteSystemSettings) "Granted" else "Window Only",
-        "Allows Quick Settings to change global device screen brightness.",
+        "Lets the Quick Settings slider control system-wide display brightness across Android instead of only dimming the launcher window.",
         uiState.systemStatus.canWriteSystemSettings
     )
     SettingsRow.STORAGE_ACCESS -> Triple(
         if (uiState.storageState.hasAllFilesAccess) "Ready" else "Grant Access",
         if (uiState.storageState.hasAllFilesAccess) {
-            "${uiState.storageState.displayRootPath}/ (ROMs, downloaded_media, music, backups, updates)"
+            "All Files Access granted. Organizes ROMs, downloaded_media, music, backups, and updates automatically inside ${uiState.storageState.displayRootPath}/."
         } else {
-            "Allow All Files Access to auto-create ${uiState.storageState.displayRootPath}/ for easy file access."
+            "Grants All Files Access so Console Front-End creates ${uiState.storageState.displayRootPath}/ for easy USB transfers and ES-DE media sharing."
         },
         uiState.storageState.hasAllFilesAccess
     )
@@ -1113,20 +982,20 @@ private fun describeSettingsRow(row: SettingsRow, uiState: SettingsUiState): Tri
         },
         when {
             !uiState.preferences.romRootFolderUri.isNullOrBlank() ->
-                "${StorageUriUtils.shortTreeLabel(uiState.preferences.romRootFolderUri)} (override)"
+                "Scanning custom ROM root ${StorageUriUtils.shortTreeLabel(uiState.preferences.romRootFolderUri)}. Select to change or tap Reset to return to default."
             uiState.storageState.hasAllFilesAccess ->
-                "${uiState.storageState.defaultRomsDisplayPath} (press A to choose a custom folder)"
+                "Using default ${uiState.storageState.defaultRomsDisplayPath} with per-console subfolders. Select to point to any custom storage folder."
             else ->
-                "Grant storage access above for ${uiState.storageState.defaultRomsDisplayPath}, or pick a custom folder."
+                "Choose the folder containing your per-console ROM subfolders, or grant All Files Access above to use ${uiState.storageState.defaultRomsDisplayPath}."
         },
         !uiState.preferences.romRootFolderUri.isNullOrBlank() || uiState.storageState.hasAllFilesAccess
     )
     SettingsRow.SECONDARY_ROM_FOLDER -> Triple(
         if (!uiState.preferences.secondaryRomFolderUri.isNullOrBlank()) "Connected" else "Optional",
         if (!uiState.preferences.secondaryRomFolderUri.isNullOrBlank()) {
-            "${StorageUriUtils.shortTreeLabel(uiState.preferences.secondaryRomFolderUri)} (press X / Left to clear)"
+            "Merging extra ROMs from ${StorageUriUtils.shortTreeLabel(uiState.preferences.secondaryRomFolderUri)} with Internal storage. Tap Reset to disconnect."
         } else {
-            "Add an SD card or second ROM folder. Internal wins on duplicates; unplugging keeps stats."
+            "Link a microSD card or external ROM directory alongside Internal storage. Internal wins duplicates and unplugging preserves favorites and play time."
         },
         !uiState.preferences.secondaryRomFolderUri.isNullOrBlank()
     )
@@ -1139,15 +1008,17 @@ private fun describeSettingsRow(row: SettingsRow, uiState: SettingsUiState): Tri
             "Internal"
         },
         if (!uiState.preferences.secondaryRomFolderUri.isNullOrBlank()) {
-            "Save new RomM downloads to ${uiState.preferences.romDownloadTarget.label} (Left/Right to toggle)."
+            "Selects whether new RomM cloud downloads save to Internal storage or your linked SD Card folder (${uiState.preferences.romDownloadTarget.label} active)."
         } else {
-            "Saving new downloads to Internal (/ConsoleFrontEnd/ROMs). Add an SD card folder above to switch."
+            "New RomM downloads currently save to Internal (/ConsoleFrontEnd/ROMs). Connect an SD Card folder above to choose between storage locations."
         },
         true
     )
     SettingsRow.SCAN_ROMS -> Triple(
         if (uiState.isScanningRoms) "Scanning" else "Scan Now",
-        uiState.romScanSummary.ifBlank { "Scan your active ROM folder into the local library." },
+        uiState.romScanSummary.ifBlank {
+            "Walks your active ROM folders to discover new games, detect console platforms, and match local ES-DE artwork automatically."
+        },
         (!uiState.preferences.romRootFolderUri.isNullOrBlank() ||
             !uiState.preferences.secondaryRomFolderUri.isNullOrBlank() ||
             uiState.storageState.hasAllFilesAccess) && !uiState.isScanningRoms
@@ -1160,11 +1031,11 @@ private fun describeSettingsRow(row: SettingsRow, uiState: SettingsUiState): Tri
         },
         when {
             !uiState.preferences.artworkFolderUri.isNullOrBlank() ->
-                "${StorageUriUtils.shortTreeLabel(uiState.preferences.artworkFolderUri)} (override)"
+                "Loading box art, heroes, logos, and snaps from custom folder ${StorageUriUtils.shortTreeLabel(uiState.preferences.artworkFolderUri)}."
             uiState.storageState.hasAllFilesAccess ->
-                "ES-DE ${uiState.storageState.defaultGameArtDisplayPath} (.nomedia hidden from Gallery)"
+                "Using ES-DE compatible ${uiState.storageState.defaultGameArtDisplayPath} with .nomedia enabled so game artwork stays hidden from your Gallery."
             else ->
-                "Stored in app-private cache until storage access is granted or a custom folder is chosen."
+                "Saves scraped covers in app-private cache until All Files Access is granted or a custom ES-DE artwork directory is selected."
         },
         !uiState.preferences.artworkFolderUri.isNullOrBlank() || uiState.storageState.hasAllFilesAccess
     )
@@ -1172,18 +1043,22 @@ private fun describeSettingsRow(row: SettingsRow, uiState: SettingsUiState): Tri
         val installedCount = uiState.consoleEmulatorRows.count { it.isInstalled }
         Triple(
             "$installedCount/${uiState.consoleEmulatorRows.size} Ready",
-            "Pick the default Android emulator for each console system.",
+            "Opens the full-screen Emulator Profiles workspace to inspect detected Android emulators, switch system defaults, and add custom cores.",
             installedCount > 0
         )
     }
     SettingsRow.ROMM_SERVER -> Triple(
         if (uiState.preferences.rommBaseUrl.isNotBlank()) "Configured" else "Configure",
-        uiState.preferences.rommBaseUrl.ifBlank { "Connect your self-hosted RomM server with a read-only API token." },
+        uiState.preferences.rommBaseUrl.ifBlank {
+            "Connect your self-hosted RomM server using its base URL and a read-only Client API Token to browse and download cloud ROMs."
+        },
         uiState.preferences.rommBaseUrl.isNotBlank()
     )
     SettingsRow.ROMM_SYNC -> Triple(
         if (uiState.isSyncingRomm) "Syncing..." else "Sync Now",
-        uiState.rommStatus.ifBlank { "Pull platforms, game descriptions, and offline covers from RomM." },
+        uiState.rommStatus.ifBlank {
+            "Fetches your latest platforms, cloud ROM catalog, metadata descriptions, and offline cover art from your connected RomM server."
+        },
         uiState.preferences.rommBaseUrl.isNotBlank() && !uiState.isSyncingRomm
     )
     SettingsRow.RETRO_ACHIEVEMENTS -> Triple(
@@ -1192,12 +1067,16 @@ private fun describeSettingsRow(row: SettingsRow, uiState: SettingsUiState): Tri
         } else {
             "Connect"
         },
-        uiState.raStatus.ifBlank { "Show points, rank, and unlocked counts on the Companion desk." },
+        uiState.raStatus.ifBlank {
+            "Links your RetroAchievements account via username and Web API key to track hardcore points, mastery badges, and per-game trophy checklists."
+        },
         uiState.preferences.raUsername.isNotBlank()
     )
     SettingsRow.SCRAPE_ARTWORK -> Triple(
-        if (uiState.isScrapingArtwork) uiState.artworkStatus else "Queue",
-        uiState.artworkStatus.ifBlank { "Fetch box art, hero banners, screenshots & clear logos (cancellable queue)." },
+        if (uiState.isScrapingArtwork) uiState.artworkStatus else "Open Queue",
+        uiState.artworkStatus.ifBlank {
+            "Opens the cancellable bulk artwork queue to download missing box art, hero banners, clear logos, screenshots, and game descriptions."
+        },
         !uiState.isScrapingArtwork
     )
     SettingsRow.SCREENSCRAPER_ACCOUNT -> {
@@ -1212,109 +1091,109 @@ private fun describeSettingsRow(row: SettingsRow, uiState: SettingsUiState): Tri
             ?.let { " as $it" }
             .orEmpty()
         Triple(
-            if (configured) "Connected" else "Optional",
+            if (configured) "Connected" else "Sign In",
             if (configured) {
-                "Signed in$usernamePart for MD5 rich metadata, ratings & box/fanart."
+                "Signed in$usernamePart. Uses MD5 ROM hashes to scrape accurate synopses, ratings, publisher details, box art, and fanart."
             } else {
-                "Optional ScreenScraper login for MD5 rich metadata, ratings, synopses & logos."
+                "Connect a free ScreenScraper account to enable MD5-accurate retro metadata, descriptions, ratings, clear logos, and high-res box art."
             },
             configured
         )
     }
     SettingsRow.STEAMGRIDDB_KEY -> Triple(
-        if (uiState.preferences.steamGridDbApiKey.isNotBlank()) "Set" else "Optional",
+        if (uiState.preferences.steamGridDbApiKey.isNotBlank()) "Connected" else "Add Key",
         if (uiState.preferences.steamGridDbApiKey.isNotBlank()) {
-            "Custom API key active for extra hero banners, grids & clear logos."
+            "API key configured. Automatically fetches widescreen hero banners, custom grids, and crisp clear logos for your games."
         } else {
-            "Optional API key for extra hero banners and clear logos."
+            "Add your personal SteamGridDB API key to pull high-resolution widescreen hero banners, grid posters, and transparent clear logos."
         },
         uiState.preferences.steamGridDbApiKey.isNotBlank()
     )
     SettingsRow.CLEAR_ARTWORK_CACHE -> Triple(
         uiState.artworkCacheLabel,
-        "Delete downloaded artwork files while preserving custom picked images.",
+        "Deletes cached remote artwork thumbnails to free storage space while leaving your ROMs, video snaps, manuals, and custom art untouched.",
         false
     )
     SettingsRow.BACKUP_EXPORT -> Triple(
-        "Export",
+        "Export JSON",
         uiState.backupStatus.ifBlank {
             if (uiState.storageState.hasAllFilesAccess) {
-                "Save JSON backup directly into ${uiState.storageState.defaultBackupsDisplayPath} (no API keys)."
+                "Saves launcher settings, themes, collections, custom emulators, favorites, and play time directly to ${uiState.storageState.defaultBackupsDisplayPath} (secrets excluded)."
             } else {
-                "Save settings, themes, emulator picks, favorites & play time as JSON (no API keys)."
+                "Exports your settings, themes, collections, custom emulators, favorites, notes, and play time as a portable JSON file (API keys excluded)."
             }
         },
         true
     )
     SettingsRow.BACKUP_RESTORE -> Triple(
-        "Restore",
-        "Import a saved v1/v2 JSON backup without overwriting your API keys.",
+        "Restore JSON",
+        "Imports a previously exported v1 or v2 JSON backup to restore your library preferences and favorites without overwriting saved API keys.",
         true
     )
     SettingsRow.SAVE_FOLDERS -> Triple(
         "${uiState.saveFolders.size} Saved",
-        "Register emulator save folders to include in ZIP snapshots.",
+        "Choose which emulator save directories on your device are bundled together whenever you export a ZIP save snapshot.",
         uiState.saveFolders.isNotEmpty()
     )
     SettingsRow.SAVE_SNAPSHOT_EXPORT -> Triple(
         "Export ZIP",
         uiState.saveSnapshotStatus.ifBlank {
             if (uiState.storageState.hasAllFilesAccess) {
-                "Save timestamped ZIP archive directly into ${uiState.storageState.defaultBackupsDisplayPath}."
+                "Compresses all registered emulator save folders into a timestamped ZIP archive inside ${uiState.storageState.defaultBackupsDisplayPath}."
             } else {
-                "Create a timestamped ZIP archive of your emulator saves."
+                "Compresses all registered emulator save folders (and optional launcher JSON config) into a timestamped ZIP archive for safekeeping."
             }
         },
         uiState.saveFolders.isNotEmpty() || uiState.preferences.bundleSavesWithBackup
     )
     SettingsRow.SAVE_SNAPSHOT_RESTORE -> Triple(
         "Restore ZIP",
-        "Safely unpack saves (and optional JSON backup) from a snapshot ZIP.",
+        "Safely extracts emulator save files from a snapshot ZIP archive back into your registered save directories with path-traversal protection.",
         true
     )
     SettingsRow.THEME_PACK -> Triple(
         uiState.preferences.themePack.displayName,
-        uiState.preferences.themePack.tagline,
+        "${uiState.preferences.themePack.tagline}. Changes surface glass tint, obsidian depth, OLED contrast, and ambient styling across every hub.",
         true
     )
     SettingsRow.LAYOUT_DENSITY -> Triple(
         uiState.preferences.layoutDensity.displayName,
-        "Adjusts card size & grid density across Library & Apps.",
+        "Controls how many game covers and app tiles fit on screen at once, adjusting poster sizing and spacing across Library and Apps.",
         true
     )
     SettingsRow.REDUCE_MOTION -> Triple(
         if (uiState.preferences.reduceMotion) "On" else "Off",
-        "Disables page slides, scale motion, and animated glows for calmer instant transitions.",
+        "Replaces sliding transitions, pop-out springs, and animated pulses with crisp instant snaps for faster, calmer navigation.",
         uiState.preferences.reduceMotion
     )
     SettingsRow.FLOATING_PROMPTS -> Triple(
         uiState.preferences.floatingPromptMode.label,
-        "Idle delay before borderless bottom button glyphs fade in (0.5s, 0.8s, 1s, Always On, or Off).",
+        "Sets how long to wait while idle before the borderless bottom controller glyphs fade in (0.5s, 0.8s, 1s, Always On, or Off).",
         uiState.preferences.floatingPromptMode.enabled
     )
     SettingsRow.CUSTOM_WALLPAPER -> Triple(
         if (uiState.preferences.customWallpaperUri != null) "Active" else "Theme",
-        "Fallback image behind Library & pages when focused item has no hero art.",
+        "Pick any local photo or artwork to display as the ambient backdrop whenever the focused game or page has no hero banner.",
         uiState.preferences.customWallpaperUri != null
     )
     SettingsRow.UI_SOUND_PACK -> Triple(
         uiState.preferences.uiSoundPack.displayName,
-        uiState.preferences.uiSoundPack.description,
+        "${uiState.preferences.uiSoundPack.description}. Plays synthesized console clicks, ticks, and confirm chimes as you navigate.",
         uiState.preferences.uiSoundPack != UiSoundPack.MUTED
     )
     SettingsRow.UI_SFX_VOLUME -> Triple(
         "${(uiState.preferences.uiSfxVolume * 100).toInt()}%",
-        "Use D-pad Left/Right or press A to step navigation sound volume.",
+        "Adjusts the independent volume level for controller ticks, confirms, and navigation sound effects without changing Android media volume.",
         uiState.preferences.uiSfxVolume > 0.01f
     )
     SettingsRow.AMBIENT_BGM -> Triple(
         if (uiState.preferences.ambientBgmEnabled) "On" else "Off",
-        "Off by default. Auto-pauses when launching games or leaving the launcher.",
+        "Plays calm background menu music while browsing your collection and automatically pauses whenever you launch a game or leave the app.",
         uiState.preferences.ambientBgmEnabled
     )
     SettingsRow.AMBIENT_BGM_VOLUME -> Triple(
         "${(uiState.preferences.ambientBgmVolume * 100).toInt()}%",
-        "Independent volume for ambient background music (D-pad Left/Right to adjust).",
+        "Sets the independent volume for ambient menu music relative to your UI clicks and system media playback.",
         uiState.preferences.ambientBgmEnabled && uiState.preferences.ambientBgmVolume > 0.01f
     )
     SettingsRow.AMBIENT_BGM_FOLDER -> Triple(
@@ -1325,42 +1204,47 @@ private fun describeSettingsRow(row: SettingsRow, uiState: SettingsUiState): Tri
         },
         when {
             !uiState.preferences.ambientBgmFolderUri.isNullOrBlank() ->
-                "${StorageUriUtils.shortTreeLabel(uiState.preferences.ambientBgmFolderUri)} (override)"
+                "Shuffling custom music tracks from ${StorageUriUtils.shortTreeLabel(uiState.preferences.ambientBgmFolderUri)}."
             uiState.storageState.hasAllFilesAccess ->
-                "${uiState.storageState.defaultMusicDisplayPath} (or built-in synth pad if empty)"
+                "Automatically plays audio files dropped into ${uiState.storageState.defaultMusicDisplayPath}, or falls back to the built-in synth pad."
             else ->
-                "Pick a folder with MP3/OGG/WAV/M4A/FLAC/AAC tracks or use built-in pad loop."
+                "Pick a folder containing MP3, OGG, WAV, M4A, FLAC, or AAC tracks, or leave unset to use the seamless built-in synth pad loop."
         },
         !uiState.preferences.ambientBgmFolderUri.isNullOrBlank() || uiState.storageState.hasAllFilesAccess
     )
     SettingsRow.PERMISSIONS_CHECKLIST -> Triple(
         "${uiState.permissionsReadiness.grantedCount}/${uiState.permissionsReadiness.totalCount} Ready",
         if (uiState.permissionsReadiness.allGranted) {
-            "All recommended Android permissions are enabled."
+            "All recommended Android permissions are granted so storage, dual-screen overlays, brightness, and Home integration work smoothly."
         } else {
-            "Open the guided permission checklist to finish setting up storage, Home, battery & alerts."
+            "Opens the guided readiness checklist to grant remaining permissions for storage, Home launcher role, brightness, and overlays."
         },
         uiState.permissionsReadiness.allEssentialGranted
+    )
+    SettingsRow.CURRENT_VERSION -> Triple(
+        "v${uiState.versionName}",
+        "Currently installed build of Console Front-End (v${uiState.versionName}, build ${uiState.versionCode}).",
+        true
     )
     SettingsRow.CHECK_UPDATES -> describeUpdateRow(uiState.updateState)
     SettingsRow.INCLUDE_PRERELEASES -> Triple(
         if (uiState.preferences.includePrereleases) "On" else "Off",
-        "Include alpha pre-releases when checking GitHub Releases.",
+        "Opt in to alpha pre-release builds from GitHub Releases so you receive the newest features and fixes ahead of stable releases.",
         uiState.preferences.includePrereleases
     )
     SettingsRow.WHATS_NEW -> Triple(
-        "View",
-        "Open release notes for v${uiState.versionName} offline anytime.",
+        "Changelog",
+        "Opens the bundled offline release notes for v${uiState.versionName} detailing recent improvements, new features, and bug fixes.",
         true
     )
     SettingsRow.SWAP_FACE_BUTTONS -> Triple(
         if (uiState.preferences.swapFaceButtons) "Xbox (B/A)" else "AYN (A/B)",
-        "Swaps A/B (Confirm/Back) and X/Y actions on controllers, portrait deck & prompts.",
+        "Swaps A/B (Confirm/Back) and X/Y actions across physical gamepads, the portrait test deck, and on-screen controller glyphs.",
         uiState.preferences.swapFaceButtons
     )
     SettingsRow.HAPTICS -> Triple(
         if (uiState.preferences.hapticsEnabled) "On" else "Off",
-        "Subtle controller detents on D-pad movement and button presses.",
+        "Enables crisp micro-detent vibrations on D-pad ticks, button confirms, and list boundaries on supported controllers and handhelds.",
         uiState.preferences.hapticsEnabled
     )
 }
@@ -1380,10 +1264,11 @@ private fun settingsSubSectionIcon(sectionId: SettingsSubSectionId): ImageVector
     SettingsSubSectionId.SCREENS_LAYOUT -> Icons.Rounded.DisplaySettings
     SettingsSubSectionId.CONTROLLER_HAPTICS -> Icons.Rounded.SportsEsports
     SettingsSubSectionId.ROM_FOLDERS_SCANNING -> Icons.Rounded.FolderOpen
-    SettingsSubSectionId.ARTWORK_SCRAPERS -> Icons.Rounded.PhotoLibrary
+    SettingsSubSectionId.ARTWORK_MEDIA -> Icons.Rounded.PhotoLibrary
     SettingsSubSectionId.EMULATORS -> Icons.Rounded.Tune
     SettingsSubSectionId.ROMM_CLOUD -> Icons.Rounded.CloudSync
     SettingsSubSectionId.RETRO_ACHIEVEMENTS -> Icons.Rounded.EmojiEvents
+    SettingsSubSectionId.ARTWORK_SCRAPERS -> Icons.Rounded.AutoAwesome
     SettingsSubSectionId.LAUNCHER_CONFIG -> Icons.Rounded.Backup
     SettingsSubSectionId.SAVE_SNAPSHOTS -> Icons.Rounded.Save
     SettingsSubSectionId.PERMISSIONS_LAUNCHER -> Icons.Rounded.CheckCircle
@@ -1391,185 +1276,477 @@ private fun settingsSubSectionIcon(sectionId: SettingsSubSectionId): ImageVector
 }
 
 private fun describeUpdateRow(state: UpdateFlowState): Triple<String, String, Boolean> = when (state) {
-    UpdateFlowState.Idle -> Triple("Check", "Check GitHub Releases for a newer signed APK.", true)
-    UpdateFlowState.Checking -> Triple("Checking...", "Contacting GitHub Releases...", true)
-    is UpdateFlowState.UpToDate -> Triple("Up to Date", "Latest build installed (v${state.checkedVersionName}).", true)
+    UpdateFlowState.Idle -> Triple("Check Now", "Contacts GitHub Releases to check whether a newer signed Console Front-End APK is available.", true)
+    UpdateFlowState.Checking -> Triple("Checking...", "Contacting GitHub Releases for the latest signed build...", true)
+    is UpdateFlowState.UpToDate -> Triple("Up to Date", "You are already running the latest release (v${state.checkedVersionName}).", true)
     is UpdateFlowState.UpdateAvailable -> Triple(
-        "Download v${state.info.versionName}",
-        "New signed release ready. Press A to download & verify.",
+        "Download",
+        "New signed release v${state.info.versionName} is ready. Select to download and verify.",
         false
     )
     is UpdateFlowState.Downloading -> {
         val pct = (state.progressFraction * 100f).toInt()
-        Triple("$pct%", "Downloading v${state.versionName}...", true)
+        Triple("$pct%", "Downloading v${state.versionName} directly from GitHub Releases...", true)
     }
-    is UpdateFlowState.Verifying -> Triple("Verifying", "Checking SHA-256 signature for v${state.versionName}...", true)
+    is UpdateFlowState.Verifying -> Triple("Verifying", "Checking SHA-256 signature integrity for v${state.versionName}...", true)
     is UpdateFlowState.NeedsInstallPermission -> Triple(
         "Grant Install",
-        "Allow 'Install unknown apps' to finish updating to v${state.versionName}.",
+        "Enable 'Install unknown apps' for Console Front-End to complete updating to v${state.versionName}.",
         false
     )
     is UpdateFlowState.ReadyToInstall -> Triple(
-        "Install v${state.versionName}",
-        "Verified APK ready. Press A to launch Android installer.",
+        "Install Now",
+        "Verified APK for v${state.versionName} is ready. Select to launch the Android installer.",
         true
     )
     is UpdateFlowState.Error -> Triple("Retry", state.message, false)
 }
 
 @Composable
-private fun EmulatorProfilesModal(
-    rows: List<ConsoleEmulatorAssignment>,
+private fun EmulatorProfilesFullScreenPage(
+    allRows: List<ConsoleEmulatorAssignment>,
+    filteredRows: List<ConsoleEmulatorAssignment>,
     customEmulators: List<EmulatorProfile>,
+    selectedTab: EmulatorFilterTab,
     focusedIndex: Int,
-    onCycleEmulator: (String) -> Unit,
+    onSelectTab: (EmulatorFilterTab) -> Unit,
+    onCycleEmulator: (String, Boolean) -> Unit,
     onOpenCustomBuilder: () -> Unit,
     onDeleteCustomEmulator: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    BackHandler(onBack = onDismiss)
+
     val theme = LocalConsoleTheme.current
     val accent = LocalPlatformStyle.current.primaryAccent
+    val isOled = theme.pack == ConsoleThemePack.OLED_PITCH_BLACK
     val emuListState = rememberLazyListState()
-    KeepListItemVisible(state = emuListState, focusedIndex = focusedIndex)
+    val installedCount = remember(allRows) { allRows.count { it.isInstalled } }
+    val missingCount = (allRows.size - installedCount).coerceAtLeast(0)
+    val readinessProgress = if (allRows.isNotEmpty()) installedCount.toFloat() / allRows.size.toFloat() else 0f
+    val statusColor = if (installedCount > 0) LauncherColors.StatusGreen else LauncherColors.AccentAmber
+    val activeItemCount = if (selectedTab == EmulatorFilterTab.CUSTOM) customEmulators.size else filteredRows.size
 
-    ConsoleModalFrame(
-        title = "Emulator Profiles",
-        subtitle = "Press A on any system to cycle its default installed emulator.",
-        accentColor = accent,
-        onDismiss = onDismiss,
-        maxWidth = 580.dp,
-        maxHeight = 420.dp,
-        headerTrailing = {
+    KeepListItemVisible(
+        state = emuListState,
+        focusedIndex = focusedIndex.coerceIn(0, (activeItemCount - 1).coerceAtLeast(0))
+    )
+
+    val pageBackground = if (isOled) {
+        Color(0xFF000000)
+    } else {
+        theme.background.copy(alpha = 0.98f)
+    }
+    val boxShape = RoundedCornerShape(8.dp)
+    val darkBoxFill = if (isOled) Color(0xFF080A0F) else theme.backgroundElevated.copy(alpha = 0.80f)
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(pageBackground)
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .testTag("emulator_profiles_fullscreen_page"),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        // 26sp Borderless Page Title + Always-Visible Top-Right "+ Custom Core" Button
+        StylizedPageTitle(
+            title = "Emulator Profiles",
+            accentColor = accent,
+            trailing = {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ConsoleActionPillButton(
+                        label = "+ Custom Core",
+                        accentColor = accent,
+                        primary = true,
+                        onClick = onOpenCustomBuilder,
+                        modifier = Modifier.testTag("emulator_add_custom_header_button")
+                    )
+                    ConsoleActionPillButton(
+                        label = "Back",
+                        accentColor = accent,
+                        onClick = onDismiss,
+                        modifier = Modifier.testTag("emulator_profiles_back_button")
+                    )
+                }
+            }
+        )
+
+        // Filter Tabs Row (All / Installed / Missing / Custom) + LB/RB Hint
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                ConsoleActionPillButton(
-                    label = "+ Custom",
-                    accentColor = accent,
-                    primary = true,
-                    onClick = onOpenCustomBuilder
-                )
-                ControllerGlyph(button = "B", actionLabel = "Close", tint = accent)
-            }
-        },
-        footer = {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                ControllerGlyph(button = "A", actionLabel = "Cycle", tint = accent)
-                ConsoleActionPillButton(
-                    label = "Done",
-                    accentColor = accent,
-                    primary = true,
-                    onClick = onDismiss
-                )
-            }
-        }
-    ) {
-        LazyColumn(
-            state = emuListState,
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 260.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            itemsIndexed(rows, key = { _, assignment -> assignment.consoleId }) { idx, assignment ->
-                val focused = idx == focusedIndex
-                FocusFrame(
-                    focused = focused,
-                    onClick = { onCycleEmulator(assignment.consoleId) },
-                    cornerRadius = 9.dp,
-                    accentColor = accent,
-                    surfaceColor = theme.glassSurface,
-                    focusedScale = 1.01f,
-                    unfocusedAlpha = 0.92f
-                ) {
-                    Row(
+                EmulatorFilterTab.entries.forEach { tab ->
+                    val count = when (tab) {
+                        EmulatorFilterTab.ALL -> allRows.size
+                        EmulatorFilterTab.INSTALLED -> installedCount
+                        EmulatorFilterTab.MISSING -> missingCount
+                        EmulatorFilterTab.CUSTOM -> customEmulators.size
+                    }
+                    val active = tab == selectedTab
+                    val pillShape = RoundedCornerShape(8.dp)
+                    val activeTextColor = if (accent.luminance() > 0.45f) Color(0xFF0A0D12) else Color.White
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                            .heightIn(min = 34.dp)
+                            .clip(pillShape)
+                            .background(if (active) accent else darkBoxFill)
+                            .border(
+                                width = 1.dp,
+                                color = if (active) accent else LauncherColors.TextPrimary.copy(alpha = 0.18f),
+                                shape = pillShape
+                            )
+                            .consoleClickable { onSelectTab(tab) }
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                            .testTag("emulator_filter_tab_${tab.name.lowercase()}"),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(if (assignment.isInstalled) LauncherColors.StatusGreen else LauncherColors.TextMuted)
-                            )
-                            Text(
-                                text = assignment.shortName,
-                                style = MaterialTheme.typography.labelMedium.copy(fontFamily = CollectorHudMonoFontFamily),
-                                color = accent
-                            )
-                            Text(
-                                text = assignment.consoleName,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = LauncherColors.TextPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
                         Text(
-                            text = assignment.selectedEmulatorName,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (assignment.isInstalled) LauncherColors.StatusGreen else LauncherColors.AccentAmber,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            text = "${tab.label} ($count)",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontFamily = CollectorDisplayFontFamily,
+                                fontSize = 12.sp,
+                                fontWeight = if (active) FontWeight.ExtraBold else FontWeight.SemiBold
+                            ),
+                            color = if (active) activeTextColor else LauncherColors.TextSecondary,
+                            maxLines = 1
                         )
                     }
                 }
             }
 
-            if (customEmulators.isNotEmpty()) {
-                item(key = "custom_emulators_header") {
-                    Text(
-                        text = "CUSTOM EMULATORS",
-                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = CollectorHudMonoFontFamily),
-                        color = accent,
-                        modifier = Modifier.padding(top = 8.dp, bottom = 2.dp, start = 4.dp)
+            Text(
+                text = "LB / RB",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = CollectorHudMonoFontFamily,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold
+                ),
+                color = LauncherColors.TextMuted
+            )
+        }
+
+        // Relocated Emulator Readiness Summary & Segmented Bar
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 2.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "EMULATOR READINESS • $installedCount / ${allRows.size} SYSTEMS READY",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = CollectorHudMonoFontFamily,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp
+                    ),
+                    color = LauncherColors.TextSecondary
+                )
+                Text(
+                    text = "${(readinessProgress * 100).toInt()}%",
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFamily = CollectorHudMonoFontFamily,
+                        fontWeight = FontWeight.ExtraBold
+                    ),
+                    color = statusColor
+                )
+            }
+            ConsoleSegmentedBar(
+                progress = readinessProgress,
+                accentColor = statusColor,
+                segments = 28,
+                height = 6.dp,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp)
+                    .height(1.dp)
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                accent.copy(alpha = 0.55f),
+                                LauncherColors.TextPrimary.copy(alpha = 0.14f),
+                                Color.Transparent
+                            )
+                        )
                     )
+            )
+        }
+
+        // Main List Area
+        if (selectedTab == EmulatorFilterTab.CUSTOM) {
+            if (customEmulators.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Tune,
+                            contentDescription = null,
+                            tint = accent.copy(alpha = 0.85f),
+                            modifier = Modifier.size(36.dp)
+                        )
+                        Text(
+                            text = "No Custom Emulators Yet",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontFamily = CollectorDisplayFontFamily,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = LauncherColors.TextPrimary
+                        )
+                        Text(
+                            text = "Link any standalone Android emulator or fork to launch ROMs for your systems.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = LauncherColors.TextSecondary,
+                            textAlign = TextAlign.Center
+                        )
+                        ConsoleActionPillButton(
+                            label = "+ Add Custom Emulator",
+                            accentColor = accent,
+                            primary = true,
+                            onClick = onOpenCustomBuilder,
+                            modifier = Modifier.testTag("emulator_empty_custom_cta")
+                        )
+                    }
                 }
-                itemsIndexed(customEmulators, key = { _, custom -> "cust_${custom.id}" }) { _, custom ->
+            } else {
+                LazyColumn(
+                    state = emuListState,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentPadding = PaddingValues(bottom = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    itemsIndexed(customEmulators, key = { _, custom -> "cust_${custom.id}" }) { idx, custom ->
+                        val focused = idx == focusedIndex
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 42.dp)
+                                .background(if (focused) accent.copy(alpha = 0.10f) else Color.Transparent)
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val consoleAccent = ConsolePlatformPalette.forConsoleId(custom.consoleId).primaryAccent
+                            ConsoleHardwareEmblem(
+                                consoleId = custom.consoleId,
+                                primaryAccent = consoleAccent,
+                                modifier = Modifier.size(28.dp)
+                            )
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = custom.displayName,
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontFamily = CollectorDisplayFontFamily,
+                                        fontSize = 14.sp,
+                                        fontWeight = if (focused) FontWeight.Bold else FontWeight.SemiBold
+                                    ),
+                                    color = LauncherColors.TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "• ${custom.consoleId.uppercase()} • ${custom.packageName}",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = CollectorHudMonoFontFamily,
+                                        fontSize = 11.sp
+                                    ),
+                                    color = LauncherColors.TextMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .width(SETTINGS_CONTROL_BOX_WIDTH)
+                                    .height(30.dp)
+                                    .clip(boxShape)
+                                    .background(LauncherColors.StatusRed.copy(alpha = 0.14f))
+                                    .border(
+                                        width = if (focused) 1.5.dp else 1.dp,
+                                        color = LauncherColors.StatusRed.copy(alpha = 0.72f),
+                                        shape = boxShape
+                                    )
+                                    .consoleClickable { onDeleteCustomEmulator(custom.id) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Remove",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontFamily = CollectorDisplayFontFamily,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = LauncherColors.StatusRed
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        } else if (filteredRows.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = when (selectedTab) {
+                        EmulatorFilterTab.INSTALLED -> "No installed Android emulators detected yet."
+                        EmulatorFilterTab.MISSING -> "Every console system has an installed emulator ready!"
+                        else -> "No console profiles found."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = LauncherColors.TextSecondary
+                )
+            }
+        } else {
+            LazyColumn(
+                state = emuListState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentPadding = PaddingValues(bottom = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                itemsIndexed(filteredRows, key = { _, assignment -> assignment.consoleId }) { idx, assignment ->
+                    val focused = idx == focusedIndex
+                    val statusTint = if (assignment.isInstalled) LauncherColors.StatusGreen else LauncherColors.AccentAmber
+                    val borderColor = if (focused) accent else LauncherColors.TextPrimary.copy(alpha = 0.22f)
+                    val borderWidth = if (focused) 1.5.dp else 1.dp
+                    val arrowColor = if (focused) accent else LauncherColors.TextMuted.copy(alpha = 0.65f)
+
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(theme.backgroundElevated)
-                            .border(1.dp, theme.glassBorder, RoundedCornerShape(8.dp))
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                            .heightIn(min = 42.dp)
+                            .background(if (focused) accent.copy(alpha = 0.10f) else Color.Transparent)
+                            .consoleClickable { onCycleEmulator(assignment.consoleId, true) }
+                            .padding(horizontal = 8.dp, vertical = 5.dp)
+                            .testTag("emulator_profile_row_${assignment.consoleId}"),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        val consoleAccent = ConsolePlatformPalette.forConsoleId(assignment.consoleId).primaryAccent
+                        ConsoleHardwareEmblem(
+                            consoleId = assignment.consoleId,
+                            primaryAccent = consoleAccent,
+                            modifier = Modifier.size(28.dp)
+                        )
+
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Text(
-                                text = "${custom.displayName} (${custom.consoleId.uppercase()})",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = LauncherColors.TextPrimary
-                            )
-                            Text(
-                                text = "Custom Emulator",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = LauncherColors.TextMuted,
+                                text = assignment.consoleName,
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontFamily = CollectorDisplayFontFamily,
+                                    fontSize = 14.sp,
+                                    fontWeight = if (focused) FontWeight.Bold else FontWeight.SemiBold
+                                ),
+                                color = LauncherColors.TextPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(statusTint)
+                            )
+                            Text(
+                                text = if (assignment.isInstalled) "Installed" else "Not Installed",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = CollectorHudMonoFontFamily,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                color = statusTint,
+                                maxLines = 1
+                            )
                         }
-                        ConsoleActionPillButton(
-                            label = "Remove",
-                            accentColor = accent,
-                            danger = true,
-                            onClick = { onDeleteCustomEmulator(custom.id) }
-                        )
+
+                        // Aligned 152dp Emulator Picker Box
+                        Row(
+                            modifier = Modifier
+                                .width(SETTINGS_CONTROL_BOX_WIDTH)
+                                .height(30.dp)
+                                .clip(boxShape)
+                                .background(darkBoxFill)
+                                .border(borderWidth, borderColor, boxShape),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .width(26.dp)
+                                    .consoleClickable { onCycleEmulator(assignment.consoleId, false) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "◄",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                    color = arrowColor
+                                )
+                            }
+                            Text(
+                                text = assignment.selectedEmulatorName,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontFamily = CollectorDisplayFontFamily,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = if (focused) FontWeight.Bold else FontWeight.SemiBold
+                                ),
+                                color = if (assignment.isInstalled) LauncherColors.TextPrimary else LauncherColors.AccentAmber,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .width(26.dp)
+                                    .consoleClickable { onCycleEmulator(assignment.consoleId, true) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "►",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                    color = arrowColor
+                                )
+                            }
+                        }
                     }
                 }
             }

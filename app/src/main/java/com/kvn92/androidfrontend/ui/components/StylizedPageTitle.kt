@@ -38,13 +38,13 @@ fun StylizedPageTitle(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .width(3.5.dp)
-                    .height(20.dp)
+                    .width(4.dp)
+                    .height(28.dp)
                     .clip(RoundedCornerShape(999.dp))
                     .background(
                         Brush.verticalGradient(
@@ -55,31 +55,17 @@ fun StylizedPageTitle(
                         )
                     )
             )
-            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text(
-                    text = title.uppercase(),
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 1.6.sp
-                    ),
-                    color = LauncherColors.TextPrimary,
-                    maxLines = 1
-                )
-                Box(
-                    modifier = Modifier
-                        .width(44.dp)
-                        .height(1.5.dp)
-                        .background(
-                            Brush.horizontalGradient(
-                                colors = listOf(
-                                    accentColor.copy(alpha = 0.9f),
-                                    Color.Transparent
-                                )
-                            )
-                        )
-                )
-            }
+            Text(
+                text = title.uppercase(),
+                style = MaterialTheme.typography.headlineSmall.copy(
+                    fontSize = 26.sp,
+                    lineHeight = 30.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 1.4.sp
+                ),
+                color = LauncherColors.TextPrimary,
+                maxLines = 1
+            )
         }
 
         if (trailing != null) {

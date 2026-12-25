@@ -115,6 +115,7 @@ enum class SettingsRow(val title: String) {
     AMBIENT_BGM_VOLUME("Ambient BGM Volume"),
     AMBIENT_BGM_FOLDER("Ambient Music Folder"),
     PERMISSIONS_CHECKLIST("Permissions & Readiness"),
+    CURRENT_VERSION("Current Version"),
     CHECK_UPDATES("Check for App Updates"),
     INCLUDE_PRERELEASES("Include Pre-Releases"),
     WHATS_NEW("What's New (Changelog)"),
@@ -128,14 +129,22 @@ enum class SettingsSubSectionId {
     SCREENS_LAYOUT,
     CONTROLLER_HAPTICS,
     ROM_FOLDERS_SCANNING,
-    ARTWORK_SCRAPERS,
+    ARTWORK_MEDIA,
     EMULATORS,
     ROMM_CLOUD,
     RETRO_ACHIEVEMENTS,
+    ARTWORK_SCRAPERS,
     LAUNCHER_CONFIG,
     SAVE_SNAPSHOTS,
     PERMISSIONS_LAUNCHER,
     UPDATES_ABOUT
+}
+
+enum class EmulatorFilterTab(val label: String) {
+    ALL("All"),
+    INSTALLED("Installed"),
+    MISSING("Missing"),
+    CUSTOM("Custom")
 }
 
 data class SettingsSubSection(
@@ -214,13 +223,11 @@ enum class SettingsCategory(
                 )
             ),
             SettingsSubSection(
-                id = SettingsSubSectionId.ARTWORK_SCRAPERS,
-                title = "Artwork & Scrapers",
+                id = SettingsSubSectionId.ARTWORK_MEDIA,
+                title = "Artwork & Media",
                 rows = listOf(
                     SettingsRow.ARTWORK_FOLDER,
                     SettingsRow.SCRAPE_ARTWORK,
-                    SettingsRow.SCREENSCRAPER_ACCOUNT,
-                    SettingsRow.STEAMGRIDDB_KEY,
                     SettingsRow.CLEAR_ARTWORK_CACHE
                 )
             ),
@@ -249,6 +256,14 @@ enum class SettingsCategory(
                 title = "RetroAchievements",
                 rows = listOf(
                     SettingsRow.RETRO_ACHIEVEMENTS
+                )
+            ),
+            SettingsSubSection(
+                id = SettingsSubSectionId.ARTWORK_SCRAPERS,
+                title = "Artwork Scrapers",
+                rows = listOf(
+                    SettingsRow.SCREENSCRAPER_ACCOUNT,
+                    SettingsRow.STEAMGRIDDB_KEY
                 )
             )
         )
@@ -292,6 +307,7 @@ enum class SettingsCategory(
                 id = SettingsSubSectionId.UPDATES_ABOUT,
                 title = "Updates & About",
                 rows = listOf(
+                    SettingsRow.CURRENT_VERSION,
                     SettingsRow.CHECK_UPDATES,
                     SettingsRow.INCLUDE_PRERELEASES,
                     SettingsRow.WHATS_NEW
@@ -377,6 +393,7 @@ data class SettingsUiState(
     val showEmulatorDialog: Boolean = false,
     val showCustomEmulatorDialog: Boolean = false,
     val emulatorDialogFocusedIndex: Int = 0,
+    val emulatorFilterTab: EmulatorFilterTab = EmulatorFilterTab.ALL,
     val showScreenScraperDialog: Boolean = false,
     val showSteamGridKeyDialog: Boolean = false,
     val showRommDialog: Boolean = false,
@@ -387,6 +404,14 @@ data class SettingsUiState(
 ) {
     val focusedRow: SettingsRow
         get() = SettingsRow.entries.getOrElse(focusedIndex) { SettingsRow.THEME_PACK }
+
+    val filteredEmulatorRows: List<ConsoleEmulatorAssignment>
+        get() = when (emulatorFilterTab) {
+            EmulatorFilterTab.ALL -> consoleEmulatorRows
+            EmulatorFilterTab.INSTALLED -> consoleEmulatorRows.filter { it.isInstalled }
+            EmulatorFilterTab.MISSING -> consoleEmulatorRows.filter { !it.isInstalled }
+            EmulatorFilterTab.CUSTOM -> emptyList()
+        }
 
     val hasOpenModal: Boolean
         get() = showEmulatorDialog || showCustomEmulatorDialog || showScreenScraperDialog ||
@@ -751,6 +776,15 @@ class SettingsViewModel(
 
     override fun onSecondaryAction(command: ControllerCommand) {
         val state = _uiState.value
+        if (state.showEmulatorDialog && !state.showCustomEmulatorDialog) {
+            when (command) {
+                ControllerCommand.PREV_HUB -> cycleEmulatorFilterTab(forward = false)
+                ControllerCommand.NEXT_HUB -> cycleEmulatorFilterTab(forward = true)
+                ControllerCommand.ACTION_Y -> openCustomEmulatorDialog()
+                else -> Unit
+            }
+            return
+        }
         if (state.hasOpenModal) return
 
         val catRows = state.selectedCategory.rows
@@ -789,10 +823,55 @@ class SettingsViewModel(
         }
     }
 
+    fun selectEmulatorFilterTab(tab: EmulatorFilterTab) {
+        if (_uiState.value.emulatorFilterTab == tab) return
+        haptics.tick()
+        _uiState.update { it.copy(emulatorFilterTab = tab, emulatorDialogFocusedIndex = 0) }
+    }
+
+    fun cycleEmulatorFilterTab(forward: Boolean) {
+        val tabs = EmulatorFilterTab.entries
+        val idx = tabs.indexOf(_uiState.value.emulatorFilterTab).coerceAtLeast(0)
+        val next = if (forward) (idx + 1) % tabs.size else (idx - 1 + tabs.size) % tabs.size
+        selectEmulatorFilterTab(tabs[next])
+    }
+
     private fun handleEmulatorDialogCommand(command: ControllerCommand) {
-        val rows = _uiState.value.consoleEmulatorRows
-        if (rows.isEmpty()) return
-        val idx = _uiState.value.emulatorDialogFocusedIndex.coerceIn(0, rows.lastIndex)
+        val state = _uiState.value
+        if (state.emulatorFilterTab == EmulatorFilterTab.CUSTOM) {
+            val customs = state.customEmulators
+            when (command) {
+                ControllerCommand.MOVE_UP -> {
+                    if (customs.isEmpty()) return
+                    val idx = state.emulatorDialogFocusedIndex.coerceIn(0, customs.lastIndex)
+                    val next = (idx - 1).coerceAtLeast(0)
+                    if (next == idx) haptics.boundaryThud() else haptics.tick()
+                    _uiState.update { it.copy(emulatorDialogFocusedIndex = next) }
+                }
+                ControllerCommand.MOVE_DOWN -> {
+                    if (customs.isEmpty()) return
+                    val idx = state.emulatorDialogFocusedIndex.coerceIn(0, customs.lastIndex)
+                    val next = (idx + 1).coerceAtMost(customs.lastIndex)
+                    if (next == idx) haptics.boundaryThud() else haptics.tick()
+                    _uiState.update { it.copy(emulatorDialogFocusedIndex = next) }
+                }
+                ControllerCommand.CONFIRM -> {
+                    if (customs.isEmpty()) {
+                        openCustomEmulatorDialog()
+                    }
+                }
+                ControllerCommand.BACK -> dismissEmulatorDialog()
+                else -> Unit
+            }
+            return
+        }
+
+        val rows = state.filteredEmulatorRows
+        if (rows.isEmpty()) {
+            if (command == ControllerCommand.BACK) dismissEmulatorDialog()
+            return
+        }
+        val idx = state.emulatorDialogFocusedIndex.coerceIn(0, rows.lastIndex)
         when (command) {
             ControllerCommand.MOVE_UP -> {
                 val next = (idx - 1).coerceAtLeast(0)
@@ -893,6 +972,9 @@ class SettingsViewModel(
             )
             SettingsRow.AMBIENT_BGM_FOLDER -> _effects.tryEmit(SettingsUiEffect.LaunchAmbientBgmFolderPicker)
             SettingsRow.PERMISSIONS_CHECKLIST -> coordinator.openPermissionsChecklist(firstRun = false)
+            SettingsRow.CURRENT_VERSION -> coordinator.postMessage(
+                "Console Front-End v${_uiState.value.versionName} (build ${_uiState.value.versionCode})."
+            )
             SettingsRow.CHECK_UPDATES -> handleCheckOrInstallUpdate()
             SettingsRow.INCLUDE_PRERELEASES -> toggleIncludePrereleases()
             SettingsRow.WHATS_NEW -> openWhatsNew()
@@ -1117,8 +1199,9 @@ class SettingsViewModel(
             _uiState.update { it.copy(rommStatus = "Testing connection...") }
             rommClient.ping()
                 .onSuccess {
-                    _uiState.update { it.copy(rommStatus = "Connected") }
-                    coordinator.postMessage("Connected to RomM server!")
+                    _uiState.update { it.copy(rommStatus = "Connected — syncing library...") }
+                    coordinator.postMessage("Connected to RomM server! Syncing library...")
+                    syncRommLibrary()
                 }
                 .onFailure { err ->
                     val msg = err.message ?: "Could not reach RomM server."
@@ -1881,6 +1964,7 @@ class SettingsViewModel(
             SettingsRow.REDUCE_MOTION -> "Simplify transitions, stop pulsing halos and waves, and skip launch animations."
             SettingsRow.FLOATING_PROMPTS -> "Show compact console-tinted button prompts in the bottom corners of every screen."
             SettingsRow.PERMISSIONS_CHECKLIST -> "Review and toggle all Android permissions (${state.permissionsReadiness.grantedCount}/${state.permissionsReadiness.totalCount} ready)."
+            SettingsRow.CURRENT_VERSION -> "Currently installed release of Console Front-End (v${state.versionName}, build ${state.versionCode})."
             SettingsRow.CHECK_UPDATES -> "Check GitHub Releases for a newer signed Console Front-End APK."
             SettingsRow.INCLUDE_PRERELEASES -> "Include alpha pre-release builds when checking for updates."
             SettingsRow.WHATS_NEW -> "Read release notes for v${state.versionName} offline anytime."
@@ -1991,6 +2075,7 @@ class SettingsViewModel(
         SettingsRow.AMBIENT_BGM_VOLUME -> "${(state.preferences.ambientBgmVolume * 100).toInt()}%"
         SettingsRow.AMBIENT_BGM_FOLDER -> if (!state.preferences.ambientBgmFolderUri.isNullOrBlank()) "Custom" else "Default"
         SettingsRow.PERMISSIONS_CHECKLIST -> "${state.permissionsReadiness.grantedCount}/${state.permissionsReadiness.totalCount} Ready"
+        SettingsRow.CURRENT_VERSION -> "v${state.versionName}"
         SettingsRow.CHECK_UPDATES -> when (state.updateState) {
             is UpdateFlowState.Checking -> "Checking..."
             is UpdateFlowState.Downloading -> "Downloading"
@@ -1999,7 +2084,7 @@ class SettingsViewModel(
             else -> "Check Now"
         }
         SettingsRow.INCLUDE_PRERELEASES -> if (state.preferences.includePrereleases) "On" else "Off"
-        SettingsRow.WHATS_NEW -> "v${state.versionName}"
+        SettingsRow.WHATS_NEW -> "Changelog"
         SettingsRow.SWAP_FACE_BUTTONS -> if (state.preferences.swapFaceButtons) "Swapped" else "Standard"
         SettingsRow.HAPTICS -> if (state.preferences.hapticsEnabled) "On" else "Off"
     }
@@ -2009,6 +2094,7 @@ class SettingsViewModel(
         state: SettingsUiState,
         canStep: Boolean
     ): String = when {
+        row == SettingsRow.CURRENT_VERSION -> "Installed build information"
         canStep -> "◄ / ► Step Value • Press A to Cycle"
         hasCustomFolderOverride(row) -> "Press A to Choose • Press X to Reset"
         row == SettingsRow.ROM_DOWNLOAD_TARGET && state.preferences.secondaryRomFolderUri.isNullOrBlank() ->

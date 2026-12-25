@@ -176,6 +176,8 @@ fun BoundPrimarySurface(
         onSettingsStepRow = container.settingsViewModel::stepRow,
         onResetCustomFolder = container.settingsViewModel::resetCustomFolder,
         onCycleEmulator = { consoleId -> container.settingsViewModel.cycleEmulatorForConsole(consoleId) },
+        onCycleEmulatorDirection = container.settingsViewModel::cycleEmulatorForConsole,
+        onSelectEmulatorFilterTab = container.settingsViewModel::selectEmulatorFilterTab,
         onDismissEmulatorDialog = container.settingsViewModel::dismissEmulatorDialog,
         onOpenCustomEmulatorDialog = container.settingsViewModel::openCustomEmulatorDialog,
         onDismissCustomEmulatorDialog = container.settingsViewModel::dismissCustomEmulatorDialog,

@@ -20,9 +20,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.kvn92.androidfrontend.R
 import com.kvn92.androidfrontend.data.model.DownloadQueueItem
 import com.kvn92.androidfrontend.data.model.DownloadQueueStatus
 import com.kvn92.androidfrontend.data.model.GameItem
@@ -49,6 +52,7 @@ import com.kvn92.androidfrontend.ui.components.ConsolePulsingLoader
 import com.kvn92.androidfrontend.ui.components.ConsoleSegmentedBar
 import com.kvn92.androidfrontend.ui.components.ControllerGlyph
 import com.kvn92.androidfrontend.ui.components.FocusFrame
+import com.kvn92.androidfrontend.ui.components.ServiceSplitLoginPage
 import com.kvn92.androidfrontend.ui.components.StylizedPageTitle
 import com.kvn92.androidfrontend.ui.components.consoleClickable
 import com.kvn92.androidfrontend.ui.theme.CollectorHudMonoFontFamily
@@ -70,11 +74,41 @@ fun RommScreen(
     onSelectAlphabetBucket: (Char) -> Unit = {},
     onOpenSettings: () -> Unit,
     onOpenDownloads: () -> Unit,
+    onConnectRomm: (String, String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
     showFloatingPrompts: Boolean = true
 ) {
     val accent = LocalPlatformStyle.current.primaryAccent
     val theme = LocalConsoleTheme.current
+
+    if (!uiState.isConfigured) {
+        ServiceSplitLoginPage(
+            illustrationResId = R.drawable.img_romm_login_art_1798170912484,
+            illustrationContentDescription = "RomM dark neon cloud vault illustration",
+            serviceBadge = "RomM Cloud Vault",
+            artHeadline = "Your Self-Hosted ROM Vault",
+            artTagline = "Browse cloud platforms, sync offline covers, and download games straight to your handheld.",
+            formTitle = "Connect to RomM Server",
+            formSubtitle = "Sign in directly with your server address and client API token.",
+            primaryFieldLabel = "Server URL",
+            primaryFieldPlaceholder = "https://romm.example.com",
+            primaryFieldIcon = Icons.Rounded.Cloud,
+            initialPrimaryValue = uiState.serverUrl,
+            secretFieldLabel = "Client API Token",
+            secretFieldPlaceholder = "Paste your read-only RomM token",
+            secretFieldIcon = Icons.Rounded.Key,
+            setupHint = "Tip: Generate a read-only token in RomM → Settings → API Tokens.",
+            connectButtonLabel = "Connect Server",
+            accentColor = accent,
+            isBusy = uiState.isSyncing,
+            statusError = uiState.statusMessage.takeIf { it.isNotBlank() && !uiState.isSyncing },
+            testTagPrefix = "romm",
+            onConnect = onConnectRomm,
+            modifier = modifier
+        )
+        return
+    }
+
     val columns = GamesGridLayoutMath.COLUMNS
     val rows = GamesGridLayoutMath.VISIBLE_ROWS
     val totalPages = GamesGridLayoutMath.pageCount(uiState.cloudGames.size)
