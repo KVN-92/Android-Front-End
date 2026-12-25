@@ -31,6 +31,7 @@ android {
     val keystorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
     val keyAlias = System.getenv("ANDROID_KEY_ALIAS")
     val keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+    val hasLocalDebugKeystore = rootProject.file("debug.keystore").exists()
     val hasReleaseSigning = !keystorePath.isNullOrBlank() &&
         !keystorePassword.isNullOrBlank() &&
         !keyAlias.isNullOrBlank() &&
@@ -39,7 +40,7 @@ android {
 
     signingConfigs {
         create("debugConfig") {
-            storeFile = file("${rootDir}/debug.keystore")
+            storeFile = rootProject.file("debug.keystore")
             storePassword = "android"
             this.keyAlias = "androiddebugkey"
             this.keyPassword = "android"
@@ -59,7 +60,9 @@ android {
 
     buildTypes {
         debug {
-            signingConfig = signingConfigs.getByName("debugConfig")
+            if (hasLocalDebugKeystore) {
+                signingConfig = signingConfigs.getByName("debugConfig")
+            }
         }
         release {
             isMinifyEnabled = false
