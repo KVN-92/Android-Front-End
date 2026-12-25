@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [v0.1.0-alpha.17] - 2026-12-24
+
+- **Borderless collapsible Settings rail & reorganized 6-category menu:** Replaced the boxed Settings rail with a flush-left transparent rail (`30%` expanded → `10%` icon-only on `A`, `B` expands back) separated by a crisp `2dp` vertical divider, reorganized all 43 settings into **Appearance & Audio**, **Display & Controls**, **Library & Emulators**, **Cloud & Services**, **Backups & Saves**, and **System & Updates**, removed boxes and per-row icons from the right pane, added icon-led uppercase accent sub-category headers with `1dp` fading underlines, and added full-width tinted focus rows with enlarged pop-out titles, focus-only expanded descriptions, and borderless inline controls.
+- **Global vitals relocation & borderless idle-fade controller glyphs:** Removed the top-right clock/battery readout and bottom pill bar across all primary screens (relocating clock & battery to the **START Guide** in single-screen mode and the **Companion** screen in dual-screen mode), reclaimed header and bottom margins, and replaced bottom prompts with standalone theme-accented glyphs and one-word labels in fixed left (`LT/RT`, `LB/RB`, `Select`, `L3`) and right (`Start`, `R3`, `Y`, `X`, `B`, `A`) order that hide on controller input or touch mode and slowly fade in after a configurable idle delay (`0.5s`, `0.8s`, `1s`, `Always On`, or `Off`).
+- **CI & automatic pre-release publishing:** Fixed CI debug signing fallback when `debug.keystore` is not present and configured automatic `v0.1.0-alpha.N` pre-release publishing on every push to `main`.
+
 ## [v0.1.0-alpha.16] - 2026-12-24
 
 - **Collector typography, hardware controls & motion/OLED modes:** Bundled **Space Grotesk** display headings and **JetBrains Mono** aligned numbers, sculpted segmented progress bars, mechanical sliders, mechanical pill switches, `◄ Value ►` steppers, pulsing console loaders, ripple-free controls, **Reduce Motion** mode, true `#000000` **OLED Pitch Black** surfaces, quiet top-right clock and battery readouts, toggleable floating bottom controller prompts, and a warm launch ignition chord with smooth background-music fade-out and haptic feedback.
