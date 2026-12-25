@@ -69,6 +69,7 @@ import com.kvn92.androidfrontend.ui.theme.LocalConsoleTheme
 import com.kvn92.androidfrontend.ui.theme.LocalPlatformStyle
 import com.kvn92.androidfrontend.ui.theme.LocalReduceMotion
 import com.kvn92.androidfrontend.viewmodel.RetroAchievementsUiState
+import com.kvn92.androidfrontend.viewmodel.ServiceLoginFocusSlot
 
 @Composable
 fun RetroAchievementsScreen(
@@ -77,6 +78,7 @@ fun RetroAchievementsScreen(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
     onConnectRa: (String, String) -> Unit = { _, _ -> },
+    onLoginFocusSlotChange: (ServiceLoginFocusSlot) -> Unit = {},
     onOpenGameChecklist: (Int) -> Unit = {},
     onCloseGameChecklist: () -> Unit = {},
     onSelectChecklistFilter: (CompanionTrophyFilter) -> Unit = {},
@@ -109,6 +111,10 @@ fun RetroAchievementsScreen(
             statusError = uiState.errorMessage,
             testTagPrefix = "ra",
             onConnect = onConnectRa,
+            focusedSlot = uiState.loginFocusSlot,
+            activationPulse = uiState.loginActivationPulse,
+            activatedSlot = uiState.loginActivatedSlot,
+            onFocusSlotChanged = onLoginFocusSlotChange,
             modifier = modifier
         )
         return

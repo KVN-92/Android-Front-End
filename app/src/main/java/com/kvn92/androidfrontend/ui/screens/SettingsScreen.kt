@@ -286,7 +286,7 @@ fun SettingsScreen(
                 }
 
                 Row(modifier = Modifier.fillMaxSize()) {
-                    // Left Categories Rail: vertically centered ONLY in 30% expanded mode, top-aligned in 10% icon mode
+                    // Left Categories Rail: vertically centered in both 30% expanded and 10% icon-only modes
                     Column(
                         modifier = Modifier
                             .width(railWidth)
@@ -297,11 +297,10 @@ fun SettingsScreen(
                                 bottom = 12.dp
                             )
                             .testTag("settings_category_rail"),
-                        verticalArrangement = if (isRailExpanded) {
-                            Arrangement.spacedBy(6.dp, Alignment.CenterVertically)
-                        } else {
-                            Arrangement.spacedBy(4.dp, Alignment.Top)
-                        }
+                        verticalArrangement = Arrangement.spacedBy(
+                            space = if (isRailExpanded) 6.dp else 4.dp,
+                            alignment = Alignment.CenterVertically
+                        )
                     ) {
                         SettingsCategory.entries.forEach { category ->
                             val selected = category == uiState.selectedCategory

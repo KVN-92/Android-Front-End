@@ -29,6 +29,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.BatteryStd
@@ -45,6 +47,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -561,14 +565,20 @@ fun ConsoleDarkTextField(
     visualTransformation: VisualTransformation = VisualTransformation.None,
     leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
-    clearable: Boolean = false
+    clearable: Boolean = false,
+    controllerFocused: Boolean = false,
+    focusRequester: FocusRequester? = null,
+    onInputFocusChanged: (Boolean) -> Unit = {},
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default
 ) {
     val theme = LocalConsoleTheme.current
     var focused by remember { mutableStateOf(false) }
-    val wellBg = if (theme.pack == ConsoleThemePack.OLED_PITCH_BLACK) {
-        Color(0xFF07090D)
-    } else {
-        theme.backgroundElevated.copy(alpha = 0.92f)
+    val isHighlighted = focused || controllerFocused
+    val wellBg = when {
+        controllerFocused && !focused -> accentColor.copy(alpha = 0.10f)
+        theme.pack == ConsoleThemePack.OLED_PITCH_BLACK -> Color(0xFF07090D)
+        else -> theme.backgroundElevated.copy(alpha = 0.92f)
     }
 
     Row(
@@ -576,8 +586,8 @@ fun ConsoleDarkTextField(
             .clip(RoundedCornerShape(10.dp))
             .background(wellBg)
             .border(
-                width = if (focused) 1.3.dp else 1.dp,
-                color = if (focused) accentColor.copy(alpha = 0.80f) else theme.glassBorder,
+                width = if (isHighlighted) 2.dp else 1.dp,
+                color = if (isHighlighted) accentColor else theme.glassBorder,
                 shape = RoundedCornerShape(10.dp)
             )
             .padding(horizontal = 10.dp, vertical = if (singleLine) 7.dp else 9.dp),
@@ -607,11 +617,17 @@ fun ConsoleDarkTextField(
                 singleLine = singleLine,
                 textStyle = textStyle,
                 visualTransformation = visualTransformation,
+                keyboardOptions = keyboardOptions,
+                keyboardActions = keyboardActions,
                 cursorBrush = SolidColor(accentColor),
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(if (!singleLine) Modifier.fillMaxHeight() else Modifier)
-                    .onFocusChanged { focused = it.isFocused }
+                    .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+                    .onFocusChanged {
+                        focused = it.isFocused
+                        onInputFocusChanged(it.isFocused)
+                    }
             )
         }
         if (clearable && value.isNotEmpty()) {

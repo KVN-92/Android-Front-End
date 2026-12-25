@@ -414,10 +414,6 @@ class LauncherSessionCoordinator(
         if (command == ControllerCommand.SELECT) {
             if (_isQuickPanelOpen.value) {
                 setQuickPanelOpen(false)
-            } else if (_activeHub.value != LauncherHub.SETTINGS) {
-                selectHub(LauncherHub.SETTINGS)
-            } else {
-                selectHub(LauncherHub.LIBRARY)
             }
             return
         }
@@ -437,12 +433,8 @@ class LauncherSessionCoordinator(
                 val handledByHub = handlers[_activeHub.value]?.onBack() == true
                 if (handledByHub) {
                     haptics.back()
-                } else if (_activeHub.value != LauncherHub.LIBRARY) {
-                    _activeHub.value = LauncherHub.LIBRARY
-                    haptics.back()
-                    handlers[LauncherHub.LIBRARY]?.onHubActivated()
                 } else {
-                    // Never exit/finish the default Home launcher on Back at root.
+                    // Stay on the current page at root; Left Blade (START) is the sole page switcher.
                     haptics.boundaryThud()
                 }
             }

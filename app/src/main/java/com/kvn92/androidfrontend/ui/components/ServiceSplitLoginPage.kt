@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -26,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,15 +36,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -53,11 +60,13 @@ import com.kvn92.androidfrontend.ui.theme.CollectorDisplayFontFamily
 import com.kvn92.androidfrontend.ui.theme.CollectorHudMonoFontFamily
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
 import com.kvn92.androidfrontend.ui.theme.LocalConsoleTheme
+import com.kvn92.androidfrontend.viewmodel.ServiceLoginFocusSlot
 
 /**
- * Full-viewport 50/50 split login experience for signed-out cloud services (RomM & RetroAchievements).
- * Left 50%: dark neon console illustration with soft obsidian vignette + service identity badge.
- * Right 50%: modern glass login card with live inputs, masked secret eye toggle, setup hint, and Connect CTA.
+ * Full-viewport 40/60 split login experience for signed-out cloud services (RomM & RetroAchievements).
+ * - Left 40%: dark neon console illustration with soft obsidian vignette + service identity badge.
+ * - Right 60%: spacious obsidian glass login card with full controller navigation (Up/Down fields,
+ *   Right to Eye toggle, A to open keyboard / toggle eye / connect) and synchronized touch support.
  */
 @Composable
 fun ServiceSplitLoginPage(
@@ -82,7 +91,11 @@ fun ServiceSplitLoginPage(
     statusError: String?,
     testTagPrefix: String,
     onConnect: (primaryValue: String, secretValue: String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    focusedSlot: ServiceLoginFocusSlot = ServiceLoginFocusSlot.PRIMARY_FIELD,
+    activationPulse: Long = 0L,
+    activatedSlot: ServiceLoginFocusSlot? = null,
+    onFocusSlotChanged: (ServiceLoginFocusSlot) -> Unit = {}
 ) {
     val theme = LocalConsoleTheme.current
     val isOled = theme.pack == ConsoleThemePack.OLED_PITCH_BLACK
@@ -90,13 +103,72 @@ fun ServiceSplitLoginPage(
     val cardBg = if (isOled) Color(0xFF07090E) else theme.glassSurfaceStrong.copy(alpha = 0.92f)
     val previewPainter = if (LocalInspectionMode.current) painterResource(illustrationResId) else null
 
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    val primaryFocusRequester = remember { FocusRequester() }
+    val secretFocusRequester = remember { FocusRequester() }
+
     var primaryValue by remember(initialPrimaryValue) { mutableStateOf(initialPrimaryValue) }
     var secretValue by remember { mutableStateOf("") }
     var secretVisible by remember { mutableStateOf(false) }
     var validationError by remember { mutableStateOf<String?>(null) }
+    var isPrimaryImeFocused by remember { mutableStateOf(false) }
+    var isSecretImeFocused by remember { mutableStateOf(false) }
 
     val activeError = validationError ?: statusError?.takeIf { it.isNotBlank() }
     val buttonTextColor = if (accentColor.luminance() > 0.45f) Color(0xFF0A0D12) else Color.White
+
+    fun submitConnect() {
+        if (isBusy) return
+        val cleanPrimary = primaryValue.trim()
+        val cleanSecret = secretValue.trim()
+        when {
+            cleanPrimary.isEmpty() -> {
+                validationError = "Please enter your $primaryFieldLabel."
+            }
+            cleanSecret.isEmpty() -> {
+                validationError = "Please enter your $secretFieldLabel."
+            }
+            else -> {
+                validationError = null
+                focusManager.clearFocus()
+                keyboardController?.hide()
+                onConnect(cleanPrimary, cleanSecret)
+            }
+        }
+    }
+
+    // Dismiss active IME focus cleanly when controller moves away from an editing field
+    LaunchedEffect(focusedSlot) {
+        if (focusedSlot != ServiceLoginFocusSlot.PRIMARY_FIELD && isPrimaryImeFocused) {
+            focusManager.clearFocus()
+            keyboardController?.hide()
+        } else if (focusedSlot != ServiceLoginFocusSlot.SECRET_FIELD && isSecretImeFocused) {
+            focusManager.clearFocus()
+            keyboardController?.hide()
+        }
+    }
+
+    // Handle controller A (CONFIRM) activations on the currently focused login slot
+    LaunchedEffect(activationPulse) {
+        if (activationPulse <= 0L) return@LaunchedEffect
+        when (activatedSlot ?: focusedSlot) {
+            ServiceLoginFocusSlot.PRIMARY_FIELD -> {
+                runCatching { primaryFocusRequester.requestFocus() }
+                keyboardController?.show()
+            }
+            ServiceLoginFocusSlot.SECRET_FIELD -> {
+                runCatching { secretFocusRequester.requestFocus() }
+                keyboardController?.show()
+            }
+            ServiceLoginFocusSlot.SECRET_EYE_TOGGLE -> {
+                secretVisible = !secretVisible
+            }
+            ServiceLoginFocusSlot.CONNECT_BUTTON -> {
+                submitConnect()
+            }
+        }
+    }
 
     Row(
         modifier = modifier
@@ -104,10 +176,10 @@ fun ServiceSplitLoginPage(
             .background(panelBg)
             .testTag("${testTagPrefix}_split_login_page")
     ) {
-        // Left 50%: Full-bleed dark neon illustration with soft obsidian edge blending
+        // Left 40%: Full-bleed dark neon illustration with soft obsidian edge blending
         BoxWithConstraints(
             modifier = Modifier
-                .weight(1f)
+                .weight(0.40f)
                 .fillMaxHeight()
         ) {
             AsyncImage(
@@ -129,7 +201,7 @@ fun ServiceSplitLoginPage(
                         Brush.horizontalGradient(
                             colorStops = arrayOf(
                                 0.0f to Color.Transparent,
-                                0.58f to Color.Transparent,
+                                0.56f to Color.Transparent,
                                 0.86f to panelBg.copy(alpha = 0.65f),
                                 1.0f to panelBg
                             )
@@ -145,9 +217,9 @@ fun ServiceSplitLoginPage(
                         Brush.verticalGradient(
                             colorStops = arrayOf(
                                 0.0f to Color.Transparent,
-                                0.55f to Color.Transparent,
-                                0.84f to Color(0xCC04060A),
-                                1.0f to Color(0xF004060A)
+                                0.52f to Color.Transparent,
+                                0.82f to Color(0xCC04060A),
+                                1.0f to Color(0xF204060A)
                             )
                         )
                     )
@@ -156,7 +228,7 @@ fun ServiceSplitLoginPage(
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .padding(horizontal = 22.dp, vertical = 18.dp),
+                    .padding(horizontal = 18.dp, vertical = 18.dp),
                 verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Box(
@@ -181,42 +253,42 @@ fun ServiceSplitLoginPage(
                     text = artHeadline,
                     style = MaterialTheme.typography.titleLarge.copy(
                         fontFamily = CollectorDisplayFontFamily,
-                        fontSize = 20.sp,
+                        fontSize = 19.sp,
                         fontWeight = FontWeight.ExtraBold
                     ),
                     color = LauncherColors.TextPrimary,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = artTagline,
                     style = MaterialTheme.typography.bodySmall.copy(
-                        fontSize = 12.sp,
-                        lineHeight = 16.sp
+                        fontSize = 11.5.sp,
+                        lineHeight = 15.5.sp
                     ),
                     color = LauncherColors.TextSecondary.copy(alpha = 0.90f),
-                    maxLines = 2,
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis
                 )
             }
         }
 
-        // Right 50%: Sleek modern inline obsidian login card fitting cleanly inside the viewport
+        // Right 60%: Spacious obsidian login card with controller-navigable slots
         Box(
             modifier = Modifier
-                .weight(1f)
+                .weight(0.60f)
                 .fillMaxHeight()
-                .padding(horizontal = 22.dp, vertical = 12.dp),
+                .padding(horizontal = 24.dp, vertical = 12.dp),
             contentAlignment = Alignment.Center
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 390.dp)
+                    .widthIn(max = 480.dp)
                     .clip(RoundedCornerShape(16.dp))
                     .background(cardBg)
                     .border(1.dp, accentColor.copy(alpha = 0.28f), RoundedCornerShape(16.dp))
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                    .padding(horizontal = 24.dp, vertical = 18.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 // Header
@@ -228,7 +300,7 @@ fun ServiceSplitLoginPage(
                         Box(
                             modifier = Modifier
                                 .width(3.5.dp)
-                                .height(20.dp)
+                                .height(22.dp)
                                 .clip(RoundedCornerShape(999.dp))
                                 .background(accentColor)
                         )
@@ -236,7 +308,7 @@ fun ServiceSplitLoginPage(
                             text = formTitle,
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontFamily = CollectorDisplayFontFamily,
-                                fontSize = 18.sp,
+                                fontSize = 19.sp,
                                 fontWeight = FontWeight.ExtraBold
                             ),
                             color = LauncherColors.TextPrimary,
@@ -246,14 +318,15 @@ fun ServiceSplitLoginPage(
                     }
                     Text(
                         text = formSubtitle,
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                         color = LauncherColors.TextSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
 
-                // Field 1: Server URL or Username
+                // Slot 1: Server URL or Username
+                val primaryFocused = focusedSlot == ServiceLoginFocusSlot.PRIMARY_FIELD
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         text = primaryFieldLabel.uppercase(),
@@ -263,7 +336,7 @@ fun ServiceSplitLoginPage(
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 0.9.sp
                         ),
-                        color = accentColor
+                        color = if (primaryFocused) Color.White else accentColor
                     )
                     ConsoleDarkTextField(
                         value = primaryValue,
@@ -273,11 +346,26 @@ fun ServiceSplitLoginPage(
                         },
                         placeholder = primaryFieldPlaceholder,
                         accentColor = accentColor,
+                        controllerFocused = primaryFocused,
+                        focusRequester = primaryFocusRequester,
+                        onInputFocusChanged = { hasFocus ->
+                            isPrimaryImeFocused = hasFocus
+                            if (hasFocus) {
+                                onFocusSlotChanged(ServiceLoginFocusSlot.PRIMARY_FIELD)
+                            }
+                        },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                        keyboardActions = KeyboardActions(
+                            onNext = {
+                                onFocusSlotChanged(ServiceLoginFocusSlot.SECRET_FIELD)
+                                runCatching { secretFocusRequester.requestFocus() }
+                            }
+                        ),
                         leading = {
                             Icon(
                                 imageVector = primaryFieldIcon,
                                 contentDescription = null,
-                                tint = LauncherColors.TextSecondary,
+                                tint = if (primaryFocused) accentColor else LauncherColors.TextSecondary,
                                 modifier = Modifier.size(16.dp)
                             )
                         },
@@ -288,7 +376,9 @@ fun ServiceSplitLoginPage(
                     )
                 }
 
-                // Field 2: Masked Token / Web API Key with Show/Hide Eye Toggle
+                // Slot 2 & 3: Masked Token / Web API Key + Show/Hide Eye Toggle
+                val secretFocused = focusedSlot == ServiceLoginFocusSlot.SECRET_FIELD
+                val eyeFocused = focusedSlot == ServiceLoginFocusSlot.SECRET_EYE_TOGGLE
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         text = secretFieldLabel.uppercase(),
@@ -298,11 +388,11 @@ fun ServiceSplitLoginPage(
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 0.9.sp
                         ),
-                        color = accentColor
+                        color = if (secretFocused || eyeFocused) Color.White else accentColor
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         ConsoleDarkTextField(
@@ -313,6 +403,22 @@ fun ServiceSplitLoginPage(
                             },
                             placeholder = secretFieldPlaceholder,
                             accentColor = accentColor,
+                            controllerFocused = secretFocused,
+                            focusRequester = secretFocusRequester,
+                            onInputFocusChanged = { hasFocus ->
+                                isSecretImeFocused = hasFocus
+                                if (hasFocus) {
+                                    onFocusSlotChanged(ServiceLoginFocusSlot.SECRET_FIELD)
+                                }
+                            },
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(
+                                onDone = {
+                                    focusManager.clearFocus()
+                                    keyboardController?.hide()
+                                    onFocusSlotChanged(ServiceLoginFocusSlot.CONNECT_BUTTON)
+                                }
+                            ),
                             visualTransformation = if (secretVisible) {
                                 VisualTransformation.None
                             } else {
@@ -322,7 +428,7 @@ fun ServiceSplitLoginPage(
                                 Icon(
                                     imageVector = secretFieldIcon,
                                     contentDescription = null,
-                                    tint = LauncherColors.TextSecondary,
+                                    tint = if (secretFocused) accentColor else LauncherColors.TextSecondary,
                                     modifier = Modifier.size(16.dp)
                                 )
                             },
@@ -337,15 +443,25 @@ fun ServiceSplitLoginPage(
                                 .size(38.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(
-                                    if (isOled) Color(0xFF0C1018)
-                                    else theme.backgroundElevated.copy(alpha = 0.92f)
+                                    when {
+                                        eyeFocused -> accentColor.copy(alpha = 0.24f)
+                                        isOled -> Color(0xFF0C1018)
+                                        else -> theme.backgroundElevated.copy(alpha = 0.92f)
+                                    }
                                 )
                                 .border(
-                                    width = 1.dp,
-                                    color = if (secretVisible) accentColor.copy(alpha = 0.72f) else theme.glassBorder,
+                                    width = if (eyeFocused) 2.dp else 1.dp,
+                                    color = when {
+                                        eyeFocused -> accentColor
+                                        secretVisible -> accentColor.copy(alpha = 0.72f)
+                                        else -> theme.glassBorder
+                                    },
                                     shape = RoundedCornerShape(10.dp)
                                 )
-                                .consoleClickable { secretVisible = !secretVisible }
+                                .consoleClickable {
+                                    onFocusSlotChanged(ServiceLoginFocusSlot.SECRET_EYE_TOGGLE)
+                                    secretVisible = !secretVisible
+                                }
                                 .testTag("${testTagPrefix}_toggle_secret_visibility"),
                             contentAlignment = Alignment.Center
                         ) {
@@ -360,7 +476,11 @@ fun ServiceSplitLoginPage(
                                 } else {
                                     "Show $secretFieldLabel"
                                 },
-                                tint = if (secretVisible) accentColor else LauncherColors.TextSecondary,
+                                tint = when {
+                                    eyeFocused -> Color.White
+                                    secretVisible -> accentColor
+                                    else -> LauncherColors.TextSecondary
+                                },
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -393,28 +513,22 @@ fun ServiceSplitLoginPage(
                     )
                 }
 
-                // Primary Connect CTA
+                // Slot 4: Primary Connect CTA with clear controller focus halo
+                val connectFocused = focusedSlot == ServiceLoginFocusSlot.CONNECT_BUTTON
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 42.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(11.dp))
                         .background(if (isBusy) accentColor.copy(alpha = 0.70f) else accentColor)
+                        .border(
+                            width = if (connectFocused) 2.5.dp else 0.dp,
+                            color = if (connectFocused) Color.White else Color.Transparent,
+                            shape = RoundedCornerShape(11.dp)
+                        )
                         .consoleClickable(enabled = !isBusy) {
-                            val cleanPrimary = primaryValue.trim()
-                            val cleanSecret = secretValue.trim()
-                            when {
-                                cleanPrimary.isEmpty() -> {
-                                    validationError = "Please enter your $primaryFieldLabel."
-                                }
-                                cleanSecret.isEmpty() -> {
-                                    validationError = "Please enter your $secretFieldLabel."
-                                }
-                                else -> {
-                                    validationError = null
-                                    onConnect(cleanPrimary, cleanSecret)
-                                }
-                            }
+                            onFocusSlotChanged(ServiceLoginFocusSlot.CONNECT_BUTTON)
+                            submitConnect()
                         }
                         .padding(horizontal = 16.dp, vertical = 10.dp)
                         .testTag("${testTagPrefix}_connect_button"),
@@ -431,7 +545,7 @@ fun ServiceSplitLoginPage(
                             text = if (isBusy) "Connecting..." else connectButtonLabel,
                             style = MaterialTheme.typography.labelLarge.copy(
                                 fontFamily = CollectorDisplayFontFamily,
-                                fontSize = 13.5.sp,
+                                fontSize = 14.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 letterSpacing = 0.5.sp
                             ),

@@ -1,6 +1,9 @@
 package com.kvn92.androidfrontend.ui.components
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -15,15 +18,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Apps
@@ -42,20 +49,26 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kvn92.androidfrontend.core.system.SystemStatusSnapshot
 import com.kvn92.androidfrontend.data.model.ConsoleThemePack
 import com.kvn92.androidfrontend.data.model.LauncherHub
 import com.kvn92.androidfrontend.data.model.LeftBladeTab
+import com.kvn92.androidfrontend.ui.theme.CollectorDisplayFontFamily
 import com.kvn92.androidfrontend.ui.theme.CollectorHudMonoFontFamily
 import com.kvn92.androidfrontend.ui.theme.ConsolePlatformPalette
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
@@ -99,6 +112,12 @@ fun LeftBladeOverlay(
     val theme = LocalConsoleTheme.current
     val reduceMotion = LocalReduceMotion.current
     val isOled = theme.pack == ConsoleThemePack.OLED_PITCH_BLACK
+
+    val dividerColor = if (isOled) {
+        LauncherColors.TextPrimary.copy(alpha = 0.48f)
+    } else {
+        LauncherColors.TextPrimary.copy(alpha = 0.40f)
+    }
 
     val bladeBrush = if (isOled) {
         Brush.horizontalGradient(
@@ -233,31 +252,14 @@ fun LeftBladeOverlay(
                     )
                 }
             }
-
-            ControllerLegendBar(
-                items = listOf(
-                    "A" to if (activeTab == LeftBladeTab.PAGES) "Open" else "Toggle",
-                    "LT/RT" to "Swap",
-                    "B" to "Close"
-                )
-            )
         }
 
-        // Luminous right blade spine
+        // Crisp solid 2dp vertical right divider matching the Settings category rail
         Box(
             modifier = Modifier
                 .width(2.dp)
                 .fillMaxHeight()
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color.Transparent,
-                            accent.copy(alpha = 0.88f),
-                            accent.copy(alpha = 0.35f),
-                            Color.Transparent
-                        )
-                    )
-                )
+                .background(dividerColor)
         )
     }
 }
@@ -378,96 +380,122 @@ private fun PagesBladeContent(
     permissionsMissingCount: Int,
     onSelectHub: (LauncherHub) -> Unit
 ) {
-    Box(
-        modifier = Modifier.fillMaxWidth().fillMaxHeight(),
-        contentAlignment = Alignment.CenterStart
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
-            horizontalAlignment = Alignment.Start
-        ) {
-            LauncherHub.entries.forEachIndexed { index, hub ->
-                val focused = index == focusedIndex
-                val isCurrent = hub == activeHub
-                val hubAccent = ConsolePlatformPalette.forHub(hub).primaryAccent
-                val badgeText = when (hub) {
-                    LauncherHub.DOWNLOADS -> if (activeDownloadsCount > 0) "$activeDownloadsCount" else null
-                    LauncherHub.SETTINGS -> if (permissionsMissingCount > 0) "${permissionsMissingCount}!" else null
-                    else -> null
-                }
-                val badgeColor = when (hub) {
-                    LauncherHub.SETTINGS -> LauncherColors.AccentAmber
-                    else -> hubAccent
-                }
+    val reduceMotion = LocalReduceMotion.current
+    val density = LocalDensity.current
+    val popAnimMs = if (reduceMotion) 0 else 160
 
-                FocusFrame(
-                    focused = focused,
-                    onClick = { onSelectHub(hub) },
-                    cornerRadius = 9.dp,
-                    accentColor = hubAccent,
-                    surfaceColor = if (isCurrent) hubAccent.copy(alpha = 0.14f) else Color.Transparent,
-                    focusedScale = 1.015f,
-                    unfocusedAlpha = 0.96f,
-                    modifier = Modifier.fillMaxWidth()
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(vertical = 8.dp)
+            .testTag("left_blade_pages_rail"),
+        verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.Start
+    ) {
+        LauncherHub.entries.forEachIndexed { index, hub ->
+            val focused = index == focusedIndex
+            val isCurrent = hub == activeHub
+            val hubAccent = ConsolePlatformPalette.forHub(hub).primaryAccent
+            val badgeText = when (hub) {
+                LauncherHub.DOWNLOADS -> if (activeDownloadsCount > 0) "$activeDownloadsCount" else null
+                LauncherHub.SETTINGS -> if (permissionsMissingCount > 0) "${permissionsMissingCount}!" else null
+                else -> null
+            }
+            val badgeColor = when (hub) {
+                LauncherHub.SETTINGS -> LauncherColors.AccentAmber
+                else -> hubAccent
+            }
+
+            val popProgress by animateFloatAsState(
+                targetValue = if (focused) 1f else 0f,
+                animationSpec = tween(durationMillis = popAnimMs, easing = FastOutSlowInEasing),
+                label = "bladePagePop_${hub.name}"
+            )
+            val iconSize by animateDpAsState(
+                targetValue = (18f + 4.5f * popProgress).dp,
+                animationSpec = tween(durationMillis = popAnimMs, easing = FastOutSlowInEasing),
+                label = "bladePageIconSize_${hub.name}"
+            )
+            val rightPopPx = with(density) {
+                (if (reduceMotion) 0.dp else (7f * popProgress).dp).toPx()
+            }
+            val labelFontSize = (14f + 2.5f * popProgress).sp
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .consoleClickable { onSelectHub(hub) }
+                    .testTag("left_blade_page_${hub.name.lowercase()}"),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            translationX = rightPopPx
+                        }
+                        .padding(start = 8.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 7.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    Icon(
+                        imageVector = hubIcon(hub),
+                        contentDescription = hub.label,
+                        tint = when {
+                            focused -> Color.White
+                            isCurrent -> LauncherColors.TextPrimary.copy(alpha = 0.84f)
+                            else -> LauncherColors.TextSecondary.copy(alpha = 0.68f)
+                        },
+                        modifier = Modifier.size(iconSize)
+                    )
+                    Text(
+                        text = hub.label,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontFamily = CollectorDisplayFontFamily,
+                            fontSize = labelFontSize,
+                            fontWeight = when {
+                                focused -> FontWeight.ExtraBold
+                                isCurrent -> FontWeight.SemiBold
+                                else -> FontWeight.Medium
+                            }
+                        ),
+                        color = when {
+                            focused -> Color.White
+                            isCurrent -> LauncherColors.TextPrimary.copy(alpha = 0.86f)
+                            else -> LauncherColors.TextSecondary.copy(alpha = 0.72f)
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (isCurrent) {
                         Box(
                             modifier = Modifier
-                                .width(2.5.dp)
-                                .height(16.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(
-                                    when {
-                                        focused -> hubAccent
-                                        isCurrent -> hubAccent.copy(alpha = 0.7f)
-                                        else -> Color.Transparent
-                                    }
-                                )
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(hubAccent)
                         )
-                        Icon(
-                            imageVector = hubIcon(hub),
-                            contentDescription = null,
-                            tint = when {
-                                focused || isCurrent -> hubAccent
-                                else -> LauncherColors.TextSecondary
-                            },
-                            modifier = Modifier.size(17.dp)
-                        )
-                        Text(
-                            text = hub.label,
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontSize = 15.sp,
-                                fontWeight = if (focused || isCurrent) FontWeight.Bold else FontWeight.Medium
-                            ),
-                            color = if (focused || isCurrent) LauncherColors.TextPrimary else LauncherColors.TextSecondary,
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (badgeText != null) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(badgeColor.copy(alpha = 0.22f))
-                                    .border(0.8.dp, badgeColor.copy(alpha = 0.75f), RoundedCornerShape(6.dp))
-                                    .padding(horizontal = 6.dp, vertical = 1.5.dp)
-                            ) {
-                                Text(
-                                    text = badgeText,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontFamily = CollectorHudMonoFontFamily,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold
-                                    ),
-                                    color = badgeColor,
-                                    maxLines = 1
-                                )
-                            }
+                    }
+                    if (badgeText != null) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(badgeColor.copy(alpha = 0.20f))
+                                .border(0.8.dp, badgeColor.copy(alpha = 0.75f), RoundedCornerShape(6.dp))
+                                .padding(horizontal = 6.dp, vertical = 1.5.dp)
+                        ) {
+                            Text(
+                                text = badgeText,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = CollectorHudMonoFontFamily,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = badgeColor,
+                                maxLines = 1
+                            )
                         }
                     }
                 }

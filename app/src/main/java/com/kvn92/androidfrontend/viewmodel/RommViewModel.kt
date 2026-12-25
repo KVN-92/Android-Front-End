@@ -83,7 +83,10 @@ data class RommUiState(
     val activeDownloadItem: DownloadQueueItem? = null,
     val downloadState: RommDownloadState = RommDownloadState.Idle,
     val focusedIndex: Int = 0,
-    val alphabetBar: AlphabetBarState = AlphabetBarState()
+    val alphabetBar: AlphabetBarState = AlphabetBarState(),
+    val loginFocusSlot: ServiceLoginFocusSlot = ServiceLoginFocusSlot.PRIMARY_FIELD,
+    val loginActivationPulse: Long = 0L,
+    val loginActivatedSlot: ServiceLoginFocusSlot? = null
 )
 
 class RommViewModel(
@@ -213,6 +216,28 @@ class RommViewModel(
 
     override fun onDirectionOrConfirm(command: ControllerCommand) {
         val state = _uiState.value
+        if (!state.isConfigured) {
+            val step = ServiceLoginNavigator.step(state.loginFocusSlot, command)
+            when {
+                step.activatedSlot != null -> {
+                    haptics.confirm()
+                    _uiState.update {
+                        it.copy(
+                            loginFocusSlot = step.nextSlot,
+                            loginActivatedSlot = step.activatedSlot,
+                            loginActivationPulse = it.loginActivationPulse + 1L
+                        )
+                    }
+                }
+                step.hitBoundary -> haptics.boundaryThud()
+                step.nextSlot != state.loginFocusSlot -> {
+                    haptics.tick()
+                    _uiState.update { it.copy(loginFocusSlot = step.nextSlot) }
+                }
+            }
+            return
+        }
+
         val count = state.cloudGames.size
 
         if (state.alphabetBar.isFocused) {
@@ -303,6 +328,17 @@ class RommViewModel(
 
     override fun onSecondaryAction(command: ControllerCommand) {
         val state = _uiState.value
+        if (!state.isConfigured) {
+            when (command) {
+                ControllerCommand.RIGHT_STICK_UP -> onDirectionOrConfirm(ControllerCommand.MOVE_UP)
+                ControllerCommand.RIGHT_STICK_DOWN -> onDirectionOrConfirm(ControllerCommand.MOVE_DOWN)
+                ControllerCommand.RIGHT_STICK_LEFT -> onDirectionOrConfirm(ControllerCommand.MOVE_LEFT)
+                ControllerCommand.RIGHT_STICK_RIGHT -> onDirectionOrConfirm(ControllerCommand.MOVE_RIGHT)
+                else -> Unit
+            }
+            return
+        }
+
         val count = state.cloudGames.size
         when (command) {
             ControllerCommand.PREV_HUB -> cycleSystemFilter(forward = false)
@@ -497,6 +533,12 @@ class RommViewModel(
 
     fun openDownloads() {
         coordinator.selectHub(LauncherHub.DOWNLOADS)
+    }
+
+    fun setLoginFocusSlot(slot: ServiceLoginFocusSlot) {
+        if (_uiState.value.loginFocusSlot != slot) {
+            _uiState.update { it.copy(loginFocusSlot = slot) }
+        }
     }
 
     private fun toggleSelection(gameId: String) {

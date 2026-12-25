@@ -61,6 +61,7 @@ import com.kvn92.androidfrontend.ui.theme.LauncherColors
 import com.kvn92.androidfrontend.ui.theme.LocalConsoleTheme
 import com.kvn92.androidfrontend.ui.theme.LocalPlatformStyle
 import com.kvn92.androidfrontend.viewmodel.RommUiState
+import com.kvn92.androidfrontend.viewmodel.ServiceLoginFocusSlot
 
 @Composable
 fun RommScreen(
@@ -75,6 +76,7 @@ fun RommScreen(
     onOpenSettings: () -> Unit,
     onOpenDownloads: () -> Unit,
     onConnectRomm: (String, String) -> Unit = { _, _ -> },
+    onLoginFocusSlotChange: (ServiceLoginFocusSlot) -> Unit = {},
     modifier: Modifier = Modifier,
     showFloatingPrompts: Boolean = true
 ) {
@@ -104,6 +106,10 @@ fun RommScreen(
             statusError = uiState.statusMessage.takeIf { it.isNotBlank() && !uiState.isSyncing },
             testTagPrefix = "romm",
             onConnect = onConnectRomm,
+            focusedSlot = uiState.loginFocusSlot,
+            activationPulse = uiState.loginActivationPulse,
+            activatedSlot = uiState.loginActivatedSlot,
+            onFocusSlotChanged = onLoginFocusSlotChange,
             modifier = modifier
         )
         return

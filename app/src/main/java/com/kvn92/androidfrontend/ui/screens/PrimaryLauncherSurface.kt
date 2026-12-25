@@ -93,6 +93,7 @@ import com.kvn92.androidfrontend.viewmodel.EmulatorFilterTab
 import com.kvn92.androidfrontend.viewmodel.LibraryUiState
 import com.kvn92.androidfrontend.viewmodel.RetroAchievementsUiState
 import com.kvn92.androidfrontend.viewmodel.RommUiState
+import com.kvn92.androidfrontend.viewmodel.ServiceLoginFocusSlot
 import com.kvn92.androidfrontend.viewmodel.SettingsCategory
 import com.kvn92.androidfrontend.viewmodel.SettingsRow
 import com.kvn92.androidfrontend.viewmodel.SettingsUiState
@@ -204,8 +205,10 @@ fun PrimaryLauncherSurface(
     onRommSelectAlphabetBucket: (Char) -> Unit = {},
     onRommOpenSettings: () -> Unit = {},
     onRommOpenDownloads: () -> Unit = {},
+    onRommLoginFocusSlotChange: (ServiceLoginFocusSlot) -> Unit = {},
     onRaRefreshClick: () -> Unit = {},
     onRaOpenSettings: () -> Unit = {},
+    onRaLoginFocusSlotChange: (ServiceLoginFocusSlot) -> Unit = {},
     onRaOpenGameChecklist: (Int) -> Unit = {},
     onRaCloseGameChecklist: () -> Unit = {},
     onRaSelectChecklistFilter: (CompanionTrophyFilter) -> Unit = {},
@@ -575,6 +578,7 @@ fun PrimaryLauncherSurface(
                             onOpenSettings = onRommOpenSettings,
                             onOpenDownloads = onRommOpenDownloads,
                             onConnectRomm = onSaveRommConfig,
+                            onLoginFocusSlotChange = onRommLoginFocusSlotChange,
                             showFloatingPrompts = settingsUiState.preferences.showFloatingPrompts
                         )
                         LauncherHub.RETRO_ACHIEVEMENTS -> RetroAchievementsScreen(
@@ -582,6 +586,7 @@ fun PrimaryLauncherSurface(
                             onRefreshClick = onRaRefreshClick,
                             onOpenSettings = onRaOpenSettings,
                             onConnectRa = onSaveRaConfig,
+                            onLoginFocusSlotChange = onRaLoginFocusSlotChange,
                             onOpenGameChecklist = onRaOpenGameChecklist,
                             onCloseGameChecklist = onRaCloseGameChecklist,
                             onSelectChecklistFilter = onRaSelectChecklistFilter,
@@ -644,6 +649,7 @@ fun PrimaryLauncherSurface(
                     val (leftPrompts, rightPrompts) = resolveFloatingPrompts(
                         activeHub = activeHub,
                         libraryUiState = libraryUiState,
+                        rommUiState = rommUiState,
                         raUiState = raUiState,
                         settingsUiState = settingsUiState
                     )
@@ -940,6 +946,7 @@ fun PrimaryLauncherSurface(
 private fun resolveFloatingPrompts(
     activeHub: LauncherHub,
     libraryUiState: LibraryUiState,
+    rommUiState: RommUiState,
     raUiState: RetroAchievementsUiState,
     settingsUiState: SettingsUiState
 ): Pair<List<Pair<String, String>>, List<Pair<String, String>>> {
@@ -956,7 +963,6 @@ private fun resolveFloatingPrompts(
                 "A" to "Play"
             )
             libraryUiState.landingSection == LibraryLandingSection.CONTINUE_PLAYING -> mapOf(
-                "SELECT" to "Settings",
                 "L3" to "Search",
                 "START" to "Guide",
                 "Y" to "Fav",
@@ -964,7 +970,6 @@ private fun resolveFloatingPrompts(
                 "A" to "Play"
             )
             else -> mapOf(
-                "SELECT" to "Settings",
                 "L3" to "Search",
                 "START" to "Guide",
                 "A" to "Open"
@@ -974,42 +979,48 @@ private fun resolveFloatingPrompts(
             "LT/RT" to "A–Z",
             "START" to "Guide",
             "X" to "Options",
-            "B" to "Back",
             "A" to "Launch"
         )
-        LauncherHub.ROMM -> mapOf(
-            "LB/RB" to "System",
-            "START" to "Guide",
-            "Y" to "Sync",
-            "X" to "Select",
-            "A" to "Queue"
-        )
-        LauncherHub.RETRO_ACHIEVEMENTS -> if (raUiState.selectedGame != null) {
+        LauncherHub.ROMM -> if (!rommUiState.isConfigured) {
             mapOf(
+                "START" to "Guide",
+                "A" to "Select"
+            )
+        } else {
+            mapOf(
+                "LB/RB" to "System",
+                "START" to "Guide",
+                "Y" to "Sync",
+                "X" to "Select",
+                "A" to "Queue"
+            )
+        }
+        LauncherHub.RETRO_ACHIEVEMENTS -> when {
+            !raUiState.isConfigured -> mapOf(
+                "START" to "Guide",
+                "A" to "Select"
+            )
+            raUiState.selectedGame != null -> mapOf(
                 "LB/RB" to "Filter",
                 "START" to "Guide",
                 "Y" to "Refresh",
                 "B" to "Back"
             )
-        } else {
-            mapOf(
+            else -> mapOf(
                 "START" to "Guide",
                 "Y" to "Refresh",
-                "B" to "Back",
                 "A" to "Open"
             )
         }
         LauncherHub.DOWNLOADS -> mapOf(
             "START" to "Guide",
             "X" to "Cancel",
-            "B" to "Back",
             "A" to "Pause"
         )
         LauncherHub.SETTINGS -> if (settingsUiState.paneFocus == SettingsPaneFocus.RAIL) {
             mapOf(
                 "LB/RB" to "Category",
                 "START" to "Guide",
-                "B" to "Back",
                 "A" to "Enter"
             )
         } else {

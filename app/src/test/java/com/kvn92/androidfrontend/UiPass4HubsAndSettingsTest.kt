@@ -1,5 +1,6 @@
 package com.kvn92.androidfrontend
 
+import com.kvn92.androidfrontend.core.input.ControllerCommand
 import com.kvn92.androidfrontend.core.system.InstalledAppInfo
 import com.kvn92.androidfrontend.data.model.AppShortcut
 import com.kvn92.androidfrontend.data.model.FloatingPromptMode
@@ -11,6 +12,8 @@ import com.kvn92.androidfrontend.data.model.TrophyRoomMatcher
 import com.kvn92.androidfrontend.viewmodel.ConsoleEmulatorAssignment
 import com.kvn92.androidfrontend.viewmodel.EmulatorFilterTab
 import com.kvn92.androidfrontend.viewmodel.RommViewModel
+import com.kvn92.androidfrontend.viewmodel.ServiceLoginFocusSlot
+import com.kvn92.androidfrontend.viewmodel.ServiceLoginNavigator
 import com.kvn92.androidfrontend.viewmodel.SettingsCategory
 import com.kvn92.androidfrontend.viewmodel.SettingsRow
 import com.kvn92.androidfrontend.viewmodel.SettingsSubSectionId
@@ -228,5 +231,48 @@ class UiPass4HubsAndSettingsTest {
         )
         assertNull(info.icon)
         assertNull(info.banner)
+    }
+
+    @Test
+    fun serviceLoginNavigatorHandlesFieldsEyeToggleAndBoundaries() {
+        // Top boundary on PRIMARY_FIELD
+        val topBounce = ServiceLoginNavigator.step(ServiceLoginFocusSlot.PRIMARY_FIELD, ControllerCommand.MOVE_UP)
+        assertEquals(ServiceLoginFocusSlot.PRIMARY_FIELD, topBounce.nextSlot)
+        assertTrue(topBounce.hitBoundary)
+
+        // Down: PRIMARY -> SECRET -> CONNECT
+        val toSecret = ServiceLoginNavigator.step(ServiceLoginFocusSlot.PRIMARY_FIELD, ControllerCommand.MOVE_DOWN)
+        assertEquals(ServiceLoginFocusSlot.SECRET_FIELD, toSecret.nextSlot)
+        assertFalse(toSecret.hitBoundary)
+
+        // Right from SECRET hits EYE toggle; Left returns to SECRET
+        val toEye = ServiceLoginNavigator.step(ServiceLoginFocusSlot.SECRET_FIELD, ControllerCommand.MOVE_RIGHT)
+        assertEquals(ServiceLoginFocusSlot.SECRET_EYE_TOGGLE, toEye.nextSlot)
+        assertFalse(toEye.hitBoundary)
+
+        val backToSecret = ServiceLoginNavigator.step(ServiceLoginFocusSlot.SECRET_EYE_TOGGLE, ControllerCommand.MOVE_LEFT)
+        assertEquals(ServiceLoginFocusSlot.SECRET_FIELD, backToSecret.nextSlot)
+
+        // Up/Down from EYE toggle move to PRIMARY / CONNECT
+        assertEquals(
+            ServiceLoginFocusSlot.PRIMARY_FIELD,
+            ServiceLoginNavigator.step(ServiceLoginFocusSlot.SECRET_EYE_TOGGLE, ControllerCommand.MOVE_UP).nextSlot
+        )
+        assertEquals(
+            ServiceLoginFocusSlot.CONNECT_BUTTON,
+            ServiceLoginNavigator.step(ServiceLoginFocusSlot.SECRET_EYE_TOGGLE, ControllerCommand.MOVE_DOWN).nextSlot
+        )
+
+        // Bottom boundary on CONNECT_BUTTON
+        val bottomBounce = ServiceLoginNavigator.step(ServiceLoginFocusSlot.CONNECT_BUTTON, ControllerCommand.MOVE_DOWN)
+        assertEquals(ServiceLoginFocusSlot.CONNECT_BUTTON, bottomBounce.nextSlot)
+        assertTrue(bottomBounce.hitBoundary)
+
+        // Confirm activates focused slot
+        for (slot in ServiceLoginFocusSlot.entries) {
+            val act = ServiceLoginNavigator.step(slot, ControllerCommand.CONFIRM)
+            assertEquals(slot, act.activatedSlot)
+            assertFalse(act.hitBoundary)
+        }
     }
 }

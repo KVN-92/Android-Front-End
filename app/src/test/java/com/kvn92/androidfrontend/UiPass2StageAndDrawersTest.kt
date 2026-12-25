@@ -294,4 +294,48 @@ class UiPass2StageAndDrawersTest {
             coordinatorScope.cancel()
         }
     }
+
+    @Test
+    fun sessionCoordinator_keepsCurrentHubOnRootBackAndDisablesSelectJump() = runTest {
+        val context = ContextWrapper(null)
+        val inputRouter = ControllerInputRouter(clockMs = { 100L })
+        val haptics = HapticFeedbackController(context)
+        val bridge = AndroidSystemBridge(context)
+        val coordinatorScope = CoroutineScope(UnconfinedTestDispatcher(testScheduler))
+        try {
+            val coordinator = LauncherSessionCoordinator(
+                inputRouter = inputRouter,
+                haptics = haptics,
+                systemBridge = bridge,
+                scope = coordinatorScope
+            )
+
+            // SELECT at Library does not jump to Settings
+            assertEquals(LauncherHub.LIBRARY, coordinator.activeHub.value)
+            inputRouter.emitVirtual(ControllerCommand.SELECT)
+            runCurrent()
+            assertEquals(LauncherHub.LIBRARY, coordinator.activeHub.value)
+
+            // Switch to RomM via Left Blade selection; root BACK must stay on RomM (never jump to Library)
+            coordinator.selectHub(LauncherHub.ROMM)
+            assertEquals(LauncherHub.ROMM, coordinator.activeHub.value)
+
+            inputRouter.emitVirtual(ControllerCommand.BACK)
+            runCurrent()
+            assertEquals(LauncherHub.ROMM, coordinator.activeHub.value)
+
+            // SELECT on RomM also does not jump hubs
+            inputRouter.emitVirtual(ControllerCommand.SELECT)
+            runCurrent()
+            assertEquals(LauncherHub.ROMM, coordinator.activeHub.value)
+
+            // Switch to Settings; root BACK stays on Settings
+            coordinator.selectHub(LauncherHub.SETTINGS)
+            inputRouter.emitVirtual(ControllerCommand.BACK)
+            runCurrent()
+            assertEquals(LauncherHub.SETTINGS, coordinator.activeHub.value)
+        } finally {
+            coordinatorScope.cancel()
+        }
+    }
 }

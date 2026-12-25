@@ -39,7 +39,10 @@ data class RetroAchievementsUiState(
     val checklistFilter: CompanionTrophyFilter = CompanionTrophyFilter.ALL,
     val checklistFocusedIndex: Int = 0,
     val gameArtByRaId: Map<String, String> = emptyMap(),
-    val gameConsoleIdByRaId: Map<String, String> = emptyMap()
+    val gameConsoleIdByRaId: Map<String, String> = emptyMap(),
+    val loginFocusSlot: ServiceLoginFocusSlot = ServiceLoginFocusSlot.PRIMARY_FIELD,
+    val loginActivationPulse: Long = 0L,
+    val loginActivatedSlot: ServiceLoginFocusSlot? = null
 )
 
 class RetroAchievementsViewModel(
@@ -161,6 +164,27 @@ class RetroAchievementsViewModel(
 
     override fun onDirectionOrConfirm(command: ControllerCommand) {
         val state = _uiState.value
+        if (!state.isConfigured) {
+            val step = ServiceLoginNavigator.step(state.loginFocusSlot, command)
+            when {
+                step.activatedSlot != null -> {
+                    haptics.confirm()
+                    _uiState.update {
+                        it.copy(
+                            loginFocusSlot = step.nextSlot,
+                            loginActivatedSlot = step.activatedSlot,
+                            loginActivationPulse = it.loginActivationPulse + 1L
+                        )
+                    }
+                }
+                step.hitBoundary -> haptics.boundaryThud()
+                step.nextSlot != state.loginFocusSlot -> {
+                    haptics.tick()
+                    _uiState.update { it.copy(loginFocusSlot = step.nextSlot) }
+                }
+            }
+            return
+        }
         if (state.selectedGame != null) {
             handleChecklistCommand(command, state)
             return
@@ -256,6 +280,16 @@ class RetroAchievementsViewModel(
 
     override fun onSecondaryAction(command: ControllerCommand) {
         val state = _uiState.value
+        if (!state.isConfigured) {
+            when (command) {
+                ControllerCommand.RIGHT_STICK_UP -> onDirectionOrConfirm(ControllerCommand.MOVE_UP)
+                ControllerCommand.RIGHT_STICK_DOWN -> onDirectionOrConfirm(ControllerCommand.MOVE_DOWN)
+                ControllerCommand.RIGHT_STICK_LEFT -> onDirectionOrConfirm(ControllerCommand.MOVE_LEFT)
+                ControllerCommand.RIGHT_STICK_RIGHT -> onDirectionOrConfirm(ControllerCommand.MOVE_RIGHT)
+                else -> Unit
+            }
+            return
+        }
         if (state.selectedGame != null) {
             when (command) {
                 ControllerCommand.PREV_HUB -> cycleChecklistFilter(forward = false)
@@ -414,6 +448,12 @@ class RetroAchievementsViewModel(
 
     fun openSettings() {
         coordinator.selectHub(LauncherHub.SETTINGS)
+    }
+
+    fun setLoginFocusSlot(slot: ServiceLoginFocusSlot) {
+        if (_uiState.value.loginFocusSlot != slot) {
+            _uiState.update { it.copy(loginFocusSlot = slot) }
+        }
     }
 
     private fun filteredChecklistItems(state: RetroAchievementsUiState) =
