@@ -126,6 +126,7 @@ import com.kvn92.androidfrontend.ui.theme.LauncherColors
 import com.kvn92.androidfrontend.ui.theme.LocalConsoleTheme
 import com.kvn92.androidfrontend.ui.theme.LocalPlatformStyle
 import com.kvn92.androidfrontend.ui.theme.LocalReduceMotion
+import com.kvn92.androidfrontend.core.input.ControllerCommand
 import com.kvn92.androidfrontend.viewmodel.ConsoleEmulatorAssignment
 import com.kvn92.androidfrontend.viewmodel.EmulatorFilterTab
 import com.kvn92.androidfrontend.viewmodel.SettingsCategory
@@ -133,6 +134,8 @@ import com.kvn92.androidfrontend.viewmodel.SettingsRow
 import com.kvn92.androidfrontend.viewmodel.SettingsSubSection
 import com.kvn92.androidfrontend.viewmodel.SettingsSubSectionId
 import com.kvn92.androidfrontend.viewmodel.SettingsUiState
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
 
 private val SETTINGS_CONTROL_BOX_WIDTH = 152.dp
 
@@ -197,6 +200,12 @@ fun SettingsScreen(
     onStepRow: (SettingsRow, Boolean) -> Unit = { _, _ -> },
     onSelectEmulatorFilterTab: (EmulatorFilterTab) -> Unit = {},
     onCycleEmulatorDirection: (String, Boolean) -> Unit = { consoleId, _ -> onCycleEmulator(consoleId) },
+    onFocusEmulatorConsole: (Int, Boolean) -> Unit = { _, _ -> },
+    onSelectEmulatorProfile: (String, String) -> Unit = { _, _ -> },
+    subPageCommands: SharedFlow<ControllerCommand> = remember { MutableSharedFlow() },
+    onSubPageHapticTick: () -> Unit = {},
+    onSubPageHapticConfirm: () -> Unit = {},
+    onSubPageHapticBoundary: () -> Unit = {},
     showFloatingPrompts: Boolean = true
 ) {
     val theme = LocalConsoleTheme.current
@@ -483,72 +492,127 @@ fun SettingsScreen(
                 filteredRows = uiState.filteredEmulatorRows,
                 customEmulators = uiState.customEmulators,
                 selectedTab = uiState.emulatorFilterTab,
-                focusedIndex = uiState.emulatorDialogFocusedIndex,
+                focusedConsoleIndex = uiState.emulatorDialogFocusedIndex,
+                paneFocus = uiState.emulatorPaneFocus,
+                focusedCoreIndex = uiState.emulatorCoreFocusedIndex,
                 onSelectTab = onSelectEmulatorFilterTab,
-                onCycleEmulator = onCycleEmulatorDirection,
+                onFocusConsole = onFocusEmulatorConsole,
+                onSelectEmulatorProfile = onSelectEmulatorProfile,
                 onOpenCustomBuilder = onOpenCustomEmulatorDialog,
                 onDeleteCustomEmulator = onDeleteCustomEmulator,
                 onDismiss = onDismissEmulatorDialog
             )
         }
 
-        if (uiState.showCustomEmulatorDialog) {
-            CustomEmulatorBuilderDialog(
+        AnimatedVisibility(
+            visible = uiState.showCustomEmulatorDialog,
+            enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(150)),
+            exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(120))
+        ) {
+            AddCustomEmulatorFullScreenPage(
                 availableConsoles = uiState.consoleEmulatorRows,
                 installedApps = uiState.installedAppsForPicker,
+                subPageCommands = subPageCommands,
                 onSave = onSaveCustomEmulator,
-                onDismiss = onDismissCustomEmulatorDialog
+                onDismiss = onDismissCustomEmulatorDialog,
+                onHapticTick = onSubPageHapticTick,
+                onHapticConfirm = onSubPageHapticConfirm,
+                onHapticBoundary = onSubPageHapticBoundary
             )
         }
 
-        if (uiState.showSteamGridKeyDialog) {
-            SteamGridKeyDialog(
+        AnimatedVisibility(
+            visible = uiState.showSteamGridKeyDialog,
+            enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(150)),
+            exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(120))
+        ) {
+            SteamGridDbFullScreenPage(
                 initialKey = uiState.preferences.steamGridDbApiKey,
+                subPageCommands = subPageCommands,
                 onSave = onSaveSteamGridKey,
-                onDismiss = onDismissSteamGridKeyDialog
+                onDismiss = onDismissSteamGridKeyDialog,
+                onHapticTick = onSubPageHapticTick,
+                onHapticConfirm = onSubPageHapticConfirm,
+                onHapticBoundary = onSubPageHapticBoundary
             )
         }
 
-        if (uiState.showRommDialog) {
-            RommConfigDialog(
+        AnimatedVisibility(
+            visible = uiState.showRommDialog,
+            enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(150)),
+            exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(120))
+        ) {
+            RommConfigFullScreenPage(
                 initialUrl = uiState.preferences.rommBaseUrl,
                 initialToken = uiState.preferences.rommApiToken,
+                subPageCommands = subPageCommands,
                 onSave = onSaveRommConfig,
-                onDismiss = onDismissRommDialog
+                onDismiss = onDismissRommDialog,
+                onHapticTick = onSubPageHapticTick,
+                onHapticConfirm = onSubPageHapticConfirm,
+                onHapticBoundary = onSubPageHapticBoundary
             )
         }
 
-        if (uiState.showRaDialog) {
-            RetroAchievementsDialog(
+        AnimatedVisibility(
+            visible = uiState.showRaDialog,
+            enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(150)),
+            exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(120))
+        ) {
+            RetroAchievementsConfigFullScreenPage(
                 initialUsername = uiState.preferences.raUsername,
                 initialApiKey = uiState.preferences.raApiKey,
+                subPageCommands = subPageCommands,
                 onSave = onSaveRaConfig,
-                onDismiss = onDismissRaDialog
+                onDismiss = onDismissRaDialog,
+                onHapticTick = onSubPageHapticTick,
+                onHapticConfirm = onSubPageHapticConfirm,
+                onHapticBoundary = onSubPageHapticBoundary
             )
         }
 
-        if (uiState.showScreenScraperDialog) {
-            ScreenScraperDialog(
+        AnimatedVisibility(
+            visible = uiState.showScreenScraperDialog,
+            enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(150)),
+            exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(120))
+        ) {
+            ScreenScraperFullScreenPage(
                 initialUsername = uiState.preferences.screenScraperUsername,
                 initialPassword = uiState.preferences.screenScraperPassword,
                 initialDevId = uiState.preferences.screenScraperDevId,
                 initialDevPassword = uiState.preferences.screenScraperDevPassword,
+                subPageCommands = subPageCommands,
                 onSave = onSaveScreenScraperConfig,
-                onDismiss = onDismissScreenScraperDialog
+                onDismiss = onDismissScreenScraperDialog,
+                onHapticTick = onSubPageHapticTick,
+                onHapticConfirm = onSubPageHapticConfirm,
+                onHapticBoundary = onSubPageHapticBoundary
             )
         }
 
-        if (uiState.showScraperQueueModal) {
+        AnimatedVisibility(
+            visible = uiState.showScraperQueueModal,
+            enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(150)),
+            exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(120))
+        ) {
             ScraperQueueModal(
                 queueState = uiState.scrapeQueueState,
                 cacheLabel = uiState.artworkCacheLabel,
                 onStartQueue = onStartScrapeQueue,
                 onCancelQueue = onCancelScrapeQueue,
-                onDismiss = onDismissScrapeQueueModal
+                onDismiss = onDismissScrapeQueueModal,
+                subPageCommands = subPageCommands,
+                onHapticTick = onSubPageHapticTick,
+                onHapticConfirm = onSubPageHapticConfirm,
+                onHapticBoundary = onSubPageHapticBoundary
             )
         }
 
-        if (uiState.showSaveFoldersModal) {
+        AnimatedVisibility(
+            visible = uiState.showSaveFoldersModal,
+            enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(150)),
+            exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(120))
+        ) {
             SaveFoldersModal(
                 folders = uiState.saveFolders,
                 bundleWithBackup = uiState.preferences.bundleSavesWithBackup,
@@ -558,16 +622,28 @@ fun SettingsScreen(
                 onToggleBundleBackup = onToggleBundleSavesWithBackup,
                 onExportSnapshot = onExportSaveSnapshot,
                 onRestoreSnapshot = onRestoreSaveSnapshot,
-                onDismiss = onDismissSaveFoldersModal
+                onDismiss = onDismissSaveFoldersModal,
+                subPageCommands = subPageCommands,
+                onHapticTick = onSubPageHapticTick,
+                onHapticConfirm = onSubPageHapticConfirm,
+                onHapticBoundary = onSubPageHapticBoundary
             )
         }
 
-        if (uiState.showWallpaperModal) {
+        AnimatedVisibility(
+            visible = uiState.showWallpaperModal,
+            enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(150)),
+            exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(120))
+        ) {
             CustomWallpaperModal(
                 currentWallpaperUri = uiState.preferences.customWallpaperUri,
                 onPickImage = onPickCustomWallpaper,
                 onClearWallpaper = onClearCustomWallpaper,
-                onDismiss = onDismissWallpaperModal
+                onDismiss = onDismissWallpaperModal,
+                subPageCommands = subPageCommands,
+                onHapticTick = onSubPageHapticTick,
+                onHapticConfirm = onSubPageHapticConfirm,
+                onHapticBoundary = onSubPageHapticBoundary
             )
         }
     }
@@ -1301,939 +1377,4 @@ private fun describeUpdateRow(state: UpdateFlowState): Triple<String, String, Bo
     is UpdateFlowState.Error -> Triple("Retry", state.message, false)
 }
 
-@Composable
-private fun EmulatorProfilesFullScreenPage(
-    allRows: List<ConsoleEmulatorAssignment>,
-    filteredRows: List<ConsoleEmulatorAssignment>,
-    customEmulators: List<EmulatorProfile>,
-    selectedTab: EmulatorFilterTab,
-    focusedIndex: Int,
-    onSelectTab: (EmulatorFilterTab) -> Unit,
-    onCycleEmulator: (String, Boolean) -> Unit,
-    onOpenCustomBuilder: () -> Unit,
-    onDeleteCustomEmulator: (String) -> Unit,
-    onDismiss: () -> Unit
-) {
-    BackHandler(onBack = onDismiss)
 
-    val theme = LocalConsoleTheme.current
-    val accent = LocalPlatformStyle.current.primaryAccent
-    val isOled = theme.pack == ConsoleThemePack.OLED_PITCH_BLACK
-    val emuListState = rememberLazyListState()
-    val installedCount = remember(allRows) { allRows.count { it.isInstalled } }
-    val missingCount = (allRows.size - installedCount).coerceAtLeast(0)
-    val readinessProgress = if (allRows.isNotEmpty()) installedCount.toFloat() / allRows.size.toFloat() else 0f
-    val statusColor = if (installedCount > 0) LauncherColors.StatusGreen else LauncherColors.AccentAmber
-    val activeItemCount = if (selectedTab == EmulatorFilterTab.CUSTOM) customEmulators.size else filteredRows.size
-
-    KeepListItemVisible(
-        state = emuListState,
-        focusedIndex = focusedIndex.coerceIn(0, (activeItemCount - 1).coerceAtLeast(0))
-    )
-
-    val pageBackground = if (isOled) {
-        Color(0xFF000000)
-    } else {
-        theme.background.copy(alpha = 0.98f)
-    }
-    val boxShape = RoundedCornerShape(8.dp)
-    val darkBoxFill = if (isOled) Color(0xFF080A0F) else theme.backgroundElevated.copy(alpha = 0.80f)
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(pageBackground)
-            .padding(horizontal = 16.dp, vertical = 8.dp)
-            .testTag("emulator_profiles_fullscreen_page"),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        // 26sp Borderless Page Title + Always-Visible Top-Right "+ Custom Core" Button
-        StylizedPageTitle(
-            title = "Emulator Profiles",
-            accentColor = accent,
-            trailing = {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    ConsoleActionPillButton(
-                        label = "+ Custom Core",
-                        accentColor = accent,
-                        primary = true,
-                        onClick = onOpenCustomBuilder,
-                        modifier = Modifier.testTag("emulator_add_custom_header_button")
-                    )
-                    ConsoleActionPillButton(
-                        label = "Back",
-                        accentColor = accent,
-                        onClick = onDismiss,
-                        modifier = Modifier.testTag("emulator_profiles_back_button")
-                    )
-                }
-            }
-        )
-
-        // Filter Tabs Row (All / Installed / Missing / Custom) + LB/RB Hint
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                EmulatorFilterTab.entries.forEach { tab ->
-                    val count = when (tab) {
-                        EmulatorFilterTab.ALL -> allRows.size
-                        EmulatorFilterTab.INSTALLED -> installedCount
-                        EmulatorFilterTab.MISSING -> missingCount
-                        EmulatorFilterTab.CUSTOM -> customEmulators.size
-                    }
-                    val active = tab == selectedTab
-                    val pillShape = RoundedCornerShape(8.dp)
-                    val activeTextColor = if (accent.luminance() > 0.45f) Color(0xFF0A0D12) else Color.White
-                    Box(
-                        modifier = Modifier
-                            .heightIn(min = 34.dp)
-                            .clip(pillShape)
-                            .background(if (active) accent else darkBoxFill)
-                            .border(
-                                width = 1.dp,
-                                color = if (active) accent else LauncherColors.TextPrimary.copy(alpha = 0.18f),
-                                shape = pillShape
-                            )
-                            .consoleClickable { onSelectTab(tab) }
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                            .testTag("emulator_filter_tab_${tab.name.lowercase()}"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "${tab.label} ($count)",
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontFamily = CollectorDisplayFontFamily,
-                                fontSize = 12.sp,
-                                fontWeight = if (active) FontWeight.ExtraBold else FontWeight.SemiBold
-                            ),
-                            color = if (active) activeTextColor else LauncherColors.TextSecondary,
-                            maxLines = 1
-                        )
-                    }
-                }
-            }
-
-            Text(
-                text = "LB / RB",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontFamily = CollectorHudMonoFontFamily,
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.Bold
-                ),
-                color = LauncherColors.TextMuted
-            )
-        }
-
-        // Relocated Emulator Readiness Summary & Segmented Bar
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 2.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "EMULATOR READINESS • $installedCount / ${allRows.size} SYSTEMS READY",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = CollectorHudMonoFontFamily,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.8.sp
-                    ),
-                    color = LauncherColors.TextSecondary
-                )
-                Text(
-                    text = "${(readinessProgress * 100).toInt()}%",
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontFamily = CollectorHudMonoFontFamily,
-                        fontWeight = FontWeight.ExtraBold
-                    ),
-                    color = statusColor
-                )
-            }
-            ConsoleSegmentedBar(
-                progress = readinessProgress,
-                accentColor = statusColor,
-                segments = 28,
-                height = 6.dp,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp)
-                    .height(1.dp)
-                    .background(
-                        Brush.horizontalGradient(
-                            colors = listOf(
-                                accent.copy(alpha = 0.55f),
-                                LauncherColors.TextPrimary.copy(alpha = 0.14f),
-                                Color.Transparent
-                            )
-                        )
-                    )
-            )
-        }
-
-        // Main List Area
-        if (selectedTab == EmulatorFilterTab.CUSTOM) {
-            if (customEmulators.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Tune,
-                            contentDescription = null,
-                            tint = accent.copy(alpha = 0.85f),
-                            modifier = Modifier.size(36.dp)
-                        )
-                        Text(
-                            text = "No Custom Emulators Yet",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontFamily = CollectorDisplayFontFamily,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = LauncherColors.TextPrimary
-                        )
-                        Text(
-                            text = "Link any standalone Android emulator or fork to launch ROMs for your systems.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = LauncherColors.TextSecondary,
-                            textAlign = TextAlign.Center
-                        )
-                        ConsoleActionPillButton(
-                            label = "+ Add Custom Emulator",
-                            accentColor = accent,
-                            primary = true,
-                            onClick = onOpenCustomBuilder,
-                            modifier = Modifier.testTag("emulator_empty_custom_cta")
-                        )
-                    }
-                }
-            } else {
-                LazyColumn(
-                    state = emuListState,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    contentPadding = PaddingValues(bottom = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    itemsIndexed(customEmulators, key = { _, custom -> "cust_${custom.id}" }) { idx, custom ->
-                        val focused = idx == focusedIndex
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 42.dp)
-                                .background(if (focused) accent.copy(alpha = 0.10f) else Color.Transparent)
-                                .padding(horizontal = 8.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            val consoleAccent = ConsolePlatformPalette.forConsoleId(custom.consoleId).primaryAccent
-                            ConsoleHardwareEmblem(
-                                consoleId = custom.consoleId,
-                                primaryAccent = consoleAccent,
-                                modifier = Modifier.size(28.dp)
-                            )
-                            Row(
-                                modifier = Modifier.weight(1f),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = custom.displayName,
-                                    style = MaterialTheme.typography.titleSmall.copy(
-                                        fontFamily = CollectorDisplayFontFamily,
-                                        fontSize = 14.sp,
-                                        fontWeight = if (focused) FontWeight.Bold else FontWeight.SemiBold
-                                    ),
-                                    color = LauncherColors.TextPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "• ${custom.consoleId.uppercase()} • ${custom.packageName}",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontFamily = CollectorHudMonoFontFamily,
-                                        fontSize = 11.sp
-                                    ),
-                                    color = LauncherColors.TextMuted,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .width(SETTINGS_CONTROL_BOX_WIDTH)
-                                    .height(30.dp)
-                                    .clip(boxShape)
-                                    .background(LauncherColors.StatusRed.copy(alpha = 0.14f))
-                                    .border(
-                                        width = if (focused) 1.5.dp else 1.dp,
-                                        color = LauncherColors.StatusRed.copy(alpha = 0.72f),
-                                        shape = boxShape
-                                    )
-                                    .consoleClickable { onDeleteCustomEmulator(custom.id) },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "Remove",
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontFamily = CollectorDisplayFontFamily,
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.Bold
-                                    ),
-                                    color = LauncherColors.StatusRed
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        } else if (filteredRows.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = when (selectedTab) {
-                        EmulatorFilterTab.INSTALLED -> "No installed Android emulators detected yet."
-                        EmulatorFilterTab.MISSING -> "Every console system has an installed emulator ready!"
-                        else -> "No console profiles found."
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = LauncherColors.TextSecondary
-                )
-            }
-        } else {
-            LazyColumn(
-                state = emuListState,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                contentPadding = PaddingValues(bottom = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                itemsIndexed(filteredRows, key = { _, assignment -> assignment.consoleId }) { idx, assignment ->
-                    val focused = idx == focusedIndex
-                    val statusTint = if (assignment.isInstalled) LauncherColors.StatusGreen else LauncherColors.AccentAmber
-                    val borderColor = if (focused) accent else LauncherColors.TextPrimary.copy(alpha = 0.22f)
-                    val borderWidth = if (focused) 1.5.dp else 1.dp
-                    val arrowColor = if (focused) accent else LauncherColors.TextMuted.copy(alpha = 0.65f)
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 42.dp)
-                            .background(if (focused) accent.copy(alpha = 0.10f) else Color.Transparent)
-                            .consoleClickable { onCycleEmulator(assignment.consoleId, true) }
-                            .padding(horizontal = 8.dp, vertical = 5.dp)
-                            .testTag("emulator_profile_row_${assignment.consoleId}"),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        val consoleAccent = ConsolePlatformPalette.forConsoleId(assignment.consoleId).primaryAccent
-                        ConsoleHardwareEmblem(
-                            consoleId = assignment.consoleId,
-                            primaryAccent = consoleAccent,
-                            modifier = Modifier.size(28.dp)
-                        )
-
-                        Row(
-                            modifier = Modifier.weight(1f),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = assignment.consoleName,
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    fontFamily = CollectorDisplayFontFamily,
-                                    fontSize = 14.sp,
-                                    fontWeight = if (focused) FontWeight.Bold else FontWeight.SemiBold
-                                ),
-                                color = LauncherColors.TextPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(statusTint)
-                            )
-                            Text(
-                                text = if (assignment.isInstalled) "Installed" else "Not Installed",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = CollectorHudMonoFontFamily,
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                ),
-                                color = statusTint,
-                                maxLines = 1
-                            )
-                        }
-
-                        // Aligned 152dp Emulator Picker Box
-                        Row(
-                            modifier = Modifier
-                                .width(SETTINGS_CONTROL_BOX_WIDTH)
-                                .height(30.dp)
-                                .clip(boxShape)
-                                .background(darkBoxFill)
-                                .border(borderWidth, borderColor, boxShape),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxHeight()
-                                    .width(26.dp)
-                                    .consoleClickable { onCycleEmulator(assignment.consoleId, false) },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "◄",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                    color = arrowColor
-                                )
-                            }
-                            Text(
-                                text = assignment.selectedEmulatorName,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontFamily = CollectorDisplayFontFamily,
-                                    fontSize = 11.5.sp,
-                                    fontWeight = if (focused) FontWeight.Bold else FontWeight.SemiBold
-                                ),
-                                color = if (assignment.isInstalled) LauncherColors.TextPrimary else LauncherColors.AccentAmber,
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxHeight()
-                                    .width(26.dp)
-                                    .consoleClickable { onCycleEmulator(assignment.consoleId, true) },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "►",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                    color = arrowColor
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CustomEmulatorBuilderDialog(
-    availableConsoles: List<ConsoleEmulatorAssignment>,
-    installedApps: List<InstalledAppInfo>,
-    onSave: (
-        consoleId: String,
-        displayName: String,
-        packageName: String,
-        activityName: String,
-        launchAction: String,
-        uriExtraKey: String,
-        setAsDefault: Boolean
-    ) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val theme = LocalConsoleTheme.current
-    val accent = LocalPlatformStyle.current.primaryAccent
-    var consoleIndex by remember { mutableIntStateOf(0) }
-    var displayName by remember { mutableStateOf("") }
-    var packageName by remember { mutableStateOf("") }
-    var activityName by remember { mutableStateOf("") }
-    var launchAction by remember { mutableStateOf("android.intent.action.VIEW") }
-    var uriExtraKey by remember { mutableStateOf("") }
-    var setAsDefault by remember { mutableStateOf(true) }
-    val selectedConsole = availableConsoles.getOrNull(consoleIndex)
-    val canSave = displayName.isNotBlank() && packageName.isNotBlank()
-
-    ConsoleModalFrame(
-        title = "Add Custom Emulator",
-        subtitle = "Link any installed Android app to launch ROMs for a console system.",
-        accentColor = accent,
-        onDismiss = onDismiss,
-        maxWidth = 540.dp,
-        maxHeight = 430.dp,
-        headerTrailing = {
-            ControllerGlyph(button = "B", actionLabel = "Close", tint = accent)
-        },
-        footer = {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                ConsoleActionPillButton(
-                    label = "Cancel",
-                    accentColor = accent,
-                    onClick = onDismiss
-                )
-                ConsoleActionPillButton(
-                    label = "Save",
-                    accentColor = accent,
-                    primary = true,
-                    enabled = canSave,
-                    onClick = {
-                        val cid = selectedConsole?.consoleId ?: "snes"
-                        onSave(cid, displayName, packageName, activityName, launchAction, uriExtraKey, setAsDefault)
-                    }
-                )
-            }
-        }
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 270.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            if (availableConsoles.isNotEmpty()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(theme.backgroundElevated)
-                        .border(1.dp, theme.glassBorder, RoundedCornerShape(9.dp))
-                        .padding(horizontal = 10.dp, vertical = 7.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Platform",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = LauncherColors.TextSecondary
-                    )
-                    ConsoleValueStepper(
-                        valueText = selectedConsole?.consoleName ?: "SNES",
-                        focused = true,
-                        accentColor = accent,
-                        onStepPrev = {
-                            consoleIndex = (consoleIndex - 1 + availableConsoles.size) % availableConsoles.size
-                        },
-                        onStepNext = {
-                            consoleIndex = (consoleIndex + 1) % availableConsoles.size
-                        }
-                    )
-                }
-            }
-            ConsoleDarkTextField(
-                value = displayName,
-                onValueChange = { displayName = it },
-                placeholder = "Display Name (e.g., My Retro Emulator)",
-                accentColor = accent,
-                clearable = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            ConsoleDarkTextField(
-                value = packageName,
-                onValueChange = { packageName = it },
-                placeholder = "Package Name (e.g., org.example.emu)",
-                accentColor = accent,
-                clearable = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            if (installedApps.isNotEmpty()) {
-                Text(
-                    text = "Quick-fill from installed apps:",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = LauncherColors.TextMuted
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    installedApps.take(6).chunked(2).forEach { pair ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            pair.forEach { app ->
-                                ConsoleActionPillButton(
-                                    label = app.shortcut.label,
-                                    accentColor = accent,
-                                    onClick = {
-                                        if (displayName.isBlank()) displayName = app.shortcut.label
-                                        packageName = app.shortcut.packageName
-                                        activityName = app.shortcut.activityName
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                            if (pair.size == 1) {
-                                Box(modifier = Modifier.weight(1f))
-                            }
-                        }
-                    }
-                }
-            }
-            ConsoleDarkTextField(
-                value = activityName,
-                onValueChange = { activityName = it },
-                placeholder = "Activity Name (optional)",
-                accentColor = accent,
-                clearable = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            ConsoleDarkTextField(
-                value = launchAction,
-                onValueChange = { launchAction = it },
-                placeholder = "Intent Action (android.intent.action.VIEW)",
-                accentColor = accent,
-                modifier = Modifier.fillMaxWidth()
-            )
-            ConsoleDarkTextField(
-                value = uriExtraKey,
-                onValueChange = { uriExtraKey = it },
-                placeholder = "ROM Extra Key (optional, e.g., ROM)",
-                accentColor = accent,
-                clearable = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(theme.backgroundElevated)
-                    .border(1.dp, theme.glassBorder, RoundedCornerShape(10.dp))
-                    .consoleClickable { setAsDefault = !setAsDefault }
-                    .padding(horizontal = 12.dp, vertical = 9.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Set as console default",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = LauncherColors.TextPrimary
-                )
-                ConsoleMechanicalSwitch(
-                    checked = setAsDefault,
-                    accentColor = accent
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun SteamGridKeyDialog(
-    initialKey: String,
-    onSave: (String) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val accent = LocalPlatformStyle.current.primaryAccent
-    var draftKey by remember(initialKey) { mutableStateOf(initialKey) }
-    ConsoleModalFrame(
-        title = "SteamGridDB API Key",
-        subtitle = "Optional fallback key for extra hero banners and box covers when Libretro doesn't have a match.",
-        accentColor = accent,
-        onDismiss = onDismiss,
-        maxWidth = 460.dp,
-        headerTrailing = {
-            ControllerGlyph(button = "B", actionLabel = "Close", tint = accent)
-        },
-        footer = {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (initialKey.isNotBlank()) {
-                    ConsoleActionPillButton(
-                        label = "Clear",
-                        accentColor = accent,
-                        danger = true,
-                        onClick = { onSave("") }
-                    )
-                }
-                ConsoleActionPillButton(
-                    label = "Cancel",
-                    accentColor = accent,
-                    onClick = onDismiss
-                )
-                ConsoleActionPillButton(
-                    label = "Save",
-                    accentColor = accent,
-                    primary = true,
-                    onClick = { onSave(draftKey) }
-                )
-            }
-        }
-    ) {
-        ConsoleDarkTextField(
-            value = draftKey,
-            onValueChange = { draftKey = it },
-            placeholder = "Paste SteamGridDB API Key...",
-            accentColor = accent,
-            visualTransformation = PasswordVisualTransformation(),
-            clearable = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-    }
-}
-
-@Composable
-private fun RommConfigDialog(
-    initialUrl: String,
-    initialToken: String,
-    onSave: (String, String) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val accent = LocalPlatformStyle.current.primaryAccent
-    var draftUrl by remember(initialUrl) { mutableStateOf(initialUrl) }
-    var draftToken by remember(initialToken) { mutableStateOf(initialToken) }
-    ConsoleModalFrame(
-        title = "RomM Server & API Token",
-        subtitle = "Enter your self-hosted RomM address and a read-only Client API Token (starts with rmm_).",
-        accentColor = accent,
-        onDismiss = onDismiss,
-        maxWidth = 480.dp,
-        headerTrailing = {
-            ControllerGlyph(button = "B", actionLabel = "Close", tint = accent)
-        },
-        footer = {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (initialUrl.isNotBlank() || initialToken.isNotBlank()) {
-                    ConsoleActionPillButton(
-                        label = "Clear",
-                        accentColor = accent,
-                        danger = true,
-                        onClick = { onSave("", "") }
-                    )
-                }
-                ConsoleActionPillButton(
-                    label = "Cancel",
-                    accentColor = accent,
-                    onClick = onDismiss
-                )
-                ConsoleActionPillButton(
-                    label = "Test & Save",
-                    accentColor = accent,
-                    primary = true,
-                    onClick = { onSave(draftUrl, draftToken) }
-                )
-            }
-        }
-    ) {
-        ConsoleDarkTextField(
-            value = draftUrl,
-            onValueChange = { draftUrl = it },
-            placeholder = "Server URL (https://romm.example.com)",
-            accentColor = accent,
-            clearable = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-        ConsoleDarkTextField(
-            value = draftToken,
-            onValueChange = { draftToken = it },
-            placeholder = "Read-Only Client API Token",
-            accentColor = accent,
-            visualTransformation = PasswordVisualTransformation(),
-            clearable = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-    }
-}
-
-@Composable
-private fun RetroAchievementsDialog(
-    initialUsername: String,
-    initialApiKey: String,
-    onSave: (String, String) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val accent = LocalPlatformStyle.current.primaryAccent
-    var draftUser by remember(initialUsername) { mutableStateOf(initialUsername) }
-    var draftKey by remember(initialApiKey) { mutableStateOf(initialApiKey) }
-    ConsoleModalFrame(
-        title = "RetroAchievements Account",
-        subtitle = "Connect your username and Web API key to display points, rank, and trophy checklists.",
-        accentColor = accent,
-        onDismiss = onDismiss,
-        maxWidth = 480.dp,
-        headerTrailing = {
-            ControllerGlyph(button = "B", actionLabel = "Close", tint = accent)
-        },
-        footer = {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (initialUsername.isNotBlank() || initialApiKey.isNotBlank()) {
-                    ConsoleActionPillButton(
-                        label = "Clear",
-                        accentColor = accent,
-                        danger = true,
-                        onClick = { onSave("", "") }
-                    )
-                }
-                ConsoleActionPillButton(
-                    label = "Cancel",
-                    accentColor = accent,
-                    onClick = onDismiss
-                )
-                ConsoleActionPillButton(
-                    label = "Save & Sync",
-                    accentColor = accent,
-                    primary = true,
-                    onClick = { onSave(draftUser, draftKey) }
-                )
-            }
-        }
-    ) {
-        ConsoleDarkTextField(
-            value = draftUser,
-            onValueChange = { draftUser = it },
-            placeholder = "RetroAchievements Username",
-            accentColor = accent,
-            clearable = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-        ConsoleDarkTextField(
-            value = draftKey,
-            onValueChange = { draftKey = it },
-            placeholder = "Web API Key",
-            accentColor = accent,
-            visualTransformation = PasswordVisualTransformation(),
-            clearable = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-    }
-}
-
-@Composable
-private fun ScreenScraperDialog(
-    initialUsername: String,
-    initialPassword: String,
-    initialDevId: String,
-    initialDevPassword: String,
-    onSave: (String, String, String, String) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val accent = LocalPlatformStyle.current.primaryAccent
-    var draftUser by remember(initialUsername) { mutableStateOf(initialUsername) }
-    var draftPass by remember(initialPassword) { mutableStateOf(initialPassword) }
-    var draftDevId by remember(initialDevId) { mutableStateOf(initialDevId) }
-    var draftDevPass by remember(initialDevPassword) { mutableStateOf(initialDevPassword) }
-    val hasInitial = initialUsername.isNotBlank() ||
-        initialPassword.isNotBlank() ||
-        initialDevId.isNotBlank() ||
-        initialDevPassword.isNotBlank()
-
-    ConsoleModalFrame(
-        title = "ScreenScraper Account",
-        subtitle = "Optional free account for file-fingerprint matching, ratings, descriptions, and art. Passwords are never backed up.",
-        accentColor = accent,
-        onDismiss = onDismiss,
-        maxWidth = 500.dp,
-        maxHeight = 420.dp,
-        headerTrailing = {
-            ControllerGlyph(button = "B", actionLabel = "Close", tint = accent)
-        },
-        footer = {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (hasInitial) {
-                    ConsoleActionPillButton(
-                        label = "Clear",
-                        accentColor = accent,
-                        danger = true,
-                        onClick = { onSave("", "", "", "") }
-                    )
-                }
-                ConsoleActionPillButton(
-                    label = "Cancel",
-                    accentColor = accent,
-                    onClick = onDismiss
-                )
-                ConsoleActionPillButton(
-                    label = "Save",
-                    accentColor = accent,
-                    primary = true,
-                    onClick = { onSave(draftUser, draftPass, draftDevId, draftDevPass) }
-                )
-            }
-        }
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 240.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            ConsoleDarkTextField(
-                value = draftUser,
-                onValueChange = { draftUser = it },
-                placeholder = "Username",
-                accentColor = accent,
-                clearable = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            ConsoleDarkTextField(
-                value = draftPass,
-                onValueChange = { draftPass = it },
-                placeholder = "Password",
-                accentColor = accent,
-                visualTransformation = PasswordVisualTransformation(),
-                clearable = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            ConsoleDarkTextField(
-                value = draftDevId,
-                onValueChange = { draftDevId = it },
-                placeholder = "Developer ID (optional)",
-                accentColor = accent,
-                clearable = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            ConsoleDarkTextField(
-                value = draftDevPass,
-                onValueChange = { draftDevPass = it },
-                placeholder = "Developer Password (optional)",
-                accentColor = accent,
-                visualTransformation = PasswordVisualTransformation(),
-                clearable = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-    }
-}

@@ -31,12 +31,14 @@ import kotlinx.coroutines.launch
 class CompanionActivity : ComponentActivity() {
     private val container get() = (application as ConsoleLauncherApp).container
     private var immersiveModeEnabled: Boolean = true
+    private var lastAppliedImmersiveMode: Boolean? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         immersiveModeEnabled = container.settingsViewModel.uiState.value.preferences.immersiveModeEnabled
         ImmersiveModeController.apply(window, immersiveModeEnabled)
+        lastAppliedImmersiveMode = immersiveModeEnabled
 
         val currentDisplayId = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
             display?.displayId ?: Display.DEFAULT_DISPLAY
@@ -52,7 +54,10 @@ class CompanionActivity : ComponentActivity() {
                 .distinctUntilChanged()
                 .collect { enabled ->
                     immersiveModeEnabled = enabled
-                    ImmersiveModeController.apply(window, enabled)
+                    if (lastAppliedImmersiveMode != enabled) {
+                        lastAppliedImmersiveMode = enabled
+                        ImmersiveModeController.apply(window, enabled)
+                    }
                 }
         }
 
@@ -69,8 +74,10 @@ class CompanionActivity : ComponentActivity() {
                 }
             }.distinctUntilChanged().collect { brightness ->
                 val attrs = window.attributes
-                attrs.screenBrightness = brightness
-                window.attributes = attrs
+                if (attrs.screenBrightness != brightness) {
+                    attrs.screenBrightness = brightness
+                    window.attributes = attrs
+                }
             }
         }
 
@@ -121,13 +128,13 @@ class CompanionActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        ImmersiveModeController.apply(window, immersiveModeEnabled)
+        ImmersiveModeController.reapplySystemBarsIfNeeded(window, immersiveModeEnabled)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
-            ImmersiveModeController.apply(window, immersiveModeEnabled)
+            ImmersiveModeController.reapplySystemBarsIfNeeded(window, immersiveModeEnabled)
         }
     }
 

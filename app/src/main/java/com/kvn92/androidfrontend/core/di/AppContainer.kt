@@ -43,6 +43,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
@@ -316,6 +317,7 @@ class AppContainer(context: Context) {
     fun refreshEmulatorProfiles() {
         appScope.launch(Dispatchers.IO) {
             runCatching {
+                emulatorLauncher.invalidateInstalledPackageCache()
                 val installed = emulatorLauncher.getInstalledPackages(EmulatorPresetCatalog.allPackageNames())
                 EmulatorPresetCatalog.syncProfilesToDatabase(installed, database.emulatorProfileDao())
             }
@@ -446,7 +448,9 @@ class AppContainer(context: Context) {
                     versionName = BuildConfig.VERSION_NAME
                 )
             } else if (prefs.lastSeenVersionCode < BuildConfig.VERSION_CODE) {
-                val markdown = ChangelogParser.readBundledChangelog(appContext)
+                val markdown = withContext(Dispatchers.IO) {
+                    ChangelogParser.readBundledChangelog(appContext)
+                }
                 val section = ChangelogParser.findSectionForVersion(markdown, BuildConfig.VERSION_NAME)
                 if (section != null) {
                     sessionCoordinator.showWhatsNew(section)

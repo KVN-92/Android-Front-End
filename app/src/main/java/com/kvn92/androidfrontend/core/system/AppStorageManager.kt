@@ -261,7 +261,18 @@ class AppStorageManager(
     private val context: Context,
     private val consoleCatalog: BuiltInConsoleCatalog
 ) {
-    private val _storageState = MutableStateFlow(buildSnapshot())
+    private val _storageState = MutableStateFlow(
+        AppStorageState(
+            hasAllFilesAccess = false,
+            isRootReady = false,
+            displayRootPath = "/${AppStorageLayout.ROOT_FOLDER_NAME}",
+            appRootAbsolutePath = "",
+            defaultRomsDisplayPath = "/${AppStorageLayout.ROOT_FOLDER_NAME}/${AppStorageLayout.SUBDIR_ROMS}",
+            defaultGameArtDisplayPath = "/${AppStorageLayout.ROOT_FOLDER_NAME}/${AppStorageLayout.SUBDIR_DOWNLOADED_MEDIA}",
+            defaultMusicDisplayPath = "/${AppStorageLayout.ROOT_FOLDER_NAME}/${AppStorageLayout.SUBDIR_MUSIC}",
+            defaultBackupsDisplayPath = "/${AppStorageLayout.ROOT_FOLDER_NAME}/${AppStorageLayout.SUBDIR_BACKUPS}"
+        )
+    )
     val storageState: StateFlow<AppStorageState> = _storageState.asStateFlow()
 
     fun hasAllFilesAccess(): Boolean = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {

@@ -29,6 +29,19 @@ object ImmersiveModeController {
             window.attributes = attributes
         }
 
+        applySystemBarsVisibility(window, enabled)
+    }
+
+    /**
+     * Re-hides transient system bars (e.g. after returning from another app or regaining window focus)
+     * without re-running setDecorFitsSystemWindows or mutating window attributes.
+     */
+    fun reapplySystemBarsIfNeeded(window: Window, enabled: Boolean) {
+        if (!enabled) return
+        applySystemBarsVisibility(window, enabled = true)
+    }
+
+    private fun applySystemBarsVisibility(window: Window, enabled: Boolean) {
         val controller = WindowInsetsControllerCompat(window, window.decorView)
         if (enabled) {
             controller.systemBarsBehavior =

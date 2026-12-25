@@ -66,6 +66,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -333,7 +335,9 @@ data class EmulatorOptionUi(
     val displayName: String,
     val packageName: String,
     val isInstalled: Boolean,
-    val isCustom: Boolean = false
+    val isCustom: Boolean = false,
+    val coreName: String? = null,
+    val strategy: String = EmulatorLaunchMeta.STRATEGY_GENERIC_VIEW
 )
 
 data class ConsoleEmulatorAssignment(
@@ -393,6 +397,8 @@ data class SettingsUiState(
     val showEmulatorDialog: Boolean = false,
     val showCustomEmulatorDialog: Boolean = false,
     val emulatorDialogFocusedIndex: Int = 0,
+    val emulatorPaneFocus: EmulatorProfilesPaneFocus = EmulatorProfilesPaneFocus.CONSOLES,
+    val emulatorCoreFocusedIndex: Int = 0,
     val emulatorFilterTab: EmulatorFilterTab = EmulatorFilterTab.ALL,
     val showScreenScraperDialog: Boolean = false,
     val showSteamGridKeyDialog: Boolean = false,
@@ -452,6 +458,9 @@ class SettingsViewModel(
     private val _effects = MutableSharedFlow<SettingsUiEffect>(extraBufferCapacity = 8)
     val effects: SharedFlow<SettingsUiEffect> = _effects.asSharedFlow()
 
+    private val _subPageCommands = MutableSharedFlow<ControllerCommand>(extraBufferCapacity = 16)
+    val subPageCommands: SharedFlow<ControllerCommand> = _subPageCommands.asSharedFlow()
+
     init {
         coordinator.registerHandler(LauncherHub.SETTINGS, this)
 
@@ -485,23 +494,42 @@ class SettingsViewModel(
         }
 
         viewModelScope.launch {
+            emulatorProfileDao.observeAll()
+                .map { profiles ->
+                    val assignments = buildEmulatorAssignments(profiles)
+                    val customList = profiles.filter { it.isCustom }.map { it.toModel() }
+                    assignments to customList
+                }
+                .flowOn(Dispatchers.IO)
+                .collect { (assignments, customEmulators) ->
+                    _uiState.update { current ->
+                        val safeEmuIdx = if (assignments.isNotEmpty()) {
+                            current.emulatorDialogFocusedIndex.coerceIn(0, assignments.lastIndex)
+                        } else {
+                            0
+                        }
+                        current.copy(
+                            consoleEmulatorRows = assignments,
+                            customEmulators = customEmulators,
+                            emulatorDialogFocusedIndex = safeEmuIdx
+                        )
+                    }
+                    if (coordinator.activeHub.value == LauncherHub.SETTINGS) {
+                        publishCurrentFocus()
+                    }
+                }
+        }
+
+        viewModelScope.launch {
             combine(
                 preferencesDataSource.preferencesFlow,
                 dualScreenEngine.state,
                 systemBridge.systemStatus,
-                appUpdater.flowState,
-                emulatorProfileDao.observeAll()
-            ) { prefs, display, status, updateState, profiles ->
-                val assignments = buildEmulatorAssignments(profiles)
-                val customList = profiles.filter { it.isCustom }.map { it.toModel() }
-                CombinedSettingsData(prefs, display, status, updateState, assignments, customList)
+                appUpdater.flowState
+            ) { prefs, display, status, updateState ->
+                CombinedSettingsData(prefs, display, status, updateState)
             }.collect { data ->
                 _uiState.update { current ->
-                    val safeEmuIdx = if (data.assignments.isNotEmpty()) {
-                        current.emulatorDialogFocusedIndex.coerceIn(0, data.assignments.lastIndex)
-                    } else {
-                        0
-                    }
                     val folders = SaveFolderRegistryCodec.decode(data.prefs.saveFolderEntriesJson)
                     val readiness = PermissionsReadinessResolver.resolve(
                         sdkInt = Build.VERSION.SDK_INT,
@@ -525,10 +553,7 @@ class SettingsViewModel(
                         permissionsReadiness = readiness,
                         pass2ServicesConnected = remoteServices.connectedCount,
                         updateState = data.updateState,
-                        consoleEmulatorRows = data.assignments,
-                        customEmulators = data.customEmulators,
-                        saveFolders = folders,
-                        emulatorDialogFocusedIndex = safeEmuIdx
+                        saveFolders = folders
                     )
                 }
                 if (coordinator.activeHub.value == LauncherHub.SETTINGS) {
@@ -597,6 +622,10 @@ class SettingsViewModel(
             return true
         }
         if (state.showEmulatorDialog) {
+            if (state.emulatorPaneFocus == EmulatorProfilesPaneFocus.CORES) {
+                _uiState.update { it.copy(emulatorPaneFocus = EmulatorProfilesPaneFocus.CONSOLES) }
+                return true
+            }
             dismissEmulatorDialog()
             return true
         }
@@ -630,7 +659,10 @@ class SettingsViewModel(
         if (state.showCustomEmulatorDialog || state.showScreenScraperDialog || state.showSteamGridKeyDialog ||
             state.showRommDialog || state.showRaDialog || state.showScraperQueueModal ||
             state.showSaveFoldersModal || state.showWallpaperModal
-        ) return
+        ) {
+            _subPageCommands.tryEmit(command)
+            return
+        }
 
         if (state.showEmulatorDialog) {
             handleEmulatorDialogCommand(command)
@@ -776,11 +808,28 @@ class SettingsViewModel(
 
     override fun onSecondaryAction(command: ControllerCommand) {
         val state = _uiState.value
-        if (state.showEmulatorDialog && !state.showCustomEmulatorDialog) {
+        if (state.showCustomEmulatorDialog || state.showScreenScraperDialog || state.showSteamGridKeyDialog ||
+            state.showRommDialog || state.showRaDialog || state.showScraperQueueModal ||
+            state.showSaveFoldersModal || state.showWallpaperModal
+        ) {
+            when (command) {
+                ControllerCommand.RIGHT_STICK_UP -> _subPageCommands.tryEmit(ControllerCommand.MOVE_UP)
+                ControllerCommand.RIGHT_STICK_DOWN -> _subPageCommands.tryEmit(ControllerCommand.MOVE_DOWN)
+                ControllerCommand.RIGHT_STICK_LEFT -> _subPageCommands.tryEmit(ControllerCommand.MOVE_LEFT)
+                ControllerCommand.RIGHT_STICK_RIGHT -> _subPageCommands.tryEmit(ControllerCommand.MOVE_RIGHT)
+                else -> Unit
+            }
+            return
+        }
+        if (state.showEmulatorDialog) {
             when (command) {
                 ControllerCommand.PREV_HUB -> cycleEmulatorFilterTab(forward = false)
                 ControllerCommand.NEXT_HUB -> cycleEmulatorFilterTab(forward = true)
                 ControllerCommand.ACTION_Y -> openCustomEmulatorDialog()
+                ControllerCommand.RIGHT_STICK_UP -> handleEmulatorDialogCommand(ControllerCommand.MOVE_UP)
+                ControllerCommand.RIGHT_STICK_DOWN -> handleEmulatorDialogCommand(ControllerCommand.MOVE_DOWN)
+                ControllerCommand.RIGHT_STICK_LEFT -> handleEmulatorDialogCommand(ControllerCommand.MOVE_LEFT)
+                ControllerCommand.RIGHT_STICK_RIGHT -> handleEmulatorDialogCommand(ControllerCommand.MOVE_RIGHT)
                 else -> Unit
             }
             return
@@ -826,7 +875,14 @@ class SettingsViewModel(
     fun selectEmulatorFilterTab(tab: EmulatorFilterTab) {
         if (_uiState.value.emulatorFilterTab == tab) return
         haptics.tick()
-        _uiState.update { it.copy(emulatorFilterTab = tab, emulatorDialogFocusedIndex = 0) }
+        _uiState.update {
+            it.copy(
+                emulatorFilterTab = tab,
+                emulatorDialogFocusedIndex = 0,
+                emulatorPaneFocus = EmulatorProfilesPaneFocus.CONSOLES,
+                emulatorCoreFocusedIndex = 0
+            )
+        }
     }
 
     fun cycleEmulatorFilterTab(forward: Boolean) {
@@ -836,20 +892,74 @@ class SettingsViewModel(
         selectEmulatorFilterTab(tabs[next])
     }
 
+    fun focusEmulatorConsole(index: Int, enterCoresPane: Boolean = false) {
+        val rows = _uiState.value.filteredEmulatorRows
+        if (rows.isEmpty()) return
+        val safeIdx = index.coerceIn(0, rows.lastIndex)
+        val selectedRow = rows[safeIdx]
+        val activeOptIdx = selectedRow.availableOptions
+            .indexOfFirst { it.profileId == selectedRow.selectedProfileId }
+            .coerceAtLeast(0)
+        _uiState.update {
+            it.copy(
+                emulatorDialogFocusedIndex = safeIdx,
+                emulatorCoreFocusedIndex = activeOptIdx,
+                emulatorPaneFocus = if (enterCoresPane && selectedRow.availableOptions.isNotEmpty()) {
+                    EmulatorProfilesPaneFocus.CORES
+                } else {
+                    EmulatorProfilesPaneFocus.CONSOLES
+                }
+            )
+        }
+        haptics.tick()
+    }
+
+    fun selectEmulatorForConsole(consoleId: String, profileId: String) {
+        val row = _uiState.value.consoleEmulatorRows.firstOrNull { it.consoleId == consoleId } ?: return
+        val optIdx = row.availableOptions.indexOfFirst { it.profileId == profileId }
+        if (optIdx < 0) return
+        val option = row.availableOptions[optIdx]
+        _uiState.update {
+            it.copy(
+                emulatorPaneFocus = EmulatorProfilesPaneFocus.CORES,
+                emulatorCoreFocusedIndex = optIdx
+            )
+        }
+        if (row.selectedProfileId == profileId) {
+            haptics.tick()
+            return
+        }
+        haptics.confirm()
+        viewModelScope.launch {
+            emulatorProfileDao.setDefaultForConsole(consoleId, profileId)
+            coordinator.postMessage("${row.shortName} set to ${option.displayName}.")
+        }
+    }
+
+    fun triggerSubPageHapticTick() = haptics.tick()
+    fun triggerSubPageHapticConfirm() = haptics.confirm()
+    fun triggerSubPageHapticBoundary() = haptics.boundaryThud()
+
     private fun handleEmulatorDialogCommand(command: ControllerCommand) {
         val state = _uiState.value
         if (state.emulatorFilterTab == EmulatorFilterTab.CUSTOM) {
             val customs = state.customEmulators
             when (command) {
                 ControllerCommand.MOVE_UP -> {
-                    if (customs.isEmpty()) return
+                    if (customs.isEmpty()) {
+                        haptics.boundaryThud()
+                        return
+                    }
                     val idx = state.emulatorDialogFocusedIndex.coerceIn(0, customs.lastIndex)
                     val next = (idx - 1).coerceAtLeast(0)
                     if (next == idx) haptics.boundaryThud() else haptics.tick()
                     _uiState.update { it.copy(emulatorDialogFocusedIndex = next) }
                 }
                 ControllerCommand.MOVE_DOWN -> {
-                    if (customs.isEmpty()) return
+                    if (customs.isEmpty()) {
+                        haptics.boundaryThud()
+                        return
+                    }
                     val idx = state.emulatorDialogFocusedIndex.coerceIn(0, customs.lastIndex)
                     val next = (idx + 1).coerceAtMost(customs.lastIndex)
                     if (next == idx) haptics.boundaryThud() else haptics.tick()
@@ -858,6 +968,9 @@ class SettingsViewModel(
                 ControllerCommand.CONFIRM -> {
                     if (customs.isEmpty()) {
                         openCustomEmulatorDialog()
+                    } else {
+                        val target = customs.getOrNull(state.emulatorDialogFocusedIndex)
+                        if (target != null) deleteCustomEmulator(target.id)
                     }
                 }
                 ControllerCommand.BACK -> dismissEmulatorDialog()
@@ -871,23 +984,99 @@ class SettingsViewModel(
             if (command == ControllerCommand.BACK) dismissEmulatorDialog()
             return
         }
-        val idx = state.emulatorDialogFocusedIndex.coerceIn(0, rows.lastIndex)
-        when (command) {
-            ControllerCommand.MOVE_UP -> {
-                val next = (idx - 1).coerceAtLeast(0)
-                if (next == idx) haptics.boundaryThud() else haptics.tick()
-                _uiState.update { it.copy(emulatorDialogFocusedIndex = next) }
+        val consoleIdx = state.emulatorDialogFocusedIndex.coerceIn(0, rows.lastIndex)
+        val activeRow = rows[consoleIdx]
+        val options = activeRow.availableOptions
+
+        when (state.emulatorPaneFocus) {
+            EmulatorProfilesPaneFocus.CONSOLES -> when (command) {
+                ControllerCommand.MOVE_UP -> {
+                    val next = (consoleIdx - 1).coerceAtLeast(0)
+                    if (next == consoleIdx) {
+                        haptics.boundaryThud()
+                    } else {
+                        val nextRow = rows[next]
+                        val activeOptIdx = nextRow.availableOptions
+                            .indexOfFirst { it.profileId == nextRow.selectedProfileId }
+                            .coerceAtLeast(0)
+                        haptics.tick()
+                        _uiState.update {
+                            it.copy(
+                                emulatorDialogFocusedIndex = next,
+                                emulatorCoreFocusedIndex = activeOptIdx
+                            )
+                        }
+                    }
+                }
+                ControllerCommand.MOVE_DOWN -> {
+                    val next = (consoleIdx + 1).coerceAtMost(rows.lastIndex)
+                    if (next == consoleIdx) {
+                        haptics.boundaryThud()
+                    } else {
+                        val nextRow = rows[next]
+                        val activeOptIdx = nextRow.availableOptions
+                            .indexOfFirst { it.profileId == nextRow.selectedProfileId }
+                            .coerceAtLeast(0)
+                        haptics.tick()
+                        _uiState.update {
+                            it.copy(
+                                emulatorDialogFocusedIndex = next,
+                                emulatorCoreFocusedIndex = activeOptIdx
+                            )
+                        }
+                    }
+                }
+                ControllerCommand.MOVE_RIGHT,
+                ControllerCommand.CONFIRM -> {
+                    if (options.isEmpty()) {
+                        haptics.boundaryThud()
+                    } else {
+                        val activeOptIdx = options
+                            .indexOfFirst { it.profileId == activeRow.selectedProfileId }
+                            .coerceAtLeast(0)
+                        haptics.tick()
+                        _uiState.update {
+                            it.copy(
+                                emulatorPaneFocus = EmulatorProfilesPaneFocus.CORES,
+                                emulatorCoreFocusedIndex = activeOptIdx
+                            )
+                        }
+                    }
+                }
+                ControllerCommand.MOVE_LEFT -> haptics.boundaryThud()
+                ControllerCommand.BACK -> dismissEmulatorDialog()
+                else -> Unit
             }
-            ControllerCommand.MOVE_DOWN -> {
-                val next = (idx + 1).coerceAtMost(rows.lastIndex)
-                if (next == idx) haptics.boundaryThud() else haptics.tick()
-                _uiState.update { it.copy(emulatorDialogFocusedIndex = next) }
+
+            EmulatorProfilesPaneFocus.CORES -> {
+                if (options.isEmpty()) {
+                    _uiState.update { it.copy(emulatorPaneFocus = EmulatorProfilesPaneFocus.CONSOLES) }
+                    return
+                }
+                val coreIdx = state.emulatorCoreFocusedIndex.coerceIn(0, options.lastIndex)
+                when (command) {
+                    ControllerCommand.MOVE_UP -> {
+                        val next = (coreIdx - 1).coerceAtLeast(0)
+                        if (next == coreIdx) haptics.boundaryThud() else haptics.tick()
+                        _uiState.update { it.copy(emulatorCoreFocusedIndex = next) }
+                    }
+                    ControllerCommand.MOVE_DOWN -> {
+                        val next = (coreIdx + 1).coerceAtMost(options.lastIndex)
+                        if (next == coreIdx) haptics.boundaryThud() else haptics.tick()
+                        _uiState.update { it.copy(emulatorCoreFocusedIndex = next) }
+                    }
+                    ControllerCommand.MOVE_LEFT,
+                    ControllerCommand.BACK -> {
+                        haptics.back()
+                        _uiState.update { it.copy(emulatorPaneFocus = EmulatorProfilesPaneFocus.CONSOLES) }
+                    }
+                    ControllerCommand.MOVE_RIGHT -> haptics.boundaryThud()
+                    ControllerCommand.CONFIRM -> {
+                        selectEmulatorForConsole(activeRow.consoleId, options[coreIdx].profileId)
+                    }
+                    else -> Unit
+                }
             }
-            ControllerCommand.MOVE_LEFT -> cycleEmulatorForConsole(rows[idx].consoleId, forward = false)
-            ControllerCommand.MOVE_RIGHT,
-            ControllerCommand.CONFIRM -> cycleEmulatorForConsole(rows[idx].consoleId, forward = true)
-            ControllerCommand.BACK -> dismissEmulatorDialog()
-            else -> Unit
         }
     }
 
@@ -1644,7 +1833,12 @@ class SettingsViewModel(
     }
 
     fun dismissEmulatorDialog() {
-        _uiState.update { it.copy(showEmulatorDialog = false) }
+        _uiState.update {
+            it.copy(
+                showEmulatorDialog = false,
+                emulatorPaneFocus = EmulatorProfilesPaneFocus.CONSOLES
+            )
+        }
     }
 
     fun openCustomEmulatorDialog() {
@@ -1825,12 +2019,15 @@ class SettingsViewModel(
             val consoleProfiles = byConsole[spec.info.id].orEmpty()
             if (consoleProfiles.isEmpty()) return@mapNotNull null
             val options = consoleProfiles.map { entity ->
+                val meta = EmulatorLaunchMeta.fromJson(entity.extraArgsJson)
                 EmulatorOptionUi(
                     profileId = entity.id,
                     displayName = entity.displayName,
                     packageName = entity.packageName,
                     isInstalled = emulatorLauncher.isPackageInstalled(entity.packageName),
-                    isCustom = entity.isCustom
+                    isCustom = entity.isCustom,
+                    coreName = meta.retroArchCore,
+                    strategy = meta.strategy
                 )
             }.sortedByDescending { it.isInstalled }
             val selectedEntity = consoleProfiles.firstOrNull { it.isDefault } ?: consoleProfiles.first()
@@ -2106,9 +2303,7 @@ class SettingsViewModel(
         val prefs: LauncherPreferences,
         val display: DisplayEnvironmentState,
         val status: SystemStatusSnapshot,
-        val updateState: UpdateFlowState,
-        val assignments: List<ConsoleEmulatorAssignment>,
-        val customEmulators: List<EmulatorProfile>
+        val updateState: UpdateFlowState
     )
 
     companion object {

@@ -10,8 +10,19 @@ import com.kvn92.androidfrontend.data.model.RecentRaGame
 import com.kvn92.androidfrontend.data.model.SettingsPaneFocus
 import com.kvn92.androidfrontend.data.model.TrophyRoomMatcher
 import com.kvn92.androidfrontend.viewmodel.ConsoleEmulatorAssignment
+import com.kvn92.androidfrontend.viewmodel.CredentialFormNavigator
+import com.kvn92.androidfrontend.viewmodel.CredentialFormSlot
+import com.kvn92.androidfrontend.viewmodel.CustomEmulatorBuilderPane
+import com.kvn92.androidfrontend.viewmodel.CustomEmulatorFormField
+import com.kvn92.androidfrontend.viewmodel.CustomEmulatorFormNavigator
+import com.kvn92.androidfrontend.viewmodel.CustomEmulatorNavState
 import com.kvn92.androidfrontend.viewmodel.EmulatorFilterTab
+import com.kvn92.androidfrontend.viewmodel.EmulatorOptionUi
+import com.kvn92.androidfrontend.viewmodel.EmulatorProfilesPaneFocus
 import com.kvn92.androidfrontend.viewmodel.RommViewModel
+import com.kvn92.androidfrontend.viewmodel.SaveFoldersNavState
+import com.kvn92.androidfrontend.viewmodel.SaveFoldersPageNavigator
+import com.kvn92.androidfrontend.viewmodel.SaveFoldersPane
 import com.kvn92.androidfrontend.viewmodel.ServiceLoginFocusSlot
 import com.kvn92.androidfrontend.viewmodel.ServiceLoginNavigator
 import com.kvn92.androidfrontend.viewmodel.SettingsCategory
@@ -274,5 +285,124 @@ class UiPass4HubsAndSettingsTest {
             assertEquals(slot, act.activatedSlot)
             assertFalse(act.hitBoundary)
         }
+    }
+
+    @Test
+    fun credentialFormNavigatorHandlesSingleDualAndQuadFieldServices() {
+        // 1-field SteamGridDB (masked index 0, with Clear button)
+        val sgEye = CredentialFormNavigator.step(
+            current = CredentialFormSlot.Field(0),
+            command = ControllerCommand.MOVE_RIGHT,
+            fieldCount = 1,
+            maskedFieldIndices = setOf(0),
+            hasClear = true
+        )
+        assertEquals(CredentialFormSlot.EyeToggle(0), sgEye.nextSlot)
+        val sgSave = CredentialFormNavigator.step(
+            current = CredentialFormSlot.EyeToggle(0),
+            command = ControllerCommand.MOVE_DOWN,
+            fieldCount = 1,
+            maskedFieldIndices = setOf(0),
+            hasClear = true
+        )
+        assertEquals(CredentialFormSlot.SaveButton, sgSave.nextSlot)
+        val sgClear = CredentialFormNavigator.step(
+            current = CredentialFormSlot.SaveButton,
+            command = ControllerCommand.MOVE_LEFT,
+            fieldCount = 1,
+            maskedFieldIndices = setOf(0),
+            hasClear = true
+        )
+        assertEquals(CredentialFormSlot.ClearButton, sgClear.nextSlot)
+
+        // 4-field ScreenScraper (masked indices 1 and 3, no Clear button)
+        val ssNoEye = CredentialFormNavigator.step(
+            current = CredentialFormSlot.Field(0),
+            command = ControllerCommand.MOVE_RIGHT,
+            fieldCount = 4,
+            maskedFieldIndices = setOf(1, 3),
+            hasClear = false
+        )
+        assertTrue(ssNoEye.hitBoundary)
+        val ssDevEye = CredentialFormNavigator.step(
+            current = CredentialFormSlot.Field(3),
+            command = ControllerCommand.MOVE_RIGHT,
+            fieldCount = 4,
+            maskedFieldIndices = setOf(1, 3),
+            hasClear = false
+        )
+        assertEquals(CredentialFormSlot.EyeToggle(3), ssDevEye.nextSlot)
+        val ssNoClearBounce = CredentialFormNavigator.step(
+            current = CredentialFormSlot.SaveButton,
+            command = ControllerCommand.MOVE_LEFT,
+            fieldCount = 4,
+            maskedFieldIndices = setOf(1, 3),
+            hasClear = false
+        )
+        assertTrue(ssNoClearBounce.hitBoundary)
+        val ssConfirm = CredentialFormNavigator.step(
+            current = CredentialFormSlot.SaveButton,
+            command = ControllerCommand.CONFIRM,
+            fieldCount = 4,
+            maskedFieldIndices = setOf(1, 3),
+            hasClear = false
+        )
+        assertEquals(CredentialFormSlot.SaveButton, ssConfirm.activatedSlot)
+    }
+
+    @Test
+    fun customEmulatorFormNavigatorStepsPlatformAndHopsBetweenPanes() {
+        val initial = CustomEmulatorNavState()
+        val nextPlatform = CustomEmulatorFormNavigator.step(initial, ControllerCommand.MOVE_RIGHT, installedAppCount = 5)
+        assertEquals(1, nextPlatform.stepPlatformDelta)
+        assertEquals(CustomEmulatorBuilderPane.FORM, nextPlatform.nextState.pane)
+
+        val downToName = CustomEmulatorFormNavigator.step(initial, ControllerCommand.MOVE_DOWN, installedAppCount = 5)
+        assertEquals(CustomEmulatorFormField.DISPLAY_NAME, downToName.nextState.formField)
+
+        val hopToApps = CustomEmulatorFormNavigator.step(downToName.nextState, ControllerCommand.MOVE_RIGHT, installedAppCount = 5)
+        assertEquals(CustomEmulatorBuilderPane.INSTALLED_APPS, hopToApps.nextState.pane)
+        assertEquals(0, hopToApps.nextState.appIndex)
+
+        val nextApp = CustomEmulatorFormNavigator.step(hopToApps.nextState, ControllerCommand.MOVE_DOWN, installedAppCount = 5)
+        assertEquals(1, nextApp.nextState.appIndex)
+
+        val backToForm = CustomEmulatorFormNavigator.step(nextApp.nextState, ControllerCommand.MOVE_LEFT, installedAppCount = 5)
+        assertEquals(CustomEmulatorBuilderPane.FORM, backToForm.nextState.pane)
+    }
+
+    @Test
+    fun saveFoldersPageNavigatorSwitchesBetweenSummaryAndFoldersPane() {
+        val start = SaveFoldersNavState()
+        assertEquals(SaveFoldersPane.FOLDERS_LIST, start.pane)
+
+        val downToFirstFolder = SaveFoldersPageNavigator.step(start, ControllerCommand.MOVE_DOWN, folderCount = 2)
+        assertEquals(1, downToFirstFolder.nextState.rightIndex)
+
+        val leftToSummary = SaveFoldersPageNavigator.step(downToFirstFolder.nextState, ControllerCommand.MOVE_LEFT, folderCount = 2)
+        assertEquals(SaveFoldersPane.SUMMARY_ACTIONS, leftToSummary.nextState.pane)
+        assertEquals(0, leftToSummary.nextState.leftIndex)
+
+        val downToExport = SaveFoldersPageNavigator.step(leftToSummary.nextState, ControllerCommand.MOVE_DOWN, folderCount = 2)
+        assertEquals(1, downToExport.nextState.leftIndex)
+        val confirmExport = SaveFoldersPageNavigator.step(downToExport.nextState, ControllerCommand.CONFIRM, folderCount = 2)
+        assertTrue(confirmExport.activated)
+    }
+
+    @Test
+    fun emulatorProfilesMasterDetailDefaultsAndCoreMetadata() {
+        val state = SettingsUiState()
+        assertEquals(EmulatorProfilesPaneFocus.CONSOLES, state.emulatorPaneFocus)
+        assertEquals(0, state.emulatorCoreFocusedIndex)
+
+        val option = EmulatorOptionUi(
+            profileId = "retroarch_snes9x",
+            displayName = "RetroArch (Snes9x Current)",
+            packageName = "com.retroarch.aarch64",
+            isInstalled = true,
+            coreName = "snes9x_libretro_android.so"
+        )
+        assertEquals("snes9x_libretro_android.so", option.coreName)
+        assertTrue(option.isInstalled)
     }
 }

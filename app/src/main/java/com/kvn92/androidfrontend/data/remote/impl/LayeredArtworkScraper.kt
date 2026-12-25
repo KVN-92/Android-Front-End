@@ -275,9 +275,9 @@ object ScreenScraperJsonParser {
     private fun pickLocalizedText(items: List<Any?>?): String? {
         if (items.isNullOrEmpty()) return null
         val parsed = items.mapNotNull { entry ->
-            val obj = entry as? Map<String, Any?> ?: return@mapNotNull null
-            val lang = obj.str("langue")?.trim()?.lowercase().orEmpty()
-            val text = obj.str("text")?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            val obj = entry as? Map<*, *> ?: return@mapNotNull null
+            val lang = (obj["langue"] as? String)?.trim()?.lowercase().orEmpty()
+            val text = (obj["text"] as? String)?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
             lang to text
         }
         if (parsed.isEmpty()) return null
@@ -290,9 +290,9 @@ object ScreenScraperJsonParser {
     private fun pickReleaseYear(dates: List<Any?>?): Int? {
         if (dates.isNullOrEmpty()) return null
         val parsed = dates.mapNotNull { entry ->
-            val obj = entry as? Map<String, Any?> ?: return@mapNotNull null
-            val region = obj.str("region")?.trim()?.lowercase().orEmpty()
-            val year = EsdeGamelistParser.parseReleaseYear(obj.str("text")) ?: return@mapNotNull null
+            val obj = entry as? Map<*, *> ?: return@mapNotNull null
+            val region = (obj["region"] as? String)?.trim()?.lowercase().orEmpty()
+            val year = EsdeGamelistParser.parseReleaseYear(obj["text"] as? String) ?: return@mapNotNull null
             region to year
         }
         if (parsed.isEmpty()) return null

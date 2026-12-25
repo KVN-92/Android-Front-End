@@ -54,6 +54,7 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     private val container get() = (application as ConsoleLauncherApp).container
     private var immersiveModeEnabled: Boolean = true
+    private var lastAppliedImmersiveMode: Boolean? = null
     private var pendingGuideGameId: String? = null
     private var pendingLocalArtTarget: Pair<String, LocalArtSlot>? = null
     private var pendingVideoSnapGameId: String? = null
@@ -220,6 +221,7 @@ class MainActivity : ComponentActivity() {
 
         immersiveModeEnabled = container.settingsViewModel.uiState.value.preferences.immersiveModeEnabled
         ImmersiveModeController.apply(window, immersiveModeEnabled)
+        lastAppliedImmersiveMode = immersiveModeEnabled
 
         container.dualScreenEngine.updateConfiguration(resources.configuration)
         applyOrientationPolicy()
@@ -230,7 +232,10 @@ class MainActivity : ComponentActivity() {
                 .distinctUntilChanged()
                 .collect { enabled ->
                     immersiveModeEnabled = enabled
-                    ImmersiveModeController.apply(window, enabled)
+                    if (lastAppliedImmersiveMode != enabled) {
+                        lastAppliedImmersiveMode = enabled
+                        ImmersiveModeController.apply(window, enabled)
+                    }
                 }
         }
 
@@ -250,8 +255,10 @@ class MainActivity : ComponentActivity() {
                 }
             }.distinctUntilChanged().collect { brightness ->
                 val attrs = window.attributes
-                attrs.screenBrightness = brightness
-                window.attributes = attrs
+                if (attrs.screenBrightness != brightness) {
+                    attrs.screenBrightness = brightness
+                    window.attributes = attrs
+                }
             }
         }
 
@@ -472,11 +479,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        ImmersiveModeController.apply(window, immersiveModeEnabled)
+        ImmersiveModeController.reapplySystemBarsIfNeeded(window, immersiveModeEnabled)
         container.onLauncherResumed()
         container.systemBridge.refreshStatus()
         container.dualScreenEngine.updateConfiguration(resources.configuration)
-        container.dualScreenEngine.refreshOverlayPermission()
         container.onStorageAccessRefreshed()
         container.appsViewModel.refreshInstalledApps()
         container.refreshEmulatorProfiles()
@@ -487,13 +493,15 @@ class MainActivity : ComponentActivity() {
             }
         }
         applyOrientationPolicy()
-        ensureCompanion("MainActivity Resume", forceRestore = false)
+        if (container.dualScreenEngine.state.value.activeMode == ActiveScreenMode.REAL_DUAL_DISPLAY) {
+            ensureCompanion("MainActivity Resume", forceRestore = false)
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
-            ImmersiveModeController.apply(window, immersiveModeEnabled)
+            ImmersiveModeController.reapplySystemBarsIfNeeded(window, immersiveModeEnabled)
         } else {
             container.inputRouter.cancelAxisRepeat()
         }

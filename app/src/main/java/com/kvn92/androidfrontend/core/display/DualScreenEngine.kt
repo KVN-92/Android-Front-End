@@ -86,10 +86,15 @@ class DualScreenEngine(
     }
 
     fun updatePreferences(preferences: LauncherPreferences) {
+        val changed = currentPreference != preferences.screenModePreference ||
+            swapDisplays != preferences.swapDisplays ||
+            overlayPromptDismissed != preferences.overlayPromptDismissed
         currentPreference = preferences.screenModePreference
         swapDisplays = preferences.swapDisplays
         overlayPromptDismissed = preferences.overlayPromptDismissed
-        refreshDisplayState()
+        if (changed) {
+            refreshDisplayState()
+        }
         if (_state.value.activeMode != ActiveScreenMode.REAL_DUAL_DISPLAY) {
             dismissPresentation()
         }

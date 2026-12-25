@@ -43,7 +43,10 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import com.kvn92.androidfrontend.core.input.ControllerCommand
 import com.kvn92.androidfrontend.core.system.ChangelogSection
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
 import com.kvn92.androidfrontend.core.system.InstalledAppInfo
 import com.kvn92.androidfrontend.core.system.MultiDiscGrouper
 import com.kvn92.androidfrontend.core.system.SystemStatusSnapshot
@@ -254,6 +257,13 @@ fun PrimaryLauncherSurface(
     onPickCustomWallpaper: () -> Unit = {},
     onClearCustomWallpaper: () -> Unit = {},
     onDismissWallpaperModal: () -> Unit = {},
+    onFocusEmulatorConsole: (Int, Boolean) -> Unit = { _, _ -> },
+    onSelectEmulatorProfile: (String, String) -> Unit = { _, _ -> },
+    settingsSubPageCommands: SharedFlow<ControllerCommand> = remember { MutableSharedFlow() },
+    whatsNewScrollEvents: SharedFlow<Int>? = null,
+    onSettingsSubPageHapticTick: () -> Unit = {},
+    onSettingsSubPageHapticConfirm: () -> Unit = {},
+    onSettingsSubPageHapticBoundary: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val (activeArtUrl, activeStyle) = resolveActiveAtmosphere(
@@ -265,11 +275,17 @@ fun PrimaryLauncherSurface(
     )
 
     val soundPlayer = remember { ConsoleUiSoundPlayer() }
-    soundPlayer.configure(
-        pack = settingsUiState.preferences.uiSoundPack,
-        volume = settingsUiState.preferences.uiSfxVolume,
-        systemVolumeStep = systemStatus.mediaVolumeStep
-    )
+    LaunchedEffect(
+        settingsUiState.preferences.uiSoundPack,
+        settingsUiState.preferences.uiSfxVolume,
+        systemStatus.mediaVolumeStep
+    ) {
+        soundPlayer.configure(
+            pack = settingsUiState.preferences.uiSoundPack,
+            volume = settingsUiState.preferences.uiSfxVolume,
+            systemVolumeStep = systemStatus.mediaVolumeStep
+        )
+    }
     DisposableEffect(Unit) {
         onDispose { soundPlayer.release() }
     }
@@ -303,7 +319,7 @@ fun PrimaryLauncherSurface(
         activeHub == LauncherHub.ROMM -> "romm:${rommUiState.focusedIndex}:${rommUiState.alphabetBar.isFocused}"
         activeHub == LauncherHub.RETRO_ACHIEVEMENTS -> "ra:${raUiState.selectedGame?.gameId}:${raUiState.focusedIndex}:${raUiState.checklistFilter.name}:${raUiState.checklistFocusedIndex}"
         activeHub == LauncherHub.DOWNLOADS -> "dl:${downloadsUiState.focusedIndex}"
-        activeHub == LauncherHub.SETTINGS -> "set:${settingsUiState.paneFocus.name}:${settingsUiState.selectedCategory.name}:${settingsUiState.focusedIndex}:${settingsUiState.emulatorDialogFocusedIndex}"
+        activeHub == LauncherHub.SETTINGS -> "set:${settingsUiState.paneFocus.name}:${settingsUiState.selectedCategory.name}:${settingsUiState.focusedIndex}:${settingsUiState.emulatorDialogFocusedIndex}:${settingsUiState.emulatorPaneFocus.name}:${settingsUiState.emulatorCoreFocusedIndex}"
         else -> ""
     }
     var previousFocusKey by remember { mutableStateOf(focusKey) }
@@ -403,10 +419,11 @@ fun PrimaryLauncherSurface(
     val theme = LocalConsoleTheme.current
     val reduceMotion = LocalReduceMotion.current
     val isRightDrawerOpen = libraryUiState.actionMenuGame != null || appsUiState.actionMenuApp != null
-    val blurActive = (isQuickPanelOpen || isPermissionsChecklistOpen || isRightDrawerOpen || launchIgnition != null) &&
+    val blurActive = !reduceMotion &&
+        (isQuickPanelOpen || isRightDrawerOpen) &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    val backdropScrimAlpha = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 0.50f else 0.72f
-    val contentBlurModifier = if (blurActive) Modifier.blur(12.dp) else Modifier
+    val backdropScrimAlpha = if (blurActive) 0.50f else 0.72f
+    val contentBlurModifier = if (blurActive) Modifier.blur(8.dp) else Modifier
     val hasModalOpen = isQuickPanelOpen ||
         isPermissionsChecklistOpen ||
         isSearchOverlayOpen ||
@@ -640,6 +657,12 @@ fun PrimaryLauncherSurface(
                             onPickCustomWallpaper = onPickCustomWallpaper,
                             onClearCustomWallpaper = onClearCustomWallpaper,
                             onDismissWallpaperModal = onDismissWallpaperModal,
+                            onFocusEmulatorConsole = onFocusEmulatorConsole,
+                            onSelectEmulatorProfile = onSelectEmulatorProfile,
+                            subPageCommands = settingsSubPageCommands,
+                            onSubPageHapticTick = onSettingsSubPageHapticTick,
+                            onSubPageHapticConfirm = onSettingsSubPageHapticConfirm,
+                            onSubPageHapticBoundary = onSettingsSubPageHapticBoundary,
                             showFloatingPrompts = settingsUiState.preferences.showFloatingPrompts
                         )
                     }
@@ -925,7 +948,8 @@ fun PrimaryLauncherSurface(
                 whatsNewSection?.let { section ->
                     WhatsNewDialog(
                         section = section,
-                        onDismiss = onDismissWhatsNew
+                        onDismiss = onDismissWhatsNew,
+                        scrollEvents = whatsNewScrollEvents
                     )
                 }
             }

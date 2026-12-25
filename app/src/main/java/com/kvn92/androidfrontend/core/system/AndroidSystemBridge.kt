@@ -30,15 +30,19 @@ import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toBitmap
 import com.kvn92.androidfrontend.data.model.AlphabetIndex
 import com.kvn92.androidfrontend.data.model.AppShortcut
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.roundToInt
 
 /**
@@ -64,11 +68,15 @@ class AndroidSystemBridge(
     private var receiverRegistered = false
     private var settingsObserverRegistered = false
 
+    private val bridgeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val refreshInFlight = AtomicBoolean(false)
+    private val refreshPending = AtomicBoolean(false)
+
     // Must be initialized BEFORE _systemStatus because readSnapshot() reads its value.
     private val _windowBrightnessOverride = MutableStateFlow<Float?>(null)
     val windowBrightnessOverride: StateFlow<Float?> = _windowBrightnessOverride.asStateFlow()
 
-    private val _systemStatus = MutableStateFlow(readSnapshotSafely())
+    private val _systemStatus = MutableStateFlow(SystemStatusSnapshot())
     val systemStatus: StateFlow<SystemStatusSnapshot> = _systemStatus.asStateFlow()
 
     private val statusReceiver = object : BroadcastReceiver() {
@@ -130,7 +138,20 @@ class AndroidSystemBridge(
     }
 
     fun refreshStatus() {
-        _systemStatus.value = readSnapshotSafely()
+        refreshPending.set(true)
+        if (!refreshInFlight.compareAndSet(false, true)) return
+        bridgeScope.launch {
+            try {
+                while (refreshPending.getAndSet(false)) {
+                    _systemStatus.value = readSnapshotSafely()
+                }
+            } finally {
+                refreshInFlight.set(false)
+                if (refreshPending.get()) {
+                    refreshStatus()
+                }
+            }
+        }
     }
 
     suspend fun loadInstalledApps(
@@ -238,6 +259,13 @@ class AndroidSystemBridge(
         runCatching {
             manager.setStreamVolume(AudioManager.STREAM_MUSIC, targetStep, 0)
         }
+        _systemStatus.update {
+            it.copy(
+                mediaVolumeFraction = targetStep.toFloat() / max.toFloat(),
+                mediaVolumeStep = targetStep,
+                mediaVolumeMax = max
+            )
+        }
         refreshStatus()
     }
 
@@ -248,6 +276,13 @@ class AndroidSystemBridge(
         val target = (current + delta).coerceIn(0, max)
         runCatching {
             manager.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+        }
+        _systemStatus.update {
+            it.copy(
+                mediaVolumeFraction = target.toFloat() / max.toFloat(),
+                mediaVolumeStep = target,
+                mediaVolumeMax = max
+            )
         }
         refreshStatus()
     }

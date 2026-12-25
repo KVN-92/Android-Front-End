@@ -274,6 +274,7 @@ sealed interface ConsoleCue {
     data object Back : ConsoleCue
     data class Swoosh(val rising: Boolean) : ConsoleCue
     data object LaunchIgnition : ConsoleCue
+    data class Configure(val pack: UiSoundPack, val volume: Float, val enabled: Boolean) : ConsoleCue
 }
 
 /**
@@ -290,8 +291,12 @@ class ConsoleUiSoundPlayer {
     @Volatile
     private var sfxVolume: Float = 0.80f
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val cueChannel = Channel<ConsoleCue>(capacity = 16)
+    private var lastConfiguredPack: UiSoundPack? = null
+    private var lastConfiguredVolume: Float = -1f
+    private var lastConfiguredEnabled: Boolean? = null
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val cueChannel = Channel<ConsoleCue>(capacity = 32)
 
     @Volatile
     private var released = false
@@ -310,58 +315,81 @@ class ConsoleUiSoundPlayer {
 
     init {
         scope.launch {
-            prepareTracks(activePack)
-            for (cue in cueChannel) {
-                if (released || !enabled || activePack == UiSoundPack.MUTED || sfxVolume <= 0.01f) continue
-                when (cue) {
-                    ConsoleCue.Tick -> {
-                        val now = System.currentTimeMillis()
-                        if (now - lastTickTimeMs < TICK_MIN_INTERVAL_MS) continue
-                        lastTickTimeMs = now
-                        if (tickTracks.isNotEmpty()) {
-                            val track = tickTracks[tickVariantIndex % tickTracks.size]
-                            tickVariantIndex++
-                            playStatic(track)
+            try {
+                prepareTracks(activePack)
+                for (cue in cueChannel) {
+                    if (released) break
+                    if (cue is ConsoleCue.Configure) {
+                        val packChanged = cue.pack != activePack
+                        activePack = cue.pack
+                        sfxVolume = cue.volume
+                        enabled = cue.enabled
+                        if (packChanged) {
+                            releaseTracksOnly()
+                            prepareTracks(cue.pack)
+                        } else {
+                            applyTrackVolumes(cue.volume)
                         }
+                        continue
                     }
-                    ConsoleCue.Confirm -> {
-                        if (confirmTracks.isNotEmpty()) {
-                            playStatic(confirmTracks[confirmVoiceIndex % confirmTracks.size])
-                            confirmVoiceIndex++
+                    if (!enabled || activePack == UiSoundPack.MUTED || sfxVolume <= 0.01f) continue
+                    when (cue) {
+                        ConsoleCue.Tick -> {
+                            val now = System.currentTimeMillis()
+                            if (now - lastTickTimeMs < TICK_MIN_INTERVAL_MS) continue
+                            lastTickTimeMs = now
+                            if (tickTracks.isNotEmpty()) {
+                                val track = tickTracks[tickVariantIndex % tickTracks.size]
+                                tickVariantIndex++
+                                playStatic(track)
+                            }
                         }
-                    }
-                    ConsoleCue.Back -> {
-                        if (backTracks.isNotEmpty()) {
-                            playStatic(backTracks[backVoiceIndex % backTracks.size])
-                            backVoiceIndex++
+                        ConsoleCue.Confirm -> {
+                            if (confirmTracks.isNotEmpty()) {
+                                playStatic(confirmTracks[confirmVoiceIndex % confirmTracks.size])
+                                confirmVoiceIndex++
+                            }
                         }
-                    }
-                    is ConsoleCue.Swoosh -> {
-                        val pool = if (cue.rising) swooshUpTracks else swooshDownTracks
-                        if (pool.isNotEmpty()) {
-                            val idx = if (cue.rising) swooshUpVoiceIndex++ else swooshDownVoiceIndex++
-                            playStatic(pool[idx % pool.size])
+                        ConsoleCue.Back -> {
+                            if (backTracks.isNotEmpty()) {
+                                playStatic(backTracks[backVoiceIndex % backTracks.size])
+                                backVoiceIndex++
+                            }
                         }
+                        is ConsoleCue.Swoosh -> {
+                            val pool = if (cue.rising) swooshUpTracks else swooshDownTracks
+                            if (pool.isNotEmpty()) {
+                                val idx = if (cue.rising) swooshUpVoiceIndex++ else swooshDownVoiceIndex++
+                                playStatic(pool[idx % pool.size])
+                            }
+                        }
+                        ConsoleCue.LaunchIgnition -> launchIgnitionTrack?.let(::playStatic)
+                        is ConsoleCue.Configure -> Unit
                     }
-                    ConsoleCue.LaunchIgnition -> launchIgnitionTrack?.let(::playStatic)
                 }
+            } finally {
+                releaseTracksOnly()
+                scope.cancel()
             }
         }
     }
 
     fun configure(pack: UiSoundPack, volume: Float, systemVolumeStep: Int) {
+        if (released) return
         val clampedVol = volume.coerceIn(0f, 1f)
-        this.sfxVolume = clampedVol
-        this.enabled = systemVolumeStep > 0 && pack != UiSoundPack.MUTED && clampedVol > 0.01f
-        if (pack != activePack && !released) {
-            activePack = pack
-            scope.launch {
-                releaseTracksOnly()
-                prepareTracks(pack)
-            }
-        } else {
-            applyTrackVolumes(clampedVol)
+        val newEnabled = systemVolumeStep > 0 && pack != UiSoundPack.MUTED && clampedVol > 0.01f
+        if (pack == lastConfiguredPack &&
+            clampedVol == lastConfiguredVolume &&
+            newEnabled == lastConfiguredEnabled
+        ) {
+            return
         }
+        lastConfiguredPack = pack
+        lastConfiguredVolume = clampedVol
+        lastConfiguredEnabled = newEnabled
+        this.sfxVolume = clampedVol
+        this.enabled = newEnabled
+        cueChannel.trySend(ConsoleCue.Configure(pack, clampedVol, newEnabled))
     }
 
     fun playTick() {
@@ -388,8 +416,6 @@ class ConsoleUiSoundPlayer {
         if (released) return
         released = true
         cueChannel.close()
-        releaseTracksOnly()
-        scope.cancel()
     }
 
     private fun releaseTracksOnly() {

@@ -14,6 +14,8 @@ import com.kvn92.androidfrontend.data.model.EmulatorProfile
 import com.kvn92.androidfrontend.data.model.GameItem
 import com.kvn92.androidfrontend.data.remote.impl.BuiltInConsoleCatalog
 
+import java.util.concurrent.ConcurrentHashMap
+
 sealed interface EmulatorLaunchResult {
     data class Launched(val emulatorName: String, val packageName: String) : EmulatorLaunchResult
     data class OpenedAppFallback(
@@ -35,19 +37,29 @@ class EmulatorLauncher(
     private val consoleCatalog: BuiltInConsoleCatalog
 ) {
     private val packageManager = context.packageManager
+    private val installedPackageCache = ConcurrentHashMap<String, Boolean>()
 
-    fun isPackageInstalled(packageName: String): Boolean = runCatching {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0))
-        } else {
-            @Suppress("DEPRECATION")
-            packageManager.getPackageInfo(packageName, 0)
+    fun invalidateInstalledPackageCache() {
+        installedPackageCache.clear()
+    }
+
+    fun isPackageInstalled(packageName: String): Boolean {
+        if (packageName.isBlank()) return false
+        return installedPackageCache.computeIfAbsent(packageName) { pkg ->
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    packageManager.getPackageInfo(pkg, PackageManager.PackageInfoFlags.of(0))
+                } else {
+                    @Suppress("DEPRECATION")
+                    packageManager.getPackageInfo(pkg, 0)
+                }
+                true
+            }.getOrDefault(false)
         }
-        true
-    }.getOrDefault(false)
+    }
 
     fun getInstalledPackages(candidatePackages: Collection<String>): Set<String> =
-        candidatePackages.filterTo(HashSet()) { isPackageInstalled(it) }
+        candidatePackages.distinct().filterTo(HashSet()) { isPackageInstalled(it) }
 
     suspend fun resolveActiveProfile(consoleId: String): Pair<EmulatorProfile?, Boolean> {
         val profiles = emulatorProfileDao.getByConsole(consoleId.lowercase()).map { it.toModel() }

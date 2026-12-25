@@ -205,6 +205,13 @@ fun BoundPrimarySurface(
         onPickCustomWallpaper = container.settingsViewModel::requestPickCustomWallpaper,
         onClearCustomWallpaper = container.settingsViewModel::clearCustomWallpaper,
         onDismissWallpaperModal = container.settingsViewModel::dismissWallpaperModal,
+        onFocusEmulatorConsole = container.settingsViewModel::focusEmulatorConsole,
+        onSelectEmulatorProfile = container.settingsViewModel::selectEmulatorForConsole,
+        settingsSubPageCommands = container.settingsViewModel.subPageCommands,
+        whatsNewScrollEvents = container.sessionCoordinator.whatsNewScrollEvents,
+        onSettingsSubPageHapticTick = container.settingsViewModel::triggerSubPageHapticTick,
+        onSettingsSubPageHapticConfirm = container.settingsViewModel::triggerSubPageHapticConfirm,
+        onSettingsSubPageHapticBoundary = container.settingsViewModel::triggerSubPageHapticBoundary,
         modifier = modifier
     )
 }

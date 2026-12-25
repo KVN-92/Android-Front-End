@@ -82,6 +82,9 @@ class LauncherSessionCoordinator(
     private val _whatsNewDismissedEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
     val whatsNewDismissedEvents: SharedFlow<Unit> = _whatsNewDismissedEvents.asSharedFlow()
 
+    private val _whatsNewScrollEvents = MutableSharedFlow<Int>(extraBufferCapacity = 16)
+    val whatsNewScrollEvents: SharedFlow<Int> = _whatsNewScrollEvents.asSharedFlow()
+
     private val _isPermissionsChecklistOpen = MutableStateFlow(false)
     val isPermissionsChecklistOpen: StateFlow<Boolean> = _isPermissionsChecklistOpen.asStateFlow()
 
@@ -339,6 +342,16 @@ class LauncherSessionCoordinator(
     private fun handleCommand(command: ControllerCommand, isRepeat: Boolean = false) {
         if (_whatsNewSection.value != null) {
             when (command) {
+                ControllerCommand.MOVE_UP,
+                ControllerCommand.RIGHT_STICK_UP -> {
+                    haptics.tick()
+                    _whatsNewScrollEvents.tryEmit(-1)
+                }
+                ControllerCommand.MOVE_DOWN,
+                ControllerCommand.RIGHT_STICK_DOWN -> {
+                    haptics.tick()
+                    _whatsNewScrollEvents.tryEmit(1)
+                }
                 ControllerCommand.CONFIRM -> {
                     haptics.confirm()
                     dismissWhatsNew()
