@@ -24,6 +24,15 @@ enum class ConsoleKeyboardSubmitRole(val label: String) {
     SEARCH("Search")
 }
 
+enum class ConsoleKeyboardInputMode(val badgeLabel: String?) {
+    GENERAL(null),
+    SERVER_URL("SERVER / IP"),
+    USERNAME("USERNAME"),
+    SECRET_TOKEN("TOKEN / KEY"),
+    NOTES("NOTES"),
+    NUMERIC_ID("NUMPAD")
+}
+
 sealed interface ConsoleKeyboardKey {
     val label: String
 
@@ -89,6 +98,7 @@ data class ConsoleKeyboardState(
     val isSecret: Boolean = false,
     val isSecretRevealed: Boolean = false,
     val submitRole: ConsoleKeyboardSubmitRole = ConsoleKeyboardSubmitRole.DONE,
+    val inputMode: ConsoleKeyboardInputMode = ConsoleKeyboardInputMode.GENERAL,
     val shiftMode: ConsoleKeyboardShiftMode = ConsoleKeyboardShiftMode.LOWER,
     val keySet: ConsoleKeyboardKeySet = ConsoleKeyboardKeySet.LETTERS,
     val focusedRow: Int = 2,
@@ -124,6 +134,7 @@ class ConsoleKeyboardController(
         singleLine: Boolean = true,
         isSecret: Boolean = false,
         submitRole: ConsoleKeyboardSubmitRole = ConsoleKeyboardSubmitRole.DONE,
+        inputMode: ConsoleKeyboardInputMode = ConsoleKeyboardInputMode.GENERAL,
         onTextChanged: (String) -> Unit,
         onSubmit: (String) -> Unit = {},
         onClosed: () -> Unit = {}
@@ -131,6 +142,16 @@ class ConsoleKeyboardController(
         activeOnTextChanged = onTextChanged
         activeOnSubmit = onSubmit
         activeOnClosed = onClosed
+        val startRow = when {
+            inputMode == ConsoleKeyboardInputMode.NUMERIC_ID -> 2
+            inputMode == ConsoleKeyboardInputMode.SECRET_TOKEN && initialText.isEmpty() -> 0
+            else -> 2
+        }
+        val startCol = when {
+            inputMode == ConsoleKeyboardInputMode.NUMERIC_ID -> 1
+            inputMode == ConsoleKeyboardInputMode.SECRET_TOKEN && initialText.isEmpty() -> 0
+            else -> 0
+        }
         _state.update { prev ->
             ConsoleKeyboardState(
                 isOpen = true,
@@ -144,10 +165,11 @@ class ConsoleKeyboardController(
                 isSecret = isSecret,
                 isSecretRevealed = false,
                 submitRole = submitRole,
+                inputMode = inputMode,
                 shiftMode = ConsoleKeyboardShiftMode.LOWER,
                 keySet = ConsoleKeyboardKeySet.LETTERS,
-                focusedRow = 2,
-                focusedCol = 0,
+                focusedRow = startRow,
+                focusedCol = startCol,
                 soundTickToken = prev.soundTickToken,
                 soundConfirmToken = prev.soundConfirmToken + 1L
             )
@@ -295,7 +317,11 @@ class ConsoleKeyboardController(
                 true
             }
             ControllerCommand.ACTION_Y -> {
-                insertText(" ")
+                if (current.inputMode == ConsoleKeyboardInputMode.NUMERIC_ID) {
+                    onBoundary()
+                } else {
+                    insertText(" ")
+                }
                 true
             }
             ControllerCommand.PREV_HUB -> {
@@ -307,11 +333,19 @@ class ConsoleKeyboardController(
                 true
             }
             ControllerCommand.TRIGGER_L2 -> {
-                cycleShiftMode()
+                if (current.inputMode == ConsoleKeyboardInputMode.NUMERIC_ID) {
+                    onBoundary()
+                } else {
+                    cycleShiftMode()
+                }
                 true
             }
             ControllerCommand.TRIGGER_R2 -> {
-                toggleKeySet()
+                if (current.inputMode == ConsoleKeyboardInputMode.NUMERIC_ID) {
+                    onBoundary()
+                } else {
+                    toggleKeySet()
+                }
                 true
             }
             ControllerCommand.TOGGLE_QUICK_PANEL -> {
@@ -572,19 +606,74 @@ class ConsoleKeyboardController(
         }
 
         fun rowsForState(state: ConsoleKeyboardState): List<List<ConsoleKeyboardKey>> {
+            if (state.inputMode == ConsoleKeyboardInputMode.NUMERIC_ID) {
+                return listOf(
+                    listOf(ConsoleKeyboardKey.Paste, ConsoleKeyboardKey.Revert),
+                    listOf(ConsoleKeyboardKey.Text("7"), ConsoleKeyboardKey.Text("8"), ConsoleKeyboardKey.Text("9")),
+                    listOf(ConsoleKeyboardKey.Text("4"), ConsoleKeyboardKey.Text("5"), ConsoleKeyboardKey.Text("6")),
+                    listOf(ConsoleKeyboardKey.Text("1"), ConsoleKeyboardKey.Text("2"), ConsoleKeyboardKey.Text("3")),
+                    listOf(
+                        ConsoleKeyboardKey.Clear,
+                        ConsoleKeyboardKey.Text("0"),
+                        ConsoleKeyboardKey.Backspace,
+                        ConsoleKeyboardKey.Submit
+                    )
+                )
+            }
+
             val upper = state.shiftMode != ConsoleKeyboardShiftMode.LOWER
-            val row0: List<ConsoleKeyboardKey> = listOf(
-                ConsoleKeyboardKey.Text("http://"),
-                ConsoleKeyboardKey.Text("https://"),
-                ConsoleKeyboardKey.Text(".com"),
-                ConsoleKeyboardKey.Text(":"),
-                ConsoleKeyboardKey.Text("/"),
-                ConsoleKeyboardKey.Text("-"),
-                ConsoleKeyboardKey.Text("_"),
-                ConsoleKeyboardKey.Paste,
-                ConsoleKeyboardKey.Clear,
-                ConsoleKeyboardKey.Revert
-            )
+            val row0: List<ConsoleKeyboardKey> = when (state.inputMode) {
+                ConsoleKeyboardInputMode.SERVER_URL -> listOf(
+                    ConsoleKeyboardKey.Text("http://"),
+                    ConsoleKeyboardKey.Text("https://"),
+                    ConsoleKeyboardKey.Text("192.168."),
+                    ConsoleKeyboardKey.Text(".com"),
+                    ConsoleKeyboardKey.Text(".local"),
+                    ConsoleKeyboardKey.Paste,
+                    ConsoleKeyboardKey.Clear,
+                    ConsoleKeyboardKey.Revert
+                )
+                ConsoleKeyboardInputMode.USERNAME -> listOf(
+                    ConsoleKeyboardKey.Text("_"),
+                    ConsoleKeyboardKey.Text("-"),
+                    ConsoleKeyboardKey.Text("."),
+                    ConsoleKeyboardKey.Text("@"),
+                    ConsoleKeyboardKey.Paste,
+                    ConsoleKeyboardKey.Clear,
+                    ConsoleKeyboardKey.Revert
+                )
+                ConsoleKeyboardInputMode.SECRET_TOKEN -> listOf(
+                    ConsoleKeyboardKey.Paste,
+                    ConsoleKeyboardKey.Text("-"),
+                    ConsoleKeyboardKey.Text("_"),
+                    ConsoleKeyboardKey.Text("!"),
+                    ConsoleKeyboardKey.Text("@"),
+                    ConsoleKeyboardKey.Text("#"),
+                    ConsoleKeyboardKey.Clear,
+                    ConsoleKeyboardKey.Revert
+                )
+                ConsoleKeyboardInputMode.NOTES -> listOf(
+                    ConsoleKeyboardKey.Text(":"),
+                    ConsoleKeyboardKey.Text("?"),
+                    ConsoleKeyboardKey.Text("!"),
+                    ConsoleKeyboardKey.Text("/"),
+                    ConsoleKeyboardKey.Text("#"),
+                    ConsoleKeyboardKey.Paste,
+                    ConsoleKeyboardKey.Clear,
+                    ConsoleKeyboardKey.Revert
+                )
+                ConsoleKeyboardInputMode.GENERAL,
+                ConsoleKeyboardInputMode.NUMERIC_ID -> listOf(
+                    ConsoleKeyboardKey.Text("&"),
+                    ConsoleKeyboardKey.Text("."),
+                    ConsoleKeyboardKey.Text("/"),
+                    ConsoleKeyboardKey.Text("!"),
+                    ConsoleKeyboardKey.Text("?"),
+                    ConsoleKeyboardKey.Paste,
+                    ConsoleKeyboardKey.Clear,
+                    ConsoleKeyboardKey.Revert
+                )
+            }
             val row1: List<ConsoleKeyboardKey> = if (state.keySet == ConsoleKeyboardKeySet.LETTERS) {
                 listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0").map { ConsoleKeyboardKey.Text(it) }
             } else {
@@ -615,14 +704,23 @@ class ConsoleKeyboardController(
                 }
                 add(ConsoleKeyboardKey.Backspace)
             }
+            val (sym1, sym2, sym3) = when (state.inputMode) {
+                ConsoleKeyboardInputMode.SERVER_URL -> Triple(".", ":", "/")
+                ConsoleKeyboardInputMode.USERNAME -> Triple("_", "-", ".")
+                ConsoleKeyboardInputMode.SECRET_TOKEN -> Triple("-", "_", ".")
+                ConsoleKeyboardInputMode.NOTES -> Triple(".", ",", "-")
+                ConsoleKeyboardInputMode.GENERAL,
+                ConsoleKeyboardInputMode.NUMERIC_ID -> Triple("-", ":", "'")
+            }
             val row5: List<ConsoleKeyboardKey> = buildList {
                 add(ConsoleKeyboardKey.SymbolsToggle)
-                add(ConsoleKeyboardKey.CursorLeft)
+                add(ConsoleKeyboardKey.Text(sym1))
+                add(ConsoleKeyboardKey.Text(sym2))
                 add(ConsoleKeyboardKey.Space)
+                add(ConsoleKeyboardKey.Text(sym3))
                 if (!state.singleLine) {
                     add(ConsoleKeyboardKey.Newline)
                 }
-                add(ConsoleKeyboardKey.CursorRight)
                 add(ConsoleKeyboardKey.Submit)
             }
             return listOf(row0, row1, row2, row3, row4, row5)

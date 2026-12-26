@@ -84,6 +84,7 @@ import com.kvn92.androidfrontend.ui.theme.LauncherColors
 import com.kvn92.androidfrontend.ui.theme.LocalConsoleTheme
 import com.kvn92.androidfrontend.ui.theme.LocalPlatformStyle
 import com.kvn92.androidfrontend.ui.theme.LocalReduceMotion
+import com.kvn92.androidfrontend.viewmodel.ConsoleKeyboardInputMode
 import com.kvn92.androidfrontend.viewmodel.RetroAchievementsUiState
 import com.kvn92.androidfrontend.viewmodel.ServiceLoginFocusSlot
 
@@ -121,9 +122,11 @@ fun RetroAchievementsScreen(
             primaryFieldPlaceholder = "Your RetroAchievements username",
             primaryFieldIcon = Icons.Rounded.Person,
             initialPrimaryValue = uiState.username,
+            primaryKeyboardMode = ConsoleKeyboardInputMode.USERNAME,
             secretFieldLabel = "Web API Key",
             secretFieldPlaceholder = "Paste your RetroAchievements Web API key",
             secretFieldIcon = Icons.Rounded.Key,
+            secretKeyboardMode = ConsoleKeyboardInputMode.SECRET_TOKEN,
             setupHint = "Tip: Copy your Web API Key from RetroAchievements.org → Settings → Keys.",
             connectButtonLabel = "Connect Account",
             accentColor = accent,

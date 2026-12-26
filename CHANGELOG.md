@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [v0.1.0-alpha.27] - 2026-12-26
+
+- **Full-height Companion keyboard:** Expanded the built-in controller keyboard to fill 100% of the second screen edge-to-edge (and docked across the bottom 58% in single-screen mode) with a slim preview bar, no horizontal scrolling on the top quick-bar, and `Start` always visible in the bottom legend.
+- **Crisper key borders & larger bold letters:** Gave every keycap a sharper, higher-contrast chamfered border and distinct surface fill (including OLED Pitch Black), enlarged single-character keys (`17–18sp` bold, `22sp` on the Number Pad), and added a thicker bright accent outline on the focused key.
+- **Context-aware symbols, smart focus & Number Pad:** Replaced the bottom-row `◄`/`►` buttons (`LB`/`RB` already moves the cursor) with the top 3 symbols for each field beside Spacebar, tailored the full-width top quick-bar per input type (`SERVER / IP` with `.` `:` `/` plus `http://`, `https://`, `192.168.`, `.com`, `.local`; `USERNAME`; `TOKEN / KEY` starting on **Paste** when empty; `NOTES`; and general titles/search), and added a dedicated **Number Pad** for numeric IDs starting centered on **5**.
+
 ## [v0.1.0-alpha.26] - 2026-12-26
 
 - **Built-in controller keyboard (always on the second screen in dual-screen mode):** Pressing **A** on any text box now opens a built-in chamfered QWERTY keyboard designed for controllers (`A` types, `X` backspaces, `Y` inserts a space, `LB`/`RB` moves the cursor, `LT` cycles Shift/Caps Lock, `RT` toggles symbols, `Start` jumps to Done/Next/Search or submits, and `B` keeps your text and closes), complete with URL quick-keys, Paste, Clear, Revert, password eye toggle, sound/haptics, and USB/Bluetooth keyboard support. In dual-screen mode it always opens full-screen on the second screen (and wakes it if dimmed); in single-screen mode it docks cleanly along the bottom.

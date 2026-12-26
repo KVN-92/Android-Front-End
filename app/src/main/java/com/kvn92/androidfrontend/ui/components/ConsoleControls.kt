@@ -670,6 +670,8 @@ fun ConsoleDarkTextField(
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     keyboardTitle: String? = null,
+    keyboardMode: com.kvn92.androidfrontend.viewmodel.ConsoleKeyboardInputMode =
+        com.kvn92.androidfrontend.viewmodel.ConsoleKeyboardInputMode.GENERAL,
     autoOpenOnMount: Boolean = false,
     openKeyboardPulse: Long = 0L
 ) {
@@ -686,6 +688,7 @@ fun ConsoleDarkTextField(
     val latestOnInputFocusChanged by rememberUpdatedState(onInputFocusChanged)
     val latestImeAction by rememberUpdatedState(keyboardOptions.imeAction)
     val latestTitle by rememberUpdatedState(keyboardTitle ?: placeholder.ifBlank { "Text Input" })
+    val latestKeyboardMode by rememberUpdatedState(keyboardMode)
     val latestIsSecret by rememberUpdatedState(
         visualTransformation is androidx.compose.ui.text.input.PasswordVisualTransformation
     )
@@ -714,6 +717,7 @@ fun ConsoleDarkTextField(
             singleLine = singleLine,
             isSecret = latestIsSecret,
             submitRole = role,
+            inputMode = latestKeyboardMode,
             onTextChanged = { updated -> latestOnValueChange(updated) },
             onSubmit = {
                 latestOnInputFocusChanged(false)

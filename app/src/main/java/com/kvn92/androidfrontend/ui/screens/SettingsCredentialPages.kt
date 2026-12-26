@@ -79,6 +79,7 @@ import com.kvn92.androidfrontend.ui.theme.CollectorHudMonoFontFamily
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
 import com.kvn92.androidfrontend.ui.theme.LocalConsoleTheme
 import com.kvn92.androidfrontend.ui.theme.LocalPlatformStyle
+import com.kvn92.androidfrontend.viewmodel.ConsoleKeyboardInputMode
 import com.kvn92.androidfrontend.viewmodel.CredentialFormNavigator
 import com.kvn92.androidfrontend.viewmodel.CredentialFormSlot
 import kotlinx.coroutines.flow.SharedFlow
@@ -88,7 +89,12 @@ data class CredentialFieldSpec(
     val placeholder: String,
     val icon: ImageVector,
     val initialValue: String,
-    val isSecret: Boolean = false
+    val isSecret: Boolean = false,
+    val keyboardMode: ConsoleKeyboardInputMode = if (isSecret) {
+        ConsoleKeyboardInputMode.SECRET_TOKEN
+    } else {
+        ConsoleKeyboardInputMode.GENERAL
+    }
 )
 
 /**
@@ -389,6 +395,7 @@ fun IllustratedCredentialFullScreenPage(
                                     onValueChange = { if (idx in values.indices) values[idx] = it },
                                     placeholder = spec.placeholder,
                                     keyboardTitle = spec.label,
+                                    keyboardMode = spec.keyboardMode,
                                     accentColor = accent,
                                     controllerFocused = isFieldFocused,
                                     openKeyboardPulse = keyboardPulses.getOrElse(idx) { 0L },
@@ -607,14 +614,16 @@ fun RommConfigFullScreenPage(
                 placeholder = "https://romm.example.com",
                 icon = Icons.Rounded.Cloud,
                 initialValue = initialUrl,
-                isSecret = false
+                isSecret = false,
+                keyboardMode = ConsoleKeyboardInputMode.SERVER_URL
             ),
             CredentialFieldSpec(
                 label = "Client API Token",
                 placeholder = "Paste your read-only RomM token",
                 icon = Icons.Rounded.Key,
                 initialValue = initialToken,
-                isSecret = true
+                isSecret = true,
+                keyboardMode = ConsoleKeyboardInputMode.SECRET_TOKEN
             )
         ),
         setupHint = "Tip: Create a read-only token inside RomM → Settings → API Tokens.",
@@ -656,14 +665,16 @@ fun RetroAchievementsConfigFullScreenPage(
                 placeholder = "Your RetroAchievements handle",
                 icon = Icons.Rounded.Person,
                 initialValue = initialUsername,
-                isSecret = false
+                isSecret = false,
+                keyboardMode = ConsoleKeyboardInputMode.USERNAME
             ),
             CredentialFieldSpec(
                 label = "Web API Key",
                 placeholder = "Paste your RA Web API key",
                 icon = Icons.Rounded.Key,
                 initialValue = initialApiKey,
-                isSecret = true
+                isSecret = true,
+                keyboardMode = ConsoleKeyboardInputMode.SECRET_TOKEN
             )
         ),
         setupHint = "Find your key at retroachievements.org → Settings → Keys → Web API Key.",
@@ -707,28 +718,32 @@ fun ScreenScraperFullScreenPage(
                 placeholder = "ScreenScraper username",
                 icon = Icons.Rounded.Person,
                 initialValue = initialUsername,
-                isSecret = false
+                isSecret = false,
+                keyboardMode = ConsoleKeyboardInputMode.USERNAME
             ),
             CredentialFieldSpec(
                 label = "Password",
                 placeholder = "ScreenScraper password",
                 icon = Icons.Rounded.Lock,
                 initialValue = initialPassword,
-                isSecret = true
+                isSecret = true,
+                keyboardMode = ConsoleKeyboardInputMode.SECRET_TOKEN
             ),
             CredentialFieldSpec(
                 label = "Developer ID",
                 placeholder = "devid (from ScreenScraper API)",
                 icon = Icons.Rounded.Code,
                 initialValue = initialDevId,
-                isSecret = false
+                isSecret = false,
+                keyboardMode = ConsoleKeyboardInputMode.USERNAME
             ),
             CredentialFieldSpec(
                 label = "Developer Password",
                 placeholder = "devpassword",
                 icon = Icons.Rounded.Badge,
                 initialValue = initialDevPassword,
-                isSecret = true
+                isSecret = true,
+                keyboardMode = ConsoleKeyboardInputMode.SECRET_TOKEN
             )
         ),
         setupHint = "Credentials stay stored locally on-device for direct HTTPS queries to ScreenScraper.fr.",
@@ -776,7 +791,8 @@ fun SteamGridDbFullScreenPage(
                 placeholder = "Paste your API key from steamgriddb.com",
                 icon = Icons.Rounded.Key,
                 initialValue = initialKey,
-                isSecret = true
+                isSecret = true,
+                keyboardMode = ConsoleKeyboardInputMode.SECRET_TOKEN
             )
         ),
         setupHint = "Generate a free personal API key at steamgriddb.com/profile/preferences/api.",

@@ -1096,8 +1096,8 @@ fun PrimaryLauncherSurface(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
-                            .widthIn(max = 760.dp)
-                            .fillMaxHeight(0.54f)
+                            .widthIn(max = 820.dp)
+                            .fillMaxHeight(0.58f)
                             .padding(horizontal = 12.dp, vertical = 8.dp)
                     )
                 }

@@ -2994,6 +2994,7 @@ private fun NotesTabBody(
                 onValueChange = { draft = it },
                 placeholder = "Write passwords, clues, or reminders...",
                 keyboardTitle = "Game Notes",
+                keyboardMode = com.kvn92.androidfrontend.viewmodel.ConsoleKeyboardInputMode.NOTES,
                 accentColor = accent,
                 singleLine = false,
                 textStyle = MaterialTheme.typography.bodySmall.copy(

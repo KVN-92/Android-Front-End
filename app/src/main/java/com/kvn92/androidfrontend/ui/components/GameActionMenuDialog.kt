@@ -590,6 +590,11 @@ private fun GameTextEditModal(
                 GameTextEditField.NOTES -> "Passwords, clues, or reminders..."
             },
             keyboardTitle = field.title,
+            keyboardMode = when (field) {
+                GameTextEditField.DISPLAY_TITLE -> com.kvn92.androidfrontend.viewmodel.ConsoleKeyboardInputMode.GENERAL
+                GameTextEditField.RA_GAME_ID -> com.kvn92.androidfrontend.viewmodel.ConsoleKeyboardInputMode.NUMERIC_ID
+                GameTextEditField.NOTES -> com.kvn92.androidfrontend.viewmodel.ConsoleKeyboardInputMode.NOTES
+            },
             accentColor = accentColor,
             singleLine = !isNotes,
             clearable = !isNotes,

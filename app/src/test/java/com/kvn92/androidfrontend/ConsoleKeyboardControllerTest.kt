@@ -2,9 +2,11 @@ package com.kvn92.androidfrontend
 
 import com.kvn92.androidfrontend.core.input.ControllerCommand
 import com.kvn92.androidfrontend.viewmodel.ConsoleKeyboardController
+import com.kvn92.androidfrontend.viewmodel.ConsoleKeyboardInputMode
 import com.kvn92.androidfrontend.viewmodel.ConsoleKeyboardKey
 import com.kvn92.androidfrontend.viewmodel.ConsoleKeyboardKeySet
 import com.kvn92.androidfrontend.viewmodel.ConsoleKeyboardShiftMode
+import com.kvn92.androidfrontend.viewmodel.ConsoleKeyboardState
 import com.kvn92.androidfrontend.viewmodel.ConsoleKeyboardSubmitRole
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -101,22 +103,28 @@ class ConsoleKeyboardControllerTest {
     }
 
     @Test
-    fun quickKeysPasteClearAndRevertWork() {
+    fun quickKeysPasteClearAndRevertWorkForServerUrl() {
         var clipboard = "myhost:8080"
         val controller = ConsoleKeyboardController(readClipboardText = { clipboard })
         controller.open(
             fieldId = "romm",
             title = "RomM URL",
             initialText = "initial",
+            inputMode = ConsoleKeyboardInputMode.SERVER_URL,
             onTextChanged = {}
         )
 
         val row0 = ConsoleKeyboardController.rowsForState(controller.state.value).first()
         val clearCol = row0.indexOf(ConsoleKeyboardKey.Clear)
         val httpsCol = row0.indexOf(ConsoleKeyboardKey.Text("https://"))
+        val lanCol = row0.indexOf(ConsoleKeyboardKey.Text("192.168."))
         val pasteCol = row0.indexOf(ConsoleKeyboardKey.Paste)
+        val localCol = row0.indexOf(ConsoleKeyboardKey.Text(".local"))
         val comCol = row0.indexOf(ConsoleKeyboardKey.Text(".com"))
         val revertCol = row0.indexOf(ConsoleKeyboardKey.Revert)
+
+        assertTrue(lanCol >= 0)
+        assertTrue(localCol >= 0)
 
         controller.pressKeyAt(0, clearCol)
         assertEquals("", controller.state.value.text)
@@ -132,6 +140,105 @@ class ConsoleKeyboardControllerTest {
         controller.pressKeyAt(0, revertCol)
         assertEquals("initial", controller.state.value.text)
         assertEquals("initial".length, controller.state.value.cursorIndex)
+    }
+
+    @Test
+    fun contextModesTailorQuickBarsBottomSymbolsAndDropCursorKeys() {
+        val expectedBottomSymbols = mapOf(
+            ConsoleKeyboardInputMode.SERVER_URL to listOf(".", ":", "/"),
+            ConsoleKeyboardInputMode.USERNAME to listOf("_", "-", "."),
+            ConsoleKeyboardInputMode.SECRET_TOKEN to listOf("-", "_", "."),
+            ConsoleKeyboardInputMode.NOTES to listOf(".", ",", "-"),
+            ConsoleKeyboardInputMode.GENERAL to listOf("-", ":", "'")
+        )
+        val expectedQuickLabels = mapOf(
+            ConsoleKeyboardInputMode.SERVER_URL to listOf("http://", "https://", "192.168.", ".com", ".local", "Paste", "Clear", "Revert"),
+            ConsoleKeyboardInputMode.USERNAME to listOf("_", "-", ".", "@", "Paste", "Clear", "Revert"),
+            ConsoleKeyboardInputMode.SECRET_TOKEN to listOf("Paste", "-", "_", "!", "@", "#", "Clear", "Revert"),
+            ConsoleKeyboardInputMode.NOTES to listOf(":", "?", "!", "/", "#", "Paste", "Clear", "Revert"),
+            ConsoleKeyboardInputMode.GENERAL to listOf("&", ".", "/", "!", "?", "Paste", "Clear", "Revert")
+        )
+
+        expectedBottomSymbols.forEach { (mode, symbols) ->
+            val rows = ConsoleKeyboardController.rowsForState(
+                ConsoleKeyboardState(isOpen = true, inputMode = mode, singleLine = mode != ConsoleKeyboardInputMode.NOTES)
+            )
+            assertEquals(6, rows.size)
+            assertEquals(expectedQuickLabels[mode], rows[0].map { it.label })
+            val bottom = rows[5]
+            assertFalse(bottom.contains(ConsoleKeyboardKey.CursorLeft))
+            assertFalse(bottom.contains(ConsoleKeyboardKey.CursorRight))
+            assertEquals(symbols, bottom.filterIsInstance<ConsoleKeyboardKey.Text>().map { it.value })
+        }
+
+        val numpadRows = ConsoleKeyboardController.rowsForState(
+            ConsoleKeyboardState(isOpen = true, inputMode = ConsoleKeyboardInputMode.NUMERIC_ID)
+        )
+        assertEquals(5, numpadRows.size)
+        assertEquals(listOf("Paste", "Revert"), numpadRows[0].map { it.label })
+        assertEquals(listOf("7", "8", "9"), numpadRows[1].map { it.label })
+        assertEquals(listOf("4", "5", "6"), numpadRows[2].map { it.label })
+        assertEquals(listOf("1", "2", "3"), numpadRows[3].map { it.label })
+        assertEquals(listOf("Clear", "0", "⌫", "✓ Done"), numpadRows[4].map { it.label })
+    }
+
+    @Test
+    fun smartInitialFocusAndNumpadEditingGuardShortcuts() {
+        var boundaries = 0
+        val controller = ConsoleKeyboardController(onBoundary = { boundaries += 1 })
+
+        // Empty SECRET_TOKEN focuses Paste at (0, 0)
+        controller.open(
+            fieldId = "tok_empty",
+            title = "API Token",
+            initialText = "",
+            isSecret = true,
+            inputMode = ConsoleKeyboardInputMode.SECRET_TOKEN,
+            onTextChanged = {}
+        )
+        assertEquals(0, controller.state.value.focusedRow)
+        assertEquals(0, controller.state.value.focusedCol)
+
+        // Non-empty SECRET_TOKEN focuses 'q' at (2, 0)
+        controller.open(
+            fieldId = "tok_filled",
+            title = "API Token",
+            initialText = "abc",
+            isSecret = true,
+            inputMode = ConsoleKeyboardInputMode.SECRET_TOKEN,
+            onTextChanged = {}
+        )
+        assertEquals(2, controller.state.value.focusedRow)
+        assertEquals(0, controller.state.value.focusedCol)
+
+        // NUMERIC_ID focuses center '5' at (2, 1) and ignores Space, Shift, and Symbols
+        controller.open(
+            fieldId = "ra_id",
+            title = "RA Game ID",
+            initialText = "",
+            inputMode = ConsoleKeyboardInputMode.NUMERIC_ID,
+            onTextChanged = {}
+        )
+        assertEquals(2, controller.state.value.focusedRow)
+        assertEquals(1, controller.state.value.focusedCol)
+
+        controller.handleCommand(ControllerCommand.CONFIRM) // '5'
+        assertEquals("5", controller.state.value.text)
+
+        controller.handleCommand(ControllerCommand.ACTION_Y)
+        controller.handleCommand(ControllerCommand.TRIGGER_L2)
+        controller.handleCommand(ControllerCommand.TRIGGER_R2)
+        assertEquals(3, boundaries)
+        assertEquals("5", controller.state.value.text)
+        assertEquals(ConsoleKeyboardShiftMode.LOWER, controller.state.value.shiftMode)
+        assertEquals(ConsoleKeyboardKeySet.LETTERS, controller.state.value.keySet)
+
+        // Move down to '2' and confirm, then X backspaces
+        controller.handleCommand(ControllerCommand.MOVE_DOWN)
+        controller.handleCommand(ControllerCommand.CONFIRM)
+        assertEquals("52", controller.state.value.text)
+        controller.handleCommand(ControllerCommand.ACTION_X)
+        assertEquals("5", controller.state.value.text)
     }
 
     @Test

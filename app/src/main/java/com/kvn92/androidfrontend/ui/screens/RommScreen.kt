@@ -61,6 +61,7 @@ import com.kvn92.androidfrontend.ui.theme.ConsolePlatformPalette
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
 import com.kvn92.androidfrontend.ui.theme.LocalConsoleTheme
 import com.kvn92.androidfrontend.ui.theme.LocalPlatformStyle
+import com.kvn92.androidfrontend.viewmodel.ConsoleKeyboardInputMode
 import com.kvn92.androidfrontend.viewmodel.RommUiState
 import com.kvn92.androidfrontend.viewmodel.ServiceLoginFocusSlot
 
@@ -97,9 +98,11 @@ fun RommScreen(
             primaryFieldPlaceholder = "https://romm.example.com",
             primaryFieldIcon = Icons.Rounded.Cloud,
             initialPrimaryValue = uiState.serverUrl,
+            primaryKeyboardMode = ConsoleKeyboardInputMode.SERVER_URL,
             secretFieldLabel = "Client API Token",
             secretFieldPlaceholder = "Paste your read-only RomM token",
             secretFieldIcon = Icons.Rounded.Key,
+            secretKeyboardMode = ConsoleKeyboardInputMode.SECRET_TOKEN,
             setupHint = "Tip: Generate a read-only token in RomM → Settings → API Tokens.",
             connectButtonLabel = "Connect Server",
             accentColor = accent,

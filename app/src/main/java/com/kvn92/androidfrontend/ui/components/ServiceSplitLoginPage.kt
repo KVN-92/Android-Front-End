@@ -60,6 +60,7 @@ import com.kvn92.androidfrontend.ui.theme.CollectorDisplayFontFamily
 import com.kvn92.androidfrontend.ui.theme.CollectorHudMonoFontFamily
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
 import com.kvn92.androidfrontend.ui.theme.LocalConsoleTheme
+import com.kvn92.androidfrontend.viewmodel.ConsoleKeyboardInputMode
 import com.kvn92.androidfrontend.viewmodel.ServiceLoginFocusSlot
 
 /**
@@ -84,6 +85,8 @@ fun ServiceSplitLoginPage(
     secretFieldLabel: String,
     secretFieldPlaceholder: String,
     secretFieldIcon: ImageVector,
+    primaryKeyboardMode: ConsoleKeyboardInputMode = ConsoleKeyboardInputMode.GENERAL,
+    secretKeyboardMode: ConsoleKeyboardInputMode = ConsoleKeyboardInputMode.SECRET_TOKEN,
     setupHint: String,
     connectButtonLabel: String,
     accentColor: Color,
@@ -346,6 +349,7 @@ fun ServiceSplitLoginPage(
                         },
                         placeholder = primaryFieldPlaceholder,
                         keyboardTitle = primaryFieldLabel,
+                        keyboardMode = primaryKeyboardMode,
                         accentColor = accentColor,
                         controllerFocused = primaryFocused,
                         openKeyboardPulse = primaryKeyboardPulse,
@@ -405,6 +409,7 @@ fun ServiceSplitLoginPage(
                             },
                             placeholder = secretFieldPlaceholder,
                             keyboardTitle = secretFieldLabel,
+                            keyboardMode = secretKeyboardMode,
                             accentColor = accentColor,
                             controllerFocused = secretFocused,
                             openKeyboardPulse = secretKeyboardPulse,

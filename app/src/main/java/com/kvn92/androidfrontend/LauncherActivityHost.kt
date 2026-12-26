@@ -318,6 +318,7 @@ fun BoundCompanionSurface(
                     controller = container.consoleKeyboardController,
                     accentColor = kbAccent,
                     compact = true,
+                    fullScreen = true,
                     uiSoundPack = settingsState.preferences.uiSoundPack,
                     uiSfxVolume = settingsState.preferences.uiSfxVolume,
                     systemVolumeStep = systemStatus.mediaVolumeStep,
