@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [v0.1.0-alpha.23] - 2026-12-25
+
+- **First-try emulator game switching:** Automatically closes tracked background emulators before launching a different game (using Android's normal install-time background-close permission — zero manual user toggles required), keeps RetroArch's native process safe by omitting `CLEAR_TASK`, and automatically follows through on the same press if device firmware blocks background closing and RetroArch triggers its internal warm self-exit.
+- **Home screen Suspend & Resume:** Pressing **Home** during a game suspends it onto a dedicated **Suspended Game** card in the top row of the Home screen with artwork, elapsed session time, **A Resume**, and **X Close** actions (saving earned play time without double-counting on resume); pressing **Home** while in Settings, Search, or a console folder returns to the main Home screen first, and pressing **Home** again from the main Home screen jumps straight back into the suspended game; quitting from inside an emulator clears the suspended card automatically.
+- **Paused library badge & Close Running Game menu option:** Marks suspended games with a **PAUSED** badge on library tiles and places **Close Running Game** at the top of Game Options (**X** on regular tiles still opens Game Options so games are never closed by accident).
+
 ## [v0.1.0-alpha.17] - 2026-12-24
 
 - **Borderless collapsible Settings rail & reorganized 6-category menu:** Replaced the boxed Settings rail with a flush-left transparent rail (`30%` expanded → `10%` icon-only on `A`, `B` expands back) separated by a crisp `2dp` vertical divider, reorganized all 43 settings into **Appearance & Audio**, **Display & Controls**, **Library & Emulators**, **Cloud & Services**, **Backups & Saves**, and **System & Updates**, removed boxes and per-row icons from the right pane, added icon-led uppercase accent sub-category headers with `1dp` fading underlines, and added full-width tinted focus rows with enlarged pop-out titles, focus-only expanded descriptions, and borderless inline controls.

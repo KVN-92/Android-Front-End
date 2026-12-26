@@ -64,6 +64,9 @@ class MainActivity : ComponentActivity() {
     private var pendingLocalArtTarget: Pair<String, LocalArtSlot>? = null
     private var pendingVideoSnapGameId: String? = null
     private var isMediaReceiverRegistered: Boolean = false
+    private var isActivityResumedInForeground: Boolean = false
+    private var hasWindowFocusNow: Boolean = false
+    private var pendingHomeReturnFromBackground: Boolean = false
 
     private val sdCardStateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -230,6 +233,16 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        container.emulatorLauncher.setHostForegroundChecker {
+            isActivityResumedInForeground && hasWindowFocusNow
+        }
+        if (savedInstanceState == null &&
+            intent?.hasCategory(Intent.CATEGORY_HOME) == true &&
+            container.playSessionTracker.activeSession.value != null
+        ) {
+            pendingHomeReturnFromBackground = true
+        }
 
         immersiveModeEnabled = container.settingsViewModel.uiState.value.preferences.immersiveModeEnabled
         ImmersiveModeController.apply(window, immersiveModeEnabled)
@@ -483,9 +496,30 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        val isHomeIntent = intent.hasCategory(Intent.CATEGORY_HOME)
-        if (isHomeIntent) {
-            container.sessionCoordinator.requestHomeRestore("Hardware Home Intent")
+        val isHomeOrLauncher = intent.hasCategory(Intent.CATEGORY_HOME) ||
+            intent.hasCategory(Intent.CATEGORY_LAUNCHER) ||
+            intent.action == Intent.ACTION_MAIN
+        val wasInForeground = isActivityResumedInForeground &&
+            container.playSessionTracker.activeSession.value == null
+        if (isHomeOrLauncher) {
+            if (!wasInForeground) {
+                pendingHomeReturnFromBackground = true
+                lifecycleScope.launch(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                    val minutes = container.playSessionTracker.suspendActiveSessionIfAny()
+                    if (minutes > 0) {
+                        container.sessionCoordinator.postMessage("Suspended — saved +${minutes}m play time.")
+                    }
+                    container.sessionCoordinator.handleHomeButtonPress(
+                        wasAlreadyInLauncherForeground = false,
+                        reason = "Hardware Home Intent"
+                    )
+                }
+            } else if (intent.hasCategory(Intent.CATEGORY_HOME)) {
+                container.sessionCoordinator.handleHomeButtonPress(
+                    wasAlreadyInLauncherForeground = true,
+                    reason = "Home Pressed In Launcher"
+                )
+            }
         } else {
             ensureCompanion("Activity NewIntent", forceRestore = false)
         }
@@ -531,12 +565,25 @@ class MainActivity : ComponentActivity() {
         container.onStorageAccessRefreshed()
         container.appsViewModel.refreshInstalledApps()
         container.refreshEmulatorProfiles()
+        val returnedViaHome = pendingHomeReturnFromBackground
+        pendingHomeReturnFromBackground = false
         lifecycleScope.launch {
-            val minutes = container.playSessionTracker.finishActiveSessionIfAny()
-            if (minutes > 0) {
-                container.sessionCoordinator.postMessage("Saved +${minutes}m play time.")
+            if (returnedViaHome) {
+                val minutes = container.playSessionTracker.suspendActiveSessionIfAny()
+                if (minutes > 0) {
+                    container.sessionCoordinator.postMessage("Suspended — saved +${minutes}m play time.")
+                }
+                container.libraryViewModel.focusSuspendedGameOnHomeIfPresent()
+            } else if (container.playSessionTracker.activeSession.value != null) {
+                val minutes = container.playSessionTracker.finishActiveSessionIfAny(
+                    clearSuspendedIfActivePresent = true
+                )
+                if (minutes > 0) {
+                    container.sessionCoordinator.postMessage("Saved +${minutes}m play time.")
+                }
             }
         }
+        isActivityResumedInForeground = true
         applyOrientationPolicy()
         if (container.dualScreenEngine.state.value.activeMode == ActiveScreenMode.REAL_DUAL_DISPLAY) {
             ensureCompanion("MainActivity Resume", forceRestore = false)
@@ -545,6 +592,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        hasWindowFocusNow = hasFocus
         if (hasFocus) {
             ImmersiveModeController.reapplySystemBarsIfNeeded(window, immersiveModeEnabled)
         } else {
@@ -554,6 +602,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
+        isActivityResumedInForeground = false
+        container.emulatorLauncher.notifyHostActivityPaused()
         container.emulatorLauncher.setForegroundActivityStarter(null)
         container.onLauncherPaused()
         container.inputRouter.cancelAxisRepeat()

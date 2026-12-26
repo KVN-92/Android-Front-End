@@ -35,9 +35,228 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.kvn92.androidfrontend.data.model.GameItem
+import com.kvn92.androidfrontend.data.model.SuspendedGameSession
 import com.kvn92.androidfrontend.ui.theme.ConsolePlatformPalette
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
 import com.kvn92.androidfrontend.ui.theme.LocalConsoleTheme
+
+/**
+ * Suspended active game card sharing the 72.dp top row on Library landing.
+ * Shows artwork, elapsed session time, live paused indicator, and interactive A Resume / X Close pills.
+ */
+@Composable
+fun SuspendedGameBannerCard(
+    suspended: SuspendedGameSession,
+    focused: Boolean,
+    onResumeClick: () -> Unit,
+    onCloseClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    height: Dp = 72.dp
+) {
+    val style = ConsolePlatformPalette.forConsoleId(suspended.consoleId)
+    val theme = LocalConsoleTheme.current
+    val elapsedLabel = formatSessionDurationCompact(suspended.sessionElapsedMs)
+
+    FocusFrame(
+        focused = focused,
+        onClick = onResumeClick,
+        modifier = modifier,
+        cornerRadius = 12.dp,
+        accentColor = LauncherColors.StatusGreen,
+        surfaceColor = theme.glassSurface
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(height)
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(
+                            LauncherColors.StatusGreen.copy(alpha = 0.24f),
+                            theme.surfaceVariant,
+                            style.primaryAccent.copy(alpha = 0.22f)
+                        )
+                    )
+                )
+        ) {
+            if (!suspended.artUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = suspended.artUrl,
+                    contentDescription = suspended.gameTitle,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = 0.92f }
+                )
+            } else {
+                ConsoleHardwareEmblem(
+                    consoleId = suspended.consoleId,
+                    primaryAccent = style.primaryAccent,
+                    secondaryAccent = style.secondaryAccent,
+                    strokeAlpha = if (focused) 0.58f else 0.36f,
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 10.dp)
+                        .size(width = 72.dp, height = 48.dp)
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                Color.Black.copy(alpha = 0.86f),
+                                Color.Black.copy(alpha = 0.62f),
+                                Color.Black.copy(alpha = 0.42f)
+                            )
+                        )
+                    )
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                Color.Black.copy(alpha = 0.62f)
+                            )
+                        )
+                    )
+            )
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 9.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(Color.Black.copy(alpha = 0.68f))
+                                .border(0.8.dp, style.primaryAccent.copy(alpha = 0.62f), RoundedCornerShape(4.dp))
+                                .padding(horizontal = 4.dp, vertical = 1.dp)
+                        ) {
+                            Text(
+                                text = style.monogram,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, fontWeight = FontWeight.Bold),
+                                color = style.primaryAccent,
+                                maxLines = 1
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(Color.Black.copy(alpha = 0.72f))
+                                .border(0.8.dp, LauncherColors.StatusGreen.copy(alpha = 0.75f), RoundedCornerShape(999.dp))
+                                .padding(horizontal = 5.dp, vertical = 1.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(5.dp)
+                                    .clip(CircleShape)
+                                    .background(LauncherColors.StatusGreen)
+                            )
+                            Text(
+                                text = "SUSPENDED",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, fontWeight = FontWeight.Bold),
+                                color = LauncherColors.StatusGreen,
+                                maxLines = 1
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = elapsedLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp),
+                        color = LauncherColors.TextSecondary,
+                        maxLines = 1
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Bottom
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 6.dp)
+                    ) {
+                        if (!suspended.clearLogoUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = suspended.clearLogoUrl,
+                                contentDescription = suspended.gameTitle,
+                                contentScale = ContentScale.Fit,
+                                alignment = Alignment.CenterStart,
+                                modifier = Modifier
+                                    .height(24.dp)
+                                    .widthIn(max = 136.dp)
+                            )
+                        } else {
+                            Text(
+                                text = suspended.gameTitle,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = LauncherColors.TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(Color.Black.copy(alpha = 0.68f))
+                                .border(0.8.dp, LauncherColors.StatusGreen.copy(alpha = 0.65f), RoundedCornerShape(999.dp))
+                                .consoleClickable(onClick = onResumeClick)
+                                .padding(horizontal = 5.dp, vertical = 2.dp)
+                        ) {
+                            ControllerGlyph(
+                                button = "A",
+                                actionLabel = "Resume",
+                                tint = LauncherColors.StatusGreen
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(Color.Black.copy(alpha = 0.68f))
+                                .border(0.8.dp, Color(0xFFFB7185).copy(alpha = 0.65f), RoundedCornerShape(999.dp))
+                                .consoleClickable(onClick = onCloseClick)
+                                .padding(horizontal = 5.dp, vertical = 2.dp)
+                        ) {
+                            ControllerGlyph(
+                                button = "X",
+                                actionLabel = "Close",
+                                tint = Color(0xFFFB7185)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
 /**
  * Landscape quick-resume card rendered in the 4-slot Continue Playing row on Library landing.
@@ -208,4 +427,17 @@ private fun formatPlayTimeCompact(minutes: Int): String? {
     val h = minutes / 60
     val m = minutes % 60
     return if (h > 0) "${h}h ${m}m" else "${m}m"
+}
+
+private fun formatSessionDurationCompact(elapsedMs: Long): String {
+    val totalSeconds = (elapsedMs / 1_000L).coerceAtLeast(0L)
+    val totalMinutes = totalSeconds / 60L
+    val hours = totalMinutes / 60L
+    val minutes = totalMinutes % 60L
+    val seconds = totalSeconds % 60L
+    return when {
+        hours > 0L -> "${hours}h ${minutes}m"
+        totalMinutes > 0L -> "${totalMinutes}m"
+        else -> "${seconds}s"
+    }
 }

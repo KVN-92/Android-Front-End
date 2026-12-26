@@ -12,6 +12,7 @@ import com.kvn92.androidfrontend.core.system.EmulatorLaunchResult
 import com.kvn92.androidfrontend.core.system.EmulatorLauncher
 import com.kvn92.androidfrontend.core.system.EmulatorOptimizationMode
 import com.kvn92.androidfrontend.core.system.EmulatorPresetCatalog
+import com.kvn92.androidfrontend.core.system.EmulatorSessionSwitchPolicy
 import com.kvn92.androidfrontend.core.system.InstalledAppInfo
 import com.kvn92.androidfrontend.core.system.LibraryQueryEngine
 import com.kvn92.androidfrontend.core.system.MultiDiscGrouper
@@ -56,6 +57,7 @@ import com.kvn92.androidfrontend.data.model.PreferredAppScreen
 import com.kvn92.androidfrontend.data.model.RaHashVerificationStatus
 import com.kvn92.androidfrontend.data.model.RomRaVerificationResult
 import com.kvn92.androidfrontend.data.model.SmartCollectionType
+import com.kvn92.androidfrontend.data.model.SuspendedGameSession
 import com.kvn92.androidfrontend.data.model.buildGameQuickDrawerRows
 import com.kvn92.androidfrontend.data.remote.impl.HttpRetroAchievementsClient
 import com.kvn92.androidfrontend.data.remote.impl.HttpRommClient
@@ -89,6 +91,7 @@ sealed interface LibraryUiEffect {
 
 data class LibraryUiState(
     val consoles: List<ConsoleInfo> = emptyList(),
+    val suspendedSession: SuspendedGameSession? = null,
     val continuePlayingGames: List<GameItem> = emptyList(),
     val selectedConsole: ConsoleInfo? = null,
     val selectedSmartCollection: SmartCollectionType? = null,
@@ -215,7 +218,8 @@ class LibraryViewModel(
                 preferencesDataSource.preferencesFlow,
                 emulatorProfileDao.observeAll(),
                 collectionsFlow,
-                appStorageManager.storageState
+                appStorageManager.storageState,
+                playSessionTracker.suspendedSession
             ) { values ->
                 @Suppress("UNCHECKED_CAST")
                 val dbConsoles = values[0] as List<com.kvn92.androidfrontend.data.local.entity.ConsoleEntity>
@@ -233,6 +237,7 @@ class LibraryViewModel(
                 val profiles = values[3] as List<com.kvn92.androidfrontend.data.local.entity.EmulatorProfileEntity>
                 @Suppress("UNCHECKED_CAST")
                 val collections = values[4] as List<GameCollection>
+                val suspended = values[6] as SuspendedGameSession?
 
                 allProfiles = profiles.map { it.toModel() }
                 val hasScanned = dbConsoles.isNotEmpty() || dbGames.isNotEmpty()
@@ -240,7 +245,12 @@ class LibraryViewModel(
                 val games = dbGames.map { it.toModel() }
 
                 allGames = games
-                val continuePlaying = LibraryQueryEngine.resolveContinuePlaying(games, maxItems = 4)
+                val continuePlayingRaw = LibraryQueryEngine.resolveContinuePlaying(games, maxItems = 4)
+                val continuePlaying = if (suspended != null) {
+                    continuePlayingRaw.filterNot { it.id == suspended.gameId }.take(3)
+                } else {
+                    continuePlayingRaw
+                }
                 val raTrackedIds = computeRaTrackedIds(games)
                 latestRaTrackedGameIds = raTrackedIds
                 latestMasteredGameIds = computeMasteredGameIds(games)
@@ -283,14 +293,16 @@ class LibraryViewModel(
                 val nextLandingSection = when {
                     !didAutoSelectInitialLanding && (consoles.isNotEmpty() || games.isNotEmpty()) -> {
                         didAutoSelectInitialLanding = true
-                        if (continuePlaying.isNotEmpty()) {
-                            LibraryLandingSection.CONTINUE_PLAYING
-                        } else {
-                            LibraryLandingSection.CONSOLE_DECKS
+                        when {
+                            suspended != null -> LibraryLandingSection.SUSPENDED_GAME
+                            continuePlaying.isNotEmpty() -> LibraryLandingSection.CONTINUE_PLAYING
+                            else -> LibraryLandingSection.CONSOLE_DECKS
                         }
                     }
+                    current.landingSection == LibraryLandingSection.SUSPENDED_GAME && suspended == null ->
+                        if (continuePlaying.isNotEmpty()) LibraryLandingSection.CONTINUE_PLAYING else LibraryLandingSection.CONSOLE_DECKS
                     current.landingSection == LibraryLandingSection.CONTINUE_PLAYING && continuePlaying.isEmpty() ->
-                        LibraryLandingSection.CONSOLE_DECKS
+                        if (suspended != null) LibraryLandingSection.SUSPENDED_GAME else LibraryLandingSection.CONSOLE_DECKS
                     else -> current.landingSection
                 }
                 val (menuEmuOptions, menuCores) = buildMenuEmulatorOptions(menuGame)
@@ -312,6 +324,7 @@ class LibraryViewModel(
 
                 current.copy(
                     consoles = consoles,
+                    suspendedSession = suspended,
                     continuePlayingGames = continuePlaying,
                     selectedConsole = selectedConsole,
                     selectedCustomCollection = selectedCustom,
@@ -428,6 +441,80 @@ class LibraryViewModel(
 
     override fun onHubActivated() {
         publishCurrentFocus()
+    }
+
+    override fun onReturnFromExternalAppToHome() {
+        val suspended = playSessionTracker.suspendedSession.value ?: _uiState.value.suspendedSession
+        _uiState.update { current ->
+            val targetSection = when {
+                suspended != null -> LibraryLandingSection.SUSPENDED_GAME
+                current.continuePlayingGames.isNotEmpty() -> LibraryLandingSection.CONTINUE_PLAYING
+                else -> LibraryLandingSection.CONSOLE_DECKS
+            }
+            current.copy(
+                suspendedSession = suspended,
+                selectedConsole = null,
+                selectedSmartCollection = null,
+                selectedCustomCollection = null,
+                gamesInConsole = emptyList(),
+                collectionApps = emptyList(),
+                isBatchMode = false,
+                selectedBatchGameIds = emptySet(),
+                actionMenuGame = null,
+                actionDrawerTab = ActionDrawerTab.QUICK,
+                actionDrawerFocusedIndex = 0,
+                activeTextEditField = null,
+                discPickerGame = null,
+                discPickerOptions = emptyList(),
+                discPickerFocusedIndex = 0,
+                showCreateCollectionDialog = false,
+                launchError = null,
+                nonRaLaunchWarning = null,
+                alphabetBar = AlphabetBarState(),
+                landingSection = targetSection,
+                topSectionRow = if (targetSection == LibraryLandingSection.CONSOLE_DECKS) 1 else 0
+            )
+        }
+        publishCurrentFocus()
+    }
+
+    fun focusSuspendedGameOnHomeIfPresent() {
+        val suspended = playSessionTracker.suspendedSession.value ?: return
+        _uiState.update { current ->
+            if (current.isInDetailView) {
+                current.copy(suspendedSession = suspended)
+            } else {
+                current.copy(
+                    suspendedSession = suspended,
+                    landingSection = LibraryLandingSection.SUSPENDED_GAME,
+                    topSectionRow = 0
+                )
+            }
+        }
+        publishCurrentFocus()
+    }
+
+    override fun onHomePressedAtRootHub(): Boolean {
+        val state = _uiState.value
+        val hasLibrarySubViewOrOverlay = state.isInDetailView ||
+            state.actionMenuGame != null ||
+            state.discPickerGame != null ||
+            state.showCreateCollectionDialog ||
+            state.activeTextEditField != null ||
+            state.launchError != null ||
+            state.nonRaLaunchWarning != null ||
+            state.isBatchMode
+        if (hasLibrarySubViewOrOverlay) {
+            onReturnFromExternalAppToHome()
+            haptics.back()
+            return true
+        }
+        val suspended = playSessionTracker.suspendedSession.value ?: state.suspendedSession
+        if (EmulatorSessionSwitchPolicy.canResumeOnSecondHomePress(suspended, System.currentTimeMillis())) {
+            resumeSuspendedGame()
+            return true
+        }
+        return suspended != null
     }
 
     override fun onBack(): Boolean {
@@ -638,7 +725,8 @@ class LibraryViewModel(
             val rows = buildGameQuickDrawerRows(
                 discCount = discCount,
                 hasRetroArchCores = state.availableRetroArchCoresForMenu.isNotEmpty(),
-                collectionIds = state.collections.map { it.id }
+                collectionIds = state.collections.map { it.id },
+                isSuspended = state.suspendedSession?.gameId == game.id
             )
             val maxIdx = (rows.size - 1).coerceAtLeast(0)
             val idx = state.actionDrawerFocusedIndex.coerceIn(0, maxIdx)
@@ -715,6 +803,7 @@ class LibraryViewModel(
         state: LibraryUiState
     ) {
         when (row) {
+            GameQuickDrawerRow.CloseRunningGame -> closeSuspendedGame()
             GameQuickDrawerRow.Play -> launchGameFromMenu(game)
             GameQuickDrawerRow.ChooseDisc -> openDiscPicker(game)
             GameQuickDrawerRow.Favorite -> toggleFavorite(game)
@@ -763,15 +852,53 @@ class LibraryViewModel(
         val cols = ConsoleDecksLayoutMath.COLUMNS
 
         when (state.landingSection) {
+            LibraryLandingSection.SUSPENDED_GAME -> {
+                if (state.suspendedSession == null) {
+                    val fallback = if (continueCount > 0) {
+                        LibraryLandingSection.CONTINUE_PLAYING
+                    } else {
+                        LibraryLandingSection.CONSOLE_DECKS
+                    }
+                    switchLandingSection(fallback)
+                    return
+                }
+                when (command) {
+                    ControllerCommand.MOVE_LEFT,
+                    ControllerCommand.MOVE_UP -> haptics.boundaryThud()
+                    ControllerCommand.MOVE_RIGHT -> {
+                        if (continueCount > 0) {
+                            _uiState.update { it.copy(focusedContinueIndex = 0) }
+                            switchLandingSection(LibraryLandingSection.CONTINUE_PLAYING)
+                        } else {
+                            haptics.boundaryThud()
+                        }
+                    }
+                    ControllerCommand.MOVE_DOWN -> switchLandingSection(LibraryLandingSection.COLLECTIONS)
+                    ControllerCommand.CONFIRM -> resumeSuspendedGame()
+                    else -> Unit
+                }
+            }
+
             LibraryLandingSection.CONTINUE_PLAYING -> {
                 if (continueCount == 0) {
-                    switchLandingSection(LibraryLandingSection.CONSOLE_DECKS)
+                    val fallback = if (state.suspendedSession != null) {
+                        LibraryLandingSection.SUSPENDED_GAME
+                    } else {
+                        LibraryLandingSection.CONSOLE_DECKS
+                    }
+                    switchLandingSection(fallback)
                     return
                 }
                 val idx = state.focusedContinueIndex.coerceIn(0, continueCount - 1)
                 when (command) {
                     ControllerCommand.MOVE_LEFT -> {
-                        if (idx <= 0) haptics.boundaryThud() else {
+                        if (idx <= 0) {
+                            if (state.suspendedSession != null) {
+                                switchLandingSection(LibraryLandingSection.SUSPENDED_GAME)
+                            } else {
+                                haptics.boundaryThud()
+                            }
+                        } else {
                             _uiState.update { it.copy(focusedContinueIndex = idx - 1) }
                             haptics.tick()
                             publishCurrentFocus()
@@ -816,10 +943,10 @@ class LibraryViewModel(
                         }
                     }
                     ControllerCommand.MOVE_UP -> {
-                        if (continueCount > 0) {
-                            switchLandingSection(LibraryLandingSection.CONTINUE_PLAYING)
-                        } else {
-                            haptics.boundaryThud()
+                        when {
+                            state.suspendedSession != null -> switchLandingSection(LibraryLandingSection.SUSPENDED_GAME)
+                            continueCount > 0 -> switchLandingSection(LibraryLandingSection.CONTINUE_PLAYING)
+                            else -> haptics.boundaryThud()
                         }
                     }
                     ControllerCommand.MOVE_DOWN -> {
@@ -933,6 +1060,7 @@ class LibraryViewModel(
                     cycleSort()
                 } else {
                     val sections = buildList {
+                        if (state.suspendedSession != null) add(LibraryLandingSection.SUSPENDED_GAME)
                         if (state.continuePlayingGames.isNotEmpty()) add(LibraryLandingSection.CONTINUE_PLAYING)
                         add(LibraryLandingSection.COLLECTIONS)
                         add(LibraryLandingSection.CONSOLE_DECKS)
@@ -947,6 +1075,7 @@ class LibraryViewModel(
                     cycleFilter()
                 } else {
                     val sections = buildList {
+                        if (state.suspendedSession != null) add(LibraryLandingSection.SUSPENDED_GAME)
                         if (state.continuePlayingGames.isNotEmpty()) add(LibraryLandingSection.CONTINUE_PLAYING)
                         add(LibraryLandingSection.COLLECTIONS)
                         add(LibraryLandingSection.CONSOLE_DECKS)
@@ -982,6 +1111,7 @@ class LibraryViewModel(
             ControllerCommand.ACTION_X -> {
                 if (!state.isInDetailView) {
                     when (state.landingSection) {
+                        LibraryLandingSection.SUSPENDED_GAME -> closeSuspendedGame()
                         LibraryLandingSection.CONTINUE_PLAYING -> {
                             val game = state.continuePlayingGames.getOrNull(state.focusedContinueIndex) ?: return
                             openGameActionMenu(game)
@@ -1009,6 +1139,10 @@ class LibraryViewModel(
                 if (state.isInDetailView) {
                     val game = state.gamesInConsole.getOrNull(state.focusedIndex) ?: return
                     toggleFavorite(game)
+                } else if (state.landingSection == LibraryLandingSection.SUSPENDED_GAME) {
+                    val suspended = state.suspendedSession ?: return
+                    val game = allGames.firstOrNull { it.id == suspended.gameId } ?: return
+                    openGameActionMenu(game)
                 } else if (state.landingSection == LibraryLandingSection.CONTINUE_PLAYING) {
                     val game = state.continuePlayingGames.getOrNull(state.focusedContinueIndex) ?: return
                     toggleFavorite(game)
@@ -1873,6 +2007,10 @@ class LibraryViewModel(
     }
 
     private fun activateOrPickDisc(game: GameItem) {
+        if (playSessionTracker.suspendedSession.value?.gameId == game.id) {
+            resumeSuspendedGame()
+            return
+        }
         val discs = MultiDiscGrouper.decodeDiscs(game.discUrisJson)
         if (discs.size >= 2) {
             _uiState.update {
@@ -1886,6 +2024,114 @@ class LibraryViewModel(
         } else {
             launchGame(game)
         }
+    }
+
+    fun resumeSuspendedGame() {
+        val suspended = playSessionTracker.suspendedSession.value ?: _uiState.value.suspendedSession ?: return
+        val game = allGames.firstOrNull { it.id == suspended.gameId } ?: return
+        if (_uiState.value.actionMenuGame != null) {
+            dismissGameActionMenu()
+        }
+        if (ignitionJob?.isActive == true) return
+        _uiState.update { it.copy(launchError = null, nonRaLaunchWarning = null) }
+        haptics.confirm()
+        ignitionJob = viewModelScope.launch {
+            when (
+                val result = emulatorLauncher.launchGame(
+                    game = game,
+                    overrideRomUri = suspended.romUri,
+                    suspendedSession = suspended,
+                    trackedOpenPackages = playSessionTracker.trackedOpenEmulatorPackages.value
+                )
+            ) {
+                is EmulatorLaunchResult.Launched -> {
+                    playSessionTracker.onGameLaunched(
+                        game = game,
+                        emulatorLabel = result.emulatorName,
+                        emulatorPackageName = result.packageName,
+                        romUri = result.romUri ?: suspended.romUri,
+                        retroArchCore = result.retroArchCore ?: suspended.retroArchCore,
+                        isResume = true
+                    )
+                    coordinator.postMessage("Resuming ${game.displayTitle}...")
+                }
+                is EmulatorLaunchResult.OpenedAppFallback -> {
+                    playSessionTracker.onGameLaunched(
+                        game = game,
+                        emulatorLabel = result.emulatorName,
+                        emulatorPackageName = result.packageName,
+                        romUri = suspended.romUri,
+                        retroArchCore = suspended.retroArchCore,
+                        isResume = true
+                    )
+                    coordinator.postMessage(result.tipMessage)
+                }
+                is EmulatorLaunchResult.NotInstalled -> {
+                    haptics.boundaryThud()
+                    _uiState.update {
+                        it.copy(
+                            launchError = GameLaunchErrorState(
+                                game = game,
+                                overrideRomUri = suspended.romUri,
+                                emulatorName = result.suggestedEmulators.firstOrNull(),
+                                packageName = null,
+                                headline = "Emulator Not Installed",
+                                reason = "Install ${result.suggestedEmulators.joinToString(" / ")} to play ${result.consoleName} games, or choose another installed emulator.",
+                                technicalDetail = "Console: ${result.consoleName}\nSuggested: ${result.suggestedEmulators.joinToString(", ")}",
+                                canOpenAppDirectly = false,
+                                focusedActionIndex = 0
+                            )
+                        )
+                    }
+                }
+                is EmulatorLaunchResult.Failed -> {
+                    haptics.boundaryThud()
+                    _uiState.update {
+                        it.copy(
+                            launchError = GameLaunchErrorState(
+                                game = game,
+                                overrideRomUri = suspended.romUri,
+                                emulatorName = result.emulatorName,
+                                packageName = result.packageName,
+                                headline = "Could Not Launch Game",
+                                reason = result.message,
+                                technicalDetail = result.technicalDetail,
+                                canOpenAppDirectly = result.canOpenAppDirectly,
+                                focusedActionIndex = 0
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun closeSuspendedGame() {
+        val suspended = playSessionTracker.suspendedSession.value ?: _uiState.value.suspendedSession ?: return
+        if (_uiState.value.actionMenuGame != null) {
+            dismissGameActionMenu()
+        }
+        val packagesToClose = playSessionTracker.dismissSuspendedSession() + suspended.emulatorPackageName
+        emulatorLauncher.closeEmulatorPackages(packagesToClose)
+        haptics.back()
+        _uiState.update { current ->
+            val nextLanding = if (current.landingSection == LibraryLandingSection.SUSPENDED_GAME) {
+                if (current.continuePlayingGames.isNotEmpty()) {
+                    LibraryLandingSection.CONTINUE_PLAYING
+                } else {
+                    LibraryLandingSection.CONSOLE_DECKS
+                }
+            } else {
+                current.landingSection
+            }
+            current.copy(
+                suspendedSession = null,
+                landingSection = nextLanding,
+                topSectionRow = if (nextLanding == LibraryLandingSection.CONSOLE_DECKS) 1 else 0
+            )
+        }
+        publishCurrentFocus()
+        coordinator.postMessage("Closed ${suspended.gameTitle}.")
     }
 
     fun launchGameById(gameId: String) {
@@ -2039,6 +2285,39 @@ class LibraryViewModel(
         if (ignitionJob?.isActive == true) return
         _uiState.update { it.copy(launchError = null, nonRaLaunchWarning = null) }
 
+        val activeSuspended = playSessionTracker.suspendedSession.value
+        if (activeSuspended != null &&
+            activeSuspended.gameId == game.id &&
+            (overrideRomUri == null || overrideRomUri == activeSuspended.romUri)
+        ) {
+            viewModelScope.launch {
+                val (effectiveProfile, _) = emulatorLauncher.resolveEffectiveProfileForGame(game)
+                val targetCore = effectiveProfile?.let {
+                    val m = com.kvn92.androidfrontend.core.system.EmulatorLaunchMeta.fromJson(it.extraArgsJson)
+                    if (m.strategy == com.kvn92.androidfrontend.core.system.EmulatorLaunchMeta.STRATEGY_RETROARCH) {
+                        game.overrideRetroArchCore?.takeIf { c -> c.isNotBlank() }
+                            ?: m.retroArchCore?.takeIf { c -> c.isNotBlank() }
+                    } else {
+                        null
+                    }
+                }
+                if (effectiveProfile != null &&
+                    EmulatorSessionSwitchPolicy.shouldResumeSuspendedSession(
+                        suspended = activeSuspended,
+                        gameId = game.id,
+                        targetRomUri = activeSuspended.romUri,
+                        targetPackageName = effectiveProfile.packageName,
+                        targetRetroArchCore = targetCore
+                    )
+                ) {
+                    resumeSuspendedGame()
+                } else {
+                    proceedLaunchGameNow(game, overrideRomUri)
+                }
+            }
+            return
+        }
+
         if (!bypassRaWarning && latestOptimizationMode == EmulatorOptimizationMode.RETRO_ACHIEVEMENTS) {
             viewModelScope.launch {
                 val (effectiveProfile, _) = emulatorLauncher.resolveEffectiveProfileForGame(game)
@@ -2127,10 +2406,30 @@ class LibraryViewModel(
 
         ignitionJob = viewModelScope.launch {
             try {
+                // Close any previously suspended/background emulators immediately so Android has
+                // the full ignition animation window to finish reaping dying native processes.
+                val priorPackages = playSessionTracker.dismissSuspendedSession()
+                if (priorPackages.isNotEmpty()) {
+                    emulatorLauncher.closeEmulatorPackages(priorPackages)
+                }
                 delay(if (latestReduceMotion) 120L else 340L)
-                when (val result = emulatorLauncher.launchGame(game, overrideRomUri)) {
+                when (
+                    val result = emulatorLauncher.launchGame(
+                        game = game,
+                        overrideRomUri = overrideRomUri,
+                        suspendedSession = null,
+                        trackedOpenPackages = priorPackages
+                    )
+                ) {
                     is EmulatorLaunchResult.Launched -> {
-                        playSessionTracker.onGameLaunched(game, result.emulatorName)
+                        playSessionTracker.onGameLaunched(
+                            game = game,
+                            emulatorLabel = result.emulatorName,
+                            emulatorPackageName = result.packageName,
+                            romUri = result.romUri ?: overrideRomUri ?: game.romUri,
+                            retroArchCore = result.retroArchCore,
+                            isResume = result.wasResumed
+                        )
                         coordinator.postMessage("Launching ${game.displayTitle} in ${result.emulatorName}...")
                     }
                     is EmulatorLaunchResult.OpenedAppFallback -> {
@@ -2559,6 +2858,38 @@ class LibraryViewModel(
                             appPackageName = it.shortcut.packageName
                         )
                     }
+                }
+            }
+            state.landingSection == LibraryLandingSection.SUSPENDED_GAME -> {
+                val suspended = state.suspendedSession
+                val game = suspended?.let { s -> allGames.firstOrNull { it.id == s.gameId } }
+                when {
+                    game != null -> {
+                        val consoleName = state.consoles.firstOrNull { c -> c.id == game.consoleId }?.name
+                            ?: game.consoleId.uppercase()
+                        buildGameFocusPreview(game, "$consoleName • Suspended").copy(
+                            badgeText = "PAUSED",
+                            canLaunch = true,
+                            launchTargetId = "game:${game.id}"
+                        )
+                    }
+                    suspended != null -> {
+                        val consoleName = state.consoles.firstOrNull { c -> c.id == suspended.consoleId }?.name
+                            ?: suspended.consoleId.uppercase()
+                        FocusedItemPreview(
+                            hub = LauncherHub.LIBRARY,
+                            title = suspended.gameTitle,
+                            subtitle = "$consoleName • Suspended",
+                            description = "Press A or Home to jump straight back in, or X to close this game.",
+                            badgeText = "PAUSED",
+                            canLaunch = true,
+                            launchTargetId = "game:${suspended.gameId}",
+                            artUrl = suspended.artUrl,
+                            emulatorLabel = suspended.emulatorLabel,
+                            consoleId = suspended.consoleId
+                        )
+                    }
+                    else -> null
                 }
             }
             state.landingSection == LibraryLandingSection.CONTINUE_PLAYING -> {

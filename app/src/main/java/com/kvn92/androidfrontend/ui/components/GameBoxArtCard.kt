@@ -71,7 +71,8 @@ fun GameBoxArtCard(
     footerHeight: Dp = 44.dp,
     tileHeight: Dp = artHeight + footerHeight,
     hasRetroAchievements: Boolean = false,
-    raVerificationStatus: RaHashVerificationStatus? = null
+    raVerificationStatus: RaHashVerificationStatus? = null,
+    isPaused: Boolean = false
 ) {
     val style = ConsolePlatformPalette.forConsoleId(game.consoleId)
     val theme = LocalConsoleTheme.current
@@ -191,8 +192,33 @@ fun GameBoxArtCard(
                     .border(0.75.dp, theme.glassRimLight.copy(alpha = 0.42f), RoundedCornerShape(11.dp))
             )
 
-            // Corner 1 — Top-Left: SD Offline or Cloud pip
-            if (game.isStorageOffline || isCloud) {
+            // Corner 1 — Top-Left: PAUSED badge, SD Offline, or Cloud pip
+            if (isPaused) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(5.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color.Black.copy(alpha = 0.78f))
+                        .border(0.8.dp, LauncherColors.StatusGreen.copy(alpha = 0.78f), RoundedCornerShape(999.dp))
+                        .padding(horizontal = 5.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(5.dp)
+                            .clip(CircleShape)
+                            .background(LauncherColors.StatusGreen)
+                    )
+                    Text(
+                        text = "PAUSED",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, fontWeight = FontWeight.Bold),
+                        color = LauncherColors.StatusGreen,
+                        maxLines = 1
+                    )
+                }
+            } else if (game.isStorageOffline || isCloud) {
                 CornerIconPip(
                     icon = if (game.isStorageOffline) Icons.Rounded.Storage else Icons.Rounded.CloudDownload,
                     contentDescription = if (game.isStorageOffline) "SD Offline" else "Cloud ROM",
