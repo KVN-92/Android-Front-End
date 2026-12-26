@@ -54,49 +54,59 @@ data class EmulatorLaunchMeta(
 }
 
 /**
- * Curated built-in Android emulator presets mapped across all 52 catalog consoles.
+ * Curated Android emulator & deduplicated RetroArch core catalog aligned with:
+ * 1) https://github.com/RJNY/Obtainium-Emulation-Pack (standalone Android emulators + GitHub URLs)
+ * 2) Complete RetroArch & RetroAchievements Core Reference (best cores, RA flags, and RA gotcha notes)
  */
 object EmulatorPresetCatalog {
 
-    private const val PKG_RA64 = "com.retroarch.aarch64"
-    private const val PKG_RA = "com.retroarch"
-    private const val PKG_RA32 = "com.retroarch.ra32"
-    private const val RA_ACTIVITY = "com.retroarch.browser.retroactivity.RetroActivityFuture"
+    const val PKG_RA64 = "com.retroarch.aarch64"
+    const val PKG_RA = "com.retroarch"
+    const val PKG_RA32 = "com.retroarch.ra32"
+    const val RA_ACTIVITY = "com.retroarch.browser.retroactivity.RetroActivityFuture"
 
-    private const val PKG_LEMUROID = "com.swordfish.lemuroid"
+    val RETROARCH_PACKAGES: List<String> = listOf(PKG_RA64, PKG_RA, PKG_RA32)
 
-    private fun retroArchTriple(
-        consoleId: String,
-        coreName: String
-    ): List<EmulatorProfile> = listOf(
-        EmulatorProfile(
-            id = "${consoleId}_ra64",
-            consoleId = consoleId,
-            displayName = "RetroArch 64 ($coreName)",
-            packageName = PKG_RA64,
-            activityName = RA_ACTIVITY,
-            launchAction = "android.intent.action.MAIN",
-            extraArgsJson = EmulatorLaunchMeta(EmulatorLaunchMeta.STRATEGY_RETROARCH, coreName).toJson()
-        ),
-        EmulatorProfile(
-            id = "${consoleId}_ra",
-            consoleId = consoleId,
-            displayName = "RetroArch ($coreName)",
-            packageName = PKG_RA,
-            activityName = RA_ACTIVITY,
-            launchAction = "android.intent.action.MAIN",
-            extraArgsJson = EmulatorLaunchMeta(EmulatorLaunchMeta.STRATEGY_RETROARCH, coreName).toJson()
-        ),
-        EmulatorProfile(
-            id = "${consoleId}_ra32",
-            consoleId = consoleId,
-            displayName = "RetroArch Plus ($coreName)",
-            packageName = PKG_RA32,
-            activityName = RA_ACTIVITY,
-            launchAction = "android.intent.action.MAIN",
-            extraArgsJson = EmulatorLaunchMeta(EmulatorLaunchMeta.STRATEGY_RETROARCH, coreName).toJson()
-        )
+    private val CONSOLES_WITHOUT_RA: Set<String> = setOf(
+        "3ds", "switch", "wiiu", "psvita", "ps3", "windows", "scummvm", "pico8"
     )
+
+    private data class CuratedPresetEntry(
+        val profile: EmulatorProfile,
+        val metadata: EmulatorCatalogMetadata
+    )
+
+    private fun raCore(
+        consoleId: String,
+        coreFileStem: String,
+        coreLabel: String,
+        supportsRa: Boolean = true,
+        isRaBest: Boolean = false,
+        raNote: String? = null,
+        raRank: Int = 20,
+        perfRank: Int = 20
+    ): CuratedPresetEntry {
+        val cleanStem = coreFileStem.trim()
+        return CuratedPresetEntry(
+            profile = EmulatorProfile(
+                id = "${consoleId}_ra_core_${cleanStem.lowercase().replace('-', '_')}",
+                consoleId = consoleId,
+                displayName = coreLabel,
+                packageName = PKG_RA64,
+                activityName = RA_ACTIVITY,
+                launchAction = "android.intent.action.MAIN",
+                extraArgsJson = EmulatorLaunchMeta(EmulatorLaunchMeta.STRATEGY_RETROARCH, cleanStem).toJson()
+            ),
+            metadata = EmulatorCatalogMetadata(
+                supportsRetroAchievements = supportsRa,
+                isRaBestForConsole = isRaBest,
+                raNote = raNote,
+                raRank = raRank,
+                performanceRank = perfRank,
+                downloadUrl = ObtainiumPackParser.RETROARCH_DOWNLOAD_URL
+            )
+        )
+    }
 
     private fun standalone(
         id: String,
@@ -104,410 +114,259 @@ object EmulatorPresetCatalog {
         displayName: String,
         packageName: String,
         activityName: String? = null,
-        strategy: String = EmulatorLaunchMeta.STRATEGY_GENERIC_VIEW
-    ): EmulatorProfile = EmulatorProfile(
-        id = id,
-        consoleId = consoleId,
-        displayName = displayName,
-        packageName = packageName,
-        activityName = activityName,
-        launchAction = "android.intent.action.VIEW",
-        extraArgsJson = EmulatorLaunchMeta(strategy).toJson()
+        strategy: String = EmulatorLaunchMeta.STRATEGY_GENERIC_VIEW,
+        supportsRa: Boolean = false,
+        isRaBest: Boolean = false,
+        raNote: String? = null,
+        raRank: Int = 30,
+        perfRank: Int = 10,
+        downloadUrl: String? = null
+    ): CuratedPresetEntry = CuratedPresetEntry(
+        profile = EmulatorProfile(
+            id = id,
+            consoleId = consoleId,
+            displayName = displayName,
+            packageName = packageName,
+            activityName = activityName,
+            launchAction = "android.intent.action.VIEW",
+            extraArgsJson = EmulatorLaunchMeta(strategy).toJson()
+        ),
+        metadata = EmulatorCatalogMetadata(
+            supportsRetroAchievements = supportsRa,
+            isRaBestForConsole = isRaBest,
+            raNote = raNote,
+            raRank = raRank,
+            performanceRank = perfRank,
+            downloadUrl = downloadUrl
+        )
     )
 
-    // Ordered by preference per console (highest priority first).
-    val allPresets: List<EmulatorProfile> = buildList {
-        // NES & Famicom Disk System
-        addAll(retroArchTriple("nes", "nestopia"))
-        add(standalone("nes_lemuroid", "nes", "Lemuroid", PKG_LEMUROID))
+    private val curatedEntries: List<CuratedPresetEntry> = buildList {
+        // ────────────────────── Nintendo Consoles & Handhelds ──────────────────────
 
-        addAll(retroArchTriple("fds", "nestopia"))
+        // NES / Famicom
+        add(standalone("nes_emu", "nes", "NES.emu", "com.explusalpha.NesEmu", supportsRa = false, raRank = 60, perfRank = 18, downloadUrl = "https://github.com/Rakashazi/emu-ex-plus-alpha"))
+        add(raCore("nes", "mesen", "Mesen", supportsRa = true, isRaBest = true, raNote = "Top NES pick for accuracy & RA; headered ROMs required.", raRank = 1, perfRank = 10))
+        add(raCore("nes", "fceumm", "FCEUmm", supportsRa = true, isRaBest = true, raNote = "Lighter NES core with full RA support; headered ROMs required.", raRank = 2, perfRank = 5))
+        add(raCore("nes", "nestopia", "Nestopia UE", supportsRa = true, raNote = "Compatible fallback core; headered ROMs required for RA.", raRank = 5, perfRank = 8))
 
-        // SNES
-        addAll(retroArchTriple("snes", "snes9x"))
-        add(standalone("snes_lemuroid", "snes", "Lemuroid", PKG_LEMUROID))
+        // Famicom Disk System
+        add(raCore("fds", "mesen", "Mesen", supportsRa = true, isRaBest = true, raNote = "FDS is tracked separately on RA; headered ROMs required.", raRank = 1, perfRank = 10))
+        add(raCore("fds", "fceumm", "FCEUmm", supportsRa = true, isRaBest = true, raNote = "FDS is tracked separately on RA; headered ROMs required.", raRank = 2, perfRank = 5))
 
-        // N64
-        add(
-            standalone(
-                id = "n64_mupen64_fz",
-                consoleId = "n64",
-                displayName = "M64Plus FZ",
-                packageName = "org.mupen64plusae.v3.fzurita",
-                strategy = EmulatorLaunchMeta.STRATEGY_M64PLUS
-            )
-        )
-        add(
-            standalone(
-                id = "n64_mupen64_fz_pro",
-                consoleId = "n64",
-                displayName = "M64Plus FZ Pro",
-                packageName = "org.mupen64plusae.v3.fzurita.pro",
-                strategy = EmulatorLaunchMeta.STRATEGY_M64PLUS
-            )
-        )
-        addAll(retroArchTriple("n64", "mupen64plus_next_gles3"))
-        add(standalone("n64_lemuroid", "n64", "Lemuroid", PKG_LEMUROID))
+        // SNES / Super Famicom
+        add(standalone("snes_snes9x_ex", "snes", "Snes9x EX+", "com.explusalpha.Snes9xPlus", supportsRa = false, raRank = 60, perfRank = 15, downloadUrl = "https://github.com/Rakashazi/emu-ex-plus-alpha"))
+        add(raCore("snes", "bsnes", "bsnes", supportsRa = true, isRaBest = true, raNote = "Best overall SNES accuracy with full RA support.", raRank = 1, perfRank = 12))
+        add(raCore("snes", "snes9x", "Snes9x", supportsRa = true, isRaBest = true, raNote = "Lighter SNES core widely tested for RetroAchievements sets.", raRank = 2, perfRank = 4))
 
-        // GameCube & Wii
-        add(
-            standalone(
-                id = "gc_dolphin",
-                consoleId = "gc",
-                displayName = "Dolphin Emulator",
-                packageName = "org.dolphinemu.dolphinemu",
-                activityName = "org.dolphinemu.dolphinemu.ui.main.EmulationActivity",
-                strategy = EmulatorLaunchMeta.STRATEGY_DOLPHIN
-            )
-        )
-        add(
-            standalone(
-                id = "gc_dolphin_mmjr",
-                consoleId = "gc",
-                displayName = "Dolphin MMJR",
-                packageName = "org.dolphinemu.mmjr",
-                activityName = "org.dolphinemu.dolphinemu.ui.main.EmulationActivity",
-                strategy = EmulatorLaunchMeta.STRATEGY_DOLPHIN
-            )
-        )
-        add(
-            standalone(
-                id = "gc_dolphin_mmjr2",
-                consoleId = "gc",
-                displayName = "Dolphin MMJR2",
-                packageName = "org.mmjr.dolphinemu",
-                activityName = "org.dolphinemu.dolphinemu.ui.main.EmulationActivity",
-                strategy = EmulatorLaunchMeta.STRATEGY_DOLPHIN
-            )
-        )
-        add(
-            standalone(
-                id = "wii_dolphin",
-                consoleId = "wii",
-                displayName = "Dolphin Emulator",
-                packageName = "org.dolphinemu.dolphinemu",
-                activityName = "org.dolphinemu.dolphinemu.ui.main.EmulationActivity",
-                strategy = EmulatorLaunchMeta.STRATEGY_DOLPHIN
-            )
-        )
-        add(
-            standalone(
-                id = "wii_dolphin_mmjr",
-                consoleId = "wii",
-                displayName = "Dolphin MMJR",
-                packageName = "org.dolphinemu.mmjr",
-                activityName = "org.dolphinemu.dolphinemu.ui.main.EmulationActivity",
-                strategy = EmulatorLaunchMeta.STRATEGY_DOLPHIN
-            )
-        )
-        add(
-            standalone(
-                id = "wii_dolphin_mmjr2",
-                consoleId = "wii",
-                displayName = "Dolphin MMJR2",
-                packageName = "org.mmjr.dolphinemu",
-                activityName = "org.dolphinemu.dolphinemu.ui.main.EmulationActivity",
-                strategy = EmulatorLaunchMeta.STRATEGY_DOLPHIN
-            )
-        )
+        // Nintendo 64
+        add(standalone("n64_mupen64_fz", "n64", "M64Plus FZ", "org.mupen64plusae.v3.fzurita", strategy = EmulatorLaunchMeta.STRATEGY_M64PLUS, supportsRa = false, raNote = "Fast standalone N64; use Mupen64Plus-Next core for RA.", raRank = 50, perfRank = 1, downloadUrl = "https://github.com/mupen64plus-ae/mupen64plus-ae"))
+        add(standalone("n64_mupen64_fz_pro", "n64", "M64Plus FZ Pro", "org.mupen64plusae.v3.fzurita.pro", strategy = EmulatorLaunchMeta.STRATEGY_M64PLUS, supportsRa = false, raNote = "Fast standalone N64; use Mupen64Plus-Next core for RA.", raRank = 51, perfRank = 2))
+        add(raCore("n64", "mupen64plus_next_gles3", "Mupen64Plus-Next", supportsRa = true, isRaBest = true, raNote = "Standard N64 core for RetroAchievements.", raRank = 1, perfRank = 10))
+        add(raCore("n64", "parallel_n64", "ParaLLEl N64", supportsRa = true, raNote = "Also supports RA; Mupen64Plus-Next is the standard.", raRank = 3, perfRank = 14))
 
-        // Wii U
-        add(
-            standalone(
-                id = "wiiu_cemu",
-                consoleId = "wiiu",
-                displayName = "Cemu",
-                packageName = "info.cemu.cemu",
-                activityName = "info.cemu.cemu.emulation.EmulationActivity",
-                strategy = EmulatorLaunchMeta.STRATEGY_CEMU
-            )
-        )
+        // GameCube
+        add(standalone("gc_dolphin", "gc", "Dolphin", "org.dolphinemu.dolphinemu", activityName = "org.dolphinemu.dolphinemu.ui.main.EmulationActivity", strategy = EmulatorLaunchMeta.STRATEGY_DOLPHIN, supportsRa = true, isRaBest = true, raNote = "Best for GameCube & RA; disable Dual Core in Dolphin settings.", raRank = 1, perfRank = 1, downloadUrl = "https://github.com/dolphin-emu/dolphin"))
+        add(standalone("gc_dolphin_mmjr2", "gc", "Dolphin MMJR2", "org.mmjr.dolphinemu", activityName = "org.dolphinemu.dolphinemu.ui.main.EmulationActivity", strategy = EmulatorLaunchMeta.STRATEGY_DOLPHIN, supportsRa = false, raNote = "Performance fork; use official Dolphin for RA.", raRank = 45, perfRank = 4))
+        add(raCore("gc", "dolphin", "Dolphin (Core)", supportsRa = false, raNote = "RetroArch Dolphin core does not support RA; use standalone Dolphin.", raRank = 60, perfRank = 20))
 
-        // Switch
-        add(standalone("switch_eden", "switch", "Eden", "dev.eden.eden_emulator", strategy = EmulatorLaunchMeta.STRATEGY_SWITCH))
-        add(standalone("switch_sudachi", "switch", "Sudachi", "org.sudachi.sudachi_emu", strategy = EmulatorLaunchMeta.STRATEGY_SWITCH))
-        add(standalone("switch_citron", "switch", "Citron", "org.citron.citron_emu", strategy = EmulatorLaunchMeta.STRATEGY_SWITCH))
-        add(standalone("switch_yuzu", "switch", "Yuzu", "org.yuzu.yuzu_emu", strategy = EmulatorLaunchMeta.STRATEGY_SWITCH))
-        add(standalone("switch_suyu", "switch", "Suyu", "dev.suyu.suyu_emu", strategy = EmulatorLaunchMeta.STRATEGY_SWITCH))
-        add(standalone("switch_kenjinx", "switch", "Kenji-NX", "org.kenjinx.android", strategy = EmulatorLaunchMeta.STRATEGY_SWITCH))
+        // Wii / WiiWare
+        add(standalone("wii_dolphin", "wii", "Dolphin", "org.dolphinemu.dolphinemu", activityName = "org.dolphinemu.dolphinemu.ui.main.EmulationActivity", strategy = EmulatorLaunchMeta.STRATEGY_DOLPHIN, supportsRa = true, isRaBest = true, raNote = "Requires standalone Dolphin v2603a / 2603-81 or newer for Wii RA.", raRank = 1, perfRank = 1, downloadUrl = "https://github.com/dolphin-emu/dolphin"))
+        add(standalone("wii_dolphin_mmjr2", "wii", "Dolphin MMJR2", "org.mmjr.dolphinemu", activityName = "org.dolphinemu.dolphinemu.ui.main.EmulationActivity", strategy = EmulatorLaunchMeta.STRATEGY_DOLPHIN, supportsRa = false, raNote = "Performance fork; use official Dolphin for Wii RA.", raRank = 45, perfRank = 4))
+        add(raCore("wii", "dolphin", "Dolphin (Core)", supportsRa = false, raNote = "RetroArch Dolphin core does not support RA; use standalone Dolphin.", raRank = 60, perfRank = 20))
+
+        // Wii U (Obtainium Pack)
+        add(standalone("wiiu_cemu", "wiiu", "Cemu", "info.cemu.cemu", activityName = "info.cemu.cemu.emulation.EmulationActivity", strategy = EmulatorLaunchMeta.STRATEGY_CEMU, supportsRa = false, raRank = 1, perfRank = 1, downloadUrl = "https://github.com/SSimco/Cemu"))
+
+        // Nintendo Switch (Obtainium Pack)
+        add(standalone("switch_eden", "switch", "Eden", "dev.eden.eden_emulator", strategy = EmulatorLaunchMeta.STRATEGY_SWITCH, supportsRa = false, raRank = 1, perfRank = 1, downloadUrl = "https://github.com/eden-emulator/Releases"))
+        add(standalone("switch_citron", "switch", "Citron", "org.citron.citron_emu", strategy = EmulatorLaunchMeta.STRATEGY_SWITCH, supportsRa = false, raRank = 2, perfRank = 2, downloadUrl = "https://git.citron-emu.org/Citron/Citron"))
+        add(standalone("switch_kenjinx", "switch", "Kenji-NX", "org.kenjinx.android", strategy = EmulatorLaunchMeta.STRATEGY_SWITCH, supportsRa = false, raRank = 3, perfRank = 3, downloadUrl = "https://github.com/Kenji-NX/Android-Releases"))
+        add(standalone("switch_sudachi", "switch", "Sudachi", "org.sudachi.sudachi_emu", strategy = EmulatorLaunchMeta.STRATEGY_SWITCH, supportsRa = false, raRank = 4, perfRank = 4))
 
         // Game Boy & Game Boy Color
-        addAll(retroArchTriple("gb", "gambatte"))
-        add(standalone("gb_pizzaboy_c", "gb", "Pizza Boy C Pro", "it.dbtecno.pizzaboy"))
-        add(standalone("gb_lemuroid", "gb", "Lemuroid", PKG_LEMUROID))
+        add(standalone("gb_pizzaboy_c", "gb", "Pizza Boy C Pro", "it.dbtecno.pizzaboy", supportsRa = false, raRank = 40, perfRank = 6))
+        add(standalone("gb_gbc_emu", "gb", "GBC.emu", "com.explusalpha.GbcEmu", supportsRa = false, raRank = 45, perfRank = 10, downloadUrl = "https://github.com/Rakashazi/emu-ex-plus-alpha"))
+        add(raCore("gb", "gambatte", "Gambatte", supportsRa = true, isRaBest = true, raNote = "Most recommended by RetroAchievements for GB/GBC.", raRank = 1, perfRank = 4))
+        add(raCore("gb", "sameboy", "SameBoy", supportsRa = true, isRaBest = true, raNote = "Top accuracy GB/GBC core with RA support.", raRank = 2, perfRank = 10))
+        add(raCore("gb", "mgba", "mGBA", supportsRa = true, raNote = "Also supports GB/GBC RetroAchievements.", raRank = 3, perfRank = 8))
 
-        addAll(retroArchTriple("gbc", "gambatte"))
-        add(standalone("gbc_pizzaboy_c", "gbc", "Pizza Boy C Pro", "it.dbtecno.pizzaboy"))
-        add(standalone("gbc_lemuroid", "gbc", "Lemuroid", PKG_LEMUROID))
+        add(standalone("gbc_pizzaboy_c", "gbc", "Pizza Boy C Pro", "it.dbtecno.pizzaboy", supportsRa = false, raRank = 40, perfRank = 6))
+        add(standalone("gbc_gbc_emu", "gbc", "GBC.emu", "com.explusalpha.GbcEmu", supportsRa = false, raRank = 45, perfRank = 10, downloadUrl = "https://github.com/Rakashazi/emu-ex-plus-alpha"))
+        add(raCore("gbc", "gambatte", "Gambatte", supportsRa = true, isRaBest = true, raNote = "Most recommended by RetroAchievements for GB/GBC.", raRank = 1, perfRank = 4))
+        add(raCore("gbc", "sameboy", "SameBoy", supportsRa = true, isRaBest = true, raNote = "Top accuracy GB/GBC core with RA support.", raRank = 2, perfRank = 10))
+        add(raCore("gbc", "mgba", "mGBA", supportsRa = true, raNote = "Also supports GB/GBC RetroAchievements.", raRank = 3, perfRank = 8))
 
         // Game Boy Advance
-        addAll(retroArchTriple("gba", "mgba"))
-        add(standalone("gba_pizzaboy_a", "gba", "Pizza Boy A Pro", "it.dbtecno.pizzaboygba"))
-        add(standalone("gba_lemuroid", "gba", "Lemuroid", PKG_LEMUROID))
+        add(standalone("gba_pizzaboy_a", "gba", "Pizza Boy A Pro", "it.dbtecno.pizzaboygba", supportsRa = false, raRank = 45, perfRank = 4))
+        add(standalone("gba_linkboy", "gba", "Linkboy", "com.pixelrespawn.linkboy", supportsRa = false, raRank = 46, perfRank = 5))
+        add(standalone("gba_gba_emu", "gba", "GBA.emu", "com.explusalpha.GbaEmu", supportsRa = false, raRank = 48, perfRank = 8, downloadUrl = "https://github.com/Rakashazi/emu-ex-plus-alpha"))
+        add(raCore("gba", "mgba", "mGBA", supportsRa = true, isRaBest = true, raNote = "Top GBA pick for both accuracy and RetroAchievements.", raRank = 1, perfRank = 6))
+        add(raCore("gba", "gpsp", "gpSP", supportsRa = false, raNote = "Fast GBA core, but gpSP does not support RetroAchievements.", raRank = 60, perfRank = 2))
 
         // Virtual Boy & Pokémon Mini
-        addAll(retroArchTriple("virtualboy", "mednafen_vb"))
-        addAll(retroArchTriple("pokemini", "pokemini"))
+        add(raCore("virtualboy", "mednafen_vb", "Beetle VB", supportsRa = true, isRaBest = true, raNote = "Supported in RetroArch for Virtual Boy RA.", raRank = 1, perfRank = 1))
+        add(raCore("pokemini", "pokemini", "PokeMini", supportsRa = true, isRaBest = true, raNote = "Supported in RetroArch for Pokémon Mini RA.", raRank = 1, perfRank = 1))
 
-        // Nintendo DS
-        add(standalone("nds_melonds", "nds", "melonDS", "me.magnum.melonds", strategy = EmulatorLaunchMeta.STRATEGY_MELONDS))
-        add(standalone("nds_melonds_nightly", "nds", "melonDS Nightly", "me.magnum.melonds.nightly", strategy = EmulatorLaunchMeta.STRATEGY_MELONDS))
-        add(standalone("nds_drastic", "nds", "DraStic", "com.dsemu.drastic", strategy = EmulatorLaunchMeta.STRATEGY_DRASTIC))
-        addAll(retroArchTriple("nds", "melondsds"))
+        // Nintendo DS / DSi
+        add(standalone("nds_melonds", "nds", "melonDS", "me.magnum.melonds", strategy = EmulatorLaunchMeta.STRATEGY_MELONDS, supportsRa = true, isRaBest = true, raNote = "Standalone melonDS supports RetroAchievements & DSi.", raRank = 2, perfRank = 2, downloadUrl = "https://github.com/rafaelvcaetano/melonDS-android"))
+        add(standalone("nds_melonds_nightly", "nds", "melonDS Nightly", "me.magnum.melonds.nightly", strategy = EmulatorLaunchMeta.STRATEGY_MELONDS, supportsRa = true, raNote = "Nightly Android melonDS build with RA support.", raRank = 3, perfRank = 3, downloadUrl = "https://github.com/rafaelvcaetano/melonDS-android"))
+        add(standalone("nds_drastic", "nds", "DraStic", "com.dsemu.drastic", strategy = EmulatorLaunchMeta.STRATEGY_DRASTIC, supportsRa = false, raNote = "Fastest DS emulator, but DraStic does not support RA.", raRank = 60, perfRank = 1))
+        add(raCore("nds", "melondsds", "melonDS DS", supportsRa = true, isRaBest = true, raNote = "Preferred DS/DSi RA core (save states disabled for DSi).", raRank = 1, perfRank = 8))
+        add(raCore("nds", "desmume", "DeSmuME", supportsRa = true, raNote = "Supports RA; melonDS DS is preferred.", raRank = 4, perfRank = 12))
 
-        // Nintendo 3DS
-        add(standalone("3ds_azahar", "3ds", "Azahar", "org.azahar_emu.azahar", strategy = EmulatorLaunchMeta.STRATEGY_AZAHAR_CITRA))
-        add(standalone("3ds_azahar_plus", "3ds", "AzaharPlus", "io.github.azaharplus.android", strategy = EmulatorLaunchMeta.STRATEGY_AZAHAR_CITRA))
-        add(standalone("3ds_lime3ds", "3ds", "Lime3DS", "io.github.lime3ds.android", strategy = EmulatorLaunchMeta.STRATEGY_AZAHAR_CITRA))
-        add(standalone("3ds_mandarine", "3ds", "Mandarine", "io.github.mandarine3ds.mandarine", strategy = EmulatorLaunchMeta.STRATEGY_AZAHAR_CITRA))
-        add(standalone("3ds_citra_mmj", "3ds", "Citra MMJ", "org.citra.emu", strategy = EmulatorLaunchMeta.STRATEGY_AZAHAR_CITRA))
-        add(standalone("3ds_citra", "3ds", "Citra", "org.citra.citra_emu", strategy = EmulatorLaunchMeta.STRATEGY_AZAHAR_CITRA))
+        // Nintendo 3DS (Obtainium Pack — No RA support yet)
+        add(standalone("3ds_azahar", "3ds", "Azahar", "org.azahar_emu.azahar", strategy = EmulatorLaunchMeta.STRATEGY_AZAHAR_CITRA, supportsRa = false, raNote = "3DS is not yet live for achievements on RetroArch or standalone.", raRank = 1, perfRank = 1, downloadUrl = "https://github.com/azahar-emu/azahar"))
+        add(standalone("3ds_azahar_plus", "3ds", "AzaharPlus", "io.github.azaharplus.android", strategy = EmulatorLaunchMeta.STRATEGY_AZAHAR_CITRA, supportsRa = false, raNote = "3DS is not yet live for achievements.", raRank = 2, perfRank = 2, downloadUrl = "https://github.com/AzaharPlus/AzaharPlus"))
+        add(standalone("3ds_lime3ds", "3ds", "Lime3DS", "io.github.lime3ds.android", strategy = EmulatorLaunchMeta.STRATEGY_AZAHAR_CITRA, supportsRa = false, raRank = 3, perfRank = 3))
+        add(standalone("3ds_citra_mmj", "3ds", "Citra MMJ", "org.citra.emu", strategy = EmulatorLaunchMeta.STRATEGY_AZAHAR_CITRA, supportsRa = false, raRank = 4, perfRank = 4, downloadUrl = "https://github.com/weihuoya/citra"))
+        add(raCore("3ds", "citra", "Citra (Deprecated)", supportsRa = false, raNote = "Deprecated core; 3DS has no RetroAchievements support yet.", raRank = 50, perfRank = 50))
 
-        // PlayStation
-        add(
-            standalone(
-                id = "psx_duckstation",
-                consoleId = "psx",
-                displayName = "DuckStation",
-                packageName = "com.github.stenzek.duckstation",
-                activityName = "com.github.stenzek.duckstation.EmulationActivity",
-                strategy = EmulatorLaunchMeta.STRATEGY_DUCKSTATION
-            )
-        )
-        addAll(retroArchTriple("psx", "swanstation"))
-        add(standalone("psx_lemuroid", "psx", "Lemuroid", PKG_LEMUROID))
+        // ────────────────────── Sega Consoles & Handhelds ──────────────────────
 
-        // PlayStation 2
-        add(
-            standalone(
-                id = "ps2_nethersx2",
-                consoleId = "ps2",
-                displayName = "NetherSX2 / AetherSX2",
-                packageName = "xyz.aethersx2.android",
-                activityName = "xyz.aethersx2.android.EmulationActivity",
-                strategy = EmulatorLaunchMeta.STRATEGY_AETHERSX2
-            )
-        )
-        add(
-            standalone(
-                id = "ps2_armsx2",
-                consoleId = "ps2",
-                displayName = "ARMSX2",
-                packageName = "com.armsx2.android",
-                strategy = EmulatorLaunchMeta.STRATEGY_AETHERSX2
-            )
-        )
+        // SG-1000 / Master System
+        add(raCore("sg1000", "genesis_plus_gx", "Genesis Plus GX", supportsRa = true, isRaBest = true, raNote = "Best RA core for SG-1000; PicoDrive & SMS Plus GX unsupported.", raRank = 1, perfRank = 1))
+        add(raCore("sg1000", "gearsystem", "Gearsystem", supportsRa = true, raNote = "Solid secondary RA option for SG-1000 / SMS.", raRank = 2, perfRank = 4))
 
-        // PSP
-        add(
-            standalone(
-                id = "psp_ppsspp",
-                consoleId = "psp",
-                displayName = "PPSSPP",
-                packageName = "org.ppsspp.ppsspp",
-                activityName = "org.ppsspp.ppsspp.PpssppActivity",
-                strategy = EmulatorLaunchMeta.STRATEGY_PPSSPP
-            )
-        )
-        add(
-            standalone(
-                id = "psp_ppsspp_gold",
-                consoleId = "psp",
-                displayName = "PPSSPP Gold",
-                packageName = "org.ppsspp.ppssppgold",
-                activityName = "org.ppsspp.ppsspp.PpssppActivity",
-                strategy = EmulatorLaunchMeta.STRATEGY_PPSSPP
-            )
-        )
+        add(raCore("sms", "genesis_plus_gx", "Genesis Plus GX", supportsRa = true, isRaBest = true, raNote = "Best Master System RA core; PicoDrive & SMS Plus GX unsupported.", raRank = 1, perfRank = 1))
+        add(raCore("sms", "gearsystem", "Gearsystem", supportsRa = true, raNote = "Solid secondary RA option for Master System.", raRank = 2, perfRank = 4))
 
-        // PlayStation Vita
-        add(
-            standalone(
-                id = "psvita_vita3k",
-                consoleId = "psvita",
-                displayName = "Vita3K",
-                packageName = "org.vita3k.emulator",
-                activityName = "org.vita3k.emulator.Emulator",
-                strategy = EmulatorLaunchMeta.STRATEGY_VITA3K
-            )
-        )
-        add(
-            standalone(
-                id = "psvita_vita3k_zx",
-                consoleId = "psvita",
-                displayName = "Vita3K ZX",
-                packageName = "org.vita3k.emulator.zx",
-                activityName = "org.vita3k.emulator.Emulator",
-                strategy = EmulatorLaunchMeta.STRATEGY_VITA3K
-            )
-        )
+        // Game Gear
+        add(raCore("gamegear", "genesis_plus_gx", "Genesis Plus GX", supportsRa = true, isRaBest = true, raNote = "Best overall & RA core for Game Gear.", raRank = 1, perfRank = 1))
+        add(raCore("gamegear", "gearsystem", "Gearsystem", supportsRa = true, raNote = "Solid secondary RA option for Game Gear.", raRank = 2, perfRank = 4))
 
-        // PlayStation 3
-        add(standalone("ps3_aps3e", "ps3", "aPS3e", "aenu.aps3e"))
-        add(standalone("ps3_rpcsx", "ps3", "RPCSX", "org.rpcsx.android"))
+        // Genesis / Mega Drive
+        add(standalone("genesis_md_emu", "genesis", "MD.emu", "com.explusalpha.MdEmu", supportsRa = false, raRank = 50, perfRank = 8, downloadUrl = "https://github.com/Rakashazi/emu-ex-plus-alpha"))
+        add(raCore("genesis", "genesis_plus_gx", "Genesis Plus GX", supportsRa = true, isRaBest = true, raNote = "Most recommended Genesis / Mega Drive RA core.", raRank = 1, perfRank = 1))
+        add(raCore("genesis", "picodrive", "PicoDrive", supportsRa = true, raNote = "Also supported for Genesis RA; lighter on older chips.", raRank = 2, perfRank = 3))
 
-        // Sega Systems
-        addAll(retroArchTriple("sms", "genesis_plus_gx"))
-        add(standalone("sms_lemuroid", "sms", "Lemuroid", PKG_LEMUROID))
+        // Sega CD
+        add(standalone("segacd_md_emu", "segacd", "MD.emu", "com.explusalpha.MdEmu", supportsRa = false, raRank = 50, perfRank = 8, downloadUrl = "https://github.com/Rakashazi/emu-ex-plus-alpha"))
+        add(raCore("segacd", "genesis_plus_gx", "Genesis Plus GX", supportsRa = true, isRaBest = true, raNote = "Supported in RetroArch for Sega CD RA.", raRank = 1, perfRank = 1))
 
-        addAll(retroArchTriple("genesis", "genesis_plus_gx"))
-        add(standalone("genesis_lemuroid", "genesis", "Lemuroid", PKG_LEMUROID))
-
-        addAll(retroArchTriple("gamegear", "genesis_plus_gx"))
-        add(standalone("gamegear_lemuroid", "gamegear", "Lemuroid", PKG_LEMUROID))
-
-        addAll(retroArchTriple("segacd", "genesis_plus_gx"))
-        add(standalone("segacd_lemuroid", "segacd", "Lemuroid", PKG_LEMUROID))
-
-        addAll(retroArchTriple("sega32x", "picodrive"))
-        add(standalone("sega32x_lemuroid", "sega32x", "Lemuroid", PKG_LEMUROID))
-
-        addAll(retroArchTriple("sg1000", "genesis_plus_gx"))
+        // Sega 32X
+        add(raCore("sega32x", "picodrive", "PicoDrive", supportsRa = true, isRaBest = true, raNote = "Required core for Sega 32X in RetroArch.", raRank = 1, perfRank = 1))
 
         // Sega Saturn
-        add(
-            standalone(
-                id = "saturn_yabasanshiro",
-                consoleId = "saturn",
-                displayName = "Yaba Sanshiro 2",
-                packageName = "org.devmiyax.yabasanshioro2",
-                strategy = EmulatorLaunchMeta.STRATEGY_YABA_SANSHIRO
-            )
-        )
-        add(
-            standalone(
-                id = "saturn_yabasanshiro_pro",
-                consoleId = "saturn",
-                displayName = "Yaba Sanshiro 2 Pro",
-                packageName = "org.devmiyax.yabasanshioro2.pro",
-                strategy = EmulatorLaunchMeta.STRATEGY_YABA_SANSHIRO
-            )
-        )
-        addAll(retroArchTriple("saturn", "yabasanshiro"))
+        add(standalone("saturn_yabasanshiro", "saturn", "Yaba Sanshiro 2", "org.devmiyax.yabasanshioro2", strategy = EmulatorLaunchMeta.STRATEGY_YABA_SANSHIRO, supportsRa = false, raNote = "Fast standalone Saturn; use Beetle Saturn core for RA.", raRank = 45, perfRank = 1, downloadUrl = "https://github.com/devmiyax/yabause"))
+        add(standalone("saturn_yabasanshiro_pro", "saturn", "Yaba Sanshiro 2 Pro", "org.devmiyax.yabasanshioro2.pro", strategy = EmulatorLaunchMeta.STRATEGY_YABA_SANSHIRO, supportsRa = false, raNote = "Fast standalone Saturn; use Beetle Saturn core for RA.", raRank = 46, perfRank = 2))
+        add(standalone("saturn_emu", "saturn", "Saturn.emu", "com.explusalpha.SaturnEmu", supportsRa = false, raRank = 48, perfRank = 6, downloadUrl = "https://github.com/Rakashazi/emu-ex-plus-alpha"))
+        add(raCore("saturn", "mednafen_saturn", "Beetle Saturn", supportsRa = true, isRaBest = true, raNote = "Standard Saturn core for accuracy & RetroAchievements.", raRank = 1, perfRank = 8))
+        add(raCore("saturn", "kronos", "Kronos", supportsRa = true, raNote = "Also supported for Saturn RA on compatible setups.", raRank = 2, perfRank = 12))
 
         // Sega Dreamcast
-        add(standalone("dreamcast_flycast", "dreamcast", "Flycast", "com.flycast.emulator"))
-        add(standalone("dreamcast_redream", "dreamcast", "Redream", "io.recompiled.redream"))
-        addAll(retroArchTriple("dreamcast", "flycast"))
+        add(standalone("dreamcast_flycast", "dreamcast", "Flycast", "com.flycast.emulator", supportsRa = true, raNote = "Fast standalone Dreamcast; libretro Flycast preferred for RA troubleshooting.", raRank = 2, perfRank = 1, downloadUrl = "https://github.com/flyinghead/flycast"))
+        add(standalone("dreamcast_redream", "dreamcast", "Redream", "io.recompiled.redream", supportsRa = false, raNote = "Very fast standalone Dreamcast, but no RA support.", raRank = 50, perfRank = 2))
+        add(raCore("dreamcast", "flycast", "Flycast", supportsRa = true, isRaBest = true, raNote = "Libretro core is preferred over standalone for RA troubleshooting.", raRank = 1, perfRank = 6))
 
-        // NEC / PC Engine
-        addAll(retroArchTriple("pcengine", "mednafen_pce_fast"))
-        add(standalone("pcengine_lemuroid", "pcengine", "Lemuroid", PKG_LEMUROID))
+        // ────────────────────── Sony Consoles & Handhelds ──────────────────────
 
-        addAll(retroArchTriple("pcenginecd", "mednafen_pce_fast"))
+        // PlayStation 1
+        add(standalone("psx_duckstation", "psx", "DuckStation", "com.github.stenzek.duckstation", activityName = "com.github.stenzek.duckstation.EmulationActivity", strategy = EmulatorLaunchMeta.STRATEGY_DUCKSTATION, supportsRa = true, isRaBest = true, raNote = "Top standalone PS1 emulator with full Hardcore RA support.", raRank = 1, perfRank = 1, downloadUrl = "https://github.com/stenzek/duckstation"))
+        add(raCore("psx", "swanstation", "SwanStation", supportsRa = true, isRaBest = true, raNote = "Best RetroArch PS1 core for performance & RA.", raRank = 2, perfRank = 4))
+        add(raCore("psx", "mednafen_psx_hw", "Beetle PSX HW", supportsRa = true, isRaBest = true, raNote = "High-accuracy PS1 core with full RA support.", raRank = 3, perfRank = 8))
+        add(raCore("psx", "pcsx_rearmed", "PCSX ReARMed", supportsRa = true, raNote = "Supported RA fallback for weaker chips.", raRank = 4, perfRank = 3))
 
-        // SNK / Neo Geo
-        addAll(retroArchTriple("neogeo", "fbneo"))
-        add(standalone("neogeo_lemuroid", "neogeo", "Lemuroid", PKG_LEMUROID))
+        // PlayStation 2
+        add(standalone("ps2_armsx2", "ps2", "ARMSX2", "com.armsx2.android", strategy = EmulatorLaunchMeta.STRATEGY_AETHERSX2, supportsRa = true, isRaBest = true, raNote = "RetroAchievements on Android PS2 requires standalone ARMSX2.", raRank = 1, perfRank = 3, downloadUrl = "https://github.com/ARMSX2/ARMSX2"))
+        add(standalone("ps2_nethersx2", "ps2", "NetherSX2", "xyz.aethersx2.android", activityName = "xyz.aethersx2.android.EmulationActivity", strategy = EmulatorLaunchMeta.STRATEGY_AETHERSX2, supportsRa = false, raNote = "Fastest Android PS2 emulator; use ARMSX2 for RetroAchievements.", raRank = 40, perfRank = 1, downloadUrl = "https://github.com/Trixarian/NetherSX2-patch"))
+        add(raCore("ps2", "pcsx2", "LRPS2", supportsRa = false, raNote = "RetroAchievements requires standalone PS2 emulators (ARMSX2).", raRank = 60, perfRank = 20))
 
-        addAll(retroArchTriple("neogeocd", "neocd"))
+        // PSP
+        add(standalone("psp_ppsspp", "psp", "PPSSPP", "org.ppsspp.ppsspp", activityName = "org.ppsspp.ppsspp.PpssppActivity", strategy = EmulatorLaunchMeta.STRATEGY_PPSSPP, supportsRa = true, isRaBest = true, raNote = "Standalone PPSSPP is favored for speed and full RA support.", raRank = 1, perfRank = 1, downloadUrl = "https://github.com/hrydgard/ppsspp"))
+        add(standalone("psp_ppsspp_gold", "psp", "PPSSPP Gold", "org.ppsspp.ppssppgold", activityName = "org.ppsspp.ppsspp.PpssppActivity", strategy = EmulatorLaunchMeta.STRATEGY_PPSSPP, supportsRa = true, isRaBest = true, raNote = "Standalone PPSSPP is favored for speed and full RA support.", raRank = 2, perfRank = 2))
+        add(raCore("psp", "ppsspp", "PPSSPP", supportsRa = true, raNote = "Libretro core works; standalone PPSSPP is favored for speed & RA.", raRank = 3, perfRank = 8))
 
-        addAll(retroArchTriple("ngp", "mednafen_ngp"))
-        add(standalone("ngp_lemuroid", "ngp", "Lemuroid", PKG_LEMUROID))
+        // PlayStation Vita & PlayStation 3 (Obtainium Pack)
+        add(standalone("psvita_vita3k", "psvita", "Vita3K", "org.vita3k.emulator", activityName = "org.vita3k.emulator.Emulator", strategy = EmulatorLaunchMeta.STRATEGY_VITA3K, supportsRa = false, raRank = 1, perfRank = 1, downloadUrl = "https://github.com/Vita3K/Vita3K-Android"))
+        add(standalone("psvita_vita3k_zx", "psvita", "Vita3K ZX", "org.vita3k.emulator.zx", activityName = "org.vita3k.emulator.Emulator", strategy = EmulatorLaunchMeta.STRATEGY_VITA3K, supportsRa = false, raRank = 2, perfRank = 2, downloadUrl = "https://github.com/ikhoeyZX/Vita3K-Android"))
 
-        addAll(retroArchTriple("ngpc", "mednafen_ngp"))
-        add(standalone("ngpc_lemuroid", "ngpc", "Lemuroid", PKG_LEMUROID))
+        add(standalone("ps3_rpcsx", "ps3", "RPCSX", "org.rpcsx.android", supportsRa = false, raRank = 1, perfRank = 1, downloadUrl = "https://github.com/RPCSX/rpcsx-ui-android"))
+        add(standalone("ps3_aps3e", "ps3", "aPS3e", "aenu.aps3e", supportsRa = false, raRank = 2, perfRank = 2, downloadUrl = "https://github.com/aenu1/aps3e"))
 
-        // Bandai WonderSwan
-        addAll(retroArchTriple("wonderswan", "mednafen_wswan"))
-        add(standalone("wonderswan_lemuroid", "wonderswan", "Lemuroid", PKG_LEMUROID))
+        // ────────────────────── Arcade, NEC, Atari & Other Systems ──────────────────────
 
-        addAll(retroArchTriple("wonderswancolor", "mednafen_wswan"))
-        add(standalone("wonderswancolor_lemuroid", "wonderswancolor", "Lemuroid", PKG_LEMUROID))
+        // Arcade / CPS / Neo Geo
+        add(raCore("arcade", "fbneo", "FinalBurn Neo", supportsRa = true, isRaBest = true, raNote = "Standard RA core for arcade/CPS/Neo Geo; disable UniBIOS & cheats for Hardcore.", raRank = 1, perfRank = 1))
+        add(raCore("arcade", "flycast", "Flycast (Naomi / AW)", supportsRa = true, raNote = "Use Flycast for Naomi & Atomiswave arcade titles with RA.", raRank = 2, perfRank = 4))
+        add(raCore("arcade", "mame2003_plus", "MAME 2003-Plus", supportsRa = false, raNote = "Fallback arcade core; use FinalBurn Neo for RetroAchievements.", raRank = 50, perfRank = 6))
 
-        // Arcade
-        addAll(retroArchTriple("arcade", "fbneo"))
-        add(standalone("arcade_lemuroid", "arcade", "Lemuroid", PKG_LEMUROID))
+        add(raCore("neogeo", "fbneo", "FinalBurn Neo", supportsRa = true, isRaBest = true, raNote = "Disable UniBIOS and cheats for Hardcore RetroAchievements.", raRank = 1, perfRank = 1))
+        add(raCore("neogeocd", "neocd", "NeoCD", supportsRa = true, isRaBest = true, raNote = "Supported in RetroArch for Neo Geo CD.", raRank = 1, perfRank = 1))
 
-        // Atari
-        addAll(retroArchTriple("atari2600", "stella"))
-        add(standalone("atari2600_lemuroid", "atari2600", "Lemuroid", PKG_LEMUROID))
+        // Neo Geo Pocket / Color
+        add(raCore("ngp", "mednafen_ngp", "Beetle NeoPop", supportsRa = true, isRaBest = true, raNote = "Supported in RetroArch for Neo Geo Pocket RA.", raRank = 1, perfRank = 1))
+        add(raCore("ngpc", "mednafen_ngp", "Beetle NeoPop", supportsRa = true, isRaBest = true, raNote = "Supported in RetroArch for Neo Geo Pocket Color RA.", raRank = 1, perfRank = 1))
 
-        addAll(retroArchTriple("atari5200", "atari800"))
+        // PC Engine / SuperGrafx / CD
+        add(raCore("pcengine", "mednafen_supergrafx", "Beetle SuperGrafx", supportsRa = true, isRaBest = true, raNote = "Covers all NEC HuCard and CD formats in one RA core.", raRank = 1, perfRank = 1))
+        add(raCore("pcengine", "mednafen_pce_fast", "Beetle PCE Fast", supportsRa = true, raNote = "Lighter NEC fallback; Beetle SuperGrafx covers all formats.", raRank = 2, perfRank = 3))
+        add(raCore("pcenginecd", "mednafen_supergrafx", "Beetle SuperGrafx", supportsRa = true, isRaBest = true, raNote = "Covers all NEC HuCard and CD formats in one RA core.", raRank = 1, perfRank = 1))
+        add(raCore("pcenginecd", "mednafen_pce_fast", "Beetle PCE Fast", supportsRa = true, raRank = 2, perfRank = 3))
 
-        addAll(retroArchTriple("atari7800", "prosystem"))
-        add(standalone("atari7800_lemuroid", "atari7800", "Lemuroid", PKG_LEMUROID))
+        // WonderSwan / Color
+        add(raCore("wonderswan", "mednafen_wswan", "Beetle Cygne", supportsRa = true, isRaBest = true, raNote = "Supported in RetroArch for WonderSwan RA.", raRank = 1, perfRank = 1))
+        add(raCore("wonderswancolor", "mednafen_wswan", "Beetle Cygne", supportsRa = true, isRaBest = true, raNote = "Supported in RetroArch for WonderSwan Color RA.", raRank = 1, perfRank = 1))
 
-        addAll(retroArchTriple("atarilynx", "handy"))
-        add(standalone("atarilynx_lemuroid", "atarilynx", "Lemuroid", PKG_LEMUROID))
+        // 3DO & Intellivision
+        add(raCore("3do", "opera", "Opera", supportsRa = true, isRaBest = true, raNote = "Supported in RetroArch for 3DO RA.", raRank = 1, perfRank = 1))
+        add(raCore("intellivision", "freeintv", "FreeIntv", supportsRa = true, isRaBest = true, raNote = "Supported in RetroArch for Intellivision RA.", raRank = 1, perfRank = 1))
 
-        addAll(retroArchTriple("atarijaguar", "virtualjaguar"))
+        // Atari Family
+        add(raCore("atari2600", "stella", "Stella", supportsRa = true, isRaBest = true, raNote = "Supported in RetroArch for Atari 2600 RA.", raRank = 1, perfRank = 1))
+        add(raCore("atari5200", "atari800", "Atari800", supportsRa = true, isRaBest = true, raNote = "Supported in RetroArch for Atari 5200 RA.", raRank = 1, perfRank = 1))
+        add(raCore("atari7800", "prosystem", "ProSystem", supportsRa = true, isRaBest = true, raNote = "Supported in RetroArch for Atari 7800 RA.", raRank = 1, perfRank = 1))
+        add(raCore("atarilynx", "handy", "Handy", supportsRa = true, isRaBest = true, raNote = "Best RetroAchievements core for Atari Lynx.", raRank = 1, perfRank = 2))
+        add(raCore("atarilynx", "mednafen_lynx", "Beetle Lynx", supportsRa = false, raNote = "Accurate core; use Handy for RetroAchievements.", raRank = 40, perfRank = 4))
+        add(raCore("atarijaguar", "virtualjaguar", "Virtual Jaguar", supportsRa = true, isRaBest = true, raNote = "Supported in RetroArch for Atari Jaguar RA.", raRank = 1, perfRank = 1))
 
-        // Classic Consoles & Home Computers
-        addAll(retroArchTriple("colecovision", "bluemsx"))
-        addAll(retroArchTriple("intellivision", "freeintv"))
-        addAll(retroArchTriple("3do", "opera"))
-        addAll(retroArchTriple("msx", "bluemsx"))
-        addAll(retroArchTriple("c64", "vice_x64sc"))
-        addAll(retroArchTriple("amiga", "puae"))
-        addAll(retroArchTriple("pico8", "retro8"))
+        // Classic Home Computers
+        add(raCore("colecovision", "bluemsx", "blueMSX", supportsRa = true, isRaBest = true, raNote = "Supported in RetroArch for ColecoVision RA.", raRank = 1, perfRank = 1))
+        add(raCore("msx", "bluemsx", "blueMSX", supportsRa = true, isRaBest = true, raNote = "Supported in RetroArch for MSX RA.", raRank = 1, perfRank = 1))
+        add(raCore("c64", "vice_x64sc", "VICE (x64sc)", supportsRa = true, isRaBest = true, raNote = "Supported in RetroArch for Commodore 64/128 RA.", raRank = 1, perfRank = 1))
+        add(raCore("amiga", "puae", "PUAE", supportsRa = true, isRaBest = true, raNote = "Supported in RetroArch for Amiga RA.", raRank = 1, perfRank = 1))
+        add(raCore("pico8", "retro8", "Retro8", supportsRa = false, raRank = 1, perfRank = 1))
 
         // MS-DOS
-        add(standalone("dos_magicbox", "dos", "Magic DosBox", "bruenor.magicbox", strategy = EmulatorLaunchMeta.STRATEGY_DOSBOX))
-        add(standalone("dos_magicbox_free", "dos", "Magic DosBox Free", "bruenor.magicbox.free", strategy = EmulatorLaunchMeta.STRATEGY_DOSBOX))
-        addAll(retroArchTriple("dos", "dosbox_pure"))
+        add(standalone("dos_magicbox", "dos", "Magic DosBox", "bruenor.magicbox", strategy = EmulatorLaunchMeta.STRATEGY_DOSBOX, supportsRa = false, raNote = "Use DOSBox-Pure core for RetroAchievements.", raRank = 40, perfRank = 4))
+        add(standalone("dos_magicbox_free", "dos", "Magic DosBox Free", "bruenor.magicbox.free", strategy = EmulatorLaunchMeta.STRATEGY_DOSBOX, supportsRa = false, raRank = 41, perfRank = 5))
+        add(raCore("dos", "dosbox_pure", "DOSBox-Pure", supportsRa = true, isRaBest = true, raNote = "Supported in RetroArch for MS-DOS RA.", raRank = 1, perfRank = 2))
 
         // ScummVM
-        add(standalone("scummvm_standalone", "scummvm", "ScummVM", "org.scummvm.scummvm", strategy = EmulatorLaunchMeta.STRATEGY_SCUMMVM))
-        addAll(retroArchTriple("scummvm", "scummvm"))
+        add(standalone("scummvm_standalone", "scummvm", "ScummVM", "org.scummvm.scummvm", strategy = EmulatorLaunchMeta.STRATEGY_SCUMMVM, supportsRa = false, raRank = 1, perfRank = 1, downloadUrl = "https://github.com/scummvm/scummvm"))
+        add(raCore("scummvm", "scummvm", "ScummVM", supportsRa = false, raRank = 2, perfRank = 2))
 
-        // Windows & PC Ports
-        add(standalone("windows_winlator", "windows", "Winlator", "com.winlator", strategy = EmulatorLaunchMeta.STRATEGY_PC_SHORTCUT))
-        add(standalone("windows_winlator_cmod", "windows", "Winlator Cmod", "com.winlator.cmod", strategy = EmulatorLaunchMeta.STRATEGY_PC_SHORTCUT))
-        add(standalone("windows_winlator_frost", "windows", "Winlator Frost", "com.winlator.frost", strategy = EmulatorLaunchMeta.STRATEGY_PC_SHORTCUT))
-        add(standalone("windows_gamehub", "windows", "GameHub", "com.xiaoji.egggame", strategy = EmulatorLaunchMeta.STRATEGY_PC_SHORTCUT))
-        add(standalone("windows_gamenative", "windows", "GameNative", "app.gamenative", strategy = EmulatorLaunchMeta.STRATEGY_PC_SHORTCUT))
+        // Windows & PC Ports (Obtainium Pack)
+        add(standalone("windows_winlator", "windows", "Winlator", "com.winlator", strategy = EmulatorLaunchMeta.STRATEGY_PC_SHORTCUT, supportsRa = false, raRank = 1, perfRank = 1, downloadUrl = "https://github.com/brunodev85/winlator"))
+        add(standalone("windows_winlator_cmod", "windows", "Winlator Cmod", "com.winlator.cmod", strategy = EmulatorLaunchMeta.STRATEGY_PC_SHORTCUT, supportsRa = false, raRank = 2, perfRank = 2, downloadUrl = "https://github.com/coffincolors/winlator"))
+        add(standalone("windows_winlator_frost", "windows", "Winlator Frost", "com.winlator.frost", strategy = EmulatorLaunchMeta.STRATEGY_PC_SHORTCUT, supportsRa = false, raRank = 3, perfRank = 3))
+        add(standalone("windows_gamehub", "windows", "GameHub", "com.xiaoji.egggame", strategy = EmulatorLaunchMeta.STRATEGY_PC_SHORTCUT, supportsRa = false, raRank = 4, perfRank = 4))
+        add(standalone("windows_gamenative", "windows", "GameNative", "app.gamenative", strategy = EmulatorLaunchMeta.STRATEGY_PC_SHORTCUT, supportsRa = false, raRank = 5, perfRank = 5, downloadUrl = "https://github.com/utkarshdalal/GameNative"))
     }
 
-    val retroArchCoresByConsole: Map<String, List<String>> = mapOf(
-        "nes" to listOf("nestopia", "fceumm", "mesen"),
-        "fds" to listOf("nestopia", "fceumm"),
-        "snes" to listOf("snes9x", "bsnes", "mesen-s", "snes9x2010"),
-        "n64" to listOf("mupen64plus_next_gles3", "parallel_n64"),
-        "gc" to listOf("dolphin"),
-        "wii" to listOf("dolphin"),
-        "gb" to listOf("gambatte", "sameboy", "mgba"),
-        "gbc" to listOf("gambatte", "sameboy", "mgba"),
-        "gba" to listOf("mgba", "vba_next", "gpsp"),
-        "virtualboy" to listOf("mednafen_vb"),
-        "pokemini" to listOf("pokemini"),
-        "nds" to listOf("melondsds", "desmume"),
-        "psx" to listOf("swanstation", "pcsx_rearmed", "beetle_psx_hw"),
-        "psp" to listOf("ppsspp"),
-        "sms" to listOf("genesis_plus_gx", "picodrive"),
-        "genesis" to listOf("genesis_plus_gx", "picodrive"),
-        "gamegear" to listOf("genesis_plus_gx", "picodrive"),
-        "segacd" to listOf("genesis_plus_gx", "picodrive"),
-        "sega32x" to listOf("picodrive"),
-        "sg1000" to listOf("genesis_plus_gx", "bluemsx"),
-        "saturn" to listOf("yabasanshiro", "beetle_saturn"),
-        "dreamcast" to listOf("flycast"),
-        "pcengine" to listOf("mednafen_pce_fast", "mednafen_pce"),
-        "pcenginecd" to listOf("mednafen_pce_fast", "mednafen_pce"),
-        "neogeo" to listOf("fbneo", "mame2003_plus"),
-        "neogeocd" to listOf("neocd"),
-        "ngp" to listOf("mednafen_ngp"),
-        "ngpc" to listOf("mednafen_ngp"),
-        "wonderswan" to listOf("mednafen_wswan"),
-        "wonderswancolor" to listOf("mednafen_wswan"),
-        "arcade" to listOf("fbneo", "mame2003_plus"),
-        "atari2600" to listOf("stella"),
-        "atari5200" to listOf("atari800", "a5200"),
-        "atari7800" to listOf("prosystem"),
-        "atarilynx" to listOf("handy", "mednafen_lynx"),
-        "atarijaguar" to listOf("virtualjaguar"),
-        "colecovision" to listOf("bluemsx"),
-        "intellivision" to listOf("freeintv"),
-        "3do" to listOf("opera"),
-        "msx" to listOf("bluemsx", "fmsx"),
-        "c64" to listOf("vice_x64sc", "vice_x64"),
-        "amiga" to listOf("puae"),
-        "pico8" to listOf("retro8", "fake08"),
-        "dos" to listOf("dosbox_pure", "dosbox_svn"),
-        "scummvm" to listOf("scummvm")
-    )
+    val allPresets: List<EmulatorProfile> = curatedEntries.map { it.profile }
 
-    fun allPackageNames(): Set<String> = allPresets.mapTo(HashSet()) { it.packageName }
+    private val metadataByProfileId: Map<String, EmulatorCatalogMetadata> =
+        curatedEntries.associate { it.profile.id to it.metadata }
+
+    private val metadataByPackageLower: Map<String, EmulatorCatalogMetadata> =
+        curatedEntries
+            .filter { !isRetroArchProfile(it.profile) }
+            .associate { it.profile.packageName.lowercase() to it.metadata }
+
+    val retroArchCoresByConsole: Map<String, List<String>> = curatedEntries
+        .filter { isRetroArchProfile(it.profile) }
+        .groupBy { it.profile.consoleId }
+        .mapValues { (_, list) ->
+            list.mapNotNull { EmulatorLaunchMeta.fromJson(it.profile.extraArgsJson).retroArchCore }
+        }
+
+    fun allPackageNames(): Set<String> = buildSet {
+        addAll(RETROARCH_PACKAGES)
+        add(ObtainiumPackParser.OBTAINIUM_PACKAGE_PRIMARY)
+        add(ObtainiumPackParser.OBTAINIUM_PACKAGE_FDROID)
+        allPresets.forEach { add(it.packageName) }
+    }
 
     fun presetsForConsole(consoleId: String): List<EmulatorProfile> =
         allPresets.filter { it.consoleId == consoleId.lowercase() }
@@ -515,35 +374,193 @@ object EmulatorPresetCatalog {
     fun coresForConsole(consoleId: String): List<String> =
         retroArchCoresByConsole[consoleId.lowercase()].orEmpty()
 
+    fun isRetroArchProfile(profile: EmulatorProfile): Boolean =
+        EmulatorLaunchMeta.fromJson(profile.extraArgsJson).strategy == EmulatorLaunchMeta.STRATEGY_RETROARCH ||
+            profile.packageName in RETROARCH_PACKAGES
+
+    fun resolveDetectedRetroArchBuild(installedPackages: Set<String>): DetectedRetroArchBuild? = when {
+        PKG_RA64 in installedPackages -> DetectedRetroArchBuild(PKG_RA64, "RetroArch 64-bit")
+        PKG_RA in installedPackages -> DetectedRetroArchBuild(PKG_RA, "RetroArch")
+        PKG_RA32 in installedPackages -> DetectedRetroArchBuild(PKG_RA32, "RetroArch 32-bit")
+        else -> null
+    }
+
+    fun isProfileInstalled(profile: EmulatorProfile, installedPackages: Set<String>): Boolean =
+        if (isRetroArchProfile(profile)) {
+            resolveDetectedRetroArchBuild(installedPackages) != null
+        } else {
+            profile.packageName in installedPackages
+        }
+
+    fun consoleHasRetroAchievementsSupport(consoleId: String): Boolean =
+        consoleId.trim().lowercase().removePrefix("romm_") !in CONSOLES_WITHOUT_RA
+
+    fun metadataForProfile(
+        profile: EmulatorProfile,
+        obtainiumEntriesByPackage: Map<String, ObtainiumPackEntry> = emptyMap()
+    ): EmulatorCatalogMetadata {
+        val base = metadataByProfileId[profile.id]
+            ?: (if (!isRetroArchProfile(profile)) metadataByPackageLower[profile.packageName.lowercase()] else null)
+            ?: EmulatorCatalogMetadata(
+                supportsRetroAchievements = false,
+                raRank = if (profile.isCustom) 5 else 80,
+                performanceRank = if (profile.isCustom) 5 else 80
+            )
+        val liveEntry = obtainiumEntriesByPackage[profile.packageName.lowercase()]
+        return if (liveEntry != null) {
+            base.copy(
+                downloadUrl = liveEntry.url.ifBlank { base.downloadUrl },
+                obtainiumAppJson = liveEntry.rawAppJson.ifBlank { base.obtainiumAppJson },
+                isFromObtainiumRefresh = profile.id.startsWith("obtainium_") || base.isFromObtainiumRefresh
+            )
+        } else {
+            base
+        }
+    }
+
+    fun recommendedRaProfileForConsole(
+        consoleId: String,
+        profiles: List<EmulatorProfile>,
+        installedPackages: Set<String>,
+        obtainiumEntriesByPackage: Map<String, ObtainiumPackEntry> = emptyMap()
+    ): EmulatorProfile? {
+        val consoleProfiles = profiles.filter { it.consoleId.equals(consoleId, ignoreCase = true) }
+        val raSupported = consoleProfiles.filter {
+            metadataForProfile(it, obtainiumEntriesByPackage).supportsRetroAchievements
+        }
+        if (raSupported.isEmpty()) return null
+        val sorted = raSupported.sortedWith(
+            compareByDescending<EmulatorProfile> { isProfileInstalled(it, installedPackages) }
+                .thenBy { metadataForProfile(it, obtainiumEntriesByPackage).raRank }
+                .thenBy { it.displayName.lowercase() }
+        )
+        return sorted.firstOrNull()
+    }
+
+    fun rankForMode(
+        profile: EmulatorProfile,
+        mode: EmulatorOptimizationMode,
+        obtainiumEntriesByPackage: Map<String, ObtainiumPackEntry> = emptyMap()
+    ): Int {
+        val meta = metadataForProfile(profile, obtainiumEntriesByPackage)
+        return when (mode) {
+            EmulatorOptimizationMode.RETRO_ACHIEVEMENTS -> meta.raRank
+            EmulatorOptimizationMode.PERFORMANCE -> meta.performanceRank
+        }
+    }
+
     /**
-     * Upserts curated presets into Room while preserving any existing user-selected
-     * default per console and all user-created custom emulator profiles (`isCustom = true`).
+     * Upserts curated presets + any newly discovered Obtainium Emulation Pack emulators into Room,
+     * cleans up legacy duplicate multi-variant RetroArch rows (remapping defaults cleanly),
+     * and preserves all user-created custom device apps (`isCustom = true`).
      */
     suspend fun syncProfilesToDatabase(
         installedPackages: Set<String>,
-        emulatorProfileDao: EmulatorProfileDao
+        emulatorProfileDao: EmulatorProfileDao,
+        optimizationMode: EmulatorOptimizationMode = EmulatorOptimizationMode.RETRO_ACHIEVEMENTS,
+        obtainiumEntries: List<ObtainiumPackEntry> = emptyList()
     ) {
+        val detectedRetroArch = resolveDetectedRetroArchBuild(installedPackages)
+        val effectiveRaPackage = detectedRetroArch?.packageName ?: PKG_RA64
+        val obtainiumByPkg = obtainiumEntries.associateBy { it.packageId.lowercase() }
+
+        val dynamicPresetsByConsole = LinkedHashMap<String, MutableList<EmulatorProfile>>()
+        for (preset in allPresets) {
+            val resolved = if (isRetroArchProfile(preset)) {
+                preset.copy(packageName = effectiveRaPackage)
+            } else {
+                preset
+            }
+            dynamicPresetsByConsole.getOrPut(resolved.consoleId) { mutableListOf() }.add(resolved)
+        }
+
+        // Auto-add newly discovered Obtainium Emulation Pack emulators to matching consoles.
+        for (entry in obtainiumEntries) {
+            val inferredConsoles = ObtainiumPackParser.inferConsoleIds(entry)
+            for (consoleId in inferredConsoles) {
+                val list = dynamicPresetsByConsole.getOrPut(consoleId) { mutableListOf() }
+                val alreadyExists = list.any { it.packageName.equals(entry.packageId, ignoreCase = true) }
+                if (!alreadyExists) {
+                    val strategy = ObtainiumPackParser.inferLaunchStrategy(entry, consoleId)
+                    val safePkg = entry.packageId.lowercase().replace(Regex("[^a-z0-9_]+"), "_")
+                    list.add(
+                        EmulatorProfile(
+                            id = "obtainium_${consoleId}_$safePkg",
+                            consoleId = consoleId,
+                            displayName = entry.name,
+                            packageName = entry.packageId,
+                            activityName = null,
+                            launchAction = "android.intent.action.VIEW",
+                            extraArgsJson = EmulatorLaunchMeta(strategy).toJson()
+                        )
+                    )
+                }
+            }
+        }
+
         val existingAll = emulatorProfileDao.getAllOnce()
         val existingByConsole = existingAll.groupBy { it.consoleId }
-        val presetsByConsole = allPresets.groupBy { it.consoleId }
 
         val merged = mutableListOf<EmulatorProfileEntity>()
-        for ((consoleId, presets) in presetsByConsole) {
+        val obsoleteIdsToDelete = mutableListOf<String>()
+
+        for ((consoleId, presets) in dynamicPresetsByConsole) {
             val existing = existingByConsole[consoleId].orEmpty()
+            val presetIds = presets.mapTo(HashSet()) { it.id }
+
+            // Delete obsolete non-custom rows (e.g., legacy duplicate _ra64/_ra/_ra32 rows)
+            for (row in existing) {
+                if (!row.isCustom && row.id !in presetIds) {
+                    obsoleteIdsToDelete.add(row.id)
+                }
+            }
+
             val previousDefault = existing.firstOrNull { it.isDefault }
             val hasCustomDefault = previousDefault != null && previousDefault.isCustom
 
+            // Remap legacy _ra64/_ra/_ra32 default cleanly to the first deduplicated RetroArch core
+            val remappedLegacyRaDefaultId = if (
+                previousDefault != null &&
+                !previousDefault.isCustom &&
+                previousDefault.id !in presetIds &&
+                (previousDefault.id.endsWith("_ra64") ||
+                    previousDefault.id.endsWith("_ra") ||
+                    previousDefault.id.endsWith("_ra32"))
+            ) {
+                val oldCore = EmulatorLaunchMeta.fromJson(previousDefault.extraArgsJson).retroArchCore
+                presets.firstOrNull {
+                    isRetroArchProfile(it) &&
+                        EmulatorLaunchMeta.fromJson(it.extraArgsJson).retroArchCore.equals(oldCore, ignoreCase = true)
+                }?.id ?: presets.firstOrNull { isRetroArchProfile(it) }?.id
+            } else {
+                null
+            }
+
             val keepPreviousPresetDefault = !hasCustomDefault &&
                 previousDefault != null &&
-                presets.any { it.id == previousDefault.id } &&
-                (previousDefault.packageName in installedPackages ||
-                    presets.none { it.packageName in installedPackages })
+                previousDefault.id in presetIds &&
+                (isProfileInstalled(
+                    EmulatorProfile(
+                        id = previousDefault.id,
+                        consoleId = previousDefault.consoleId,
+                        displayName = previousDefault.displayName,
+                        packageName = previousDefault.packageName,
+                        activityName = previousDefault.activityName,
+                        launchAction = previousDefault.launchAction,
+                        extraArgsJson = previousDefault.extraArgsJson,
+                        isDefault = previousDefault.isDefault,
+                        isCustom = previousDefault.isCustom
+                    ),
+                    installedPackages
+                ) || presets.none { isProfileInstalled(it, installedPackages) })
 
+            val rankedForMode = presets.sortedBy { rankForMode(it, optimizationMode, obtainiumByPkg) }
             val chosenDefaultId = when {
                 hasCustomDefault -> previousDefault!!.id
                 keepPreviousPresetDefault -> previousDefault!!.id
-                else -> presets.firstOrNull { it.packageName in installedPackages }?.id
-                    ?: presets.first().id
+                remappedLegacyRaDefaultId != null -> remappedLegacyRaDefaultId
+                else -> rankedForMode.firstOrNull { isProfileInstalled(it, installedPackages) }?.id
+                    ?: rankedForMode.first().id
             }
 
             for (preset in presets) {
@@ -562,6 +579,62 @@ object EmulatorPresetCatalog {
                 )
             }
         }
+
+        for (obsoleteId in obsoleteIdsToDelete) {
+            emulatorProfileDao.deleteById(obsoleteId)
+        }
         emulatorProfileDao.upsertAll(merged)
+    }
+
+    /**
+     * One-tap bulk optimization for RA Mode or Performance Mode.
+     * Preserves any console whose current default is a user-picked custom device app untouched.
+     * Returns the number of consoles whose default actually changed.
+     */
+    suspend fun optimizeConsolesForMode(
+        mode: EmulatorOptimizationMode,
+        installedPackages: Set<String>,
+        emulatorProfileDao: EmulatorProfileDao,
+        obtainiumEntriesByPackage: Map<String, ObtainiumPackEntry> = emptyMap()
+    ): Int {
+        val allEntities = emulatorProfileDao.getAllOnce()
+        val byConsole = allEntities.groupBy { it.consoleId }
+        var updatedCount = 0
+
+        for ((consoleId, entities) in byConsole) {
+            val currentDefault = entities.firstOrNull { it.isDefault }
+            // User decision: always preserve consoles with a custom device app untouched!
+            if (currentDefault != null && currentDefault.isCustom) {
+                continue
+            }
+
+            val models = entities.map {
+                EmulatorProfile(
+                    id = it.id,
+                    consoleId = it.consoleId,
+                    displayName = it.displayName,
+                    packageName = it.packageName,
+                    activityName = it.activityName,
+                    launchAction = it.launchAction,
+                    extraArgsJson = it.extraArgsJson,
+                    isDefault = it.isDefault,
+                    isCustom = it.isCustom
+                )
+            }
+            val nonCustom = models.filter { !it.isCustom }
+            if (nonCustom.isEmpty()) continue
+
+            val sorted = nonCustom.sortedWith(
+                compareByDescending<EmulatorProfile> { isProfileInstalled(it, installedPackages) }
+                    .thenBy { rankForMode(it, mode, obtainiumEntriesByPackage) }
+                    .thenBy { it.displayName.lowercase() }
+            )
+            val best = sorted.firstOrNull() ?: continue
+            if (currentDefault?.id != best.id) {
+                emulatorProfileDao.setDefaultForConsole(consoleId, best.id)
+                updatedCount++
+            }
+        }
+        return updatedCount
     }
 }

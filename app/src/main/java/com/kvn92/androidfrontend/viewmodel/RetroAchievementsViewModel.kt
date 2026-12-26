@@ -16,6 +16,7 @@ import com.kvn92.androidfrontend.data.model.RaGameChecklist
 import com.kvn92.androidfrontend.data.model.RecentRaGame
 import com.kvn92.androidfrontend.data.model.RetroAchievementsProfileFeed
 import com.kvn92.androidfrontend.data.model.TrophyRoomMatcher
+import com.kvn92.androidfrontend.data.model.TrophyRoomTab
 import com.kvn92.androidfrontend.data.remote.impl.HttpRetroAchievementsClient
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -31,26 +32,37 @@ data class RetroAchievementsUiState(
     val isRefreshing: Boolean = false,
     val errorMessage: String? = null,
     val profileFeed: RetroAchievementsProfileFeed? = null,
+    val selectedTab: TrophyRoomTab = TrophyRoomTab.RECENT,
+    val displayedGames: List<RecentRaGame> = emptyList(),
+    val tabCounts: Map<TrophyRoomTab, Int> = emptyMap(),
     val focusedIndex: Int = 0,
     val selectedGame: RecentRaGame? = null,
     val activeChecklist: RaGameChecklist? = null,
     val isChecklistLoading: Boolean = false,
     val checklistError: String? = null,
-    val checklistFilter: CompanionTrophyFilter = CompanionTrophyFilter.ALL,
+    val checklistFilter: CompanionTrophyFilter = CompanionTrophyFilter.NEXT_UP,
     val checklistFocusedIndex: Int = 0,
+    val pinnedIdsByGame: Map<String, Set<String>> = emptyMap(),
+    val localPlayableRaGameIds: Set<String> = emptySet(),
+    val guideAvailableRaGameIds: Set<String> = emptySet(),
     val gameArtByRaId: Map<String, String> = emptyMap(),
     val gameConsoleIdByRaId: Map<String, String> = emptyMap(),
     val loginFocusSlot: ServiceLoginFocusSlot = ServiceLoginFocusSlot.PRIMARY_FIELD,
     val loginActivationPulse: Long = 0L,
     val loginActivatedSlot: ServiceLoginFocusSlot? = null
-)
+) {
+    val pinnedIdsForSelectedGame: Set<String>
+        get() = selectedGame?.let { pinnedIdsByGame[it.gameId] }.orEmpty()
+}
 
 class RetroAchievementsViewModel(
     private val coordinator: LauncherSessionCoordinator,
     private val haptics: HapticFeedbackController,
     private val preferencesDataSource: LauncherPreferencesDataSource,
     private val retroAchievementsClient: HttpRetroAchievementsClient,
-    private val gameDao: GameDao? = null
+    private val gameDao: GameDao? = null,
+    private val onLaunchLocalGame: ((String) -> Unit)? = null,
+    private val onOpenGuideForGame: ((String) -> Unit)? = null
 ) : ViewModel(), HubInputHandler {
 
     private val _uiState = MutableStateFlow(RetroAchievementsUiState())
@@ -72,33 +84,53 @@ class RetroAchievementsViewModel(
                 Triple(prefs, feed, gameEntities.map { it.toModel() }.filter { !it.isHidden })
             }.collect { (prefs, feed, localGames) ->
                 val configured = prefs.raUsername.isNotBlank() && prefs.raApiKey.isNotBlank()
-                val recentGames = feed?.recentGames.orEmpty()
-                val matched = TrophyRoomMatcher.matchLocalGames(recentGames, localGames)
+                val allTracked = feed?.allTrackedGames.orEmpty()
+                val matched = TrophyRoomMatcher.matchLocalGames(allTracked, localGames)
                 matchedLocalGamesByRaId = matched
 
                 val artMap = LinkedHashMap<String, String>()
                 val consoleMap = LinkedHashMap<String, String>()
-                for (recent in recentGames) {
-                    val local = matched[recent.gameId]
+                val playableIds = LinkedHashSet<String>()
+                val guideIds = LinkedHashSet<String>()
+
+                for (raGame in allTracked) {
+                    val local = matched[raGame.gameId]
                     val artUrl = local?.boxArtUrl?.takeIf { it.isNotBlank() }
                         ?: local?.heroArtUrl?.takeIf { it.isNotBlank() }
                     if (artUrl != null) {
-                        artMap[recent.gameId] = artUrl
+                        artMap[raGame.gameId] = artUrl
                     }
                     val resolvedConsole = local?.consoleId?.takeIf { it.isNotBlank() }
-                        ?: TrophyRoomMatcher.resolveConsoleIdForRaName(recent.consoleName)
+                        ?: TrophyRoomMatcher.resolveConsoleIdForRaName(raGame.consoleName)
                     if (resolvedConsole != null) {
-                        consoleMap[recent.gameId] = resolvedConsole
+                        consoleMap[raGame.gameId] = resolvedConsole
+                    }
+                    if (local != null && !local.isStorageOffline && !local.romUri.isNullOrBlank()) {
+                        playableIds.add(raGame.gameId)
+                    }
+                    if (local != null && !local.guideUriOverride.isNullOrBlank()) {
+                        guideIds.add(raGame.gameId)
                     }
                 }
 
+                val pinnedMap = prefs.pinnedAchievementsByGame()
+                val counts = TrophyRoomTab.entries.associateWith { tab ->
+                    CompanionDeskResolver.filterTrophyRoomGames(feed, tab).size
+                }
+
                 _uiState.update { current ->
-                    val maxIdx = (recentGames.size - 1).coerceAtLeast(0)
+                    val displayed = CompanionDeskResolver.filterTrophyRoomGames(feed, current.selectedTab)
+                    val maxIdx = (displayed.size - 1).coerceAtLeast(0)
                     current.copy(
                         isConfigured = configured,
                         username = prefs.raUsername,
                         profileFeed = feed,
+                        displayedGames = displayed,
+                        tabCounts = counts,
                         focusedIndex = current.focusedIndex.coerceIn(0, maxIdx),
+                        pinnedIdsByGame = pinnedMap,
+                        localPlayableRaGameIds = playableIds,
+                        guideAvailableRaGameIds = guideIds,
                         gameArtByRaId = artMap,
                         gameConsoleIdByRaId = consoleMap
                     )
@@ -124,8 +156,13 @@ class RetroAchievementsViewModel(
                         val relevantChecklist = checklist?.takeIf {
                             it.gameId == current.selectedGame.gameId
                         }
+                        val pinnedIds = current.pinnedIdsByGame[current.selectedGame.gameId].orEmpty()
                         val filteredSize = relevantChecklist?.let {
-                            CompanionDeskResolver.filterAchievements(it.achievements, current.checklistFilter).size
+                            CompanionDeskResolver.filterAchievements(
+                                items = it.achievements,
+                                filter = current.checklistFilter,
+                                pinnedIds = pinnedIds
+                            ).size
                         } ?: 0
                         current.copy(
                             activeChecklist = relevantChecklist ?: current.activeChecklist,
@@ -190,7 +227,7 @@ class RetroAchievementsViewModel(
             return
         }
 
-        val count = state.profileFeed?.recentGames?.size ?: 0
+        val count = state.displayedGames.size
         val idx = state.focusedIndex
         when (command) {
             ControllerCommand.MOVE_LEFT,
@@ -234,9 +271,9 @@ class RetroAchievementsViewModel(
                 }
             }
             ControllerCommand.CONFIRM -> {
-                val recent = state.profileFeed?.recentGames?.getOrNull(idx)
+                val selected = state.displayedGames.getOrNull(idx)
                 when {
-                    recent != null -> openGameChecklist(recent)
+                    selected != null -> openGameChecklist(selected)
                     state.isConfigured -> refreshProfile()
                     else -> openSettings()
                 }
@@ -273,7 +310,15 @@ class RetroAchievementsViewModel(
             ControllerCommand.RIGHT_STICK_LEFT -> cycleChecklistFilter(forward = false)
             ControllerCommand.MOVE_RIGHT,
             ControllerCommand.RIGHT_STICK_RIGHT -> cycleChecklistFilter(forward = true)
-            ControllerCommand.CONFIRM -> refreshActiveChecklist()
+            ControllerCommand.CONFIRM -> {
+                val selectedGame = state.selectedGame
+                val ach = items.getOrNull(idx)
+                if (selectedGame != null && ach != null) {
+                    togglePinAchievement(selectedGame.gameId, ach.id)
+                } else {
+                    refreshActiveChecklist()
+                }
+            }
             else -> Unit
         }
     }
@@ -295,6 +340,7 @@ class RetroAchievementsViewModel(
                 ControllerCommand.PREV_HUB -> cycleChecklistFilter(forward = false)
                 ControllerCommand.NEXT_HUB -> cycleChecklistFilter(forward = true)
                 ControllerCommand.ACTION_Y -> refreshActiveChecklist()
+                ControllerCommand.ACTION_X -> launchMatchedLocalGame(state.selectedGame.gameId)
                 ControllerCommand.RIGHT_STICK_UP -> onDirectionOrConfirm(ControllerCommand.MOVE_UP)
                 ControllerCommand.RIGHT_STICK_DOWN -> onDirectionOrConfirm(ControllerCommand.MOVE_DOWN)
                 else -> Unit
@@ -303,7 +349,13 @@ class RetroAchievementsViewModel(
         }
 
         when (command) {
+            ControllerCommand.PREV_HUB -> cycleTab(forward = false)
+            ControllerCommand.NEXT_HUB -> cycleTab(forward = true)
             ControllerCommand.ACTION_Y -> refreshProfile()
+            ControllerCommand.ACTION_X -> {
+                val game = state.displayedGames.getOrNull(state.focusedIndex)
+                if (game != null) launchMatchedLocalGame(game.gameId) else haptics.boundaryThud()
+            }
             ControllerCommand.RIGHT_STICK_UP -> onDirectionOrConfirm(ControllerCommand.MOVE_UP)
             ControllerCommand.RIGHT_STICK_DOWN -> onDirectionOrConfirm(ControllerCommand.MOVE_DOWN)
             ControllerCommand.RIGHT_STICK_LEFT -> onDirectionOrConfirm(ControllerCommand.MOVE_LEFT)
@@ -318,10 +370,31 @@ class RetroAchievementsViewModel(
         publishCurrentFocus()
     }
 
+    fun selectTab(tab: TrophyRoomTab) {
+        if (_uiState.value.selectedTab == tab) return
+        haptics.tick()
+        _uiState.update { current ->
+            val displayed = CompanionDeskResolver.filterTrophyRoomGames(current.profileFeed, tab)
+            current.copy(
+                selectedTab = tab,
+                displayedGames = displayed,
+                focusedIndex = 0
+            )
+        }
+        publishCurrentFocus()
+    }
+
+    private fun cycleTab(forward: Boolean) {
+        val tabs = TrophyRoomTab.entries
+        val idx = tabs.indexOf(_uiState.value.selectedTab).coerceAtLeast(0)
+        val next = if (forward) (idx + 1) % tabs.size else (idx - 1 + tabs.size) % tabs.size
+        selectTab(tabs[next])
+    }
+
     fun openGameChecklistAt(index: Int) {
-        val recent = _uiState.value.profileFeed?.recentGames?.getOrNull(index) ?: return
+        val game = _uiState.value.displayedGames.getOrNull(index) ?: return
         _uiState.update { it.copy(focusedIndex = index) }
-        openGameChecklist(recent)
+        openGameChecklist(game)
     }
 
     fun openGameChecklist(game: RecentRaGame) {
@@ -334,7 +407,7 @@ class RetroAchievementsViewModel(
                 activeChecklist = existingMatches,
                 isChecklistLoading = existingMatches == null,
                 checklistError = null,
-                checklistFilter = CompanionTrophyFilter.ALL,
+                checklistFilter = CompanionTrophyFilter.NEXT_UP,
                 checklistFocusedIndex = 0
             )
         }
@@ -350,7 +423,7 @@ class RetroAchievementsViewModel(
                 activeChecklist = null,
                 isChecklistLoading = false,
                 checklistError = null,
-                checklistFilter = CompanionTrophyFilter.ALL,
+                checklistFilter = CompanionTrophyFilter.NEXT_UP,
                 checklistFocusedIndex = 0
             )
         }
@@ -375,6 +448,39 @@ class RetroAchievementsViewModel(
         val idx = filters.indexOf(_uiState.value.checklistFilter).coerceAtLeast(0)
         val next = if (forward) (idx + 1) % filters.size else (idx - 1 + filters.size) % filters.size
         setChecklistFilter(filters[next])
+    }
+
+    fun togglePinAchievement(raGameId: String, achievementId: String) {
+        haptics.confirm()
+        viewModelScope.launch {
+            val isNowPinned = preferencesDataSource.togglePinnedRaAchievement(raGameId, achievementId)
+            coordinator.postMessage(
+                if (isNowPinned) "Pinned achievement target." else "Unpinned achievement."
+            )
+        }
+    }
+
+    fun launchMatchedLocalGame(raGameId: String) {
+        val local = matchedLocalGamesByRaId[raGameId]
+        if (local == null || local.isStorageOffline || local.romUri.isNullOrBlank()) {
+            haptics.boundaryThud()
+            coordinator.postMessage("No matching local ROM found in your Library for this game.")
+            return
+        }
+        haptics.confirm()
+        onLaunchLocalGame?.invoke(local.id)
+    }
+
+    fun openGuideForRaGame(raGameId: String) {
+        val local = matchedLocalGamesByRaId[raGameId]
+        if (local == null || local.guideUriOverride.isNullOrBlank()) {
+            haptics.boundaryThud()
+            coordinator.postMessage("Attach an offline guide in Game Options to open it here.")
+            return
+        }
+        haptics.confirm()
+        onOpenGuideForGame?.invoke(local.id)
+        coordinator.postMessage("Opened offline guide for ${local.displayTitle} on Companion screen.")
     }
 
     fun refreshActiveChecklist() {
@@ -458,7 +564,11 @@ class RetroAchievementsViewModel(
 
     private fun filteredChecklistItems(state: RetroAchievementsUiState) =
         state.activeChecklist?.let {
-            CompanionDeskResolver.filterAchievements(it.achievements, state.checklistFilter)
+            CompanionDeskResolver.filterAchievements(
+                items = it.achievements,
+                filter = state.checklistFilter,
+                pinnedIds = state.pinnedIdsForSelectedGame
+            )
         }.orEmpty()
 
     private fun publishCurrentFocus() {
@@ -472,27 +582,37 @@ class RetroAchievementsViewModel(
             val matchedLocal = matchedLocalGamesByRaId[selectedGame.gameId]
             coordinator.publishFocusedPreview(
                 if (ach != null) {
+                    val statusTag = when {
+                        ach.isHardcore -> "HARDCORE"
+                        ach.isSoftcoreOnly -> "SOFTCORE"
+                        else -> "LOCKED"
+                    }
                     FocusedItemPreview(
                         hub = LauncherHub.RETRO_ACHIEVEMENTS,
                         title = ach.title,
-                        subtitle = "${selectedGame.title} • ${ach.points} pts" +
-                            if (ach.isUnlocked) (if (ach.isHardcore) " • HARDCORE" else " • UNLOCKED") else " • LOCKED",
+                        subtitle = "${selectedGame.title} • ${ach.points} pts • $statusTag",
                         description = ach.description.ifBlank { "No achievement description provided." },
-                        badgeText = if (ach.isUnlocked) "UNLOCKED" else "LOCKED",
+                        badgeText = ach.type.shortBadge ?: statusTag,
                         artUrl = artUrl,
                         gameId = matchedLocal?.id,
-                        consoleId = consoleId
+                        consoleId = consoleId,
+                        raGameId = selectedGame.gameId,
+                        guideUri = matchedLocal?.guideUriOverride,
+                        hasGuide = !matchedLocal?.guideUriOverride.isNullOrBlank()
                     )
                 } else {
                     FocusedItemPreview(
                         hub = LauncherHub.RETRO_ACHIEVEMENTS,
                         title = selectedGame.title,
-                        subtitle = "${selectedGame.consoleName} • ${selectedGame.unlockedCount}/${selectedGame.totalCount} unlocked",
-                        description = state.checklistError ?: "Press B to return to Trophy Room • Y to refresh checklist.",
-                        badgeText = "CHECKLIST",
+                        subtitle = "${selectedGame.consoleName} • ${selectedGame.hardcoreUnlockedCount}/${selectedGame.totalCount} HC",
+                        description = state.checklistError ?: "Press A to pin target • X to Play • B to return.",
+                        badgeText = if (selectedGame.isHardcoreMastered) "MASTERED" else "NEXT UP",
                         artUrl = artUrl,
                         gameId = matchedLocal?.id,
-                        consoleId = consoleId
+                        consoleId = consoleId,
+                        raGameId = selectedGame.gameId,
+                        guideUri = matchedLocal?.guideUriOverride,
+                        hasGuide = !matchedLocal?.guideUriOverride.isNullOrBlank()
                     )
                 }
             )
@@ -500,30 +620,34 @@ class RetroAchievementsViewModel(
         }
 
         val feed = state.profileFeed
-        val recentGame = feed?.recentGames?.getOrNull(state.focusedIndex)
+        val focusedGame = state.displayedGames.getOrNull(state.focusedIndex)
         coordinator.publishFocusedPreview(
             when {
-                recentGame != null -> {
-                    val local = matchedLocalGamesByRaId[recentGame.gameId]
+                focusedGame != null -> {
+                    val local = matchedLocalGamesByRaId[focusedGame.gameId]
+                    val hcPct = (focusedGame.hardcorePercent * 100f).toInt()
                     FocusedItemPreview(
                         hub = LauncherHub.RETRO_ACHIEVEMENTS,
-                        title = recentGame.title,
-                        subtitle = "${recentGame.consoleName} • ${recentGame.unlockedCount}/${recentGame.totalCount} unlocked",
-                        description = "Press A to open full achievement checklist • Y to refresh profile.",
-                        badgeText = if (recentGame.totalCount > 0 && recentGame.unlockedCount >= recentGame.totalCount) {
-                            "MASTERED"
+                        title = focusedGame.title,
+                        subtitle = "${focusedGame.consoleName} • ${focusedGame.hardcoreUnlockedCount}/${focusedGame.totalCount} HC ($hcPct%)",
+                        description = if (focusedGame.isHardcoreMastered) {
+                            "Hardcore Mastered! Press A for checklist."
                         } else {
-                            "TROPHY"
+                            "${focusedGame.remainingForMastery} left for Mastery • A Checklist • X Play"
                         },
-                        artUrl = state.gameArtByRaId[recentGame.gameId],
+                        badgeText = if (focusedGame.isHardcoreMastered) "MASTERED" else "$hcPct% HC",
+                        artUrl = state.gameArtByRaId[focusedGame.gameId],
                         gameId = local?.id,
-                        consoleId = state.gameConsoleIdByRaId[recentGame.gameId]
+                        consoleId = state.gameConsoleIdByRaId[focusedGame.gameId],
+                        raGameId = focusedGame.gameId,
+                        guideUri = local?.guideUriOverride,
+                        hasGuide = !local?.guideUriOverride.isNullOrBlank()
                     )
                 }
                 feed != null -> FocusedItemPreview(
                     hub = LauncherHub.RETRO_ACHIEVEMENTS,
                     title = feed.username,
-                    subtitle = "${feed.totalPoints} pts" + (feed.rank?.let { " • Rank #$it" } ?: ""),
+                    subtitle = "${feed.totalPoints} HC pts" + (feed.rank?.let { " • Rank #$it" } ?: ""),
                     description = feed.motto.ifBlank { "Press Y to refresh your RetroAchievements feed." },
                     badgeText = "RA"
                 )
@@ -531,7 +655,7 @@ class RetroAchievementsViewModel(
                     hub = LauncherHub.RETRO_ACHIEVEMENTS,
                     title = "RetroAchievements",
                     subtitle = if (state.isConfigured) "Ready to sync" else "Not connected",
-                    description = "Sign in via Settings to view points, rank, and recently played trophies.",
+                    description = "Sign in via Settings to view Hardcore points, rank, and mastery targets.",
                     badgeText = "RA"
                 )
             }

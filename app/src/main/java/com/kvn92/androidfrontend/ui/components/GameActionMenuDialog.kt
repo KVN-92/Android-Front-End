@@ -28,6 +28,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.Icon
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import com.kvn92.androidfrontend.data.model.ActionDrawerTab
 import com.kvn92.androidfrontend.data.model.GameCollection
 import com.kvn92.androidfrontend.data.model.GameItem
@@ -35,6 +45,8 @@ import com.kvn92.androidfrontend.data.model.GamePlayStatus
 import com.kvn92.androidfrontend.data.model.GameQuickDrawerRow
 import com.kvn92.androidfrontend.data.model.GameTextEditField
 import com.kvn92.androidfrontend.data.model.LocalArtSlot
+import com.kvn92.androidfrontend.data.model.RaHashVerificationStatus
+import com.kvn92.androidfrontend.data.model.RomRaVerificationResult
 import com.kvn92.androidfrontend.data.model.buildGameQuickDrawerRows
 import com.kvn92.androidfrontend.ui.theme.ConsolePlatformPalette
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
@@ -77,6 +89,8 @@ fun GameActionMenuDialog(
     onSelectTab: (ActionDrawerTab) -> Unit = {},
     onOpenTextEdit: (GameTextEditField) -> Unit = {},
     onDismissTextEdit: () -> Unit = {},
+    raVerification: RomRaVerificationResult? = null,
+    onOpenSupportedFiles: (String) -> Unit = {},
     showScrim: Boolean = true
 ) {
     val style = ConsolePlatformPalette.forConsoleId(game.consoleId)
@@ -305,6 +319,84 @@ fun GameActionMenuDialog(
                                         maxLines = 3,
                                         overflow = TextOverflow.Ellipsis
                                     )
+                                }
+                                if (raVerification != null && raVerification.status != RaHashVerificationStatus.UNAVAILABLE) {
+                                    val badgeColor = when (raVerification.status) {
+                                        RaHashVerificationStatus.VERIFIED -> LauncherColors.StatusGreen
+                                        RaHashVerificationStatus.MISMATCH -> LauncherColors.AccentAmber
+                                        RaHashVerificationStatus.SET_MATCHED_BY_TITLE -> LauncherColors.FocusCyan
+                                        else -> LauncherColors.TextMuted
+                                    }
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(top = 4.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(badgeColor.copy(alpha = 0.14f))
+                                            .border(0.9.dp, badgeColor.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                                            .testTag("game_details_ra_verification_card"),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                imageVector = when (raVerification.status) {
+                                                    RaHashVerificationStatus.VERIFIED -> Icons.Rounded.Verified
+                                                    RaHashVerificationStatus.MISMATCH -> Icons.Rounded.WarningAmber
+                                                    else -> Icons.Rounded.Verified
+                                                },
+                                                contentDescription = raVerification.status.label,
+                                                tint = badgeColor,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Text(
+                                                text = raVerification.status.label,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = badgeColor
+                                            )
+                                        }
+                                        if (raVerification.hint.isNotBlank()) {
+                                            Text(
+                                                text = raVerification.hint,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                                color = LauncherColors.TextSecondary,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        val supportedUrl = raVerification.supportedFilesUrl
+                                        if (raVerification.status == RaHashVerificationStatus.MISMATCH && !supportedUrl.isNullOrBlank()) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .minimumInteractiveComponentSize()
+                                                    .heightIn(min = 40.dp)
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(LauncherColors.AccentAmber.copy(alpha = 0.22f))
+                                                    .border(1.dp, LauncherColors.AccentAmber.copy(alpha = 0.72f), RoundedCornerShape(8.dp))
+                                                    .consoleClickable { onOpenSupportedFiles(supportedUrl) }
+                                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                                    .testTag("game_details_supported_files_button"),
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.OpenInNew,
+                                                    contentDescription = "Supported Game Files",
+                                                    tint = LauncherColors.AccentAmber,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                                Text(
+                                                    text = "Supported Game Files on RA",
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                                    color = LauncherColors.AccentAmber
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

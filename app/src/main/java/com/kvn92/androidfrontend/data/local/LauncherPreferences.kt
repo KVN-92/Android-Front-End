@@ -11,6 +11,8 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.kvn92.androidfrontend.core.json.SimpleJson
+import com.kvn92.androidfrontend.core.system.EmulatorOptimizationMode
 import com.kvn92.androidfrontend.data.model.AppLaunchScreen
 import com.kvn92.androidfrontend.data.model.CompanionGameDimMode
 import com.kvn92.androidfrontend.data.model.ConsoleThemePack
@@ -76,8 +78,32 @@ data class LauncherPreferences(
     val floatingPromptMode: FloatingPromptMode = if (showFloatingPrompts) FloatingPromptMode.IDLE_500MS else FloatingPromptMode.OFF,
     val permissionsSetupCompleted: Boolean = false,
     val bluetoothPermissionAsked: Boolean = false,
-    val notificationsPermissionAsked: Boolean = false
-)
+    val notificationsPermissionAsked: Boolean = false,
+    val emulatorOptimizationMode: EmulatorOptimizationMode = EmulatorOptimizationMode.RETRO_ACHIEVEMENTS,
+    val obtainiumPackSnapshotJson: String = "",
+    val obtainiumPackReleaseTag: String = "",
+    val obtainiumPackLastSyncedMs: Long = 0L,
+    val pinnedRaAchievementsJson: String = "{}",
+    val skippedNonRaWarningGameIdsJson: String = "[]",
+    val companionSpoilerGuardEnabled: Boolean = false
+) {
+    @Suppress("UNCHECKED_CAST")
+    fun pinnedAchievementsByGame(): Map<String, Set<String>> {
+        if (pinnedRaAchievementsJson.isBlank() || pinnedRaAchievementsJson == "{}") return emptyMap()
+        val parsed = runCatching { SimpleJson.parse(pinnedRaAchievementsJson) as? Map<String, Any?> }.getOrNull()
+            ?: return emptyMap()
+        return parsed.mapValues { (_, v) ->
+            (v as? List<*>)?.mapNotNull { it?.toString()?.takeIf(String::isNotBlank) }?.toSet().orEmpty()
+        }.filterValues { it.isNotEmpty() }
+    }
+
+    fun skippedNonRaWarningGameIds(): Set<String> {
+        if (skippedNonRaWarningGameIdsJson.isBlank() || skippedNonRaWarningGameIdsJson == "[]") return emptySet()
+        val parsed = runCatching { SimpleJson.parse(skippedNonRaWarningGameIdsJson) as? List<*> }.getOrNull()
+            ?: return emptySet()
+        return parsed.mapNotNull { it?.toString()?.takeIf(String::isNotBlank) }.toSet()
+    }
+}
 
 class LauncherPreferencesDataSource(context: Context) {
     private val dataStore = context.applicationContext.launcherDataStore
@@ -128,6 +154,13 @@ class LauncherPreferencesDataSource(context: Context) {
         val PERMISSIONS_SETUP_COMPLETED = booleanPreferencesKey("permissions_setup_completed")
         val BLUETOOTH_PERMISSION_ASKED = booleanPreferencesKey("bluetooth_permission_asked")
         val NOTIFICATIONS_PERMISSION_ASKED = booleanPreferencesKey("notifications_permission_asked")
+        val EMULATOR_OPTIMIZATION_MODE = stringPreferencesKey("emulator_optimization_mode")
+        val OBTAINIUM_PACK_SNAPSHOT_JSON = stringPreferencesKey("obtainium_pack_snapshot_json")
+        val OBTAINIUM_PACK_RELEASE_TAG = stringPreferencesKey("obtainium_pack_release_tag")
+        val OBTAINIUM_PACK_LAST_SYNCED_MS = longPreferencesKey("obtainium_pack_last_synced_ms")
+        val PINNED_RA_ACHIEVEMENTS_JSON = stringPreferencesKey("pinned_ra_achievements_json")
+        val SKIPPED_NON_RA_WARNING_GAME_IDS_JSON = stringPreferencesKey("skipped_non_ra_warning_game_ids_json")
+        val COMPANION_SPOILER_GUARD_ENABLED = booleanPreferencesKey("companion_spoiler_guard_enabled")
     }
 
     val preferencesFlow: Flow<LauncherPreferences> = dataStore.data
@@ -206,7 +239,14 @@ class LauncherPreferencesDataSource(context: Context) {
                 floatingPromptMode = parsedPromptMode,
                 permissionsSetupCompleted = prefs[Keys.PERMISSIONS_SETUP_COMPLETED] ?: false,
                 bluetoothPermissionAsked = prefs[Keys.BLUETOOTH_PERMISSION_ASKED] ?: false,
-                notificationsPermissionAsked = prefs[Keys.NOTIFICATIONS_PERMISSION_ASKED] ?: false
+                notificationsPermissionAsked = prefs[Keys.NOTIFICATIONS_PERMISSION_ASKED] ?: false,
+                emulatorOptimizationMode = EmulatorOptimizationMode.fromStored(prefs[Keys.EMULATOR_OPTIMIZATION_MODE]),
+                obtainiumPackSnapshotJson = prefs[Keys.OBTAINIUM_PACK_SNAPSHOT_JSON] ?: "",
+                obtainiumPackReleaseTag = prefs[Keys.OBTAINIUM_PACK_RELEASE_TAG] ?: "",
+                obtainiumPackLastSyncedMs = prefs[Keys.OBTAINIUM_PACK_LAST_SYNCED_MS] ?: 0L,
+                pinnedRaAchievementsJson = prefs[Keys.PINNED_RA_ACHIEVEMENTS_JSON] ?: "{}",
+                skippedNonRaWarningGameIdsJson = prefs[Keys.SKIPPED_NON_RA_WARNING_GAME_IDS_JSON] ?: "[]",
+                companionSpoilerGuardEnabled = prefs[Keys.COMPANION_SPOILER_GUARD_ENABLED] ?: false
             )
         }
 
@@ -435,5 +475,63 @@ class LauncherPreferencesDataSource(context: Context) {
 
     suspend fun setBundleSavesWithBackup(enabled: Boolean) {
         dataStore.edit { it[Keys.BUNDLE_SAVES_WITH_BACKUP] = enabled }
+    }
+
+    suspend fun setEmulatorOptimizationMode(mode: EmulatorOptimizationMode) {
+        dataStore.edit { it[Keys.EMULATOR_OPTIMIZATION_MODE] = mode.name }
+    }
+
+    suspend fun saveObtainiumPackSnapshot(rawJson: String, releaseTag: String, syncedAtMs: Long) {
+        dataStore.edit {
+            it[Keys.OBTAINIUM_PACK_SNAPSHOT_JSON] = rawJson
+            it[Keys.OBTAINIUM_PACK_RELEASE_TAG] = releaseTag
+            it[Keys.OBTAINIUM_PACK_LAST_SYNCED_MS] = syncedAtMs
+        }
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    suspend fun togglePinnedRaAchievement(raGameId: String, achievementId: String): Boolean {
+        val cleanGame = raGameId.trim()
+        val cleanAch = achievementId.trim()
+        if (cleanGame.isEmpty() || cleanAch.isEmpty()) return false
+        var nowPinned = false
+        dataStore.edit { prefs ->
+            val currentRaw = prefs[Keys.PINNED_RA_ACHIEVEMENTS_JSON] ?: "{}"
+            val parsed = runCatching { SimpleJson.parse(currentRaw) as? Map<String, Any?> }.getOrNull().orEmpty()
+            val mutableMap = LinkedHashMap<String, MutableList<String>>()
+            for ((k, v) in parsed) {
+                val list = (v as? List<*>)?.mapNotNull { it?.toString()?.takeIf(String::isNotBlank) }
+                    ?.toMutableList() ?: mutableListOf()
+                if (list.isNotEmpty()) mutableMap[k] = list
+            }
+            val target = mutableMap.getOrPut(cleanGame) { mutableListOf() }
+            if (cleanAch in target) {
+                target.remove(cleanAch)
+                nowPinned = false
+            } else {
+                target.add(cleanAch)
+                nowPinned = true
+            }
+            if (target.isEmpty()) mutableMap.remove(cleanGame)
+            prefs[Keys.PINNED_RA_ACHIEVEMENTS_JSON] = SimpleJson.stringify(mutableMap, pretty = false)
+        }
+        return nowPinned
+    }
+
+    suspend fun addSkippedNonRaWarningGameId(gameId: String) {
+        val clean = gameId.trim()
+        if (clean.isEmpty()) return
+        dataStore.edit { prefs ->
+            val currentRaw = prefs[Keys.SKIPPED_NON_RA_WARNING_GAME_IDS_JSON] ?: "[]"
+            val existing = runCatching { SimpleJson.parse(currentRaw) as? List<*> }.getOrNull()
+                ?.mapNotNull { it?.toString()?.takeIf(String::isNotBlank) }
+                ?.toMutableSet() ?: LinkedHashSet()
+            existing.add(clean)
+            prefs[Keys.SKIPPED_NON_RA_WARNING_GAME_IDS_JSON] = SimpleJson.stringify(existing.toList(), pretty = false)
+        }
+    }
+
+    suspend fun setCompanionSpoilerGuardEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.COMPANION_SPOILER_GUARD_ENABLED] = enabled }
     }
 }

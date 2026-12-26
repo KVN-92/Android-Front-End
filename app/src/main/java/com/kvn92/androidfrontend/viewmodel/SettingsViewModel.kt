@@ -14,11 +14,17 @@ import com.kvn92.androidfrontend.core.input.HapticFeedbackController
 import com.kvn92.androidfrontend.core.system.AndroidSystemBridge
 import com.kvn92.androidfrontend.core.system.AppStorageManager
 import com.kvn92.androidfrontend.core.system.ChangelogParser
+import com.kvn92.androidfrontend.core.system.DetectedRetroArchBuild
 import com.kvn92.androidfrontend.core.system.EmulatorCyclingPolicy
 import com.kvn92.androidfrontend.core.system.EmulatorLaunchMeta
 import com.kvn92.androidfrontend.core.system.EmulatorLauncher
+import com.kvn92.androidfrontend.core.system.EmulatorOptimizationMode
+import com.kvn92.androidfrontend.core.system.EmulatorPresetCatalog
 import com.kvn92.androidfrontend.core.system.InstalledAppInfo
 import com.kvn92.androidfrontend.core.system.LauncherBackupManager
+import com.kvn92.androidfrontend.core.system.ObtainiumPackEntry
+import com.kvn92.androidfrontend.core.system.ObtainiumPackParser
+import com.kvn92.androidfrontend.core.system.ObtainiumPackSyncService
 import com.kvn92.androidfrontend.core.system.SafRomScanner
 import com.kvn92.androidfrontend.core.system.SaveFolderRegistryCodec
 import com.kvn92.androidfrontend.core.system.SaveSnapshotManager
@@ -357,7 +363,14 @@ data class EmulatorOptionUi(
     val isInstalled: Boolean,
     val isCustom: Boolean = false,
     val coreName: String? = null,
-    val strategy: String = EmulatorLaunchMeta.STRATEGY_GENERIC_VIEW
+    val strategy: String = EmulatorLaunchMeta.STRATEGY_GENERIC_VIEW,
+    val isRetroArchCore: Boolean = strategy == EmulatorLaunchMeta.STRATEGY_RETROARCH,
+    val supportsRetroAchievements: Boolean = false,
+    val isRaBestForConsole: Boolean = false,
+    val raNote: String? = null,
+    val downloadUrl: String? = null,
+    val obtainiumAppJson: String? = null,
+    val isFromObtainiumRefresh: Boolean = false
 )
 
 data class ConsoleEmulatorAssignment(
@@ -368,7 +381,13 @@ data class ConsoleEmulatorAssignment(
     val selectedEmulatorName: String,
     val isInstalled: Boolean,
     val availableOptions: List<EmulatorOptionUi>
-)
+) {
+    val standaloneOptions: List<EmulatorOptionUi>
+        get() = availableOptions.filter { !it.isRetroArchCore }
+
+    val retroArchCoreOptions: List<EmulatorOptionUi>
+        get() = availableOptions.filter { it.isRetroArchCore }
+}
 
 sealed interface SettingsUiEffect {
     data object RequestDefaultHomeRole : SettingsUiEffect
@@ -414,6 +433,11 @@ data class SettingsUiState(
     val consoleEmulatorRows: List<ConsoleEmulatorAssignment> = emptyList(),
     val customEmulators: List<EmulatorProfile> = emptyList(),
     val installedAppsForPicker: List<InstalledAppInfo> = emptyList(),
+    val detectedRetroArchBuild: DetectedRetroArchBuild? = null,
+    val isObtainiumInstalled: Boolean = false,
+    val isRefreshingObtainiumPack: Boolean = false,
+    val obtainiumPackStatusLabel: String = "Obtainium Pack (Built-in)",
+    val appPickerConsoleId: String? = null,
     val showEmulatorDialog: Boolean = false,
     val showCustomEmulatorDialog: Boolean = false,
     val emulatorDialogFocusedIndex: Int = 0,
@@ -440,9 +464,9 @@ data class SettingsUiState(
         }
 
     val hasOpenModal: Boolean
-        get() = showEmulatorDialog || showCustomEmulatorDialog || showScreenScraperDialog ||
-            showSteamGridKeyDialog || showRommDialog || showRaDialog ||
-            showScraperQueueModal || showSaveFoldersModal || showWallpaperModal
+        get() = showEmulatorDialog || showCustomEmulatorDialog || appPickerConsoleId != null ||
+            showScreenScraperDialog || showSteamGridKeyDialog || showRommDialog ||
+            showRaDialog || showScraperQueueModal || showSaveFoldersModal || showWallpaperModal
 
     val hasAppUpdateAvailable: Boolean
         get() = updateState is UpdateFlowState.UpdateAvailable ||
@@ -471,6 +495,7 @@ class SettingsViewModel(
     private val retroAchievementsClient: HttpRetroAchievementsClient,
     private val backupManager: LauncherBackupManager,
     private val saveSnapshotManager: SaveSnapshotManager,
+    private val obtainiumPackSyncService: ObtainiumPackSyncService? = null,
     private val changelogProvider: () -> String
 ) : ViewModel(), HubInputHandler {
 
@@ -529,24 +554,63 @@ class SettingsViewModel(
         }
 
         viewModelScope.launch {
-            emulatorProfileDao.observeAll()
-                .map { profiles ->
-                    val assignments = buildEmulatorAssignments(profiles)
+            combine(
+                emulatorProfileDao.observeAll(),
+                preferencesDataSource.preferencesFlow
+            ) { profiles, prefs ->
+                profiles to prefs
+            }
+                .map { (profiles, prefs) ->
+                    val obtainiumEntries = ObtainiumPackParser.parsePackJson(prefs.obtainiumPackSnapshotJson)
+                    val obtainiumByPkg = obtainiumEntries.associateBy { it.packageId.lowercase() }
+                    val installedSet = emulatorLauncher.getInstalledPackages(
+                        buildSet {
+                            addAll(EmulatorPresetCatalog.allPackageNames())
+                            profiles.forEach { add(it.packageName) }
+                            obtainiumEntries.forEach { add(it.packageId) }
+                        }
+                    )
+                    val detectedRa = EmulatorPresetCatalog.resolveDetectedRetroArchBuild(installedSet)
+                    val obtainiumInstalled = ObtainiumPackParser.isObtainiumInstalled(installedSet)
+                    val assignments = buildEmulatorAssignments(
+                        profiles = profiles,
+                        installedPackages = installedSet,
+                        optimizationMode = prefs.emulatorOptimizationMode,
+                        obtainiumByPkg = obtainiumByPkg
+                    )
                     val customList = profiles.filter { it.isCustom }.map { it.toModel() }
-                    assignments to customList
+                    val packLabel = if (prefs.obtainiumPackLastSyncedMs > 0L) {
+                        val tag = prefs.obtainiumPackReleaseTag.ifBlank { "Synced" }
+                        "Obtainium Pack ($tag)"
+                    } else {
+                        "Obtainium Pack (Built-in)"
+                    }
+                    EmulatorRowsSnapshot(
+                        assignments = assignments,
+                        customEmulators = customList,
+                        detectedRetroArch = detectedRa,
+                        isObtainiumInstalled = obtainiumInstalled,
+                        packLabel = packLabel
+                    )
                 }
                 .flowOn(Dispatchers.IO)
-                .collect { (assignments, customEmulators) ->
+                .collect { snap ->
                     _uiState.update { current ->
-                        val safeEmuIdx = if (assignments.isNotEmpty()) {
-                            current.emulatorDialogFocusedIndex.coerceIn(0, assignments.lastIndex)
+                        val safeEmuIdx = if (snap.assignments.isNotEmpty()) {
+                            current.emulatorDialogFocusedIndex.coerceIn(0, snap.assignments.lastIndex)
                         } else {
                             0
                         }
+                        val activeRow = snap.assignments.getOrNull(safeEmuIdx)
+                        val maxRightIdx = activeRow?.availableOptions?.size ?: 0
                         current.copy(
-                            consoleEmulatorRows = assignments,
-                            customEmulators = customEmulators,
-                            emulatorDialogFocusedIndex = safeEmuIdx
+                            consoleEmulatorRows = snap.assignments,
+                            customEmulators = snap.customEmulators,
+                            detectedRetroArchBuild = snap.detectedRetroArch,
+                            isObtainiumInstalled = snap.isObtainiumInstalled,
+                            obtainiumPackStatusLabel = snap.packLabel,
+                            emulatorDialogFocusedIndex = safeEmuIdx,
+                            emulatorCoreFocusedIndex = current.emulatorCoreFocusedIndex.coerceIn(0, maxRightIdx)
                         )
                     }
                     if (coordinator.activeHub.value == LauncherHub.SETTINGS) {
@@ -650,6 +714,10 @@ class SettingsViewModel(
         }
         if (state.showWallpaperModal) {
             dismissWallpaperModal()
+            return true
+        }
+        if (state.appPickerConsoleId != null) {
+            dismissAppPicker()
             return true
         }
         if (state.showCustomEmulatorDialog) {
@@ -857,11 +925,18 @@ class SettingsViewModel(
             }
             return
         }
+        if (state.appPickerConsoleId != null) {
+            when (command) {
+                ControllerCommand.RIGHT_STICK_UP -> _subPageCommands.tryEmit(ControllerCommand.MOVE_UP)
+                ControllerCommand.RIGHT_STICK_DOWN -> _subPageCommands.tryEmit(ControllerCommand.MOVE_DOWN)
+                else -> Unit
+            }
+            return
+        }
         if (state.showEmulatorDialog) {
             when (command) {
-                ControllerCommand.PREV_HUB -> cycleEmulatorFilterTab(forward = false)
-                ControllerCommand.NEXT_HUB -> cycleEmulatorFilterTab(forward = true)
-                ControllerCommand.ACTION_Y -> openCustomEmulatorDialog()
+                ControllerCommand.ACTION_Y -> handleEmulatorSecondaryActionY()
+                ControllerCommand.ACTION_X -> handleEmulatorSecondaryActionX()
                 ControllerCommand.RIGHT_STICK_UP -> handleEmulatorDialogCommand(ControllerCommand.MOVE_UP)
                 ControllerCommand.RIGHT_STICK_DOWN -> handleEmulatorDialogCommand(ControllerCommand.MOVE_DOWN)
                 ControllerCommand.RIGHT_STICK_LEFT -> handleEmulatorDialogCommand(ControllerCommand.MOVE_LEFT)
@@ -976,46 +1051,43 @@ class SettingsViewModel(
     fun triggerSubPageHapticConfirm() = haptics.confirm()
     fun triggerSubPageHapticBoundary() = haptics.boundaryThud()
 
+    private fun handleEmulatorSecondaryActionY() {
+        val state = _uiState.value
+        val activeRow = state.consoleEmulatorRows.getOrNull(state.emulatorDialogFocusedIndex) ?: return
+        if (state.emulatorPaneFocus == EmulatorProfilesPaneFocus.CORES) {
+            val focusedOpt = activeRow.availableOptions.getOrNull(state.emulatorCoreFocusedIndex)
+            if (focusedOpt != null && !focusedOpt.isInstalled && !focusedOpt.downloadUrl.isNullOrBlank()) {
+                openGetEmulatorLink(focusedOpt)
+                return
+            }
+        }
+        refreshObtainiumEmulationPack()
+    }
+
+    private fun handleEmulatorSecondaryActionX() {
+        val state = _uiState.value
+        if (state.emulatorPaneFocus != EmulatorProfilesPaneFocus.CORES) return
+        val activeRow = state.consoleEmulatorRows.getOrNull(state.emulatorDialogFocusedIndex) ?: return
+        val focusedOpt = activeRow.availableOptions.getOrNull(state.emulatorCoreFocusedIndex) ?: return
+        if (focusedOpt.isCustom) {
+            removeCustomEmulatorForConsole(activeRow.consoleId, focusedOpt.profileId)
+        } else {
+            haptics.boundaryThud()
+        }
+    }
+
     private fun handleEmulatorDialogCommand(command: ControllerCommand) {
         val state = _uiState.value
-        if (state.emulatorFilterTab == EmulatorFilterTab.CUSTOM) {
-            val customs = state.customEmulators
-            when (command) {
-                ControllerCommand.MOVE_UP -> {
-                    if (customs.isEmpty()) {
-                        haptics.boundaryThud()
-                        return
-                    }
-                    val idx = state.emulatorDialogFocusedIndex.coerceIn(0, customs.lastIndex)
-                    val next = (idx - 1).coerceAtLeast(0)
-                    if (next == idx) haptics.boundaryThud() else haptics.tick()
-                    _uiState.update { it.copy(emulatorDialogFocusedIndex = next) }
-                }
-                ControllerCommand.MOVE_DOWN -> {
-                    if (customs.isEmpty()) {
-                        haptics.boundaryThud()
-                        return
-                    }
-                    val idx = state.emulatorDialogFocusedIndex.coerceIn(0, customs.lastIndex)
-                    val next = (idx + 1).coerceAtMost(customs.lastIndex)
-                    if (next == idx) haptics.boundaryThud() else haptics.tick()
-                    _uiState.update { it.copy(emulatorDialogFocusedIndex = next) }
-                }
-                ControllerCommand.CONFIRM -> {
-                    if (customs.isEmpty()) {
-                        openCustomEmulatorDialog()
-                    } else {
-                        val target = customs.getOrNull(state.emulatorDialogFocusedIndex)
-                        if (target != null) deleteCustomEmulator(target.id)
-                    }
-                }
-                ControllerCommand.BACK -> dismissEmulatorDialog()
-                else -> Unit
+        if (state.appPickerConsoleId != null) {
+            if (command == ControllerCommand.BACK) {
+                dismissAppPicker()
+            } else {
+                _subPageCommands.tryEmit(command)
             }
             return
         }
 
-        val rows = state.filteredEmulatorRows
+        val rows = state.consoleEmulatorRows
         if (rows.isEmpty()) {
             if (command == ControllerCommand.BACK) dismissEmulatorDialog()
             return
@@ -1023,6 +1095,8 @@ class SettingsViewModel(
         val consoleIdx = state.emulatorDialogFocusedIndex.coerceIn(0, rows.lastIndex)
         val activeRow = rows[consoleIdx]
         val options = activeRow.availableOptions
+        // Right pane indices: 0..options.lastIndex = emulators & RetroArch cores; options.size = "Choose Another App on Device…"
+        val pickAppIndex = options.size
 
         when (state.emulatorPaneFocus) {
             EmulatorProfilesPaneFocus.CONSOLES -> when (command) {
@@ -1064,19 +1138,16 @@ class SettingsViewModel(
                 }
                 ControllerCommand.MOVE_RIGHT,
                 ControllerCommand.CONFIRM -> {
-                    if (options.isEmpty()) {
-                        haptics.boundaryThud()
-                    } else {
-                        val activeOptIdx = options
-                            .indexOfFirst { it.profileId == activeRow.selectedProfileId }
-                            .coerceAtLeast(0)
-                        haptics.tick()
-                        _uiState.update {
-                            it.copy(
-                                emulatorPaneFocus = EmulatorProfilesPaneFocus.CORES,
-                                emulatorCoreFocusedIndex = activeOptIdx
-                            )
-                        }
+                    val activeOptIdx = options
+                        .indexOfFirst { it.profileId == activeRow.selectedProfileId }
+                        .coerceAtLeast(0)
+                        .coerceAtMost(pickAppIndex)
+                    haptics.tick()
+                    _uiState.update {
+                        it.copy(
+                            emulatorPaneFocus = EmulatorProfilesPaneFocus.CORES,
+                            emulatorCoreFocusedIndex = activeOptIdx
+                        )
                     }
                 }
                 ControllerCommand.MOVE_LEFT -> haptics.boundaryThud()
@@ -1085,11 +1156,7 @@ class SettingsViewModel(
             }
 
             EmulatorProfilesPaneFocus.CORES -> {
-                if (options.isEmpty()) {
-                    _uiState.update { it.copy(emulatorPaneFocus = EmulatorProfilesPaneFocus.CONSOLES) }
-                    return
-                }
-                val coreIdx = state.emulatorCoreFocusedIndex.coerceIn(0, options.lastIndex)
+                val coreIdx = state.emulatorCoreFocusedIndex.coerceIn(0, pickAppIndex)
                 when (command) {
                     ControllerCommand.MOVE_UP -> {
                         val next = (coreIdx - 1).coerceAtLeast(0)
@@ -1097,7 +1164,7 @@ class SettingsViewModel(
                         _uiState.update { it.copy(emulatorCoreFocusedIndex = next) }
                     }
                     ControllerCommand.MOVE_DOWN -> {
-                        val next = (coreIdx + 1).coerceAtMost(options.lastIndex)
+                        val next = (coreIdx + 1).coerceAtMost(pickAppIndex)
                         if (next == coreIdx) haptics.boundaryThud() else haptics.tick()
                         _uiState.update { it.copy(emulatorCoreFocusedIndex = next) }
                     }
@@ -1108,7 +1175,11 @@ class SettingsViewModel(
                     }
                     ControllerCommand.MOVE_RIGHT -> haptics.boundaryThud()
                     ControllerCommand.CONFIRM -> {
-                        selectEmulatorForConsole(activeRow.consoleId, options[coreIdx].profileId)
+                        if (coreIdx == pickAppIndex) {
+                            openAppPickerForConsole(activeRow.consoleId)
+                        } else {
+                            selectEmulatorForConsole(activeRow.consoleId, options[coreIdx].profileId)
+                        }
                     }
                     else -> Unit
                 }
@@ -1910,21 +1981,218 @@ class SettingsViewModel(
         _uiState.update {
             it.copy(
                 showEmulatorDialog = false,
+                appPickerConsoleId = null,
                 emulatorPaneFocus = EmulatorProfilesPaneFocus.CONSOLES
             )
         }
     }
 
-    fun openCustomEmulatorDialog() {
-        _uiState.update { it.copy(showCustomEmulatorDialog = true) }
+    fun openAppPickerForConsole(consoleId: String) {
+        haptics.confirm()
+        _uiState.update { it.copy(appPickerConsoleId = consoleId.lowercase()) }
         viewModelScope.launch {
             val installed = systemBridge.loadInstalledApps()
             _uiState.update { it.copy(installedAppsForPicker = installed) }
         }
     }
 
+    fun dismissAppPicker() {
+        haptics.back()
+        _uiState.update { it.copy(appPickerConsoleId = null) }
+    }
+
+    fun assignInstalledAppAsEmulator(consoleId: String, app: InstalledAppInfo) {
+        val cleanConsole = consoleId.lowercase().trim()
+        val consoleLabel = _uiState.value.consoleEmulatorRows
+            .firstOrNull { it.consoleId == cleanConsole }?.shortName ?: cleanConsole.uppercase()
+        haptics.confirm()
+        _uiState.update { it.copy(appPickerConsoleId = null) }
+        viewModelScope.launch {
+            val existing = emulatorProfileDao.getByConsole(cleanConsole)
+            val appPkg = app.shortcut.packageName
+            val appLabel = app.shortcut.label.ifBlank { appPkg }
+            val appActivity = app.shortcut.activityName.takeIf { it.isNotBlank() }
+            val existingMatch = existing.firstOrNull {
+                it.packageName.equals(appPkg, ignoreCase = true)
+            }
+            val targetId = if (existingMatch != null) {
+                existingMatch.id
+            } else {
+                val newId = "custom_${cleanConsole}_${UUID.randomUUID().toString().take(6)}"
+                val extraJson = EmulatorLaunchMeta(strategy = EmulatorLaunchMeta.STRATEGY_CUSTOM).toJson()
+                emulatorProfileDao.upsert(
+                    EmulatorProfileEntity(
+                        id = newId,
+                        consoleId = cleanConsole,
+                        displayName = appLabel,
+                        packageName = appPkg,
+                        activityName = appActivity,
+                        launchAction = "android.intent.action.VIEW",
+                        extraArgsJson = extraJson,
+                        isDefault = false,
+                        isCustom = true
+                    )
+                )
+                newId
+            }
+            emulatorProfileDao.setDefaultForConsole(cleanConsole, targetId)
+            emulatorLauncher.invalidateInstalledPackageCache()
+            coordinator.postMessage("$consoleLabel set to $appLabel.")
+        }
+    }
+
+    fun removeCustomEmulatorForConsole(consoleId: String, profileId: String) {
+        val cleanConsole = consoleId.lowercase().trim()
+        haptics.confirm()
+        viewModelScope.launch {
+            val existing = emulatorProfileDao.getByConsole(cleanConsole)
+            val target = existing.firstOrNull { it.id == profileId } ?: return@launch
+            val wasDefault = target.isDefault
+            emulatorProfileDao.deleteById(profileId)
+            if (wasDefault) {
+                val remaining = existing.filter { it.id != profileId }
+                val mode = _uiState.value.preferences.emulatorOptimizationMode
+                val obtainiumByPkg = ObtainiumPackParser
+                    .parsePackJson(_uiState.value.preferences.obtainiumPackSnapshotJson)
+                    .associateBy { it.packageId.lowercase() }
+                val installedSet = emulatorLauncher.getInstalledPackages(
+                    buildSet {
+                        addAll(EmulatorPresetCatalog.RETROARCH_PACKAGES)
+                        remaining.forEach { add(it.packageName) }
+                    }
+                )
+                val fallback = remaining
+                    .map { it.toModel() }
+                    .sortedWith(
+                        compareByDescending<EmulatorProfile> {
+                            EmulatorPresetCatalog.isProfileInstalled(it, installedSet)
+                        }.thenBy {
+                            EmulatorPresetCatalog.rankForMode(it, mode, obtainiumByPkg)
+                        }
+                    )
+                    .firstOrNull()
+                if (fallback != null) {
+                    emulatorProfileDao.setDefaultForConsole(cleanConsole, fallback.id)
+                }
+            }
+            coordinator.postMessage("Removed ${target.displayName}.")
+        }
+    }
+
+    fun optimizeEmulatorsForMode(mode: EmulatorOptimizationMode) {
+        haptics.confirm()
+        viewModelScope.launch {
+            preferencesDataSource.setEmulatorOptimizationMode(mode)
+            val obtainiumEntries = ObtainiumPackParser
+                .parsePackJson(_uiState.value.preferences.obtainiumPackSnapshotJson)
+            val obtainiumByPkg = obtainiumEntries.associateBy { it.packageId.lowercase() }
+            emulatorLauncher.invalidateInstalledPackageCache()
+            val allPkgs = buildSet {
+                addAll(EmulatorPresetCatalog.allPackageNames())
+                obtainiumEntries.forEach { add(it.packageId) }
+            }
+            val installedSet = emulatorLauncher.getInstalledPackages(allPkgs)
+            val updatedCount = withContext(Dispatchers.IO) {
+                EmulatorPresetCatalog.optimizeConsolesForMode(
+                    mode = mode,
+                    installedPackages = installedSet,
+                    emulatorProfileDao = emulatorProfileDao,
+                    obtainiumEntriesByPackage = obtainiumByPkg
+                )
+            }
+            val message = when {
+                updatedCount > 0 -> "Optimized $updatedCount console${if (updatedCount == 1) "" else "s"} for ${mode.label}."
+                else -> "All consoles already optimized for ${mode.label}."
+            }
+            coordinator.postMessage(message)
+        }
+    }
+
+    fun refreshObtainiumEmulationPack() {
+        val syncService = obtainiumPackSyncService ?: return
+        if (_uiState.value.isRefreshingObtainiumPack) return
+        haptics.tick()
+        _uiState.update { it.copy(isRefreshingObtainiumPack = true) }
+        viewModelScope.launch {
+            syncService.fetchLatestPack()
+                .onSuccess { result ->
+                    val now = System.currentTimeMillis()
+                    preferencesDataSource.saveObtainiumPackSnapshot(
+                        rawJson = result.rawSnapshotJson,
+                        releaseTag = result.releaseTag,
+                        syncedAtMs = now
+                    )
+                    emulatorLauncher.invalidateInstalledPackageCache()
+                    val allPkgs = buildSet {
+                        addAll(EmulatorPresetCatalog.allPackageNames())
+                        result.entries.forEach { add(it.packageId) }
+                    }
+                    val installedSet = emulatorLauncher.getInstalledPackages(allPkgs)
+                    withContext(Dispatchers.IO) {
+                        EmulatorPresetCatalog.syncProfilesToDatabase(
+                            installedPackages = installedSet,
+                            emulatorProfileDao = emulatorProfileDao,
+                            optimizationMode = _uiState.value.preferences.emulatorOptimizationMode,
+                            obtainiumEntries = result.entries
+                        )
+                    }
+                    _uiState.update { it.copy(isRefreshingObtainiumPack = false) }
+                    coordinator.postMessage("Obtainium Pack synced (${result.releaseTag} • ${result.entries.size} apps).")
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isRefreshingObtainiumPack = false) }
+                    coordinator.postMessage(err.message ?: "Could not refresh Obtainium Emulation Pack.")
+                }
+        }
+    }
+
+    fun openGetEmulatorLink(option: EmulatorOptionUi) {
+        val targetUri = ObtainiumPackParser.buildGetTargetUri(
+            downloadUrl = option.downloadUrl,
+            packageId = option.packageName,
+            displayName = option.displayName,
+            obtainiumAppJson = option.obtainiumAppJson,
+            isObtainiumInstalled = _uiState.value.isObtainiumInstalled
+        ) ?: ObtainiumPackParser.REPO_WEB_URL
+        haptics.confirm()
+        val opened = systemBridge.openExternalUrl(
+            primaryUrl = targetUri,
+            fallbackUrl = option.downloadUrl ?: ObtainiumPackParser.REPO_WEB_URL
+        )
+        if (!opened) {
+            coordinator.postMessage("Could not open download page for ${option.displayName}.")
+        }
+    }
+
+    fun openGetRetroArchLink() {
+        val targetUri = ObtainiumPackParser.buildGetTargetUri(
+            downloadUrl = ObtainiumPackParser.RETROARCH_DOWNLOAD_URL,
+            packageId = EmulatorPresetCatalog.PKG_RA64,
+            displayName = "RetroArch (64-bit)",
+            obtainiumAppJson = null,
+            isObtainiumInstalled = _uiState.value.isObtainiumInstalled
+        ) ?: ObtainiumPackParser.RETROARCH_DOWNLOAD_URL
+        haptics.confirm()
+        val opened = systemBridge.openExternalUrl(
+            primaryUrl = targetUri,
+            fallbackUrl = ObtainiumPackParser.RETROARCH_DOWNLOAD_URL
+        )
+        if (!opened) {
+            coordinator.postMessage("Could not open RetroArch download page.")
+        }
+    }
+
+    fun openCustomEmulatorDialog() {
+        val consoleId = _uiState.value.consoleEmulatorRows
+            .getOrNull(_uiState.value.emulatorDialogFocusedIndex)?.consoleId
+            ?: _uiState.value.consoleEmulatorRows.firstOrNull()?.consoleId
+        if (consoleId != null) {
+            openAppPickerForConsole(consoleId)
+        }
+    }
+
     fun dismissCustomEmulatorDialog() {
-        _uiState.update { it.copy(showCustomEmulatorDialog = false) }
+        _uiState.update { it.copy(showCustomEmulatorDialog = false, appPickerConsoleId = null) }
     }
 
     fun saveCustomEmulator(
@@ -1973,9 +2241,16 @@ class SettingsViewModel(
     }
 
     fun deleteCustomEmulator(profileId: String) {
-        viewModelScope.launch {
-            emulatorProfileDao.deleteById(profileId)
-            coordinator.postMessage("Removed custom emulator.")
+        val row = _uiState.value.consoleEmulatorRows.firstOrNull { assignment ->
+            assignment.availableOptions.any { it.profileId == profileId }
+        }
+        if (row != null) {
+            removeCustomEmulatorForConsole(row.consoleId, profileId)
+        } else {
+            viewModelScope.launch {
+                emulatorProfileDao.deleteById(profileId)
+                coordinator.postMessage("Removed custom emulator.")
+            }
         }
     }
 
@@ -2087,33 +2362,87 @@ class SettingsViewModel(
         }
     }
 
-    private fun buildEmulatorAssignments(profiles: List<EmulatorProfileEntity>): List<ConsoleEmulatorAssignment> {
+    private data class EmulatorRowsSnapshot(
+        val assignments: List<ConsoleEmulatorAssignment>,
+        val customEmulators: List<EmulatorProfile>,
+        val detectedRetroArch: DetectedRetroArchBuild?,
+        val isObtainiumInstalled: Boolean,
+        val packLabel: String
+    )
+
+    private fun buildEmulatorAssignments(
+        profiles: List<EmulatorProfileEntity>,
+        installedPackages: Set<String>,
+        optimizationMode: EmulatorOptimizationMode,
+        obtainiumByPkg: Map<String, ObtainiumPackEntry>
+    ): List<ConsoleEmulatorAssignment> {
         val byConsole = profiles.groupBy { it.consoleId }
         return consoleCatalog.allSpecs().mapNotNull { spec ->
             val consoleProfiles = byConsole[spec.info.id].orEmpty()
             if (consoleProfiles.isEmpty()) return@mapNotNull null
-            val options = consoleProfiles.map { entity ->
-                val meta = EmulatorLaunchMeta.fromJson(entity.extraArgsJson)
-                EmulatorOptionUi(
+
+            val mapped = consoleProfiles.map { entity ->
+                val model = entity.toModel()
+                val launchMeta = EmulatorLaunchMeta.fromJson(entity.extraArgsJson)
+                val catalogMeta = EmulatorPresetCatalog.metadataForProfile(model, obtainiumByPkg)
+                val isRaCore = EmulatorPresetCatalog.isRetroArchProfile(model)
+                val installed = EmulatorPresetCatalog.isProfileInstalled(model, installedPackages)
+                val rank = EmulatorPresetCatalog.rankForMode(model, optimizationMode, obtainiumByPkg)
+                rank to EmulatorOptionUi(
                     profileId = entity.id,
                     displayName = entity.displayName,
                     packageName = entity.packageName,
-                    isInstalled = emulatorLauncher.isPackageInstalled(entity.packageName),
+                    isInstalled = installed,
                     isCustom = entity.isCustom,
-                    coreName = meta.retroArchCore,
-                    strategy = meta.strategy
+                    coreName = launchMeta.retroArchCore,
+                    strategy = launchMeta.strategy,
+                    isRetroArchCore = isRaCore,
+                    supportsRetroAchievements = catalogMeta.supportsRetroAchievements,
+                    isRaBestForConsole = catalogMeta.isRaBestForConsole,
+                    raNote = catalogMeta.raNote,
+                    downloadUrl = catalogMeta.downloadUrl,
+                    obtainiumAppJson = catalogMeta.obtainiumAppJson,
+                    isFromObtainiumRefresh = catalogMeta.isFromObtainiumRefresh
                 )
-            }.sortedByDescending { it.isInstalled }
+            }
+
+            // Two clear sections: standalone Emulators first (installed first, then mode rank),
+            // followed by deduplicated RetroArch Cores (installed first, then mode rank).
+            val standaloneSorted = mapped
+                .filter { !it.second.isRetroArchCore }
+                .sortedWith(
+                    compareByDescending<Pair<Int, EmulatorOptionUi>> { it.second.isInstalled }
+                        .thenByDescending { it.second.isCustom }
+                        .thenBy { it.first }
+                        .thenBy { it.second.displayName.lowercase() }
+                )
+                .map { it.second }
+
+            val coresSorted = mapped
+                .filter { it.second.isRetroArchCore }
+                .sortedWith(
+                    compareByDescending<Pair<Int, EmulatorOptionUi>> { it.second.isInstalled }
+                        .thenBy { it.first }
+                        .thenBy { it.second.displayName.lowercase() }
+                )
+                .map { it.second }
+
+            val orderedOptions = standaloneSorted + coresSorted
             val selectedEntity = consoleProfiles.firstOrNull { it.isDefault } ?: consoleProfiles.first()
-            val selectedOpt = options.firstOrNull { it.profileId == selectedEntity.id } ?: options.first()
+            val selectedOpt = orderedOptions.firstOrNull { it.profileId == selectedEntity.id } ?: orderedOptions.first()
+            val activeLabel = if (selectedOpt.isRetroArchCore) {
+                "${selectedOpt.displayName} (RetroArch)"
+            } else {
+                selectedOpt.displayName
+            }
             ConsoleEmulatorAssignment(
                 consoleId = spec.info.id,
                 consoleName = spec.info.name,
                 shortName = spec.info.shortName,
                 selectedProfileId = selectedOpt.profileId,
-                selectedEmulatorName = selectedOpt.displayName,
+                selectedEmulatorName = activeLabel,
                 isInstalled = selectedOpt.isInstalled,
-                availableOptions = options
+                availableOptions = orderedOptions
             )
         }
     }

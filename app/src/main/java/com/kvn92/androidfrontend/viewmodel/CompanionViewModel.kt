@@ -32,6 +32,7 @@ import com.kvn92.androidfrontend.data.model.GameItem
 import com.kvn92.androidfrontend.data.model.LauncherHub
 import com.kvn92.androidfrontend.data.model.RaGameChecklist
 import com.kvn92.androidfrontend.data.model.RetroAchievementsProfileFeed
+import com.kvn92.androidfrontend.data.model.RomRaVerificationResult
 import com.kvn92.androidfrontend.data.model.SearchResultItem
 import com.kvn92.androidfrontend.data.remote.impl.HttpRetroAchievementsClient
 import kotlinx.coroutines.Job
@@ -43,6 +44,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 data class CompanionUiState(
@@ -76,13 +78,21 @@ data class CompanionUiState(
     val companionDimMode: CompanionGameDimMode = CompanionGameDimMode.BLACKOUT,
     val isCompanionSleeping: Boolean = false,
     val canManualSleepCompanion: Boolean = false,
-    val reduceMotion: Boolean = false
+    val reduceMotion: Boolean = false,
+    val isRaTrackerModeActive: Boolean = false,
+    val trackerOverrideTab: CompanionTab? = null,
+    val canToggleSingleScreenRaTracker: Boolean = false,
+    val pinnedIdsByGame: Map<String, Set<String>> = emptyMap(),
+    val spoilerGuardEnabled: Boolean = false,
+    val recentUnlockPulseBanner: String? = null,
+    val activeGameVerification: RomRaVerificationResult? = null
 )
 
 /**
  * Shared reactive state holder for Screen 2 (real secondary display & portrait sim).
- * Powers live In-Game Companion mode, RA Trophy Checklist, Offline Guides & Manuals,
- * Cross-Library Touch Search, Per-Game Notes, and Quick Controls.
+ * Powers live In-Game Companion mode, Single-Screen Live RA Hunter Tracker (60s auto-refresh,
+ * Spoiler Guard, gold unlock pulse), Offline Guides & Manuals, Cross-Library Touch Search,
+ * Per-Game Notes, and Quick Controls.
  */
 class CompanionViewModel(
     private val coordinator: LauncherSessionCoordinator,
@@ -111,8 +121,13 @@ class CompanionViewModel(
     private val _companionDimMode = MutableStateFlow(CompanionGameDimMode.BLACKOUT)
     private val _reduceMotion = MutableStateFlow(false)
     private val _awakeOverrideSessionStartMs = MutableStateFlow<Long?>(null)
+    private val _manualSleepSessionStartMs = MutableStateFlow<Long?>(null)
     private val _resolvedVideoSnapUri = MutableStateFlow<String?>(null)
     private val _hasTargetGuideAvailable = MutableStateFlow(false)
+    private val _pinnedIdsByGame = MutableStateFlow<Map<String, Set<String>>>(emptyMap())
+    private val _spoilerGuardEnabled = MutableStateFlow(false)
+    private val _recentUnlockPulseBanner = MutableStateFlow<String?>(null)
+    private val _trackerOverrideTab = MutableStateFlow<CompanionTab?>(null)
 
     private var cachedConsoles: List<ConsoleInfo> = emptyList()
     private var cachedGames: List<GameItem> = emptyList()
@@ -120,7 +135,10 @@ class CompanionViewModel(
     private val _searchResults = MutableStateFlow<List<SearchResultItem>>(emptyList())
     private val _mediaStateVersion = MutableStateFlow(0)
     private var mediaDiscoveryJob: Job? = null
+    private var trackerPollJob: Job? = null
+    private var unlockBannerDismissJob: Job? = null
     private var lastMediaTargetGameId: String? = null
+    private var lastTrackerSessionStartMs: Long? = null
 
     private val coreState = combine(
         coordinator.activeHub,
@@ -146,9 +164,10 @@ class CompanionViewModel(
         retroAchievementsClient.profileFeed,
         retroAchievementsClient.activeChecklist,
         retroAchievementsClient.isChecklistLoading,
-        retroAchievementsClient.checklistError
-    ) { feed, checklist, loading, error ->
-        RaSnapshot(feed, checklist, loading, error)
+        retroAchievementsClient.checklistError,
+        retroAchievementsClient.verificationResults
+    ) { feed, checklist, loading, error, verifications ->
+        RaSnapshot(feed, checklist, loading, error, verifications)
     }
 
     private val guideState = combine(
@@ -166,9 +185,9 @@ class CompanionViewModel(
         _currentGameNotes,
         _searchResults,
         _companionDimMode,
-        _awakeOverrideSessionStartMs
-    ) { id, notes, results, dimMode, awakeStartMs ->
-        NotesSearchAndDimSnapshot(id, notes, results, dimMode, awakeStartMs)
+        combine(_awakeOverrideSessionStartMs, _manualSleepSessionStartMs) { awake, manual -> awake to manual }
+    ) { id, notes, results, dimMode, sleepPair ->
+        NotesSearchAndDimSnapshot(id, notes, results, dimMode, sleepPair.first, sleepPair.second)
     }
 
     private val mediaAndMotionState = combine(
@@ -178,6 +197,15 @@ class CompanionViewModel(
         _mediaStateVersion
     ) { videoUri, hasGuide, reduceMotion, _ ->
         MediaSnapshot(videoUri, hasGuide, reduceMotion)
+    }
+
+    private val hunterTrackerState = combine(
+        _pinnedIdsByGame,
+        _spoilerGuardEnabled,
+        _recentUnlockPulseBanner,
+        _trackerOverrideTab
+    ) { pinned, spoilerGuard, banner, overrideTab ->
+        HunterTrackerSnapshot(pinned, spoilerGuard, banner, overrideTab)
     }
 
     private val baseState = combine(
@@ -192,8 +220,9 @@ class CompanionViewModel(
 
     val uiState: StateFlow<CompanionUiState> = combine(
         baseState,
-        mediaAndMotionState
-    ) { base, media ->
+        mediaAndMotionState,
+        hunterTrackerState
+    ) { base, media, hunter ->
         val core = base.core
         val tabs = base.tabs
         val ra = base.ra
@@ -203,7 +232,8 @@ class CompanionViewModel(
         val hasExternalAppOnCompanion = core.display.externalAppOnSecondaryPackage != null ||
             session?.launchedOnBottomScreen == true
         val awakeOverride = session != null && extra.awakeOverrideSessionStartMs == session.startedAtEpochMs
-        val isSleeping = CompanionDimPolicy.shouldSleepCompanion(
+        val manualSleep = session != null && extra.manualSleepSessionStartMs == session.startedAtEpochMs
+        val policySleep = CompanionDimPolicy.shouldSleepCompanion(
             hasActiveSession = session != null,
             isAndroidAppSession = session?.appPackageName != null,
             consoleId = session?.consoleId,
@@ -211,14 +241,23 @@ class CompanionViewModel(
             awakeOverrideForSession = awakeOverride,
             hasExternalAppOnCompanion = hasExternalAppOnCompanion
         )
+        val isSleeping = policySleep || manualSleep
+        val isSingleScreenGameSession = CompanionDimPolicy.isEligibleSingleScreenGameSession(
+            hasActiveSession = session != null,
+            isAndroidAppSession = session?.appPackageName != null,
+            consoleId = session?.consoleId,
+            hasExternalAppOnCompanion = hasExternalAppOnCompanion
+        )
+        val isRaTrackerModeActive = CompanionDimPolicy.shouldShowCompanionRaTracker(
+            hasActiveSession = session != null,
+            isAndroidAppSession = session?.appPackageName != null,
+            consoleId = session?.consoleId,
+            dimMode = extra.dimMode,
+            hasExternalAppOnCompanion = hasExternalAppOnCompanion
+        )
         val canManualSleep = extra.dimMode != CompanionGameDimMode.OFF &&
             !isSleeping &&
-            CompanionDimPolicy.isEligibleSingleScreenGameSession(
-                hasActiveSession = session != null,
-                isAndroidAppSession = session?.appPackageName != null,
-                consoleId = session?.consoleId,
-                hasExternalAppOnCompanion = hasExternalAppOnCompanion
-            )
+            isSingleScreenGameSession
 
         val syncedConsoleId = CompanionDeskResolver.resolveSyncedConsoleId(
             activeSessionConsoleId = session?.consoleId,
@@ -232,6 +271,7 @@ class CompanionViewModel(
         val hasGuide = media.hasGuide ||
             core.preview?.hasGuide == true ||
             !targetGame?.guideUriOverride.isNullOrBlank()
+        val activeVerification = targetGameId?.let { ra.verifications[it] }
 
         CompanionUiState(
             activeHub = core.hub,
@@ -264,7 +304,14 @@ class CompanionViewModel(
             companionDimMode = extra.dimMode,
             isCompanionSleeping = isSleeping,
             canManualSleepCompanion = canManualSleep,
-            reduceMotion = media.reduceMotion
+            reduceMotion = media.reduceMotion,
+            isRaTrackerModeActive = isRaTrackerModeActive,
+            trackerOverrideTab = if (isRaTrackerModeActive) hunter.overrideTab else null,
+            canToggleSingleScreenRaTracker = isSingleScreenGameSession,
+            pinnedIdsByGame = hunter.pinnedIdsByGame,
+            spoilerGuardEnabled = hunter.spoilerGuardEnabled,
+            recentUnlockPulseBanner = hunter.recentUnlockPulseBanner,
+            activeGameVerification = activeVerification
         )
     }.stateIn(
         scope = viewModelScope,
@@ -277,6 +324,8 @@ class CompanionViewModel(
             preferencesDataSource.preferencesFlow.collect { prefs ->
                 _companionDimMode.value = prefs.companionGameDimMode
                 _reduceMotion.value = prefs.reduceMotion
+                _pinnedIdsByGame.value = prefs.pinnedAchievementsByGame()
+                _spoilerGuardEnabled.value = prefs.companionSpoilerGuardEnabled
             }
         }
         viewModelScope.launch {
@@ -321,15 +370,30 @@ class CompanionViewModel(
             }
         }
         viewModelScope.launch {
-            combine(playSessionTracker.activeSession, coordinator.focusedPreview) { session, preview ->
-                session to preview
-            }.collect { (session, _) ->
+            combine(
+                playSessionTracker.activeSession,
+                coordinator.focusedPreview,
+                _companionDimMode
+            ) { session, preview, dimMode ->
+                Triple(session, preview, dimMode)
+            }.collect { (session, _, dimMode) ->
                 if (session == null || (_awakeOverrideSessionStartMs.value != null &&
                         _awakeOverrideSessionStartMs.value != session.startedAtEpochMs)
                 ) {
                     _awakeOverrideSessionStartMs.value = null
                 }
+                if (session == null || (_manualSleepSessionStartMs.value != null &&
+                        _manualSleepSessionStartMs.value != session.startedAtEpochMs)
+                ) {
+                    _manualSleepSessionStartMs.value = null
+                }
+                if (session?.startedAtEpochMs != lastTrackerSessionStartMs) {
+                    lastTrackerSessionStartMs = session?.startedAtEpochMs
+                    _trackerOverrideTab.value = null
+                    _recentUnlockPulseBanner.value = null
+                }
                 syncNotesForCurrentTarget()
+                syncLiveRaTrackerPolling(session, dimMode)
             }
         }
         viewModelScope.launch {
@@ -386,6 +450,35 @@ class CompanionViewModel(
         }
     }
 
+    private fun syncLiveRaTrackerPolling(
+        session: ActivePlaySession?,
+        dimMode: CompanionGameDimMode
+    ) {
+        val hasExternal = dualScreenEngine.state.value.externalAppOnSecondaryPackage != null ||
+            session?.launchedOnBottomScreen == true
+        val active = CompanionDimPolicy.shouldShowCompanionRaTracker(
+            hasActiveSession = session != null,
+            isAndroidAppSession = session?.appPackageName != null,
+            consoleId = session?.consoleId,
+            dimMode = dimMode,
+            hasExternalAppOnCompanion = hasExternal
+        )
+        if (!active || session == null) {
+            trackerPollJob?.cancel()
+            trackerPollJob = null
+            return
+        }
+        if (trackerPollJob?.isActive == true) return
+        trackerPollJob = viewModelScope.launch {
+            // Initial load when entering a single-screen game in Live RA Tracker mode
+            refreshChecklistInternal(detectNewUnlocks = false)
+            while (isActive) {
+                delay(RA_TRACKER_POLL_INTERVAL_MS)
+                refreshChecklistInternal(detectNewUnlocks = true)
+            }
+        }
+    }
+
     private fun scheduleMediaDiscovery(key: MediaDiscoveryKey) {
         mediaDiscoveryJob?.cancel()
         if (key.targetGameId != lastMediaTargetGameId) {
@@ -431,19 +524,29 @@ class CompanionViewModel(
     fun selectHub(hub: LauncherHub) = coordinator.selectHub(hub)
     fun toggleQuickPanel() = coordinator.toggleQuickPanel()
     fun launchFocused() = coordinator.requestLaunchFocused()
+
     fun wakeCompanionScreen() {
+        _manualSleepSessionStartMs.value = null
         _awakeOverrideSessionStartMs.value = playSessionTracker.activeSession.value?.startedAtEpochMs
     }
+
     fun sleepCompanionScreen() {
+        val startMs = playSessionTracker.activeSession.value?.startedAtEpochMs
         _awakeOverrideSessionStartMs.value = null
+        if (_companionDimMode.value == CompanionGameDimMode.RA_TRACKER && startMs != null) {
+            _manualSleepSessionStartMs.value = startMs
+        }
     }
+
     fun returnLauncherHome() {
         systemBridge.bringLauncherHome()
     }
+
     fun openFocusedGameMenu() {
         val gameId = resolveTargetGameId() ?: return
         coordinator.requestOpenGameMenu(gameId)
     }
+
     fun requestSurpriseMe() = coordinator.requestSurpriseMe()
 
     fun toggleFocusedFavorite() {
@@ -469,6 +572,14 @@ class CompanionViewModel(
         if (tab != coordinator.companionTab.value) {
             haptics?.tick()
         }
+        val trackerActive = uiState.value.isRaTrackerModeActive
+        if (trackerActive) {
+            if (tab == CompanionTab.TROPHIES) {
+                _trackerOverrideTab.value = null
+            } else {
+                _trackerOverrideTab.value = tab
+            }
+        }
         coordinator.selectCompanionTab(tab)
         when (tab) {
             CompanionTab.TROPHIES -> {
@@ -484,17 +595,125 @@ class CompanionViewModel(
         }
     }
 
-    fun refreshChecklist() {
-        val target = resolveTargetGameMeta() ?: return
+    fun returnToLiveRaTracker() {
+        haptics?.tick()
+        _trackerOverrideTab.value = null
+    }
+
+    fun toggleSingleScreenRaTrackerMode() {
+        val nextMode = if (_companionDimMode.value == CompanionGameDimMode.RA_TRACKER) {
+            CompanionGameDimMode.BLACKOUT
+        } else {
+            CompanionGameDimMode.RA_TRACKER
+        }
+        haptics?.confirm()
+        _manualSleepSessionStartMs.value = null
+        _trackerOverrideTab.value = null
         viewModelScope.launch {
-            retroAchievementsClient.fetchChecklistForGame(
-                consoleId = target.consoleId,
-                gameTitle = target.title,
-                raGameIdOverride = target.raGameIdOverride,
-                romUri = target.romUri,
-                cachedRomMd5Hash = target.romMd5Hash,
-                onRomHashComputed = { hash -> gameDao.setRomMd5Hash(target.gameId, hash) }
+            preferencesDataSource.setCompanionGameDimMode(nextMode)
+            coordinator.postMessage(
+                if (nextMode == CompanionGameDimMode.RA_TRACKER) {
+                    "Companion set to Live RA Hunter Tracker."
+                } else {
+                    "Companion set to OLED Blackout during single-screen games."
+                }
             )
+        }
+    }
+
+    fun toggleSpoilerGuard() {
+        val next = !_spoilerGuardEnabled.value
+        haptics?.tick()
+        viewModelScope.launch {
+            preferencesDataSource.setCompanionSpoilerGuardEnabled(next)
+        }
+    }
+
+    fun togglePinAchievement(raGameId: String, achievementId: String) {
+        haptics?.tick()
+        viewModelScope.launch {
+            val nowPinned = preferencesDataSource.togglePinnedRaAchievement(raGameId, achievementId)
+            coordinator.postMessage(if (nowPinned) "Pinned target achievement." else "Unpinned achievement.")
+        }
+    }
+
+    fun openSupportedGameFilesUrl(url: String) {
+        if (url.isBlank()) return
+        haptics?.tick()
+        systemBridge.openExternalUrl(url)
+    }
+
+    /**
+     * Jumps directly to a local game's offline guide on the Companion screen (invoked from
+     * Trophy Room or Live RA Tracker "Open Guide" shortcuts on Missable/locked achievements).
+     */
+    fun openGuideForGameId(gameId: String) {
+        haptics?.confirm()
+        if (uiState.value.isRaTrackerModeActive) {
+            _trackerOverrideTab.value = CompanionTab.GUIDES
+        }
+        coordinator.selectCompanionTab(CompanionTab.GUIDES)
+        viewModelScope.launch {
+            val game = cachedGames.firstOrNull { it.id == gameId }
+                ?: gameDao.getById(gameId)?.toModel()
+            if (game == null) {
+                loadGuideForCurrentTarget()
+                return@launch
+            }
+            loadGuideForMeta(
+                TargetGameMeta(
+                    gameId = game.id,
+                    consoleId = game.consoleId,
+                    title = game.displayTitle,
+                    raGameIdOverride = game.raGameIdOverride,
+                    guideUriOverride = game.guideUriOverride,
+                    romUri = game.romUri,
+                    romMd5Hash = game.romMd5Hash
+                )
+            )
+            val isDual = dualScreenEngine.state.value.activeMode != ActiveScreenMode.SINGLE_LANDSCAPE
+            if (!isDual) {
+                coordinator.postMessage("Loaded guide for ${game.displayTitle} on Companion Desk.")
+            }
+        }
+    }
+
+    fun refreshChecklist() {
+        viewModelScope.launch {
+            refreshChecklistInternal(detectNewUnlocks = uiState.value.isRaTrackerModeActive)
+        }
+    }
+
+    private suspend fun refreshChecklistInternal(detectNewUnlocks: Boolean) {
+        val target = resolveTargetGameMeta() ?: return
+        val previous = retroAchievementsClient.activeChecklist.value
+        retroAchievementsClient.fetchChecklistForGame(
+            consoleId = target.consoleId,
+            gameTitle = target.title,
+            raGameIdOverride = target.raGameIdOverride,
+            romUri = target.romUri,
+            cachedRomMd5Hash = target.romMd5Hash,
+            onRomHashComputed = { hash -> gameDao.setRomMd5Hash(target.gameId, hash) }
+        )
+        if (detectNewUnlocks) {
+            val updated = retroAchievementsClient.activeChecklist.value
+            val unlocked = CompanionDeskResolver.detectNewlyUnlockedAchievements(previous, updated)
+            if (unlocked.isNotEmpty()) {
+                val bannerText = if (unlocked.size == 1) {
+                    val item = unlocked.first()
+                    val hcTag = if (item.isHardcore) " HC" else ""
+                    "Unlocked: ${item.title} (+${item.points}p$hcTag)"
+                } else {
+                    "Unlocked ${unlocked.size} achievements! (+${unlocked.sumOf { it.points }}p)"
+                }
+                _recentUnlockPulseBanner.value = bannerText
+                haptics?.confirm()
+                unlockBannerDismissJob?.cancel()
+                unlockBannerDismissJob = viewModelScope.launch {
+                    delay(UNLOCK_PULSE_DURATION_MS)
+                    _recentUnlockPulseBanner.value = null
+                }
+            }
         }
     }
 
@@ -508,40 +727,44 @@ class CompanionViewModel(
             return
         }
         viewModelScope.launch {
-            _isGuideLoading.value = true
-            _guideError.value = null
-            val romRoot = appStorageManager.resolveEffectiveRomFolderUri(
-                preferencesDataSource.preferencesFlow.first().romRootFolderUri
-            )
-            val source = guideDocumentLoader.discoverGuide(
-                romRootUri = romRoot,
-                consoleId = target.consoleId,
-                gameTitle = target.title,
-                overrideUri = target.guideUriOverride
-            )
-            _guideSource.value = source
-            _hasTargetGuideAvailable.value = source != null
-            if (source == null) {
-                _guideTextContent.value = null
-                _guidePdfPage.value = null
-                _guideError.value = "No manual found yet. Drop a PDF/TXT/MD in downloaded_media/<system>/manuals/, or attach one from the game's X menu."
-                _isGuideLoading.value = false
-                return@launch
-            }
-            if (source.isPdf) {
-                _guideTextContent.value = null
-                val startPage = gameDao.getById(target.gameId)?.guideBookmarkPage ?: 0
-                guideDocumentLoader.renderPdfPage(source.uri, startPage)
-                    .onSuccess { _guidePdfPage.value = it }
-                    .onFailure { _guideError.value = it.message ?: "Failed to render PDF." }
-            } else {
-                _guidePdfPage.value = null
-                guideDocumentLoader.loadTextContent(source.uri)
-                    .onSuccess { _guideTextContent.value = it }
-                    .onFailure { _guideError.value = it.message ?: "Failed to read guide." }
-            }
-            _isGuideLoading.value = false
+            loadGuideForMeta(target)
         }
+    }
+
+    private suspend fun loadGuideForMeta(target: TargetGameMeta) {
+        _isGuideLoading.value = true
+        _guideError.value = null
+        val romRoot = appStorageManager.resolveEffectiveRomFolderUri(
+            preferencesDataSource.preferencesFlow.first().romRootFolderUri
+        )
+        val source = guideDocumentLoader.discoverGuide(
+            romRootUri = romRoot,
+            consoleId = target.consoleId,
+            gameTitle = target.title,
+            overrideUri = target.guideUriOverride
+        )
+        _guideSource.value = source
+        _hasTargetGuideAvailable.value = source != null
+        if (source == null) {
+            _guideTextContent.value = null
+            _guidePdfPage.value = null
+            _guideError.value = "No manual found yet. Drop a PDF/TXT/MD in downloaded_media/<system>/manuals/, or attach one from the game's X menu."
+            _isGuideLoading.value = false
+            return
+        }
+        if (source.isPdf) {
+            _guideTextContent.value = null
+            val startPage = gameDao.getById(target.gameId)?.guideBookmarkPage ?: 0
+            guideDocumentLoader.renderPdfPage(source.uri, startPage)
+                .onSuccess { _guidePdfPage.value = it }
+                .onFailure { _guideError.value = it.message ?: "Failed to render PDF." }
+        } else {
+            _guidePdfPage.value = null
+            guideDocumentLoader.loadTextContent(source.uri)
+                .onSuccess { _guideTextContent.value = it }
+                .onFailure { _guideError.value = it.message ?: "Failed to read guide." }
+        }
+        _isGuideLoading.value = false
     }
 
     fun nextGuidePage() = turnPdfPage(delta = 1)
@@ -692,7 +915,8 @@ class CompanionViewModel(
         val feed: RetroAchievementsProfileFeed?,
         val checklist: RaGameChecklist?,
         val loading: Boolean,
-        val error: String?
+        val error: String?,
+        val verifications: Map<String, RomRaVerificationResult>
     )
 
     private data class GuideSnapshot(
@@ -708,13 +932,21 @@ class CompanionViewModel(
         val currentGameNotes: String,
         val searchResults: List<SearchResultItem>,
         val dimMode: CompanionGameDimMode,
-        val awakeOverrideSessionStartMs: Long?
+        val awakeOverrideSessionStartMs: Long?,
+        val manualSleepSessionStartMs: Long?
     )
 
     private data class MediaSnapshot(
         val videoUri: String?,
         val hasGuide: Boolean,
         val reduceMotion: Boolean
+    )
+
+    private data class HunterTrackerSnapshot(
+        val pinnedIdsByGame: Map<String, Set<String>>,
+        val spoilerGuardEnabled: Boolean,
+        val recentUnlockPulseBanner: String?,
+        val overrideTab: CompanionTab?
     )
 
     private data class BaseSnapshot(
@@ -724,4 +956,9 @@ class CompanionViewModel(
         val guide: GuideSnapshot,
         val extra: NotesSearchAndDimSnapshot
     )
+
+    companion object {
+        const val RA_TRACKER_POLL_INTERVAL_MS: Long = 60_000L
+        const val UNLOCK_PULSE_DURATION_MS: Long = 6_500L
+    }
 }

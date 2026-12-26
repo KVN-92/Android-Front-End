@@ -10,12 +10,18 @@ enum class CompanionMediaMode(val label: String) {
 }
 
 /**
- * Trophy checklist filter pills on the Companion Trophies tab.
+ * Trophy checklist filter pills on the Trophy Room and Companion RA Tracker.
  */
 enum class CompanionTrophyFilter(val label: String) {
-    ALL("All"),
+    NEXT_UP("Next Up"),
+    PINNED("Pinned"),
+    MISSABLE("Missable"),
+    PROGRESSION("Progression"),
+    WIN_CONDITION("Win"),
     LOCKED("Locked"),
-    UNLOCKED("Unlocked")
+    HARDCORE("Hardcore"),
+    UNLOCKED("Unlocked"),
+    ALL("All")
 }
 
 /**
@@ -49,7 +55,8 @@ enum class GuideFontScale(val label: String, val fontSizeSp: Int, val lineHeight
 }
 
 /**
- * Pure-Kotlin Companion Desk resolvers testable on the JVM without Android dependencies.
+ * Pure-Kotlin Companion Desk & Achievement Hunter resolvers testable on the JVM
+ * without Android dependencies.
  */
 object CompanionDeskResolver {
     const val VIDEO_SNAP_DWELL_MS: Long = 520L
@@ -120,13 +127,102 @@ object CompanionDeskResolver {
         return "https://media.retroachievements.org/Badge/$clean${if (isUnlocked) "" else "_lock"}.png"
     }
 
+    /**
+     * Filters and prioritizes achievements for Hardcore hunters:
+     * - `NEXT_UP`: hides Hardcore-unlocked achievements, retains Softcore-only unlocks
+     *   (so Hardcore hunters know to re-earn them), and sorts Pinned -> Missable ->
+     *   Progression -> Win Condition -> Softcore-only -> remaining locked.
+     * - Other tabs float pinned items to the top within their filter.
+     */
     fun filterAchievements(
         items: List<RaAchievementItem>,
-        filter: CompanionTrophyFilter
-    ): List<RaAchievementItem> = when (filter) {
-        CompanionTrophyFilter.ALL -> items
-        CompanionTrophyFilter.LOCKED -> items.filter { !it.isUnlocked }
-        CompanionTrophyFilter.UNLOCKED -> items.filter { it.isUnlocked }
+        filter: CompanionTrophyFilter,
+        pinnedIds: Set<String> = emptySet()
+    ): List<RaAchievementItem> {
+        val filtered = when (filter) {
+            CompanionTrophyFilter.NEXT_UP -> items.filter { !it.isHardcore }
+            CompanionTrophyFilter.PINNED -> items.filter { it.id in pinnedIds }
+            CompanionTrophyFilter.MISSABLE -> items.filter { it.type == RaAchievementType.MISSABLE }
+            CompanionTrophyFilter.PROGRESSION -> items.filter { it.type == RaAchievementType.PROGRESSION }
+            CompanionTrophyFilter.WIN_CONDITION -> items.filter { it.type == RaAchievementType.WIN_CONDITION }
+            CompanionTrophyFilter.LOCKED -> items.filter { !it.isUnlocked }
+            CompanionTrophyFilter.HARDCORE -> items.filter { it.isHardcore }
+            CompanionTrophyFilter.UNLOCKED -> items.filter { it.isUnlocked }
+            CompanionTrophyFilter.ALL -> items
+        }
+
+        return if (filter == CompanionTrophyFilter.NEXT_UP) {
+            filtered.sortedWith(
+                compareBy<RaAchievementItem> { if (it.id in pinnedIds) 0 else 1 }
+                    .thenBy { nextUpTypePriority(it) }
+                    .thenBy { if (it.isSoftcoreOnly) 1 else 0 }
+            )
+        } else {
+            filtered.sortedBy { if (it.id in pinnedIds) 0 else 1 }
+        }
+    }
+
+    private fun nextUpTypePriority(item: RaAchievementItem): Int = when (item.type) {
+        RaAchievementType.MISSABLE -> 0
+        RaAchievementType.PROGRESSION -> 1
+        RaAchievementType.WIN_CONDITION -> 2
+        RaAchievementType.STANDARD -> 3
+    }
+
+    /**
+     * Filters Trophy Room games by Hardcore-first tabs:
+     * - `RECENT`: recent games in play order
+     * - `IN_PROGRESS`: unmastered games with 1+ unlocks (hardcore or softcore)
+     * - `CLOSEST_TO_MASTERY`: all unmastered games with at least 1 unlock,
+     *   sorted highest Hardcore % first, then fewest remaining achievements
+     * - `MASTERED`: games with 100% Hardcore Mastery
+     */
+    fun filterTrophyRoomGames(
+        feed: RetroAchievementsProfileFeed?,
+        tab: TrophyRoomTab
+    ): List<RecentRaGame> {
+        if (feed == null) return emptyList()
+        val all = feed.allTrackedGames
+        return when (tab) {
+            TrophyRoomTab.RECENT -> feed.recentGames
+            TrophyRoomTab.IN_PROGRESS -> all
+                .filter { !it.isMastered && it.totalCount > 0 && (it.hardcoreUnlockedCount > 0 || it.unlockedCount > 0) }
+                .sortedByDescending { it.lastPlayedDate }
+            TrophyRoomTab.CLOSEST_TO_MASTERY -> all
+                .filter { !it.isMastered && it.totalCount > 0 && (it.hardcoreUnlockedCount > 0 || it.unlockedCount > 0) }
+                .sortedWith(
+                    compareByDescending<RecentRaGame> { it.hardcorePercent }
+                        .thenBy { it.remainingForMastery }
+                        .thenByDescending { it.hardcoreUnlockedCount }
+                        .thenBy { it.title.lowercase() }
+                )
+            TrophyRoomTab.MASTERED -> all
+                .filter { it.isMastered }
+                .sortedByDescending { it.totalCount }
+        }
+    }
+
+    /**
+     * Detects newly unlocked (or newly Hardcore-upgraded) achievements between two refreshes
+     * for the same game so Screen 2 can flash a brief gold trophy highlight pulse.
+     */
+    fun detectNewlyUnlockedAchievements(
+        previous: RaGameChecklist?,
+        current: RaGameChecklist?
+    ): List<RaAchievementItem> {
+        if (previous == null || current == null || previous.gameId != current.gameId) {
+            return emptyList()
+        }
+        val prevById = previous.achievements.associateBy { it.id }
+        return current.achievements.filter { now ->
+            val before = prevById[now.id]
+            when {
+                before == null -> false
+                !before.isUnlocked && now.isUnlocked -> true
+                !before.isHardcore && now.isHardcore -> true
+                else -> false
+            }
+        }
     }
 
     fun filterSearchResults(

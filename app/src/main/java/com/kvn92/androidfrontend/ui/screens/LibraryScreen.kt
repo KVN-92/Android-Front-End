@@ -103,6 +103,7 @@ fun LibraryScreen(
     onBatchSetPlayStatus: (GamePlayStatus) -> Unit = {},
     onBatchScrapeArt: () -> Unit,
     onBatchAddToCollection: (String) -> Unit,
+    onOpenSupportedFiles: (String) -> Unit = {},
     showFloatingPrompts: Boolean = true,
     modifier: Modifier = Modifier
 ) {
@@ -175,7 +176,8 @@ fun LibraryScreen(
                     onBatchSetPlayStatus = onBatchSetPlayStatus,
                     onBatchScrapeArt = onBatchScrapeArt,
                     onBatchHide = onBatchHide,
-                    onBatchAddToCollection = onBatchAddToCollection
+                    onBatchAddToCollection = onBatchAddToCollection,
+                    onOpenSupportedFiles = onOpenSupportedFiles
                 )
             }
         }
@@ -491,7 +493,8 @@ private fun LibraryDetailContent(
     onBatchSetPlayStatus: (GamePlayStatus) -> Unit,
     onBatchScrapeArt: () -> Unit,
     onBatchHide: (Boolean) -> Unit,
-    onBatchAddToCollection: (String) -> Unit
+    onBatchAddToCollection: (String) -> Unit,
+    onOpenSupportedFiles: (String) -> Unit = {}
 ) {
     val selectedConsole = uiState.selectedConsole
     val totalGames = uiState.gamesInConsole.size
@@ -551,7 +554,9 @@ private fun LibraryDetailContent(
             totalPages = totalPages,
             onBack = onBackToConsoles,
             onCycleSort = onCycleSort,
-            onCycleFilter = onCycleFilter
+            onCycleFilter = onCycleFilter,
+            focusedGameVerification = focusedGame?.let { uiState.raVerificationByGameId[it.id] },
+            onOpenSupportedFiles = onOpenSupportedFiles
         )
 
         if (uiState.isBatchMode && uiState.selectedBatchGameIds.isNotEmpty()) {
@@ -703,6 +708,7 @@ private fun LibraryDetailContent(
                                                     footerHeight = metrics.footerHeightDp.dp,
                                                     tileHeight = metrics.tileHeightDp.dp,
                                                     hasRetroAchievements = game.id in uiState.raTrackedGameIds,
+                                                    raVerificationStatus = uiState.raVerificationByGameId[game.id]?.status,
                                                     modifier = Modifier.weight(1f)
                                                 )
                                             }

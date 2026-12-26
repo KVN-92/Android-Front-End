@@ -96,13 +96,49 @@ class EmulatorLauncher(
         }.getOrDefault(false)
     }
 
+    fun resolveInstalledRetroArchPackage(): String? =
+        EmulatorPresetCatalog.RETROARCH_PACKAGES.firstOrNull { isPackageInstalled(it) }
+
+    fun isProfileInstalled(profile: EmulatorProfile): Boolean =
+        if (EmulatorPresetCatalog.isRetroArchProfile(profile)) {
+            resolveInstalledRetroArchPackage() != null
+        } else {
+            isPackageInstalled(profile.packageName)
+        }
+
+    private fun bindEffectivePackage(profile: EmulatorProfile): EmulatorProfile {
+        if (!EmulatorPresetCatalog.isRetroArchProfile(profile)) return profile
+        val liveRa = resolveInstalledRetroArchPackage() ?: return profile
+        return if (profile.packageName == liveRa) profile else profile.copy(packageName = liveRa)
+    }
+
+    suspend fun resolveEffectiveProfileForGame(game: GameItem): Pair<EmulatorProfile?, Boolean> {
+        val profiles = emulatorProfileDao.getByConsole(game.consoleId.lowercase()).map { it.toModel() }
+        if (profiles.isEmpty()) return null to false
+        val overrideProfile = game.overrideEmulatorProfileId?.let { id ->
+            profiles.firstOrNull { it.id == id }
+        }
+        val preferred = overrideProfile ?: profiles.firstOrNull { it.isDefault } ?: profiles.first()
+        if (isProfileInstalled(preferred)) return bindEffectivePackage(preferred) to true
+        val installedFallback = profiles.firstOrNull { isProfileInstalled(it) }
+        return if (installedFallback != null) {
+            bindEffectivePackage(installedFallback) to true
+        } else {
+            preferred to false
+        }
+    }
+
     suspend fun resolveActiveProfile(consoleId: String): Pair<EmulatorProfile?, Boolean> {
         val profiles = emulatorProfileDao.getByConsole(consoleId.lowercase()).map { it.toModel() }
         if (profiles.isEmpty()) return null to false
         val preferred = profiles.firstOrNull { it.isDefault } ?: profiles.first()
-        if (isPackageInstalled(preferred.packageName)) return preferred to true
-        val installedFallback = profiles.firstOrNull { isPackageInstalled(it.packageName) }
-        return if (installedFallback != null) installedFallback to true else preferred to false
+        if (isProfileInstalled(preferred)) return bindEffectivePackage(preferred) to true
+        val installedFallback = profiles.firstOrNull { isProfileInstalled(it) }
+        return if (installedFallback != null) {
+            bindEffectivePackage(installedFallback) to true
+        } else {
+            preferred to false
+        }
     }
 
     suspend fun launchGame(game: GameItem, overrideRomUri: String? = null): EmulatorLaunchResult {
@@ -127,28 +163,28 @@ class EmulatorLauncher(
         val profiles = emulatorProfileDao.getByConsole(game.consoleId.lowercase()).map { it.toModel() }
 
         val installedOverride = game.overrideEmulatorProfileId?.let { overrideId ->
-            profiles.firstOrNull { it.id == overrideId && isPackageInstalled(it.packageName) }
+            profiles.firstOrNull { it.id == overrideId && isProfileInstalled(it) }
         }
         val coreOverride = game.overrideRetroArchCore?.takeIf { it.isNotBlank() }
         val baseProfile = installedOverride
-            ?: profiles.firstOrNull { it.isDefault && isPackageInstalled(it.packageName) }
-            ?: profiles.firstOrNull { isPackageInstalled(it.packageName) }
+            ?: profiles.firstOrNull { it.isDefault && isProfileInstalled(it) }
+            ?: profiles.firstOrNull { isProfileInstalled(it) }
 
-        val installedProfile = if (coreOverride != null && baseProfile != null) {
+        val rawInstalledProfile = if (coreOverride != null && baseProfile != null) {
             val baseMeta = EmulatorLaunchMeta.fromJson(baseProfile.extraArgsJson)
             if (baseMeta.strategy == EmulatorLaunchMeta.STRATEGY_RETROARCH) {
                 baseProfile
             } else {
                 profiles.firstOrNull {
                     EmulatorLaunchMeta.fromJson(it.extraArgsJson).strategy == EmulatorLaunchMeta.STRATEGY_RETROARCH &&
-                        isPackageInstalled(it.packageName)
+                        isProfileInstalled(it)
                 } ?: baseProfile
             }
         } else {
             baseProfile
         }
 
-        if (installedProfile == null) {
+        if (rawInstalledProfile == null) {
             val suggestions = profiles.map { it.displayName }.distinct().take(3)
                 .ifEmpty { listOf("RetroArch 64") }
             return EmulatorLaunchResult.NotInstalled(
@@ -157,6 +193,7 @@ class EmulatorLauncher(
             )
         }
 
+        val installedProfile = bindEffectivePackage(rawInstalledProfile)
         val rawMeta = EmulatorLaunchMeta.fromJson(installedProfile.extraArgsJson)
         val meta = if (coreOverride != null && rawMeta.strategy == EmulatorLaunchMeta.STRATEGY_RETROARCH) {
             rawMeta.copy(retroArchCore = coreOverride)
@@ -165,6 +202,8 @@ class EmulatorLauncher(
         }
         val launchLabel = if (coreOverride != null && meta.strategy == EmulatorLaunchMeta.STRATEGY_RETROARCH) {
             "${installedProfile.displayName.substringBefore(" (")} ($coreOverride)"
+        } else if (meta.strategy == EmulatorLaunchMeta.STRATEGY_RETROARCH && !installedProfile.displayName.contains("RetroArch", ignoreCase = true)) {
+            "${installedProfile.displayName} (RetroArch)"
         } else {
             installedProfile.displayName
         }

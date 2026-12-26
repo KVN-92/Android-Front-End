@@ -14,6 +14,8 @@ import com.kvn92.androidfrontend.core.system.EmulatorLauncher
 import com.kvn92.androidfrontend.core.system.EmulatorPresetCatalog
 import com.kvn92.androidfrontend.core.system.GuideDocumentLoader
 import com.kvn92.androidfrontend.core.system.LauncherBackupManager
+import com.kvn92.androidfrontend.core.system.ObtainiumPackParser
+import com.kvn92.androidfrontend.core.system.ObtainiumPackSyncService
 import com.kvn92.androidfrontend.core.system.PlaySessionTracker
 import com.kvn92.androidfrontend.core.system.RomDownloadQueueManager
 import com.kvn92.androidfrontend.core.system.RomHashCalculator
@@ -97,6 +99,7 @@ class AppContainer(context: Context) {
         raCacheDao = database.raCacheDao(),
         romHashCalculator = romHashCalculator
     )
+    val obtainiumPackSyncService = ObtainiumPackSyncService(okHttpClient = httpClient)
 
     // Pass 2B completes all 5/5 remote service integrations.
     val remoteServicesRegistry = RemoteServicesRegistry(
@@ -210,7 +213,9 @@ class AppContainer(context: Context) {
             haptics = haptics,
             preferencesDataSource = preferencesDataSource,
             retroAchievementsClient = retroAchievementsClient,
-            gameDao = database.gameDao()
+            gameDao = database.gameDao(),
+            onLaunchLocalGame = { gameId -> libraryViewModel.launchGameById(gameId) },
+            onOpenGuideForGame = { gameId -> companionViewModel.openGuideForGameId(gameId) }
         )
     }
 
@@ -281,6 +286,7 @@ class AppContainer(context: Context) {
             retroAchievementsClient = retroAchievementsClient,
             backupManager = backupManager,
             saveSnapshotManager = saveSnapshotManager,
+            obtainiumPackSyncService = obtainiumPackSyncService,
             changelogProvider = { ChangelogParser.readBundledChangelog(appContext) }
         )
     }
@@ -317,9 +323,20 @@ class AppContainer(context: Context) {
     fun refreshEmulatorProfiles() {
         appScope.launch(Dispatchers.IO) {
             runCatching {
+                val prefs = preferencesDataSource.preferencesFlow.first()
+                val cachedEntries = ObtainiumPackParser.parsePackJson(prefs.obtainiumPackSnapshotJson)
+                val allPkgs = buildSet {
+                    addAll(EmulatorPresetCatalog.allPackageNames())
+                    cachedEntries.forEach { add(it.packageId) }
+                }
                 emulatorLauncher.invalidateInstalledPackageCache()
-                val installed = emulatorLauncher.getInstalledPackages(EmulatorPresetCatalog.allPackageNames())
-                EmulatorPresetCatalog.syncProfilesToDatabase(installed, database.emulatorProfileDao())
+                val installed = emulatorLauncher.getInstalledPackages(allPkgs)
+                EmulatorPresetCatalog.syncProfilesToDatabase(
+                    installedPackages = installed,
+                    emulatorProfileDao = database.emulatorProfileDao(),
+                    optimizationMode = prefs.emulatorOptimizationMode,
+                    obtainiumEntries = cachedEntries
+                )
             }
         }
     }

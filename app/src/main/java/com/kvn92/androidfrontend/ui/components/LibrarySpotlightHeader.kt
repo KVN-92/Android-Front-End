@@ -24,11 +24,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.Icon
+import androidx.compose.material3.minimumInteractiveComponentSize
 import coil.compose.AsyncImage
 import com.kvn92.androidfrontend.data.model.GameItem
 import com.kvn92.androidfrontend.data.model.GamePlayStatus
 import com.kvn92.androidfrontend.data.model.LibraryFilterOption
 import com.kvn92.androidfrontend.data.model.LibrarySortOption
+import com.kvn92.androidfrontend.data.model.RaHashVerificationStatus
+import com.kvn92.androidfrontend.data.model.RomRaVerificationResult
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
 import com.kvn92.androidfrontend.ui.theme.LocalConsoleTheme
 import java.util.Locale
@@ -54,6 +62,8 @@ fun LibrarySpotlightHeader(
     onBack: () -> Unit,
     onCycleSort: () -> Unit,
     onCycleFilter: () -> Unit,
+    focusedGameVerification: RomRaVerificationResult? = null,
+    onOpenSupportedFiles: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val theme = LocalConsoleTheme.current
@@ -132,11 +142,87 @@ fun LibrarySpotlightHeader(
             )
         }
 
-        // Compact Sort / Filter / Page counter controls
+        // Compact Verification + Sort / Filter / Page counter controls
         Row(
             horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            if (focusedGame != null && focusedGameVerification != null) {
+                when (focusedGameVerification.status) {
+                    RaHashVerificationStatus.VERIFIED -> {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(LauncherColors.StatusGreen.copy(alpha = 0.18f))
+                                .border(0.9.dp, LauncherColors.StatusGreen.copy(alpha = 0.72f), RoundedCornerShape(999.dp))
+                                .padding(horizontal = 7.dp, vertical = 3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Verified,
+                                contentDescription = "RA Verified",
+                                tint = LauncherColors.StatusGreen,
+                                modifier = Modifier.size(11.dp)
+                            )
+                            Text(
+                                text = "RA Verified",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                                color = LauncherColors.StatusGreen,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    RaHashVerificationStatus.MISMATCH -> {
+                        val url = focusedGameVerification.supportedFilesUrl
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(LauncherColors.AccentAmber.copy(alpha = 0.18f))
+                                .border(0.9.dp, LauncherColors.AccentAmber.copy(alpha = 0.75f), RoundedCornerShape(999.dp))
+                                .then(
+                                    if (!url.isNullOrBlank()) {
+                                        Modifier.consoleClickable { onOpenSupportedFiles(url) }
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                                .padding(horizontal = 7.dp, vertical = 3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.WarningAmber,
+                                contentDescription = "Hash Mismatch",
+                                tint = LauncherColors.AccentAmber,
+                                modifier = Modifier.size(11.dp)
+                            )
+                            Text(
+                                text = if (!url.isNullOrBlank()) "Hash Mismatch • Files" else "Hash Mismatch",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                                color = LauncherColors.AccentAmber,
+                                maxLines = 1
+                            )
+                            if (!url.isNullOrBlank()) {
+                                Icon(
+                                    imageVector = Icons.Rounded.OpenInNew,
+                                    contentDescription = "Supported Game Files",
+                                    tint = LauncherColors.AccentAmber,
+                                    modifier = Modifier.size(10.dp)
+                                )
+                            }
+                        }
+                    }
+                    RaHashVerificationStatus.SET_MATCHED_BY_TITLE -> {
+                        SpotlightControlChip(
+                            text = "RA Set",
+                            tint = LauncherColors.AccentAmber,
+                            onClick = {}
+                        )
+                    }
+                    else -> Unit
+                }
+            }
             SpotlightControlChip(
                 text = sortOption.label,
                 tint = accentColor,

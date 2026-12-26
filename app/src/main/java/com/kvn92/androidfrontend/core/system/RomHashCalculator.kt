@@ -16,7 +16,7 @@ import java.util.zip.ZipInputStream
  * (zero Android imports for fast JVM unit testing).
  */
 object RomHashEngine {
-    const val MAX_HASHABLE_BYTES = 128L * 1024L * 1024L
+    const val MAX_HASHABLE_BYTES = 512L * 1024L * 1024L
     private const val STREAM_BUFFER_SIZE = 32 * 1024
 
     private val SUPPORTED_CONSOLES = setOf(

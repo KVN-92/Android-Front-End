@@ -10,11 +10,14 @@ import com.kvn92.androidfrontend.data.local.LauncherPreferencesDataSource
 import com.kvn92.androidfrontend.data.local.dao.RaCacheDao
 import com.kvn92.androidfrontend.data.local.entity.RaCacheEntity
 import com.kvn92.androidfrontend.data.model.RaAchievementItem
+import com.kvn92.androidfrontend.data.model.RaAchievementType
 import com.kvn92.androidfrontend.data.model.RaCatalogGame
 import com.kvn92.androidfrontend.data.model.RaGameChecklist
+import com.kvn92.androidfrontend.data.model.RaHashVerificationStatus
 import com.kvn92.androidfrontend.data.model.RecentRaAchievement
 import com.kvn92.androidfrontend.data.model.RecentRaGame
 import com.kvn92.androidfrontend.data.model.RetroAchievementsProfileFeed
+import com.kvn92.androidfrontend.data.model.RomRaVerificationResult
 import com.kvn92.androidfrontend.data.remote.GameAchievementProgress
 import com.kvn92.androidfrontend.data.remote.RetroAchievementsClient
 import com.kvn92.androidfrontend.data.remote.UserAchievementSummary
@@ -33,9 +36,12 @@ import java.util.concurrent.ConcurrentHashMap
  */
 object RaCacheKeys {
     fun profileKey(username: String): String = "profile:${username.trim().lowercase()}"
+    fun completionKey(username: String): String = "completion:${username.trim().lowercase()}"
     fun consoleCatalogKey(raConsoleId: Int): String = "catalog:$raConsoleId"
     fun checklistKey(username: String, raGameId: String): String =
         "checklist:${username.trim().lowercase()}:${raGameId.trim()}"
+    fun romVerificationKey(gameId: String, romUri: String): String =
+        "romverify:${gameId.trim()}:${romUri.hashCode()}"
 }
 
 /**
@@ -115,18 +121,22 @@ object RetroAchievementsJsonParser {
             val consoleName = gameObj.str("ConsoleName")?.trim().orEmpty()
 
             val awardObj = awardedMap[gameId] as? Map<String, Any?>
+            val hardcoreUnlocked = awardObj?.intVal("NumAchievedHardcore") ?: 0
             val unlocked = maxOf(
                 awardObj?.intVal("NumAchieved") ?: 0,
-                awardObj?.intVal("NumAchievedHardcore") ?: 0
+                hardcoreUnlocked
             )
             val total = awardObj?.intVal("NumPossibleAchievements") ?: 0
+            val lastPlayed = gameObj.str("LastPlayed")?.trim().orEmpty()
 
             RecentRaGame(
                 gameId = gameId,
                 title = title,
                 consoleName = consoleName,
                 unlockedCount = unlocked,
-                totalCount = total
+                totalCount = total,
+                hardcoreUnlockedCount = hardcoreUnlocked,
+                lastPlayedDate = lastPlayed
             )
         }
 
@@ -243,6 +253,7 @@ object RetroAchievementsJsonParser {
             val isHardcore = dateHard != null
             val isUnlocked = isHardcore || dateSoft != null
             val displayOrder = obj.intVal("DisplayOrder") ?: Int.MAX_VALUE
+            val typeRaw = obj.str("type") ?: obj.str("Type")
             displayOrder to RaAchievementItem(
                 id = obj["ID"]?.toString()?.trim().orEmpty().ifEmpty { key },
                 title = title,
@@ -251,14 +262,17 @@ object RetroAchievementsJsonParser {
                 isUnlocked = isUnlocked,
                 isHardcore = isHardcore,
                 dateEarned = dateHard ?: dateSoft,
-                badgeName = obj.str("BadgeName")?.trim().orEmpty()
+                badgeName = obj.str("BadgeName")?.trim().orEmpty(),
+                type = RaAchievementType.fromApiType(typeRaw)
             )
         }.sortedWith(compareBy({ it.first }, { it.second.title.lowercase() }))
             .map { it.second }
 
         val unlockedCount = parsed.count { it.isUnlocked }
+        val hardcoreUnlockedCount = parsed.count { it.isHardcore }
         val totalCount = maxOf(root.intVal("NumAchievements") ?: 0, parsed.size)
         val earnedPoints = parsed.filter { it.isUnlocked }.sumOf { it.points }
+        val hardcoreEarnedPoints = parsed.filter { it.isHardcore }.sumOf { it.points }
         val totalPoints = parsed.sumOf { it.points }
 
         return RaGameChecklist(
@@ -269,7 +283,110 @@ object RetroAchievementsJsonParser {
             totalCount = totalCount,
             earnedPoints = earnedPoints,
             totalPoints = totalPoints,
-            achievements = parsed
+            achievements = parsed,
+            hardcoreUnlockedCount = hardcoreUnlockedCount,
+            hardcoreEarnedPoints = hardcoreEarnedPoints
+        )
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    fun parseUserCompletionProgress(jsonText: String): List<RecentRaGame> {
+        val root = SimpleJson.parse(jsonText) as? Map<String, Any?> ?: return emptyList()
+        val results = root.arr("Results").orEmpty()
+        return results.mapNotNull { entry ->
+            val obj = entry as? Map<String, Any?> ?: return@mapNotNull null
+            val gameId = obj["GameID"]?.toString()?.trim().orEmpty()
+            val title = obj.str("Title")?.trim().orEmpty()
+            if (gameId.isEmpty() || title.isEmpty()) return@mapNotNull null
+            val consoleName = obj.str("ConsoleName")?.trim().orEmpty()
+            val maxPossible = obj.intVal("MaxPossible") ?: 0
+            val numAwardedHardcore = obj.intVal("NumAwardedHardcore") ?: 0
+            val numAwarded = maxOf(obj.intVal("NumAwarded") ?: 0, numAwardedHardcore)
+            val highestAwardKind = obj.str("HighestAwardKind")?.trim()?.takeIf { it.isNotEmpty() }
+            val recentDate = obj.str("MostRecentAwardedDate")?.trim().orEmpty()
+            RecentRaGame(
+                gameId = gameId,
+                title = title,
+                consoleName = consoleName,
+                unlockedCount = numAwarded,
+                totalCount = maxPossible,
+                hardcoreUnlockedCount = numAwardedHardcore,
+                highestAwardKind = highestAwardKind,
+                lastPlayedDate = recentDate
+            )
+        }
+    }
+
+    fun evaluateRomVerification(
+        gameId: String,
+        consoleId: String,
+        gameTitle: String,
+        computedHash: String?,
+        catalog: List<RaCatalogGame>,
+        nowMs: Long = System.currentTimeMillis()
+    ): RomRaVerificationResult {
+        val cleanConsole = consoleId.trim().lowercase().removePrefix("romm_")
+        if (cleanConsole !in RA_CONSOLE_IDS) {
+            return RomRaVerificationResult(
+                gameId = gameId,
+                status = RaHashVerificationStatus.NO_SET,
+                hint = "This system does not have RetroAchievements sets yet.",
+                verifiedAtEpochMs = nowMs
+            )
+        }
+
+        val hashMatch = matchCatalogGameByHash(catalog, computedHash)
+        if (hashMatch != null) {
+            return RomRaVerificationResult(
+                gameId = gameId,
+                status = RaHashVerificationStatus.VERIFIED,
+                computedHash = computedHash,
+                raGameId = hashMatch.gameId,
+                raGameTitle = hashMatch.title,
+                achievementCount = hashMatch.numAchievements,
+                totalPoints = hashMatch.points,
+                hint = "Exact RetroAchievements ROM hash verified (${hashMatch.numAchievements} achievements).",
+                verifiedAtEpochMs = nowMs
+            )
+        }
+
+        val titleMatch = matchCatalogGame(catalog, gameTitle)
+        if (titleMatch != null && titleMatch.numAchievements > 0) {
+            val canExactHash = com.kvn92.androidfrontend.core.system.RomHashEngine
+                .isHashSupportedForConsole(cleanConsole)
+            return if (canExactHash && !computedHash.isNullOrBlank()) {
+                RomRaVerificationResult(
+                    gameId = gameId,
+                    status = RaHashVerificationStatus.MISMATCH,
+                    computedHash = computedHash,
+                    raGameId = titleMatch.gameId,
+                    raGameTitle = titleMatch.title,
+                    achievementCount = titleMatch.numAchievements,
+                    totalPoints = titleMatch.points,
+                    hint = "This ROM hash did not match '${titleMatch.title}' on RetroAchievements. Check region or header.",
+                    verifiedAtEpochMs = nowMs
+                )
+            } else {
+                RomRaVerificationResult(
+                    gameId = gameId,
+                    status = RaHashVerificationStatus.SET_MATCHED_BY_TITLE,
+                    computedHash = computedHash,
+                    raGameId = titleMatch.gameId,
+                    raGameTitle = titleMatch.title,
+                    achievementCount = titleMatch.numAchievements,
+                    totalPoints = titleMatch.points,
+                    hint = "RetroAchievements set found (${titleMatch.numAchievements} achievements). Disc hash verified inside emulator.",
+                    verifiedAtEpochMs = nowMs
+                )
+            }
+        }
+
+        return RomRaVerificationResult(
+            gameId = gameId,
+            status = RaHashVerificationStatus.NO_SET,
+            computedHash = computedHash,
+            hint = "No RetroAchievements set found for this game yet.",
+            verifiedAtEpochMs = nowMs
         )
     }
 
@@ -277,10 +394,12 @@ object RetroAchievementsJsonParser {
         feed: RetroAchievementsProfileFeed?,
         gameTitle: String
     ): RecentRaGame? {
-        if (feed == null || feed.recentGames.isEmpty()) return null
+        if (feed == null) return null
+        val pool = feed.allTrackedGames
+        if (pool.isEmpty()) return null
         val target = normalizeTitle(gameTitle)
         if (target.isEmpty()) return null
-        return feed.recentGames.firstOrNull { recent ->
+        return pool.firstOrNull { recent ->
             val candidate = normalizeTitle(recent.title)
             candidate == target || candidate.contains(target) || target.contains(candidate)
         }
@@ -321,6 +440,9 @@ class HttpRetroAchievementsClient(
     private val _checklistError = MutableStateFlow<String?>(null)
     val checklistError: StateFlow<String?> = _checklistError.asStateFlow()
 
+    private val _verificationResults = MutableStateFlow<Map<String, RomRaVerificationResult>>(emptyMap())
+    val verificationResults: StateFlow<Map<String, RomRaVerificationResult>> = _verificationResults.asStateFlow()
+
     override suspend fun configure(username: String, apiKey: String) {
         val cleanUser = username.trim()
         val cleanKey = apiKey.trim()
@@ -336,9 +458,17 @@ class HttpRetroAchievementsClient(
         if (userChanged || _profileFeed.value == null) {
             withContext(Dispatchers.IO) {
                 val cached = raCacheDao?.get(RaCacheKeys.profileKey(cleanUser)) ?: return@withContext
+                val cachedCompletion = raCacheDao?.get(RaCacheKeys.completionKey(cleanUser))?.let { comp ->
+                    runCatching { RetroAchievementsJsonParser.parseUserCompletionProgress(comp.payloadJson) }
+                        .getOrDefault(emptyList())
+                }.orEmpty()
                 runCatching {
                     RetroAchievementsJsonParser.parseUserSummary(cached.payloadJson, cleanUser)
-                        .copy(isFromCache = true, cachedAtEpochMs = cached.updatedAtEpochMs)
+                        .copy(
+                            completionGames = cachedCompletion,
+                            isFromCache = true,
+                            cachedAtEpochMs = cached.updatedAtEpochMs
+                        )
                 }.getOrNull()?.let { hydrated ->
                     _profileFeed.value = hydrated
                 }
@@ -350,6 +480,8 @@ class HttpRetroAchievementsClient(
         _activeChecklist.value = null
         _checklistError.value = null
     }
+
+    fun isConfigured(): Boolean = username.isNotBlank() && apiKey.isNotBlank()
 
     override suspend fun fetchUserSummary(): Result<UserAchievementSummary> =
         withContext(Dispatchers.IO) {
@@ -364,7 +496,7 @@ class HttpRetroAchievementsClient(
             runCatching {
                 val encUser = URLEncoder.encode(user, "UTF-8")
                 val encKey = URLEncoder.encode(key, "UTF-8")
-                val url = "$API_BASE/API_GetUserSummary.php?u=$encUser&y=$encKey&g=5&a=5"
+                val url = "$API_BASE/API_GetUserSummary.php?u=$encUser&y=$encKey&g=12&a=10"
                 val request = Request.Builder()
                     .url(url)
                     .header("User-Agent", USER_AGENT)
@@ -381,8 +513,13 @@ class HttpRetroAchievementsClient(
                 }
 
                 val now = System.currentTimeMillis()
+                val completionGames = fetchUserCompletionProgressInternal(user, key, now)
                 val feed = RetroAchievementsJsonParser.parseUserSummary(json, user)
-                    .copy(isFromCache = false, cachedAtEpochMs = now)
+                    .copy(
+                        completionGames = completionGames,
+                        isFromCache = false,
+                        cachedAtEpochMs = now
+                    )
                 _profileFeed.value = feed
                 runCatching {
                     raCacheDao?.upsert(RaCacheEntity(RaCacheKeys.profileKey(user), json, now))
@@ -396,10 +533,18 @@ class HttpRetroAchievementsClient(
                 )
             }.recoverCatching { err ->
                 val cached = raCacheDao?.get(RaCacheKeys.profileKey(user))
+                val cachedCompletion = raCacheDao?.get(RaCacheKeys.completionKey(user))?.let { comp ->
+                    runCatching { RetroAchievementsJsonParser.parseUserCompletionProgress(comp.payloadJson) }
+                        .getOrDefault(emptyList())
+                }.orEmpty()
                 val cachedFeed = cached?.let { entry ->
                     runCatching {
                         RetroAchievementsJsonParser.parseUserSummary(entry.payloadJson, user)
-                            .copy(isFromCache = true, cachedAtEpochMs = entry.updatedAtEpochMs)
+                            .copy(
+                                completionGames = cachedCompletion,
+                                isFromCache = true,
+                                cachedAtEpochMs = entry.updatedAtEpochMs
+                            )
                     }.getOrNull()
                 }
                 if (cachedFeed != null) {
@@ -409,6 +554,122 @@ class HttpRetroAchievementsClient(
                 throw err
             }
         }
+
+    private suspend fun fetchUserCompletionProgressInternal(
+        user: String,
+        key: String,
+        nowMs: Long
+    ): List<RecentRaGame> {
+        val fetched = runCatching {
+            val encUser = URLEncoder.encode(user, "UTF-8")
+            val encKey = URLEncoder.encode(key, "UTF-8")
+            val url = "$API_BASE/API_GetUserCompletionProgress.php?u=$encUser&y=$encKey&c=500"
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", USER_AGENT)
+                .get()
+                .build()
+            val body = httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching emptyList()
+                resp.body?.string().orEmpty()
+            }
+            val parsed = RetroAchievementsJsonParser.parseUserCompletionProgress(body)
+            if (parsed.isNotEmpty()) {
+                runCatching {
+                    raCacheDao?.upsert(RaCacheEntity(RaCacheKeys.completionKey(user), body, nowMs))
+                }
+            }
+            parsed
+        }.getOrNull().orEmpty()
+
+        if (fetched.isNotEmpty()) return fetched
+
+        val cached = runCatching { raCacheDao?.get(RaCacheKeys.completionKey(user)) }.getOrNull()
+        return cached?.let { entry ->
+            runCatching { RetroAchievementsJsonParser.parseUserCompletionProgress(entry.payloadJson) }
+                .getOrDefault(emptyList())
+        }.orEmpty()
+    }
+
+    /**
+     * Asynchronously verifies a local ROM against RetroAchievements' supported Hashes catalog
+     * (all file sizes, inspecting inside `.zip` archives for cartridge consoles) and caches the result.
+     */
+    suspend fun verifyRomForGame(
+        gameId: String,
+        consoleId: String,
+        gameTitle: String,
+        romUri: String?,
+        cachedRomMd5Hash: String? = null,
+        onRomHashComputed: (suspend (String) -> Unit)? = null
+    ): RomRaVerificationResult = withContext(Dispatchers.IO) {
+        val existing = _verificationResults.value[gameId]
+        if (existing != null &&
+            existing.status != RaHashVerificationStatus.CHECKING &&
+            existing.status != RaHashVerificationStatus.UNAVAILABLE
+        ) {
+            return@withContext existing
+        }
+
+        val cleanConsole = consoleId.trim().lowercase().removePrefix("romm_")
+        val raConsoleId = RetroAchievementsJsonParser.RA_CONSOLE_IDS[cleanConsole]
+        if (raConsoleId == null) {
+            val noSet = RomRaVerificationResult(
+                gameId = gameId,
+                status = RaHashVerificationStatus.NO_SET,
+                hint = "This system does not have RetroAchievements sets yet.",
+                verifiedAtEpochMs = System.currentTimeMillis()
+            )
+            publishVerificationResult(gameId, noSet)
+            return@withContext noSet
+        }
+
+        val key = apiKey
+        if (key.isBlank()) {
+            val unavail = RomRaVerificationResult(
+                gameId = gameId,
+                status = RaHashVerificationStatus.UNAVAILABLE,
+                hint = "Connect RetroAchievements to verify ROM hashes."
+            )
+            return@withContext unavail
+        }
+
+        publishVerificationResult(
+            gameId,
+            RomRaVerificationResult(
+                gameId = gameId,
+                status = RaHashVerificationStatus.CHECKING,
+                hint = "Verifying ROM hash against RetroAchievements…"
+            )
+        )
+
+        val computedHash = cachedRomMd5Hash?.trim()?.takeIf { it.isNotEmpty() }
+            ?: if (!romUri.isNullOrBlank() && !romUri.startsWith("romm://")) {
+                romHashCalculator?.computeHashForUri(cleanConsole, romUri)?.also { hash ->
+                    runCatching { onRomHashComputed?.invoke(hash) }
+                }
+            } else {
+                null
+            }
+
+        val catalog = loadConsoleCatalog(raConsoleId, key)
+        val result = RetroAchievementsJsonParser.evaluateRomVerification(
+            gameId = gameId,
+            consoleId = cleanConsole,
+            gameTitle = gameTitle,
+            computedHash = computedHash,
+            catalog = catalog,
+            nowMs = System.currentTimeMillis()
+        )
+        publishVerificationResult(gameId, result)
+        result
+    }
+
+    private fun publishVerificationResult(gameId: String, result: RomRaVerificationResult) {
+        val next = LinkedHashMap(_verificationResults.value)
+        next[gameId] = result
+        _verificationResults.value = next
+    }
 
     override suspend fun fetchGameProgress(gameHashOrId: String): Result<GameAchievementProgress> =
         withContext(Dispatchers.IO) {

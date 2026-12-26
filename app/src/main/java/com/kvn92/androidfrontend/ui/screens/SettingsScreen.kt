@@ -97,6 +97,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kvn92.androidfrontend.core.system.EmulatorOptimizationMode
 import com.kvn92.androidfrontend.core.system.InstalledAppInfo
 import com.kvn92.androidfrontend.core.system.StorageUriUtils
 import com.kvn92.androidfrontend.data.model.CompanionGameDimMode
@@ -134,6 +135,7 @@ import com.kvn92.androidfrontend.ui.theme.LocalReduceMotion
 import com.kvn92.androidfrontend.core.input.ControllerCommand
 import com.kvn92.androidfrontend.viewmodel.ConsoleEmulatorAssignment
 import com.kvn92.androidfrontend.viewmodel.EmulatorFilterTab
+import com.kvn92.androidfrontend.viewmodel.EmulatorOptionUi
 import com.kvn92.androidfrontend.viewmodel.SettingsCategory
 import com.kvn92.androidfrontend.viewmodel.SettingsRow
 import com.kvn92.androidfrontend.viewmodel.SettingsSubSection
@@ -207,6 +209,14 @@ fun SettingsScreen(
     onCycleEmulatorDirection: (String, Boolean) -> Unit = { consoleId, _ -> onCycleEmulator(consoleId) },
     onFocusEmulatorConsole: (Int, Boolean) -> Unit = { _, _ -> },
     onSelectEmulatorProfile: (String, String) -> Unit = { _, _ -> },
+    onOptimizeEmulatorMode: (EmulatorOptimizationMode) -> Unit = {},
+    onRefreshObtainiumPack: () -> Unit = {},
+    onGetEmulatorOption: (EmulatorOptionUi) -> Unit = {},
+    onGetRetroArch: () -> Unit = {},
+    onRemoveCustomEmulator: (consoleId: String, profileId: String) -> Unit = { _, _ -> },
+    onOpenAppPickerForConsole: (String) -> Unit = {},
+    onDismissAppPicker: () -> Unit = {},
+    onAssignInstalledAppAsEmulator: (consoleId: String, app: InstalledAppInfo) -> Unit = { _, _ -> },
     subPageCommands: SharedFlow<ControllerCommand> = remember { MutableSharedFlow() },
     onSubPageHapticTick: () -> Unit = {},
     onSubPageHapticConfirm: () -> Unit = {},
@@ -571,33 +581,44 @@ fun SettingsScreen(
             exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(120))
         ) {
             EmulatorProfilesFullScreenPage(
-                allRows = uiState.consoleEmulatorRows,
-                filteredRows = uiState.filteredEmulatorRows,
-                customEmulators = uiState.customEmulators,
-                selectedTab = uiState.emulatorFilterTab,
+                rows = uiState.consoleEmulatorRows,
                 focusedConsoleIndex = uiState.emulatorDialogFocusedIndex,
                 paneFocus = uiState.emulatorPaneFocus,
                 focusedCoreIndex = uiState.emulatorCoreFocusedIndex,
-                onSelectTab = onSelectEmulatorFilterTab,
+                optimizationMode = uiState.preferences.emulatorOptimizationMode,
+                detectedRetroArchBuild = uiState.detectedRetroArchBuild,
+                isObtainiumInstalled = uiState.isObtainiumInstalled,
+                isRefreshingPack = uiState.isRefreshingObtainiumPack,
+                packStatusLabel = uiState.obtainiumPackStatusLabel,
+                onOptimizeMode = onOptimizeEmulatorMode,
+                onRefreshPack = onRefreshObtainiumPack,
                 onFocusConsole = onFocusEmulatorConsole,
                 onSelectEmulatorProfile = onSelectEmulatorProfile,
-                onOpenCustomBuilder = onOpenCustomEmulatorDialog,
-                onDeleteCustomEmulator = onDeleteCustomEmulator,
+                onGetEmulator = onGetEmulatorOption,
+                onGetRetroArch = onGetRetroArch,
+                onRemoveCustomEmulator = onRemoveCustomEmulator,
+                onOpenChooseOtherApp = onOpenAppPickerForConsole,
                 onDismiss = onDismissEmulatorDialog
             )
         }
 
+        val pickerConsoleId = uiState.appPickerConsoleId
         AnimatedVisibility(
-            visible = uiState.showCustomEmulatorDialog,
+            visible = pickerConsoleId != null,
             enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(150)),
             exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(120))
         ) {
-            AddCustomEmulatorFullScreenPage(
-                availableConsoles = uiState.consoleEmulatorRows,
+            val activeCid = pickerConsoleId ?: uiState.consoleEmulatorRows
+                .getOrNull(uiState.emulatorDialogFocusedIndex)?.consoleId
+                ?: "snes"
+            val consoleTitle = uiState.consoleEmulatorRows
+                .firstOrNull { it.consoleId == activeCid }?.consoleName ?: activeCid.uppercase()
+            ChooseEmulatorAppFullScreenPage(
+                consoleName = consoleTitle,
                 installedApps = uiState.installedAppsForPicker,
                 subPageCommands = subPageCommands,
-                onSave = onSaveCustomEmulator,
-                onDismiss = onDismissCustomEmulatorDialog,
+                onPickApp = { app -> onAssignInstalledAppAsEmulator(activeCid, app) },
+                onDismiss = onDismissAppPicker,
                 onHapticTick = onSubPageHapticTick,
                 onHapticConfirm = onSubPageHapticConfirm,
                 onHapticBoundary = onSubPageHapticBoundary
@@ -1106,7 +1127,7 @@ private fun describeSettingsRow(row: SettingsRow, uiState: SettingsUiState): Tri
     )
     SettingsRow.COMPANION_GAME_DIM -> Triple(
         uiState.preferences.companionGameDimMode.label,
-        "Automatically dims or turns off the bottom Companion screen while you play a game to save battery and reduce screen glare.",
+        uiState.preferences.companionGameDimMode.subtitle,
         uiState.preferences.companionGameDimMode != CompanionGameDimMode.OFF
     )
     SettingsRow.DEFAULT_HOME -> Triple(

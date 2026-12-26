@@ -1,5 +1,6 @@
 package com.kvn92.androidfrontend.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -8,6 +9,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -27,6 +30,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -36,6 +40,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.ViewQuilt
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.BatteryChargingFull
@@ -53,6 +58,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
@@ -61,10 +67,15 @@ import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -87,6 +98,7 @@ import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -102,6 +114,9 @@ import com.kvn92.androidfrontend.data.model.ConsoleThemePack
 import com.kvn92.androidfrontend.data.model.GamePlayStatus
 import com.kvn92.androidfrontend.data.model.GuideFontScale
 import com.kvn92.androidfrontend.data.model.LauncherHub
+import com.kvn92.androidfrontend.data.model.RaAchievementItem
+import com.kvn92.androidfrontend.data.model.RaAchievementType
+import com.kvn92.androidfrontend.data.model.RaHashVerificationStatus
 import com.kvn92.androidfrontend.data.model.SearchResultItem
 import com.kvn92.androidfrontend.ui.components.CompanionVideoPreviewPlayer
 import com.kvn92.androidfrontend.ui.components.ConsoleDarkTextField
@@ -160,6 +175,11 @@ fun CompanionScreen(
     onJumpGuidePages: (Int) -> Unit = {},
     onToggleFocusedFavorite: () -> Unit = {},
     onStepFocusedSetting: (Boolean) -> Unit = {},
+    onTogglePinAchievement: (String, String) -> Unit = { _, _ -> },
+    onToggleSpoilerGuard: () -> Unit = {},
+    onToggleSingleScreenRaTracker: () -> Unit = {},
+    onReturnToLiveRaTracker: () -> Unit = {},
+    onOpenSupportedGameFiles: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val theme = LocalConsoleTheme.current
@@ -247,69 +267,140 @@ fun CompanionScreen(
                     elapsedLabel = uiState.activeSessionElapsedLabel.ifBlank { "00:00" },
                     canSleep = uiState.canManualSleepCompanion,
                     isBlackoutMode = uiState.companionDimMode == CompanionGameDimMode.BLACKOUT,
+                    canToggleRaTracker = uiState.canToggleSingleScreenRaTracker,
+                    isRaTrackerMode = uiState.companionDimMode == CompanionGameDimMode.RA_TRACKER,
                     reduceMotion = reduceMotion,
+                    onToggleRaTracker = onToggleSingleScreenRaTracker,
                     onSleep = onSleepCompanion,
                     onReturnHome = onReturnHome
                 )
             }
 
-            // Main Active Tab Workspace
+            // Main Active Tab Workspace (automatically prioritizes Live RA Hunter Tracker during single-screen games)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
             ) {
-                when (uiState.activeTab) {
-                    CompanionTab.INSPECTOR -> InspectorTabBody(
-                        uiState = uiState,
-                        accent = accent,
-                        secondaryAccent = secondaryAccent,
-                        monogram = platformStyle.monogram,
-                        reduceMotion = reduceMotion,
-                        onLaunchFocused = onLaunchFocused,
-                        onToggleFavorite = onToggleFocusedFavorite,
-                        onOpenOptions = onOpenFocusedGameMenu,
-                        onSurpriseMe = onSurpriseMe,
-                        onStepSetting = onStepFocusedSetting
-                    )
-                    CompanionTab.TROPHIES -> TrophiesTabBody(
-                        uiState = uiState,
-                        accent = accent,
-                        onRefresh = onRefreshChecklist
-                    )
-                    CompanionTab.GUIDES -> GuidesTabBody(
+                if (uiState.isRaTrackerModeActive && uiState.trackerOverrideTab == null) {
+                    LiveRaHunterTrackerBody(
                         uiState = uiState,
                         accent = accent,
                         reduceMotion = reduceMotion,
-                        onReload = onReloadGuide,
-                        onPrevPage = onPrevGuidePage,
-                        onNextPage = onNextGuidePage,
-                        onJumpPages = onJumpGuidePages
+                        onRefresh = onRefreshChecklist,
+                        onTogglePin = onTogglePinAchievement,
+                        onToggleSpoilerGuard = onToggleSpoilerGuard,
+                        onOpenGuide = { onSelectTab(CompanionTab.GUIDES) },
+                        onOpenNotes = { onSelectTab(CompanionTab.NOTES) },
+                        onOpenSupportedFiles = onOpenSupportedGameFiles
                     )
-                    CompanionTab.SEARCH -> SearchTabBody(
-                        uiState = uiState,
-                        accent = accent,
-                        onQueryChange = onSearchQueryChange,
-                        onSelectResult = onSelectSearchResult
-                    )
-                    CompanionTab.NOTES -> NotesTabBody(
-                        uiState = uiState,
-                        accent = accent,
-                        onSaveNotes = onSaveNotes
-                    )
-                    CompanionTab.CONTROLS -> QuickControlsTabBody(
-                        uiState = uiState,
-                        accent = accent,
-                        onSelectHub = onSelectHub,
-                        onOpenWifi = onOpenWifi,
-                        onOpenBluetooth = onOpenBluetooth,
-                        onToggleQuickPanel = onToggleQuickPanel,
-                        onSleepCompanion = onSleepCompanion,
-                        onSurpriseMe = onSurpriseMe,
-                        onOpenSystemSettings = onOpenSystemSettings,
-                        onVolumeChange = onVolumeChange,
-                        onBrightnessChange = onBrightnessChange
-                    )
+                } else {
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (uiState.isRaTrackerModeActive && uiState.trackerOverrideTab != null) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(LauncherColors.AccentAmber.copy(alpha = 0.16f))
+                                    .border(1.dp, LauncherColors.AccentAmber.copy(alpha = 0.55f), RoundedCornerShape(9.dp))
+                                    .consoleClickable(onClick = onReturnToLiveRaTracker)
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                    .testTag("companion_return_to_ra_tracker"),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.EmojiEvents,
+                                        contentDescription = "Back to Live RA Tracker",
+                                        tint = LauncherColors.AccentAmber,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = "Return to Live RA Hunter Tracker",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = LauncherColors.AccentAmber
+                                    )
+                                }
+                                Text(
+                                    text = "LIVE",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = CollectorHudMonoFontFamily,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = LauncherColors.AccentAmber
+                                )
+                            }
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                        ) {
+                            when (uiState.activeTab) {
+                                CompanionTab.INSPECTOR -> InspectorTabBody(
+                                    uiState = uiState,
+                                    accent = accent,
+                                    secondaryAccent = secondaryAccent,
+                                    monogram = platformStyle.monogram,
+                                    reduceMotion = reduceMotion,
+                                    onLaunchFocused = onLaunchFocused,
+                                    onToggleFavorite = onToggleFocusedFavorite,
+                                    onOpenOptions = onOpenFocusedGameMenu,
+                                    onSurpriseMe = onSurpriseMe,
+                                    onStepSetting = onStepFocusedSetting,
+                                    onOpenSupportedFiles = onOpenSupportedGameFiles
+                                )
+                                CompanionTab.TROPHIES -> TrophiesTabBody(
+                                    uiState = uiState,
+                                    accent = accent,
+                                    onRefresh = onRefreshChecklist,
+                                    onTogglePin = onTogglePinAchievement,
+                                    onOpenGuide = { onSelectTab(CompanionTab.GUIDES) }
+                                )
+                                CompanionTab.GUIDES -> GuidesTabBody(
+                                    uiState = uiState,
+                                    accent = accent,
+                                    reduceMotion = reduceMotion,
+                                    onReload = onReloadGuide,
+                                    onPrevPage = onPrevGuidePage,
+                                    onNextPage = onNextGuidePage,
+                                    onJumpPages = onJumpGuidePages
+                                )
+                                CompanionTab.SEARCH -> SearchTabBody(
+                                    uiState = uiState,
+                                    accent = accent,
+                                    onQueryChange = onSearchQueryChange,
+                                    onSelectResult = onSelectSearchResult
+                                )
+                                CompanionTab.NOTES -> NotesTabBody(
+                                    uiState = uiState,
+                                    accent = accent,
+                                    onSaveNotes = onSaveNotes
+                                )
+                                CompanionTab.CONTROLS -> QuickControlsTabBody(
+                                    uiState = uiState,
+                                    accent = accent,
+                                    onSelectHub = onSelectHub,
+                                    onOpenWifi = onOpenWifi,
+                                    onOpenBluetooth = onOpenBluetooth,
+                                    onToggleQuickPanel = onToggleQuickPanel,
+                                    onSleepCompanion = onSleepCompanion,
+                                    onSurpriseMe = onSurpriseMe,
+                                    onOpenSystemSettings = onOpenSystemSettings,
+                                    onVolumeChange = onVolumeChange,
+                                    onBrightnessChange = onBrightnessChange
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -372,7 +463,10 @@ private fun LiveInGameStrip(
     elapsedLabel: String,
     canSleep: Boolean,
     isBlackoutMode: Boolean,
+    canToggleRaTracker: Boolean,
+    isRaTrackerMode: Boolean,
     reduceMotion: Boolean,
+    onToggleRaTracker: () -> Unit,
     onSleep: () -> Unit,
     onReturnHome: () -> Unit
 ) {
@@ -432,6 +526,38 @@ private fun LiveInGameStrip(
             horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            if (canToggleRaTracker) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(
+                            if (isRaTrackerMode) LauncherColors.AccentAmber.copy(alpha = 0.22f)
+                            else theme.glassSurfaceStrong
+                        )
+                        .border(
+                            1.dp,
+                            if (isRaTrackerMode) LauncherColors.AccentAmber else LauncherColors.AccentAmber.copy(alpha = 0.45f),
+                            RoundedCornerShape(999.dp)
+                        )
+                        .consoleClickable(onClick = onToggleRaTracker)
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                        .testTag("companion_toggle_ra_tracker"),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.EmojiEvents,
+                        contentDescription = "Toggle Live RA Tracker",
+                        tint = LauncherColors.AccentAmber,
+                        modifier = Modifier.size(12.dp)
+                    )
+                    Text(
+                        text = if (isRaTrackerMode) "RA On" else "RA",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = LauncherColors.AccentAmber
+                    )
+                }
+            }
             if (canSleep) {
                 Row(
                     modifier = Modifier
@@ -445,7 +571,7 @@ private fun LiveInGameStrip(
                 ) {
                     Icon(Icons.Rounded.Bedtime, "Sleep screen", tint = LauncherColors.TextSecondary, modifier = Modifier.size(12.dp))
                     Text(
-                        text = if (isBlackoutMode) "Blackout" else "Dim",
+                        text = if (isBlackoutMode || isRaTrackerMode) "Sleep" else "Dim",
                         style = MaterialTheme.typography.labelSmall,
                         color = LauncherColors.TextSecondary
                     )
@@ -581,7 +707,8 @@ private fun InspectorTabBody(
     onToggleFavorite: () -> Unit,
     onOpenOptions: () -> Unit,
     onSurpriseMe: () -> Unit,
-    onStepSetting: (Boolean) -> Unit
+    onStepSetting: (Boolean) -> Unit,
+    onOpenSupportedFiles: (String) -> Unit
 ) {
     val isSettingsMode = CompanionDeskResolver.isLiveSettingsInspectorActive(
         activeHub = uiState.activeHub,
@@ -607,7 +734,8 @@ private fun InspectorTabBody(
             onLaunchFocused = onLaunchFocused,
             onToggleFavorite = onToggleFavorite,
             onOpenOptions = onOpenOptions,
-            onSurpriseMe = onSurpriseMe
+            onSurpriseMe = onSurpriseMe,
+            onOpenSupportedFiles = onOpenSupportedFiles
         )
     }
 }
@@ -821,7 +949,8 @@ private fun CollectorDeskBody(
     onLaunchFocused: () -> Unit,
     onToggleFavorite: () -> Unit,
     onOpenOptions: () -> Unit,
-    onSurpriseMe: () -> Unit
+    onSurpriseMe: () -> Unit,
+    onOpenSupportedFiles: (String) -> Unit
 ) {
     val theme = LocalConsoleTheme.current
     val preview = uiState.focusedPreview
@@ -1159,6 +1288,29 @@ private fun CollectorDeskBody(
                             DeskChip(text = it, tint = LauncherColors.TextSecondary)
                         }
                         preview?.emulatorLabel?.let { DeskChip(text = it, tint = secondaryAccent) }
+                        uiState.activeGameVerification?.let { verification ->
+                            when (verification.status) {
+                                RaHashVerificationStatus.VERIFIED -> DeskChip(
+                                    text = "RA Verified",
+                                    tint = LauncherColors.StatusGreen
+                                )
+                                RaHashVerificationStatus.MISMATCH -> {
+                                    val url = verification.supportedFilesUrl
+                                    DeskChip(
+                                        text = if (!url.isNullOrBlank()) "Hash Mismatch • Files ↗" else "Hash Mismatch",
+                                        tint = LauncherColors.AccentAmber,
+                                        modifier = if (!url.isNullOrBlank()) {
+                                            Modifier.consoleClickable { onOpenSupportedFiles(url) }
+                                        } else Modifier
+                                    )
+                                }
+                                RaHashVerificationStatus.SET_MATCHED_BY_TITLE -> DeskChip(
+                                    text = "RA Set Found",
+                                    tint = LauncherColors.FocusCyan
+                                )
+                                else -> Unit
+                            }
+                        }
                     }
 
                     // Scrollable Dark Synopsis Well
@@ -1385,15 +1537,356 @@ private fun CollectorDeskBody(
 }
 
 @Composable
-private fun TrophiesTabBody(
+private fun LiveRaHunterTrackerBody(
     uiState: CompanionUiState,
     accent: Color,
-    onRefresh: () -> Unit
+    reduceMotion: Boolean,
+    onRefresh: () -> Unit,
+    onTogglePin: (String, String) -> Unit,
+    onToggleSpoilerGuard: () -> Unit,
+    onOpenGuide: () -> Unit,
+    onOpenNotes: () -> Unit,
+    onOpenSupportedFiles: (String) -> Unit
 ) {
     val theme = LocalConsoleTheme.current
     val cardBg = if (theme.pack == ConsoleThemePack.OLED_PITCH_BLACK) Color(0xFF06080C) else theme.glassSurface
-    var selectedFilter by remember { mutableStateOf(CompanionTrophyFilter.ALL) }
     val checklist = uiState.activeChecklist
+    val raGameId = checklist?.gameId.orEmpty()
+    val pinnedIds = remember(uiState.pinnedIdsByGame, raGameId) {
+        uiState.pinnedIdsByGame[raGameId].orEmpty()
+    }
+    var selectedFilter by remember(raGameId) { mutableStateOf(CompanionTrophyFilter.NEXT_UP) }
+    var revealedSpoilerIds by remember(raGameId, uiState.spoilerGuardEnabled) {
+        mutableStateOf<Set<String>>(emptySet())
+    }
+
+    val pulseGlowAlpha = if (reduceMotion || uiState.recentUnlockPulseBanner == null) {
+        1f
+    } else {
+        val transition = rememberInfiniteTransition(label = "raUnlockPulse")
+        val anim by transition.animateFloat(
+            initialValue = 0.65f,
+            targetValue = 1.0f,
+            animationSpec = infiniteRepeatable(tween(650, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            label = "goldPulse"
+        )
+        anim
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .clip(RoundedCornerShape(12.dp))
+            .background(cardBg)
+            .border(1.dp, LauncherColors.AccentAmber.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+            .padding(9.dp)
+            .testTag("companion_live_ra_tracker"),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        // Brief gold trophy highlight pulse banner when a live refresh detects new unlocks
+        AnimatedVisibility(
+            visible = !uiState.recentUnlockPulseBanner.isNullOrBlank(),
+            enter = fadeIn(tween(if (reduceMotion) 0 else 180)),
+            exit = fadeOut(tween(if (reduceMotion) 0 else 240))
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer { alpha = pulseGlowAlpha }
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(
+                                LauncherColors.AccentAmber.copy(alpha = 0.34f),
+                                LauncherColors.AccentAmber.copy(alpha = 0.16f)
+                            )
+                        )
+                    )
+                    .border(1.2.dp, LauncherColors.AccentAmber, RoundedCornerShape(9.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .testTag("companion_ra_unlock_pulse"),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.EmojiEvents,
+                    contentDescription = "New achievement unlocked",
+                    tint = LauncherColors.AccentAmber,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = uiState.recentUnlockPulseBanner.orEmpty(),
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = LauncherColors.TextPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        // Hardcore Hunter Session Header
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color.Black.copy(alpha = 0.36f))
+                .border(0.9.dp, LauncherColors.AccentAmber.copy(alpha = 0.46f), RoundedCornerShape(10.dp))
+                .padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.EmojiEvents,
+                            contentDescription = "Live RA Hunter Tracker",
+                            tint = LauncherColors.AccentAmber,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = checklist?.gameTitle ?: uiState.activeSession?.gameTitle ?: "RA Hunter Tracker",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = LauncherColors.AccentAmber,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (checklist != null) {
+                        val hcPct = (checklist.hardcoreProgressFraction * 100f).toInt()
+                        Text(
+                            text = "${checklist.hardcoreUnlockedCount}/${checklist.totalCount} HC ($hcPct%) • ${checklist.hardcoreEarnedPoints}/${checklist.totalPoints} pts • Auto 60s",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = CollectorHudMonoFontFamily,
+                                fontSize = 9.5.sp
+                            ),
+                            color = LauncherColors.TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                uiState.activeGameVerification?.let { ver ->
+                    when (ver.status) {
+                        RaHashVerificationStatus.VERIFIED -> DeskChip("RA Verified", LauncherColors.StatusGreen)
+                        RaHashVerificationStatus.MISMATCH -> DeskChip(
+                            text = "Mismatch ↗",
+                            tint = LauncherColors.AccentAmber,
+                            modifier = Modifier.consoleClickable {
+                                ver.supportedFilesUrl?.let(onOpenSupportedFiles)
+                            }
+                        )
+                        else -> Unit
+                    }
+                }
+            }
+
+            if (checklist != null) {
+                ConsoleSegmentedBar(
+                    progress = checklist.hardcoreProgressFraction,
+                    accentColor = LauncherColors.AccentAmber,
+                    segments = 16,
+                    height = 5.dp,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            // Quick Hunter Action Bar: Spoiler Guard, Refresh, Guide, Notes
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(
+                            if (uiState.spoilerGuardEnabled) LauncherColors.FocusCyan.copy(alpha = 0.20f)
+                            else theme.surfaceVariant.copy(alpha = 0.85f)
+                        )
+                        .border(
+                            0.9.dp,
+                            if (uiState.spoilerGuardEnabled) LauncherColors.FocusCyan else theme.glassBorder,
+                            RoundedCornerShape(7.dp)
+                        )
+                        .consoleClickable(onClick = onToggleSpoilerGuard)
+                        .padding(horizontal = 7.dp, vertical = 4.dp)
+                        .testTag("companion_ra_spoiler_guard"),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = if (uiState.spoilerGuardEnabled) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                        contentDescription = "Spoiler Guard",
+                        tint = if (uiState.spoilerGuardEnabled) LauncherColors.FocusCyan else LauncherColors.TextSecondary,
+                        modifier = Modifier.size(12.dp)
+                    )
+                    Text(
+                        text = if (uiState.spoilerGuardEnabled) "Spoilers Off" else "Spoiler Guard",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                        color = if (uiState.spoilerGuardEnabled) LauncherColors.FocusCyan else LauncherColors.TextSecondary,
+                        maxLines = 1
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(accent.copy(alpha = 0.16f))
+                        .border(0.9.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(7.dp))
+                        .consoleClickable(onClick = onRefresh)
+                        .padding(horizontal = 7.dp, vertical = 4.dp)
+                        .testTag("companion_ra_refresh"),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Rounded.Refresh, "Refresh RA unlocks", tint = accent, modifier = Modifier.size(12.dp))
+                    Text("Refresh", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp), color = accent)
+                }
+
+                if (uiState.hasTargetGuideAvailable) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(theme.surfaceVariant.copy(alpha = 0.85f))
+                            .border(0.9.dp, theme.glassBorder, RoundedCornerShape(7.dp))
+                            .consoleClickable(onClick = onOpenGuide)
+                            .padding(horizontal = 7.dp, vertical = 4.dp)
+                            .testTag("companion_ra_open_guide"),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.MenuBook, "Open Guide", tint = LauncherColors.TextPrimary, modifier = Modifier.size(12.dp))
+                        Text("Guide", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp), color = LauncherColors.TextPrimary)
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(theme.surfaceVariant.copy(alpha = 0.85f))
+                        .border(0.9.dp, theme.glassBorder, RoundedCornerShape(7.dp))
+                        .consoleClickable(onClick = onOpenNotes)
+                        .padding(horizontal = 7.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Rounded.EditNote, "Open Notes", tint = LauncherColors.TextSecondary, modifier = Modifier.size(12.dp))
+                    Text("Notes", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp), color = LauncherColors.TextSecondary)
+                }
+            }
+        }
+
+        when {
+            uiState.isChecklistLoading && checklist == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                ConsolePulsingLoader(accentColor = LauncherColors.AccentAmber, label = "Syncing RA targets...")
+            }
+            !uiState.checklistError.isNullOrBlank() && checklist == null -> Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = uiState.checklistError,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LauncherColors.TextMuted,
+                    modifier = Modifier.padding(horizontal = 12.dp)
+                )
+            }
+            checklist == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    text = "Tap Refresh to match this ROM with RetroAchievements.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LauncherColors.TextMuted,
+                    modifier = Modifier.padding(horizontal = 12.dp)
+                )
+            }
+            else -> {
+                val filtered = remember(checklist.achievements, selectedFilter, pinnedIds) {
+                    CompanionDeskResolver.filterAchievements(
+                        items = checklist.achievements,
+                        filter = selectedFilter,
+                        pinnedIds = pinnedIds
+                    )
+                }
+                CompanionTrophyFilterBar(
+                    achievements = checklist.achievements,
+                    pinnedIds = pinnedIds,
+                    selectedFilter = selectedFilter,
+                    onSelectFilter = { selectedFilter = it }
+                )
+
+                if (filtered.isEmpty()) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(
+                            text = if (selectedFilter == CompanionTrophyFilter.NEXT_UP) {
+                                "All achievements mastered in Hardcore!"
+                            } else {
+                                "No achievements in ${selectedFilter.label}."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = LauncherColors.TextMuted
+                        )
+                    }
+                } else {
+                    val trackerListState = rememberLazyListState()
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        LazyColumn(
+                            state = trackerListState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(top = 2.dp, bottom = 28.dp, end = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            items(filtered, key = { it.id }) { ach ->
+                                val isPinned = ach.id in pinnedIds
+                                val isSpoilerHidden = uiState.spoilerGuardEnabled &&
+                                    !ach.isUnlocked &&
+                                    ach.id !in revealedSpoilerIds
+                                CompanionAchievementRow(
+                                    ach = ach,
+                                    isPinned = isPinned,
+                                    isSpoilerHidden = isSpoilerHidden,
+                                    hasGuide = uiState.hasTargetGuideAvailable,
+                                    onRevealSpoiler = { revealedSpoilerIds = revealedSpoilerIds + ach.id },
+                                    onTogglePin = { onTogglePin(checklist.gameId, ach.id) },
+                                    onOpenGuide = onOpenGuide
+                                )
+                            }
+                        }
+                        ConsoleLazyColumnScrollbar(
+                            state = trackerListState,
+                            accentColor = LauncherColors.AccentAmber,
+                            modifier = Modifier.align(Alignment.CenterEnd)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrophiesTabBody(
+    uiState: CompanionUiState,
+    accent: Color,
+    onRefresh: () -> Unit,
+    onTogglePin: (String, String) -> Unit,
+    onOpenGuide: () -> Unit
+) {
+    val theme = LocalConsoleTheme.current
+    val cardBg = if (theme.pack == ConsoleThemePack.OLED_PITCH_BLACK) Color(0xFF06080C) else theme.glassSurface
+    val checklist = uiState.activeChecklist
+    val raGameId = checklist?.gameId.orEmpty()
+    val pinnedIds = remember(uiState.pinnedIdsByGame, raGameId) {
+        uiState.pinnedIdsByGame[raGameId].orEmpty()
+    }
+    var selectedFilter by remember(raGameId) { mutableStateOf(CompanionTrophyFilter.NEXT_UP) }
 
     Column(
         modifier = Modifier
@@ -1404,7 +1897,7 @@ private fun TrophiesTabBody(
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(7.dp)
     ) {
-        // Mastery Header Card
+        // Hardcore-First Mastery Header Card
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1433,7 +1926,7 @@ private fun TrophiesTabBody(
                             if (checklist.isFromCache) append(" • Offline")
                         }
                         Text(
-                            text = "${checklist.unlockedCount}/${checklist.totalCount} unlocked • ${checklist.earnedPoints}/${checklist.totalPoints} pts$suffix",
+                            text = "${checklist.hardcoreUnlockedCount}/${checklist.totalCount} HC • ${checklist.hardcoreEarnedPoints}/${checklist.totalPoints} pts$suffix",
                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = CollectorHudMonoFontFamily),
                             color = LauncherColors.TextSecondary,
                             maxLines = 1,
@@ -1457,11 +1950,8 @@ private fun TrophiesTabBody(
             }
 
             if (checklist != null) {
-                val ratio = if (checklist.totalCount > 0) {
-                    checklist.unlockedCount.toFloat() / checklist.totalCount.toFloat()
-                } else 0f
                 ConsoleSegmentedBar(
-                    progress = ratio,
+                    progress = checklist.hardcoreProgressFraction,
                     accentColor = LauncherColors.AccentAmber,
                     segments = 16,
                     height = 6.dp,
@@ -1507,7 +1997,7 @@ private fun TrophiesTabBody(
                             Column {
                                 Text(feed.username, style = MaterialTheme.typography.titleSmall, color = LauncherColors.TextPrimary)
                                 Text(
-                                    text = feed.motto.ifBlank { "Player mastery summary" },
+                                    text = feed.motto.ifBlank { "Hardcore Mastery Hunter" },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = LauncherColors.TextMuted,
                                     maxLines = 1,
@@ -1516,13 +2006,13 @@ private fun TrophiesTabBody(
                             }
                             Column(horizontalAlignment = Alignment.End) {
                                 Text(
-                                    text = "${feed.totalPoints} pts",
+                                    text = "${feed.totalPoints} HC pts",
                                     style = MaterialTheme.typography.labelMedium.copy(fontFamily = CollectorHudMonoFontFamily),
                                     color = LauncherColors.AccentAmber
                                 )
                                 feed.rank?.let {
                                     Text(
-                                        text = "Rank #$it",
+                                        text = "Rank #$it • ${feed.masteredCount} Mastered",
                                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = CollectorHudMonoFontFamily),
                                         color = LauncherColors.TextSecondary
                                     )
@@ -1538,7 +2028,6 @@ private fun TrophiesTabBody(
                                 modifier = Modifier.padding(top = 2.dp, start = 2.dp)
                             )
                             feed.recentGames.take(4).forEach { game ->
-                                val ratio = if (game.totalCount > 0) game.unlockedCount.toFloat() / game.totalCount.toFloat() else 0f
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -1561,13 +2050,13 @@ private fun TrophiesTabBody(
                                             modifier = Modifier.weight(1f)
                                         )
                                         Text(
-                                            text = "${game.unlockedCount}/${game.totalCount}",
+                                            text = "${game.hardcoreUnlockedCount}/${game.totalCount} HC",
                                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = CollectorHudMonoFontFamily),
                                             color = LauncherColors.AccentAmber
                                         )
                                     }
                                     ConsoleSegmentedBar(
-                                        progress = ratio,
+                                        progress = game.hardcorePercent,
                                         accentColor = LauncherColors.AccentAmber,
                                         segments = 12,
                                         height = 4.dp,
@@ -1606,51 +2095,24 @@ private fun TrophiesTabBody(
                 }
             }
             else -> {
-                val filtered = remember(checklist.achievements, selectedFilter) {
-                    CompanionDeskResolver.filterAchievements(checklist.achievements, selectedFilter)
+                val filtered = remember(checklist.achievements, selectedFilter, pinnedIds) {
+                    CompanionDeskResolver.filterAchievements(
+                        items = checklist.achievements,
+                        filter = selectedFilter,
+                        pinnedIds = pinnedIds
+                    )
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    CompanionTrophyFilter.entries.forEach { filter ->
-                        val count = when (filter) {
-                            CompanionTrophyFilter.ALL -> checklist.achievements.size
-                            CompanionTrophyFilter.LOCKED -> checklist.achievements.count { !it.isUnlocked }
-                            CompanionTrophyFilter.UNLOCKED -> checklist.achievements.count { it.isUnlocked }
-                        }
-                        val active = filter == selectedFilter
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (active) LauncherColors.AccentAmber.copy(alpha = 0.20f) else theme.backgroundElevated.copy(alpha = 0.65f))
-                                .border(
-                                    1.dp,
-                                    if (active) LauncherColors.AccentAmber else theme.glassBorder,
-                                    RoundedCornerShape(8.dp)
-                                )
-                                .consoleClickable { selectedFilter = filter }
-                                .padding(vertical = 5.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "${filter.label} ($count)",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = CollectorHudMonoFontFamily,
-                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
-                                ),
-                                color = if (active) LauncherColors.AccentAmber else LauncherColors.TextSecondary,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                }
+                CompanionTrophyFilterBar(
+                    achievements = checklist.achievements,
+                    pinnedIds = pinnedIds,
+                    selectedFilter = selectedFilter,
+                    onSelectFilter = { selectedFilter = it }
+                )
 
                 if (filtered.isEmpty()) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
-                            text = "No achievements in this filter.",
+                            text = "No achievements in ${selectedFilter.label}.",
                             style = MaterialTheme.typography.bodySmall,
                             color = LauncherColors.TextMuted
                         )
@@ -1661,104 +2123,20 @@ private fun TrophiesTabBody(
                         LazyColumn(
                             state = trophyListState,
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(top = 2.dp, bottom = 20.dp, end = 12.dp),
+                            contentPadding = PaddingValues(top = 2.dp, bottom = 28.dp, end = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
-                        items(filtered, key = { it.id }) { ach ->
-                            val badgeUrl = remember(ach.badgeName, ach.isUnlocked) {
-                                CompanionDeskResolver.buildRaBadgeUrl(ach.badgeName, ach.isUnlocked)
-                            }
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(9.dp))
-                                    .background(
-                                        if (ach.isUnlocked) LauncherColors.AccentAmber.copy(alpha = 0.12f)
-                                        else theme.backgroundElevated.copy(alpha = 0.72f)
-                                    )
-                                    .border(
-                                        1.dp,
-                                        if (ach.isUnlocked) LauncherColors.AccentAmber.copy(alpha = 0.50f) else theme.glassBorder,
-                                        RoundedCornerShape(9.dp)
-                                    )
-                                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                // 36dp RetroAchievements badge medallion
-                                Box(
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(
-                                            if (ach.isUnlocked) LauncherColors.AccentAmber.copy(alpha = 0.18f)
-                                            else Color.Black.copy(alpha = 0.42f)
-                                        )
-                                        .border(
-                                            1.dp,
-                                            if (ach.isUnlocked) LauncherColors.AccentAmber.copy(alpha = 0.65f) else theme.glassBorder,
-                                            RoundedCornerShape(8.dp)
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = if (ach.isUnlocked) Icons.Rounded.CheckCircle else Icons.Rounded.Lock,
-                                        contentDescription = null,
-                                        tint = if (ach.isUnlocked) LauncherColors.AccentAmber.copy(alpha = 0.65f) else LauncherColors.TextMuted.copy(alpha = 0.55f),
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    if (!badgeUrl.isNullOrBlank()) {
-                                        AsyncImage(
-                                            model = badgeUrl,
-                                            contentDescription = ach.title,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .clip(RoundedCornerShape(8.dp))
-                                        )
-                                    }
-                                }
-
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = ach.title,
-                                        style = MaterialTheme.typography.titleSmall.copy(fontSize = 12.sp),
-                                        color = if (ach.isUnlocked) LauncherColors.TextPrimary else LauncherColors.TextSecondary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    if (ach.description.isNotBlank()) {
-                                        Text(
-                                            text = ach.description,
-                                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.5.sp, lineHeight = 13.5.sp),
-                                            color = LauncherColors.TextMuted,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    if (ach.isUnlocked && !ach.dateEarned.isNullOrBlank()) {
-                                        Text(
-                                            text = "Earned ${ach.dateEarned}",
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontFamily = CollectorHudMonoFontFamily,
-                                                fontSize = 9.sp
-                                            ),
-                                            color = LauncherColors.AccentAmber.copy(alpha = 0.78f),
-                                            maxLines = 1
-                                        )
-                                    }
-                                }
-
-                                Text(
-                                    text = if (ach.isHardcore) "${ach.points}p★" else "${ach.points}p",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontFamily = CollectorHudMonoFontFamily,
-                                        fontWeight = FontWeight.Bold
-                                    ),
-                                    color = if (ach.isUnlocked) LauncherColors.AccentAmber else LauncherColors.TextMuted
+                            items(filtered, key = { it.id }) { ach ->
+                                CompanionAchievementRow(
+                                    ach = ach,
+                                    isPinned = ach.id in pinnedIds,
+                                    isSpoilerHidden = false,
+                                    hasGuide = uiState.hasTargetGuideAvailable,
+                                    onRevealSpoiler = {},
+                                    onTogglePin = { onTogglePin(checklist.gameId, ach.id) },
+                                    onOpenGuide = onOpenGuide
                                 )
                             }
-                        }
                         }
                         ConsoleLazyColumnScrollbar(
                             state = trophyListState,
@@ -1767,6 +2145,225 @@ private fun TrophiesTabBody(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompanionTrophyFilterBar(
+    achievements: List<RaAchievementItem>,
+    pinnedIds: Set<String>,
+    selectedFilter: CompanionTrophyFilter,
+    onSelectFilter: (CompanionTrophyFilter) -> Unit
+) {
+    val theme = LocalConsoleTheme.current
+    LazyRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        items(CompanionTrophyFilter.entries, key = { it.name }) { filter ->
+            val count = when (filter) {
+                CompanionTrophyFilter.NEXT_UP -> achievements.count { !it.isHardcore }
+                CompanionTrophyFilter.PINNED -> achievements.count { it.id in pinnedIds }
+                CompanionTrophyFilter.MISSABLE -> achievements.count { it.type == RaAchievementType.MISSABLE }
+                CompanionTrophyFilter.PROGRESSION -> achievements.count { it.type == RaAchievementType.PROGRESSION }
+                CompanionTrophyFilter.WIN_CONDITION -> achievements.count { it.type == RaAchievementType.WIN_CONDITION }
+                CompanionTrophyFilter.LOCKED -> achievements.count { !it.isUnlocked }
+                CompanionTrophyFilter.HARDCORE -> achievements.count { it.isHardcore }
+                CompanionTrophyFilter.UNLOCKED -> achievements.count { it.isUnlocked }
+                CompanionTrophyFilter.ALL -> achievements.size
+            }
+            val active = filter == selectedFilter
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (active) LauncherColors.AccentAmber.copy(alpha = 0.20f) else theme.backgroundElevated.copy(alpha = 0.65f))
+                    .border(
+                        1.dp,
+                        if (active) LauncherColors.AccentAmber else theme.glassBorder,
+                        RoundedCornerShape(8.dp)
+                    )
+                    .consoleClickable { onSelectFilter(filter) }
+                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "${filter.label} ($count)",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = CollectorHudMonoFontFamily,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                        fontSize = 9.5.sp
+                    ),
+                    color = if (active) LauncherColors.AccentAmber else LauncherColors.TextSecondary,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CompanionAchievementRow(
+    ach: RaAchievementItem,
+    isPinned: Boolean,
+    isSpoilerHidden: Boolean,
+    hasGuide: Boolean,
+    onRevealSpoiler: () -> Unit,
+    onTogglePin: () -> Unit,
+    onOpenGuide: () -> Unit
+) {
+    val theme = LocalConsoleTheme.current
+    val badgeUrl = remember(ach.badgeName, ach.isUnlocked) {
+        CompanionDeskResolver.buildRaBadgeUrl(ach.badgeName, ach.isUnlocked)
+    }
+    val rowBorder = when {
+        isPinned -> LauncherColors.FocusCyan.copy(alpha = 0.72f)
+        ach.isHardcore -> LauncherColors.AccentAmber.copy(alpha = 0.55f)
+        ach.type == RaAchievementType.MISSABLE -> LauncherColors.StatusRed.copy(alpha = 0.50f)
+        else -> theme.glassBorder
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(9.dp))
+            .background(
+                when {
+                    ach.isHardcore -> LauncherColors.AccentAmber.copy(alpha = 0.12f)
+                    isPinned -> LauncherColors.FocusCyan.copy(alpha = 0.08f)
+                    else -> theme.backgroundElevated.copy(alpha = 0.72f)
+                }
+            )
+            .border(1.dp, rowBorder, RoundedCornerShape(9.dp))
+            .then(
+                if (isSpoilerHidden) Modifier.consoleClickable(onClick = onRevealSpoiler)
+                else Modifier
+            )
+            .padding(start = 8.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        // 36dp RetroAchievements badge medallion
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(
+                    if (ach.isUnlocked) LauncherColors.AccentAmber.copy(alpha = 0.18f)
+                    else Color.Black.copy(alpha = 0.42f)
+                )
+                .border(
+                    1.dp,
+                    if (ach.isHardcore) LauncherColors.AccentAmber else theme.glassBorder,
+                    RoundedCornerShape(8.dp)
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = if (ach.isUnlocked) Icons.Rounded.CheckCircle else Icons.Rounded.Lock,
+                contentDescription = null,
+                tint = if (ach.isUnlocked) LauncherColors.AccentAmber.copy(alpha = 0.65f) else LauncherColors.TextMuted.copy(alpha = 0.55f),
+                modifier = Modifier.size(16.dp)
+            )
+            if (!badgeUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = badgeUrl,
+                    contentDescription = ach.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(8.dp))
+                )
+            }
+        }
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = ach.title,
+                style = MaterialTheme.typography.titleSmall.copy(fontSize = 11.5.sp),
+                color = if (ach.isUnlocked) LauncherColors.TextPrimary else LauncherColors.TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            // Type / Status Tags
+            val hasTags = isPinned || ach.type != RaAchievementType.STANDARD || ach.isSoftcoreOnly ||
+                (hasGuide && !ach.isHardcore && (ach.type == RaAchievementType.MISSABLE || !ach.isUnlocked))
+            if (hasTags) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    if (isPinned) DeskChip("PINNED", LauncherColors.FocusCyan)
+                    when (ach.type) {
+                        RaAchievementType.MISSABLE -> DeskChip("MISSABLE", LauncherColors.StatusRed)
+                        RaAchievementType.PROGRESSION -> DeskChip("PROGRESSION", LauncherColors.StatusGreen)
+                        RaAchievementType.WIN_CONDITION -> DeskChip("WIN", LauncherColors.AccentAmber)
+                        RaAchievementType.STANDARD -> Unit
+                    }
+                    if (ach.isSoftcoreOnly) DeskChip("SOFTCORE", LauncherColors.AccentAmber)
+                    if (hasGuide && !ach.isHardcore && (ach.type == RaAchievementType.MISSABLE || !ach.isUnlocked)) {
+                        DeskChip(
+                            text = "Guide",
+                            tint = LauncherColors.FocusCyan,
+                            modifier = Modifier.consoleClickable(onClick = onOpenGuide)
+                        )
+                    }
+                }
+            }
+
+            if (isSpoilerHidden) {
+                Text(
+                    text = "Hidden (Spoiler Guard) — tap to reveal",
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp, lineHeight = 13.sp),
+                    color = LauncherColors.FocusCyan.copy(alpha = 0.85f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            } else if (ach.description.isNotBlank()) {
+                Text(
+                    text = ach.description,
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp, lineHeight = 13.sp),
+                    color = LauncherColors.TextMuted,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        Column(
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = if (ach.isHardcore) "${ach.points}p★" else "${ach.points}p",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = CollectorHudMonoFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 9.5.sp
+                ),
+                color = if (ach.isHardcore) LauncherColors.AccentAmber else LauncherColors.TextMuted
+            )
+            Box(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(if (isPinned) LauncherColors.FocusCyan.copy(alpha = 0.18f) else Color.Transparent)
+                    .consoleClickable(onClick = onTogglePin),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PushPin,
+                    contentDescription = if (isPinned) "Unpin achievement" else "Pin achievement",
+                    tint = if (isPinned) LauncherColors.FocusCyan else LauncherColors.TextMuted,
+                    modifier = Modifier.size(14.dp)
+                )
             }
         }
     }

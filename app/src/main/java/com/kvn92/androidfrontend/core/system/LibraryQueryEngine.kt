@@ -19,7 +19,10 @@ object LibraryQueryEngine {
     fun applySortAndFilter(
         games: List<GameItem>,
         sort: LibrarySortOption,
-        filter: LibraryFilterOption
+        filter: LibraryFilterOption,
+        raTrackedGameIds: Set<String> = emptySet(),
+        masteredGameIds: Set<String> = emptySet(),
+        verifiedGameIds: Set<String> = emptySet()
     ): List<GameItem> {
         val filtered = when (filter) {
             LibraryFilterOption.ALL -> games.filter { !it.isHidden }
@@ -27,6 +30,15 @@ object LibraryQueryEngine {
             LibraryFilterOption.PLAYING -> games.filter { !it.isHidden && it.playStatusEnum == GamePlayStatus.PLAYING }
             LibraryFilterOption.BACKLOG -> games.filter { !it.isHidden && it.playStatusEnum == GamePlayStatus.BACKLOG }
             LibraryFilterOption.BEATEN -> games.filter { !it.isHidden && it.playStatusEnum == GamePlayStatus.BEATEN }
+            LibraryFilterOption.RA_SUPPORTED -> games.filter {
+                !it.isHidden && (it.id in raTrackedGameIds || it.id in verifiedGameIds)
+            }
+            LibraryFilterOption.UNMASTERED -> games.filter {
+                !it.isHidden &&
+                    (it.id in raTrackedGameIds || it.id in verifiedGameIds) &&
+                    it.id !in masteredGameIds
+            }
+            LibraryFilterOption.RA_VERIFIED -> games.filter { !it.isHidden && it.id in verifiedGameIds }
             LibraryFilterOption.LOCAL_ONLY -> games.filter { !it.isHidden && it.romUri?.startsWith("romm://") != true }
             LibraryFilterOption.CLOUD_ONLY -> games.filter { !it.isHidden && it.romUri?.startsWith("romm://") == true }
             LibraryFilterOption.NEVER_PLAYED -> games.filter { !it.isHidden && it.playTimeMinutes == 0 && it.lastPlayedEpochMs == null }

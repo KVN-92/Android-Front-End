@@ -23,6 +23,8 @@ import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -46,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.kvn92.androidfrontend.data.model.ConsoleMediaFormat
 import com.kvn92.androidfrontend.data.model.GameItem
+import com.kvn92.androidfrontend.data.model.RaHashVerificationStatus
 import com.kvn92.androidfrontend.ui.theme.ConsolePlatformPalette
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
 import com.kvn92.androidfrontend.ui.theme.LocalConsoleTheme
@@ -67,7 +70,8 @@ fun GameBoxArtCard(
     artHeight: Dp = 118.dp,
     footerHeight: Dp = 44.dp,
     tileHeight: Dp = artHeight + footerHeight,
-    hasRetroAchievements: Boolean = false
+    hasRetroAchievements: Boolean = false,
+    raVerificationStatus: RaHashVerificationStatus? = null
 ) {
     val style = ConsolePlatformPalette.forConsoleId(game.consoleId)
     val theme = LocalConsoleTheme.current
@@ -259,16 +263,38 @@ fun GameBoxArtCard(
                 }
             }
 
-            // Corner 4 — Bottom-Right: RetroAchievements trophy pip
-            if (hasRetroAchievements) {
-                CornerIconPip(
-                    icon = Icons.Rounded.EmojiEvents,
-                    contentDescription = "RetroAchievements",
-                    tint = LauncherColors.AccentAmber,
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(5.dp)
-                )
+            // Corner 4 — Bottom-Right: Compact RA Verification / Trophy pip
+            when {
+                raVerificationStatus == RaHashVerificationStatus.VERIFIED -> {
+                    CornerIconPip(
+                        icon = Icons.Rounded.Verified,
+                        contentDescription = "RA Verified ROM",
+                        tint = LauncherColors.StatusGreen,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(5.dp)
+                    )
+                }
+                raVerificationStatus == RaHashVerificationStatus.MISMATCH -> {
+                    CornerIconPip(
+                        icon = Icons.Rounded.WarningAmber,
+                        contentDescription = "ROM Hash Mismatch",
+                        tint = LauncherColors.AccentAmber,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(5.dp)
+                    )
+                }
+                hasRetroAchievements || raVerificationStatus == RaHashVerificationStatus.SET_MATCHED_BY_TITLE -> {
+                    CornerIconPip(
+                        icon = Icons.Rounded.EmojiEvents,
+                        contentDescription = "RetroAchievements",
+                        tint = LauncherColors.AccentAmber,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(5.dp)
+                    )
+                }
             }
         }
     }

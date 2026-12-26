@@ -45,6 +45,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.kvn92.androidfrontend.core.input.ControllerCommand
 import com.kvn92.androidfrontend.core.system.ChangelogSection
+import com.kvn92.androidfrontend.core.system.EmulatorOptimizationMode
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import com.kvn92.androidfrontend.core.system.InstalledAppInfo
@@ -70,6 +71,7 @@ import com.kvn92.androidfrontend.data.model.ScrapeQueueMode
 import com.kvn92.androidfrontend.data.model.SearchResultItem
 import com.kvn92.androidfrontend.data.model.SettingsPaneFocus
 import com.kvn92.androidfrontend.data.model.SmartCollectionType
+import com.kvn92.androidfrontend.data.model.TrophyRoomTab
 import com.kvn92.androidfrontend.ui.audio.ConsoleUiSoundPlayer
 import com.kvn92.androidfrontend.ui.components.AppActionMenuDialog
 import com.kvn92.androidfrontend.ui.components.AtmosphericBackdrop
@@ -80,6 +82,7 @@ import com.kvn92.androidfrontend.ui.components.GameActionMenuDialog
 import com.kvn92.androidfrontend.ui.components.GameLaunchErrorDialog
 import com.kvn92.androidfrontend.ui.components.LaunchIgnitionOverlay
 import com.kvn92.androidfrontend.ui.components.LeftBladeOverlay
+import com.kvn92.androidfrontend.ui.components.NonRaLaunchWarningDialog
 import com.kvn92.androidfrontend.ui.components.PermissionsSetupOverlay
 import com.kvn92.androidfrontend.ui.components.SearchOverlayDialog
 import com.kvn92.androidfrontend.ui.components.WhatsNewDialog
@@ -94,6 +97,7 @@ import com.kvn92.androidfrontend.ui.theme.PlatformVisualStyle
 import com.kvn92.androidfrontend.viewmodel.AppsUiState
 import com.kvn92.androidfrontend.viewmodel.DownloadsUiState
 import com.kvn92.androidfrontend.viewmodel.EmulatorFilterTab
+import com.kvn92.androidfrontend.viewmodel.EmulatorOptionUi
 import com.kvn92.androidfrontend.viewmodel.LibraryUiState
 import com.kvn92.androidfrontend.viewmodel.RetroAchievementsUiState
 import com.kvn92.androidfrontend.viewmodel.RommUiState
@@ -194,6 +198,12 @@ fun PrimaryLauncherSurface(
     onLaunchErrorOpenApp: () -> Unit = {},
     onLaunchErrorChangeEmulator: () -> Unit = {},
     onLaunchErrorDismiss: () -> Unit = {},
+    onLibraryOpenSupportedFiles: (String) -> Unit = {},
+    onNonRaWarningSwitchAndPlay: () -> Unit = {},
+    onNonRaWarningGetRecommended: () -> Unit = {},
+    onNonRaWarningPlayAnyway: () -> Unit = {},
+    onNonRaWarningToggleSkip: () -> Unit = {},
+    onNonRaWarningCancel: () -> Unit = {},
     onAppsItemClick: (Int) -> Unit,
     onAppsSelectAlphabetBucket: (Char) -> Unit = {},
     onAppsLaunchFromMenu: (InstalledAppInfo) -> Unit = {},
@@ -219,8 +229,12 @@ fun PrimaryLauncherSurface(
     onRaLoginFocusSlotChange: (ServiceLoginFocusSlot) -> Unit = {},
     onRaOpenGameChecklist: (Int) -> Unit = {},
     onRaCloseGameChecklist: () -> Unit = {},
+    onRaSelectTab: (TrophyRoomTab) -> Unit = {},
     onRaSelectChecklistFilter: (CompanionTrophyFilter) -> Unit = {},
     onRaRefreshChecklist: () -> Unit = {},
+    onRaTogglePinAchievement: (String, String) -> Unit = { _, _ -> },
+    onRaPlayLocalGame: (String) -> Unit = {},
+    onRaOpenGuideForGame: (String) -> Unit = {},
     onDownloadsToggleItem: (String) -> Unit = {},
     onDownloadsCancelItem: (String) -> Unit = {},
     onDownloadsPauseAll: () -> Unit = {},
@@ -264,6 +278,14 @@ fun PrimaryLauncherSurface(
     onDismissWallpaperModal: () -> Unit = {},
     onFocusEmulatorConsole: (Int, Boolean) -> Unit = { _, _ -> },
     onSelectEmulatorProfile: (String, String) -> Unit = { _, _ -> },
+    onOptimizeEmulatorMode: (EmulatorOptimizationMode) -> Unit = {},
+    onRefreshObtainiumPack: () -> Unit = {},
+    onGetEmulatorOption: (EmulatorOptionUi) -> Unit = {},
+    onGetRetroArch: () -> Unit = {},
+    onRemoveCustomEmulator: (String, String) -> Unit = { _, _ -> },
+    onOpenAppPickerForConsole: (String) -> Unit = {},
+    onDismissAppPicker: () -> Unit = {},
+    onAssignInstalledAppAsEmulator: (String, InstalledAppInfo) -> Unit = { _, _ -> },
     settingsSubPageCommands: SharedFlow<ControllerCommand> = remember { MutableSharedFlow() },
     whatsNewScrollEvents: SharedFlow<Int>? = null,
     onSettingsSubPageHapticTick: () -> Unit = {},
@@ -439,6 +461,7 @@ fun PrimaryLauncherSurface(
         libraryUiState.discPickerGame != null ||
         libraryUiState.showCreateCollectionDialog ||
         libraryUiState.launchError != null ||
+        libraryUiState.nonRaLaunchWarning != null ||
         settingsUiState.hasOpenModal ||
         launchIgnition != null
 
@@ -576,6 +599,7 @@ fun PrimaryLauncherSurface(
                             onBatchSetPlayStatus = onLibraryBatchSetPlayStatus,
                             onBatchScrapeArt = onLibraryBatchScrapeArt,
                             onBatchAddToCollection = onLibraryBatchAddToCollection,
+                            onOpenSupportedFiles = onLibraryOpenSupportedFiles,
                             showFloatingPrompts = settingsUiState.preferences.showFloatingPrompts
                         )
                         LauncherHub.APPS -> AppsScreen(
@@ -611,10 +635,14 @@ fun PrimaryLauncherSurface(
                             onOpenSettings = onRaOpenSettings,
                             onConnectRa = onSaveRaConfig,
                             onLoginFocusSlotChange = onRaLoginFocusSlotChange,
+                            onSelectTab = onRaSelectTab,
                             onOpenGameChecklist = onRaOpenGameChecklist,
                             onCloseGameChecklist = onRaCloseGameChecklist,
                             onSelectChecklistFilter = onRaSelectChecklistFilter,
                             onRefreshChecklist = onRaRefreshChecklist,
+                            onTogglePinAchievement = onRaTogglePinAchievement,
+                            onPlayLocalGame = onRaPlayLocalGame,
+                            onOpenGuideForGame = onRaOpenGuideForGame,
                             showFloatingPrompts = settingsUiState.preferences.showFloatingPrompts
                         )
                         LauncherHub.DOWNLOADS -> DownloadsScreen(
@@ -666,6 +694,14 @@ fun PrimaryLauncherSurface(
                             onDismissWallpaperModal = onDismissWallpaperModal,
                             onFocusEmulatorConsole = onFocusEmulatorConsole,
                             onSelectEmulatorProfile = onSelectEmulatorProfile,
+                            onOptimizeEmulatorMode = onOptimizeEmulatorMode,
+                            onRefreshObtainiumPack = onRefreshObtainiumPack,
+                            onGetEmulatorOption = onGetEmulatorOption,
+                            onGetRetroArch = onGetRetroArch,
+                            onRemoveCustomEmulator = onRemoveCustomEmulator,
+                            onOpenAppPickerForConsole = onOpenAppPickerForConsole,
+                            onDismissAppPicker = onDismissAppPicker,
+                            onAssignInstalledAppAsEmulator = onAssignInstalledAppAsEmulator,
                             subPageCommands = settingsSubPageCommands,
                             onSubPageHapticTick = onSettingsSubPageHapticTick,
                             onSubPageHapticConfirm = onSettingsSubPageHapticConfirm,
@@ -820,6 +856,8 @@ fun PrimaryLauncherSurface(
                         onSelectTab = onGameDrawerSelectTab,
                         onOpenTextEdit = onGameOpenTextEdit,
                         onDismissTextEdit = onGameDismissTextEdit,
+                        raVerification = libraryUiState.raVerificationByGameId[menuGame.id],
+                        onOpenSupportedFiles = onLibraryOpenSupportedFiles,
                         showScrim = false
                     )
                 }
@@ -883,6 +921,17 @@ fun PrimaryLauncherSurface(
                     onOpenEmulatorApp = onLaunchErrorOpenApp,
                     onChangeEmulator = onLaunchErrorChangeEmulator,
                     onDismiss = onLaunchErrorDismiss
+                )
+            }
+
+            libraryUiState.nonRaLaunchWarning?.let { warningState ->
+                NonRaLaunchWarningDialog(
+                    state = warningState,
+                    onSwitchAndPlay = onNonRaWarningSwitchAndPlay,
+                    onGetRecommended = onNonRaWarningGetRecommended,
+                    onPlayAnyway = onNonRaWarningPlayAnyway,
+                    onToggleSkipForGame = onNonRaWarningToggleSkip,
+                    onCancel = onNonRaWarningCancel
                 )
             }
 
@@ -1046,11 +1095,15 @@ private fun resolveFloatingPrompts(
                 "LB/RB" to "Filter",
                 "START" to "Guide",
                 "Y" to "Refresh",
+                "X" to "Play",
+                "A" to "Pin",
                 "B" to "Back"
             )
             else -> mapOf(
+                "LB/RB" to "Tab",
                 "START" to "Guide",
                 "Y" to "Refresh",
+                "X" to "Play",
                 "A" to "Open"
             )
         }
@@ -1120,6 +1173,7 @@ private fun resolveActiveAtmosphere(
     }
     LauncherHub.RETRO_ACHIEVEMENTS -> {
         val raGame = raUiState.selectedGame
+            ?: raUiState.displayedGames.getOrNull(raUiState.focusedIndex)
             ?: raUiState.profileFeed?.recentGames?.getOrNull(raUiState.focusedIndex)
         val art = raGame?.let { raUiState.gameArtByRaId[it.gameId] }
         val consoleId = raGame?.let { raUiState.gameConsoleIdByRaId[it.gameId] }

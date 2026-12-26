@@ -82,6 +82,10 @@ enum class CompanionGameDimMode(val label: String, val subtitle: String) {
         label = "Dim (Low Glow)",
         subtitle = "Darken bottom screen during single-screen games; touch screen to wake"
     ),
+    RA_TRACKER(
+        label = "RA Hunter Tracker",
+        subtitle = "Keep bottom screen awake as a live RetroAchievements Next-to-Hunt tracker during single-screen games"
+    ),
     OFF(
         label = "Always On",
         subtitle = "Keep the Companion screen lit during all games"
@@ -89,13 +93,14 @@ enum class CompanionGameDimMode(val label: String, val subtitle: String) {
 }
 
 /**
- * Pure-Kotlin policy determining when the Companion screen should auto-dim or black out.
+ * Pure-Kotlin policy determining when the Companion screen should auto-dim, black out,
+ * or switch into the live RetroAchievements Hunter Tracker for single-screen games.
  */
 object CompanionDimPolicy {
-    val DUAL_SCREEN_CONSOLE_IDS: Set<String> = setOf("nds", "3ds", "wiiu")
+    val DUAL_SCREEN_CONSOLE_IDS: Set<String> = setOf("nds", "dsi", "3ds", "wiiu")
 
     fun isDualScreenConsole(consoleId: String?): Boolean =
-        consoleId?.trim()?.lowercase() in DUAL_SCREEN_CONSOLE_IDS
+        consoleId?.trim()?.lowercase()?.removePrefix("romm_") in DUAL_SCREEN_CONSOLE_IDS
 
     fun isEligibleSingleScreenGameSession(
         hasActiveSession: Boolean,
@@ -109,6 +114,22 @@ object CompanionDimPolicy {
         return true
     }
 
+    fun shouldShowCompanionRaTracker(
+        hasActiveSession: Boolean,
+        isAndroidAppSession: Boolean,
+        consoleId: String?,
+        dimMode: CompanionGameDimMode,
+        hasExternalAppOnCompanion: Boolean = false
+    ): Boolean {
+        if (dimMode != CompanionGameDimMode.RA_TRACKER) return false
+        return isEligibleSingleScreenGameSession(
+            hasActiveSession = hasActiveSession,
+            isAndroidAppSession = isAndroidAppSession,
+            consoleId = consoleId,
+            hasExternalAppOnCompanion = hasExternalAppOnCompanion
+        )
+    }
+
     fun shouldSleepCompanion(
         hasActiveSession: Boolean,
         isAndroidAppSession: Boolean,
@@ -117,7 +138,9 @@ object CompanionDimPolicy {
         awakeOverrideForSession: Boolean,
         hasExternalAppOnCompanion: Boolean = false
     ): Boolean {
-        if (dimMode == CompanionGameDimMode.OFF) return false
+        if (dimMode == CompanionGameDimMode.OFF || dimMode == CompanionGameDimMode.RA_TRACKER) {
+            return false
+        }
         if (!isEligibleSingleScreenGameSession(
                 hasActiveSession = hasActiveSession,
                 isAndroidAppSession = isAndroidAppSession,

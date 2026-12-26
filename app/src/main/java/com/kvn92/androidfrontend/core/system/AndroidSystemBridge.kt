@@ -400,6 +400,29 @@ class AndroidSystemBridge(
         fallback = Intent(Settings.ACTION_SETTINGS)
     )
 
+    fun openExternalUrl(primaryUrl: String, fallbackUrl: String? = null): Boolean {
+        val cleanPrimary = primaryUrl.trim()
+        if (cleanPrimary.isEmpty()) return false
+        val primaryIntent = Intent(Intent.ACTION_VIEW, Uri.parse(cleanPrimary)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val primaryLaunched = runCatching {
+            context.startActivity(primaryIntent)
+            true
+        }.getOrDefault(false)
+        if (primaryLaunched) return true
+
+        val cleanFallback = fallbackUrl?.trim().orEmpty()
+        if (cleanFallback.isEmpty() || cleanFallback == cleanPrimary) return false
+        val fallbackIntent = Intent(Intent.ACTION_VIEW, Uri.parse(cleanFallback)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return runCatching {
+            context.startActivity(fallbackIntent)
+            true
+        }.getOrDefault(false)
+    }
+
     fun persistSafFolderPermission(treeUri: Uri): Boolean = runCatching {
         val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         context.contentResolver.takePersistableUriPermission(treeUri, flags)

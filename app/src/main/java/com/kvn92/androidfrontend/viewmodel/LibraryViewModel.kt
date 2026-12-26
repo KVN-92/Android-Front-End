@@ -10,10 +10,13 @@ import com.kvn92.androidfrontend.core.system.AndroidSystemBridge
 import com.kvn92.androidfrontend.core.system.AppStorageManager
 import com.kvn92.androidfrontend.core.system.EmulatorLaunchResult
 import com.kvn92.androidfrontend.core.system.EmulatorLauncher
+import com.kvn92.androidfrontend.core.system.EmulatorOptimizationMode
 import com.kvn92.androidfrontend.core.system.EmulatorPresetCatalog
 import com.kvn92.androidfrontend.core.system.InstalledAppInfo
 import com.kvn92.androidfrontend.core.system.LibraryQueryEngine
 import com.kvn92.androidfrontend.core.system.MultiDiscGrouper
+import com.kvn92.androidfrontend.core.system.ObtainiumPackEntry
+import com.kvn92.androidfrontend.core.system.ObtainiumPackParser
 import com.kvn92.androidfrontend.core.system.PlaySessionTracker
 import com.kvn92.androidfrontend.core.system.RomDownloadQueueManager
 import com.kvn92.androidfrontend.data.local.LauncherPreferencesDataSource
@@ -50,6 +53,8 @@ import com.kvn92.androidfrontend.data.model.LibraryLandingSection
 import com.kvn92.androidfrontend.data.model.LibrarySortOption
 import com.kvn92.androidfrontend.data.model.LocalArtSlot
 import com.kvn92.androidfrontend.data.model.PreferredAppScreen
+import com.kvn92.androidfrontend.data.model.RaHashVerificationStatus
+import com.kvn92.androidfrontend.data.model.RomRaVerificationResult
 import com.kvn92.androidfrontend.data.model.SmartCollectionType
 import com.kvn92.androidfrontend.data.model.buildGameQuickDrawerRows
 import com.kvn92.androidfrontend.data.remote.impl.HttpRetroAchievementsClient
@@ -59,6 +64,9 @@ import com.kvn92.androidfrontend.data.remote.impl.RetroAchievementsJsonParser
 import com.kvn92.androidfrontend.data.remote.impl.mergeOnto
 import com.kvn92.androidfrontend.ui.components.GameLaunchErrorState
 import com.kvn92.androidfrontend.ui.components.LaunchErrorAction
+import com.kvn92.androidfrontend.ui.components.NonRaLaunchGuardrail
+import com.kvn92.androidfrontend.ui.components.NonRaLaunchWarningState
+import com.kvn92.androidfrontend.ui.components.NonRaWarningAction
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -118,7 +126,9 @@ data class LibraryUiState(
     val availableEmulatorOptionsForMenu: List<EmulatorOptionUi> = emptyList(),
     val availableRetroArchCoresForMenu: List<String> = emptyList(),
     val alphabetBar: AlphabetBarState = AlphabetBarState(),
-    val launchError: GameLaunchErrorState? = null
+    val launchError: GameLaunchErrorState? = null,
+    val raVerificationByGameId: Map<String, RomRaVerificationResult> = emptyMap(),
+    val nonRaLaunchWarning: NonRaLaunchWarningState? = null
 ) {
     val isInDetailView: Boolean
         get() = selectedConsole != null || selectedSmartCollection != null || selectedCustomCollection != null
@@ -150,9 +160,16 @@ class LibraryViewModel(
     private var allInstalledApps: List<InstalledAppInfo> = emptyList()
     private var latestDefaultAppLaunchScreen: AppLaunchScreen = AppLaunchScreen.TOP_PRIMARY
     private var latestReduceMotion: Boolean = false
+    private var latestOptimizationMode: EmulatorOptimizationMode = EmulatorOptimizationMode.RETRO_ACHIEVEMENTS
+    private var latestSkippedNonRaWarningGameIds: Set<String> = emptySet()
+    private var latestObtainiumByPackage: Map<String, ObtainiumPackEntry> = emptyMap()
+    private var latestRaTrackedGameIds: Set<String> = emptySet()
+    private var latestMasteredGameIds: Set<String> = emptySet()
+    private var latestVerificationResults: Map<String, RomRaVerificationResult> = emptyMap()
     private var didAutoSelectInitialLanding: Boolean = false
     private var returnLandingSection: LibraryLandingSection = LibraryLandingSection.CONSOLE_DECKS
     private var ignitionJob: Job? = null
+    private var verifyRomJob: Job? = null
 
     private val _uiState = MutableStateFlow(LibraryUiState())
     val uiState: StateFlow<LibraryUiState> = _uiState.asStateFlow()
@@ -207,6 +224,11 @@ class LibraryViewModel(
                 val prefs = values[2] as com.kvn92.androidfrontend.data.local.LauncherPreferences
                 latestDefaultAppLaunchScreen = prefs.defaultAppLaunchScreen
                 latestReduceMotion = prefs.reduceMotion
+                latestOptimizationMode = prefs.emulatorOptimizationMode
+                latestSkippedNonRaWarningGameIds = prefs.skippedNonRaWarningGameIds()
+                latestObtainiumByPackage = ObtainiumPackParser
+                    .parsePackJson(prefs.obtainiumPackSnapshotJson)
+                    .associateBy { it.packageId.lowercase() }
                 @Suppress("UNCHECKED_CAST")
                 val profiles = values[3] as List<com.kvn92.androidfrontend.data.local.entity.EmulatorProfileEntity>
                 @Suppress("UNCHECKED_CAST")
@@ -220,6 +242,8 @@ class LibraryViewModel(
                 allGames = games
                 val continuePlaying = LibraryQueryEngine.resolveContinuePlaying(games, maxItems = 4)
                 val raTrackedIds = computeRaTrackedIds(games)
+                latestRaTrackedGameIds = raTrackedIds
+                latestMasteredGameIds = computeMasteredGameIds(games)
                 val smartCounts = SmartCollectionType.entries.associateWith { type ->
                     LibraryQueryEngine.resolveSmartCollection(type, games).size
                 }
@@ -322,9 +346,33 @@ class LibraryViewModel(
         viewModelScope.launch {
             retroAchievementsClient.profileFeed.collect {
                 val tracked = computeRaTrackedIds(allGames)
+                latestRaTrackedGameIds = tracked
+                latestMasteredGameIds = computeMasteredGameIds(allGames)
                 _uiState.update { it.copy(raTrackedGameIds = tracked) }
-                if (coordinator.activeHub.value == LauncherHub.LIBRARY) {
+                if (_uiState.value.filterOption in setOf(
+                        LibraryFilterOption.RA_SUPPORTED,
+                        LibraryFilterOption.UNMASTERED,
+                        LibraryFilterOption.RA_VERIFIED
+                    )
+                ) {
+                    recomputeDetailAndPublish()
+                } else if (coordinator.activeHub.value == LauncherHub.LIBRARY) {
                     publishCurrentFocus()
+                }
+            }
+        }
+
+        viewModelScope.launch {
+            retroAchievementsClient.verificationResults.collect { results ->
+                latestVerificationResults = results
+                _uiState.update { it.copy(raVerificationByGameId = results) }
+                if (_uiState.value.filterOption in setOf(
+                        LibraryFilterOption.RA_SUPPORTED,
+                        LibraryFilterOption.UNMASTERED,
+                        LibraryFilterOption.RA_VERIFIED
+                    )
+                ) {
+                    recomputeDetailAndPublish()
                 }
             }
         }
@@ -384,6 +432,10 @@ class LibraryViewModel(
 
     override fun onBack(): Boolean {
         val state = _uiState.value
+        if (state.nonRaLaunchWarning != null) {
+            dismissNonRaLaunchWarning()
+            return true
+        }
         if (state.launchError != null) {
             dismissLaunchError()
             return true
@@ -422,6 +474,11 @@ class LibraryViewModel(
 
     override fun onDirectionOrConfirm(command: ControllerCommand) {
         val state = _uiState.value
+        val activeWarning = state.nonRaLaunchWarning
+        if (activeWarning != null) {
+            handleNonRaWarningCommand(command, activeWarning)
+            return
+        }
         val activeError = state.launchError
         if (activeError != null) {
             handleLaunchErrorCommand(command, activeError)
@@ -1831,7 +1888,132 @@ class LibraryViewModel(
         }
     }
 
-    private fun launchGame(game: GameItem, overrideRomUri: String? = null) {
+    fun launchGameById(gameId: String) {
+        val game = allGames.firstOrNull { it.id == gameId } ?: return
+        activateOrPickDisc(game)
+    }
+
+    fun openSupportedGameFilesUrl(url: String) {
+        haptics.confirm()
+        val opened = systemBridge.openExternalUrl(primaryUrl = url, fallbackUrl = url)
+        if (!opened) {
+            coordinator.postMessage("Could not open RetroAchievements Supported Game Files page.")
+        }
+    }
+
+    fun toggleNonRaWarningSkipForGame() {
+        val warning = _uiState.value.nonRaLaunchWarning ?: return
+        haptics.tick()
+        _uiState.update {
+            it.copy(nonRaLaunchWarning = warning.copy(skipWarningForThisGame = !warning.skipWarningForThisGame))
+        }
+    }
+
+    fun dismissNonRaLaunchWarning() {
+        if (_uiState.value.nonRaLaunchWarning != null) {
+            haptics.back()
+            _uiState.update { it.copy(nonRaLaunchWarning = null) }
+        }
+    }
+
+    fun confirmPlayAnywayNonRa() {
+        val warning = _uiState.value.nonRaLaunchWarning ?: return
+        _uiState.update { it.copy(nonRaLaunchWarning = null) }
+        if (warning.skipWarningForThisGame) {
+            viewModelScope.launch {
+                preferencesDataSource.addSkippedNonRaWarningGameId(warning.game.id)
+            }
+        }
+        launchGame(warning.game, warning.overrideRomUri, bypassRaWarning = true)
+    }
+
+    fun confirmSwitchToRecommendedRaAndPlay() {
+        val warning = _uiState.value.nonRaLaunchWarning ?: return
+        val recommended = warning.recommendedRaProfile
+        if (recommended == null) {
+            confirmPlayAnywayNonRa()
+            return
+        }
+        haptics.confirm()
+        _uiState.update { it.copy(nonRaLaunchWarning = null) }
+        viewModelScope.launch {
+            if (!warning.game.overrideEmulatorProfileId.isNullOrBlank()) {
+                gameDao.setEmulatorOverride(warning.game.id, recommended.id, null)
+            } else {
+                emulatorProfileDao.setDefaultForConsole(warning.game.consoleId.lowercase(), recommended.id)
+            }
+            val updatedGame = warning.game.copy(
+                overrideEmulatorProfileId = if (!warning.game.overrideEmulatorProfileId.isNullOrBlank()) {
+                    recommended.id
+                } else {
+                    null
+                },
+                overrideRetroArchCore = null
+            )
+            coordinator.postMessage("Switched to ${recommended.displayName} for RetroAchievements.")
+            launchGame(updatedGame, warning.overrideRomUri, bypassRaWarning = true)
+        }
+    }
+
+    fun openGetRecommendedRaEmulator() {
+        val warning = _uiState.value.nonRaLaunchWarning ?: return
+        val rec = warning.recommendedRaProfile
+        val isObtainiumInstalled = emulatorLauncher.isPackageInstalled(ObtainiumPackParser.OBTAINIUM_PACKAGE_PRIMARY) ||
+            emulatorLauncher.isPackageInstalled(ObtainiumPackParser.OBTAINIUM_PACKAGE_FDROID)
+        val targetUri = ObtainiumPackParser.buildGetTargetUri(
+            downloadUrl = warning.downloadUrl,
+            packageId = rec?.packageName,
+            displayName = rec?.displayName ?: "Recommended Emulator",
+            obtainiumAppJson = warning.obtainiumAppJson,
+            isObtainiumInstalled = isObtainiumInstalled
+        ) ?: warning.downloadUrl ?: ObtainiumPackParser.REPO_WEB_URL
+        haptics.confirm()
+        val opened = systemBridge.openExternalUrl(
+            primaryUrl = targetUri,
+            fallbackUrl = warning.downloadUrl ?: ObtainiumPackParser.REPO_WEB_URL
+        )
+        if (!opened) {
+            coordinator.postMessage("Could not open emulator download page.")
+        }
+    }
+
+    private fun handleNonRaWarningCommand(command: ControllerCommand, warning: NonRaLaunchWarningState) {
+        val actions = warning.availableActions
+        if (actions.isEmpty()) {
+            dismissNonRaLaunchWarning()
+            return
+        }
+        val current = warning.focusedActionIndex.coerceIn(0, actions.lastIndex)
+        when (command) {
+            ControllerCommand.MOVE_UP,
+            ControllerCommand.MOVE_LEFT -> {
+                val next = (current - 1).coerceAtLeast(0)
+                if (next == current) haptics.boundaryThud() else haptics.tick()
+                _uiState.update { it.copy(nonRaLaunchWarning = warning.copy(focusedActionIndex = next)) }
+            }
+            ControllerCommand.MOVE_DOWN,
+            ControllerCommand.MOVE_RIGHT -> {
+                val next = (current + 1).coerceAtMost(actions.lastIndex)
+                if (next == current) haptics.boundaryThud() else haptics.tick()
+                _uiState.update { it.copy(nonRaLaunchWarning = warning.copy(focusedActionIndex = next)) }
+            }
+            ControllerCommand.CONFIRM -> {
+                when (actions[current]) {
+                    NonRaWarningAction.SWITCH_AND_PLAY -> confirmSwitchToRecommendedRaAndPlay()
+                    NonRaWarningAction.GET_RECOMMENDED -> openGetRecommendedRaEmulator()
+                    NonRaWarningAction.PLAY_ANYWAY -> confirmPlayAnywayNonRa()
+                    NonRaWarningAction.CANCEL -> dismissNonRaLaunchWarning()
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    private fun launchGame(
+        game: GameItem,
+        overrideRomUri: String? = null,
+        bypassRaWarning: Boolean = false
+    ) {
         if (game.isStorageOffline) {
             haptics.boundaryThud()
             coordinator.postMessage("${game.displayTitle} is stored on your SD card. Insert the SD card to play.")
@@ -1855,8 +2037,77 @@ class LibraryViewModel(
             return
         }
         if (ignitionJob?.isActive == true) return
-        _uiState.update { it.copy(launchError = null) }
+        _uiState.update { it.copy(launchError = null, nonRaLaunchWarning = null) }
 
+        if (!bypassRaWarning && latestOptimizationMode == EmulatorOptimizationMode.RETRO_ACHIEVEMENTS) {
+            viewModelScope.launch {
+                val (effectiveProfile, _) = emulatorLauncher.resolveEffectiveProfileForGame(game)
+                val meta = effectiveProfile?.let {
+                    EmulatorPresetCatalog.metadataForProfile(it, latestObtainiumByPackage)
+                }
+                val verificationStatus = latestVerificationResults[game.id]?.status
+                val shouldWarn = effectiveProfile != null && NonRaLaunchGuardrail.shouldWarnBeforeLaunch(
+                    optimizationMode = latestOptimizationMode,
+                    consoleId = game.consoleId,
+                    gameId = game.id,
+                    effectiveProfileSupportsRa = meta?.supportsRetroAchievements == true,
+                    verificationStatus = verificationStatus,
+                    skippedGameIds = latestSkippedNonRaWarningGameIds
+                )
+                if (shouldWarn && effectiveProfile != null) {
+                    val consoleProfiles = emulatorProfileDao
+                        .getByConsole(game.consoleId.lowercase())
+                        .map { it.toModel() }
+                    val installedSet = emulatorLauncher.getInstalledPackages(
+                        buildSet {
+                            addAll(EmulatorPresetCatalog.RETROARCH_PACKAGES)
+                            consoleProfiles.forEach { add(it.packageName) }
+                        }
+                    )
+                    val recommended = EmulatorPresetCatalog.recommendedRaProfileForConsole(
+                        consoleId = game.consoleId,
+                        profiles = consoleProfiles,
+                        installedPackages = installedSet,
+                        obtainiumEntriesByPackage = latestObtainiumByPackage
+                    )
+                    val isRecInstalled = recommended != null &&
+                        EmulatorPresetCatalog.isProfileInstalled(recommended, installedSet)
+                    val recMeta = recommended?.let {
+                        EmulatorPresetCatalog.metadataForProfile(it, latestObtainiumByPackage)
+                    }
+                    haptics.boundaryThud()
+                    _uiState.update {
+                        it.copy(
+                            nonRaLaunchWarning = NonRaLaunchWarningState(
+                                game = game,
+                                overrideRomUri = overrideRomUri,
+                                currentEmulatorName = effectiveProfile.displayName,
+                                recommendedRaProfile = recommended,
+                                isRecommendedInstalled = isRecInstalled,
+                                raNote = meta?.raNote ?: recMeta?.raNote,
+                                downloadUrl = recMeta?.downloadUrl
+                                    ?: if (recommended != null && EmulatorPresetCatalog.isRetroArchProfile(recommended)) {
+                                        ObtainiumPackParser.RETROARCH_DOWNLOAD_URL
+                                    } else {
+                                        null
+                                    },
+                                obtainiumAppJson = recMeta?.obtainiumAppJson,
+                                skipWarningForThisGame = false,
+                                focusedActionIndex = 0
+                            )
+                        )
+                    }
+                } else {
+                    proceedLaunchGameNow(game, overrideRomUri)
+                }
+            }
+            return
+        }
+
+        proceedLaunchGameNow(game, overrideRomUri)
+    }
+
+    private fun proceedLaunchGameNow(game: GameItem, overrideRomUri: String? = null) {
         val consoleLabel = _uiState.value.consoles
             .firstOrNull { it.id == game.consoleId }
             ?.shortName
@@ -2033,22 +2284,50 @@ class LibraryViewModel(
         games: List<GameItem>,
         sort: LibrarySortOption,
         filter: LibraryFilterOption
-    ): Pair<List<GameItem>, List<InstalledAppInfo>> = when {
-        selectedConsole != null -> {
-            val base = games.filter { it.consoleId == selectedConsole.id }
-            LibraryQueryEngine.applySortAndFilter(base, sort, filter) to emptyList()
+    ): Pair<List<GameItem>, List<InstalledAppInfo>> {
+        val verifiedIds = latestVerificationResults.entries
+            .asSequence()
+            .filter { (_, res) -> res.status == RaHashVerificationStatus.VERIFIED }
+            .map { it.key }
+            .toSet()
+        return when {
+            selectedConsole != null -> {
+                val base = games.filter { it.consoleId == selectedConsole.id }
+                LibraryQueryEngine.applySortAndFilter(
+                    games = base,
+                    sort = sort,
+                    filter = filter,
+                    raTrackedGameIds = latestRaTrackedGameIds,
+                    masteredGameIds = latestMasteredGameIds,
+                    verifiedGameIds = verifiedIds
+                ) to emptyList()
+            }
+            selectedSmart != null -> {
+                val smart = LibraryQueryEngine.resolveSmartCollection(selectedSmart, games)
+                LibraryQueryEngine.applySortAndFilter(
+                    games = smart,
+                    sort = sort,
+                    filter = LibraryFilterOption.ALL,
+                    raTrackedGameIds = latestRaTrackedGameIds,
+                    masteredGameIds = latestMasteredGameIds,
+                    verifiedGameIds = verifiedIds
+                ) to emptyList()
+            }
+            selectedCustom != null -> {
+                val keys = selectedCustom.itemKeys.toSet()
+                val matchedGames = games.filter { "game:${it.id}" in keys }
+                val matchedApps = allInstalledApps.filter { "app:${it.shortcut.packageName}" in keys }
+                LibraryQueryEngine.applySortAndFilter(
+                    games = matchedGames,
+                    sort = sort,
+                    filter = filter,
+                    raTrackedGameIds = latestRaTrackedGameIds,
+                    masteredGameIds = latestMasteredGameIds,
+                    verifiedGameIds = verifiedIds
+                ) to matchedApps
+            }
+            else -> emptyList<GameItem>() to emptyList()
         }
-        selectedSmart != null -> {
-            val smart = LibraryQueryEngine.resolveSmartCollection(selectedSmart, games)
-            LibraryQueryEngine.applySortAndFilter(smart, sort, LibraryFilterOption.ALL) to emptyList()
-        }
-        selectedCustom != null -> {
-            val keys = selectedCustom.itemKeys.toSet()
-            val matchedGames = games.filter { "game:${it.id}" in keys }
-            val matchedApps = allInstalledApps.filter { "app:${it.shortcut.packageName}" in keys }
-            LibraryQueryEngine.applySortAndFilter(matchedGames, sort, filter) to matchedApps
-        }
-        else -> emptyList<GameItem>() to emptyList()
     }
 
     fun selectAlphabetBucket(bucket: Char) {
@@ -2372,6 +2651,7 @@ class LibraryViewModel(
     }
 
     private fun buildGameFocusPreview(game: GameItem, contextLabel: String): FocusedItemPreview {
+        scheduleVerifyFocusedGame(game)
         val isCloud = game.romUri?.startsWith("romm://") == true
         val raMatch = RetroAchievementsJsonParser.findMatchingRecentGame(
             retroAchievementsClient.profileFeed.value,
@@ -2391,7 +2671,7 @@ class LibraryViewModel(
             launchTargetId = "game:${game.id}",
             artUrl = game.boxArtUrl ?: game.heroArtUrl,
             emulatorLabel = emulatorLauncher.resolveEffectiveEmulatorLabel(game, allProfiles),
-            achievementLabel = raMatch?.let { m -> "RA ${m.unlockedCount}/${m.totalCount}" },
+            achievementLabel = raMatch?.let { m -> "RA ${m.hardcoreUnlockedCount}/${m.totalCount} HC" },
             isCloudOnlyRom = isCloud,
             gameId = game.id,
             consoleId = game.consoleId,
@@ -2413,12 +2693,61 @@ class LibraryViewModel(
         )
     }
 
+    private fun scheduleVerifyFocusedGame(game: GameItem) {
+        if (game.isStorageOffline) return
+        val existing = latestVerificationResults[game.id]
+        if (existing != null &&
+            existing.status != RaHashVerificationStatus.UNAVAILABLE &&
+            existing.status != RaHashVerificationStatus.CHECKING
+        ) {
+            return
+        }
+        verifyRomJob?.cancel()
+        verifyRomJob = viewModelScope.launch {
+            delay(160L)
+            retroAchievementsClient.verifyRomForGame(
+                gameId = game.id,
+                consoleId = game.consoleId,
+                gameTitle = game.displayTitle,
+                romUri = game.romUri,
+                cachedRomMd5Hash = game.romMd5Hash,
+                onRomHashComputed = { hash -> gameDao.setRomMd5Hash(game.id, hash) }
+            )
+        }
+    }
+
     private fun computeRaTrackedIds(games: List<GameItem>): Set<String> {
         val feed = retroAchievementsClient.profileFeed.value
+        val verifiedOrMatchedIds = latestVerificationResults.entries
+            .asSequence()
+            .filter { (_, res) ->
+                res.status == RaHashVerificationStatus.VERIFIED ||
+                    res.status == RaHashVerificationStatus.SET_MATCHED_BY_TITLE
+            }
+            .map { it.key }
+            .toSet()
         return games.asSequence()
             .filter { game ->
-                !game.raGameIdOverride.isNullOrBlank() ||
+                game.id in verifiedOrMatchedIds ||
+                    !game.raGameIdOverride.isNullOrBlank() ||
                     RetroAchievementsJsonParser.findMatchingRecentGame(feed, game.displayTitle) != null
+            }
+            .map { it.id }
+            .toSet()
+    }
+
+    private fun computeMasteredGameIds(games: List<GameItem>): Set<String> {
+        val feed = retroAchievementsClient.profileFeed.value ?: return emptySet()
+        val masteredRaIds = feed.allTrackedGames
+            .filter { it.isHardcoreMastered }
+            .map { it.gameId }
+            .toSet()
+        if (masteredRaIds.isEmpty()) return emptySet()
+        return games.asSequence()
+            .filter { game ->
+                val raId = game.raGameIdOverride
+                    ?: RetroAchievementsJsonParser.findMatchingRecentGame(feed, game.displayTitle)?.gameId
+                raId != null && raId in masteredRaIds
             }
             .map { it.id }
             .toSet()
