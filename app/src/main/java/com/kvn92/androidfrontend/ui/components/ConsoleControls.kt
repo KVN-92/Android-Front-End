@@ -144,7 +144,9 @@ fun ConsoleMechanicalSlider(
     accentColor: Color,
     modifier: Modifier = Modifier,
     segments: Int = 14,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    barHeight: Dp = 11.dp,
+    touchHeight: Dp = 26.dp
 ) {
     val currentOnValueChange by rememberUpdatedState(onValueChange)
     val clamped = value.coerceIn(0f, 1f)
@@ -152,7 +154,7 @@ fun ConsoleMechanicalSlider(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(26.dp)
+            .height(touchHeight)
             .then(
                 if (enabled) {
                     Modifier.pointerInput(segments) {
@@ -185,7 +187,7 @@ fun ConsoleMechanicalSlider(
             progress = clamped,
             accentColor = if (enabled) accentColor else LauncherColors.TextMuted,
             segments = segments,
-            height = 11.dp,
+            height = barHeight,
             modifier = Modifier.fillMaxWidth()
         )
     }
@@ -200,7 +202,8 @@ fun ConsoleMechanicalSwitch(
     accentColor: Color,
     modifier: Modifier = Modifier,
     onLabel: String = "ON",
-    offLabel: String = "OFF"
+    offLabel: String = "OFF",
+    compact: Boolean = false
 ) {
     val theme = LocalConsoleTheme.current
     val activeColor = if (checked) accentColor else LauncherColors.TextMuted
@@ -213,19 +216,26 @@ fun ConsoleMechanicalSwitch(
                 color = if (checked) activeColor.copy(alpha = 0.72f) else theme.glassBorder,
                 shape = RoundedCornerShape(999.dp)
             )
-            .padding(horizontal = 9.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+            .padding(
+                horizontal = if (compact) 7.dp else 9.dp,
+                vertical = if (compact) 2.dp else 4.dp
+            ),
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
-                .size(7.dp)
+                .size(if (compact) 5.5.dp else 7.dp)
                 .clip(CircleShape)
                 .background(if (checked) activeColor else Color.White.copy(alpha = 0.22f))
         )
         Text(
             text = if (checked) onLabel else offLabel,
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+            style = if (compact) {
+                MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            } else {
+                MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+            },
             color = if (checked) activeColor else LauncherColors.TextMuted,
             maxLines = 1
         )

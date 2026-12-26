@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -580,176 +581,102 @@ private fun QuickSettingsBladeContent(
     onToggleAppsFilter: () -> Unit
 ) {
     val accent = LocalPlatformStyle.current.primaryAccent
-    val theme = LocalConsoleTheme.current
     val listState = rememberLazyListState()
     KeepListItemVisible(state = listState, focusedIndex = focusedIndex)
 
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+            contentPadding = PaddingValues(top = 2.dp, bottom = 12.dp),
             modifier = Modifier.fillMaxSize()
         ) {
-        item {
-            BladeQuickSwitchRow(
-                icon = Icons.Rounded.Wifi,
-                title = "Wi-Fi",
-                checked = systemStatus.isWifiConnected || systemStatus.isWifiEnabled,
-                subtitle = when {
-                    systemStatus.isWifiConnected -> "Connected"
-                    systemStatus.isWifiEnabled -> "Enabled"
-                    else -> "Off"
-                },
-                focused = focusedIndex == LauncherSessionCoordinator.QUICK_ITEM_WIFI,
-                onClick = onOpenWifi
-            )
-        }
-        item {
-            BladeQuickSwitchRow(
-                icon = Icons.Rounded.Bluetooth,
-                title = "Bluetooth",
-                checked = systemStatus.isBluetoothEnabled,
-                subtitle = when {
-                    !systemStatus.hasBluetoothPermission -> "Allow permission"
-                    systemStatus.isBluetoothEnabled -> "On"
-                    else -> "Off"
-                },
-                focused = focusedIndex == LauncherSessionCoordinator.QUICK_ITEM_BLUETOOTH,
-                onClick = onOpenBluetooth
-            )
-        }
-        item {
-            FocusFrame(
-                focused = focusedIndex == LauncherSessionCoordinator.QUICK_ITEM_BRIGHTNESS,
-                onClick = {
-                    if (!systemStatus.canWriteSystemSettings) {
-                        onRequestBrightnessPermission()
-                    }
-                },
-                cornerRadius = 12.dp,
-                accentColor = LauncherColors.AccentAmber,
-                surfaceColor = theme.glassSurface,
-                focusedScale = 1.015f
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 9.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(7.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.BrightnessMedium,
-                                contentDescription = null,
-                                tint = LauncherColors.AccentAmber,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text("Brightness", style = MaterialTheme.typography.titleSmall)
-                        }
-                        Text(
-                            text = "${(systemStatus.brightnessFraction * 100).toInt()}%",
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontFamily = CollectorHudMonoFontFamily
-                            ),
-                            color = LauncherColors.AccentAmber
-                        )
-                    }
-                    ConsoleMechanicalSlider(
-                        value = ((systemStatus.brightnessFraction - 0.05f) / 0.95f).coerceIn(0f, 1f),
-                        onValueChange = { frac -> onBrightnessChange(0.05f + frac * 0.95f) },
-                        accentColor = LauncherColors.AccentAmber,
-                        segments = 14
-                    )
-                    if (!systemStatus.canWriteSystemSettings) {
-                        Text(
-                            text = "Press A to allow system-wide brightness.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = LauncherColors.AccentAmber
-                        )
-                    }
-                }
-            }
-        }
-        item {
-            FocusFrame(
-                focused = focusedIndex == LauncherSessionCoordinator.QUICK_ITEM_VOLUME,
-                onClick = { },
-                cornerRadius = 12.dp,
-                accentColor = accent,
-                surfaceColor = theme.glassSurface,
-                focusedScale = 1.015f
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 9.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(7.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
-                                contentDescription = null,
-                                tint = accent,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text("Volume", style = MaterialTheme.typography.titleSmall)
-                        }
-                        Text(
-                            text = "${systemStatus.mediaVolumeStep}/${systemStatus.mediaVolumeMax}",
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontFamily = CollectorHudMonoFontFamily
-                            ),
-                            color = accent
-                        )
-                    }
-                    ConsoleMechanicalSlider(
-                        value = systemStatus.mediaVolumeFraction.coerceIn(0f, 1f),
-                        onValueChange = onVolumeChange,
-                        accentColor = accent,
-                        segments = 14
-                    )
-                }
-            }
-        }
-        item {
-            BladeQuickActionRow(
-                icon = Icons.Rounded.Settings,
-                title = "Android Settings",
-                statusText = "Open",
-                active = false,
-                focused = focusedIndex == LauncherSessionCoordinator.QUICK_ITEM_SETTINGS,
-                onClick = onOpenSystemSettings
-            )
-        }
-        if (activeHub == LauncherHub.APPS) {
             item {
                 BladeQuickSwitchRow(
-                    icon = Icons.Rounded.FilterList,
-                    title = "Apps Filter",
-                    checked = appsFilter == AppsFilter.GAMES,
-                    subtitle = appsFilter.label,
-                    focused = focusedIndex == LauncherSessionCoordinator.QUICK_ITEM_APPS_FILTER,
-                    onClick = onToggleAppsFilter
+                    icon = Icons.Rounded.Wifi,
+                    title = "Wi-Fi",
+                    checked = systemStatus.isWifiConnected || systemStatus.isWifiEnabled,
+                    subtitle = when {
+                        systemStatus.isWifiConnected -> "Connected"
+                        systemStatus.isWifiEnabled -> "Enabled"
+                        else -> "Off"
+                    },
+                    focused = focusedIndex == LauncherSessionCoordinator.QUICK_ITEM_WIFI,
+                    onClick = onOpenWifi,
+                    testTag = "left_blade_quick_wifi"
                 )
             }
-        }
+            item {
+                BladeQuickSwitchRow(
+                    icon = Icons.Rounded.Bluetooth,
+                    title = "Bluetooth",
+                    checked = systemStatus.isBluetoothEnabled,
+                    subtitle = when {
+                        !systemStatus.hasBluetoothPermission -> "Allow permission"
+                        systemStatus.isBluetoothEnabled -> "On"
+                        else -> "Off"
+                    },
+                    subtitleTint = if (!systemStatus.hasBluetoothPermission) LauncherColors.AccentAmber else null,
+                    focused = focusedIndex == LauncherSessionCoordinator.QUICK_ITEM_BLUETOOTH,
+                    onClick = onOpenBluetooth,
+                    testTag = "left_blade_quick_bluetooth"
+                )
+            }
+            item {
+                BladeQuickSliderRow(
+                    icon = Icons.Rounded.BrightnessMedium,
+                    title = "Brightness",
+                    valueText = "${(systemStatus.brightnessFraction * 100).toInt()}%",
+                    value = ((systemStatus.brightnessFraction - 0.05f) / 0.95f).coerceIn(0f, 1f),
+                    onValueChange = { frac -> onBrightnessChange(0.05f + frac * 0.95f) },
+                    accentColor = LauncherColors.AccentAmber,
+                    focused = focusedIndex == LauncherSessionCoordinator.QUICK_ITEM_BRIGHTNESS,
+                    onClick = {
+                        if (!systemStatus.canWriteSystemSettings) {
+                            onRequestBrightnessPermission()
+                        }
+                    },
+                    inlineHint = if (!systemStatus.canWriteSystemSettings) "Press A: System" else null,
+                    testTag = "left_blade_quick_brightness"
+                )
+            }
+            item {
+                BladeQuickSliderRow(
+                    icon = Icons.AutoMirrored.Rounded.VolumeUp,
+                    title = "Volume",
+                    valueText = "${systemStatus.mediaVolumeStep}/${systemStatus.mediaVolumeMax}",
+                    value = systemStatus.mediaVolumeFraction.coerceIn(0f, 1f),
+                    onValueChange = onVolumeChange,
+                    accentColor = accent,
+                    focused = focusedIndex == LauncherSessionCoordinator.QUICK_ITEM_VOLUME,
+                    onClick = { },
+                    testTag = "left_blade_quick_volume"
+                )
+            }
+            item {
+                BladeQuickActionRow(
+                    icon = Icons.Rounded.Settings,
+                    title = "Android Settings",
+                    statusText = "Open",
+                    active = false,
+                    focused = focusedIndex == LauncherSessionCoordinator.QUICK_ITEM_SETTINGS,
+                    onClick = onOpenSystemSettings,
+                    testTag = "left_blade_quick_settings"
+                )
+            }
+            if (activeHub == LauncherHub.APPS) {
+                item {
+                    BladeQuickSwitchRow(
+                        icon = Icons.Rounded.FilterList,
+                        title = "Apps Filter",
+                        checked = appsFilter == AppsFilter.GAMES,
+                        subtitle = appsFilter.label,
+                        focused = focusedIndex == LauncherSessionCoordinator.QUICK_ITEM_APPS_FILTER,
+                        onClick = onToggleAppsFilter,
+                        testTag = "left_blade_quick_apps_filter"
+                    )
+                }
+            }
         }
 
         ConsoleLazyColumnScrollbar(
@@ -761,62 +688,222 @@ private fun QuickSettingsBladeContent(
 }
 
 @Composable
+private fun BladeQuickRowContainer(
+    focused: Boolean,
+    accentColor: Color,
+    onClick: () -> Unit,
+    testTag: String,
+    content: @Composable () -> Unit
+) {
+    val theme = LocalConsoleTheme.current
+    val reduceMotion = LocalReduceMotion.current
+    val isOled = theme.pack == ConsoleThemePack.OLED_PITCH_BLACK
+    val interactionSource = remember { MutableInteractionSource() }
+    val isHovered by interactionSource.collectIsHoveredAsState()
+    val highlighted = focused || isHovered
+    val contentAlpha by animateFloatAsState(
+        targetValue = if (highlighted) 1f else 0.86f,
+        animationSpec = tween(durationMillis = if (reduceMotion) 0 else 140, easing = FastOutSlowInEasing),
+        label = "bladeQuickAlpha_$testTag"
+    )
+    val shape = RoundedCornerShape(8.dp)
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer { alpha = contentAlpha }
+            .clip(shape)
+            .background(
+                if (highlighted) {
+                    theme.glassSurfaceStrong
+                } else if (isOled) {
+                    Color(0xFF07090D)
+                } else {
+                    theme.glassSurface.copy(alpha = 0.72f)
+                }
+            )
+            .then(
+                if (highlighted) {
+                    Modifier.background(
+                        Brush.horizontalGradient(
+                            colorStops = arrayOf(
+                                0.0f to accentColor.copy(alpha = 0.20f),
+                                0.55f to accentColor.copy(alpha = 0.06f),
+                                1.0f to Color.Transparent
+                            )
+                        )
+                    )
+                } else {
+                    Modifier
+                }
+            )
+            .border(
+                width = if (highlighted) 1.5.dp else 1.dp,
+                color = if (highlighted) accentColor.copy(alpha = 0.90f) else theme.glassBorder.copy(alpha = 0.55f),
+                shape = shape
+            )
+            .hoverable(interactionSource)
+            .consoleClickable(onClick = onClick)
+            .testTag(testTag),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        content()
+        if (highlighted) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .width(3.dp)
+                    .height(18.dp)
+                    .clip(RoundedCornerShape(topEnd = 2.dp, bottomEnd = 2.dp))
+                    .background(accentColor)
+            )
+        }
+    }
+}
+
+@Composable
 private fun BladeQuickSwitchRow(
     icon: ImageVector,
     title: String,
     checked: Boolean,
     subtitle: String,
     focused: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    subtitleTint: Color? = null,
+    testTag: String = ""
 ) {
     val accent = LocalPlatformStyle.current.primaryAccent
-    val theme = LocalConsoleTheme.current
-    FocusFrame(
+    val showInlineSubtitle = subtitle.isNotBlank() &&
+        !subtitle.equals("On", ignoreCase = true) &&
+        !subtitle.equals("Off", ignoreCase = true)
+
+    BladeQuickRowContainer(
         focused = focused,
-        onClick = onClick,
-        cornerRadius = 12.dp,
         accentColor = accent,
-        surfaceColor = theme.glassSurface,
-        focusedScale = 1.015f
+        onClick = onClick,
+        testTag = testTag
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 9.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+                .heightIn(min = 34.dp)
+                .padding(start = 10.dp, end = 9.dp, top = 5.dp, bottom = 5.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (checked) accent.copy(alpha = 0.20f) else theme.surfaceVariant),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = if (checked) accent else LauncherColors.TextSecondary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-                Column {
-                    Text(text = title, style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (checked) accent else LauncherColors.TextMuted
-                    )
-                }
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (checked || focused) accent else LauncherColors.TextSecondary,
+                modifier = Modifier.size(15.dp)
+            )
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontFamily = CollectorDisplayFontFamily,
+                    fontSize = 12.5.sp,
+                    fontWeight = if (focused) FontWeight.Bold else FontWeight.SemiBold
+                ),
+                color = if (focused) Color.White else LauncherColors.TextPrimary,
+                maxLines = 1
+            )
+            if (showInlineSubtitle) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                    color = subtitleTint ?: if (checked) accent.copy(alpha = 0.90f) else LauncherColors.TextMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+            } else {
+                Spacer(modifier = Modifier.weight(1f))
             }
             ConsoleMechanicalSwitch(
                 checked = checked,
-                accentColor = accent
+                accentColor = accent,
+                compact = true
+            )
+        }
+    }
+}
+
+@Composable
+private fun BladeQuickSliderRow(
+    icon: ImageVector,
+    title: String,
+    valueText: String,
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    accentColor: Color,
+    focused: Boolean,
+    onClick: () -> Unit,
+    inlineHint: String? = null,
+    testTag: String = ""
+) {
+    BladeQuickRowContainer(
+        focused = focused,
+        accentColor = accentColor,
+        onClick = onClick,
+        testTag = testTag
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 10.dp, end = 9.dp, top = 5.dp, bottom = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = accentColor,
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontFamily = CollectorDisplayFontFamily,
+                        fontSize = 12.5.sp,
+                        fontWeight = if (focused) FontWeight.Bold else FontWeight.SemiBold
+                    ),
+                    color = if (focused) Color.White else LauncherColors.TextPrimary,
+                    maxLines = 1
+                )
+                if (!inlineHint.isNullOrBlank()) {
+                    Text(
+                        text = inlineHint,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                        color = LauncherColors.AccentAmber,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                } else {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+                Text(
+                    text = valueText,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFamily = CollectorHudMonoFontFamily,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    color = accentColor,
+                    maxLines = 1
+                )
+            }
+            ConsoleMechanicalSlider(
+                value = value,
+                onValueChange = onValueChange,
+                accentColor = accentColor,
+                segments = 14,
+                barHeight = 6.dp,
+                touchHeight = 16.dp
             )
         }
     }
@@ -829,49 +916,47 @@ private fun BladeQuickActionRow(
     statusText: String,
     active: Boolean,
     focused: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    testTag: String = ""
 ) {
     val accent = LocalPlatformStyle.current.primaryAccent
-    val theme = LocalConsoleTheme.current
-    FocusFrame(
+    BladeQuickRowContainer(
         focused = focused,
-        onClick = onClick,
-        cornerRadius = 12.dp,
         accentColor = accent,
-        surfaceColor = theme.glassSurface,
-        focusedScale = 1.015f
+        onClick = onClick,
+        testTag = testTag
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+                .heightIn(min = 34.dp)
+                .padding(start = 10.dp, end = 10.dp, top = 5.dp, bottom = 5.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (active) accent.copy(alpha = 0.20f) else theme.surfaceVariant),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = if (active) accent else LauncherColors.TextSecondary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-                Text(text = title, style = MaterialTheme.typography.titleSmall)
-            }
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (active || focused) accent else LauncherColors.TextSecondary,
+                modifier = Modifier.size(15.dp)
+            )
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontFamily = CollectorDisplayFontFamily,
+                    fontSize = 12.5.sp,
+                    fontWeight = if (focused) FontWeight.Bold else FontWeight.SemiBold
+                ),
+                color = if (focused) Color.White else LauncherColors.TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
             Text(
                 text = statusText,
-                style = MaterialTheme.typography.labelMedium,
-                color = if (active) LauncherColors.StatusGreen else LauncherColors.TextMuted
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                color = if (active) LauncherColors.StatusGreen else if (focused) accent else LauncherColors.TextMuted,
+                maxLines = 1
             )
         }
     }

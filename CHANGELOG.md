@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [v0.1.0-alpha.25] - 2026-12-26
+
+- **Condensed Left Blade Quick Settings:** Made all Quick Settings rows, switches, and brightness/volume sliders thinner and tighter so the full Quick Settings list fits cleanly at a glance.
+
 ## [v0.1.0-alpha.24] - 2026-12-26
 
 - **Removed background emulator closing, Shizuku integration, and Home suspend/resume:** Removed Shizuku, Enhanced Device Access, automatic/manual background emulator closing, the **Suspended Game** card, **PAUSED** badges, and **Close Running Game** so game launching stays simple and standard on Android.
