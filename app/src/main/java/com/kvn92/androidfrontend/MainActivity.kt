@@ -2,16 +2,19 @@ package com.kvn92.androidfrontend
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.ActivityOptions
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.core.content.ContextCompat
+import android.view.Display
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.WindowManager
@@ -232,6 +235,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (redirectToPrimaryDisplayIfNeeded()) return
 
         immersiveModeEnabled = container.settingsViewModel.uiState.value.preferences.immersiveModeEnabled
         ImmersiveModeController.apply(window, immersiveModeEnabled)
@@ -410,6 +414,17 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        lifecycleScope.launch {
+            container.consoleKeyboardController.state
+                .map { it.isOpen }
+                .distinctUntilChanged()
+                .collect { isOpen ->
+                    if (isOpen && container.dualScreenEngine.state.value.activeMode == ActiveScreenMode.REAL_DUAL_DISPLAY) {
+                        ensureCompanion("Console Keyboard Opened", forceRestore = true)
+                    }
+                }
+        }
+
         setContent {
             val settingsState by container.settingsViewModel.uiState.collectAsStateWithLifecycle()
             ConsoleLauncherTheme(
@@ -528,6 +543,7 @@ class MainActivity : ComponentActivity() {
         isActivityResumedInForeground = true
         container.emulatorLauncher.setHostResumedChecker { isActivityResumedInForeground }
         container.emulatorLauncher.setForegroundActivityStarter { intent -> startActivity(intent) }
+        container.appUpdater.setForegroundActivityStarter { intent, options -> startActivity(intent, options) }
         ImmersiveModeController.reapplySystemBarsIfNeeded(window, immersiveModeEnabled)
         if (!container.emulatorLauncher.isLaunchHandoffInFlight) {
             container.onLauncherResumed()
@@ -566,6 +582,7 @@ class MainActivity : ComponentActivity() {
         container.emulatorLauncher.notifyHostActivityPaused()
         container.emulatorLauncher.setHostResumedChecker { false }
         container.emulatorLauncher.setForegroundActivityStarter(null)
+        container.appUpdater.setForegroundActivityStarter(null)
         container.onLauncherPaused()
         container.inputRouter.cancelAxisRepeat()
     }
@@ -579,6 +596,14 @@ class MainActivity : ComponentActivity() {
     @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (container.inputRouter.onKeyEvent(event, lifecycleScope)) {
+            return true
+        }
+        if (container.consoleKeyboardController.handleHardwareKey(
+                keyCode = event.keyCode,
+                unicodeChar = event.unicodeChar,
+                actionDown = event.action == KeyEvent.ACTION_DOWN
+            )
+        ) {
             return true
         }
         return super.dispatchKeyEvent(event)
@@ -706,5 +731,45 @@ class MainActivity : ComponentActivity() {
                 requestedOrientation = desired
             }
         }
+    }
+
+    private fun redirectToPrimaryDisplayIfNeeded(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
+        if (intent?.getBooleanExtra(EXTRA_REDIRECTED_TO_PRIMARY, false) == true) return false
+        val currentDisplayId = runCatching { display?.displayId }.getOrNull() ?: return false
+        if (currentDisplayId == Display.DEFAULT_DISPLAY) return false
+
+        val dm = getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager ?: return false
+        val defaultDisplay = runCatching { dm.getDisplay(Display.DEFAULT_DISPLAY) }.getOrNull() ?: return false
+        if (defaultDisplay.state == Display.STATE_OFF) return false
+
+        val relaunchIntent = Intent(intent ?: Intent(this, MainActivity::class.java)).apply {
+            setClass(this@MainActivity, MainActivity::class.java)
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+            )
+            putExtra(EXTRA_REDIRECTED_TO_PRIMARY, true)
+        }
+        val redirected = runCatching {
+            val options = ActivityOptions.makeBasic().apply {
+                setLaunchDisplayId(Display.DEFAULT_DISPLAY)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    setLaunchBounds(null)
+                }
+            }
+            startActivity(relaunchIntent, options.toBundle())
+            true
+        }.getOrDefault(false)
+        if (redirected) {
+            finish()
+        }
+        return redirected
+    }
+
+    companion object {
+        private const val EXTRA_REDIRECTED_TO_PRIMARY =
+            "com.kvn92.androidfrontend.EXTRA_REDIRECTED_TO_PRIMARY"
     }
 }

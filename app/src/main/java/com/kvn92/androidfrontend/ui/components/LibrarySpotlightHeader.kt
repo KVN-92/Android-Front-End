@@ -81,12 +81,12 @@ fun LibrarySpotlightHeader(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Clickable Deck Emblem Pill (acts as Back button on touch)
+        // Clickable Deck Emblem Plate (acts as Back button on touch)
         Row(
             modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
+                .clip(ConsolePlateShapes.Control)
                 .background(Color.Black.copy(alpha = 0.48f))
-                .border(1.dp, accentColor.copy(alpha = 0.56f), RoundedCornerShape(8.dp))
+                .border(1.dp, accentColor.copy(alpha = 0.56f), ConsolePlateShapes.Control)
                 .consoleClickable(onClick = onBack)
                 .padding(horizontal = 8.dp, vertical = 5.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -152,9 +152,9 @@ fun LibrarySpotlightHeader(
                     RaHashVerificationStatus.VERIFIED -> {
                         Row(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
+                                .clip(ConsolePlateShapes.Chip)
                                 .background(LauncherColors.StatusGreen.copy(alpha = 0.18f))
-                                .border(0.9.dp, LauncherColors.StatusGreen.copy(alpha = 0.72f), RoundedCornerShape(999.dp))
+                                .border(0.9.dp, LauncherColors.StatusGreen.copy(alpha = 0.72f), ConsolePlateShapes.Chip)
                                 .padding(horizontal = 7.dp, vertical = 3.dp),
                             horizontalArrangement = Arrangement.spacedBy(3.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -177,9 +177,9 @@ fun LibrarySpotlightHeader(
                         val url = focusedGameVerification.supportedFilesUrl
                         Row(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
+                                .clip(ConsolePlateShapes.Chip)
                                 .background(LauncherColors.AccentAmber.copy(alpha = 0.18f))
-                                .border(0.9.dp, LauncherColors.AccentAmber.copy(alpha = 0.75f), RoundedCornerShape(999.dp))
+                                .border(0.9.dp, LauncherColors.AccentAmber.copy(alpha = 0.75f), ConsolePlateShapes.Chip)
                                 .then(
                                     if (!url.isNullOrBlank()) {
                                         Modifier.consoleClickable { onOpenSupportedFiles(url) }
@@ -255,9 +255,9 @@ private fun SpotlightControlChip(
     val theme = LocalConsoleTheme.current
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(999.dp))
+            .clip(ConsolePlateShapes.Chip)
             .background(theme.surfaceVariant.copy(alpha = 0.88f))
-            .border(0.8.dp, tint.copy(alpha = 0.50f), RoundedCornerShape(999.dp))
+            .border(0.8.dp, tint.copy(alpha = 0.50f), ConsolePlateShapes.Chip)
             .consoleClickable(onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 3.dp)
     ) {

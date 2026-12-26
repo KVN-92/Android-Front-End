@@ -67,6 +67,7 @@ import com.kvn92.androidfrontend.data.model.SmartCollectionType
 import com.kvn92.androidfrontend.ui.components.AlphabetFastScrollBar
 import com.kvn92.androidfrontend.ui.components.AppShortcutCard
 import com.kvn92.androidfrontend.ui.components.ConsoleFolderCard
+import com.kvn92.androidfrontend.ui.components.ConsolePlateShapes
 import com.kvn92.androidfrontend.ui.components.ContinuePlayingCard
 import com.kvn92.androidfrontend.ui.components.GameBoxArtCard
 import com.kvn92.androidfrontend.ui.components.KeepListItemVisible
@@ -105,6 +106,7 @@ fun LibraryScreen(
     onBatchAddToCollection: (String) -> Unit,
     onOpenSupportedFiles: (String) -> Unit = {},
     showFloatingPrompts: Boolean = true,
+    onDeckItemClick: (Int) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val selectedConsole = uiState.selectedConsole
@@ -114,15 +116,15 @@ fun LibraryScreen(
             val game = uiState.gamesInConsole.getOrNull(uiState.focusedIndex)
             ConsolePlatformPalette.forConsoleId(game?.consoleId)
         }
-        uiState.landingSection == LibraryLandingSection.CONTINUE_PLAYING -> {
-            val game = uiState.continuePlayingGames.getOrNull(uiState.focusedContinueIndex)
-            ConsolePlatformPalette.forConsoleId(game?.consoleId)
+        else -> when (val focusedItem = uiState.deckItems.getOrNull(uiState.focusedIndex)) {
+            is com.kvn92.androidfrontend.data.model.LibraryDeckItem.BuiltInFolder ->
+                ConsolePlatformPalette.forConsoleId(focusedItem.kind.paletteKey)
+            is com.kvn92.androidfrontend.data.model.LibraryDeckItem.CustomCollectionFolder ->
+                ConsolePlatformPalette.forConsoleId("folder_collection")
+            is com.kvn92.androidfrontend.data.model.LibraryDeckItem.ConsoleDeck ->
+                ConsolePlatformPalette.forConsoleId(focusedItem.console.id)
+            null -> ConsolePlatformPalette.forHub(com.kvn92.androidfrontend.data.model.LauncherHub.LIBRARY)
         }
-        uiState.landingSection == LibraryLandingSection.CONSOLE_DECKS -> {
-            val focusedConsole = uiState.consoles.getOrNull(uiState.focusedIndex)
-            ConsolePlatformPalette.forConsoleId(focusedConsole?.id)
-        }
-        else -> ConsolePlatformPalette.defaultStyle
     }
     val reduceMotion = LocalReduceMotion.current
     val showRightBar = uiState.isInDetailView && uiState.alphabetBar.visible
@@ -154,12 +156,7 @@ fun LibraryScreen(
                     uiState = uiState,
                     activeAccent = activeStyle.primaryAccent,
                     reduceMotion = reduceMotion,
-                    onContinueGameClick = onContinueGameClick,
-                    onSurpriseMeClick = onSurpriseMeClick,
-                    onSmartCollectionClick = onSmartCollectionClick,
-                    onCustomCollectionClick = onCustomCollectionClick,
-                    onCreateCollectionClick = onCreateCollectionClick,
-                    onConsoleClick = onConsoleClick
+                    onDeckItemClick = onDeckItemClick
                 )
             } else {
                 LibraryDetailContent(
@@ -189,25 +186,15 @@ private fun LibraryLandingContent(
     uiState: LibraryUiState,
     activeAccent: Color,
     reduceMotion: Boolean,
-    onContinueGameClick: (Int) -> Unit,
-    onSurpriseMeClick: () -> Unit,
-    onSmartCollectionClick: (SmartCollectionType) -> Unit,
-    onCustomCollectionClick: (Int) -> Unit,
-    onCreateCollectionClick: () -> Unit,
-    onConsoleClick: (Int) -> Unit
+    onDeckItemClick: (Int) -> Unit
 ) {
-    val collectionsRowState = rememberLazyListState()
-    val hasContinue = uiState.continuePlayingGames.isNotEmpty()
-    val smartEntries = SmartCollectionType.entries
-
     val consoleColumns = ConsoleDecksLayoutMath.COLUMNS
     val consoleRows = ConsoleDecksLayoutMath.VISIBLE_ROWS
-    val totalConsolePages = ConsoleDecksLayoutMath.pageCount(uiState.consoles.size)
-    val focusedDeckPage = ConsoleDecksLayoutMath.pageForIndex(
-        if (uiState.landingSection == LibraryLandingSection.CONSOLE_DECKS) uiState.focusedIndex else uiState.savedConsoleDeckIndex
-    ).coerceIn(0, totalConsolePages - 1)
+    val totalDeckPages = ConsoleDecksLayoutMath.pageCount(uiState.deckItems.size)
+    val focusedDeckPage = ConsoleDecksLayoutMath.pageForIndex(uiState.focusedIndex)
+        .coerceIn(0, (totalDeckPages - 1).coerceAtLeast(0))
 
-    var displayDeckPage by remember(totalConsolePages) { mutableIntStateOf(focusedDeckPage) }
+    var displayDeckPage by remember(totalDeckPages) { mutableIntStateOf(focusedDeckPage) }
     var lastDeckPageMs by remember { mutableLongStateOf(0L) }
     var skipDeckSlide by remember { mutableStateOf(false) }
 
@@ -220,169 +207,60 @@ private fun LibraryLandingContent(
         }
     }
 
-    KeepListItemVisible(
-        state = collectionsRowState,
-        focusedIndex = if (uiState.landingSection == LibraryLandingSection.COLLECTIONS) uiState.focusedCollectionIndex else -1
-    )
-
     Column(
         modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(7.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // 1. Continue Playing Row (up to 4 landscape quick-resume cards)
-        if (hasContinue) {
-            Text(
-                text = "CONTINUE PLAYING",
-                style = MaterialTheme.typography.labelSmall,
-                color = if (uiState.landingSection == LibraryLandingSection.CONTINUE_PLAYING) activeAccent else LauncherColors.TextMuted,
-                modifier = Modifier.padding(horizontal = 4.dp)
+        // Unified top-left page title matching SettingsScreen, with page dots/counter on the right
+        Box(modifier = Modifier.padding(horizontal = 4.dp)) {
+            com.kvn92.androidfrontend.ui.components.StylizedPageTitle(
+                title = "Library",
+                accentColor = activeAccent,
+                trailing = {
+                    if (totalDeckPages > 1) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val maxDots = 7
+                            val dotRange = if (totalDeckPages <= maxDots) {
+                                0 until totalDeckPages
+                            } else {
+                                val half = maxDots / 2
+                                val start = (displayDeckPage - half).coerceIn(0, totalDeckPages - maxDots)
+                                start until (start + maxDots)
+                            }
+                            for (p in dotRange) {
+                                val selected = p == displayDeckPage
+                                Box(
+                                    modifier = Modifier
+                                        .size(if (selected) 7.dp else 5.dp)
+                                        .clip(CircleShape)
+                                        .background(if (selected) activeAccent else LauncherColors.TextMuted.copy(alpha = 0.45f))
+                                        .consoleClickable {
+                                            skipDeckSlide = reduceMotion
+                                            lastDeckPageMs = SystemClock.uptimeMillis()
+                                            displayDeckPage = p
+                                        }
+                                )
+                            }
+                            Text(
+                                text = String.format(Locale.US, "%02d / %02d", displayDeckPage + 1, totalDeckPages),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = LauncherColors.TextSecondary,
+                                modifier = Modifier.padding(start = 4.dp)
+                            )
+                        }
+                    }
+                }
             )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                for (slot in 0 until 4) {
-                    val game = uiState.continuePlayingGames.getOrNull(slot)
-                    if (game != null) {
-                        ContinuePlayingCard(
-                            game = game,
-                            focused = uiState.landingSection == LibraryLandingSection.CONTINUE_PLAYING && uiState.focusedContinueIndex == slot,
-                            onClick = { onContinueGameClick(slot) },
-                            height = 72.dp,
-                            modifier = Modifier.weight(1f)
-                        )
-                    } else {
-                        Spacer(modifier = Modifier.weight(1f))
-                    }
-                }
-            }
         }
 
-        // 2. Collections Strip (Surprise Me + Smart + Custom + New Collection)
-        Text(
-            text = "COLLECTIONS",
-            style = MaterialTheme.typography.labelSmall,
-            color = if (uiState.landingSection == LibraryLandingSection.COLLECTIONS) activeAccent else LauncherColors.TextMuted,
-            modifier = Modifier.padding(horizontal = 4.dp)
-        )
-        LazyRow(
-            state = collectionsRowState,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(horizontal = 4.dp)
-        ) {
-            item(key = "surprise_me_pill") {
-                CollectionStripCard(
-                    label = "Surprise Me",
-                    countLabel = "RNG",
-                    accent = LauncherColors.AccentAmber,
-                    pinned = false,
-                    focused = uiState.landingSection == LibraryLandingSection.COLLECTIONS && uiState.focusedCollectionIndex == 0,
-                    isSurprise = true,
-                    onClick = onSurpriseMeClick
-                )
-            }
-            itemsIndexed(smartEntries) { idx, smart ->
-                val focused = uiState.landingSection == LibraryLandingSection.COLLECTIONS && uiState.focusedCollectionIndex == (1 + idx)
-                val count = uiState.smartCollectionCounts[smart] ?: 0
-                val smartAccent = when (smart) {
-                    SmartCollectionType.ALL_FAVORITES,
-                    SmartCollectionType.BEATEN -> LauncherColors.AccentAmber
-                    SmartCollectionType.PLAYING -> LauncherColors.StatusGreen
-                    else -> LauncherColors.FocusCyan
-                }
-                CollectionStripCard(
-                    label = smart.label,
-                    countLabel = "$count",
-                    accent = smartAccent,
-                    pinned = false,
-                    focused = focused,
-                    onClick = { onSmartCollectionClick(smart) }
-                )
-            }
-            itemsIndexed(uiState.collections) { idx, col ->
-                val stripIdx = 1 + smartEntries.size + idx
-                val focused = uiState.landingSection == LibraryLandingSection.COLLECTIONS && uiState.focusedCollectionIndex == stripIdx
-                CollectionStripCard(
-                    label = col.name,
-                    countLabel = "${col.itemKeys.size}",
-                    accent = activeAccent,
-                    pinned = col.isPinnedToHome,
-                    focused = focused,
-                    onClick = { onCustomCollectionClick(idx) }
-                )
-            }
-            item(key = "create_collection_pill") {
-                val stripIdx = 1 + smartEntries.size + uiState.collections.size
-                val focused = uiState.landingSection == LibraryLandingSection.COLLECTIONS && uiState.focusedCollectionIndex == stripIdx
-                CollectionStripCard(
-                    label = "New",
-                    countLabel = "+",
-                    accent = activeAccent,
-                    pinned = false,
-                    focused = focused,
-                    isAddButton = true,
-                    onClick = onCreateCollectionClick
-                )
-            }
-        }
-
-        // 3. Paged 4x2 Console Decks Header + Page Dots
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "CONSOLE DECKS",
-                style = MaterialTheme.typography.labelSmall,
-                color = if (uiState.landingSection == LibraryLandingSection.CONSOLE_DECKS) activeAccent else LauncherColors.TextMuted
-            )
-            if (totalConsolePages > 1) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    val maxDots = 7
-                    val dotRange = if (totalConsolePages <= maxDots) {
-                        0 until totalConsolePages
-                    } else {
-                        val half = maxDots / 2
-                        val start = (displayDeckPage - half).coerceIn(0, totalConsolePages - maxDots)
-                        start until (start + maxDots)
-                    }
-                    for (p in dotRange) {
-                        val selected = p == displayDeckPage
-                        Box(
-                            modifier = Modifier
-                                .size(if (selected) 7.dp else 5.dp)
-                                .clip(CircleShape)
-                                .background(if (selected) activeAccent else LauncherColors.TextMuted.copy(alpha = 0.45f))
-                                .consoleClickable {
-                                    skipDeckSlide = reduceMotion
-                                    lastDeckPageMs = SystemClock.uptimeMillis()
-                                    displayDeckPage = p
-                                }
-                        )
-                    }
-                    Text(
-                        text = String.format(Locale.US, "%02d / %02d", displayDeckPage + 1, totalConsolePages),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = LauncherColors.TextSecondary,
-                        modifier = Modifier.padding(start = 4.dp)
-                    )
-                }
-            }
-        }
-
-        // Paged 4x2 Console Decks Grid (zero cut-off rows)
-        if (uiState.consoles.isEmpty()) {
+        // Paged 4x2 Unified Folders Grid (All -> Recent -> Favourites -> Custom Collections -> Consoles)
+        if (uiState.deckItems.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
-                    text = "No console folders yet. Drop ROMs into /ConsoleFrontEnd/ROMs, pick a custom folder, or sync RomM in Settings.",
+                    text = "No library folders yet. Drop ROMs into /ConsoleFrontEnd/ROMs, pick a custom folder, or enable folders in Settings.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = LauncherColors.TextMuted
                 )
@@ -392,13 +270,13 @@ private fun LibraryLandingContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .pointerInput(totalConsolePages, displayDeckPage) {
+                    .pointerInput(totalDeckPages, displayDeckPage) {
                         var dragAccum = 0f
                         detectVerticalDragGestures(
                             onDragStart = { dragAccum = 0f },
                             onVerticalDrag = { _, dragAmount -> dragAccum += dragAmount },
                             onDragEnd = {
-                                if (dragAccum < -42f && displayDeckPage < totalConsolePages - 1) {
+                                if (dragAccum < -42f && displayDeckPage < totalDeckPages - 1) {
                                     skipDeckSlide = reduceMotion
                                     lastDeckPageMs = SystemClock.uptimeMillis()
                                     displayDeckPage += 1
@@ -454,12 +332,12 @@ private fun LibraryLandingContent(
                             ) {
                                 for (col in 0 until consoleColumns) {
                                     val globalIndex = startIndex + row * consoleColumns + col
-                                    val console = uiState.consoles.getOrNull(globalIndex)
-                                    if (console != null) {
-                                        ConsoleFolderCard(
-                                            console = console,
-                                            focused = uiState.landingSection == LibraryLandingSection.CONSOLE_DECKS && globalIndex == uiState.focusedIndex,
-                                            onClick = { onConsoleClick(globalIndex) },
+                                    val deckItem = uiState.deckItems.getOrNull(globalIndex)
+                                    if (deckItem != null) {
+                                        com.kvn92.androidfrontend.ui.components.LibraryDeckFolderCard(
+                                            item = deckItem,
+                                            focused = globalIndex == uiState.focusedIndex,
+                                            onClick = { onDeckItemClick(globalIndex) },
                                             tileHeight = metrics.tileHeightDp.dp,
                                             stageHeight = metrics.stageHeightDp.dp,
                                             footerHeight = metrics.footerHeightDp.dp,
@@ -709,6 +587,11 @@ private fun LibraryDetailContent(
                                                     tileHeight = metrics.tileHeightDp.dp,
                                                     hasRetroAchievements = game.id in uiState.raTrackedGameIds,
                                                     raVerificationStatus = uiState.raVerificationByGameId[game.id]?.status,
+                                                    consoleBadgeText = if (selectedConsole == null) {
+                                                        ConsolePlatformPalette.forConsoleId(game.consoleId).monogram
+                                                    } else {
+                                                        null
+                                                    },
                                                     modifier = Modifier.weight(1f)
                                                 )
                                             }
@@ -747,59 +630,6 @@ private fun LibraryDetailContent(
 }
 
 @Composable
-private fun CollectionStripCard(
-    label: String,
-    countLabel: String,
-    accent: Color,
-    pinned: Boolean,
-    focused: Boolean,
-    isSurprise: Boolean = false,
-    isAddButton: Boolean = false,
-    onClick: () -> Unit
-) {
-    val theme = LocalConsoleTheme.current
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (focused) accent.copy(alpha = 0.24f) else theme.glassSurface)
-            .border(
-                width = if (focused) 1.5.dp else 1.dp,
-                color = if (focused) accent else theme.glassBorder,
-                shape = RoundedCornerShape(10.dp)
-            )
-            .consoleClickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = when {
-                isAddButton -> Icons.Rounded.Add
-                isSurprise -> Icons.Rounded.AutoAwesome
-                pinned -> Icons.Rounded.PushPin
-                else -> Icons.Rounded.CollectionsBookmark
-            },
-            contentDescription = null,
-            tint = accent,
-            modifier = Modifier.size(13.dp)
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = if (focused) LauncherColors.TextPrimary else LauncherColors.TextSecondary,
-            maxLines = 1
-        )
-        if (!isAddButton) {
-            Text(
-                text = countLabel,
-                style = MaterialTheme.typography.labelSmall,
-                color = accent
-            )
-        }
-    }
-}
-
-@Composable
 private fun ActionChipButton(
     label: String,
     tint: Color,
@@ -810,9 +640,9 @@ private fun ActionChipButton(
     val theme = LocalConsoleTheme.current
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(999.dp))
+            .clip(ConsolePlateShapes.Chip)
             .background(if (highlighted) tint.copy(alpha = 0.22f) else theme.surfaceVariant.copy(alpha = 0.85f))
-            .border(1.dp, if (highlighted) tint else theme.glassBorder, RoundedCornerShape(999.dp))
+            .border(1.dp, if (highlighted) tint else theme.glassBorder, ConsolePlateShapes.Chip)
             .consoleClickable(onClick = onClick)
             .padding(horizontal = 9.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),

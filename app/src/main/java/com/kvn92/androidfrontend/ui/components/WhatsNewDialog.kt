@@ -85,9 +85,9 @@ fun WhatsNewDialog(
                 ) {
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
+                            .clip(ConsolePlateShapes.Chip)
                             .background(accent.copy(alpha = 0.18f))
-                            .border(1.dp, accent.copy(alpha = 0.65f), RoundedCornerShape(999.dp))
+                            .border(1.dp, accent.copy(alpha = 0.65f), ConsolePlateShapes.Chip)
                             .padding(horizontal = 10.dp, vertical = 4.dp)
                     ) {
                         Text(

@@ -47,6 +47,7 @@ import com.kvn92.androidfrontend.data.model.DownloadQueueStatus
 import com.kvn92.androidfrontend.data.model.GameItem
 import com.kvn92.androidfrontend.data.model.GamesGridLayoutMath
 import com.kvn92.androidfrontend.ui.components.AlphabetFastScrollBar
+import com.kvn92.androidfrontend.ui.components.ConsolePlateShapes
 import com.kvn92.androidfrontend.ui.components.ConsoleHardwareEmblem
 import com.kvn92.androidfrontend.ui.components.ConsolePulsingLoader
 import com.kvn92.androidfrontend.ui.components.ConsoleSegmentedBar
@@ -144,7 +145,7 @@ fun RommScreen(
                     if (uiState.cloudGames.isNotEmpty() || uiState.isBatchMode) {
                         Row(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
+                                .clip(ConsolePlateShapes.Chip)
                                 .background(
                                     if (uiState.isBatchMode) accent.copy(alpha = 0.24f)
                                     else theme.surfaceVariant
@@ -152,7 +153,7 @@ fun RommScreen(
                                 .border(
                                     1.dp,
                                     if (uiState.isBatchMode) accent else theme.glassBorder,
-                                    RoundedCornerShape(999.dp)
+                                    ConsolePlateShapes.Chip
                                 )
                                 .consoleClickable(onClick = onToggleBatchMode)
                                 .padding(horizontal = 9.dp, vertical = 4.dp),
@@ -175,9 +176,9 @@ fun RommScreen(
                     if (uiState.isConfigured) {
                         Row(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
+                                .clip(ConsolePlateShapes.Chip)
                                 .background(accent.copy(alpha = 0.20f))
-                                .border(1.dp, accent.copy(alpha = 0.7f), RoundedCornerShape(999.dp))
+                                .border(1.dp, accent.copy(alpha = 0.7f), ConsolePlateShapes.Chip)
                                 .consoleClickable(onClick = onSyncClick)
                                 .padding(horizontal = 9.dp, vertical = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -202,7 +203,7 @@ fun RommScreen(
                     }
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
+                            .clip(ConsolePlateShapes.Chip)
                             .background(
                                 if (uiState.activeQueueCount > 0) LauncherColors.FocusCyan.copy(alpha = 0.18f)
                                 else theme.surfaceVariant
@@ -211,7 +212,7 @@ fun RommScreen(
                                 1.dp,
                                 if (uiState.activeQueueCount > 0) LauncherColors.FocusCyan.copy(alpha = 0.65f)
                                 else theme.glassBorder,
-                                RoundedCornerShape(999.dp)
+                                ConsolePlateShapes.Chip
                             )
                             .consoleClickable(onClick = onOpenDownloads)
                             .padding(horizontal = 9.dp, vertical = 4.dp),
@@ -285,9 +286,9 @@ fun RommScreen(
                     if (totalPages > 1) {
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
+                                .clip(ConsolePlateShapes.Badge)
                                 .background(theme.backgroundElevated)
-                                .border(1.dp, theme.glassBorder, RoundedCornerShape(6.dp))
+                                .border(1.dp, theme.glassBorder, ConsolePlateShapes.Badge)
                                 .padding(horizontal = 7.dp, vertical = 3.dp)
                         ) {
                             Text(
@@ -304,9 +305,9 @@ fun RommScreen(
             } else {
                 Row(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
+                        .clip(ConsolePlateShapes.Control)
                         .background(accent.copy(alpha = 0.22f))
-                        .border(1.dp, accent, RoundedCornerShape(999.dp))
+                        .border(1.dp, accent, ConsolePlateShapes.Control)
                         .consoleClickable(onClick = onOpenSettings)
                         .padding(horizontal = 10.dp, vertical = 5.dp),
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -428,13 +429,13 @@ fun RommScreen(
                         style = MaterialTheme.typography.labelSmall,
                         color = accent,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
+                            .clip(ConsolePlateShapes.Chip)
                             .consoleClickable(onClick = onToggleSelectAll)
                             .padding(horizontal = 8.dp, vertical = 3.dp)
                     )
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
+                            .clip(ConsolePlateShapes.Chip)
                             .background(
                                 if (uiState.selectedGameIds.isNotEmpty()) accent.copy(alpha = 0.28f)
                                 else theme.surfaceVariant
@@ -442,7 +443,7 @@ fun RommScreen(
                             .border(
                                 1.dp,
                                 if (uiState.selectedGameIds.isNotEmpty()) accent else theme.glassBorder,
-                                RoundedCornerShape(999.dp)
+                                ConsolePlateShapes.Chip
                             )
                             .consoleClickable(enabled = uiState.selectedGameIds.isNotEmpty(), onClick = onDownloadSelectedBatch)
                             .padding(horizontal = 10.dp, vertical = 4.dp),

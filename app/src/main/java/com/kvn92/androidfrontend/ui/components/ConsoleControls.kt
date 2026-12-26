@@ -24,11 +24,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -38,6 +39,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,16 +51,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -66,6 +68,17 @@ import com.kvn92.androidfrontend.ui.theme.LauncherColors
 import com.kvn92.androidfrontend.ui.theme.LocalConsoleTheme
 import com.kvn92.androidfrontend.ui.theme.LocalReduceMotion
 import kotlin.math.roundToInt
+
+/**
+ * Shared 45° chamfered hardware-plate shapes used across UI controls, switches,
+ * steppers, chips, badges, and buttons (artwork and folder frames stay un-sliced).
+ */
+object ConsolePlateShapes {
+    val Badge = CutCornerShape(3.5.dp)
+    val Chip = CutCornerShape(4.5.dp)
+    val Control = CutCornerShape(5.5.dp)
+    val Banner = CutCornerShape(6.dp)
+}
 
 /**
  * Ripple-free tactile click modifier used across every console UI surface.
@@ -209,12 +222,12 @@ fun ConsoleMechanicalSwitch(
     val activeColor = if (checked) accentColor else LauncherColors.TextMuted
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(999.dp))
+            .clip(ConsolePlateShapes.Chip)
             .background(if (checked) activeColor.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.38f))
             .border(
                 width = 1.dp,
                 color = if (checked) activeColor.copy(alpha = 0.72f) else theme.glassBorder,
-                shape = RoundedCornerShape(999.dp)
+                shape = ConsolePlateShapes.Chip
             )
             .padding(
                 horizontal = if (compact) 7.dp else 9.dp,
@@ -242,6 +255,81 @@ fun ConsoleMechanicalSwitch(
     }
 }
 
+internal fun computeGlidingRailMainX(
+    containerWidth: Int,
+    mainWidth: Int,
+    trailingWidth: Int,
+    trailingGapPx: Int,
+    centerProgress: Float
+): Int {
+    val reservedTrailing = if (trailingWidth > 0) trailingWidth + trailingGapPx else 0
+    val maxSafeX = (containerWidth - reservedTrailing - mainWidth).coerceAtLeast(0)
+    val centeredX = ((containerWidth - mainWidth) / 2).coerceIn(0, maxSafeX)
+    return (centeredX * centerProgress.coerceIn(0f, 1f)).roundToInt()
+}
+
+/**
+ * Places [mainContent] flush-left when [centerProgress] is 0f and smoothly glides it to horizontal
+ * center as [centerProgress] reaches 1f, keeping [trailingContent] pinned on the right without overlap.
+ */
+@Composable
+fun SlidingCenterRailRowLayout(
+    centerProgress: Float,
+    modifier: Modifier = Modifier,
+    trailingGap: Dp = 8.dp,
+    mainContent: @Composable () -> Unit,
+    trailingContent: @Composable () -> Unit = {}
+) {
+    Layout(
+        contents = listOf(mainContent, trailingContent),
+        modifier = modifier
+    ) { (mainMeasurables, trailingMeasurables), constraints ->
+        val gapPx = trailingGap.roundToPx()
+        val looseConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+        val trailingPlaceable = trailingMeasurables.firstOrNull()?.measure(looseConstraints)
+        val trailingWidth = trailingPlaceable?.width ?: 0
+        val trailingHeight = trailingPlaceable?.height ?: 0
+
+        val reservedTrailing = if (trailingWidth > 0) trailingWidth + gapPx else 0
+        val maxMainWidth = if (constraints.hasBoundedWidth) {
+            (constraints.maxWidth - reservedTrailing).coerceAtLeast(0)
+        } else {
+            Constraints.Infinity
+        }
+        val mainPlaceable = mainMeasurables.firstOrNull()?.measure(
+            looseConstraints.copy(maxWidth = maxMainWidth)
+        )
+        val mainWidth = mainPlaceable?.width ?: 0
+        val mainHeight = mainPlaceable?.height ?: 0
+
+        val layoutWidth = if (constraints.hasBoundedWidth) {
+            constraints.maxWidth
+        } else {
+            (mainWidth + reservedTrailing).coerceAtLeast(constraints.minWidth)
+        }
+        val layoutHeight = maxOf(mainHeight, trailingHeight, constraints.minHeight)
+
+        val mainX = computeGlidingRailMainX(
+            containerWidth = layoutWidth,
+            mainWidth = mainWidth,
+            trailingWidth = trailingWidth,
+            trailingGapPx = gapPx,
+            centerProgress = centerProgress
+        )
+
+        layout(layoutWidth, layoutHeight) {
+            mainPlaceable?.placeRelative(
+                x = mainX,
+                y = (layoutHeight - mainHeight) / 2
+            )
+            trailingPlaceable?.placeRelative(
+                x = (layoutWidth - trailingWidth).coerceAtLeast(0),
+                y = (layoutHeight - trailingHeight) / 2
+            )
+        }
+    }
+}
+
 /**
  * Machined `◄ Value ►` controller stepper capsule.
  */
@@ -258,12 +346,12 @@ fun ConsoleValueStepper(
     val arrowColor = if (focused) accentColor else LauncherColors.TextMuted.copy(alpha = 0.55f)
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(ConsolePlateShapes.Chip)
             .background(if (focused) accentColor.copy(alpha = 0.14f) else theme.surface.copy(alpha = 0.85f))
             .border(
                 width = 1.dp,
                 color = if (focused) accentColor.copy(alpha = 0.78f) else theme.glassBorder,
-                shape = RoundedCornerShape(8.dp)
+                shape = ConsolePlateShapes.Chip
             )
             .padding(horizontal = 7.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -428,9 +516,9 @@ fun WhisperSystemVitals(
     }
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(999.dp))
+            .clip(ConsolePlateShapes.Chip)
             .background(theme.background.copy(alpha = 0.56f))
-            .border(0.6.dp, theme.glassBorder, RoundedCornerShape(999.dp))
+            .border(0.6.dp, theme.glassBorder, ConsolePlateShapes.Chip)
             .padding(horizontal = 8.dp, vertical = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -561,7 +649,7 @@ fun ConsoleModalFrame(
 }
 
 /**
- * Custom sculpted dark-glass input built on BasicTextField (no Material OutlinedTextField chrome).
+ * Custom sculpted dark-glass input backed by the built-in Console Controller Keyboard (zero system IME).
  */
 @Composable
 fun ConsoleDarkTextField(
@@ -580,26 +668,106 @@ fun ConsoleDarkTextField(
     focusRequester: FocusRequester? = null,
     onInputFocusChanged: (Boolean) -> Unit = {},
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
-    keyboardActions: KeyboardActions = KeyboardActions.Default
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+    keyboardTitle: String? = null,
+    autoOpenOnMount: Boolean = false,
+    openKeyboardPulse: Long = 0L
 ) {
     val theme = LocalConsoleTheme.current
-    var focused by remember { mutableStateOf(false) }
-    val isHighlighted = focused || controllerFocused
+    val keyboardController = LocalConsoleKeyboard.current
+    val kbState = keyboardController?.state?.collectAsState()?.value
+    val fieldId = remember { "field_${java.util.UUID.randomUUID()}" }
+    val isEditingThisField = kbState?.isOpen == true && kbState.fieldId == fieldId
+    val isHighlighted = isEditingThisField || controllerFocused
+
+    val latestValue by rememberUpdatedState(value)
+    val latestOnValueChange by rememberUpdatedState(onValueChange)
+    val latestKeyboardActions by rememberUpdatedState(keyboardActions)
+    val latestOnInputFocusChanged by rememberUpdatedState(onInputFocusChanged)
+    val latestImeAction by rememberUpdatedState(keyboardOptions.imeAction)
+    val latestTitle by rememberUpdatedState(keyboardTitle ?: placeholder.ifBlank { "Text Input" })
+    val latestIsSecret by rememberUpdatedState(
+        visualTransformation is androidx.compose.ui.text.input.PasswordVisualTransformation
+    )
+
+    val noopActionScope = remember {
+        object : androidx.compose.foundation.text.KeyboardActionScope {
+            override fun defaultKeyboardAction(imeAction: androidx.compose.ui.text.input.ImeAction) = Unit
+        }
+    }
+
+    fun openThisField() {
+        val kb = keyboardController ?: return
+        val role = when (latestImeAction) {
+            androidx.compose.ui.text.input.ImeAction.Next ->
+                com.kvn92.androidfrontend.viewmodel.ConsoleKeyboardSubmitRole.NEXT
+            androidx.compose.ui.text.input.ImeAction.Search ->
+                com.kvn92.androidfrontend.viewmodel.ConsoleKeyboardSubmitRole.SEARCH
+            else -> com.kvn92.androidfrontend.viewmodel.ConsoleKeyboardSubmitRole.DONE
+        }
+        latestOnInputFocusChanged(true)
+        kb.open(
+            fieldId = fieldId,
+            title = latestTitle,
+            initialText = latestValue,
+            placeholder = placeholder,
+            singleLine = singleLine,
+            isSecret = latestIsSecret,
+            submitRole = role,
+            onTextChanged = { updated -> latestOnValueChange(updated) },
+            onSubmit = {
+                latestOnInputFocusChanged(false)
+                when (role) {
+                    com.kvn92.androidfrontend.viewmodel.ConsoleKeyboardSubmitRole.NEXT ->
+                        latestKeyboardActions.onNext?.invoke(noopActionScope)
+                    com.kvn92.androidfrontend.viewmodel.ConsoleKeyboardSubmitRole.SEARCH ->
+                        latestKeyboardActions.onSearch?.invoke(noopActionScope)
+                    com.kvn92.androidfrontend.viewmodel.ConsoleKeyboardSubmitRole.DONE ->
+                        latestKeyboardActions.onDone?.invoke(noopActionScope)
+                }
+            },
+            onClosed = { latestOnInputFocusChanged(false) }
+        )
+    }
+
+    LaunchedEffect(Unit) {
+        if (autoOpenOnMount) {
+            openThisField()
+        }
+    }
+    LaunchedEffect(openKeyboardPulse) {
+        if (openKeyboardPulse > 0L) {
+            openThisField()
+        }
+    }
+    LaunchedEffect(value, isEditingThisField) {
+        if (isEditingThisField) {
+            keyboardController?.syncExternalValue(fieldId, value)
+        }
+    }
+
     val wellBg = when {
-        controllerFocused && !focused -> accentColor.copy(alpha = 0.10f)
+        controllerFocused && !isEditingThisField -> accentColor.copy(alpha = 0.10f)
         theme.pack == ConsoleThemePack.OLED_PITCH_BLACK -> Color(0xFF07090D)
         else -> theme.backgroundElevated.copy(alpha = 0.92f)
     }
 
+    val displayText = if (latestIsSecret && !(isEditingThisField && kbState?.isSecretRevealed == true)) {
+        "•".repeat(value.length)
+    } else {
+        value
+    }
+
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
+            .clip(ConsolePlateShapes.Control)
             .background(wellBg)
             .border(
                 width = if (isHighlighted) 2.dp else 1.dp,
                 color = if (isHighlighted) accentColor else theme.glassBorder,
-                shape = RoundedCornerShape(10.dp)
+                shape = ConsolePlateShapes.Control
             )
+            .consoleClickable { openThisField() }
             .padding(horizontal = 10.dp, vertical = if (singleLine) 7.dp else 9.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top
@@ -614,38 +782,76 @@ fun ConsoleDarkTextField(
             contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart
         ) {
             if (value.isEmpty()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (isEditingThisField) {
+                        Box(
+                            modifier = Modifier
+                                .width(2.dp)
+                                .height(14.dp)
+                                .background(accentColor)
+                        )
+                        Spacer(modifier = Modifier.width(3.dp))
+                    }
+                    Text(
+                        text = placeholder,
+                        style = textStyle.copy(color = LauncherColors.TextMuted),
+                        maxLines = if (singleLine) 1 else 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            } else if (isEditingThisField) {
+                val safeCursor = (kbState?.cursorIndex ?: value.length).coerceIn(0, displayText.length)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = displayText.substring(0, safeCursor),
+                        style = textStyle,
+                        maxLines = if (singleLine) 1 else Int.MAX_VALUE,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Box(
+                        modifier = Modifier
+                            .width(2.dp)
+                            .height(14.dp)
+                            .background(accentColor)
+                    )
+                    Text(
+                        text = displayText.substring(safeCursor),
+                        style = textStyle,
+                        maxLines = if (singleLine) 1 else Int.MAX_VALUE,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            } else {
                 Text(
-                    text = placeholder,
-                    style = textStyle.copy(color = LauncherColors.TextMuted),
-                    maxLines = if (singleLine) 1 else 3,
+                    text = displayText,
+                    style = textStyle,
+                    maxLines = if (singleLine) 1 else Int.MAX_VALUE,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                singleLine = singleLine,
-                textStyle = textStyle,
-                visualTransformation = visualTransformation,
-                keyboardOptions = keyboardOptions,
-                keyboardActions = keyboardActions,
-                cursorBrush = SolidColor(accentColor),
+        }
+        if (isEditingThisField) {
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .then(if (!singleLine) Modifier.fillMaxHeight() else Modifier)
-                    .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-                    .onFocusChanged {
-                        focused = it.isFocused
-                        onInputFocusChanged(it.isFocused)
-                    }
-            )
+                    .clip(ConsolePlateShapes.Badge)
+                    .background(accentColor.copy(alpha = 0.22f))
+                    .border(0.8.dp, accentColor.copy(alpha = 0.72f), ConsolePlateShapes.Badge)
+                    .padding(horizontal = 5.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    text = "EDITING",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, fontWeight = FontWeight.Bold),
+                    color = accentColor,
+                    maxLines = 1
+                )
+            }
         }
         if (clearable && value.isNotEmpty()) {
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
+                    .clip(ConsolePlateShapes.Badge)
                     .background(theme.surfaceVariant)
-                    .border(0.8.dp, theme.glassBorder, RoundedCornerShape(6.dp))
+                    .border(0.8.dp, theme.glassBorder, ConsolePlateShapes.Badge)
                     .consoleClickable { onValueChange("") }
                     .padding(horizontal = 6.dp, vertical = 2.dp)
             ) {
@@ -698,9 +904,9 @@ fun ConsoleActionPillButton(
     }
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(9.dp))
+            .clip(ConsolePlateShapes.Control)
             .background(bgColor)
-            .border(1.dp, borderColor, RoundedCornerShape(9.dp))
+            .border(1.dp, borderColor, ConsolePlateShapes.Control)
             .consoleClickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center

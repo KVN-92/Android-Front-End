@@ -129,7 +129,11 @@ enum class SettingsRow(val title: String) {
     INCLUDE_PRERELEASES("Include Pre-Releases"),
     WHATS_NEW("What's New (Changelog)"),
     SWAP_FACE_BUTTONS("Swap A/B & X/Y Buttons"),
-    HAPTICS("Controller Haptic Detents")
+    HAPTICS("Controller Haptic Detents"),
+    SHOW_LIBRARY_ALL_FOLDER("Show 'All' Folder"),
+    SHOW_LIBRARY_RECENT_FOLDER("Show 'Recent' Folder"),
+    SHOW_LIBRARY_FAVOURITES_FOLDER("Show 'Favourites' Folder"),
+    CREATE_CUSTOM_COLLECTION("New Custom Collection")
 }
 
 enum class SettingsSubSectionId {
@@ -137,6 +141,7 @@ enum class SettingsSubSectionId {
     AUDIO_MUSIC,
     SCREENS_LAYOUT,
     CONTROLLER_HAPTICS,
+    LIBRARY_FOLDERS,
     ROM_FOLDERS_SCANNING,
     ARTWORK_MEDIA,
     EMULATORS,
@@ -220,6 +225,16 @@ enum class SettingsCategory(
     LIBRARY_EMULATORS(
         label = "Library & Emulators",
         sections = listOf(
+            SettingsSubSection(
+                id = SettingsSubSectionId.LIBRARY_FOLDERS,
+                title = "Library Folders",
+                rows = listOf(
+                    SettingsRow.SHOW_LIBRARY_ALL_FOLDER,
+                    SettingsRow.SHOW_LIBRARY_RECENT_FOLDER,
+                    SettingsRow.SHOW_LIBRARY_FAVOURITES_FOLDER,
+                    SettingsRow.CREATE_CUSTOM_COLLECTION
+                )
+            ),
             SettingsSubSection(
                 id = SettingsSubSectionId.ROM_FOLDERS_SCANNING,
                 title = "ROM Folders & Scanning",
@@ -1315,6 +1330,25 @@ class SettingsViewModel(
             SettingsRow.WHATS_NEW -> openWhatsNew()
             SettingsRow.SWAP_FACE_BUTTONS -> toggleSwapFaceButtons()
             SettingsRow.HAPTICS -> toggleHaptics()
+            SettingsRow.SHOW_LIBRARY_ALL_FOLDER -> {
+                haptics.confirm()
+                val next = !_uiState.value.preferences.showLibraryAllFolder
+                viewModelScope.launch { preferencesDataSource.setShowLibraryAllFolder(next) }
+            }
+            SettingsRow.SHOW_LIBRARY_RECENT_FOLDER -> {
+                haptics.confirm()
+                val next = !_uiState.value.preferences.showLibraryRecentFolder
+                viewModelScope.launch { preferencesDataSource.setShowLibraryRecentFolder(next) }
+            }
+            SettingsRow.SHOW_LIBRARY_FAVOURITES_FOLDER -> {
+                haptics.confirm()
+                val next = !_uiState.value.preferences.showLibraryFavouritesFolder
+                viewModelScope.launch { preferencesDataSource.setShowLibraryFavouritesFolder(next) }
+            }
+            SettingsRow.CREATE_CUSTOM_COLLECTION -> {
+                haptics.confirm()
+                coordinator.requestOpenCreateCollection()
+            }
         }
         publishCurrentFocus()
     }
@@ -2659,6 +2693,10 @@ class SettingsViewModel(
             SettingsRow.WHATS_NEW -> "Read release notes for v${state.versionName} offline anytime."
             SettingsRow.SWAP_FACE_BUTTONS -> "Swap A/B (Confirm/Back) and X/Y actions across physical controllers, the portrait test deck, and on-screen button prompts."
             SettingsRow.HAPTICS -> "Subtle controller micro-detents on D-pad movement and button presses."
+            SettingsRow.SHOW_LIBRARY_ALL_FOLDER -> "Show or hide the 'All' folder at the front of the Library grid."
+            SettingsRow.SHOW_LIBRARY_RECENT_FOLDER -> "Show or hide the 'Recent' folder (last 15 played games) in the Library grid."
+            SettingsRow.SHOW_LIBRARY_FAVOURITES_FOLDER -> "Show or hide the 'Favourites' folder (starred games) in the Library grid."
+            SettingsRow.CREATE_CUSTOM_COLLECTION -> "Open the custom collection creator in Library."
         }
 
         val category = resolveRowCategory(row)
@@ -2777,6 +2815,10 @@ class SettingsViewModel(
         SettingsRow.WHATS_NEW -> "Changelog"
         SettingsRow.SWAP_FACE_BUTTONS -> if (state.preferences.swapFaceButtons) "Swapped" else "Standard"
         SettingsRow.HAPTICS -> if (state.preferences.hapticsEnabled) "On" else "Off"
+        SettingsRow.SHOW_LIBRARY_ALL_FOLDER -> if (state.preferences.showLibraryAllFolder) "On" else "Off"
+        SettingsRow.SHOW_LIBRARY_RECENT_FOLDER -> if (state.preferences.showLibraryRecentFolder) "On" else "Off"
+        SettingsRow.SHOW_LIBRARY_FAVOURITES_FOLDER -> if (state.preferences.showLibraryFavouritesFolder) "On" else "Off"
+        SettingsRow.CREATE_CUSTOM_COLLECTION -> "Create"
     }
 
     private fun resolveRowControlHint(

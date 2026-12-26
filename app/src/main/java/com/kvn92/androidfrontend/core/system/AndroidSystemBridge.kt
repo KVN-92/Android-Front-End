@@ -24,6 +24,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
+import android.widget.Toast
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.content.ContextCompat
@@ -573,4 +574,26 @@ class AndroidSystemBridge(
             hasNotificationsPermission = hasNotificationsPermission
         )
     }
+
+    fun showShortToast(message: String) {
+        if (message.isBlank()) return
+        val show = {
+            runCatching {
+                Toast.makeText(context.applicationContext, message, Toast.LENGTH_LONG).show()
+            }
+            Unit
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            show()
+        } else {
+            Handler(Looper.getMainLooper()).post(show)
+        }
+    }
+
+    fun readClipboardText(): String = runCatching {
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+        val clip = cm?.primaryClip ?: return@runCatching ""
+        if (clip.itemCount <= 0) return@runCatching ""
+        clip.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+    }.getOrDefault("")
 }

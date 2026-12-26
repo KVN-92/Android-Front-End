@@ -41,11 +41,14 @@ fun SearchOverlayDialog(
     onQueryChange: (String) -> Unit,
     onSelectResult: (SearchResultItem) -> Unit,
     onDismiss: () -> Unit,
-    focusedResultIndex: Int = 0
+    focusedResultIndex: Int = 0,
+    openKeyboardPulse: Long = 0L
 ) {
     val accent = LocalPlatformStyle.current.primaryAccent
     val listState = rememberLazyListState()
-    KeepListItemVisible(state = listState, focusedIndex = focusedResultIndex)
+    if (focusedResultIndex >= 0) {
+        KeepListItemVisible(state = listState, focusedIndex = focusedResultIndex)
+    }
 
     ConsoleModalFrame(
         title = "Search Library & Apps",
@@ -72,9 +75,13 @@ fun SearchOverlayDialog(
             value = query,
             onValueChange = onQueryChange,
             placeholder = "Type a game, console, or app name...",
+            keyboardTitle = "Search Library & Apps",
             accentColor = accent,
             singleLine = true,
             clearable = true,
+            controllerFocused = focusedResultIndex == -1,
+            autoOpenOnMount = true,
+            openKeyboardPulse = openKeyboardPulse,
             modifier = Modifier.fillMaxWidth()
         )
 

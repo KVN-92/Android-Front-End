@@ -36,6 +36,9 @@ import com.kvn92.androidfrontend.data.model.CREATE_COLLECTION_PRESETS
 import com.kvn92.androidfrontend.data.model.GameCollection
 import com.kvn92.androidfrontend.data.model.PreferredAppScreen
 import com.kvn92.androidfrontend.data.model.buildAppQuickDrawerRows
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
 import com.kvn92.androidfrontend.ui.theme.LocalConsoleTheme
 import com.kvn92.androidfrontend.ui.theme.LocalPlatformStyle
@@ -48,24 +51,30 @@ fun CreateCollectionDialog(
     presetIndex: Int = 0,
     pinToHome: Boolean = false,
     focusedRow: Int = 0,
+    draftName: String? = null,
+    openKeyboardPulse: Long = 0L,
+    onDraftNameChange: (String) -> Unit = {},
     onCyclePreset: (Int) -> Unit = {},
-    onTogglePin: () -> Unit = {}
+    onTogglePin: () -> Unit = {},
+    onKeyboardDone: () -> Unit = {}
 ) {
     val accent = LocalPlatformStyle.current.primaryAccent
-    val theme = LocalConsoleTheme.current
     val safePreset = presetNames.getOrElse(presetIndex.coerceIn(0, (presetNames.size - 1).coerceAtLeast(0))) { "Favorites+" }
-    var nameDraft by remember { mutableStateOf(safePreset) }
+    var localDraft by remember { mutableStateOf(draftName ?: safePreset) }
     var lastPresetIndex by remember { mutableStateOf(presetIndex) }
     LaunchedEffect(presetIndex) {
         if (presetIndex != lastPresetIndex) {
             lastPresetIndex = presetIndex
-            nameDraft = presetNames.getOrElse(presetIndex) { safePreset }
+            val nextPreset = presetNames.getOrElse(presetIndex) { safePreset }
+            localDraft = nextPreset
+            onDraftNameChange(nextPreset)
         }
     }
+    val effectiveDraft = draftName ?: localDraft
 
     ConsoleModalFrame(
         title = "New Collection",
-        subtitle = "Step through presets with D-pad or type a custom playlist name.",
+        subtitle = "Step through presets with D-pad or press A on the name box to type.",
         accentColor = accent,
         onDismiss = onDismiss,
         maxWidth = 440.dp,
@@ -82,36 +91,38 @@ fun CreateCollectionDialog(
             onStepNext = { onCyclePreset(1) }
         )
         ConsoleDarkTextField(
-            value = nameDraft,
-            onValueChange = { nameDraft = it },
+            value = effectiveDraft,
+            onValueChange = {
+                localDraft = it
+                onDraftNameChange(it)
+            },
             placeholder = "Custom collection name...",
+            keyboardTitle = "New Collection Name",
             accentColor = accent,
             singleLine = true,
             clearable = true,
+            controllerFocused = focusedRow == 1,
+            openKeyboardPulse = openKeyboardPulse,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { onKeyboardDone() }),
             modifier = Modifier.fillMaxWidth()
-        )
-        DrawerSwitchRow(
-            title = "Pin collection to front",
-            checked = pinToHome,
-            accentColor = accent,
-            focused = focusedRow == 1,
-            onToggle = onTogglePin
         )
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(theme.surfaceVariant)
-                    .border(1.dp, theme.glassBorder, RoundedCornerShape(999.dp))
-                    .consoleClickable(onClick = onDismiss)
-                    .padding(horizontal = 14.dp, vertical = 8.dp)
-            ) {
-                Text("Cancel", style = MaterialTheme.typography.labelMedium, color = LauncherColors.TextSecondary)
-            }
+            ConsoleActionPillButton(
+                label = "Cancel",
+                accentColor = accent,
+                primary = focusedRow == 3,
+                onClick = onDismiss,
+                modifier = if (focusedRow == 3) {
+                    Modifier.border(2.dp, accent, ConsolePlateShapes.Control)
+                } else {
+                    Modifier
+                }
+            )
             Box(modifier = Modifier.weight(1f)) {
                 DrawerActionRow(
                     title = "Create Collection",
@@ -119,9 +130,89 @@ fun CreateCollectionDialog(
                     accentColor = accent,
                     focused = focusedRow == 2,
                     highlighted = true,
-                    onClick = { onCreate(nameDraft.ifBlank { safePreset }, pinToHome) }
+                    onClick = { onCreate(effectiveDraft.ifBlank { safePreset }, false) }
                 )
             }
+        }
+    }
+}
+
+@Composable
+fun ManageCollectionDialog(
+    collection: GameCollection,
+    draftName: String,
+    focusedRow: Int = 0,
+    openKeyboardPulse: Long = 0L,
+    onDraftNameChange: (String) -> Unit,
+    onSaveName: (String) -> Unit,
+    onDelete: () -> Unit,
+    onDismiss: () -> Unit,
+    onKeyboardDone: () -> Unit = {}
+) {
+    val accent = LocalPlatformStyle.current.primaryAccent
+    ConsoleModalFrame(
+        title = "Manage Collection",
+        subtitle = "Rename '${collection.name}' or remove this folder from Library.",
+        accentColor = accent,
+        onDismiss = onDismiss,
+        maxWidth = 440.dp,
+        headerTrailing = {
+            ControllerGlyph(button = "B", actionLabel = "Close", tint = accent)
+        }
+    ) {
+        ConsoleDarkTextField(
+            value = draftName,
+            onValueChange = onDraftNameChange,
+            placeholder = "Collection name...",
+            keyboardTitle = "Rename Collection",
+            accentColor = accent,
+            singleLine = true,
+            clearable = true,
+            controllerFocused = focusedRow == 0,
+            openKeyboardPulse = openKeyboardPulse,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { onKeyboardDone() }),
+            modifier = Modifier.fillMaxWidth()
+        )
+        DrawerActionRow(
+            title = "Save Name",
+            valuePill = "A",
+            accentColor = accent,
+            focused = focusedRow == 1,
+            highlighted = true,
+            onClick = { onSaveName(draftName) }
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ConsoleActionPillButton(
+                label = "Delete Collection",
+                accentColor = accent,
+                danger = true,
+                onClick = onDelete,
+                modifier = Modifier
+                    .weight(1f)
+                    .then(
+                        if (focusedRow == 2) {
+                            Modifier.border(2.dp, accent, ConsolePlateShapes.Control)
+                        } else {
+                            Modifier
+                        }
+                    )
+            )
+            ConsoleActionPillButton(
+                label = "Cancel",
+                accentColor = accent,
+                primary = focusedRow == 3,
+                onClick = onDismiss,
+                modifier = if (focusedRow == 3) {
+                    Modifier.border(2.dp, accent, ConsolePlateShapes.Control)
+                } else {
+                    Modifier
+                }
+            )
         }
     }
 }

@@ -1,9 +1,12 @@
 package com.kvn92.androidfrontend.core.system
 
 import com.kvn92.androidfrontend.data.model.AlphabetIndex
+import com.kvn92.androidfrontend.data.model.BuiltInLibraryFolderKind
 import com.kvn92.androidfrontend.data.model.ConsoleInfo
+import com.kvn92.androidfrontend.data.model.GameCollection
 import com.kvn92.androidfrontend.data.model.GameItem
 import com.kvn92.androidfrontend.data.model.GamePlayStatus
+import com.kvn92.androidfrontend.data.model.LibraryDeckItem
 import com.kvn92.androidfrontend.data.model.LibraryFilterOption
 import com.kvn92.androidfrontend.data.model.LibrarySortOption
 import com.kvn92.androidfrontend.data.model.SearchResultItem
@@ -15,6 +18,8 @@ import kotlin.random.Random
  * (zero Android imports for fast JVM unit tests).
  */
 object LibraryQueryEngine {
+
+    const val RECENT_FOLDER_MAX_GAMES = 15
 
     fun applySortAndFilter(
         games: List<GameItem>,
@@ -71,6 +76,11 @@ object LibraryQueryEngine {
     ): List<GameItem> {
         val visible = allGames.filter { !it.isHidden }
         return when (type) {
+            SmartCollectionType.ALL_GAMES -> visible
+                .sortedWith(
+                    compareBy<GameItem> { AlphabetIndex.sortTitleKey(it.displayTitle) }
+                        .thenBy { it.displayTitle.lowercase() }
+                )
             SmartCollectionType.ALL_FAVORITES -> visible
                 .filter { it.isFavorite }
                 .sortedWith(
@@ -98,12 +108,67 @@ object LibraryQueryEngine {
             SmartCollectionType.RECENTLY_PLAYED -> visible
                 .filter { it.lastPlayedEpochMs != null }
                 .sortedByDescending { it.lastPlayedEpochMs ?: 0L }
+                .take(RECENT_FOLDER_MAX_GAMES)
             SmartCollectionType.NEVER_PLAYED -> visible
                 .filter { it.playTimeMinutes == 0 && it.lastPlayedEpochMs == null }
                 .sortedWith(
                     compareBy<GameItem> { AlphabetIndex.sortTitleKey(it.displayTitle) }
                         .thenBy { it.displayTitle.lowercase() }
                 )
+        }
+    }
+
+    /**
+     * Builds the unified Library landing grid in strict order:
+     * All -> Recent -> Favourites -> Custom Collections -> Console Folders.
+     * Built-in folders stay visible at 0 games when their toggle is enabled.
+     */
+    fun buildLibraryDeckItems(
+        consoles: List<ConsoleInfo>,
+        games: List<GameItem>,
+        collections: List<GameCollection>,
+        showAll: Boolean = true,
+        showRecent: Boolean = true,
+        showFavourites: Boolean = true
+    ): List<LibraryDeckItem> = buildList {
+        if (showAll) {
+            add(
+                LibraryDeckItem.BuiltInFolder(
+                    kind = BuiltInLibraryFolderKind.ALL,
+                    gameCount = resolveSmartCollection(SmartCollectionType.ALL_GAMES, games).size
+                )
+            )
+        }
+        if (showRecent) {
+            add(
+                LibraryDeckItem.BuiltInFolder(
+                    kind = BuiltInLibraryFolderKind.RECENT,
+                    gameCount = resolveSmartCollection(SmartCollectionType.RECENTLY_PLAYED, games).size
+                )
+            )
+        }
+        if (showFavourites) {
+            add(
+                LibraryDeckItem.BuiltInFolder(
+                    kind = BuiltInLibraryFolderKind.FAVOURITES,
+                    gameCount = resolveSmartCollection(SmartCollectionType.ALL_FAVORITES, games).size
+                )
+            )
+        }
+        val visibleGameIds = games.asSequence().filter { !it.isHidden }.map { it.id }.toSet()
+        collections.forEach { collection ->
+            val gameCount = collection.itemKeys.count { key ->
+                key.startsWith("app:") || key.removePrefix("game:") in visibleGameIds
+            }
+            add(
+                LibraryDeckItem.CustomCollectionFolder(
+                    collection = collection,
+                    gameCount = gameCount
+                )
+            )
+        }
+        consoles.forEach { console ->
+            add(LibraryDeckItem.ConsoleDeck(console))
         }
     }
 

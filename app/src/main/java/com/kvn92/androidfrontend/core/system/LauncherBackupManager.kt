@@ -58,7 +58,10 @@ data class BackupPreferencesSnapshot(
     val screenScraperUsername: String = "",
     val reduceMotion: Boolean = false,
     val showFloatingPrompts: Boolean = true,
-    val floatingPromptMode: String = if (showFloatingPrompts) FloatingPromptMode.IDLE_500MS.name else FloatingPromptMode.OFF.name
+    val floatingPromptMode: String = if (showFloatingPrompts) FloatingPromptMode.IDLE_500MS.name else FloatingPromptMode.OFF.name,
+    val showLibraryAllFolder: Boolean = true,
+    val showLibraryRecentFolder: Boolean = true,
+    val showLibraryFavouritesFolder: Boolean = true
 )
 
 data class BackupGameMetadata(
@@ -179,7 +182,10 @@ object LauncherBackupCodec {
                 "screenScraperUsername" to payload.preferences.screenScraperUsername,
                 "reduceMotion" to payload.preferences.reduceMotion,
                 "showFloatingPrompts" to payload.preferences.showFloatingPrompts,
-                "floatingPromptMode" to payload.preferences.floatingPromptMode
+                "floatingPromptMode" to payload.preferences.floatingPromptMode,
+                "showLibraryAllFolder" to payload.preferences.showLibraryAllFolder,
+                "showLibraryRecentFolder" to payload.preferences.showLibraryRecentFolder,
+                "showLibraryFavouritesFolder" to payload.preferences.showLibraryFavouritesFolder
             ),
             "emulatorDefaults" to payload.emulatorDefaults,
             "games" to payload.games.map { game ->
@@ -287,7 +293,10 @@ object LauncherBackupCodec {
             floatingPromptMode = FloatingPromptMode.fromStored(
                 name = prefsObj.str("floatingPromptMode"),
                 legacyEnabled = prefsObj.boolVal("showFloatingPrompts")
-            ).name
+            ).name,
+            showLibraryAllFolder = prefsObj.boolVal("showLibraryAllFolder") ?: true,
+            showLibraryRecentFolder = prefsObj.boolVal("showLibraryRecentFolder") ?: true,
+            showLibraryFavouritesFolder = prefsObj.boolVal("showLibraryFavouritesFolder") ?: true
         )
 
         val emulatorDefaults = root.obj("emulatorDefaults")
@@ -490,6 +499,9 @@ class LauncherBackupManager(
                     legacyEnabled = payload.preferences.showFloatingPrompts
                 )
                 preferencesDataSource.setFloatingPromptMode(restoredPromptMode)
+                preferencesDataSource.setShowLibraryAllFolder(payload.preferences.showLibraryAllFolder)
+                preferencesDataSource.setShowLibraryRecentFolder(payload.preferences.showLibraryRecentFolder)
+                preferencesDataSource.setShowLibraryFavouritesFolder(payload.preferences.showLibraryFavouritesFolder)
 
                 if (existingPrefs.rommBaseUrl.isBlank() && payload.preferences.rommBaseUrl.isNotBlank()) {
                     preferencesDataSource.setRommConfig(payload.preferences.rommBaseUrl, existingPrefs.rommApiToken)
@@ -684,7 +696,10 @@ class LauncherBackupManager(
                 screenScraperUsername = prefs.screenScraperUsername,
                 reduceMotion = prefs.reduceMotion,
                 showFloatingPrompts = prefs.floatingPromptMode.enabled,
-                floatingPromptMode = prefs.floatingPromptMode.name
+                floatingPromptMode = prefs.floatingPromptMode.name,
+                showLibraryAllFolder = prefs.showLibraryAllFolder,
+                showLibraryRecentFolder = prefs.showLibraryRecentFolder,
+                showLibraryFavouritesFolder = prefs.showLibraryFavouritesFolder
             ),
             emulatorDefaults = emulatorDefaults,
             games = games.map { game ->

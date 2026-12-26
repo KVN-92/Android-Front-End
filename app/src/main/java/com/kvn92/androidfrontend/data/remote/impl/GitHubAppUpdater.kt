@@ -1,8 +1,11 @@
 package com.kvn92.androidfrontend.data.remote.impl
 
+import android.app.ActivityOptions
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.os.Bundle
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.kvn92.androidfrontend.BuildConfig
@@ -196,7 +199,8 @@ class GitHubAppUpdater(
     private val context: Context,
     private val httpClient: OkHttpClient,
     private val preferencesDataSource: LauncherPreferencesDataSource,
-    private val appStorageManager: AppStorageManager
+    private val appStorageManager: AppStorageManager,
+    private val targetDisplayIdProvider: () -> Int? = { null }
 ) : AppUpdater {
 
     private val _flowState = MutableStateFlow<UpdateFlowState>(UpdateFlowState.Idle)
@@ -204,6 +208,13 @@ class GitHubAppUpdater(
 
     @Volatile
     private var lastCandidate: ParsedReleaseCandidate? = null
+
+    @Volatile
+    private var foregroundActivityStarter: ((Intent, Bundle?) -> Unit)? = null
+
+    fun setForegroundActivityStarter(starter: ((Intent, Bundle?) -> Unit)?) {
+        foregroundActivityStarter = starter
+    }
 
     override suspend fun checkForUpdate(currentVersionCode: Int): Result<ReleaseUpdateInfo?> =
         withContext(Dispatchers.IO) {
@@ -391,7 +402,7 @@ class GitHubAppUpdater(
             Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
             Uri.parse("package:${context.packageName}")
         ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        context.startActivity(intent)
+        startOnPrimaryDisplay(intent)
         true
     }.getOrDefault(false)
 
@@ -413,15 +424,56 @@ class GitHubAppUpdater(
         )
         val installIntent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(apkUri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
         }
-        context.startActivity(installIntent)
+        withContext(Dispatchers.Main.immediate) {
+            startOnPrimaryDisplay(installIntent)
+        }
     }.onFailure { err ->
         if (_flowState.value !is UpdateFlowState.NeedsInstallPermission) {
             _flowState.value = UpdateFlowState.Error(
                 err.message ?: "Could not start the Android installer."
             )
         }
+    }
+
+    private fun startOnPrimaryDisplay(intent: Intent) {
+        val targetDisplayId = targetDisplayIdProvider()
+        val optionsBundle = if (targetDisplayId != null) {
+            runCatching {
+                ActivityOptions.makeBasic().apply {
+                    setLaunchDisplayId(targetDisplayId)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        setLaunchBounds(null)
+                    }
+                }.toBundle()
+            }.getOrNull()
+        } else {
+            null
+        }
+
+        val starter = foregroundActivityStarter
+        if (starter != null) {
+            val startedViaActivity = runCatching {
+                starter(intent, optionsBundle)
+                true
+            }.getOrDefault(false)
+            if (startedViaActivity) return
+        }
+
+        if (optionsBundle != null) {
+            val startedWithOptions = runCatching {
+                context.startActivity(intent, optionsBundle)
+                true
+            }.getOrDefault(false)
+            if (startedWithOptions) return
+        }
+
+        context.startActivity(intent)
     }
 
     private fun fetchExpectedSha256(url: String): String {

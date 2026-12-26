@@ -34,6 +34,495 @@ object RetroArchLaunchRetryPolicy {
         isHostResumedAfterSettle
 }
 
+private const val ACTION_MAIN_INTENT = "android.intent.action.MAIN"
+private const val ACTION_VIEW_INTENT = "android.intent.action.VIEW"
+private const val ACTION_TECH_DISCOVERED = "android.nfc.action.TECH_DISCOVERED"
+
+internal data class LaunchIntentSpec(
+    val label: String,
+    val action: String,
+    val targetPackage: String? = null,
+    val componentPackage: String? = null,
+    val componentClass: String? = null,
+    val dataUri: String? = null,
+    val mimeType: String? = null,
+    val stringExtras: Map<String, String> = emptyMap(),
+    val booleanExtras: Map<String, Boolean> = emptyMap(),
+    val stringArrayExtras: Map<String, Array<String>> = emptyMap(),
+    val attachClipData: Boolean = true,
+    val clearTask: Boolean = false,
+    val clearTop: Boolean = true,
+    val grantReadUriPermission: Boolean = true
+)
+
+internal fun buildCandidateIntentSpecs(
+    profile: EmulatorProfile,
+    meta: EmulatorLaunchMeta,
+    shareableUriString: String,
+    rawFilePath: String?,
+    retroArchConfigExists: Boolean = false,
+    vitaTitleId: String? = null
+): List<LaunchIntentSpec> {
+    val pkg = profile.packageName
+    val pathOrUri = rawFilePath ?: shareableUriString
+    val isStandalone = meta.strategy != EmulatorLaunchMeta.STRATEGY_RETROARCH
+    val list = mutableListOf<LaunchIntentSpec>()
+
+    fun addViewFallback() {
+        list.add(
+            LaunchIntentSpec(
+                label = "ACTION_VIEW ($pkg)",
+                action = ACTION_VIEW_INTENT,
+                targetPackage = pkg,
+                dataUri = shareableUriString,
+                clearTask = isStandalone,
+                clearTop = true,
+                grantReadUriPermission = true
+            )
+        )
+        list.add(
+            LaunchIntentSpec(
+                label = "ACTION_VIEW */* ($pkg)",
+                action = ACTION_VIEW_INTENT,
+                targetPackage = pkg,
+                dataUri = shareableUriString,
+                mimeType = "*/*",
+                clearTask = isStandalone,
+                clearTop = true,
+                grantReadUriPermission = true
+            )
+        )
+    }
+
+    when (meta.strategy) {
+        EmulatorLaunchMeta.STRATEGY_RETROARCH -> {
+            val activity = profile.activityName ?: "com.retroarch.browser.retroactivity.RetroActivityFuture"
+            val configFile = "/storage/emulated/0/Android/data/$pkg/files/retroarch.cfg"
+            val corePath = meta.retroArchCore?.takeIf { it.isNotBlank() }?.let { core ->
+                "/data/user/0/$pkg/cores/${core}_libretro_android.so"
+            }
+            val directExtras = buildMap {
+                put("ROM", pathOrUri)
+                if (corePath != null) put("LIBRETRO", corePath)
+                if (retroArchConfigExists) put("CONFIGFILE", configFile)
+                put("IME", "com.android.inputmethod.latin/.LatinIME")
+            }
+            list.add(
+                LaunchIntentSpec(
+                    label = "RetroArch Direct",
+                    action = ACTION_MAIN_INTENT,
+                    componentPackage = pkg,
+                    componentClass = activity,
+                    stringExtras = directExtras,
+                    clearTask = false,
+                    clearTop = true,
+                    grantReadUriPermission = true
+                )
+            )
+            val minimalExtras = buildMap {
+                put("ROM", pathOrUri)
+                if (corePath != null) put("LIBRETRO", corePath)
+            }
+            list.add(
+                LaunchIntentSpec(
+                    label = "RetroArch Minimal",
+                    action = ACTION_MAIN_INTENT,
+                    componentPackage = pkg,
+                    componentClass = activity,
+                    stringExtras = minimalExtras,
+                    clearTask = false,
+                    clearTop = true,
+                    grantReadUriPermission = true
+                )
+            )
+            addViewFallback()
+        }
+        EmulatorLaunchMeta.STRATEGY_DOLPHIN -> {
+            val activities = listOfNotNull(
+                profile.activityName?.takeUnless { it == "org.dolphinemu.dolphinemu.ui.main.EmulationActivity" },
+                "org.dolphinemu.dolphinemu.ui.main.MainActivity"
+            ).distinct()
+            for (act in activities) {
+                list.add(
+                    LaunchIntentSpec(
+                        label = "Dolphin (${act.substringAfterLast('.')})",
+                        action = ACTION_MAIN_INTENT,
+                        componentPackage = pkg,
+                        componentClass = act,
+                        stringExtras = mapOf("AutoStartFile" to shareableUriString),
+                        clearTask = true
+                    )
+                )
+                if (!rawFilePath.isNullOrBlank() && rawFilePath != shareableUriString) {
+                    list.add(
+                        LaunchIntentSpec(
+                            label = "Dolphin Path (${act.substringAfterLast('.')})",
+                            action = ACTION_MAIN_INTENT,
+                            componentPackage = pkg,
+                            componentClass = act,
+                            stringExtras = mapOf("AutoStartFile" to rawFilePath),
+                            clearTask = true
+                        )
+                    )
+                }
+            }
+            addViewFallback()
+        }
+        EmulatorLaunchMeta.STRATEGY_DUCKSTATION -> {
+            val act = profile.activityName ?: "com.github.stenzek.duckstation.EmulationActivity"
+            if (!rawFilePath.isNullOrBlank()) {
+                list.add(
+                    LaunchIntentSpec(
+                        label = "DuckStation Path",
+                        action = ACTION_MAIN_INTENT,
+                        componentPackage = pkg,
+                        componentClass = act,
+                        stringExtras = mapOf("bootPath" to rawFilePath),
+                        booleanExtras = mapOf("resumeState" to false),
+                        clearTask = true
+                    )
+                )
+            }
+            list.add(
+                LaunchIntentSpec(
+                    label = "DuckStation URI",
+                    action = ACTION_MAIN_INTENT,
+                    componentPackage = pkg,
+                    componentClass = act,
+                    stringExtras = mapOf("bootPath" to shareableUriString),
+                    booleanExtras = mapOf("resumeState" to false),
+                    clearTask = true
+                )
+            )
+            addViewFallback()
+        }
+        EmulatorLaunchMeta.STRATEGY_AETHERSX2 -> {
+            val isArmsX2 = pkg.startsWith("com.armsx2") || pkg == "come.nanodata.armsx2"
+            if (isArmsX2) {
+                list.add(
+                    LaunchIntentSpec(
+                        label = "ARMSX2 View",
+                        action = ACTION_VIEW_INTENT,
+                        targetPackage = pkg,
+                        dataUri = shareableUriString,
+                        stringExtras = mapOf("bootPath" to pathOrUri),
+                        clearTask = true
+                    )
+                )
+            }
+            val activities = buildList {
+                profile.activityName?.takeIf { it.isNotBlank() }?.let(::add)
+                if (pkg == "xyz.aethersx2.android") {
+                    add("xyz.aethersx2.android.EmulationActivity")
+                } else {
+                    add("$pkg.EmulationActivity")
+                    add("$pkg.MainActivity")
+                }
+            }.distinct()
+            for (act in activities) {
+                if (!rawFilePath.isNullOrBlank()) {
+                    list.add(
+                        LaunchIntentSpec(
+                            label = "PS2 Path (${act.substringAfterLast('.')})",
+                            action = ACTION_MAIN_INTENT,
+                            componentPackage = pkg,
+                            componentClass = act,
+                            stringExtras = mapOf("bootPath" to rawFilePath),
+                            clearTask = true
+                        )
+                    )
+                }
+                list.add(
+                    LaunchIntentSpec(
+                        label = "PS2 (${act.substringAfterLast('.')})",
+                        action = ACTION_MAIN_INTENT,
+                        componentPackage = pkg,
+                        componentClass = act,
+                        stringExtras = mapOf("bootPath" to shareableUriString),
+                        clearTask = true
+                    )
+                )
+            }
+            addViewFallback()
+        }
+        EmulatorLaunchMeta.STRATEGY_PPSSPP -> {
+            val act = profile.activityName ?: "org.ppsspp.ppsspp.PpssppActivity"
+            list.add(
+                LaunchIntentSpec(
+                    label = "PPSSPP Direct",
+                    action = ACTION_VIEW_INTENT,
+                    componentPackage = pkg,
+                    componentClass = act,
+                    dataUri = shareableUriString,
+                    stringExtras = mapOf("org.ppsspp.ppsspp.Shortcuts" to pathOrUri),
+                    clearTask = true
+                )
+            )
+            addViewFallback()
+        }
+        EmulatorLaunchMeta.STRATEGY_MELONDS -> {
+            val act = profile.activityName ?: "me.magnum.melonds.ui.emulator.EmulatorActivity"
+            val extras = buildMap {
+                put("uri", shareableUriString)
+                if (!rawFilePath.isNullOrBlank()) put("PATH", rawFilePath)
+            }
+            list.add(
+                LaunchIntentSpec(
+                    label = "melonDS LAUNCH_ROM",
+                    action = "$pkg.LAUNCH_ROM",
+                    componentPackage = pkg,
+                    componentClass = act,
+                    dataUri = shareableUriString,
+                    stringExtras = extras,
+                    clearTask = true
+                )
+            )
+            list.add(
+                LaunchIntentSpec(
+                    label = "melonDS EmulatorActivity",
+                    action = ACTION_MAIN_INTENT,
+                    componentPackage = pkg,
+                    componentClass = act,
+                    stringExtras = extras,
+                    clearTask = true
+                )
+            )
+            list.add(
+                LaunchIntentSpec(
+                    label = "melonDS View",
+                    action = ACTION_VIEW_INTENT,
+                    componentPackage = pkg,
+                    componentClass = act,
+                    dataUri = shareableUriString,
+                    stringExtras = extras,
+                    clearTask = true
+                )
+            )
+            addViewFallback()
+        }
+        EmulatorLaunchMeta.STRATEGY_DRASTIC -> {
+            val act = profile.activityName ?: "com.dsemu.drastic.DraSticActivity"
+            list.add(
+                LaunchIntentSpec(
+                    label = "DraStic Direct",
+                    action = ACTION_MAIN_INTENT,
+                    componentPackage = pkg,
+                    componentClass = act,
+                    stringExtras = mapOf("GAMEPATH" to pathOrUri),
+                    clearTask = true
+                )
+            )
+            list.add(
+                LaunchIntentSpec(
+                    label = "DraStic View",
+                    action = ACTION_VIEW_INTENT,
+                    targetPackage = pkg,
+                    dataUri = shareableUriString,
+                    stringExtras = mapOf("GAMEPATH" to pathOrUri),
+                    clearTask = true
+                )
+            )
+            addViewFallback()
+        }
+        EmulatorLaunchMeta.STRATEGY_AZAHAR_CITRA -> {
+            val activities = buildList {
+                profile.activityName?.takeIf { it.isNotBlank() }?.let(::add)
+                if (pkg == "org.citra.emu") {
+                    add("org.citra.emu.ui.EmulationActivity")
+                } else {
+                    add("$pkg.activities.EmulationActivity")
+                    add("org.citra.citra_emu.activities.EmulationActivity")
+                }
+            }.distinct()
+            val extras = mapOf(
+                "SelectedGame" to shareableUriString,
+                "GamePath" to pathOrUri
+            )
+            for (act in activities) {
+                list.add(
+                    LaunchIntentSpec(
+                        label = "3DS (${act.substringAfterLast('.')})",
+                        action = ACTION_VIEW_INTENT,
+                        componentPackage = pkg,
+                        componentClass = act,
+                        dataUri = shareableUriString,
+                        stringExtras = extras,
+                        clearTask = true
+                    )
+                )
+                list.add(
+                    LaunchIntentSpec(
+                        label = "3DS Main (${act.substringAfterLast('.')})",
+                        action = ACTION_MAIN_INTENT,
+                        componentPackage = pkg,
+                        componentClass = act,
+                        stringExtras = extras,
+                        clearTask = true
+                    )
+                )
+            }
+            addViewFallback()
+        }
+        EmulatorLaunchMeta.STRATEGY_M64PLUS -> {
+            val act = profile.activityName ?: "paulscode.android.mupen64plusae.SplashActivity"
+            list.add(
+                LaunchIntentSpec(
+                    label = "M64Plus FZ Direct",
+                    action = ACTION_VIEW_INTENT,
+                    componentPackage = pkg,
+                    componentClass = act,
+                    dataUri = shareableUriString,
+                    stringExtras = mapOf("romPath" to pathOrUri),
+                    clearTask = true
+                )
+            )
+            addViewFallback()
+        }
+        EmulatorLaunchMeta.STRATEGY_YABA_SANSHIRO -> {
+            val act = profile.activityName ?: "org.uoyabause.android.Yabause"
+            list.add(
+                LaunchIntentSpec(
+                    label = "Yaba Sanshiro Direct",
+                    action = ACTION_MAIN_INTENT,
+                    componentPackage = pkg,
+                    componentClass = act,
+                    stringExtras = mapOf("org.uoyabause.android.FileNameEx" to pathOrUri),
+                    clearTask = true
+                )
+            )
+            addViewFallback()
+        }
+        EmulatorLaunchMeta.STRATEGY_CEMU -> {
+            val act = profile.activityName ?: "info.cemu.cemu.emulation.EmulationActivity"
+            list.add(
+                LaunchIntentSpec(
+                    label = "Cemu Direct",
+                    action = ACTION_VIEW_INTENT,
+                    componentPackage = pkg,
+                    componentClass = act,
+                    dataUri = shareableUriString,
+                    clearTask = true
+                )
+            )
+            addViewFallback()
+        }
+        EmulatorLaunchMeta.STRATEGY_SWITCH -> {
+            if (pkg.contains("kenjinx", ignoreCase = true) || pkg.contains("benjisc", ignoreCase = true)) {
+                list.add(
+                    LaunchIntentSpec(
+                        label = "Kenji-NX LAUNCH_GAME",
+                        action = "org.kenjinx.android.LAUNCH_GAME",
+                        componentPackage = pkg,
+                        componentClass = profile.activityName ?: "$pkg.MainActivity",
+                        stringExtras = mapOf("bootPath" to pathOrUri),
+                        clearTask = true
+                    )
+                )
+            }
+            val activities = listOfNotNull(
+                profile.activityName,
+                "$pkg.activities.EmulationActivity",
+                "org.yuzu.yuzu_emu.activities.EmulationActivity",
+                "$pkg.MainActivity"
+            ).distinct()
+            for (act in activities) {
+                list.add(
+                    LaunchIntentSpec(
+                        label = "Switch NFC (${act.substringAfterLast('.')})",
+                        action = ACTION_TECH_DISCOVERED,
+                        componentPackage = pkg,
+                        componentClass = act,
+                        dataUri = shareableUriString,
+                        clearTask = true
+                    )
+                )
+                list.add(
+                    LaunchIntentSpec(
+                        label = "Switch (${act.substringAfterLast('.')})",
+                        action = ACTION_VIEW_INTENT,
+                        componentPackage = pkg,
+                        componentClass = act,
+                        dataUri = shareableUriString,
+                        clearTask = true
+                    )
+                )
+            }
+            addViewFallback()
+        }
+        EmulatorLaunchMeta.STRATEGY_PIZZABOY -> {
+            val act = profile.activityName ?: "$pkg.MainActivity"
+            list.add(
+                LaunchIntentSpec(
+                    label = "Pizza Boy Direct",
+                    action = ACTION_MAIN_INTENT,
+                    componentPackage = pkg,
+                    componentClass = act,
+                    stringExtras = mapOf("rom_uri" to shareableUriString),
+                    clearTask = true
+                )
+            )
+            addViewFallback()
+        }
+        EmulatorLaunchMeta.STRATEGY_VITA3K -> {
+            if (vitaTitleId != null) {
+                list.add(
+                    LaunchIntentSpec(
+                        label = "Vita3K Shortcut",
+                        action = ACTION_MAIN_INTENT,
+                        componentPackage = pkg,
+                        componentClass = profile.activityName ?: "org.vita3k.emulator.Emulator",
+                        stringArrayExtras = mapOf("AppStartParameters" to arrayOf("-r", vitaTitleId)),
+                        attachClipData = false,
+                        clearTask = true,
+                        clearTop = true,
+                        grantReadUriPermission = false
+                    )
+                )
+            }
+            addViewFallback()
+        }
+        EmulatorLaunchMeta.STRATEGY_SCUMMVM,
+        EmulatorLaunchMeta.STRATEGY_DOSBOX -> {
+            addViewFallback()
+        }
+        EmulatorLaunchMeta.STRATEGY_CUSTOM -> {
+            list.add(
+                LaunchIntentSpec(
+                    label = "Custom Emulator",
+                    action = profile.launchAction.ifBlank { ACTION_VIEW_INTENT },
+                    targetPackage = if (profile.activityName.isNullOrBlank()) pkg else null,
+                    componentPackage = if (!profile.activityName.isNullOrBlank()) pkg else null,
+                    componentClass = profile.activityName?.takeIf { it.isNotBlank() },
+                    dataUri = if (meta.customUriExtraKey.isNullOrBlank()) shareableUriString else null,
+                    stringExtras = if (!meta.customUriExtraKey.isNullOrBlank()) {
+                        mapOf(meta.customUriExtraKey to shareableUriString)
+                    } else {
+                        emptyMap()
+                    },
+                    clearTask = true
+                )
+            )
+            addViewFallback()
+        }
+        else -> {
+            if (!profile.activityName.isNullOrBlank()) {
+                list.add(
+                    LaunchIntentSpec(
+                        label = "Explicit Activity",
+                        action = ACTION_VIEW_INTENT,
+                        componentPackage = pkg,
+                        componentClass = profile.activityName,
+                        dataUri = shareableUriString,
+                        clearTask = true
+                    )
+                )
+            }
+            addViewFallback()
+        }
+    }
+    return list
+}
+
 sealed interface EmulatorLaunchResult {
     data class Launched(val emulatorName: String, val packageName: String) : EmulatorLaunchResult
     data class OpenedAppFallback(
@@ -492,369 +981,83 @@ class EmulatorLauncher(
         val clip = runCatching {
             ClipData.newUri(context.contentResolver, title, shareableUri)
         }.getOrNull()
-        val baseFlags = Intent.FLAG_ACTIVITY_NEW_TASK or
-            Intent.FLAG_GRANT_READ_URI_PERMISSION or
-            Intent.FLAG_ACTIVITY_CLEAR_TOP
-        val pkg = profile.packageName
         val uriString = shareableUri.toString()
-        val pathOrUri = rawFilePath ?: uriString
-        val list = mutableListOf<Pair<String, Intent>>()
+        val configExists = if (meta.strategy == EmulatorLaunchMeta.STRATEGY_RETROARCH) {
+            File("/storage/emulated/0/Android/data/${profile.packageName}/files/retroarch.cfg").exists()
+        } else {
+            false
+        }
+        val pcSpec = if (meta.strategy == EmulatorLaunchMeta.STRATEGY_PC_SHORTCUT) {
+            readSmallTextFromUri(romUriString, maxBytes = 8192)
+                ?.let(ShortcutRomParser::parsePcShortcut)
+        } else {
+            null
+        }
+        val vitaTitleId = if (meta.strategy == EmulatorLaunchMeta.STRATEGY_VITA3K &&
+            (romUriString.lowercase().endsWith(".psvita") ||
+                shareableUri.lastPathSegment?.lowercase()?.endsWith(".psvita") == true)
+        ) {
+            readSmallTextFromUri(romUriString, maxBytes = 4096)
+                ?.let(ShortcutRomParser::parseVitaTitleId)
+        } else {
+            null
+        }
 
-        fun addViewFallback() {
-            list.add(
-                "ACTION_VIEW ($pkg)" to Intent(Intent.ACTION_VIEW).apply {
-                    data = shareableUri
-                    setPackage(pkg)
-                    clipData = clip
-                    addFlags(baseFlags)
-                }
-            )
-            list.add(
-                "ACTION_VIEW */* ($pkg)" to Intent(Intent.ACTION_VIEW).apply {
-                    setDataAndType(shareableUri, "*/*")
-                    setPackage(pkg)
-                    clipData = clip
-                    addFlags(baseFlags)
+        if (meta.strategy == EmulatorLaunchMeta.STRATEGY_PC_SHORTCUT) {
+            val targetPackage = pcSpec?.packageName
+                ?.takeIf { isPackageInstalled(it) }
+                ?: profile.packageName
+            val baseIntent = packageManager.getLaunchIntentForPackage(targetPackage)
+                ?: Intent(Intent.ACTION_VIEW).apply { setPackage(targetPackage) }
+            return listOf(
+                "PC Shortcut" to baseIntent.apply {
+                    pcSpec?.shortcutName?.let { putExtra("shortcut_name", it) }
+                    pcSpec?.containerId?.let { putExtra("container_id", it) }
+                    pcSpec?.steamAppId?.let { putExtra("steam_app_id", it) }
+                    pcSpec?.targetPath?.let { putExtra("target_path", it) }
+                    addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                            Intent.FLAG_ACTIVITY_CLEAR_TASK or
+                            Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
                 }
             )
         }
 
-        when (meta.strategy) {
-            EmulatorLaunchMeta.STRATEGY_RETROARCH -> {
-                val activity = profile.activityName ?: "com.retroarch.browser.retroactivity.RetroActivityFuture"
-                val configFile = "/storage/emulated/0/Android/data/$pkg/files/retroarch.cfg"
-                val corePath = meta.retroArchCore?.takeIf { it.isNotBlank() }?.let { core ->
-                    "/data/user/0/$pkg/cores/${core}_libretro_android.so"
+        val specs = buildCandidateIntentSpecs(
+            profile = profile,
+            meta = meta,
+            shareableUriString = uriString,
+            rawFilePath = rawFilePath,
+            retroArchConfigExists = configExists,
+            vitaTitleId = vitaTitleId
+        )
+        return specs.map { spec ->
+            spec.label to Intent(spec.action).apply {
+                if (spec.componentPackage != null && spec.componentClass != null) {
+                    component = ComponentName(spec.componentPackage, spec.componentClass)
+                } else if (spec.targetPackage != null) {
+                    setPackage(spec.targetPackage)
                 }
-                list.add(
-                    "RetroArch Direct" to Intent(Intent.ACTION_MAIN).apply {
-                        component = ComponentName(pkg, activity)
-                        putExtra("ROM", pathOrUri)
-                        if (corePath != null) putExtra("LIBRETRO", corePath)
-                        if (File(configFile).exists()) putExtra("CONFIGFILE", configFile)
-                        putExtra("IME", "com.android.inputmethod.latin/.LatinIME")
-                        clipData = clip
-                        addFlags(baseFlags)
-                    }
-                )
-                list.add(
-                    "RetroArch Minimal" to Intent(Intent.ACTION_MAIN).apply {
-                        component = ComponentName(pkg, activity)
-                        putExtra("ROM", pathOrUri)
-                        if (corePath != null) putExtra("LIBRETRO", corePath)
-                        clipData = clip
-                        addFlags(baseFlags)
-                    }
-                )
-                addViewFallback()
-            }
-            EmulatorLaunchMeta.STRATEGY_DOLPHIN -> {
-                val activities = listOfNotNull(
-                    profile.activityName,
-                    "org.dolphinemu.dolphinemu.ui.main.EmulationActivity",
-                    "org.dolphinemu.dolphinemu.ui.main.MainActivity"
-                ).distinct()
-                for (act in activities) {
-                    list.add(
-                        "Dolphin (${act.substringAfterLast('.')})" to Intent(Intent.ACTION_MAIN).apply {
-                            component = ComponentName(pkg, act)
-                            putExtra("AutoStartFile", uriString)
-                            clipData = clip
-                            addFlags(baseFlags)
-                        }
-                    )
-                    if (!rawFilePath.isNullOrBlank() && rawFilePath != uriString) {
-                        list.add(
-                            "Dolphin Path (${act.substringAfterLast('.')})" to Intent(Intent.ACTION_MAIN).apply {
-                                component = ComponentName(pkg, act)
-                                putExtra("AutoStartFile", rawFilePath)
-                                clipData = clip
-                                addFlags(baseFlags)
-                            }
-                        )
-                    }
+                if (spec.dataUri != null && spec.mimeType != null) {
+                    setDataAndType(Uri.parse(spec.dataUri), spec.mimeType)
+                } else if (spec.dataUri != null) {
+                    data = Uri.parse(spec.dataUri)
                 }
-                addViewFallback()
-            }
-            EmulatorLaunchMeta.STRATEGY_DUCKSTATION -> {
-                val act = profile.activityName ?: "com.github.stenzek.duckstation.EmulationActivity"
-                list.add(
-                    "DuckStation URI" to Intent(Intent.ACTION_MAIN).apply {
-                        component = ComponentName(pkg, act)
-                        putExtra("bootPath", uriString)
-                        clipData = clip
-                        addFlags(baseFlags)
-                    }
-                )
-                if (!rawFilePath.isNullOrBlank()) {
-                    list.add(
-                        "DuckStation Path" to Intent(Intent.ACTION_MAIN).apply {
-                            component = ComponentName(pkg, act)
-                            putExtra("bootPath", rawFilePath)
-                            clipData = clip
-                            addFlags(baseFlags)
-                        }
-                    )
+                spec.stringExtras.forEach { (k, v) -> putExtra(k, v) }
+                spec.booleanExtras.forEach { (k, v) -> putExtra(k, v) }
+                spec.stringArrayExtras.forEach { (k, v) -> putExtra(k, v) }
+                if (spec.attachClipData) {
+                    clipData = clip
                 }
-                addViewFallback()
-            }
-            EmulatorLaunchMeta.STRATEGY_AETHERSX2 -> {
-                val activities = buildList {
-                    profile.activityName?.takeIf { it.isNotBlank() }?.let(::add)
-                    if (pkg == "xyz.aethersx2.android") {
-                        add("xyz.aethersx2.android.EmulationActivity")
-                    } else {
-                        add("$pkg.EmulationActivity")
-                        add("$pkg.MainActivity")
-                    }
-                }.distinct()
-                for (act in activities) {
-                    list.add(
-                        "PS2 (${act.substringAfterLast('.')})" to Intent(Intent.ACTION_MAIN).apply {
-                            component = ComponentName(pkg, act)
-                            putExtra("bootPath", uriString)
-                            clipData = clip
-                            addFlags(baseFlags)
-                        }
-                    )
-                    if (!rawFilePath.isNullOrBlank()) {
-                        list.add(
-                            "PS2 Path (${act.substringAfterLast('.')})" to Intent(Intent.ACTION_MAIN).apply {
-                                component = ComponentName(pkg, act)
-                                putExtra("bootPath", rawFilePath)
-                                clipData = clip
-                                addFlags(baseFlags)
-                            }
-                        )
-                    }
-                }
-                addViewFallback()
-            }
-            EmulatorLaunchMeta.STRATEGY_PPSSPP -> {
-                val act = profile.activityName ?: "org.ppsspp.ppsspp.PpssppActivity"
-                list.add(
-                    "PPSSPP Direct" to Intent(Intent.ACTION_VIEW).apply {
-                        component = ComponentName(pkg, act)
-                        data = shareableUri
-                        putExtra("org.ppsspp.ppsspp.Shortcuts", pathOrUri)
-                        clipData = clip
-                        addFlags(baseFlags)
-                    }
-                )
-                addViewFallback()
-            }
-            EmulatorLaunchMeta.STRATEGY_MELONDS -> {
-                val act = profile.activityName ?: "me.magnum.melonds.ui.emulator.EmulatorActivity"
-                list.add(
-                    "melonDS EmulatorActivity" to Intent(Intent.ACTION_MAIN).apply {
-                        component = ComponentName(pkg, act)
-                        putExtra("uri", uriString)
-                        if (!rawFilePath.isNullOrBlank()) putExtra("PATH", rawFilePath)
-                        clipData = clip
-                        addFlags(baseFlags)
-                    }
-                )
-                list.add(
-                    "melonDS View" to Intent(Intent.ACTION_VIEW).apply {
-                        component = ComponentName(pkg, act)
-                        data = shareableUri
-                        putExtra("uri", uriString)
-                        if (!rawFilePath.isNullOrBlank()) putExtra("PATH", rawFilePath)
-                        clipData = clip
-                        addFlags(baseFlags)
-                    }
-                )
-                addViewFallback()
-            }
-            EmulatorLaunchMeta.STRATEGY_DRASTIC -> {
-                val act = profile.activityName ?: "com.dsemu.drastic.DraSticActivity"
-                list.add(
-                    "DraStic Direct" to Intent(Intent.ACTION_MAIN).apply {
-                        component = ComponentName(pkg, act)
-                        putExtra("GAMEPATH", pathOrUri)
-                        clipData = clip
-                        addFlags(baseFlags)
-                    }
-                )
-                list.add(
-                    "DraStic View" to Intent(Intent.ACTION_VIEW).apply {
-                        setPackage(pkg)
-                        putExtra("GAMEPATH", pathOrUri)
-                        data = shareableUri
-                        clipData = clip
-                        addFlags(baseFlags)
-                    }
-                )
-                addViewFallback()
-            }
-            EmulatorLaunchMeta.STRATEGY_AZAHAR_CITRA -> {
-                val activities = buildList {
-                    profile.activityName?.takeIf { it.isNotBlank() }?.let(::add)
-                    if (pkg == "org.citra.emu") {
-                        add("org.citra.emu.ui.EmulationActivity")
-                    } else {
-                        add("$pkg.activities.EmulationActivity")
-                        add("org.citra.citra_emu.activities.EmulationActivity")
-                    }
-                }.distinct()
-                for (act in activities) {
-                    list.add(
-                        "3DS (${act.substringAfterLast('.')})" to Intent(Intent.ACTION_VIEW).apply {
-                            component = ComponentName(pkg, act)
-                            data = shareableUri
-                            putExtra("SelectedGame", uriString)
-                            putExtra("GamePath", pathOrUri)
-                            clipData = clip
-                            addFlags(baseFlags)
-                        }
-                    )
-                    list.add(
-                        "3DS Main (${act.substringAfterLast('.')})" to Intent(Intent.ACTION_MAIN).apply {
-                            component = ComponentName(pkg, act)
-                            putExtra("SelectedGame", uriString)
-                            putExtra("GamePath", pathOrUri)
-                            clipData = clip
-                            addFlags(baseFlags)
-                        }
-                    )
-                }
-                addViewFallback()
-            }
-            EmulatorLaunchMeta.STRATEGY_M64PLUS -> {
-                val act = profile.activityName ?: "paulscode.android.mupen64plusae.SplashActivity"
-                list.add(
-                    "M64Plus FZ Direct" to Intent(Intent.ACTION_VIEW).apply {
-                        component = ComponentName(pkg, act)
-                        data = shareableUri
-                        putExtra("romPath", pathOrUri)
-                        clipData = clip
-                        addFlags(baseFlags)
-                    }
-                )
-                addViewFallback()
-            }
-            EmulatorLaunchMeta.STRATEGY_YABA_SANSHIRO -> {
-                val act = profile.activityName ?: "org.uoyabause.android.Yabause"
-                list.add(
-                    "Yaba Sanshiro Direct" to Intent(Intent.ACTION_MAIN).apply {
-                        component = ComponentName(pkg, act)
-                        putExtra("org.uoyabause.android.FileNameEx", pathOrUri)
-                        clipData = clip
-                        addFlags(baseFlags)
-                    }
-                )
-                addViewFallback()
-            }
-            EmulatorLaunchMeta.STRATEGY_CEMU -> {
-                val act = profile.activityName ?: "info.cemu.cemu.emulation.EmulationActivity"
-                list.add(
-                    "Cemu Direct" to Intent(Intent.ACTION_VIEW).apply {
-                        component = ComponentName(pkg, act)
-                        data = shareableUri
-                        clipData = clip
-                        addFlags(baseFlags)
-                    }
-                )
-                addViewFallback()
-            }
-            EmulatorLaunchMeta.STRATEGY_SWITCH -> {
-                val activities = listOfNotNull(
-                    profile.activityName,
-                    "$pkg.activities.EmulationActivity",
-                    "org.yuzu.yuzu_emu.activities.EmulationActivity",
-                    "$pkg.MainActivity"
-                ).distinct()
-                for (act in activities) {
-                    list.add(
-                        "Switch (${act.substringAfterLast('.')})" to Intent(Intent.ACTION_VIEW).apply {
-                            component = ComponentName(pkg, act)
-                            data = shareableUri
-                            clipData = clip
-                            addFlags(baseFlags)
-                        }
-                    )
-                }
-                addViewFallback()
-            }
-            EmulatorLaunchMeta.STRATEGY_VITA3K -> {
-                val isVitaShortcut = romUriString.lowercase().endsWith(".psvita") ||
-                    shareableUri.lastPathSegment?.lowercase()?.endsWith(".psvita") == true
-                val titleId = if (isVitaShortcut) {
-                    readSmallTextFromUri(romUriString, maxBytes = 4096)
-                        ?.let(ShortcutRomParser::parseVitaTitleId)
-                } else {
-                    null
-                }
-                if (titleId != null) {
-                    list.add(
-                        "Vita3K Shortcut" to Intent(Intent.ACTION_MAIN).apply {
-                            component = ComponentName(
-                                pkg,
-                                profile.activityName ?: "org.vita3k.emulator.Emulator"
-                            )
-                            putExtra("AppStartParameters", arrayOf("-r", titleId))
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                    )
-                }
-                addViewFallback()
-            }
-            EmulatorLaunchMeta.STRATEGY_PC_SHORTCUT -> {
-                val spec = readSmallTextFromUri(romUriString, maxBytes = 8192)
-                    ?.let(ShortcutRomParser::parsePcShortcut)
-                val targetPackage = spec?.packageName
-                    ?.takeIf { isPackageInstalled(it) }
-                    ?: pkg
-                val baseIntent = packageManager.getLaunchIntentForPackage(targetPackage)
-                    ?: Intent(Intent.ACTION_VIEW).apply { setPackage(targetPackage) }
-                list.add(
-                    "PC Shortcut" to baseIntent.apply {
-                        spec?.shortcutName?.let { putExtra("shortcut_name", it) }
-                        spec?.containerId?.let { putExtra("container_id", it) }
-                        spec?.steamAppId?.let { putExtra("steam_app_id", it) }
-                        spec?.targetPath?.let { putExtra("target_path", it) }
-                        addFlags(baseFlags)
-                    }
-                )
-            }
-            EmulatorLaunchMeta.STRATEGY_SCUMMVM,
-            EmulatorLaunchMeta.STRATEGY_DOSBOX -> {
-                addViewFallback()
-            }
-            EmulatorLaunchMeta.STRATEGY_CUSTOM -> {
-                list.add(
-                    "Custom Emulator" to Intent(profile.launchAction.ifBlank { Intent.ACTION_VIEW }).apply {
-                        if (!profile.activityName.isNullOrBlank()) {
-                            component = ComponentName(pkg, profile.activityName)
-                        } else {
-                            setPackage(pkg)
-                        }
-                        if (!meta.customUriExtraKey.isNullOrBlank()) {
-                            putExtra(meta.customUriExtraKey, uriString)
-                        } else {
-                            data = shareableUri
-                        }
-                        clipData = clip
-                        addFlags(baseFlags)
-                    }
-                )
-                addViewFallback()
-            }
-            else -> {
-                if (!profile.activityName.isNullOrBlank()) {
-                    list.add(
-                        "Explicit Activity" to Intent(Intent.ACTION_VIEW).apply {
-                            component = ComponentName(pkg, profile.activityName)
-                            data = shareableUri
-                            clipData = clip
-                            addFlags(baseFlags)
-                        }
-                    )
-                }
-                addViewFallback()
+                var flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                if (spec.clearTask) flags = flags or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                if (spec.clearTop) flags = flags or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                if (spec.grantReadUriPermission) flags = flags or Intent.FLAG_GRANT_READ_URI_PERMISSION
+                addFlags(flags)
             }
         }
-        return list
     }
 
     private fun grantUriSafely(packageName: String, uri: Uri) {

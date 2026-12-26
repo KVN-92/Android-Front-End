@@ -80,11 +80,13 @@ class AppContainer(context: Context) {
         romHashCalculator = romHashCalculator,
         onRomHashComputed = { gameId, md5 -> database.gameDao().setRomMd5Hash(gameId, md5) }
     )
+    val dualScreenEngine = DualScreenEngine(appContext)
     val appUpdater = GitHubAppUpdater(
         context = appContext,
         httpClient = httpClient,
         preferencesDataSource = preferencesDataSource,
-        appStorageManager = appStorageManager
+        appStorageManager = appStorageManager,
+        targetDisplayIdProvider = { dualScreenEngine.resolvePrimaryTopDisplayId() }
     )
     val rommClient = HttpRommClient(
         context = appContext,
@@ -113,7 +115,6 @@ class AppContainer(context: Context) {
     val haptics = HapticFeedbackController(appContext)
     val inputRouter = ControllerInputRouter()
     val systemBridge = AndroidSystemBridge(appContext)
-    val dualScreenEngine = DualScreenEngine(appContext)
     val guideDocumentLoader = GuideDocumentLoader(appContext, appStorageManager, preferencesDataSource)
     val videoSnapResolver = VideoSnapResolver(appContext, appStorageManager, preferencesDataSource)
     val ambientBgmController = AmbientBgmController(
@@ -153,11 +154,21 @@ class AppContainer(context: Context) {
         backupManager = backupManager
     )
 
+    val consoleKeyboardController = com.kvn92.androidfrontend.viewmodel.ConsoleKeyboardController(
+        onTick = haptics::tick,
+        onConfirm = haptics::confirm,
+        onBack = haptics::back,
+        onBoundary = haptics::boundaryThud,
+        readClipboardText = systemBridge::readClipboardText,
+        onKeyboardOpened = { companionViewModel.wakeCompanionScreen() }
+    )
+
     val sessionCoordinator = LauncherSessionCoordinator(
         inputRouter = inputRouter,
         haptics = haptics,
         systemBridge = systemBridge,
-        scope = appScope
+        scope = appScope,
+        keyboardController = consoleKeyboardController
     )
 
     val romDownloadQueueManager = RomDownloadQueueManager(

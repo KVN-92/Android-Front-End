@@ -71,7 +71,8 @@ fun GameBoxArtCard(
     footerHeight: Dp = 44.dp,
     tileHeight: Dp = artHeight + footerHeight,
     hasRetroAchievements: Boolean = false,
-    raVerificationStatus: RaHashVerificationStatus? = null
+    raVerificationStatus: RaHashVerificationStatus? = null,
+    consoleBadgeText: String? = null
 ) {
     val style = ConsolePlatformPalette.forConsoleId(game.consoleId)
     val theme = LocalConsoleTheme.current
@@ -210,9 +211,9 @@ fun GameBoxArtCard(
                         .align(Alignment.TopEnd)
                         .padding(5.dp)
                         .size(20.dp)
-                        .clip(CircleShape)
+                        .clip(ConsolePlateShapes.Badge)
                         .background(if (isBatchSelected) LauncherColors.StatusGreen else Color.Black.copy(alpha = 0.72f))
-                        .border(1.dp, if (isBatchSelected) LauncherColors.StatusGreen else theme.glassBorder, CircleShape),
+                        .border(1.dp, if (isBatchSelected) LauncherColors.StatusGreen else theme.glassBorder, ConsolePlateShapes.Badge),
                     contentAlignment = Alignment.Center
                 ) {
                     if (isBatchSelected) {
@@ -235,31 +236,59 @@ fun GameBoxArtCard(
                 )
             }
 
-            // Corner 3 — Bottom-Left: Multi-disc stack pip
-            if (discCount >= 2) {
+            // Corner 3 — Bottom-Left: Multi-disc stack pip and optional multi-console tag
+            if (discCount >= 2 || !consoleBadgeText.isNullOrBlank()) {
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
-                        .padding(5.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(Color.Black.copy(alpha = 0.74f))
-                        .border(0.8.dp, style.primaryAccent.copy(alpha = 0.65f), RoundedCornerShape(999.dp))
-                        .padding(horizontal = 5.dp, vertical = 2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        .padding(5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Album,
-                        contentDescription = "Multi-disc",
-                        tint = style.primaryAccent,
-                        modifier = Modifier.size(10.dp)
-                    )
-                    Text(
-                        text = "$discCount",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, fontWeight = FontWeight.Bold),
-                        color = style.primaryAccent,
-                        maxLines = 1
-                    )
+                    if (!consoleBadgeText.isNullOrBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .clip(ConsolePlateShapes.Badge)
+                                .background(Color.Black.copy(alpha = 0.80f))
+                                .border(0.8.dp, style.primaryAccent.copy(alpha = 0.72f), ConsolePlateShapes.Badge)
+                                .padding(horizontal = 5.dp, vertical = 1.5.dp)
+                        ) {
+                            Text(
+                                text = consoleBadgeText,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 8.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = 0.4.sp
+                                ),
+                                color = style.primaryAccent,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    if (discCount >= 2) {
+                        Row(
+                            modifier = Modifier
+                                .clip(ConsolePlateShapes.Badge)
+                                .background(Color.Black.copy(alpha = 0.74f))
+                                .border(0.8.dp, style.primaryAccent.copy(alpha = 0.65f), ConsolePlateShapes.Badge)
+                                .padding(horizontal = 5.dp, vertical = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Album,
+                                contentDescription = "Multi-disc",
+                                tint = style.primaryAccent,
+                                modifier = Modifier.size(10.dp)
+                            )
+                            Text(
+                                text = "$discCount",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, fontWeight = FontWeight.Bold),
+                                color = style.primaryAccent,
+                                maxLines = 1
+                            )
+                        }
+                    }
                 }
             }
 
@@ -310,9 +339,9 @@ private fun CornerIconPip(
     Box(
         modifier = modifier
             .size(19.dp)
-            .clip(CircleShape)
+            .clip(ConsolePlateShapes.Badge)
             .background(Color.Black.copy(alpha = 0.72f))
-            .border(0.8.dp, tint.copy(alpha = 0.68f), CircleShape),
+            .border(0.8.dp, tint.copy(alpha = 0.68f), ConsolePlateShapes.Badge),
         contentAlignment = Alignment.Center
     ) {
         Icon(

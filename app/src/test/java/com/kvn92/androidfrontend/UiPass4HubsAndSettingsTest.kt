@@ -56,7 +56,7 @@ class UiPass4HubsAndSettingsTest {
         assertTrue(allSections.all { it.rows.isNotEmpty() })
 
         val flattened = SettingsCategory.entries.flatMap { it.rows }
-        assertEquals(45, SettingsRow.entries.size)
+        assertEquals(49, SettingsRow.entries.size)
         assertEquals(SettingsRow.entries.size, flattened.size)
         assertEquals(flattened.size, flattened.toSet().size)
         assertEquals(SettingsRow.entries.toSet(), flattened.toSet())
@@ -69,7 +69,15 @@ class UiPass4HubsAndSettingsTest {
             assertTrue("Expected $row in ${section.id.name}", row in section.rows)
         }
 
-        // Verify relocated settings
+        // Verify relocated & newly added settings
+        assertEquals(SettingsCategory.LIBRARY_EMULATORS, SettingsCategory.categoryForRow(SettingsRow.SHOW_LIBRARY_ALL_FOLDER))
+        assertEquals(SettingsSubSectionId.LIBRARY_FOLDERS, SettingsCategory.subSectionForRow(SettingsRow.SHOW_LIBRARY_ALL_FOLDER).id)
+        assertEquals(SettingsCategory.LIBRARY_EMULATORS, SettingsCategory.categoryForRow(SettingsRow.SHOW_LIBRARY_RECENT_FOLDER))
+        assertEquals(SettingsSubSectionId.LIBRARY_FOLDERS, SettingsCategory.subSectionForRow(SettingsRow.SHOW_LIBRARY_RECENT_FOLDER).id)
+        assertEquals(SettingsCategory.LIBRARY_EMULATORS, SettingsCategory.categoryForRow(SettingsRow.SHOW_LIBRARY_FAVOURITES_FOLDER))
+        assertEquals(SettingsSubSectionId.LIBRARY_FOLDERS, SettingsCategory.subSectionForRow(SettingsRow.SHOW_LIBRARY_FAVOURITES_FOLDER).id)
+        assertEquals(SettingsCategory.LIBRARY_EMULATORS, SettingsCategory.categoryForRow(SettingsRow.CREATE_CUSTOM_COLLECTION))
+        assertEquals(SettingsSubSectionId.LIBRARY_FOLDERS, SettingsCategory.subSectionForRow(SettingsRow.CREATE_CUSTOM_COLLECTION).id)
         assertEquals(SettingsCategory.DISPLAY_CONTROLS, SettingsCategory.categoryForRow(SettingsRow.HAPTICS))
         assertEquals(SettingsSubSectionId.CONTROLLER_HAPTICS, SettingsCategory.subSectionForRow(SettingsRow.HAPTICS).id)
         assertEquals(SettingsCategory.CLOUD_SERVICES, SettingsCategory.categoryForRow(SettingsRow.SCREENSCRAPER_ACCOUNT))
@@ -452,5 +460,52 @@ class UiPass4HubsAndSettingsTest {
         )
         assertFalse(SettingsUiState().hasOpenModal)
         assertTrue(SettingsUiState(pendingFolderResetRow = SettingsRow.ROM_FOLDER).hasOpenModal)
+    }
+
+    @Test
+    fun computeGlidingRailMainXGlidesToCenterAndPreventsTrailingOverlap() {
+        // Flush-left at rest
+        assertEquals(
+            0,
+            com.kvn92.androidfrontend.ui.components.computeGlidingRailMainX(
+                containerWidth = 300,
+                mainWidth = 100,
+                trailingWidth = 0,
+                trailingGapPx = 8,
+                centerProgress = 0f
+            )
+        )
+        // Dead center when highlighted with no trailing badge
+        assertEquals(
+            100,
+            com.kvn92.androidfrontend.ui.components.computeGlidingRailMainX(
+                containerWidth = 300,
+                mainWidth = 100,
+                trailingWidth = 0,
+                trailingGapPx = 8,
+                centerProgress = 1f
+            )
+        )
+        // Smooth halfway interpolation
+        assertEquals(
+            50,
+            com.kvn92.androidfrontend.ui.components.computeGlidingRailMainX(
+                containerWidth = 300,
+                mainWidth = 100,
+                trailingWidth = 0,
+                trailingGapPx = 8,
+                centerProgress = 0.5f
+            )
+        )
+        // Tight container with trailing badge clamps so mainContent never overlaps trailingContent
+        val clampedX = com.kvn92.androidfrontend.ui.components.computeGlidingRailMainX(
+            containerWidth = 220,
+            mainWidth = 120,
+            trailingWidth = 60,
+            trailingGapPx = 8,
+            centerProgress = 1f
+        )
+        assertEquals(32, clampedX)
+        assertTrue(clampedX + 120 + 8 <= 220 - 60)
     }
 }

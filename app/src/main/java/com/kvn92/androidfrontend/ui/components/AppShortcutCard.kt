@@ -266,7 +266,7 @@ fun AppShortcutCard(
                     )
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
+                            .clip(ConsolePlateShapes.Badge)
                             .background(
                                 when {
                                     appInfo.shortcut.isPinnedToHome -> LauncherColors.AccentAmber.copy(alpha = 0.18f)

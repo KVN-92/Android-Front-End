@@ -66,6 +66,7 @@ import com.kvn92.androidfrontend.data.model.RaAchievementType
 import com.kvn92.androidfrontend.data.model.RecentRaGame
 import com.kvn92.androidfrontend.data.model.TrophyRoomTab
 import com.kvn92.androidfrontend.ui.components.ConsoleActionPillButton
+import com.kvn92.androidfrontend.ui.components.ConsolePlateShapes
 import com.kvn92.androidfrontend.ui.components.ConsoleHardwareEmblem
 import com.kvn92.androidfrontend.ui.components.ConsoleLazyColumnScrollbar
 import com.kvn92.androidfrontend.ui.components.ConsolePulsingLoader
@@ -215,9 +216,9 @@ private fun RetroAchievementsTrophyRoomPage(
                     Row(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(999.dp))
+                            .clip(ConsolePlateShapes.Control)
                             .background(accent.copy(alpha = 0.20f))
-                            .border(1.dp, accent.copy(alpha = 0.7f), RoundedCornerShape(999.dp))
+                            .border(1.dp, accent.copy(alpha = 0.7f), ConsolePlateShapes.Control)
                             .consoleClickable(onClick = onRefreshClick)
                             .padding(horizontal = 12.dp, vertical = 6.dp)
                             .testTag("ra_refresh_profile_button"),
@@ -239,9 +240,9 @@ private fun RetroAchievementsTrophyRoomPage(
                     Row(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(999.dp))
+                            .clip(ConsolePlateShapes.Control)
                             .background(accent.copy(alpha = 0.22f))
-                            .border(1.dp, accent, RoundedCornerShape(999.dp))
+                            .border(1.dp, accent, ConsolePlateShapes.Control)
                             .consoleClickable(onClick = onOpenSettings)
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -902,12 +903,12 @@ private fun RetroAchievementsChecklistPage(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .heightIn(min = 36.dp)
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(ConsolePlateShapes.Chip)
                             .background(if (selected) pillAccent.copy(alpha = 0.24f) else theme.backgroundElevated)
                             .border(
                                 if (selected) 1.25.dp else 1.dp,
                                 if (selected) pillAccent.copy(alpha = 0.85f) else theme.glassBorder,
-                                RoundedCornerShape(8.dp)
+                                ConsolePlateShapes.Chip
                             )
                             .consoleClickable { onSelectFilter(filter) }
                             .padding(horizontal = 11.dp, vertical = 6.dp)
@@ -1180,9 +1181,9 @@ private fun RaSmallPill(
 ) {
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(5.dp))
+            .clip(ConsolePlateShapes.Badge)
             .background(color.copy(alpha = 0.16f))
-            .border(0.8.dp, color.copy(alpha = 0.62f), RoundedCornerShape(5.dp))
+            .border(0.8.dp, color.copy(alpha = 0.62f), ConsolePlateShapes.Badge)
             .padding(horizontal = 5.dp, vertical = 1.dp)
     ) {
         Text(

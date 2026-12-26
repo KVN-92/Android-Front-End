@@ -47,6 +47,7 @@ import com.kvn92.androidfrontend.data.model.GameStorageSource
 import com.kvn92.androidfrontend.data.remote.impl.RommDownloadState
 import com.kvn92.androidfrontend.data.remote.impl.UpdateFlowState
 import com.kvn92.androidfrontend.ui.components.ConsoleHardwareEmblem
+import com.kvn92.androidfrontend.ui.components.ConsolePlateShapes
 import com.kvn92.androidfrontend.ui.components.ConsoleLazyColumnScrollbar
 import com.kvn92.androidfrontend.ui.components.ConsoleSegmentedBar
 import com.kvn92.androidfrontend.ui.components.FocusFrame
@@ -427,9 +428,9 @@ private fun QueueToolbarChip(
 ) {
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(999.dp))
+            .clip(ConsolePlateShapes.Chip)
             .background(tint.copy(alpha = 0.14f))
-            .border(1.dp, tint.copy(alpha = 0.5f), RoundedCornerShape(999.dp))
+            .border(1.dp, tint.copy(alpha = 0.5f), ConsolePlateShapes.Chip)
             .consoleClickable(onClick = onClick)
             .padding(horizontal = 9.dp, vertical = 3.dp)
     ) {
@@ -536,9 +537,9 @@ private fun DownloadQueueRowCard(
                             Box(
                                 modifier = Modifier
                                     .size(28.dp)
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .clip(ConsolePlateShapes.Chip)
                                     .background(accent.copy(alpha = 0.18f))
-                                    .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                                    .border(1.dp, accent.copy(alpha = 0.55f), ConsolePlateShapes.Chip)
                                     .consoleClickable(onClick = onToggle),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -547,9 +548,9 @@ private fun DownloadQueueRowCard(
                         } else {
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(999.dp))
+                                    .clip(ConsolePlateShapes.Badge)
                                     .background(accent.copy(alpha = 0.16f))
-                                    .border(1.dp, accent.copy(alpha = 0.5f), RoundedCornerShape(999.dp))
+                                    .border(1.dp, accent.copy(alpha = 0.5f), ConsolePlateShapes.Badge)
                                     .padding(horizontal = 8.dp, vertical = 2.dp)
                             ) {
                                 Text("Saved", style = MaterialTheme.typography.labelSmall, color = accent)
@@ -558,9 +559,9 @@ private fun DownloadQueueRowCard(
                         Box(
                             modifier = Modifier
                                 .size(28.dp)
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(ConsolePlateShapes.Chip)
                                 .background(theme.surfaceVariant)
-                                .border(1.dp, theme.glassBorder, RoundedCornerShape(8.dp))
+                                .border(1.dp, theme.glassBorder, ConsolePlateShapes.Chip)
                                 .consoleClickable(onClick = onCancel),
                             contentAlignment = Alignment.Center
                         ) {
@@ -645,9 +646,9 @@ private fun TransferCard(
                 }
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
+                        .clip(ConsolePlateShapes.Badge)
                         .background(accent.copy(alpha = 0.16f))
-                        .border(1.dp, accent.copy(alpha = 0.5f), RoundedCornerShape(999.dp))
+                        .border(1.dp, accent.copy(alpha = 0.5f), ConsolePlateShapes.Badge)
                         .padding(horizontal = 9.dp, vertical = 3.dp)
                 ) {
                     Text(

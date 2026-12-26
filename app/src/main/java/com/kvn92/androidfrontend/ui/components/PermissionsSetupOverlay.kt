@@ -99,9 +99,9 @@ fun PermissionsSetupOverlay(
                 ) {
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
+                            .clip(ConsolePlateShapes.Chip)
                             .background(readyColor.copy(alpha = 0.16f))
-                            .border(1.dp, readyColor.copy(alpha = 0.65f), RoundedCornerShape(999.dp))
+                            .border(1.dp, readyColor.copy(alpha = 0.65f), ConsolePlateShapes.Chip)
                             .padding(horizontal = 10.dp, vertical = 5.dp),
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -219,7 +219,7 @@ fun PermissionsSetupOverlay(
             FocusFrame(
                 focused = continueFocused,
                 onClick = onDismiss,
-                cornerRadius = 999.dp,
+                chamferSize = 6.dp,
                 accentColor = if (snapshot.allEssentialGranted) LauncherColors.StatusGreen else accent,
                 surfaceColor = if (continueFocused) accent.copy(alpha = 0.24f) else theme.surface,
                 focusedScale = 1.03f,
@@ -299,9 +299,9 @@ private fun PermissionRowCard(
             Box(
                 modifier = Modifier
                     .size(24.dp)
-                    .clip(CircleShape)
+                    .clip(ConsolePlateShapes.Badge)
                     .background(statusColor.copy(alpha = if (item.granted) 0.22f else 0.12f))
-                    .border(1.dp, statusColor.copy(alpha = 0.72f), CircleShape),
+                    .border(1.dp, statusColor.copy(alpha = 0.72f), ConsolePlateShapes.Badge),
                 contentAlignment = Alignment.Center
             ) {
                 if (item.granted) {

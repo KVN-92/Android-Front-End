@@ -25,7 +25,23 @@ fun ConsoleHardwareEmblem(
     secondaryAccent: Color = primaryAccent,
     strokeAlpha: Float = 0.82f
 ) {
-    val silhouette = ConsoleHardwareSilhouette.forConsoleId(consoleId)
+    ConsoleSilhouetteEmblem(
+        silhouette = ConsoleHardwareSilhouette.forConsoleId(consoleId),
+        primaryAccent = primaryAccent,
+        modifier = modifier,
+        secondaryAccent = secondaryAccent,
+        strokeAlpha = strokeAlpha
+    )
+}
+
+@Composable
+fun ConsoleSilhouetteEmblem(
+    silhouette: ConsoleHardwareSilhouette,
+    primaryAccent: Color,
+    modifier: Modifier = Modifier,
+    secondaryAccent: Color = primaryAccent,
+    strokeAlpha: Float = 0.82f
+) {
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
@@ -50,6 +66,10 @@ fun ConsoleHardwareEmblem(
             ConsoleHardwareSilhouette.ARCADE_CABINET -> drawArcadeCabinet(w, h, main, sub, fill, stroke, lineW)
             ConsoleHardwareSilhouette.RETRO_HOME_COMPUTER -> drawRetroHomeComputer(w, h, main, sub, fill, stroke, lineW)
             ConsoleHardwareSilhouette.STEREO_VISOR -> drawStereoVisor(w, h, main, sub, fill, stroke, lineW)
+            ConsoleHardwareSilhouette.LIBRARY_VAULT -> drawLibraryVault(w, h, main, sub, fill, stroke, lineW)
+            ConsoleHardwareSilhouette.CHRONO_DIAL -> drawChronoDial(w, h, main, sub, fill, stroke, lineW)
+            ConsoleHardwareSilhouette.FAVOURITE_CREST -> drawFavouriteCrest(w, h, main, sub, fill, stroke, lineW)
+            ConsoleHardwareSilhouette.COLLECTION_BINDER -> drawCollectionBinder(w, h, main, sub, fill, stroke, lineW)
         }
     }
 }
@@ -292,4 +312,69 @@ private fun DrawScope.drawStereoVisor(w: Float, h: Float, main: Color, sub: Colo
     drawLine(main, Offset(w * 0.50f, h * 0.54f), Offset(w * 0.50f, h * 0.74f), strokeWidth = lw * 1.1f)
     drawLine(main, Offset(w * 0.50f, h * 0.72f), Offset(w * 0.30f, h * 0.88f), strokeWidth = lw * 1.0f)
     drawLine(main, Offset(w * 0.50f, h * 0.72f), Offset(w * 0.70f, h * 0.88f), strokeWidth = lw * 1.0f)
+}
+
+private fun DrawScope.drawLibraryVault(w: Float, h: Float, main: Color, sub: Color, fill: Color, stroke: Stroke, lw: Float) {
+    // 2x2 chamfered vault grid representing all games in one shelf
+    val gapX = w * 0.06f
+    val gapY = h * 0.10f
+    val cellW = w * 0.30f
+    val cellH = h * 0.30f
+    val startX = (w - cellW * 2 - gapX) / 2f
+    val startY = (h - cellH * 2 - gapY) / 2f
+    for (r in 0..1) {
+        for (c in 0..1) {
+            val left = startX + c * (cellW + gapX)
+            val top = startY + r * (cellH + gapY)
+            drawRoundRect(fill, Offset(left, top), Size(cellW, cellH), CornerRadius(h * 0.04f))
+            drawRoundRect(if ((r + c) % 2 == 0) main else sub, Offset(left, top), Size(cellW, cellH), CornerRadius(h * 0.04f), style = stroke)
+            drawLine(sub, Offset(left + cellW * 0.22f, top + cellH * 0.68f), Offset(left + cellW * 0.78f, top + cellH * 0.68f), strokeWidth = lw * 0.75f)
+        }
+    }
+}
+
+private fun DrawScope.drawChronoDial(w: Float, h: Float, main: Color, sub: Color, fill: Color, stroke: Stroke, lw: Float) {
+    val cx = w * 0.50f
+    val cy = h * 0.50f
+    val radius = h * 0.36f
+    drawCircle(fill, radius = radius, center = Offset(cx, cy))
+    drawCircle(main, radius = radius, center = Offset(cx, cy), style = stroke)
+    // Inner arc tick marks
+    drawCircle(sub, radius = radius * 0.72f, center = Offset(cx, cy), style = Stroke(width = lw * 0.7f))
+    // Clock hands pointing to ~10:10
+    drawLine(main, Offset(cx, cy), Offset(cx, cy - radius * 0.52f), strokeWidth = lw * 1.05f, cap = StrokeCap.Round)
+    drawLine(sub, Offset(cx, cy), Offset(cx + radius * 0.42f, cy + radius * 0.20f), strokeWidth = lw * 0.95f, cap = StrokeCap.Round)
+    drawCircle(main, radius = lw * 1.05f, center = Offset(cx, cy))
+}
+
+private fun DrawScope.drawFavouriteCrest(w: Float, h: Float, main: Color, sub: Color, fill: Color, stroke: Stroke, lw: Float) {
+    val cx = w * 0.50f
+    val cy = h * 0.52f
+    val outer = h * 0.38f
+    val inner = outer * 0.46f
+    val star = Path().apply {
+        for (i in 0 until 10) {
+            val angle = -Math.PI / 2.0 + i * (Math.PI / 5.0)
+            val r = if (i % 2 == 0) outer else inner
+            val x = cx + (kotlin.math.cos(angle) * r).toFloat()
+            val y = cy + (kotlin.math.sin(angle) * r).toFloat()
+            if (i == 0) moveTo(x, y) else lineTo(x, y)
+        }
+        close()
+    }
+    drawPath(star, fill)
+    drawPath(star, main, style = stroke)
+    drawCircle(sub, radius = lw * 1.15f, center = Offset(cx, cy), style = stroke)
+}
+
+private fun DrawScope.drawCollectionBinder(w: Float, h: Float, main: Color, sub: Color, fill: Color, stroke: Stroke, lw: Float) {
+    // Stacked playlist plates with front bookmark tab
+    drawRoundRect(sub.copy(alpha = 0.08f), Offset(w * 0.24f, h * 0.16f), Size(w * 0.56f, h * 0.56f), CornerRadius(h * 0.05f))
+    drawRoundRect(sub, Offset(w * 0.24f, h * 0.16f), Size(w * 0.56f, h * 0.56f), CornerRadius(h * 0.05f), style = stroke)
+    drawRoundRect(fill, Offset(w * 0.16f, h * 0.28f), Size(w * 0.62f, h * 0.54f), CornerRadius(h * 0.05f))
+    drawRoundRect(main, Offset(w * 0.16f, h * 0.28f), Size(w * 0.62f, h * 0.54f), CornerRadius(h * 0.05f), style = stroke)
+    // Tab lines
+    drawLine(main, Offset(w * 0.28f, h * 0.45f), Offset(w * 0.66f, h * 0.45f), strokeWidth = lw * 0.9f)
+    drawLine(sub, Offset(w * 0.28f, h * 0.58f), Offset(w * 0.58f, h * 0.58f), strokeWidth = lw * 0.8f)
+    drawLine(sub, Offset(w * 0.28f, h * 0.70f), Offset(w * 0.48f, h * 0.70f), strokeWidth = lw * 0.8f)
 }

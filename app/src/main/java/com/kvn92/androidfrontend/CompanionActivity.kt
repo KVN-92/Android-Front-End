@@ -149,6 +149,14 @@ class CompanionActivity : ComponentActivity() {
         if (container.inputRouter.onKeyEvent(event, lifecycleScope)) {
             return true
         }
+        if (container.consoleKeyboardController.handleHardwareKey(
+                keyCode = event.keyCode,
+                unicodeChar = event.unicodeChar,
+                actionDown = event.action == KeyEvent.ACTION_DOWN
+            )
+        ) {
+            return true
+        }
         return super.dispatchKeyEvent(event)
     }
 

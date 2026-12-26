@@ -48,6 +48,7 @@ import com.kvn92.androidfrontend.data.model.GamesGridLayoutMath
 import com.kvn92.androidfrontend.data.model.LaunchIgnitionState
 import com.kvn92.androidfrontend.data.model.LauncherHub
 import com.kvn92.androidfrontend.data.model.LayoutDensityPreset
+import com.kvn92.androidfrontend.data.model.LibraryDeckItem
 import com.kvn92.androidfrontend.data.model.LibraryFilterOption
 import com.kvn92.androidfrontend.data.model.LibraryLandingSection
 import com.kvn92.androidfrontend.data.model.LibrarySortOption
@@ -89,6 +90,7 @@ sealed interface LibraryUiEffect {
 
 data class LibraryUiState(
     val consoles: List<ConsoleInfo> = emptyList(),
+    val deckItems: List<LibraryDeckItem> = emptyList(),
     val continuePlayingGames: List<GameItem> = emptyList(),
     val selectedConsole: ConsoleInfo? = null,
     val selectedSmartCollection: SmartCollectionType? = null,
@@ -116,6 +118,9 @@ data class LibraryUiState(
     val actionDrawerTab: ActionDrawerTab = ActionDrawerTab.QUICK,
     val actionDrawerFocusedIndex: Int = 0,
     val activeTextEditField: GameTextEditField? = null,
+    val textEditDraftValue: String = "",
+    val textEditFocusedSlot: Int = 0,
+    val textEditKeyboardPulse: Long = 0L,
     val discPickerGame: GameItem? = null,
     val discPickerOptions: List<DiscEntry> = emptyList(),
     val discPickerFocusedIndex: Int = 0,
@@ -123,6 +128,12 @@ data class LibraryUiState(
     val createCollectionPresetIndex: Int = 0,
     val createCollectionPinToFront: Boolean = false,
     val createCollectionFocusedRow: Int = 0,
+    val createCollectionDraftName: String = CREATE_COLLECTION_PRESETS.first(),
+    val createCollectionKeyboardPulse: Long = 0L,
+    val manageCollectionTarget: GameCollection? = null,
+    val manageCollectionDraftName: String = "",
+    val manageCollectionFocusedRow: Int = 0,
+    val manageCollectionKeyboardPulse: Long = 0L,
     val availableEmulatorOptionsForMenu: List<EmulatorOptionUi> = emptyList(),
     val availableRetroArchCoresForMenu: List<String> = emptyList(),
     val alphabetBar: AlphabetBarState = AlphabetBarState(),
@@ -179,6 +190,12 @@ class LibraryViewModel(
 
     init {
         coordinator.registerHandler(LauncherHub.LIBRARY, this)
+
+        viewModelScope.launch {
+            coordinator.createCollectionRequests.collect {
+                openCreateCollectionDialog()
+            }
+        }
 
         viewModelScope.launch {
             shortcutDao.observeAppShortcuts().collect { shortcuts ->
@@ -247,10 +264,21 @@ class LibraryViewModel(
                 val smartCounts = SmartCollectionType.entries.associateWith { type ->
                     LibraryQueryEngine.resolveSmartCollection(type, games).size
                 }
+                val deckItems = LibraryQueryEngine.buildLibraryDeckItems(
+                    consoles = consoles,
+                    games = games,
+                    collections = collections,
+                    showAll = prefs.showLibraryAllFolder,
+                    showRecent = prefs.showLibraryRecentFolder,
+                    showFavourites = prefs.showLibraryFavouritesFolder
+                )
 
                 val current = _uiState.value
                 val selectedConsole = consoles.firstOrNull { it.id == current.selectedConsole?.id }
                 val selectedCustom = collections.firstOrNull { it.id == current.selectedCustomCollection?.id }
+                val managedTarget = current.manageCollectionTarget?.let { t ->
+                    collections.firstOrNull { it.id == t.id }
+                }
                 val menuGame = current.actionMenuGame?.let { g -> games.firstOrNull { it.id == g.id } ?: g }
                 val (detailGames, detailApps) = computeDetailItems(
                     selectedConsole = selectedConsole,
@@ -261,10 +289,10 @@ class LibraryViewModel(
                     filter = current.filterOption
                 )
                 val totalDetail = detailGames.size + detailApps.size
-                val topCount = if (current.isInDetailView) totalDetail else consoles.size
+                val topCount = if (current.isInDetailView) totalDetail else deckItems.size
                 val safeIndex = if (topCount > 0) current.focusedIndex.coerceIn(0, topCount - 1) else 0
-                val safeSavedConsoleIdx = if (consoles.isNotEmpty()) {
-                    current.savedConsoleDeckIndex.coerceIn(0, consoles.lastIndex)
+                val safeSavedDeckIdx = if (deckItems.isNotEmpty()) {
+                    current.savedConsoleDeckIndex.coerceIn(0, deckItems.lastIndex)
                 } else {
                     0
                 }
@@ -273,26 +301,16 @@ class LibraryViewModel(
                 } else {
                     0
                 }
-                // Strip = Surprise Me + Smart Collections + Custom Collections + "+ New" button
                 val collectionsStripSize = 1 + SmartCollectionType.entries.size + collections.size + 1
                 val safeColIdx = if (collectionsStripSize > 0) {
                     current.focusedCollectionIndex.coerceIn(0, collectionsStripSize - 1)
                 } else {
                     0
                 }
-                val nextLandingSection = when {
-                    !didAutoSelectInitialLanding && (consoles.isNotEmpty() || games.isNotEmpty()) -> {
-                        didAutoSelectInitialLanding = true
-                        if (continuePlaying.isNotEmpty()) {
-                            LibraryLandingSection.CONTINUE_PLAYING
-                        } else {
-                            LibraryLandingSection.CONSOLE_DECKS
-                        }
-                    }
-                    current.landingSection == LibraryLandingSection.CONTINUE_PLAYING && continuePlaying.isEmpty() ->
-                        LibraryLandingSection.CONSOLE_DECKS
-                    else -> current.landingSection
+                if (!didAutoSelectInitialLanding && (deckItems.isNotEmpty() || games.isNotEmpty())) {
+                    didAutoSelectInitialLanding = true
                 }
+                val nextLandingSection = LibraryLandingSection.CONSOLE_DECKS
                 val (menuEmuOptions, menuCores) = buildMenuEmulatorOptions(menuGame)
                 val updatedAlphabetBar = if (current.isInDetailView) {
                     buildDetailAlphabetBar(
@@ -303,7 +321,8 @@ class LibraryViewModel(
                         isBarFocused = current.alphabetBar.isFocused &&
                             menuGame == null &&
                             current.discPickerGame == null &&
-                            !current.showCreateCollectionDialog,
+                            !current.showCreateCollectionDialog &&
+                            managedTarget == null,
                         pulseToken = current.alphabetBar.jumpPulseToken
                     )
                 } else {
@@ -312,9 +331,11 @@ class LibraryViewModel(
 
                 current.copy(
                     consoles = consoles,
+                    deckItems = deckItems,
                     continuePlayingGames = continuePlaying,
                     selectedConsole = selectedConsole,
                     selectedCustomCollection = selectedCustom,
+                    manageCollectionTarget = managedTarget,
                     collections = collections,
                     smartCollectionCounts = smartCounts,
                     gamesInConsole = detailGames,
@@ -322,8 +343,8 @@ class LibraryViewModel(
                     raTrackedGameIds = raTrackedIds,
                     landingSection = nextLandingSection,
                     focusedContinueIndex = safeContinueIdx,
-                    savedConsoleDeckIndex = safeSavedConsoleIdx,
-                    topSectionRow = if (nextLandingSection == LibraryLandingSection.CONSOLE_DECKS) 1 else 0,
+                    savedConsoleDeckIndex = safeSavedDeckIdx,
+                    topSectionRow = 1,
                     focusedIndex = safeIndex,
                     focusedCollectionIndex = safeColIdx,
                     columns = ConsoleDecksLayoutMath.COLUMNS,
@@ -444,6 +465,10 @@ class LibraryViewModel(
             dismissGameTextEditSheet()
             return true
         }
+        if (state.manageCollectionTarget != null) {
+            dismissManageCollectionDialog()
+            return true
+        }
         if (state.showCreateCollectionDialog) {
             dismissCreateCollectionDialog()
             return true
@@ -485,6 +510,11 @@ class LibraryViewModel(
             return
         }
         if (state.activeTextEditField != null) {
+            handleTextEditModalCommand(command, state)
+            return
+        }
+        if (state.manageCollectionTarget != null) {
+            handleManageCollectionCommand(command, state)
             return
         }
         if (state.showCreateCollectionDialog) {
@@ -556,41 +586,174 @@ class LibraryViewModel(
         }
     }
 
-    private fun handleCreateCollectionCommand(command: ControllerCommand, state: LibraryUiState) {
-        val row = state.createCollectionFocusedRow.coerceIn(0, 2)
+    private fun handleTextEditModalCommand(command: ControllerCommand, state: LibraryUiState) {
+        val field = state.activeTextEditField ?: return
+        val slot = state.textEditFocusedSlot.coerceIn(0, 3)
         when (command) {
             ControllerCommand.MOVE_UP -> {
-                val next = (row - 1).coerceAtLeast(0)
+                val next = 0
+                if (next == slot) haptics.boundaryThud() else haptics.tick()
+                _uiState.update { it.copy(textEditFocusedSlot = next) }
+            }
+            ControllerCommand.MOVE_DOWN -> {
+                val next = if (slot == 0) 3 else slot
+                if (next == slot) haptics.boundaryThud() else haptics.tick()
+                _uiState.update { it.copy(textEditFocusedSlot = next) }
+            }
+            ControllerCommand.MOVE_LEFT -> {
+                val next = if (slot > 1) slot - 1 else slot
+                if (next == slot) haptics.boundaryThud() else haptics.tick()
+                _uiState.update { it.copy(textEditFocusedSlot = next) }
+            }
+            ControllerCommand.MOVE_RIGHT -> {
+                val next = when (slot) {
+                    0 -> 1
+                    1, 2 -> slot + 1
+                    else -> slot
+                }
+                if (next == slot) haptics.boundaryThud() else haptics.tick()
+                _uiState.update { it.copy(textEditFocusedSlot = next) }
+            }
+            ControllerCommand.CONFIRM -> {
+                val game = state.actionMenuGame
+                when (slot) {
+                    0 -> {
+                        haptics.confirm()
+                        _uiState.update { it.copy(textEditKeyboardPulse = it.textEditKeyboardPulse + 1L) }
+                    }
+                    1 -> {
+                        if (game != null) {
+                            when (field) {
+                                GameTextEditField.DISPLAY_TITLE -> setGameCustomTitle(game.id, "")
+                                GameTextEditField.RA_GAME_ID -> setGameRaIdOverride(game.id, "")
+                                GameTextEditField.NOTES -> setGameNotes(game.id, "")
+                            }
+                        }
+                        dismissGameTextEditSheet()
+                    }
+                    2 -> dismissGameTextEditSheet()
+                    3 -> {
+                        if (game != null) {
+                            when (field) {
+                                GameTextEditField.DISPLAY_TITLE -> setGameCustomTitle(game.id, state.textEditDraftValue)
+                                GameTextEditField.RA_GAME_ID -> setGameRaIdOverride(game.id, state.textEditDraftValue)
+                                GameTextEditField.NOTES -> setGameNotes(game.id, state.textEditDraftValue)
+                            }
+                        }
+                        haptics.confirm()
+                        dismissGameTextEditSheet()
+                    }
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    private fun handleCreateCollectionCommand(command: ControllerCommand, state: LibraryUiState) {
+        val row = state.createCollectionFocusedRow.coerceIn(0, 3)
+        when (command) {
+            ControllerCommand.MOVE_UP -> {
+                val next = when (row) {
+                    3 -> 1
+                    else -> (row - 1).coerceAtLeast(0)
+                }
                 if (next == row) haptics.boundaryThud() else haptics.tick()
                 _uiState.update { it.copy(createCollectionFocusedRow = next) }
             }
             ControllerCommand.MOVE_DOWN -> {
-                val next = (row + 1).coerceAtMost(2)
+                val next = when (row) {
+                    2, 3 -> row
+                    else -> (row + 1).coerceAtMost(2)
+                }
                 if (next == row) haptics.boundaryThud() else haptics.tick()
                 _uiState.update { it.copy(createCollectionFocusedRow = next) }
             }
             ControllerCommand.MOVE_LEFT -> {
                 when (row) {
                     0 -> cycleCreateCollectionPreset(-1)
-                    1 -> toggleCreateCollectionPinToFront()
+                    2 -> {
+                        haptics.tick()
+                        _uiState.update { it.copy(createCollectionFocusedRow = 3) }
+                    }
                     else -> haptics.boundaryThud()
                 }
             }
             ControllerCommand.MOVE_RIGHT -> {
                 when (row) {
                     0 -> cycleCreateCollectionPreset(1)
-                    1 -> toggleCreateCollectionPinToFront()
+                    3 -> {
+                        haptics.tick()
+                        _uiState.update { it.copy(createCollectionFocusedRow = 2) }
+                    }
                     else -> haptics.boundaryThud()
                 }
             }
             ControllerCommand.CONFIRM -> {
                 when (row) {
                     0 -> cycleCreateCollectionPreset(1)
-                    1 -> toggleCreateCollectionPinToFront()
-                    2 -> {
-                        val name = CREATE_COLLECTION_PRESETS.getOrElse(state.createCollectionPresetIndex) { "Favorites+" }
-                        createCollection(name, state.createCollectionPinToFront)
+                    1 -> {
+                        haptics.confirm()
+                        _uiState.update { it.copy(createCollectionKeyboardPulse = it.createCollectionKeyboardPulse + 1L) }
                     }
+                    2 -> {
+                        val fallback = CREATE_COLLECTION_PRESETS.getOrElse(state.createCollectionPresetIndex) { "Favorites+" }
+                        createCollection(state.createCollectionDraftName.ifBlank { fallback }, false)
+                    }
+                    3 -> dismissCreateCollectionDialog()
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    private fun handleManageCollectionCommand(command: ControllerCommand, state: LibraryUiState) {
+        val target = state.manageCollectionTarget ?: return
+        val row = state.manageCollectionFocusedRow.coerceIn(0, 3)
+        when (command) {
+            ControllerCommand.MOVE_UP -> {
+                val next = when (row) {
+                    3 -> 1
+                    else -> (row - 1).coerceAtLeast(0)
+                }
+                if (next == row) haptics.boundaryThud() else haptics.tick()
+                _uiState.update { it.copy(manageCollectionFocusedRow = next) }
+            }
+            ControllerCommand.MOVE_DOWN -> {
+                val next = when (row) {
+                    2, 3 -> row
+                    else -> (row + 1).coerceAtMost(2)
+                }
+                if (next == row) haptics.boundaryThud() else haptics.tick()
+                _uiState.update { it.copy(manageCollectionFocusedRow = next) }
+            }
+            ControllerCommand.MOVE_LEFT -> {
+                if (row == 3) {
+                    haptics.tick()
+                    _uiState.update { it.copy(manageCollectionFocusedRow = 2) }
+                } else {
+                    haptics.boundaryThud()
+                }
+            }
+            ControllerCommand.MOVE_RIGHT -> {
+                if (row == 2) {
+                    haptics.tick()
+                    _uiState.update { it.copy(manageCollectionFocusedRow = 3) }
+                } else {
+                    haptics.boundaryThud()
+                }
+            }
+            ControllerCommand.CONFIRM -> {
+                when (row) {
+                    0 -> {
+                        haptics.confirm()
+                        _uiState.update { it.copy(manageCollectionKeyboardPulse = it.manageCollectionKeyboardPulse + 1L) }
+                    }
+                    1 -> renameCustomCollection(target.id, state.manageCollectionDraftName)
+                    2 -> {
+                        deleteCustomCollection(target.id)
+                        dismissManageCollectionDialog()
+                    }
+                    3 -> dismissManageCollectionDialog()
                 }
             }
             else -> Unit
@@ -757,135 +920,51 @@ class LibraryViewModel(
     }
 
     private fun handleTopLevelInput(state: LibraryUiState, command: ControllerCommand) {
-        val continueCount = state.continuePlayingGames.size
-        val stripCount = 1 + SmartCollectionType.entries.size + state.collections.size + 1
-        val consoleCount = state.consoles.size
+        val count = state.deckItems.size
         val cols = ConsoleDecksLayoutMath.COLUMNS
-
-        when (state.landingSection) {
-            LibraryLandingSection.CONTINUE_PLAYING -> {
-                if (continueCount == 0) {
-                    switchLandingSection(LibraryLandingSection.CONSOLE_DECKS)
-                    return
-                }
-                val idx = state.focusedContinueIndex.coerceIn(0, continueCount - 1)
-                when (command) {
-                    ControllerCommand.MOVE_LEFT -> {
-                        if (idx <= 0) haptics.boundaryThud() else {
-                            _uiState.update { it.copy(focusedContinueIndex = idx - 1) }
-                            haptics.tick()
-                            publishCurrentFocus()
-                        }
-                    }
-                    ControllerCommand.MOVE_RIGHT -> {
-                        if (idx >= continueCount - 1) haptics.boundaryThud() else {
-                            _uiState.update { it.copy(focusedContinueIndex = idx + 1) }
-                            haptics.tick()
-                            publishCurrentFocus()
-                        }
-                    }
-                    ControllerCommand.MOVE_DOWN -> switchLandingSection(LibraryLandingSection.COLLECTIONS)
-                    ControllerCommand.MOVE_UP -> haptics.boundaryThud()
-                    ControllerCommand.CONFIRM -> {
-                        val game = state.continuePlayingGames.getOrNull(idx) ?: return
-                        activateGame(game)
-                    }
-                    else -> Unit
-                }
-            }
-
-            LibraryLandingSection.COLLECTIONS -> {
-                val idx = state.focusedCollectionIndex.coerceIn(0, stripCount - 1)
-                when (command) {
-                    ControllerCommand.MOVE_LEFT -> {
-                        if (idx <= 0) {
-                            haptics.boundaryThud()
-                        } else {
-                            _uiState.update { it.copy(focusedCollectionIndex = idx - 1) }
-                            haptics.tick()
-                            publishCurrentFocus()
-                        }
-                    }
-                    ControllerCommand.MOVE_RIGHT -> {
-                        if (idx >= stripCount - 1) {
-                            haptics.boundaryThud()
-                        } else {
-                            _uiState.update { it.copy(focusedCollectionIndex = idx + 1) }
-                            haptics.tick()
-                            publishCurrentFocus()
-                        }
-                    }
-                    ControllerCommand.MOVE_UP -> {
-                        if (continueCount > 0) {
-                            switchLandingSection(LibraryLandingSection.CONTINUE_PLAYING)
-                        } else {
-                            haptics.boundaryThud()
-                        }
-                    }
-                    ControllerCommand.MOVE_DOWN -> {
-                        if (consoleCount > 0) {
-                            switchLandingSection(LibraryLandingSection.CONSOLE_DECKS)
-                        } else {
-                            haptics.boundaryThud()
-                        }
-                    }
-                    ControllerCommand.CONFIRM -> openCollectionAtStripIndex(idx)
-                    else -> Unit
-                }
-            }
-
-            LibraryLandingSection.CONSOLE_DECKS -> {
-                if (consoleCount == 0) {
-                    if (command == ControllerCommand.MOVE_UP) {
-                        switchLandingSection(LibraryLandingSection.COLLECTIONS)
-                    } else {
-                        haptics.boundaryThud()
-                    }
-                    return
-                }
-                val idx = state.focusedIndex.coerceIn(0, consoleCount - 1)
-                when (command) {
-                    ControllerCommand.MOVE_LEFT -> moveToConsoleDeck(idx - 1, consoleCount)
-                    ControllerCommand.MOVE_RIGHT -> moveToConsoleDeck(idx + 1, consoleCount)
-                    ControllerCommand.MOVE_UP -> {
-                        if (idx < cols) {
-                            switchLandingSection(LibraryLandingSection.COLLECTIONS)
-                        } else {
-                            moveToConsoleDeck(idx - cols, consoleCount)
-                        }
-                    }
-                    ControllerCommand.MOVE_DOWN -> moveToConsoleDeck(idx + cols, consoleCount)
-                    ControllerCommand.CONFIRM -> openConsole(state.consoles[idx].id)
-                    else -> Unit
-                }
-            }
+        if (count == 0) {
+            if (command != ControllerCommand.CONFIRM) haptics.boundaryThud()
+            return
+        }
+        val idx = state.focusedIndex.coerceIn(0, count - 1)
+        when (command) {
+            ControllerCommand.MOVE_LEFT -> moveToDeckItem(idx - 1, count)
+            ControllerCommand.MOVE_RIGHT -> moveToDeckItem(idx + 1, count)
+            ControllerCommand.MOVE_UP -> moveToDeckItem(idx - cols, count)
+            ControllerCommand.MOVE_DOWN -> moveToDeckItem(idx + cols, count)
+            ControllerCommand.CONFIRM -> activateDeckItem(idx)
+            else -> Unit
         }
     }
 
     private fun switchLandingSection(target: LibraryLandingSection) {
         _uiState.update { current ->
-            val safeConsole = if (current.consoles.isNotEmpty()) {
-                current.savedConsoleDeckIndex.coerceIn(0, current.consoles.lastIndex)
+            val safeIdx = if (current.deckItems.isNotEmpty()) {
+                current.savedConsoleDeckIndex.coerceIn(0, current.deckItems.lastIndex)
             } else {
                 0
             }
             current.copy(
-                landingSection = target,
-                topSectionRow = if (target == LibraryLandingSection.CONSOLE_DECKS) 1 else 0,
-                focusedIndex = if (target == LibraryLandingSection.CONSOLE_DECKS) safeConsole else current.focusedIndex
+                landingSection = LibraryLandingSection.CONSOLE_DECKS,
+                topSectionRow = 1,
+                focusedIndex = safeIdx
             )
         }
         haptics.tick()
         publishCurrentFocus()
     }
 
-    private fun moveToConsoleDeck(target: Int, count: Int) {
+    private fun moveToConsoleDeck(target: Int, count: Int) = moveToDeckItem(target, count)
+
+    private fun moveToDeckItem(target: Int, count: Int) {
         if (target !in 0 until count) {
             haptics.boundaryThud()
             return
         }
         _uiState.update { current ->
             current.copy(
+                landingSection = LibraryLandingSection.CONSOLE_DECKS,
+                topSectionRow = 1,
                 focusedIndex = target,
                 savedConsoleDeckIndex = target
             )
@@ -894,9 +973,36 @@ class LibraryViewModel(
         publishCurrentFocus()
     }
 
+    private fun activateDeckItem(index: Int) {
+        when (val item = _uiState.value.deckItems.getOrNull(index) ?: return) {
+            is LibraryDeckItem.BuiltInFolder -> openSmartCollection(item.kind.smartType)
+            is LibraryDeckItem.CustomCollectionFolder -> openCustomCollection(item.collection.id)
+            is LibraryDeckItem.ConsoleDeck -> openConsole(item.console.id)
+        }
+    }
+
+    fun onDeckItemTapped(index: Int) {
+        val state = _uiState.value
+        if (index !in state.deckItems.indices) return
+        _uiState.update {
+            it.copy(
+                landingSection = LibraryLandingSection.CONSOLE_DECKS,
+                topSectionRow = 1,
+                focusedIndex = index,
+                savedConsoleDeckIndex = index
+            )
+        }
+        activateDeckItem(index)
+    }
+
     override fun onSecondaryAction(command: ControllerCommand) {
         val state = _uiState.value
-        if (state.launchError != null || state.activeTextEditField != null || state.showCreateCollectionDialog || state.discPickerGame != null) {
+        if (state.launchError != null ||
+            state.activeTextEditField != null ||
+            state.manageCollectionTarget != null ||
+            state.showCreateCollectionDialog ||
+            state.discPickerGame != null
+        ) {
             return
         }
         if (state.actionMenuGame != null) {
@@ -920,8 +1026,8 @@ class LibraryViewModel(
                 if (state.isInDetailView) {
                     toggleBatchMode()
                 } else {
-                    val count = state.consoles.size
-                    if (count > 0) moveToConsoleDeck(count - 1, count) else haptics.boundaryThud()
+                    val count = state.deckItems.size
+                    if (count > 0) moveToDeckItem(count - 1, count) else haptics.boundaryThud()
                 }
             }
             ControllerCommand.RIGHT_STICK_UP -> onDirectionOrConfirm(ControllerCommand.MOVE_UP)
@@ -931,74 +1037,48 @@ class LibraryViewModel(
             ControllerCommand.PREV_HUB -> {
                 if (state.isInDetailView) {
                     cycleSort()
+                } else if (state.deckItems.isNotEmpty()) {
+                    val target = (state.focusedIndex - ConsoleDecksLayoutMath.ITEMS_PER_PAGE).coerceAtLeast(0)
+                    moveToDeckItem(target, state.deckItems.size)
                 } else {
-                    val sections = buildList {
-                        if (state.continuePlayingGames.isNotEmpty()) add(LibraryLandingSection.CONTINUE_PLAYING)
-                        add(LibraryLandingSection.COLLECTIONS)
-                        add(LibraryLandingSection.CONSOLE_DECKS)
-                    }
-                    val cur = sections.indexOf(state.landingSection).coerceAtLeast(0)
-                    val prev = sections[(cur - 1).coerceAtLeast(0)]
-                    if (prev == state.landingSection) haptics.boundaryThud() else switchLandingSection(prev)
+                    haptics.boundaryThud()
                 }
             }
             ControllerCommand.NEXT_HUB -> {
                 if (state.isInDetailView) {
                     cycleFilter()
+                } else if (state.deckItems.isNotEmpty()) {
+                    val target = (state.focusedIndex + ConsoleDecksLayoutMath.ITEMS_PER_PAGE)
+                        .coerceAtMost(state.deckItems.lastIndex)
+                    moveToDeckItem(target, state.deckItems.size)
                 } else {
-                    val sections = buildList {
-                        if (state.continuePlayingGames.isNotEmpty()) add(LibraryLandingSection.CONTINUE_PLAYING)
-                        add(LibraryLandingSection.COLLECTIONS)
-                        add(LibraryLandingSection.CONSOLE_DECKS)
-                    }
-                    val cur = sections.indexOf(state.landingSection).coerceAtLeast(0)
-                    val next = sections[(cur + 1).coerceAtMost(sections.lastIndex)]
-                    if (next == state.landingSection) haptics.boundaryThud() else switchLandingSection(next)
+                    haptics.boundaryThud()
                 }
             }
             ControllerCommand.TRIGGER_L2 -> {
                 if (state.isInDetailView) {
                     handleDetailTrigger(state, forward = false)
-                } else if (state.consoles.isNotEmpty()) {
+                } else if (state.deckItems.isNotEmpty()) {
                     val target = (state.focusedIndex - ConsoleDecksLayoutMath.ITEMS_PER_PAGE).coerceAtLeast(0)
-                    if (state.landingSection != LibraryLandingSection.CONSOLE_DECKS) {
-                        switchLandingSection(LibraryLandingSection.CONSOLE_DECKS)
-                    }
-                    moveToConsoleDeck(target, state.consoles.size)
+                    moveToDeckItem(target, state.deckItems.size)
                 }
             }
             ControllerCommand.TRIGGER_R2 -> {
                 if (state.isInDetailView) {
                     handleDetailTrigger(state, forward = true)
-                } else if (state.consoles.isNotEmpty()) {
+                } else if (state.deckItems.isNotEmpty()) {
                     val target = (state.focusedIndex + ConsoleDecksLayoutMath.ITEMS_PER_PAGE)
-                        .coerceAtMost(state.consoles.lastIndex)
-                    if (state.landingSection != LibraryLandingSection.CONSOLE_DECKS) {
-                        switchLandingSection(LibraryLandingSection.CONSOLE_DECKS)
-                    }
-                    moveToConsoleDeck(target, state.consoles.size)
+                        .coerceAtMost(state.deckItems.lastIndex)
+                    moveToDeckItem(target, state.deckItems.size)
                 }
             }
             ControllerCommand.ACTION_X -> {
                 if (!state.isInDetailView) {
-                    when (state.landingSection) {
-                        LibraryLandingSection.CONTINUE_PLAYING -> {
-                            val game = state.continuePlayingGames.getOrNull(state.focusedContinueIndex) ?: return
-                            openGameActionMenu(game)
-                        }
-                        LibraryLandingSection.COLLECTIONS -> {
-                            val customIdx = state.focusedCollectionIndex - 1 - SmartCollectionType.entries.size
-                            val custom = state.collections.getOrNull(customIdx)
-                            if (custom != null) {
-                                toggleCollectionPinned(custom.id)
-                            } else {
-                                openCollectionAtStripIndex(state.focusedCollectionIndex)
-                            }
-                        }
-                        LibraryLandingSection.CONSOLE_DECKS -> {
-                            val console = state.consoles.getOrNull(state.focusedIndex) ?: return
-                            openConsole(console.id)
-                        }
+                    val item = state.deckItems.getOrNull(state.focusedIndex) ?: return
+                    if (item is LibraryDeckItem.CustomCollectionFolder) {
+                        openManageCollectionDialog(item.collection)
+                    } else {
+                        activateDeckItem(state.focusedIndex)
                     }
                 } else {
                     val game = state.gamesInConsole.getOrNull(state.focusedIndex) ?: return
@@ -1008,9 +1088,6 @@ class LibraryViewModel(
             ControllerCommand.ACTION_Y -> {
                 if (state.isInDetailView) {
                     val game = state.gamesInConsole.getOrNull(state.focusedIndex) ?: return
-                    toggleFavorite(game)
-                } else if (state.landingSection == LibraryLandingSection.CONTINUE_PLAYING) {
-                    val game = state.continuePlayingGames.getOrNull(state.focusedContinueIndex) ?: return
                     toggleFavorite(game)
                 } else {
                     surpriseMe()
@@ -1182,13 +1259,18 @@ class LibraryViewModel(
     }
 
     fun openSmartCollection(type: SmartCollectionType) {
-        returnLandingSection = LibraryLandingSection.COLLECTIONS
+        returnLandingSection = LibraryLandingSection.CONSOLE_DECKS
+        val targetSort = if (type == SmartCollectionType.RECENTLY_PLAYED) {
+            LibrarySortOption.RECENTLY_PLAYED
+        } else {
+            LibrarySortOption.TITLE_ASC
+        }
         val (games, _) = computeDetailItems(
             selectedConsole = null,
             selectedSmart = type,
             selectedCustom = null,
             games = allGames,
-            sort = _uiState.value.sortOption,
+            sort = targetSort,
             filter = LibraryFilterOption.ALL
         )
         _uiState.update {
@@ -1198,6 +1280,8 @@ class LibraryViewModel(
                 selectedCustomCollection = null,
                 gamesInConsole = games,
                 collectionApps = emptyList(),
+                sortOption = targetSort,
+                filterOption = LibraryFilterOption.ALL,
                 isBatchMode = false,
                 selectedBatchGameIds = emptySet(),
                 focusedIndex = 0,
@@ -1205,7 +1289,7 @@ class LibraryViewModel(
                     games = games,
                     apps = emptyList(),
                     focusedIndex = 0,
-                    sort = it.sortOption,
+                    sort = targetSort,
                     isBarFocused = false,
                     pulseToken = it.alphabetBar.jumpPulseToken
                 )
@@ -1217,7 +1301,7 @@ class LibraryViewModel(
 
     fun openCustomCollection(collectionId: String) {
         val collection = _uiState.value.collections.firstOrNull { it.id == collectionId } ?: return
-        returnLandingSection = LibraryLandingSection.COLLECTIONS
+        returnLandingSection = LibraryLandingSection.CONSOLE_DECKS
         val (games, apps) = computeDetailItems(
             selectedConsole = null,
             selectedSmart = null,
@@ -1252,16 +1336,19 @@ class LibraryViewModel(
 
     fun closeDetailView() {
         val current = _uiState.value
-        val previousConsoleId = current.selectedConsole?.id
-        val restoredConsoleIndex = when {
-            previousConsoleId != null -> current.consoles.indexOfFirst { it.id == previousConsoleId }.coerceAtLeast(0)
-            current.consoles.isNotEmpty() -> current.savedConsoleDeckIndex.coerceIn(0, current.consoles.lastIndex)
-            else -> 0
+        val targetDeckId = when {
+            current.selectedConsole != null -> "console:${current.selectedConsole.id}"
+            current.selectedSmartCollection != null -> "builtin:${current.selectedSmartCollection.id}"
+            current.selectedCustomCollection != null -> "collection:${current.selectedCustomCollection.id}"
+            else -> null
         }
-        val restoredSection = if (previousConsoleId != null) {
-            LibraryLandingSection.CONSOLE_DECKS
-        } else {
-            returnLandingSection
+        val matchedIndex = targetDeckId?.let { id ->
+            current.deckItems.indexOfFirst { it.id == id }
+        } ?: -1
+        val restoredDeckIndex = when {
+            matchedIndex >= 0 -> matchedIndex
+            current.deckItems.isNotEmpty() -> current.savedConsoleDeckIndex.coerceIn(0, current.deckItems.lastIndex)
+            else -> 0
         }
         _uiState.update {
             it.copy(
@@ -1272,10 +1359,10 @@ class LibraryViewModel(
                 collectionApps = emptyList(),
                 isBatchMode = false,
                 selectedBatchGameIds = emptySet(),
-                landingSection = restoredSection,
-                topSectionRow = if (restoredSection == LibraryLandingSection.CONSOLE_DECKS) 1 else 0,
-                savedConsoleDeckIndex = restoredConsoleIndex,
-                focusedIndex = restoredConsoleIndex,
+                landingSection = LibraryLandingSection.CONSOLE_DECKS,
+                topSectionRow = 1,
+                savedConsoleDeckIndex = restoredDeckIndex,
+                focusedIndex = restoredDeckIndex,
                 alphabetBar = AlphabetBarState()
             )
         }
@@ -1447,12 +1534,40 @@ class LibraryViewModel(
     }
 
     fun openGameTextEditSheet(field: GameTextEditField) {
-        _uiState.update { it.copy(activeTextEditField = field) }
+        val game = _uiState.value.actionMenuGame
+        val initialDraft = when (field) {
+            GameTextEditField.DISPLAY_TITLE -> (game?.customTitle ?: game?.title).orEmpty()
+            GameTextEditField.RA_GAME_ID -> game?.raGameIdOverride.orEmpty()
+            GameTextEditField.NOTES -> game?.notes.orEmpty()
+        }
+        _uiState.update {
+            it.copy(
+                activeTextEditField = field,
+                textEditDraftValue = initialDraft,
+                textEditFocusedSlot = 0,
+                textEditKeyboardPulse = 0L
+            )
+        }
         haptics.confirm()
     }
 
     fun dismissGameTextEditSheet() {
-        _uiState.update { it.copy(activeTextEditField = null) }
+        _uiState.update {
+            it.copy(
+                activeTextEditField = null,
+                textEditDraftValue = "",
+                textEditFocusedSlot = 0,
+                textEditKeyboardPulse = 0L
+            )
+        }
+    }
+
+    fun setGameTextEditDraft(value: String) {
+        _uiState.update { it.copy(textEditDraftValue = value) }
+    }
+
+    fun onTextEditKeyboardDone() {
+        _uiState.update { it.copy(textEditFocusedSlot = 3) }
     }
 
     fun dismissDiscPicker() {
@@ -1474,6 +1589,8 @@ class LibraryViewModel(
                 createCollectionPresetIndex = 0,
                 createCollectionPinToFront = false,
                 createCollectionFocusedRow = 0,
+                createCollectionDraftName = CREATE_COLLECTION_PRESETS.first(),
+                createCollectionKeyboardPulse = 0L,
                 alphabetBar = it.alphabetBar.copy(isFocused = false)
             )
         }
@@ -1485,7 +1602,8 @@ class LibraryViewModel(
         _uiState.update {
             it.copy(
                 showCreateCollectionDialog = false,
-                createCollectionFocusedRow = 0
+                createCollectionFocusedRow = 0,
+                createCollectionKeyboardPulse = 0L
             )
         }
         if (wasOpen) haptics.panelSlide(opening = false)
@@ -1496,9 +1614,63 @@ class LibraryViewModel(
         if (size == 0) return
         _uiState.update { state ->
             val next = ((state.createCollectionPresetIndex + delta) % size + size) % size
-            state.copy(createCollectionPresetIndex = next)
+            state.copy(
+                createCollectionPresetIndex = next,
+                createCollectionDraftName = CREATE_COLLECTION_PRESETS[next]
+            )
         }
         haptics.tick()
+    }
+
+    fun setCreateCollectionDraftName(name: String) {
+        _uiState.update { it.copy(createCollectionDraftName = name) }
+    }
+
+    fun onCreateCollectionKeyboardDone() {
+        _uiState.update { it.copy(createCollectionFocusedRow = 2) }
+    }
+
+    fun openManageCollectionDialog(collection: GameCollection) {
+        _uiState.update {
+            it.copy(
+                manageCollectionTarget = collection,
+                manageCollectionDraftName = collection.name,
+                manageCollectionFocusedRow = 0,
+                manageCollectionKeyboardPulse = 0L,
+                alphabetBar = it.alphabetBar.copy(isFocused = false)
+            )
+        }
+        haptics.panelSlide(opening = true)
+    }
+
+    fun dismissManageCollectionDialog() {
+        val wasOpen = _uiState.value.manageCollectionTarget != null
+        _uiState.update {
+            it.copy(
+                manageCollectionTarget = null,
+                manageCollectionFocusedRow = 0,
+                manageCollectionKeyboardPulse = 0L
+            )
+        }
+        if (wasOpen) haptics.panelSlide(opening = false)
+    }
+
+    fun setManageCollectionDraftName(name: String) {
+        _uiState.update { it.copy(manageCollectionDraftName = name) }
+    }
+
+    fun onManageCollectionKeyboardDone() {
+        _uiState.update { it.copy(manageCollectionFocusedRow = 1) }
+    }
+
+    fun renameCustomCollection(collectionId: String, newName: String) {
+        val trimmed = newName.trim()
+        if (trimmed.isEmpty()) return
+        dismissManageCollectionDialog()
+        viewModelScope.launch {
+            collectionDao.renameCollection(collectionId, trimmed)
+            coordinator.postMessage("Renamed collection to '$trimmed'.")
+        }
     }
 
     fun toggleCreateCollectionPinToFront() {
@@ -2130,8 +2302,17 @@ class LibraryViewModel(
                 delay(if (latestReduceMotion) 120L else 340L)
                 when (val result = emulatorLauncher.launchGame(game, overrideRomUri)) {
                     is EmulatorLaunchResult.Launched -> {
+                        if (playSessionTracker.shouldShowDolphinSwitchTip(game.id, result.packageName)) {
+                            val tip = "Tip: Use Exit Emulation inside Dolphin before switching discs if Dolphin opens to its menu."
+                            systemBridge.showShortToast(tip)
+                            coordinator.postMessage(tip)
+                        } else {
+                            coordinator.postMessage("Launching ${game.displayTitle} in ${result.emulatorName}...")
+                        }
+                        if (result.packageName !in EmulatorPresetCatalog.RETROARCH_PACKAGES) {
+                            playSessionTracker.recordStandaloneLaunch(game.id, result.packageName)
+                        }
                         playSessionTracker.onGameLaunched(game, result.emulatorName)
-                        coordinator.postMessage("Launching ${game.displayTitle} in ${result.emulatorName}...")
                     }
                     is EmulatorLaunchResult.OpenedAppFallback -> {
                         playSessionTracker.onGameLaunched(game, result.emulatorName)
@@ -2617,24 +2798,54 @@ class LibraryViewModel(
                 }
             }
             else -> {
-                val console = state.consoles.getOrNull(state.focusedIndex)
-                console?.let { c ->
-                    val defaultEmu = allProfiles.filter { it.consoleId == c.id }
-                        .let { list -> (list.firstOrNull { it.isDefault } ?: list.firstOrNull())?.displayName }
-                    FocusedItemPreview(
-                        hub = LauncherHub.LIBRARY,
-                        title = c.name,
-                        subtitle = "${c.manufacturer} • ${c.releaseYear}",
-                        description = c.bio,
-                        badgeText = c.shortName,
-                        releaseYear = c.releaseYear,
-                        manufacturer = c.manufacturer,
-                        canLaunch = true,
-                        launchTargetId = "console:${c.id}",
-                        artUrl = c.photoUrl ?: c.logoUrl,
-                        emulatorLabel = defaultEmu,
-                        consoleId = c.id
-                    )
+                when (val item = state.deckItems.getOrNull(state.focusedIndex)) {
+                    is LibraryDeckItem.BuiltInFolder -> {
+                        FocusedItemPreview(
+                            hub = LauncherHub.LIBRARY,
+                            title = item.kind.title,
+                            subtitle = "${item.kind.subtitle} • ${item.gameCount} games",
+                            description = when (item.kind) {
+                                com.kvn92.androidfrontend.data.model.BuiltInLibraryFolderKind.ALL ->
+                                    "Browse every visible game across all consoles and platforms in one unified shelf."
+                                com.kvn92.androidfrontend.data.model.BuiltInLibraryFolderKind.RECENT ->
+                                    "Your 15 most recently played games across every console, sorted newest first."
+                                com.kvn92.androidfrontend.data.model.BuiltInLibraryFolderKind.FAVOURITES ->
+                                    "Every game you have starred across all consoles."
+                            },
+                            badgeText = item.kind.badgeText,
+                            canLaunch = false
+                        )
+                    }
+                    is LibraryDeckItem.CustomCollectionFolder -> {
+                        FocusedItemPreview(
+                            hub = LauncherHub.LIBRARY,
+                            title = item.collection.name,
+                            subtitle = "Custom Collection • ${item.gameCount} items",
+                            description = "Press A to open or X to rename/delete this custom folder.",
+                            badgeText = "LIST",
+                            canLaunch = false
+                        )
+                    }
+                    is LibraryDeckItem.ConsoleDeck -> {
+                        val c = item.console
+                        val defaultEmu = allProfiles.filter { it.consoleId == c.id }
+                            .let { list -> (list.firstOrNull { it.isDefault } ?: list.firstOrNull())?.displayName }
+                        FocusedItemPreview(
+                            hub = LauncherHub.LIBRARY,
+                            title = c.name,
+                            subtitle = "${c.manufacturer} • ${c.releaseYear}",
+                            description = c.bio,
+                            badgeText = c.shortName,
+                            releaseYear = c.releaseYear,
+                            manufacturer = c.manufacturer,
+                            canLaunch = true,
+                            launchTargetId = "console:${c.id}",
+                            artUrl = c.photoUrl ?: c.logoUrl,
+                            emulatorLabel = defaultEmu,
+                            consoleId = c.id
+                        )
+                    }
+                    null -> null
                 }
             }
         }

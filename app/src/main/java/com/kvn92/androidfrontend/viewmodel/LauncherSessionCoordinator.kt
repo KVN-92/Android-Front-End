@@ -37,7 +37,8 @@ class LauncherSessionCoordinator(
     private val inputRouter: ControllerInputRouter,
     private val haptics: HapticFeedbackController,
     private val systemBridge: AndroidSystemBridge,
-    scope: CoroutineScope
+    scope: CoroutineScope,
+    val keyboardController: ConsoleKeyboardController? = null
 ) {
     private val handlers = mutableMapOf<LauncherHub, HubInputHandler>()
     private var permissionsVisibleIds: List<LauncherPermissionId> = emptyList()
@@ -66,6 +67,9 @@ class LauncherSessionCoordinator(
 
     private val _searchOverlayFocusedIndex = MutableStateFlow(0)
     val searchOverlayFocusedIndex: StateFlow<Int> = _searchOverlayFocusedIndex.asStateFlow()
+
+    private val _searchKeyboardPulse = MutableStateFlow(0L)
+    val searchKeyboardPulse: StateFlow<Long> = _searchKeyboardPulse.asStateFlow()
 
     private val _launchIgnition = MutableStateFlow<LaunchIgnitionState?>(null)
     val launchIgnition: StateFlow<LaunchIgnitionState?> = _launchIgnition.asStateFlow()
@@ -127,6 +131,9 @@ class LauncherSessionCoordinator(
     private val _stepFocusedSettingEvents = MutableSharedFlow<Boolean>(extraBufferCapacity = 8)
     val stepFocusedSettingEvents: SharedFlow<Boolean> = _stepFocusedSettingEvents.asSharedFlow()
 
+    private val _createCollectionRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val createCollectionRequests: SharedFlow<Unit> = _createCollectionRequests.asSharedFlow()
+
     init {
         scope.launch {
             inputRouter.events.collect { routed ->
@@ -149,10 +156,16 @@ class LauncherSessionCoordinator(
             }
             return
         }
+        keyboardController?.closeKeepingText()
         _isQuickPanelOpen.value = false
         _activeHub.value = hub
         haptics.tick()
         handlers[hub]?.onHubActivated()
+    }
+
+    fun requestOpenCreateCollection() {
+        selectHub(LauncherHub.LIBRARY)
+        _createCollectionRequests.tryEmit(Unit)
     }
 
     fun setQuickPanelOpen(open: Boolean) {
@@ -215,6 +228,7 @@ class LauncherSessionCoordinator(
 
     fun closeSearchOverlay() {
         if (!_isSearchOverlayOpen.value) return
+        keyboardController?.closeKeepingText()
         _isSearchOverlayOpen.value = false
         _searchOverlayFocusedIndex.value = 0
         haptics.back()
@@ -222,18 +236,19 @@ class LauncherSessionCoordinator(
 
     fun updateSearchQuery(query: String) {
         _searchQuery.value = query
-        _searchOverlayFocusedIndex.value = 0
+        _searchOverlayFocusedIndex.value = if (visibleSearchResults.isNotEmpty()) 0 else -1
     }
 
     fun updateVisibleSearchResults(results: List<SearchResultItem>) {
         visibleSearchResults = results
-        val maxIdx = (results.size - 1).coerceAtLeast(0)
+        val maxIdx = (results.size - 1).coerceAtLeast(-1)
         if (_searchOverlayFocusedIndex.value > maxIdx) {
             _searchOverlayFocusedIndex.value = maxIdx
         }
     }
 
     fun beginLaunchIgnition(state: LaunchIgnitionState) {
+        keyboardController?.closeKeepingText()
         _isQuickPanelOpen.value = false
         _isSearchOverlayOpen.value = false
         _launchIgnition.value = state
@@ -253,6 +268,7 @@ class LauncherSessionCoordinator(
     }
 
     fun activateSearchResult(item: SearchResultItem) {
+        keyboardController?.closeKeepingText()
         _isSearchOverlayOpen.value = false
         haptics.confirm()
         _activateSearchResultEvents.tryEmit(item)
@@ -274,6 +290,7 @@ class LauncherSessionCoordinator(
     }
 
     fun requestHomeRestore(reason: String) {
+        keyboardController?.closeKeepingText()
         _isQuickPanelOpen.value = false
         _isSearchOverlayOpen.value = false
         _launchIgnition.value = null
@@ -340,6 +357,18 @@ class LauncherSessionCoordinator(
     }
 
     private fun handleCommand(command: ControllerCommand, isRepeat: Boolean = false) {
+        if (_launchIgnition.value != null) {
+            if (command == ControllerCommand.HOME) {
+                clearLaunchIgnition()
+                requestHomeRestore("Home during Launch Ignition")
+            }
+            return
+        }
+
+        if (keyboardController?.handleCommand(command) == true) {
+            return
+        }
+
         if (_whatsNewSection.value != null) {
             when (command) {
                 ControllerCommand.MOVE_UP,
@@ -370,14 +399,6 @@ class LauncherSessionCoordinator(
             return
         }
 
-        if (_launchIgnition.value != null) {
-            if (command == ControllerCommand.HOME) {
-                clearLaunchIgnition()
-                requestHomeRestore("Home during Launch Ignition")
-            }
-            return
-        }
-
         if (_isSearchOverlayOpen.value) {
             when (command) {
                 ControllerCommand.BACK -> closeSearchOverlay()
@@ -388,24 +409,29 @@ class LauncherSessionCoordinator(
                 ControllerCommand.MOVE_UP,
                 ControllerCommand.RIGHT_STICK_UP -> {
                     val cur = _searchOverlayFocusedIndex.value
-                    val next = (cur - 1).coerceAtLeast(0)
+                    val next = (cur - 1).coerceAtLeast(-1)
                     if (next == cur) haptics.boundaryThud() else haptics.tick()
                     _searchOverlayFocusedIndex.value = next
                 }
                 ControllerCommand.MOVE_DOWN,
                 ControllerCommand.RIGHT_STICK_DOWN -> {
-                    val maxIdx = (visibleSearchResults.size - 1).coerceAtLeast(0)
-                    val cur = _searchOverlayFocusedIndex.value.coerceIn(0, maxIdx)
+                    val maxIdx = (visibleSearchResults.size - 1).coerceAtLeast(-1)
+                    val cur = _searchOverlayFocusedIndex.value.coerceIn(-1, maxIdx)
                     val next = (cur + 1).coerceAtMost(maxIdx)
-                    if (visibleSearchResults.isEmpty() || next == cur) haptics.boundaryThud() else haptics.tick()
+                    if (next == cur) haptics.boundaryThud() else haptics.tick()
                     _searchOverlayFocusedIndex.value = next
                 }
                 ControllerCommand.CONFIRM -> {
-                    val item = visibleSearchResults.getOrNull(_searchOverlayFocusedIndex.value)
-                    if (item != null) {
-                        activateSearchResult(item)
+                    val idx = _searchOverlayFocusedIndex.value
+                    if (idx == -1) {
+                        _searchKeyboardPulse.value += 1L
                     } else {
-                        haptics.boundaryThud()
+                        val item = visibleSearchResults.getOrNull(idx)
+                        if (item != null) {
+                            activateSearchResult(item)
+                        } else {
+                            haptics.boundaryThud()
+                        }
                     }
                 }
                 else -> Unit

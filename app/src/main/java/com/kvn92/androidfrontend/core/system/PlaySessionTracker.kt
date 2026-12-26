@@ -22,6 +22,12 @@ data class ActivePlaySession(
     val launchedOnBottomScreen: Boolean = false
 )
 
+data class LastStandaloneLaunch(
+    val gameId: String,
+    val packageName: String,
+    val launchedAtEpochMs: Long
+)
+
 /**
  * Tracks active game or Android app launch duration, exposes it to the live
  * In-Game Companion screen, and persists rounded play minutes into Room on return.
@@ -34,6 +40,20 @@ class PlaySessionTracker(
     private val mutex = Mutex()
     private val _activeSession = MutableStateFlow<ActivePlaySession?>(null)
     val activeSession: StateFlow<ActivePlaySession?> = _activeSession.asStateFlow()
+
+    private val _lastStandaloneLaunch = MutableStateFlow<LastStandaloneLaunch?>(null)
+    val lastStandaloneLaunch: StateFlow<LastStandaloneLaunch?> = _lastStandaloneLaunch.asStateFlow()
+
+    fun shouldShowDolphinSwitchTip(nextGameId: String, nextPackageName: String): Boolean =
+        isDolphinSwitch(_lastStandaloneLaunch.value, nextGameId, nextPackageName)
+
+    fun recordStandaloneLaunch(gameId: String, packageName: String) {
+        _lastStandaloneLaunch.value = LastStandaloneLaunch(
+            gameId = gameId,
+            packageName = packageName,
+            launchedAtEpochMs = clockMs()
+        )
+    }
 
     suspend fun onGameLaunched(gameId: String, gameTitle: String) {
         val now = clockMs()
@@ -107,5 +127,16 @@ class PlaySessionTracker(
 
     companion object {
         private const val MIN_COUNTED_DURATION_MS = 30_000L
+
+        fun isDolphinSwitch(
+            previous: LastStandaloneLaunch?,
+            nextGameId: String,
+            nextPackageName: String
+        ): Boolean {
+            if (previous == null) return false
+            if (!nextPackageName.contains("dolphin", ignoreCase = true)) return false
+            return previous.packageName.equals(nextPackageName, ignoreCase = true) &&
+                previous.gameId != nextGameId
+        }
     }
 }

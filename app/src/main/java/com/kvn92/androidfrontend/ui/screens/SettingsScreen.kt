@@ -90,7 +90,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -111,6 +110,7 @@ import com.kvn92.androidfrontend.data.model.UiSoundPack
 import com.kvn92.androidfrontend.data.remote.impl.ScreenScraperJsonParser
 import com.kvn92.androidfrontend.data.remote.impl.UpdateFlowState
 import com.kvn92.androidfrontend.ui.components.ConsoleActionPillButton
+import com.kvn92.androidfrontend.ui.components.ConsolePlateShapes
 import com.kvn92.androidfrontend.ui.components.ConsoleDarkTextField
 import com.kvn92.androidfrontend.ui.components.ConsoleHardwareEmblem
 import com.kvn92.androidfrontend.ui.components.ConsoleLazyColumnScrollbar
@@ -126,6 +126,7 @@ import com.kvn92.androidfrontend.ui.components.FocusFrame
 import com.kvn92.androidfrontend.ui.components.KeepListItemVisible
 import com.kvn92.androidfrontend.ui.components.SaveFoldersModal
 import com.kvn92.androidfrontend.ui.components.ScraperQueueModal
+import com.kvn92.androidfrontend.ui.components.SlidingCenterRailRowLayout
 import com.kvn92.androidfrontend.ui.components.StylizedPageTitle
 import com.kvn92.androidfrontend.ui.components.consoleClickable
 import com.kvn92.androidfrontend.ui.theme.CollectorDisplayFontFamily
@@ -328,12 +329,12 @@ fun SettingsScreen(
                                 .fillMaxSize()
                                 .verticalScroll(railScrollState)
                                 .padding(
-                                    top = if (isRailExpanded) 8.dp else 6.dp,
-                                    bottom = if (showFloatingPrompts) 44.dp else 20.dp
+                                    top = 4.dp,
+                                    bottom = if (showFloatingPrompts) 36.dp else 12.dp
                                 )
                                 .testTag("settings_category_rail"),
                             verticalArrangement = Arrangement.spacedBy(
-                                space = if (isRailExpanded) 6.dp else 4.dp,
+                                space = 2.dp,
                                 alignment = Alignment.CenterVertically
                             )
                         ) {
@@ -355,7 +356,7 @@ fun SettingsScreen(
                                 }
                                 val showConnectedDot = category == SettingsCategory.CLOUD_SERVICES && uiState.pass2ServicesConnected > 0
 
-                                val popAnimMs = if (reduceMotion) 0 else 160
+                                val popAnimMs = if (reduceMotion) 0 else 200
                                 val expandedPopProgress by animateFloatAsState(
                                     targetValue = if ((selected || isHovered) && isRailExpanded) 1f else 0f,
                                     animationSpec = tween(durationMillis = popAnimMs, easing = FastOutSlowInEasing),
@@ -371,24 +372,21 @@ fun SettingsScreen(
                                     label = "settingsCategoryHighlight_${category.name}"
                                 )
                                 val targetIconSize = when {
-                                    isRailExpanded -> (18f + 4.5f * expandedPopProgress).dp
-                                    highlighted -> 28.dp
-                                    else -> 22.dp
+                                    isRailExpanded -> (16f + 3.5f * expandedPopProgress).dp
+                                    highlighted -> 24.dp
+                                    else -> 20.dp
                                 }
                                 val iconSize by animateDpAsState(
                                     targetValue = targetIconSize,
                                     animationSpec = tween(durationMillis = popAnimMs, easing = FastOutSlowInEasing),
                                     label = "settingsCategoryIconSize_${category.name}"
                                 )
-                                val rightPopPx = with(LocalDensity.current) {
-                                    (if (reduceMotion) 0.dp else (7f * expandedPopProgress).dp).toPx()
-                                }
-                                val labelFontSize = (13f + 2.5f * expandedPopProgress).sp
+                                val labelFontSize = (12.5f + 2f * expandedPopProgress).sp
 
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .heightIn(min = 48.dp)
+                                        .heightIn(min = 36.dp)
                                         .background(
                                             if (highlightAlpha > 0.01f) {
                                                 Brush.horizontalGradient(
@@ -418,62 +416,67 @@ fun SettingsScreen(
                                             modifier = Modifier
                                                 .align(Alignment.CenterStart)
                                                 .width(3.dp)
-                                                .height(26.dp)
+                                                .height(20.dp)
                                                 .clip(RoundedCornerShape(topEnd = 3.dp, bottomEnd = 3.dp))
                                                 .background(accent.copy(alpha = 0.95f * highlightAlpha))
                                         )
                                     }
 
                                     if (expandedContentAlpha > 0.02f) {
-                                        Row(
+                                        SlidingCenterRailRowLayout(
+                                            centerProgress = expandedPopProgress,
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .graphicsLayer {
-                                                    alpha = expandedContentAlpha
-                                                    translationX = rightPopPx
+                                                .graphicsLayer { alpha = expandedContentAlpha }
+                                                .padding(start = 14.dp, end = 10.dp, top = 5.dp, bottom = 5.dp),
+                                            trailingGap = 6.dp,
+                                            mainContent = {
+                                                Row(
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Icon(
+                                                        imageVector = settingsCategoryIcon(category),
+                                                        contentDescription = category.label,
+                                                        tint = if (highlighted) Color.White else LauncherColors.TextSecondary.copy(alpha = 0.68f),
+                                                        modifier = Modifier.size(iconSize)
+                                                    )
+                                                    Text(
+                                                        text = category.label,
+                                                        style = MaterialTheme.typography.titleSmall.copy(
+                                                            fontFamily = CollectorDisplayFontFamily,
+                                                            fontSize = labelFontSize,
+                                                            fontWeight = if (highlighted) FontWeight.ExtraBold else FontWeight.Medium
+                                                        ),
+                                                        color = if (highlighted) Color.White else LauncherColors.TextSecondary.copy(alpha = 0.70f),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f, fill = false)
+                                                    )
                                                 }
-                                                .padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Icon(
-                                                imageVector = settingsCategoryIcon(category),
-                                                contentDescription = category.label,
-                                                tint = if (highlighted) Color.White else LauncherColors.TextSecondary.copy(alpha = 0.68f),
-                                                modifier = Modifier.size(iconSize)
-                                            )
-                                            Text(
-                                                text = category.label,
-                                                style = MaterialTheme.typography.titleSmall.copy(
-                                                    fontFamily = CollectorDisplayFontFamily,
-                                                    fontSize = labelFontSize,
-                                                    fontWeight = if (highlighted) FontWeight.ExtraBold else FontWeight.Medium
-                                                ),
-                                                color = if (highlighted) Color.White else LauncherColors.TextSecondary.copy(alpha = 0.70f),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                            if (statusChip != null) {
-                                                Text(
-                                                    text = statusChip.first,
-                                                    style = MaterialTheme.typography.labelSmall.copy(
-                                                        fontFamily = CollectorHudMonoFontFamily,
-                                                        fontSize = 9.5.sp,
-                                                        fontWeight = FontWeight.Bold
-                                                    ),
-                                                    color = statusChip.second,
-                                                    maxLines = 1
-                                                )
-                                            } else if (showConnectedDot) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(6.dp)
-                                                        .clip(CircleShape)
-                                                        .background(LauncherColors.StatusGreen)
-                                                )
+                                            },
+                                            trailingContent = {
+                                                if (statusChip != null) {
+                                                    Text(
+                                                        text = statusChip.first,
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            fontFamily = CollectorHudMonoFontFamily,
+                                                            fontSize = 9.5.sp,
+                                                            fontWeight = FontWeight.Bold
+                                                        ),
+                                                        color = statusChip.second,
+                                                        maxLines = 1
+                                                    )
+                                                } else if (showConnectedDot) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(6.dp)
+                                                            .clip(CircleShape)
+                                                            .background(LauncherColors.StatusGreen)
+                                                    )
+                                                }
                                             }
-                                        }
+                                        )
                                     }
 
                                     val collapsedIconAlpha = 1f - expandedContentAlpha
@@ -482,7 +485,7 @@ fun SettingsScreen(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .graphicsLayer { alpha = collapsedIconAlpha }
-                                                .padding(vertical = 8.dp),
+                                                .padding(vertical = 5.dp),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Icon(
@@ -1056,6 +1059,9 @@ private fun SettingsOptionRow(
         SettingsRow.AUTO_CHECK_UPDATES -> uiState.preferences.autoCheckUpdatesEnabled
         SettingsRow.INCLUDE_PRERELEASES -> uiState.preferences.includePrereleases
         SettingsRow.HAPTICS -> uiState.preferences.hapticsEnabled
+        SettingsRow.SHOW_LIBRARY_ALL_FOLDER -> uiState.preferences.showLibraryAllFolder
+        SettingsRow.SHOW_LIBRARY_RECENT_FOLDER -> uiState.preferences.showLibraryRecentFolder
+        SettingsRow.SHOW_LIBRARY_FAVOURITES_FOLDER -> uiState.preferences.showLibraryFavouritesFolder
         else -> null
     }
 
@@ -1090,7 +1096,7 @@ private fun SettingsOptionRow(
     )
 
     val rowBgAlpha = (if (isOled) 0.11f else 0.08f) * focusProgress
-    val boxShape = RoundedCornerShape(8.dp)
+    val boxShape = ConsolePlateShapes.Control
     val darkBoxFill = if (isOled) Color(0xFF080A0F) else theme.backgroundElevated.copy(alpha = 0.78f)
     val boxBorderColor = if (focused) accent else LauncherColors.TextPrimary.copy(alpha = 0.22f)
     val boxBorderWidth = if (focused) 1.5.dp else 1.dp
@@ -1174,12 +1180,12 @@ private fun SettingsOptionRow(
                     Box(
                         modifier = Modifier
                             .height(30.dp)
-                            .clip(RoundedCornerShape(999.dp))
+                            .clip(ConsolePlateShapes.Control)
                             .background(LauncherColors.AccentAmber.copy(alpha = 0.12f))
                             .border(
                                 width = 1.dp,
                                 color = LauncherColors.AccentAmber.copy(alpha = 0.55f),
-                                shape = RoundedCornerShape(999.dp)
+                                shape = ConsolePlateShapes.Control
                             )
                             .padding(horizontal = 10.dp),
                         contentAlignment = Alignment.Center
@@ -1649,6 +1655,26 @@ private fun describeSettingsRow(row: SettingsRow, uiState: SettingsUiState): Tri
         "Enables crisp micro-detent vibrations on D-pad ticks, button confirms, and list boundaries on supported controllers and handhelds.",
         uiState.preferences.hapticsEnabled
     )
+    SettingsRow.SHOW_LIBRARY_ALL_FOLDER -> Triple(
+        if (uiState.preferences.showLibraryAllFolder) "On" else "Off",
+        "Shows the unified 'All' folder at the front of the Library grid so every game across all consoles can be browsed in one place.",
+        uiState.preferences.showLibraryAllFolder
+    )
+    SettingsRow.SHOW_LIBRARY_RECENT_FOLDER -> Triple(
+        if (uiState.preferences.showLibraryRecentFolder) "On" else "Off",
+        "Shows the 'Recent' folder in the Library grid containing your last 15 played games sorted by most recent launch.",
+        uiState.preferences.showLibraryRecentFolder
+    )
+    SettingsRow.SHOW_LIBRARY_FAVOURITES_FOLDER -> Triple(
+        if (uiState.preferences.showLibraryFavouritesFolder) "On" else "Off",
+        "Shows the 'Favourites' folder in the Library grid containing every game you have starred across all consoles.",
+        uiState.preferences.showLibraryFavouritesFolder
+    )
+    SettingsRow.CREATE_CUSTOM_COLLECTION -> Triple(
+        "Create",
+        "Opens the custom collection creator in Library so you can group games across consoles into your own folder.",
+        true
+    )
 }
 
 private fun settingsCategoryIcon(category: SettingsCategory): ImageVector = when (category) {
@@ -1665,6 +1691,7 @@ private fun settingsSubSectionIcon(sectionId: SettingsSubSectionId): ImageVector
     SettingsSubSectionId.AUDIO_MUSIC -> Icons.AutoMirrored.Rounded.VolumeUp
     SettingsSubSectionId.SCREENS_LAYOUT -> Icons.Rounded.DisplaySettings
     SettingsSubSectionId.CONTROLLER_HAPTICS -> Icons.Rounded.SportsEsports
+    SettingsSubSectionId.LIBRARY_FOLDERS -> Icons.Rounded.FolderOpen
     SettingsSubSectionId.ROM_FOLDERS_SCANNING -> Icons.Rounded.FolderOpen
     SettingsSubSectionId.ARTWORK_MEDIA -> Icons.Rounded.PhotoLibrary
     SettingsSubSectionId.EMULATORS -> Icons.Rounded.Tune

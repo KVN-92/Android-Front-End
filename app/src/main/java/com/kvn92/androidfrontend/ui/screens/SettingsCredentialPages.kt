@@ -69,6 +69,7 @@ import com.kvn92.androidfrontend.R
 import com.kvn92.androidfrontend.core.input.ControllerCommand
 import com.kvn92.androidfrontend.data.model.ConsoleThemePack
 import com.kvn92.androidfrontend.ui.components.ConsoleActionPillButton
+import com.kvn92.androidfrontend.ui.components.ConsolePlateShapes
 import com.kvn92.androidfrontend.ui.components.ConsoleDarkTextField
 import com.kvn92.androidfrontend.ui.components.ConsoleScrollStateScrollbar
 import com.kvn92.androidfrontend.ui.components.StylizedPageTitle
@@ -129,6 +130,11 @@ fun IllustratedCredentialFullScreenPage(
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     val focusRequesters = remember(fields.size) { List(fields.size) { FocusRequester() } }
+    val keyboardPulses = remember(fields.size) {
+        mutableStateListOf<Long>().apply {
+            repeat(fields.size) { add(0L) }
+        }
+    }
     val maskedIndices = remember(fields) {
         fields.mapIndexedNotNull { idx, spec -> if (spec.isSecret) idx else null }.toSet()
     }
@@ -173,8 +179,9 @@ fun IllustratedCredentialFullScreenPage(
                 when (activated) {
                     is CredentialFormSlot.Field -> {
                         onHapticConfirm()
-                        runCatching { focusRequesters.getOrNull(activated.index)?.requestFocus() }
-                        keyboardController?.show()
+                        if (activated.index in keyboardPulses.indices) {
+                            keyboardPulses[activated.index] = keyboardPulses[activated.index] + 1L
+                        }
                     }
                     is CredentialFormSlot.EyeToggle -> {
                         if (activated.index in revealed.indices) {
@@ -287,9 +294,9 @@ fun IllustratedCredentialFullScreenPage(
                 ) {
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(ConsolePlateShapes.Badge)
                             .background(accent.copy(alpha = 0.22f))
-                            .border(1.dp, accent.copy(alpha = 0.72f), RoundedCornerShape(6.dp))
+                            .border(1.dp, accent.copy(alpha = 0.72f), ConsolePlateShapes.Badge)
                             .padding(horizontal = 8.dp, vertical = 3.dp)
                     ) {
                         Text(
@@ -381,8 +388,10 @@ fun IllustratedCredentialFullScreenPage(
                                     value = values.getOrElse(idx) { "" },
                                     onValueChange = { if (idx in values.indices) values[idx] = it },
                                     placeholder = spec.placeholder,
+                                    keyboardTitle = spec.label,
                                     accentColor = accent,
                                     controllerFocused = isFieldFocused,
+                                    openKeyboardPulse = keyboardPulses.getOrElse(idx) { 0L },
                                     focusRequester = focusRequesters[idx],
                                     onInputFocusChanged = { hasFocus ->
                                         if (hasFocus) {
@@ -396,7 +405,9 @@ fun IllustratedCredentialFullScreenPage(
                                         onNext = {
                                             val nextIdx = (idx + 1).coerceAtMost(fields.lastIndex)
                                             focusedSlot = CredentialFormSlot.Field(nextIdx)
-                                            runCatching { focusRequesters[nextIdx].requestFocus() }
+                                            if (nextIdx in keyboardPulses.indices) {
+                                                keyboardPulses[nextIdx] = keyboardPulses[nextIdx] + 1L
+                                            }
                                         },
                                         onDone = {
                                             focusManager.clearFocus()
@@ -428,7 +439,7 @@ fun IllustratedCredentialFullScreenPage(
                                         modifier = Modifier
                                             .minimumInteractiveComponentSize()
                                             .size(38.dp)
-                                            .clip(RoundedCornerShape(10.dp))
+                                            .clip(ConsolePlateShapes.Control)
                                             .background(
                                                 when {
                                                     isEyeFocused -> accent.copy(alpha = 0.24f)
@@ -443,7 +454,7 @@ fun IllustratedCredentialFullScreenPage(
                                                     isSecretRevealed -> accent.copy(alpha = 0.72f)
                                                     else -> theme.glassBorder
                                                 },
-                                                shape = RoundedCornerShape(10.dp)
+                                                shape = ConsolePlateShapes.Control
                                             )
                                             .consoleClickable {
                                                 focusedSlot = CredentialFormSlot.EyeToggle(idx)
@@ -501,12 +512,12 @@ fun IllustratedCredentialFullScreenPage(
                             Box(
                                 modifier = Modifier
                                     .heightIn(min = 48.dp)
-                                    .clip(RoundedCornerShape(11.dp))
+                                    .clip(ConsolePlateShapes.Control)
                                     .background(LauncherColors.StatusRed.copy(alpha = if (clearFocused) 0.24f else 0.14f))
                                     .border(
                                         width = if (clearFocused) 2.dp else 1.dp,
                                         color = if (clearFocused) Color.White else LauncherColors.StatusRed.copy(alpha = 0.65f),
-                                        shape = RoundedCornerShape(11.dp)
+                                        shape = ConsolePlateShapes.Control
                                     )
                                     .consoleClickable {
                                         focusedSlot = CredentialFormSlot.ClearButton
@@ -532,12 +543,12 @@ fun IllustratedCredentialFullScreenPage(
                             modifier = Modifier
                                 .weight(1f)
                                 .heightIn(min = 48.dp)
-                                .clip(RoundedCornerShape(11.dp))
+                                .clip(ConsolePlateShapes.Control)
                                 .background(accent)
                                 .border(
                                     width = if (saveFocused) 2.5.dp else 0.dp,
                                     color = if (saveFocused) Color.White else Color.Transparent,
-                                    shape = RoundedCornerShape(11.dp)
+                                    shape = ConsolePlateShapes.Control
                                 )
                                 .consoleClickable {
                                     focusedSlot = CredentialFormSlot.SaveButton

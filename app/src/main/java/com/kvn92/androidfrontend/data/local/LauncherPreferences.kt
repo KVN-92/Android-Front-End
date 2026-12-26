@@ -85,7 +85,10 @@ data class LauncherPreferences(
     val obtainiumPackLastSyncedMs: Long = 0L,
     val pinnedRaAchievementsJson: String = "{}",
     val skippedNonRaWarningGameIdsJson: String = "[]",
-    val companionSpoilerGuardEnabled: Boolean = false
+    val companionSpoilerGuardEnabled: Boolean = false,
+    val showLibraryAllFolder: Boolean = true,
+    val showLibraryRecentFolder: Boolean = true,
+    val showLibraryFavouritesFolder: Boolean = true
 ) {
     @Suppress("UNCHECKED_CAST")
     fun pinnedAchievementsByGame(): Map<String, Set<String>> {
@@ -161,6 +164,9 @@ class LauncherPreferencesDataSource(context: Context) {
         val PINNED_RA_ACHIEVEMENTS_JSON = stringPreferencesKey("pinned_ra_achievements_json")
         val SKIPPED_NON_RA_WARNING_GAME_IDS_JSON = stringPreferencesKey("skipped_non_ra_warning_game_ids_json")
         val COMPANION_SPOILER_GUARD_ENABLED = booleanPreferencesKey("companion_spoiler_guard_enabled")
+        val SHOW_LIBRARY_ALL_FOLDER = booleanPreferencesKey("show_library_all_folder")
+        val SHOW_LIBRARY_RECENT_FOLDER = booleanPreferencesKey("show_library_recent_folder")
+        val SHOW_LIBRARY_FAVOURITES_FOLDER = booleanPreferencesKey("show_library_favourites_folder")
     }
 
     val preferencesFlow: Flow<LauncherPreferences> = dataStore.data
@@ -246,7 +252,10 @@ class LauncherPreferencesDataSource(context: Context) {
                 obtainiumPackLastSyncedMs = prefs[Keys.OBTAINIUM_PACK_LAST_SYNCED_MS] ?: 0L,
                 pinnedRaAchievementsJson = prefs[Keys.PINNED_RA_ACHIEVEMENTS_JSON] ?: "{}",
                 skippedNonRaWarningGameIdsJson = prefs[Keys.SKIPPED_NON_RA_WARNING_GAME_IDS_JSON] ?: "[]",
-                companionSpoilerGuardEnabled = prefs[Keys.COMPANION_SPOILER_GUARD_ENABLED] ?: false
+                companionSpoilerGuardEnabled = prefs[Keys.COMPANION_SPOILER_GUARD_ENABLED] ?: false,
+                showLibraryAllFolder = prefs[Keys.SHOW_LIBRARY_ALL_FOLDER] ?: true,
+                showLibraryRecentFolder = prefs[Keys.SHOW_LIBRARY_RECENT_FOLDER] ?: true,
+                showLibraryFavouritesFolder = prefs[Keys.SHOW_LIBRARY_FAVOURITES_FOLDER] ?: true
             )
         }
 
@@ -533,5 +542,17 @@ class LauncherPreferencesDataSource(context: Context) {
 
     suspend fun setCompanionSpoilerGuardEnabled(enabled: Boolean) {
         dataStore.edit { it[Keys.COMPANION_SPOILER_GUARD_ENABLED] = enabled }
+    }
+
+    suspend fun setShowLibraryAllFolder(enabled: Boolean) {
+        dataStore.edit { it[Keys.SHOW_LIBRARY_ALL_FOLDER] = enabled }
+    }
+
+    suspend fun setShowLibraryRecentFolder(enabled: Boolean) {
+        dataStore.edit { it[Keys.SHOW_LIBRARY_RECENT_FOLDER] = enabled }
+    }
+
+    suspend fun setShowLibraryFavouritesFolder(enabled: Boolean) {
+        dataStore.edit { it[Keys.SHOW_LIBRARY_FAVOURITES_FOLDER] = enabled }
     }
 }

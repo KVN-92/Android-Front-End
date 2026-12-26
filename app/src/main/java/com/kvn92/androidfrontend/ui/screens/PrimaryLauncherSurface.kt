@@ -18,8 +18,10 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -67,6 +69,7 @@ import com.kvn92.androidfrontend.data.model.LeftBladeTab
 import com.kvn92.androidfrontend.data.model.LibraryLandingSection
 import com.kvn92.androidfrontend.data.model.LocalArtSlot
 import com.kvn92.androidfrontend.data.model.PreferredAppScreen
+import com.kvn92.androidfrontend.data.model.LibraryDeckItem
 import com.kvn92.androidfrontend.data.model.ScrapeQueueMode
 import com.kvn92.androidfrontend.data.model.SearchResultItem
 import com.kvn92.androidfrontend.data.model.SettingsPaneFocus
@@ -74,6 +77,8 @@ import com.kvn92.androidfrontend.data.model.SmartCollectionType
 import com.kvn92.androidfrontend.data.model.TrophyRoomTab
 import com.kvn92.androidfrontend.ui.audio.ConsoleUiSoundPlayer
 import com.kvn92.androidfrontend.ui.components.AppActionMenuDialog
+import com.kvn92.androidfrontend.ui.components.ConsoleControllerKeyboardPanel
+import com.kvn92.androidfrontend.ui.components.ConsolePlateShapes
 import com.kvn92.androidfrontend.ui.components.AtmosphericBackdrop
 import com.kvn92.androidfrontend.ui.components.ConsoleFloatingPromptBar
 import com.kvn92.androidfrontend.ui.components.CreateCollectionDialog
@@ -82,6 +87,7 @@ import com.kvn92.androidfrontend.ui.components.GameActionMenuDialog
 import com.kvn92.androidfrontend.ui.components.GameLaunchErrorDialog
 import com.kvn92.androidfrontend.ui.components.LaunchIgnitionOverlay
 import com.kvn92.androidfrontend.ui.components.LeftBladeOverlay
+import com.kvn92.androidfrontend.ui.components.ManageCollectionDialog
 import com.kvn92.androidfrontend.ui.components.NonRaLaunchWarningDialog
 import com.kvn92.androidfrontend.ui.components.PermissionsSetupOverlay
 import com.kvn92.androidfrontend.ui.components.SearchOverlayDialog
@@ -95,6 +101,8 @@ import com.kvn92.androidfrontend.ui.theme.LocalPlatformStyle
 import com.kvn92.androidfrontend.ui.theme.LocalReduceMotion
 import com.kvn92.androidfrontend.ui.theme.PlatformVisualStyle
 import com.kvn92.androidfrontend.viewmodel.AppsUiState
+import com.kvn92.androidfrontend.viewmodel.ConsoleKeyboardController
+import com.kvn92.androidfrontend.viewmodel.ConsoleKeyboardState
 import com.kvn92.androidfrontend.viewmodel.DownloadsUiState
 import com.kvn92.androidfrontend.viewmodel.EmulatorFilterTab
 import com.kvn92.androidfrontend.viewmodel.EmulatorOptionUi
@@ -134,6 +142,9 @@ fun PrimaryLauncherSurface(
     searchQuery: String = "",
     searchResults: List<SearchResultItem> = emptyList(),
     searchOverlayFocusedIndex: Int = 0,
+    searchKeyboardPulse: Long = 0L,
+    keyboardState: ConsoleKeyboardState = ConsoleKeyboardState(),
+    consoleKeyboardController: ConsoleKeyboardController? = null,
     onSearchQueryChange: (String) -> Unit = {},
     onSelectSearchResult: (SearchResultItem) -> Unit = {},
     onDismissSearchOverlay: () -> Unit = {},
@@ -151,6 +162,7 @@ fun PrimaryLauncherSurface(
     onVolumeChange: (Float) -> Unit,
     onOpenSystemSettings: () -> Unit,
     onLibraryConsoleClick: (Int) -> Unit,
+    onLibraryDeckItemClick: (Int) -> Unit = {},
     onLibraryContinueGameClick: (Int) -> Unit = {},
     onLibrarySurpriseMeClick: () -> Unit = {},
     onLibrarySmartCollectionClick: (SmartCollectionType) -> Unit = {},
@@ -158,6 +170,13 @@ fun PrimaryLauncherSurface(
     onLibraryCreateCollectionClick: () -> Unit = {},
     onLibraryCreateCollection: (name: String, pinToHome: Boolean) -> Unit = { _, _ -> },
     onLibraryDismissCreateCollection: () -> Unit = {},
+    onLibraryCreateCollectionDraftChange: (String) -> Unit = {},
+    onLibraryCreateCollectionKeyboardDone: () -> Unit = {},
+    onLibraryManageCollectionDraftChange: (String) -> Unit = {},
+    onLibraryManageCollectionSave: (String, String) -> Unit = { _, _ -> },
+    onLibraryManageCollectionDelete: (String) -> Unit = {},
+    onLibraryManageCollectionDismiss: () -> Unit = {},
+    onLibraryManageCollectionKeyboardDone: () -> Unit = {},
     onGameCreateCollectionCyclePreset: (Int) -> Unit = {},
     onGameCreateCollectionTogglePin: () -> Unit = {},
     onLibraryToggleCollectionPin: (String) -> Unit = {},
@@ -192,6 +211,8 @@ fun PrimaryLauncherSurface(
     onGameDrawerSelectTab: (ActionDrawerTab) -> Unit = {},
     onGameOpenTextEdit: (GameTextEditField) -> Unit = {},
     onGameDismissTextEdit: () -> Unit = {},
+    onGameTextEditDraftChange: (String) -> Unit = {},
+    onGameTextEditKeyboardDone: () -> Unit = {},
     onDiscSelected: (GameItem, DiscEntry) -> Unit = { _, _ -> },
     onDiscPickerDismiss: () -> Unit = {},
     onLaunchErrorRetry: () -> Unit = {},
@@ -339,12 +360,14 @@ fun PrimaryLauncherSurface(
         libraryUiState.launchError != null -> "launcherr:${libraryUiState.launchError.focusedActionIndex}"
         isPermissionsChecklistOpen -> "perms:$permissionsChecklistFocusedIndex"
         isSearchOverlayOpen -> "search:$searchOverlayFocusedIndex"
+        libraryUiState.manageCollectionTarget != null -> "mgcol:${libraryUiState.manageCollectionFocusedRow}"
+        libraryUiState.activeTextEditField != null -> "txtedit:${libraryUiState.textEditFocusedSlot}"
         libraryUiState.showCreateCollectionDialog -> "newcol:${libraryUiState.createCollectionFocusedRow}:${libraryUiState.createCollectionPresetIndex}"
         libraryUiState.discPickerGame != null -> "disc:${libraryUiState.discPickerFocusedIndex}"
         libraryUiState.actionMenuGame != null -> "gdrawer:${libraryUiState.actionDrawerTab.name}:${libraryUiState.actionDrawerFocusedIndex}"
         appsUiState.actionMenuApp != null -> "adrawer:${appsUiState.actionDrawerTab.name}:${appsUiState.actionMenuFocusedIndex}"
         isQuickPanelOpen -> "blade:${leftBladeTab.name}:${if (leftBladeTab == LeftBladeTab.PAGES) leftBladePageFocusedIndex else quickPanelFocusedIndex}"
-        activeHub == LauncherHub.LIBRARY -> "lib:${libraryUiState.landingSection.name}:${libraryUiState.focusedContinueIndex}:${libraryUiState.focusedCollectionIndex}:${libraryUiState.selectedConsole?.id}:${libraryUiState.focusedIndex}:${libraryUiState.alphabetBar.isFocused}"
+        activeHub == LauncherHub.LIBRARY -> "lib:${libraryUiState.selectedConsole?.id}:${libraryUiState.selectedSmartCollection?.id}:${libraryUiState.selectedCustomCollection?.id}:${libraryUiState.focusedIndex}:${libraryUiState.alphabetBar.isFocused}"
         activeHub == LauncherHub.APPS -> "apps:${appsUiState.activeFilter}:${appsUiState.focusedIndex}:${appsUiState.alphabetBar.isFocused}"
         activeHub == LauncherHub.ROMM -> "romm:${rommUiState.focusedIndex}:${rommUiState.alphabetBar.isFocused}"
         activeHub == LauncherHub.RETRO_ACHIEVEMENTS -> "ra:${raUiState.selectedGame?.gameId}:${raUiState.focusedIndex}:${raUiState.checklistFilter.name}:${raUiState.checklistFocusedIndex}"
@@ -462,6 +485,8 @@ fun PrimaryLauncherSurface(
         appsUiState.actionMenuApp != null ||
         libraryUiState.discPickerGame != null ||
         libraryUiState.showCreateCollectionDialog ||
+        libraryUiState.manageCollectionTarget != null ||
+        (isSingleScreenMode && keyboardState.isOpen) ||
         libraryUiState.launchError != null ||
         libraryUiState.nonRaLaunchWarning != null ||
         settingsUiState.hasOpenModal ||
@@ -582,6 +607,7 @@ fun PrimaryLauncherSurface(
                         LauncherHub.LIBRARY -> LibraryScreen(
                             uiState = libraryUiState,
                             onConsoleClick = onLibraryConsoleClick,
+                            onDeckItemClick = onLibraryDeckItemClick,
                             onContinueGameClick = onLibraryContinueGameClick,
                             onSurpriseMeClick = onLibrarySurpriseMeClick,
                             onSmartCollectionClick = onLibrarySmartCollectionClick,
@@ -751,9 +777,9 @@ fun PrimaryLauncherSurface(
                 ) {
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
+                            .clip(ConsolePlateShapes.Banner)
                             .background(theme.glassSurfaceStrong)
-                            .border(1.dp, activeStyle.primaryAccent.copy(alpha = 0.6f), RoundedCornerShape(999.dp))
+                            .border(1.dp, activeStyle.primaryAccent.copy(alpha = 0.6f), ConsolePlateShapes.Banner)
                             .padding(horizontal = 16.dp, vertical = 7.dp)
                     ) {
                         Text(
@@ -857,6 +883,11 @@ fun PrimaryLauncherSurface(
                         activeTab = libraryUiState.actionDrawerTab,
                         focusedRowIndex = libraryUiState.actionDrawerFocusedIndex,
                         activeTextEditField = libraryUiState.activeTextEditField,
+                        textEditDraftValue = libraryUiState.textEditDraftValue,
+                        onTextEditDraftChange = onGameTextEditDraftChange,
+                        textEditFocusedSlot = libraryUiState.textEditFocusedSlot,
+                        textEditKeyboardPulse = libraryUiState.textEditKeyboardPulse,
+                        onTextEditKeyboardDone = onGameTextEditKeyboardDone,
                         onSelectTab = onGameDrawerSelectTab,
                         onOpenTextEdit = onGameOpenTextEdit,
                         onDismissTextEdit = onGameDismissTextEdit,
@@ -913,8 +944,29 @@ fun PrimaryLauncherSurface(
                     presetIndex = libraryUiState.createCollectionPresetIndex,
                     pinToHome = libraryUiState.createCollectionPinToFront,
                     focusedRow = libraryUiState.createCollectionFocusedRow,
+                    draftName = libraryUiState.createCollectionDraftName,
+                    openKeyboardPulse = libraryUiState.createCollectionKeyboardPulse,
+                    onDraftNameChange = onLibraryCreateCollectionDraftChange,
                     onCyclePreset = onGameCreateCollectionCyclePreset,
-                    onTogglePin = onGameCreateCollectionTogglePin
+                    onTogglePin = onGameCreateCollectionTogglePin,
+                    onKeyboardDone = onLibraryCreateCollectionKeyboardDone
+                )
+            }
+
+            libraryUiState.manageCollectionTarget?.let { col ->
+                ManageCollectionDialog(
+                    collection = col,
+                    draftName = libraryUiState.manageCollectionDraftName,
+                    focusedRow = libraryUiState.manageCollectionFocusedRow,
+                    openKeyboardPulse = libraryUiState.manageCollectionKeyboardPulse,
+                    onDraftNameChange = onLibraryManageCollectionDraftChange,
+                    onSaveName = { newName -> onLibraryManageCollectionSave(col.id, newName) },
+                    onDelete = {
+                        onLibraryManageCollectionDelete(col.id)
+                        onLibraryManageCollectionDismiss()
+                    },
+                    onDismiss = onLibraryManageCollectionDismiss,
+                    onKeyboardDone = onLibraryManageCollectionKeyboardDone
                 )
             }
 
@@ -946,7 +998,8 @@ fun PrimaryLauncherSurface(
                     onQueryChange = onSearchQueryChange,
                     onSelectResult = onSelectSearchResult,
                     onDismiss = onDismissSearchOverlay,
-                    focusedResultIndex = searchOverlayFocusedIndex
+                    focusedResultIndex = searchOverlayFocusedIndex,
+                    openKeyboardPulse = searchKeyboardPulse
                 )
             }
 
@@ -1025,6 +1078,31 @@ fun PrimaryLauncherSurface(
                 }
             }
 
+            if (isSingleScreenMode && keyboardState.isOpen && consoleKeyboardController != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.45f))
+                        .consoleClickable { consoleKeyboardController.closeKeepingText() }
+                ) {
+                    ConsoleControllerKeyboardPanel(
+                        state = keyboardState,
+                        controller = consoleKeyboardController,
+                        accentColor = activeStyle.primaryAccent,
+                        compact = false,
+                        uiSoundPack = settingsUiState.preferences.uiSoundPack,
+                        uiSfxVolume = settingsUiState.preferences.uiSfxVolume,
+                        systemVolumeStep = systemStatus.mediaVolumeStep,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .widthIn(max = 760.dp)
+                            .fillMaxHeight(0.54f)
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
+            }
+
             AnimatedVisibility(
                 visible = launchIgnition != null,
                 enter = fadeIn(tween(if (reduceMotion) 0 else 110)),
@@ -1064,11 +1142,15 @@ private fun resolveFloatingPrompts(
                 "X" to "Options",
                 "A" to "Play"
             )
-            else -> mapOf(
-                "L3" to "Search",
-                "START" to "Guide",
-                "A" to "Open"
-            )
+            else -> buildMap {
+                put("L3", "Search")
+                put("START", "Guide")
+                put("Y", "Surprise")
+                if (libraryUiState.deckItems.getOrNull(libraryUiState.focusedIndex) is LibraryDeckItem.CustomCollectionFolder) {
+                    put("X", "Manage")
+                }
+                put("A", "Open")
+            }
         }
         LauncherHub.APPS -> mapOf(
             "LT/RT" to "A–Z",
@@ -1156,16 +1238,12 @@ private fun resolveActiveAtmosphere(
                 val art = game?.heroArtUrl ?: game?.boxArtUrl
                 art to ConsolePlatformPalette.forConsoleId(game?.consoleId)
             }
-            libraryUiState.landingSection == LibraryLandingSection.CONTINUE_PLAYING -> {
-                val game = libraryUiState.continuePlayingGames.getOrNull(libraryUiState.focusedContinueIndex)
-                val art = game?.heroArtUrl ?: game?.boxArtUrl
-                art to ConsolePlatformPalette.forConsoleId(game?.consoleId)
+            else -> when (val item = libraryUiState.deckItems.getOrNull(libraryUiState.focusedIndex)) {
+                is LibraryDeckItem.BuiltInFolder -> null to ConsolePlatformPalette.forConsoleId(item.kind.paletteKey)
+                is LibraryDeckItem.CustomCollectionFolder -> null to ConsolePlatformPalette.forConsoleId("folder_collection")
+                is LibraryDeckItem.ConsoleDeck -> (item.console.photoUrl ?: item.console.logoUrl) to ConsolePlatformPalette.forConsoleId(item.console.id)
+                null -> null to ConsolePlatformPalette.forHub(LauncherHub.LIBRARY)
             }
-            libraryUiState.landingSection == LibraryLandingSection.CONSOLE_DECKS -> {
-                val console = libraryUiState.consoles.getOrNull(libraryUiState.focusedIndex)
-                (console?.photoUrl ?: console?.logoUrl) to ConsolePlatformPalette.forConsoleId(console?.id)
-            }
-            else -> null to ConsolePlatformPalette.forHub(LauncherHub.LIBRARY)
         }
     }
     LauncherHub.APPS -> null to ConsolePlatformPalette.forHub(LauncherHub.APPS)

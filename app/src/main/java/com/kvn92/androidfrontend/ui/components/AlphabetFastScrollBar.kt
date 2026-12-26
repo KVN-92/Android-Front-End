@@ -109,12 +109,12 @@ fun AlphabetFastScrollBar(
                     modifier = Modifier
                         .fillMaxHeight()
                         .width(if (state.isFocused) 23.dp else 20.dp)
-                        .clip(RoundedCornerShape(999.dp))
+                        .clip(ConsolePlateShapes.Chip)
                         .background(theme.glassSurface.copy(alpha = if (state.isFocused) 0.90f else 0.52f))
                         .border(
                             width = if (state.isFocused) 1.5.dp else 1.dp,
                             color = if (state.isFocused) accentColor else theme.glassBorder.copy(alpha = 0.45f),
-                            shape = RoundedCornerShape(999.dp)
+                            shape = ConsolePlateShapes.Chip
                         )
                         .pointerInput(Unit) {
                             awaitEachGesture {
@@ -171,7 +171,7 @@ fun AlphabetFastScrollBar(
                                     .then(
                                         if (isActive) {
                                             Modifier
-                                                .clip(RoundedCornerShape(999.dp))
+                                                .clip(ConsolePlateShapes.Badge)
                                                 .background(
                                                     accentColor.copy(alpha = if (state.isFocused) 0.42f else 0.24f)
                                                 )
@@ -267,9 +267,9 @@ fun AlphabetFastScrollBar(
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(ConsolePlateShapes.Control)
                                 .background(theme.glassSurfaceStrong.copy(alpha = 0.96f))
-                                .border(1.5.dp, accentColor, RoundedCornerShape(12.dp)),
+                                .border(1.5.dp, accentColor, ConsolePlateShapes.Control),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(

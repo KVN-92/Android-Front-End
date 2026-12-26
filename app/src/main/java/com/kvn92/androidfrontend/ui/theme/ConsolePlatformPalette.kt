@@ -392,6 +392,34 @@ object ConsolePlatformPalette {
             secondaryAccent = Color(0xFF6366F1),
             eraLabel = "PC & PORTS • 1995",
             monogram = "WIN"
+        ),
+        "folder_all" to PlatformVisualStyle(
+            key = "folder_all",
+            primaryAccent = Color(0xFF38BDF8),
+            secondaryAccent = Color(0xFF818CF8),
+            eraLabel = "COMPLETE LIBRARY",
+            monogram = "ALL"
+        ),
+        "folder_recent" to PlatformVisualStyle(
+            key = "folder_recent",
+            primaryAccent = Color(0xFF2DD4BF),
+            secondaryAccent = Color(0xFF0EA5E9),
+            eraLabel = "LAST 15 PLAYED",
+            monogram = "REC"
+        ),
+        "folder_favourites" to PlatformVisualStyle(
+            key = "folder_favourites",
+            primaryAccent = Color(0xFFF59E0B),
+            secondaryAccent = Color(0xFFF43F5E),
+            eraLabel = "STARRED GAMES",
+            monogram = "FAV"
+        ),
+        "folder_collection" to PlatformVisualStyle(
+            key = "folder_collection",
+            primaryAccent = Color(0xFFA78BFA),
+            secondaryAccent = Color(0xFF38BDF8),
+            eraLabel = "CUSTOM PLAYLIST",
+            monogram = "LIST"
         )
     )
 

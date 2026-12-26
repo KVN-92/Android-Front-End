@@ -109,9 +109,9 @@ fun ConsoleRightActionDrawer(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(ConsolePlateShapes.Control)
                     .background(Color.Black.copy(alpha = 0.34f))
-                    .border(1.dp, theme.glassBorder, RoundedCornerShape(10.dp))
+                    .border(1.dp, theme.glassBorder, ConsolePlateShapes.Control)
                     .padding(horizontal = 6.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -122,7 +122,7 @@ fun ConsoleRightActionDrawer(
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(7.dp))
+                            .clip(ConsolePlateShapes.Chip)
                             .background(if (selected) accentColor.copy(alpha = 0.20f) else Color.Transparent)
                             .consoleClickable { onSelectTab(tab) }
                             .padding(top = 5.dp),
@@ -160,8 +160,8 @@ fun ConsoleRightActionDrawer(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(0.8.dp, theme.glassBorder, RoundedCornerShape(8.dp))
-                    .background(Color.Black.copy(alpha = 0.28f), RoundedCornerShape(8.dp))
+                    .border(0.8.dp, theme.glassBorder, ConsolePlateShapes.Control)
+                    .background(Color.Black.copy(alpha = 0.28f), ConsolePlateShapes.Control)
                     .padding(horizontal = 8.dp, vertical = 5.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -229,9 +229,9 @@ fun DrawerActionRow(
             if (!valuePill.isNullOrBlank()) {
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
+                        .clip(ConsolePlateShapes.Badge)
                         .background(rowAccent.copy(alpha = 0.16f))
-                        .border(0.8.dp, rowAccent.copy(alpha = 0.56f), RoundedCornerShape(999.dp))
+                        .border(0.8.dp, rowAccent.copy(alpha = 0.56f), ConsolePlateShapes.Badge)
                         .padding(horizontal = 8.dp, vertical = 2.dp)
                 ) {
                     Text(

@@ -2,6 +2,7 @@ package com.kvn92.androidfrontend.core.system
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.ActivityOptions
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -13,6 +14,7 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.view.Display
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
@@ -252,11 +254,15 @@ class TransferNotificationService : Service() {
                 val openIntent = Intent(context, MainActivity::class.java).apply {
                     flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
                 }
+                val options = ActivityOptions.makeBasic()
+                    .apply { setLaunchDisplayId(Display.DEFAULT_DISPLAY) }
+                    .toBundle()
                 val contentPi = PendingIntent.getActivity(
                     context,
                     1,
                     openIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                    options
                 )
                 val notification = NotificationCompat.Builder(context, CHANNEL_DONE)
                     .setSmallIcon(R.mipmap.ic_launcher)

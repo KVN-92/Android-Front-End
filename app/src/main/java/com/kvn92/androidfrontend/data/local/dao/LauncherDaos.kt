@@ -348,6 +348,9 @@ interface CollectionDao {
     @Query("UPDATE collections SET isPinnedToHome = :pinned WHERE id = :collectionId")
     suspend fun setPinnedToHome(collectionId: String, pinned: Boolean)
 
+    @Query("UPDATE collections SET name = :newName WHERE id = :collectionId")
+    suspend fun renameCollection(collectionId: String, newName: String)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertItem(item: CollectionItemEntity)
 

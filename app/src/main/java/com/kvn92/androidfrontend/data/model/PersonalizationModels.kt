@@ -356,7 +356,11 @@ enum class ConsoleHardwareSilhouette {
     OVAL_WIDESCREEN_PORTABLE,
     ARCADE_CABINET,
     RETRO_HOME_COMPUTER,
-    STEREO_VISOR;
+    STEREO_VISOR,
+    LIBRARY_VAULT,
+    CHRONO_DIAL,
+    FAVOURITE_CREST,
+    COLLECTION_BINDER;
 
     companion object {
         fun forConsoleId(consoleId: String?): ConsoleHardwareSilhouette {

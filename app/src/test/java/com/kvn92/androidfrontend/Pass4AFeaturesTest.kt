@@ -135,4 +135,68 @@ class Pass4AFeaturesTest {
         assertNotNull(EmulatorPresetCatalog.coresForConsole("snes").firstOrNull { it == "bsnes" })
         assertTrue(EmulatorPresetCatalog.coresForConsole("psx").contains("swanstation"))
     }
+
+    @Test
+    fun libraryDeckItemsOrderToggleRecentCapAndZeroCountsWork() {
+        val games = (1..20).map { idx ->
+            GameItem(
+                id = "g$idx",
+                consoleId = if (idx % 2 == 0) "snes" else "gc",
+                title = "Game $idx",
+                lastPlayedEpochMs = idx * 1000L,
+                isFavorite = false
+            )
+        } + GameItem(id = "hidden_fav", consoleId = "snes", title = "Secret Fav", isFavorite = true, isHidden = true)
+        val consoles = listOf(
+            ConsoleInfo(id = "snes", name = "Super Nintendo", shortName = "SNES", releaseYear = 1990, manufacturer = "Nintendo", bio = "16-bit", gameCount = 10)
+        )
+        val collections = listOf(
+            com.kvn92.androidfrontend.data.model.GameCollection(
+                id = "col_1",
+                name = "Weekend Picks",
+                isPinnedToHome = false,
+                itemKeys = listOf("game:g1", "game:hidden_fav")
+            )
+        )
+
+        // ALL_GAMES excludes hidden games
+        assertEquals(20, LibraryQueryEngine.resolveSmartCollection(SmartCollectionType.ALL_GAMES, games).size)
+        // RECENTLY_PLAYED caps at 15 most recent games
+        val recent = LibraryQueryEngine.resolveSmartCollection(SmartCollectionType.RECENTLY_PLAYED, games)
+        assertEquals(15, recent.size)
+        assertEquals("g20", recent.first().id)
+        assertEquals("g6", recent.last().id)
+
+        // Strict ordering All -> Recent -> Favourites (kept at 0) -> Custom Collections -> Consoles
+        val items = LibraryQueryEngine.buildLibraryDeckItems(
+            consoles = consoles,
+            games = games,
+            collections = collections,
+            showAll = true,
+            showRecent = true,
+            showFavourites = true
+        )
+        assertEquals(
+            listOf("builtin:smart_all", "builtin:smart_recent", "builtin:smart_favorites", "collection:col_1", "console:snes"),
+            items.map { it.id }
+        )
+        assertEquals(20, items[0].gameCount)
+        assertEquals(15, items[1].gameCount)
+        assertEquals(0, items[2].gameCount)
+        assertEquals(1, items[3].gameCount)
+
+        // Toggles hide disabled built-in folders cleanly
+        val filtered = LibraryQueryEngine.buildLibraryDeckItems(
+            consoles = consoles,
+            games = games,
+            collections = collections,
+            showAll = false,
+            showRecent = true,
+            showFavourites = false
+        )
+        assertEquals(
+            listOf("builtin:smart_recent", "collection:col_1", "console:snes"),
+            filtered.map { it.id }
+        )
+    }
 }

@@ -114,6 +114,8 @@ fun ServiceSplitLoginPage(
     var validationError by remember { mutableStateOf<String?>(null) }
     var isPrimaryImeFocused by remember { mutableStateOf(false) }
     var isSecretImeFocused by remember { mutableStateOf(false) }
+    var primaryKeyboardPulse by remember { mutableStateOf(0L) }
+    var secretKeyboardPulse by remember { mutableStateOf(0L) }
 
     val activeError = validationError ?: statusError?.takeIf { it.isNotBlank() }
     val buttonTextColor = if (accentColor.luminance() > 0.45f) Color(0xFF0A0D12) else Color.White
@@ -138,7 +140,7 @@ fun ServiceSplitLoginPage(
         }
     }
 
-    // Dismiss active IME focus cleanly when controller moves away from an editing field
+    // Dismiss active editing focus cleanly when controller moves away from an editing field
     LaunchedEffect(focusedSlot) {
         if (focusedSlot != ServiceLoginFocusSlot.PRIMARY_FIELD && isPrimaryImeFocused) {
             focusManager.clearFocus()
@@ -154,12 +156,10 @@ fun ServiceSplitLoginPage(
         if (activationPulse <= 0L) return@LaunchedEffect
         when (activatedSlot ?: focusedSlot) {
             ServiceLoginFocusSlot.PRIMARY_FIELD -> {
-                runCatching { primaryFocusRequester.requestFocus() }
-                keyboardController?.show()
+                primaryKeyboardPulse += 1L
             }
             ServiceLoginFocusSlot.SECRET_FIELD -> {
-                runCatching { secretFocusRequester.requestFocus() }
-                keyboardController?.show()
+                secretKeyboardPulse += 1L
             }
             ServiceLoginFocusSlot.SECRET_EYE_TOGGLE -> {
                 secretVisible = !secretVisible
@@ -233,9 +233,9 @@ fun ServiceSplitLoginPage(
             ) {
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(ConsolePlateShapes.Badge)
                         .background(accentColor.copy(alpha = 0.22f))
-                        .border(1.dp, accentColor.copy(alpha = 0.72f), RoundedCornerShape(6.dp))
+                        .border(1.dp, accentColor.copy(alpha = 0.72f), ConsolePlateShapes.Badge)
                         .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
                     Text(
@@ -345,8 +345,10 @@ fun ServiceSplitLoginPage(
                             if (validationError != null) validationError = null
                         },
                         placeholder = primaryFieldPlaceholder,
+                        keyboardTitle = primaryFieldLabel,
                         accentColor = accentColor,
                         controllerFocused = primaryFocused,
+                        openKeyboardPulse = primaryKeyboardPulse,
                         focusRequester = primaryFocusRequester,
                         onInputFocusChanged = { hasFocus ->
                             isPrimaryImeFocused = hasFocus
@@ -358,7 +360,7 @@ fun ServiceSplitLoginPage(
                         keyboardActions = KeyboardActions(
                             onNext = {
                                 onFocusSlotChanged(ServiceLoginFocusSlot.SECRET_FIELD)
-                                runCatching { secretFocusRequester.requestFocus() }
+                                secretKeyboardPulse += 1L
                             }
                         ),
                         leading = {
@@ -402,8 +404,10 @@ fun ServiceSplitLoginPage(
                                 if (validationError != null) validationError = null
                             },
                             placeholder = secretFieldPlaceholder,
+                            keyboardTitle = secretFieldLabel,
                             accentColor = accentColor,
                             controllerFocused = secretFocused,
+                            openKeyboardPulse = secretKeyboardPulse,
                             focusRequester = secretFocusRequester,
                             onInputFocusChanged = { hasFocus ->
                                 isSecretImeFocused = hasFocus
@@ -441,7 +445,7 @@ fun ServiceSplitLoginPage(
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
                                 .size(38.dp)
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(ConsolePlateShapes.Control)
                                 .background(
                                     when {
                                         eyeFocused -> accentColor.copy(alpha = 0.24f)
@@ -456,7 +460,7 @@ fun ServiceSplitLoginPage(
                                         secretVisible -> accentColor.copy(alpha = 0.72f)
                                         else -> theme.glassBorder
                                     },
-                                    shape = RoundedCornerShape(10.dp)
+                                    shape = ConsolePlateShapes.Control
                                 )
                                 .consoleClickable {
                                     onFocusSlotChanged(ServiceLoginFocusSlot.SECRET_EYE_TOGGLE)
@@ -519,12 +523,12 @@ fun ServiceSplitLoginPage(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(11.dp))
+                        .clip(ConsolePlateShapes.Control)
                         .background(if (isBusy) accentColor.copy(alpha = 0.70f) else accentColor)
                         .border(
                             width = if (connectFocused) 2.5.dp else 0.dp,
                             color = if (connectFocused) Color.White else Color.Transparent,
-                            shape = RoundedCornerShape(11.dp)
+                            shape = ConsolePlateShapes.Control
                         )
                         .consoleClickable(enabled = !isBusy) {
                             onFocusSlotChanged(ServiceLoginFocusSlot.CONNECT_BUTTON)

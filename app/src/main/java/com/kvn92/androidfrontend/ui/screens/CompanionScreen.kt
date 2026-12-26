@@ -119,6 +119,7 @@ import com.kvn92.androidfrontend.data.model.RaAchievementType
 import com.kvn92.androidfrontend.data.model.RaHashVerificationStatus
 import com.kvn92.androidfrontend.data.model.SearchResultItem
 import com.kvn92.androidfrontend.ui.components.CompanionVideoPreviewPlayer
+import com.kvn92.androidfrontend.ui.components.ConsolePlateShapes
 import com.kvn92.androidfrontend.ui.components.ConsoleDarkTextField
 import com.kvn92.androidfrontend.ui.components.ConsoleHardwareEmblem
 import com.kvn92.androidfrontend.ui.components.ConsoleLazyColumnScrollbar
@@ -529,7 +530,7 @@ private fun LiveInGameStrip(
             if (canToggleRaTracker) {
                 Row(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
+                        .clip(ConsolePlateShapes.Chip)
                         .background(
                             if (isRaTrackerMode) LauncherColors.AccentAmber.copy(alpha = 0.22f)
                             else theme.glassSurfaceStrong
@@ -537,7 +538,7 @@ private fun LiveInGameStrip(
                         .border(
                             1.dp,
                             if (isRaTrackerMode) LauncherColors.AccentAmber else LauncherColors.AccentAmber.copy(alpha = 0.45f),
-                            RoundedCornerShape(999.dp)
+                            ConsolePlateShapes.Chip
                         )
                         .consoleClickable(onClick = onToggleRaTracker)
                         .padding(horizontal = 8.dp, vertical = 4.dp)
@@ -561,9 +562,9 @@ private fun LiveInGameStrip(
             if (canSleep) {
                 Row(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
+                        .clip(ConsolePlateShapes.Chip)
                         .background(theme.glassSurfaceStrong)
-                        .border(1.dp, LauncherColors.TextSecondary.copy(alpha = 0.42f), RoundedCornerShape(999.dp))
+                        .border(1.dp, LauncherColors.TextSecondary.copy(alpha = 0.42f), ConsolePlateShapes.Chip)
                         .consoleClickable(onClick = onSleep)
                         .padding(horizontal = 8.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(3.dp),
@@ -579,9 +580,9 @@ private fun LiveInGameStrip(
             }
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
+                    .clip(ConsolePlateShapes.Chip)
                     .background(theme.glassSurfaceStrong)
-                    .border(1.dp, LauncherColors.StatusGreen.copy(alpha = 0.52f), RoundedCornerShape(999.dp))
+                    .border(1.dp, LauncherColors.StatusGreen.copy(alpha = 0.52f), ConsolePlateShapes.Chip)
                     .consoleClickable(onClick = onReturnHome)
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(3.dp),
@@ -613,9 +614,9 @@ private fun CompanionBottomDock(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(ConsolePlateShapes.Control)
             .background(dockBg)
-            .border(1.dp, theme.glassBorder, RoundedCornerShape(12.dp))
+            .border(1.dp, theme.glassBorder, ConsolePlateShapes.Control)
             .padding(horizontal = 4.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(3.dp)
     ) {
@@ -639,12 +640,12 @@ private fun CompanionBottomDock(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(9.dp))
+                    .clip(ConsolePlateShapes.Chip)
                     .background(if (selected) accent.copy(alpha = 0.20f) else Color.Transparent)
                     .border(
                         width = if (selected) 1.dp else 0.dp,
                         color = if (selected) accent.copy(alpha = 0.72f) else Color.Transparent,
-                        shape = RoundedCornerShape(9.dp)
+                        shape = ConsolePlateShapes.Chip
                     )
                     .consoleClickable { onSelectTab(tab) }
                     .padding(top = 4.dp, bottom = 5.dp),
@@ -1936,9 +1937,9 @@ private fun TrophiesTabBody(
                 }
                 Row(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
+                        .clip(ConsolePlateShapes.Chip)
                         .background(accent.copy(alpha = 0.16f))
-                        .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(999.dp))
+                        .border(1.dp, accent.copy(alpha = 0.55f), ConsolePlateShapes.Chip)
                         .consoleClickable(onClick = onRefresh)
                         .padding(horizontal = 9.dp, vertical = 5.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -2576,6 +2577,7 @@ private fun GuidesTabBody(
                             value = findQuery,
                             onValueChange = { findQuery = it },
                             placeholder = "Find in guide...",
+                            keyboardTitle = "Find in Guide",
                             accentColor = accent,
                             clearable = true,
                             modifier = Modifier.weight(1f)
@@ -2705,12 +2707,12 @@ private fun ReaderToolbarPill(
     val theme = LocalConsoleTheme.current
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
+            .clip(ConsolePlateShapes.Chip)
             .background(if (active && enabled) accent.copy(alpha = 0.22f) else theme.surfaceVariant.copy(alpha = if (enabled) 0.9f else 0.4f))
             .border(
                 0.8.dp,
                 if (active && enabled) accent else theme.glassBorder,
-                RoundedCornerShape(6.dp)
+                ConsolePlateShapes.Chip
             )
             .consoleClickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 7.dp, vertical = 4.dp),
@@ -2745,9 +2747,9 @@ private fun ReaderIconPill(
     Box(
         modifier = Modifier
             .size(28.dp)
-            .clip(RoundedCornerShape(6.dp))
+            .clip(ConsolePlateShapes.Chip)
             .background(theme.surfaceVariant.copy(alpha = if (enabled) 0.9f else 0.4f))
-            .border(0.8.dp, theme.glassBorder, RoundedCornerShape(6.dp))
+            .border(0.8.dp, theme.glassBorder, ConsolePlateShapes.Chip)
             .consoleClickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -2787,6 +2789,7 @@ private fun SearchTabBody(
             value = uiState.searchQuery,
             onValueChange = onQueryChange,
             placeholder = "Search games, systems, apps...",
+            keyboardTitle = "Search Library & Apps",
             accentColor = accent,
             clearable = true,
             leading = {
@@ -2804,9 +2807,9 @@ private fun SearchTabBody(
                 val selected = filter == activeFilter
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(7.dp))
+                        .clip(ConsolePlateShapes.Chip)
                         .background(if (selected) accent.copy(alpha = 0.20f) else theme.backgroundElevated.copy(alpha = 0.7f))
-                        .border(1.dp, if (selected) accent else theme.glassBorder, RoundedCornerShape(7.dp))
+                        .border(1.dp, if (selected) accent else theme.glassBorder, ConsolePlateShapes.Chip)
                         .consoleClickable { activeFilter = filter }
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                 ) {
@@ -2912,9 +2915,9 @@ private fun NotesTabBody(
                 val statusColor = if (isDirty) LauncherColors.AccentAmber else LauncherColors.StatusGreen
                 Row(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
+                        .clip(ConsolePlateShapes.Badge)
                         .background(statusColor.copy(alpha = 0.14f))
-                        .border(0.8.dp, statusColor.copy(alpha = 0.50f), RoundedCornerShape(999.dp))
+                        .border(0.8.dp, statusColor.copy(alpha = 0.50f), ConsolePlateShapes.Badge)
                         .padding(horizontal = 7.dp, vertical = 3.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -2990,6 +2993,7 @@ private fun NotesTabBody(
                 value = draft,
                 onValueChange = { draft = it },
                 placeholder = "Write passwords, clues, or reminders...",
+                keyboardTitle = "Game Notes",
                 accentColor = accent,
                 singleLine = false,
                 textStyle = MaterialTheme.typography.bodySmall.copy(
@@ -3163,9 +3167,9 @@ private fun QuickControlsTabBody(
 private fun DeskChip(text: String, tint: Color, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(5.dp))
+            .clip(ConsolePlateShapes.Badge)
             .background(tint.copy(alpha = 0.14f))
-            .border(0.8.dp, tint.copy(alpha = 0.42f), RoundedCornerShape(5.dp))
+            .border(0.8.dp, tint.copy(alpha = 0.42f), ConsolePlateShapes.Badge)
             .padding(horizontal = 6.dp, vertical = 2.dp)
     ) {
         Text(
@@ -3190,9 +3194,9 @@ private fun DeskActionPill(
     val theme = LocalConsoleTheme.current
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(9.dp))
+            .clip(ConsolePlateShapes.Control)
             .background(if (active) accentColor.copy(alpha = 0.20f) else theme.glassSurface)
-            .border(1.dp, if (active) accentColor else theme.glassBorder, RoundedCornerShape(9.dp))
+            .border(1.dp, if (active) accentColor else theme.glassBorder, ConsolePlateShapes.Control)
             .consoleClickable(onClick = onClick)
             .padding(vertical = 8.dp, horizontal = 4.dp),
         horizontalArrangement = Arrangement.Center,

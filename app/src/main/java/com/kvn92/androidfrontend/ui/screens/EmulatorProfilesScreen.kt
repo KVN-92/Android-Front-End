@@ -68,6 +68,7 @@ import com.kvn92.androidfrontend.core.system.EmulatorOptimizationMode
 import com.kvn92.androidfrontend.core.system.InstalledAppInfo
 import com.kvn92.androidfrontend.data.model.ConsoleThemePack
 import com.kvn92.androidfrontend.ui.components.ConsoleActionPillButton
+import com.kvn92.androidfrontend.ui.components.ConsolePlateShapes
 import com.kvn92.androidfrontend.ui.components.ConsoleDarkTextField
 import com.kvn92.androidfrontend.ui.components.ConsoleHardwareEmblem
 import com.kvn92.androidfrontend.ui.components.ConsoleLazyColumnScrollbar
@@ -624,7 +625,7 @@ private fun OptimizePresetTogglePill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val shape = RoundedCornerShape(10.dp)
+    val shape = ConsolePlateShapes.Control
     val activeTextColor = if (activeColor.luminance() > 0.45f) Color(0xFF0A0D12) else Color.White
     Row(
         modifier = modifier
@@ -1129,6 +1130,7 @@ fun ChooseEmulatorAppFullScreenPage(
 
     var query by remember { mutableStateOf("") }
     var focusedIndex by remember { mutableIntStateOf(0) }
+    var searchKeyboardPulse by remember { mutableStateOf(0L) }
     val listState = rememberLazyListState()
 
     val filteredApps = remember(installedApps, query) {
@@ -1144,12 +1146,14 @@ fun ChooseEmulatorAppFullScreenPage(
     }
 
     LaunchedEffect(filteredApps.size) {
-        if (focusedIndex >= filteredApps.size) {
+        if (filteredApps.isEmpty()) {
+            focusedIndex = -1
+        } else if (focusedIndex >= filteredApps.size) {
             focusedIndex = (filteredApps.size - 1).coerceAtLeast(0)
         }
     }
 
-    if (filteredApps.isNotEmpty()) {
+    if (filteredApps.isNotEmpty() && focusedIndex >= 0) {
         KeepListItemVisible(
             state = listState,
             focusedIndex = focusedIndex.coerceIn(0, filteredApps.lastIndex)
@@ -1161,14 +1165,12 @@ fun ChooseEmulatorAppFullScreenPage(
             when (command) {
                 ControllerCommand.MOVE_UP,
                 ControllerCommand.RIGHT_STICK_UP -> {
-                    if (filteredApps.isNotEmpty()) {
-                        val next = (focusedIndex - 1).coerceAtLeast(0)
-                        if (next != focusedIndex) {
-                            focusedIndex = next
-                            onHapticTick()
-                        } else {
-                            onHapticBoundary()
-                        }
+                    val next = (focusedIndex - 1).coerceAtLeast(-1)
+                    if (next != focusedIndex) {
+                        focusedIndex = next
+                        onHapticTick()
+                    } else {
+                        onHapticBoundary()
                     }
                 }
                 ControllerCommand.MOVE_DOWN,
@@ -1181,17 +1183,24 @@ fun ChooseEmulatorAppFullScreenPage(
                         } else {
                             onHapticBoundary()
                         }
+                    } else {
+                        onHapticBoundary()
                     }
                 }
                 ControllerCommand.CONFIRM -> {
-                    val chosen = filteredApps.getOrNull(focusedIndex)
-                    if (chosen != null) {
-                        focusManager.clearFocus()
-                        keyboardController?.hide()
+                    if (focusedIndex == -1) {
                         onHapticConfirm()
-                        onPickApp(chosen)
+                        searchKeyboardPulse += 1L
                     } else {
-                        onHapticBoundary()
+                        val chosen = filteredApps.getOrNull(focusedIndex)
+                        if (chosen != null) {
+                            focusManager.clearFocus()
+                            keyboardController?.hide()
+                            onHapticConfirm()
+                            onPickApp(chosen)
+                        } else {
+                            onHapticBoundary()
+                        }
                     }
                 }
                 ControllerCommand.BACK -> onDismiss()
@@ -1241,12 +1250,17 @@ fun ChooseEmulatorAppFullScreenPage(
                     focusedIndex = 0
                 },
                 placeholder = "Search installed apps…",
+                keyboardTitle = "Search Installed Apps",
                 accentColor = accent,
                 singleLine = true,
+                clearable = true,
+                controllerFocused = focusedIndex == -1,
+                openKeyboardPulse = searchKeyboardPulse,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = {
                     focusManager.clearFocus()
                     keyboardController?.hide()
+                    if (filteredApps.isNotEmpty()) focusedIndex = 0
                 }),
                 modifier = Modifier
                     .weight(1f)

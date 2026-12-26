@@ -218,6 +218,8 @@ object ObtainiumPackParser {
             consoleId == "windows" -> EmulatorLaunchMeta.STRATEGY_PC_SHORTCUT
             "scummvm" in combined -> EmulatorLaunchMeta.STRATEGY_SCUMMVM
             "dosbox" in combined || "magicbox" in combined -> EmulatorLaunchMeta.STRATEGY_DOSBOX
+            "it.dbtecno.pizzaboy" in combined || "com.pizzaemulators." in combined || "pizzaboy" in combined ->
+                EmulatorLaunchMeta.STRATEGY_PIZZABOY
             else -> EmulatorLaunchMeta.STRATEGY_GENERIC_VIEW
         }
     }

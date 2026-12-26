@@ -125,6 +125,18 @@ class DualScreenEngine(
         )
     }
 
+    fun resolvePrimaryTopDisplayId(): Int? {
+        val current = _state.value
+        if (!current.hasSecondaryDisplay) return null
+        return resolveTargetDisplayId(
+            targetScreen = AppLaunchScreen.TOP_PRIMARY,
+            activeMode = current.activeMode,
+            primaryDisplayId = current.primaryDisplayId,
+            secondaryDisplayId = current.secondaryDisplayId,
+            swapDisplays = current.swapDisplays
+        ) ?: current.primaryDisplayId
+    }
+
     fun onCompanionActivityStarted(displayId: Int) {
         companionActivityDisplayId = displayId
         dismissPresentation()

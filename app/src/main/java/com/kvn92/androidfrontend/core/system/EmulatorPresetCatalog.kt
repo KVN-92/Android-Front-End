@@ -37,6 +37,7 @@ data class EmulatorLaunchMeta(
         const val STRATEGY_PC_SHORTCUT = "PC_SHORTCUT"
         const val STRATEGY_SCUMMVM = "SCUMMVM"
         const val STRATEGY_DOSBOX = "DOSBOX"
+        const val STRATEGY_PIZZABOY = "PIZZABOY"
         const val STRATEGY_CUSTOM = "CUSTOM"
         const val STRATEGY_GENERIC_VIEW = "GENERIC_VIEW"
 
@@ -166,13 +167,13 @@ object EmulatorPresetCatalog {
         add(raCore("n64", "parallel_n64", "ParaLLEl N64", supportsRa = true, raNote = "Also supports RA; Mupen64Plus-Next is the standard.", raRank = 3, perfRank = 14))
 
         // GameCube
-        add(standalone("gc_dolphin", "gc", "Dolphin", "org.dolphinemu.dolphinemu", activityName = "org.dolphinemu.dolphinemu.ui.main.EmulationActivity", strategy = EmulatorLaunchMeta.STRATEGY_DOLPHIN, supportsRa = true, isRaBest = true, raNote = "Best for GameCube & RA; disable Dual Core in Dolphin settings.", raRank = 1, perfRank = 1, downloadUrl = "https://github.com/dolphin-emu/dolphin"))
-        add(standalone("gc_dolphin_mmjr2", "gc", "Dolphin MMJR2", "org.mmjr.dolphinemu", activityName = "org.dolphinemu.dolphinemu.ui.main.EmulationActivity", strategy = EmulatorLaunchMeta.STRATEGY_DOLPHIN, supportsRa = false, raNote = "Performance fork; use official Dolphin for RA.", raRank = 45, perfRank = 4))
+        add(standalone("gc_dolphin", "gc", "Dolphin", "org.dolphinemu.dolphinemu", activityName = "org.dolphinemu.dolphinemu.ui.main.MainActivity", strategy = EmulatorLaunchMeta.STRATEGY_DOLPHIN, supportsRa = true, isRaBest = true, raNote = "Best for GameCube & RA; disable Dual Core in Dolphin settings.", raRank = 1, perfRank = 1, downloadUrl = "https://github.com/dolphin-emu/dolphin"))
+        add(standalone("gc_dolphin_mmjr2", "gc", "Dolphin MMJR2", "org.mmjr.dolphinemu", activityName = "org.dolphinemu.dolphinemu.ui.main.MainActivity", strategy = EmulatorLaunchMeta.STRATEGY_DOLPHIN, supportsRa = false, raNote = "Performance fork; use official Dolphin for RA.", raRank = 45, perfRank = 4))
         add(raCore("gc", "dolphin", "Dolphin (Core)", supportsRa = false, raNote = "RetroArch Dolphin core does not support RA; use standalone Dolphin.", raRank = 60, perfRank = 20))
 
         // Wii / WiiWare
-        add(standalone("wii_dolphin", "wii", "Dolphin", "org.dolphinemu.dolphinemu", activityName = "org.dolphinemu.dolphinemu.ui.main.EmulationActivity", strategy = EmulatorLaunchMeta.STRATEGY_DOLPHIN, supportsRa = true, isRaBest = true, raNote = "Requires standalone Dolphin v2603a / 2603-81 or newer for Wii RA.", raRank = 1, perfRank = 1, downloadUrl = "https://github.com/dolphin-emu/dolphin"))
-        add(standalone("wii_dolphin_mmjr2", "wii", "Dolphin MMJR2", "org.mmjr.dolphinemu", activityName = "org.dolphinemu.dolphinemu.ui.main.EmulationActivity", strategy = EmulatorLaunchMeta.STRATEGY_DOLPHIN, supportsRa = false, raNote = "Performance fork; use official Dolphin for Wii RA.", raRank = 45, perfRank = 4))
+        add(standalone("wii_dolphin", "wii", "Dolphin", "org.dolphinemu.dolphinemu", activityName = "org.dolphinemu.dolphinemu.ui.main.MainActivity", strategy = EmulatorLaunchMeta.STRATEGY_DOLPHIN, supportsRa = true, isRaBest = true, raNote = "Requires standalone Dolphin v2603a / 2603-81 or newer for Wii RA.", raRank = 1, perfRank = 1, downloadUrl = "https://github.com/dolphin-emu/dolphin"))
+        add(standalone("wii_dolphin_mmjr2", "wii", "Dolphin MMJR2", "org.mmjr.dolphinemu", activityName = "org.dolphinemu.dolphinemu.ui.main.MainActivity", strategy = EmulatorLaunchMeta.STRATEGY_DOLPHIN, supportsRa = false, raNote = "Performance fork; use official Dolphin for Wii RA.", raRank = 45, perfRank = 4))
         add(raCore("wii", "dolphin", "Dolphin (Core)", supportsRa = false, raNote = "RetroArch Dolphin core does not support RA; use standalone Dolphin.", raRank = 60, perfRank = 20))
 
         // Wii U (Obtainium Pack)
@@ -185,20 +186,20 @@ object EmulatorPresetCatalog {
         add(standalone("switch_sudachi", "switch", "Sudachi", "org.sudachi.sudachi_emu", strategy = EmulatorLaunchMeta.STRATEGY_SWITCH, supportsRa = false, raRank = 4, perfRank = 4))
 
         // Game Boy & Game Boy Color
-        add(standalone("gb_pizzaboy_c", "gb", "Pizza Boy C Pro", "it.dbtecno.pizzaboy", supportsRa = false, raRank = 40, perfRank = 6))
+        add(standalone("gb_pizzaboy_c", "gb", "Pizza Boy C Pro", "it.dbtecno.pizzaboy", strategy = EmulatorLaunchMeta.STRATEGY_PIZZABOY, supportsRa = false, raRank = 40, perfRank = 6))
         add(standalone("gb_gbc_emu", "gb", "GBC.emu", "com.explusalpha.GbcEmu", supportsRa = false, raRank = 45, perfRank = 10, downloadUrl = "https://github.com/Rakashazi/emu-ex-plus-alpha"))
         add(raCore("gb", "gambatte", "Gambatte", supportsRa = true, isRaBest = true, raNote = "Most recommended by RetroAchievements for GB/GBC.", raRank = 1, perfRank = 4))
         add(raCore("gb", "sameboy", "SameBoy", supportsRa = true, isRaBest = true, raNote = "Top accuracy GB/GBC core with RA support.", raRank = 2, perfRank = 10))
         add(raCore("gb", "mgba", "mGBA", supportsRa = true, raNote = "Also supports GB/GBC RetroAchievements.", raRank = 3, perfRank = 8))
 
-        add(standalone("gbc_pizzaboy_c", "gbc", "Pizza Boy C Pro", "it.dbtecno.pizzaboy", supportsRa = false, raRank = 40, perfRank = 6))
+        add(standalone("gbc_pizzaboy_c", "gbc", "Pizza Boy C Pro", "it.dbtecno.pizzaboy", strategy = EmulatorLaunchMeta.STRATEGY_PIZZABOY, supportsRa = false, raRank = 40, perfRank = 6))
         add(standalone("gbc_gbc_emu", "gbc", "GBC.emu", "com.explusalpha.GbcEmu", supportsRa = false, raRank = 45, perfRank = 10, downloadUrl = "https://github.com/Rakashazi/emu-ex-plus-alpha"))
         add(raCore("gbc", "gambatte", "Gambatte", supportsRa = true, isRaBest = true, raNote = "Most recommended by RetroAchievements for GB/GBC.", raRank = 1, perfRank = 4))
         add(raCore("gbc", "sameboy", "SameBoy", supportsRa = true, isRaBest = true, raNote = "Top accuracy GB/GBC core with RA support.", raRank = 2, perfRank = 10))
         add(raCore("gbc", "mgba", "mGBA", supportsRa = true, raNote = "Also supports GB/GBC RetroAchievements.", raRank = 3, perfRank = 8))
 
         // Game Boy Advance
-        add(standalone("gba_pizzaboy_a", "gba", "Pizza Boy A Pro", "it.dbtecno.pizzaboygba", supportsRa = false, raRank = 45, perfRank = 4))
+        add(standalone("gba_pizzaboy_a", "gba", "Pizza Boy A Pro", "it.dbtecno.pizzaboygba", strategy = EmulatorLaunchMeta.STRATEGY_PIZZABOY, supportsRa = false, raRank = 45, perfRank = 4))
         add(standalone("gba_linkboy", "gba", "Linkboy", "com.pixelrespawn.linkboy", supportsRa = false, raRank = 46, perfRank = 5))
         add(standalone("gba_gba_emu", "gba", "GBA.emu", "com.explusalpha.GbaEmu", supportsRa = false, raRank = 48, perfRank = 8, downloadUrl = "https://github.com/Rakashazi/emu-ex-plus-alpha"))
         add(raCore("gba", "mgba", "mGBA", supportsRa = true, isRaBest = true, raNote = "Top GBA pick for both accuracy and RetroAchievements.", raRank = 1, perfRank = 6))

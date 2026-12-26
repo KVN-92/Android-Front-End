@@ -82,7 +82,13 @@ class UiPass2StageAndDrawersTest {
         val silhouettes = specs.map { ConsoleHardwareSilhouette.forConsoleId(it.info.id) }.toSet()
         val mediaFormats = specs.map { ConsoleMediaFormat.forConsoleId(it.info.id) }.toSet()
 
-        assertEquals(ConsoleHardwareSilhouette.entries.toSet(), silhouettes)
+        val folderOnlySilhouettes = setOf(
+            ConsoleHardwareSilhouette.LIBRARY_VAULT,
+            ConsoleHardwareSilhouette.CHRONO_DIAL,
+            ConsoleHardwareSilhouette.FAVOURITE_CREST,
+            ConsoleHardwareSilhouette.COLLECTION_BINDER
+        )
+        assertEquals(ConsoleHardwareSilhouette.entries.toSet() - folderOnlySilhouettes, silhouettes)
         assertEquals(ConsoleMediaFormat.entries.toSet(), mediaFormats)
 
         assertEquals(

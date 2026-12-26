@@ -86,6 +86,11 @@ fun GameActionMenuDialog(
     activeTab: ActionDrawerTab = ActionDrawerTab.QUICK,
     focusedRowIndex: Int = 0,
     activeTextEditField: GameTextEditField? = null,
+    textEditDraftValue: String? = null,
+    onTextEditDraftChange: (String) -> Unit = {},
+    textEditFocusedSlot: Int = 0,
+    textEditKeyboardPulse: Long = 0L,
+    onTextEditKeyboardDone: () -> Unit = {},
     onSelectTab: (ActionDrawerTab) -> Unit = {},
     onOpenTextEdit: (GameTextEditField) -> Unit = {},
     onDismissTextEdit: () -> Unit = {},
@@ -522,7 +527,12 @@ fun GameActionMenuDialog(
                     GameTextEditField.RA_GAME_ID -> game.raGameIdOverride.orEmpty()
                     GameTextEditField.NOTES -> game.notes
                 },
+                draftValue = textEditDraftValue,
+                onDraftChange = onTextEditDraftChange,
                 accentColor = style.primaryAccent,
+                focusedSlot = textEditFocusedSlot,
+                openKeyboardPulse = textEditKeyboardPulse,
+                onKeyboardDone = onTextEditKeyboardDone,
                 onSave = { value ->
                     when (activeTextEditField) {
                         GameTextEditField.DISPLAY_TITLE -> onSaveCustomTitle(value)
@@ -542,10 +552,16 @@ private fun GameTextEditModal(
     field: GameTextEditField,
     initialValue: String,
     accentColor: androidx.compose.ui.graphics.Color,
+    draftValue: String? = null,
+    onDraftChange: (String) -> Unit = {},
+    focusedSlot: Int = 0,
+    openKeyboardPulse: Long = 0L,
+    onKeyboardDone: () -> Unit = {},
     onSave: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
     var draft by remember(field, initialValue) { mutableStateOf(initialValue) }
+    val displayedDraft = draftValue ?: draft
     val isNotes = field == GameTextEditField.NOTES
 
     ConsoleModalFrame(
@@ -563,16 +579,26 @@ private fun GameTextEditModal(
         }
     ) {
         ConsoleDarkTextField(
-            value = draft,
-            onValueChange = { draft = it },
+            value = displayedDraft,
+            onValueChange = {
+                draft = it
+                onDraftChange(it)
+            },
             placeholder = when (field) {
                 GameTextEditField.DISPLAY_TITLE -> "Display title..."
                 GameTextEditField.RA_GAME_ID -> "e.g., 319"
                 GameTextEditField.NOTES -> "Passwords, clues, or reminders..."
             },
+            keyboardTitle = field.title,
             accentColor = accentColor,
             singleLine = !isNotes,
             clearable = !isNotes,
+            controllerFocused = focusedSlot == 0,
+            autoOpenOnMount = true,
+            openKeyboardPulse = openKeyboardPulse,
+            keyboardActions = androidx.compose.foundation.text.KeyboardActions(
+                onDone = { onKeyboardDone() }
+            ),
             modifier = Modifier
                 .fillMaxWidth()
                 .then(if (isNotes) Modifier.height(104.dp) else Modifier)
@@ -581,36 +607,37 @@ private fun GameTextEditModal(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
         ) {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(LocalConsoleTheme.current.surfaceVariant)
-                    .border(1.dp, LocalConsoleTheme.current.glassBorder, RoundedCornerShape(999.dp))
-                    .consoleClickable { onSave("") }
-                    .padding(horizontal = 12.dp, vertical = 7.dp)
-            ) {
-                Text("Clear", style = MaterialTheme.typography.labelMedium, color = LauncherColors.TextSecondary)
-            }
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(LocalConsoleTheme.current.surfaceVariant)
-                    .border(1.dp, LocalConsoleTheme.current.glassBorder, RoundedCornerShape(999.dp))
-                    .consoleClickable(onClick = onDismiss)
-                    .padding(horizontal = 12.dp, vertical = 7.dp)
-            ) {
-                Text("Cancel", style = MaterialTheme.typography.labelMedium, color = LauncherColors.TextSecondary)
-            }
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(accentColor.copy(alpha = 0.24f))
-                    .border(1.dp, accentColor, RoundedCornerShape(999.dp))
-                    .consoleClickable { onSave(draft) }
-                    .padding(horizontal = 14.dp, vertical = 7.dp)
-            ) {
-                Text("Save", style = MaterialTheme.typography.labelMedium, color = LauncherColors.TextPrimary)
-            }
+            ConsoleActionPillButton(
+                label = "Clear",
+                accentColor = accentColor,
+                onClick = { onSave("") },
+                modifier = if (focusedSlot == 1) {
+                    Modifier.border(2.dp, accentColor, ConsolePlateShapes.Control)
+                } else {
+                    Modifier
+                }
+            )
+            ConsoleActionPillButton(
+                label = "Cancel",
+                accentColor = accentColor,
+                onClick = onDismiss,
+                modifier = if (focusedSlot == 2) {
+                    Modifier.border(2.dp, accentColor, ConsolePlateShapes.Control)
+                } else {
+                    Modifier
+                }
+            )
+            ConsoleActionPillButton(
+                label = "Save",
+                accentColor = accentColor,
+                primary = true,
+                onClick = { onSave(displayedDraft) },
+                modifier = if (focusedSlot == 3) {
+                    Modifier.border(2.dp, accentColor, ConsolePlateShapes.Control)
+                } else {
+                    Modifier
+                }
+            )
         }
     }
 }
