@@ -9,6 +9,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import com.kvn92.androidfrontend.data.model.ButtonGlyphStyle
 import com.kvn92.androidfrontend.data.model.ConsoleThemePack
 
 @Immutable
@@ -144,6 +145,8 @@ val LocalConsoleTheme = staticCompositionLocalOf {
 
 val LocalSwapFaceButtons = staticCompositionLocalOf { false }
 
+val LocalButtonGlyphStyle = staticCompositionLocalOf { ButtonGlyphStyle.AYN }
+
 val LocalReduceMotion = staticCompositionLocalOf { false }
 
 @Composable
@@ -151,6 +154,7 @@ fun ConsoleLauncherTheme(
     themePack: ConsoleThemePack = ConsoleThemePack.OBSIDIAN_GLASS,
     swapFaceButtons: Boolean = false,
     reduceMotion: Boolean = false,
+    buttonGlyphStyle: ButtonGlyphStyle = ButtonGlyphStyle.AYN,
     content: @Composable () -> Unit
 ) {
     val tokens = ConsoleThemeCatalog.forPack(themePack)
@@ -175,6 +179,7 @@ fun ConsoleLauncherTheme(
     CompositionLocalProvider(
         LocalConsoleTheme provides tokens,
         LocalSwapFaceButtons provides swapFaceButtons,
+        LocalButtonGlyphStyle provides buttonGlyphStyle,
         LocalReduceMotion provides effectiveReduceMotion
     ) {
         MaterialTheme(

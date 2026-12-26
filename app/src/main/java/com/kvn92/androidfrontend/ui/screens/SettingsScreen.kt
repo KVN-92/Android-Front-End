@@ -192,7 +192,7 @@ fun SettingsScreen(
     onDismissScreenScraperDialog: () -> Unit = {},
     onSaveSteamGridKey: (String) -> Unit,
     onDismissSteamGridKeyDialog: () -> Unit,
-    onSaveRommConfig: (String, String) -> Unit,
+    onSaveRommConfig: (String, String, String, String, com.kvn92.androidfrontend.data.model.RommAuthMode) -> Unit,
     onDismissRommDialog: () -> Unit,
     onSaveRaConfig: (String, String) -> Unit,
     onDismissRaDialog: () -> Unit,
@@ -656,7 +656,10 @@ fun SettingsScreen(
         ) {
             RommConfigFullScreenPage(
                 initialUrl = uiState.preferences.rommBaseUrl,
+                initialUsername = uiState.preferences.rommUsername,
+                initialPassword = uiState.preferences.rommPassword,
                 initialToken = uiState.preferences.rommApiToken,
+                initialAuthMode = uiState.preferences.rommAuthMode,
                 subPageCommands = subPageCommands,
                 onSave = onSaveRommConfig,
                 onDismiss = onDismissRommDialog,
@@ -1069,8 +1072,11 @@ private fun SettingsOptionRow(
         SettingsRow.SCREEN_MODE,
         SettingsRow.APP_LAUNCH_SCREEN,
         SettingsRow.COMPANION_GAME_DIM,
+        SettingsRow.BUTTON_GLYPH_STYLE,
         SettingsRow.SWAP_FACE_BUTTONS,
+        SettingsRow.HAPTICS_INTENSITY,
         SettingsRow.THEME_PACK,
+        SettingsRow.ANIMATED_BACKGROUND,
         SettingsRow.LAYOUT_DENSITY,
         SettingsRow.FLOATING_PROMPTS,
         SettingsRow.UI_SOUND_PACK,
@@ -1083,6 +1089,7 @@ private fun SettingsOptionRow(
     val inlineProgress: Float? = when (row) {
         SettingsRow.UI_SFX_VOLUME -> uiState.preferences.uiSfxVolume.coerceIn(0f, 1f)
         SettingsRow.AMBIENT_BGM_VOLUME -> uiState.preferences.ambientBgmVolume.coerceIn(0f, 1f)
+        SettingsRow.HAPTICS_INTENSITY -> uiState.preferences.hapticsIntensity.coerceIn(0f, 1f)
         else -> null
     }
 
@@ -1559,6 +1566,11 @@ private fun describeSettingsRow(row: SettingsRow, uiState: SettingsUiState): Tri
         "${uiState.preferences.themePack.tagline}. Changes surface glass tint, obsidian depth, OLED contrast, and ambient styling across every hub.",
         true
     )
+    SettingsRow.ANIMATED_BACKGROUND -> Triple(
+        uiState.preferences.animatedBackground.displayName,
+        "${uiState.preferences.animatedBackground.description}. Syncs smoothly to the focused console color on both screens and pauses under Reduce Motion.",
+        uiState.preferences.animatedBackground != com.kvn92.androidfrontend.data.model.AnimatedBackgroundStyle.OFF
+    )
     SettingsRow.LAYOUT_DENSITY -> Triple(
         uiState.preferences.layoutDensity.displayName,
         "Controls how many game covers and app tiles fit on screen at once, adjusting poster sizing and spacing across Library and Apps.",
@@ -1645,6 +1657,11 @@ private fun describeSettingsRow(row: SettingsRow, uiState: SettingsUiState): Tri
         "Opens the bundled offline release notes for v${uiState.versionName} detailing recent improvements, new features, and bug fixes.",
         true
     )
+    SettingsRow.BUTTON_GLYPH_STYLE -> Triple(
+        uiState.preferences.buttonGlyphStyle.displayName,
+        "${uiState.preferences.buttonGlyphStyle.tagline}. Updates button legends across every screen and keyboard footer.",
+        true
+    )
     SettingsRow.SWAP_FACE_BUTTONS -> Triple(
         if (uiState.preferences.swapFaceButtons) "Xbox (B/A)" else "AYN (A/B)",
         "Swaps A/B (Confirm/Back) and X/Y actions across physical gamepads, the portrait test deck, and on-screen controller glyphs.",
@@ -1654,6 +1671,11 @@ private fun describeSettingsRow(row: SettingsRow, uiState: SettingsUiState): Tri
         if (uiState.preferences.hapticsEnabled) "On" else "Off",
         "Enables crisp micro-detent vibrations on D-pad ticks, button confirms, and list boundaries on supported controllers and handhelds.",
         uiState.preferences.hapticsEnabled
+    )
+    SettingsRow.HAPTICS_INTENSITY -> Triple(
+        "${(uiState.preferences.hapticsIntensity * 100).toInt()}%",
+        "Adjusts vibration strength for navigation, button presses, and the built-in keyboard. Fires a test tap each time you step it.",
+        uiState.preferences.hapticsEnabled && uiState.preferences.hapticsIntensity > 0.01f
     )
     SettingsRow.SHOW_LIBRARY_ALL_FOLDER -> Triple(
         if (uiState.preferences.showLibraryAllFolder) "On" else "Off",

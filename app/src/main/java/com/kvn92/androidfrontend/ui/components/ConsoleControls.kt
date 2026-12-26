@@ -28,7 +28,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -70,14 +69,14 @@ import com.kvn92.androidfrontend.ui.theme.LocalReduceMotion
 import kotlin.math.roundToInt
 
 /**
- * Shared 45° chamfered hardware-plate shapes used across UI controls, switches,
- * steppers, chips, badges, and buttons (artwork and folder frames stay un-sliced).
+ * Shared squared hardware-plate shapes with slightly rounded corners used across UI
+ * controls, switches, steppers, chips, badges, and buttons (no pill boxes or chamfer cuts).
  */
 object ConsolePlateShapes {
-    val Badge = CutCornerShape(3.5.dp)
-    val Chip = CutCornerShape(4.5.dp)
-    val Control = CutCornerShape(5.5.dp)
-    val Banner = CutCornerShape(6.dp)
+    val Badge = RoundedCornerShape(4.dp)
+    val Chip = RoundedCornerShape(6.dp)
+    val Control = RoundedCornerShape(7.dp)
+    val Banner = RoundedCornerShape(8.dp)
 }
 
 /**

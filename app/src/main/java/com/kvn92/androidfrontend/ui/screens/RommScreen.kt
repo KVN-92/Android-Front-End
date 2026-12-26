@@ -77,8 +77,9 @@ fun RommScreen(
     onSelectAlphabetBucket: (Char) -> Unit = {},
     onOpenSettings: () -> Unit,
     onOpenDownloads: () -> Unit,
-    onConnectRomm: (String, String) -> Unit = { _, _ -> },
-    onLoginFocusSlotChange: (ServiceLoginFocusSlot) -> Unit = {},
+    onConnectRomm: (String, String, String, String, com.kvn92.androidfrontend.data.model.RommAuthMode) -> Unit = { _, _, _, _, _ -> },
+    onLoginFocusSlotChange: (com.kvn92.androidfrontend.viewmodel.RommLoginSlot) -> Unit = {},
+    onAuthModeChange: (com.kvn92.androidfrontend.data.model.RommAuthMode) -> Unit = {},
     modifier: Modifier = Modifier,
     showFloatingPrompts: Boolean = true
 ) {
@@ -86,34 +87,24 @@ fun RommScreen(
     val theme = LocalConsoleTheme.current
 
     if (!uiState.isConfigured) {
-        ServiceSplitLoginPage(
-            illustrationResId = R.drawable.img_romm_login_art_1798170912484,
-            illustrationContentDescription = "RomM dark neon cloud vault illustration",
-            serviceBadge = "RomM Cloud Vault",
-            artHeadline = "Your Self-Hosted ROM Vault",
-            artTagline = "Browse cloud platforms, sync offline covers, and download games straight to your handheld.",
+        RommAuthSplitPage(
+            initialUrl = uiState.serverUrl,
+            initialUsername = uiState.username,
+            initialPassword = uiState.password,
+            initialToken = uiState.apiToken,
+            initialAuthMode = uiState.rommLoginAuthMode,
+            testTagPrefix = "romm",
             formTitle = "Connect to RomM Server",
-            formSubtitle = "Sign in directly with your server address and client API token.",
-            primaryFieldLabel = "Server URL",
-            primaryFieldPlaceholder = "https://romm.example.com",
-            primaryFieldIcon = Icons.Rounded.Cloud,
-            initialPrimaryValue = uiState.serverUrl,
-            primaryKeyboardMode = ConsoleKeyboardInputMode.SERVER_URL,
-            secretFieldLabel = "Client API Token",
-            secretFieldPlaceholder = "Paste your read-only RomM token",
-            secretFieldIcon = Icons.Rounded.Key,
-            secretKeyboardMode = ConsoleKeyboardInputMode.SECRET_TOKEN,
-            setupHint = "Tip: Generate a read-only token in RomM → Settings → API Tokens.",
-            connectButtonLabel = "Connect Server",
-            accentColor = accent,
+            saveButtonLabel = "Connect Server",
             isBusy = uiState.isSyncing,
             statusError = uiState.statusMessage.takeIf { it.isNotBlank() && !uiState.isSyncing },
-            testTagPrefix = "romm",
-            onConnect = onConnectRomm,
-            focusedSlot = uiState.loginFocusSlot,
-            activationPulse = uiState.loginActivationPulse,
-            activatedSlot = uiState.loginActivatedSlot,
+            externalFocusedSlot = uiState.rommLoginSlot,
+            externalAuthMode = uiState.rommLoginAuthMode,
+            externalActivationPulse = uiState.rommLoginActivationPulse,
+            externalActivatedSlot = uiState.rommLoginActivatedSlot,
             onFocusSlotChanged = onLoginFocusSlotChange,
+            onAuthModeChanged = onAuthModeChange,
+            onSave = onConnectRomm,
             modifier = modifier
         )
         return

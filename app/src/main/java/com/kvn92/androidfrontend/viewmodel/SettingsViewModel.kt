@@ -39,9 +39,11 @@ import com.kvn92.androidfrontend.data.local.dao.GameDao
 import com.kvn92.androidfrontend.data.local.entity.EmulatorProfileEntity
 import com.kvn92.androidfrontend.data.local.entity.toModel
 import com.kvn92.androidfrontend.data.model.ActiveScreenMode
+import com.kvn92.androidfrontend.data.model.AnimatedBackgroundStyle
 import com.kvn92.androidfrontend.data.model.AppLaunchScreen
 import com.kvn92.androidfrontend.data.model.AppStorageState
 import com.kvn92.androidfrontend.data.model.BulkScrapeQueueState
+import com.kvn92.androidfrontend.data.model.ButtonGlyphStyle
 import com.kvn92.androidfrontend.data.model.CompanionGameDimMode
 import com.kvn92.androidfrontend.data.model.ConsoleThemePack
 import com.kvn92.androidfrontend.data.model.EmulatorProfile
@@ -83,6 +85,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
+import kotlin.math.roundToInt
 
 enum class SettingsRow(val title: String) {
     SCREEN_MODE("Display Mode"),
@@ -100,7 +103,7 @@ enum class SettingsRow(val title: String) {
     SCAN_ROMS("Scan ROM Folder"),
     ARTWORK_FOLDER("Game Art & Media Folder (ES-DE)"),
     EMULATOR_PROFILES("Emulator Profiles"),
-    ROMM_SERVER("RomM Server & Token"),
+    ROMM_SERVER("RomM Server & Login"),
     ROMM_SYNC("Sync RomM Library"),
     RETRO_ACHIEVEMENTS("RetroAchievements Account"),
     SCRAPE_ARTWORK("Artwork Scrape Queue"),
@@ -113,6 +116,7 @@ enum class SettingsRow(val title: String) {
     SAVE_SNAPSHOT_EXPORT("Export Save Snapshot (ZIP)"),
     SAVE_SNAPSHOT_RESTORE("Restore Save Snapshot (ZIP)"),
     THEME_PACK("Console Theme Pack"),
+    ANIMATED_BACKGROUND("Animated Background"),
     LAYOUT_DENSITY("Layout Density"),
     REDUCE_MOTION("Reduce Motion"),
     FLOATING_PROMPTS("Floating Button Prompts"),
@@ -128,8 +132,10 @@ enum class SettingsRow(val title: String) {
     CHECK_UPDATES("Check for App Updates"),
     INCLUDE_PRERELEASES("Include Pre-Releases"),
     WHATS_NEW("What's New (Changelog)"),
+    BUTTON_GLYPH_STYLE("Button Glyph Style"),
     SWAP_FACE_BUTTONS("Swap A/B & X/Y Buttons"),
     HAPTICS("Controller Haptic Detents"),
+    HAPTICS_INTENSITY("Vibration Strength"),
     SHOW_LIBRARY_ALL_FOLDER("Show 'All' Folder"),
     SHOW_LIBRARY_RECENT_FOLDER("Show 'Recent' Folder"),
     SHOW_LIBRARY_FAVOURITES_FOLDER("Show 'Favourites' Folder"),
@@ -179,6 +185,7 @@ enum class SettingsCategory(
                 title = "Visuals & Layout",
                 rows = listOf(
                     SettingsRow.THEME_PACK,
+                    SettingsRow.ANIMATED_BACKGROUND,
                     SettingsRow.LAYOUT_DENSITY,
                     SettingsRow.CUSTOM_WALLPAPER,
                     SettingsRow.FLOATING_PROMPTS,
@@ -216,8 +223,10 @@ enum class SettingsCategory(
                 id = SettingsSubSectionId.CONTROLLER_HAPTICS,
                 title = "Controller & Haptics",
                 rows = listOf(
+                    SettingsRow.BUTTON_GLYPH_STYLE,
                     SettingsRow.SWAP_FACE_BUTTONS,
-                    SettingsRow.HAPTICS
+                    SettingsRow.HAPTICS,
+                    SettingsRow.HAPTICS_INTENSITY
                 )
             )
         )
@@ -926,13 +935,16 @@ class SettingsViewModel(
             SettingsRow.APP_LAUNCH_SCREEN -> cycleDefaultAppLaunchScreen()
             SettingsRow.COMPANION_GAME_DIM -> cycleCompanionGameDimMode(forward)
             SettingsRow.THEME_PACK -> cycleThemePack(forward)
+            SettingsRow.ANIMATED_BACKGROUND -> cycleAnimatedBackground(forward)
             SettingsRow.LAYOUT_DENSITY -> cycleLayoutDensity(forward)
             SettingsRow.FLOATING_PROMPTS -> cycleFloatingPromptMode(forward)
             SettingsRow.UI_SOUND_PACK -> cycleUiSoundPack(forward)
             SettingsRow.UI_SFX_VOLUME -> setUiSfxVolume(_uiState.value.preferences.uiSfxVolume + delta)
             SettingsRow.AMBIENT_BGM_VOLUME -> setAmbientBgmVolume(_uiState.value.preferences.ambientBgmVolume + delta)
             SettingsRow.ROM_DOWNLOAD_TARGET -> toggleRomDownloadTarget()
+            SettingsRow.BUTTON_GLYPH_STYLE -> cycleButtonGlyphStyle(forward)
             SettingsRow.SWAP_FACE_BUTTONS -> toggleSwapFaceButtons()
+            SettingsRow.HAPTICS_INTENSITY -> setHapticsIntensity(_uiState.value.preferences.hapticsIntensity + delta)
             else -> haptics.boundaryThud()
         }
     }
@@ -954,6 +966,8 @@ class SettingsViewModel(
             state.showSaveFoldersModal || state.showWallpaperModal
         ) {
             when (command) {
+                ControllerCommand.PREV_HUB,
+                ControllerCommand.NEXT_HUB -> _subPageCommands.tryEmit(command)
                 ControllerCommand.RIGHT_STICK_UP -> _subPageCommands.tryEmit(ControllerCommand.MOVE_UP)
                 ControllerCommand.RIGHT_STICK_DOWN -> _subPageCommands.tryEmit(ControllerCommand.MOVE_DOWN)
                 ControllerCommand.RIGHT_STICK_LEFT -> _subPageCommands.tryEmit(ControllerCommand.MOVE_LEFT)
@@ -1307,6 +1321,7 @@ class SettingsViewModel(
             SettingsRow.SAVE_SNAPSHOT_EXPORT -> requestExportSaveSnapshot()
             SettingsRow.SAVE_SNAPSHOT_RESTORE -> _effects.tryEmit(SettingsUiEffect.LaunchSaveSnapshotRestore)
             SettingsRow.THEME_PACK -> cycleThemePack(forward = true)
+            SettingsRow.ANIMATED_BACKGROUND -> cycleAnimatedBackground(forward = true)
             SettingsRow.LAYOUT_DENSITY -> cycleLayoutDensity(forward = true)
             SettingsRow.REDUCE_MOTION -> toggleReduceMotion()
             SettingsRow.FLOATING_PROMPTS -> cycleFloatingPromptMode(forward = true)
@@ -1328,8 +1343,12 @@ class SettingsViewModel(
             SettingsRow.CHECK_UPDATES -> handleCheckOrInstallUpdate()
             SettingsRow.INCLUDE_PRERELEASES -> toggleIncludePrereleases()
             SettingsRow.WHATS_NEW -> openWhatsNew()
+            SettingsRow.BUTTON_GLYPH_STYLE -> cycleButtonGlyphStyle(forward = true)
             SettingsRow.SWAP_FACE_BUTTONS -> toggleSwapFaceButtons()
             SettingsRow.HAPTICS -> toggleHaptics()
+            SettingsRow.HAPTICS_INTENSITY -> setHapticsIntensity(
+                if (_uiState.value.preferences.hapticsIntensity >= 0.99f) 0.2f else _uiState.value.preferences.hapticsIntensity + 0.2f
+            )
             SettingsRow.SHOW_LIBRARY_ALL_FOLDER -> {
                 haptics.confirm()
                 val next = !_uiState.value.preferences.showLibraryAllFolder
@@ -1455,11 +1474,33 @@ class SettingsViewModel(
         )
     }
 
+    fun setButtonGlyphStyle(style: ButtonGlyphStyle) {
+        viewModelScope.launch { preferencesDataSource.setButtonGlyphStyle(style) }
+        haptics.tick()
+        coordinator.postMessage("Button icons: ${style.displayName}.")
+    }
+
+    private fun cycleButtonGlyphStyle(forward: Boolean) {
+        val values = ButtonGlyphStyle.entries
+        val idx = values.indexOf(_uiState.value.preferences.buttonGlyphStyle).coerceAtLeast(0)
+        val next = if (forward) (idx + 1) % values.size else (idx - 1 + values.size) % values.size
+        setButtonGlyphStyle(values[next])
+    }
+
     fun toggleHaptics() {
         val next = !_uiState.value.preferences.hapticsEnabled
         viewModelScope.launch {
             preferencesDataSource.setHapticsEnabled(next)
         }
+    }
+
+    fun setHapticsIntensity(intensity: Float) {
+        val clamped = ((intensity.coerceIn(0f, 1f) * 20f).roundToInt() / 20f)
+        haptics.intensity = clamped
+        viewModelScope.launch {
+            preferencesDataSource.setHapticsIntensity(clamped)
+        }
+        haptics.keySubmit()
     }
 
     fun onRomFolderSelected(uriString: String?) {
@@ -1641,12 +1682,47 @@ class SettingsViewModel(
     }
 
     fun saveRommConfig(baseUrl: String, apiToken: String) {
+        val prefs = _uiState.value.preferences
+        val trimmedToken = apiToken.trim()
+        saveRommConfig(
+            baseUrl = baseUrl,
+            username = prefs.rommUsername,
+            password = prefs.rommPassword,
+            apiToken = trimmedToken,
+            authMode = if (trimmedToken.isNotEmpty()) {
+                com.kvn92.androidfrontend.data.model.RommAuthMode.API_TOKEN
+            } else {
+                com.kvn92.androidfrontend.data.model.RommAuthMode.ACCOUNT
+            }
+        )
+    }
+
+    fun saveRommConfig(
+        baseUrl: String,
+        username: String,
+        password: String,
+        apiToken: String,
+        authMode: com.kvn92.androidfrontend.data.model.RommAuthMode
+    ) {
         val trimmedUrl = baseUrl.trim()
+        val trimmedUser = username.trim()
         val trimmedToken = apiToken.trim()
         _uiState.update { it.copy(showRommDialog = false) }
         viewModelScope.launch {
-            preferencesDataSource.setRommConfig(trimmedUrl, trimmedToken)
-            rommClient.configure(trimmedUrl, trimmedToken)
+            preferencesDataSource.setRommConfig(
+                baseUrl = trimmedUrl,
+                username = trimmedUser,
+                password = password,
+                apiToken = trimmedToken,
+                authMode = authMode
+            )
+            rommClient.configure(
+                baseUrl = trimmedUrl,
+                username = trimmedUser,
+                password = password,
+                readOnlyApiToken = trimmedToken,
+                authMode = authMode
+            )
             if (trimmedUrl.isBlank()) {
                 _uiState.update { it.copy(rommStatus = "Cleared") }
                 coordinator.postMessage("RomM server configuration cleared.")
@@ -1680,7 +1756,13 @@ class SettingsViewModel(
         }
         _uiState.update { it.copy(isSyncingRomm = true, rommStatus = "Starting sync...") }
         viewModelScope.launch {
-            rommClient.configure(prefs.rommBaseUrl, prefs.rommApiToken)
+            rommClient.configure(
+                baseUrl = prefs.rommBaseUrl,
+                username = prefs.rommUsername,
+                password = prefs.rommPassword,
+                readOnlyApiToken = prefs.rommApiToken,
+                authMode = prefs.rommAuthMode
+            )
             rommClient.syncLibraryToRoom(
                 consoleDao = consoleDao,
                 gameDao = gameDao,
@@ -1989,6 +2071,19 @@ class SettingsViewModel(
         val idx = values.indexOf(_uiState.value.preferences.themePack).coerceAtLeast(0)
         val next = if (forward) (idx + 1) % values.size else (idx - 1 + values.size) % values.size
         setThemePack(values[next])
+    }
+
+    fun setAnimatedBackground(style: AnimatedBackgroundStyle) {
+        viewModelScope.launch { preferencesDataSource.setAnimatedBackground(style) }
+        haptics.tick()
+        coordinator.postMessage("Animated background: ${style.displayName}.")
+    }
+
+    private fun cycleAnimatedBackground(forward: Boolean) {
+        val values = AnimatedBackgroundStyle.entries
+        val idx = values.indexOf(_uiState.value.preferences.animatedBackground).coerceAtLeast(0)
+        val next = if (forward) (idx + 1) % values.size else (idx - 1 + values.size) % values.size
+        setAnimatedBackground(values[next])
     }
 
     fun setLayoutDensity(preset: LayoutDensityPreset) {
@@ -2661,6 +2756,7 @@ class SettingsViewModel(
             }
             SettingsRow.SAVE_SNAPSHOT_RESTORE -> "Restore save files from a snapshot ZIP archive with Zip-Slip path protection."
             SettingsRow.THEME_PACK -> "${state.preferences.themePack.displayName} — ${state.preferences.themePack.tagline}."
+            SettingsRow.ANIMATED_BACKGROUND -> "${state.preferences.animatedBackground.displayName} — ${state.preferences.animatedBackground.description}."
             SettingsRow.LAYOUT_DENSITY -> "Adjust grid columns and card sizing (${state.preferences.layoutDensity.displayName})."
             SettingsRow.CUSTOM_WALLPAPER -> if (state.preferences.customWallpaperUri != null) {
                 "Custom fallback wallpaper active for items without hero art."
@@ -2691,8 +2787,10 @@ class SettingsViewModel(
             SettingsRow.CHECK_UPDATES -> "Check GitHub Releases for a newer signed Console Front-End APK."
             SettingsRow.INCLUDE_PRERELEASES -> "Include alpha pre-release builds when checking for updates."
             SettingsRow.WHATS_NEW -> "Read release notes for v${state.versionName} offline anytime."
+            SettingsRow.BUTTON_GLYPH_STYLE -> "${state.preferences.buttonGlyphStyle.displayName} button icons (${state.preferences.buttonGlyphStyle.tagline})."
             SettingsRow.SWAP_FACE_BUTTONS -> "Swap A/B (Confirm/Back) and X/Y actions across physical controllers, the portrait test deck, and on-screen button prompts."
             SettingsRow.HAPTICS -> "Subtle controller micro-detents on D-pad movement and button presses."
+            SettingsRow.HAPTICS_INTENSITY -> "Adjust vibration and haptic feedback strength (${(state.preferences.hapticsIntensity * 100f).roundToInt()}%)."
             SettingsRow.SHOW_LIBRARY_ALL_FOLDER -> "Show or hide the 'All' folder at the front of the Library grid."
             SettingsRow.SHOW_LIBRARY_RECENT_FOLDER -> "Show or hide the 'Recent' folder (last 15 played games) in the Library grid."
             SettingsRow.SHOW_LIBRARY_FAVOURITES_FOLDER -> "Show or hide the 'Favourites' folder (starred games) in the Library grid."
@@ -2732,12 +2830,15 @@ class SettingsViewModel(
         SettingsRow.APP_LAUNCH_SCREEN,
         SettingsRow.COMPANION_GAME_DIM,
         SettingsRow.THEME_PACK,
+        SettingsRow.ANIMATED_BACKGROUND,
         SettingsRow.LAYOUT_DENSITY,
         SettingsRow.FLOATING_PROMPTS,
         SettingsRow.UI_SOUND_PACK,
         SettingsRow.UI_SFX_VOLUME,
         SettingsRow.AMBIENT_BGM_VOLUME,
-        SettingsRow.SWAP_FACE_BUTTONS -> true
+        SettingsRow.BUTTON_GLYPH_STYLE,
+        SettingsRow.SWAP_FACE_BUTTONS,
+        SettingsRow.HAPTICS_INTENSITY -> true
         SettingsRow.ROM_DOWNLOAD_TARGET -> !state.preferences.secondaryRomFolderUri.isNullOrBlank()
         else -> false
     }
@@ -2792,6 +2893,7 @@ class SettingsViewModel(
         SettingsRow.SAVE_SNAPSHOT_EXPORT -> "Export ZIP"
         SettingsRow.SAVE_SNAPSHOT_RESTORE -> "Restore ZIP"
         SettingsRow.THEME_PACK -> state.preferences.themePack.displayName
+        SettingsRow.ANIMATED_BACKGROUND -> state.preferences.animatedBackground.displayName
         SettingsRow.LAYOUT_DENSITY -> state.preferences.layoutDensity.displayName
         SettingsRow.REDUCE_MOTION -> if (state.preferences.reduceMotion) "On" else "Off"
         SettingsRow.FLOATING_PROMPTS -> state.preferences.floatingPromptMode.label
@@ -2813,8 +2915,10 @@ class SettingsViewModel(
         }
         SettingsRow.INCLUDE_PRERELEASES -> if (state.preferences.includePrereleases) "On" else "Off"
         SettingsRow.WHATS_NEW -> "Changelog"
+        SettingsRow.BUTTON_GLYPH_STYLE -> state.preferences.buttonGlyphStyle.displayName
         SettingsRow.SWAP_FACE_BUTTONS -> if (state.preferences.swapFaceButtons) "Swapped" else "Standard"
         SettingsRow.HAPTICS -> if (state.preferences.hapticsEnabled) "On" else "Off"
+        SettingsRow.HAPTICS_INTENSITY -> "${(state.preferences.hapticsIntensity * 100f).roundToInt()}%"
         SettingsRow.SHOW_LIBRARY_ALL_FOLDER -> if (state.preferences.showLibraryAllFolder) "On" else "Off"
         SettingsRow.SHOW_LIBRARY_RECENT_FOLDER -> if (state.preferences.showLibraryRecentFolder) "On" else "Off"
         SettingsRow.SHOW_LIBRARY_FAVOURITES_FOLDER -> if (state.preferences.showLibraryFavouritesFolder) "On" else "Off"

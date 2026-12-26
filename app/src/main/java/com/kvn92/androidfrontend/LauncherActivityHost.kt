@@ -188,7 +188,8 @@ fun BoundPrimarySurface(
             onRommSelectAlphabetBucket = container.rommViewModel::selectAlphabetBucket,
             onRommOpenSettings = container.rommViewModel::openSettings,
             onRommOpenDownloads = container.rommViewModel::openDownloads,
-            onRommLoginFocusSlotChange = container.rommViewModel::setLoginFocusSlot,
+            onRommLoginFocusSlotChange = container.rommViewModel::setRommLoginSlot,
+            onRommAuthModeChange = container.rommViewModel::setRommLoginAuthMode,
             onRaRefreshClick = container.retroAchievementsViewModel::refreshProfile,
             onRaOpenSettings = container.retroAchievementsViewModel::openSettings,
             onRaLoginFocusSlotChange = container.retroAchievementsViewModel::setLoginFocusSlot,
@@ -227,7 +228,9 @@ fun BoundPrimarySurface(
             onDismissScreenScraperDialog = container.settingsViewModel::dismissScreenScraperDialog,
             onSaveSteamGridKey = container.settingsViewModel::saveSteamGridDbApiKey,
             onDismissSteamGridKeyDialog = container.settingsViewModel::dismissSteamGridKeyDialog,
-            onSaveRommConfig = container.settingsViewModel::saveRommConfig,
+            onSaveRommConfig = { url, user, pass, token, mode ->
+                container.settingsViewModel.saveRommConfig(url, user, pass, token, mode)
+            },
             onDismissRommDialog = container.settingsViewModel::dismissRommDialog,
             onSaveRaConfig = container.settingsViewModel::saveRetroAchievementsConfig,
             onDismissRaDialog = container.settingsViewModel::dismissRaDialog,
@@ -310,6 +313,7 @@ fun BoundCompanionSurface(
                 onToggleSingleScreenRaTracker = container.companionViewModel::toggleSingleScreenRaTrackerMode,
                 onReturnToLiveRaTracker = container.companionViewModel::returnToLiveRaTracker,
                 onOpenSupportedGameFiles = container.companionViewModel::openSupportedGameFilesUrl,
+                animatedBackground = settingsState.preferences.animatedBackground,
                 modifier = Modifier.fillMaxSize()
             )
             if (isDualScreenMode && keyboardState.isOpen) {

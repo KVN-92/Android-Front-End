@@ -56,7 +56,7 @@ class UiPass4HubsAndSettingsTest {
         assertTrue(allSections.all { it.rows.isNotEmpty() })
 
         val flattened = SettingsCategory.entries.flatMap { it.rows }
-        assertEquals(49, SettingsRow.entries.size)
+        assertEquals(52, SettingsRow.entries.size)
         assertEquals(SettingsRow.entries.size, flattened.size)
         assertEquals(flattened.size, flattened.toSet().size)
         assertEquals(SettingsRow.entries.toSet(), flattened.toSet())
@@ -70,6 +70,12 @@ class UiPass4HubsAndSettingsTest {
         }
 
         // Verify relocated & newly added settings
+        assertEquals(SettingsCategory.APPEARANCE_AUDIO, SettingsCategory.categoryForRow(SettingsRow.ANIMATED_BACKGROUND))
+        assertEquals(SettingsSubSectionId.VISUALS_LAYOUT, SettingsCategory.subSectionForRow(SettingsRow.ANIMATED_BACKGROUND).id)
+        assertEquals(SettingsCategory.DISPLAY_CONTROLS, SettingsCategory.categoryForRow(SettingsRow.BUTTON_GLYPH_STYLE))
+        assertEquals(SettingsSubSectionId.CONTROLLER_HAPTICS, SettingsCategory.subSectionForRow(SettingsRow.BUTTON_GLYPH_STYLE).id)
+        assertEquals(SettingsCategory.DISPLAY_CONTROLS, SettingsCategory.categoryForRow(SettingsRow.HAPTICS_INTENSITY))
+        assertEquals(SettingsSubSectionId.CONTROLLER_HAPTICS, SettingsCategory.subSectionForRow(SettingsRow.HAPTICS_INTENSITY).id)
         assertEquals(SettingsCategory.LIBRARY_EMULATORS, SettingsCategory.categoryForRow(SettingsRow.SHOW_LIBRARY_ALL_FOLDER))
         assertEquals(SettingsSubSectionId.LIBRARY_FOLDERS, SettingsCategory.subSectionForRow(SettingsRow.SHOW_LIBRARY_ALL_FOLDER).id)
         assertEquals(SettingsCategory.LIBRARY_EMULATORS, SettingsCategory.categoryForRow(SettingsRow.SHOW_LIBRARY_RECENT_FOLDER))

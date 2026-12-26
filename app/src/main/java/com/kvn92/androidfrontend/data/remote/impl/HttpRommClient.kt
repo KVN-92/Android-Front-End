@@ -23,6 +23,8 @@ import com.kvn92.androidfrontend.data.local.entity.GameEntity
 import com.kvn92.androidfrontend.data.model.ConsoleInfo
 import com.kvn92.androidfrontend.data.model.DownloadQueuePolicy
 import com.kvn92.androidfrontend.data.model.GameItem
+import com.kvn92.androidfrontend.data.model.RommAuthMode
+import com.kvn92.androidfrontend.data.remote.RommAuthHelper
 import com.kvn92.androidfrontend.data.remote.RommClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -42,8 +44,10 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import kotlinx.coroutines.withContext
+import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import java.net.URLDecoder
 import java.time.Instant
 import java.time.ZoneOffset
@@ -340,7 +344,22 @@ class HttpRommClient(
     private var baseUrl: String = ""
 
     @Volatile
+    private var username: String = ""
+
+    @Volatile
+    private var password: String = ""
+
+    @Volatile
     private var apiToken: String = ""
+
+    @Volatile
+    private var authMode: RommAuthMode = RommAuthMode.ACCOUNT
+
+    @Volatile
+    private var oauthAccessToken: String? = null
+
+    @Volatile
+    private var oauthRefreshToken: String? = null
 
     @Volatile
     private var lastPlatformMap: Map<String, RommPlatformRecord> = emptyMap()
@@ -349,19 +368,40 @@ class HttpRommClient(
     val downloadState: StateFlow<RommDownloadState> = _downloadState.asStateFlow()
 
     override suspend fun configure(baseUrl: String, readOnlyApiToken: String) {
+        val cleanToken = readOnlyApiToken.trim()
+        configure(
+            baseUrl = baseUrl,
+            username = username,
+            password = password,
+            readOnlyApiToken = cleanToken,
+            authMode = if (cleanToken.isNotEmpty()) RommAuthMode.API_TOKEN else RommAuthMode.ACCOUNT
+        )
+    }
+
+    override suspend fun configure(
+        baseUrl: String,
+        username: String,
+        password: String,
+        readOnlyApiToken: String,
+        authMode: RommAuthMode
+    ) {
         this.baseUrl = RommJsonParser.normalizeBaseUrl(baseUrl)
+        this.username = username.trim()
+        this.password = password
         this.apiToken = readOnlyApiToken.trim()
+        this.authMode = authMode
+        this.oauthAccessToken = null
+        this.oauthRefreshToken = null
     }
 
     override suspend fun ping(): Result<Boolean> = withContext(Dispatchers.IO) {
         runCatching {
             val url = requireBaseUrl()
-            val request = authedRequest("$url/api/platforms").get().build()
-            httpClient.newCall(request).execute().use { response ->
+            withAuthedResponse({ authedRequest("$url/api/platforms").get() }) { response ->
                 when (response.code) {
                     in 200..299 -> true
-                    401 -> error("Invalid or expired RomM API token.")
-                    403 -> error("RomM token lacks read permissions.")
+                    401 -> error(authErrorMessage401())
+                    403 -> error(authErrorMessage403())
                     else -> error("RomM server returned HTTP ${response.code}.")
                 }
             }
@@ -506,6 +546,7 @@ class HttpRommClient(
         onProgress: suspend (bytesDownloaded: Long, totalBytes: Long, partFilePath: String?) -> Unit
     ): Long {
         var didRetryAfter416 = false
+        var didRetryAfter401 = false
         while (true) {
             val existingOffset = if (partFile.exists()) partFile.length().coerceAtLeast(0L) else 0L
             val reqBuilder = authedRequest(downloadUrl).get()
@@ -524,10 +565,16 @@ class HttpRommClient(
                         runCatching { partFile.delete() }
                         return@use
                     }
+                    if (code == 401 && !didRetryAfter401 && canAttemptOAuthFallback()) {
+                        didRetryAfter401 = true
+                        if (refreshOrAcquireOAuthToken()) {
+                            return@use
+                        }
+                    }
                     if (code != 200 && code != 206) {
                         when (code) {
-                            401 -> error("Invalid or expired RomM API token.")
-                            403 -> error("RomM token lacks permission to download ROMs.")
+                            401 -> error(authErrorMessage401())
+                            403 -> error(authErrorMessage403("download ROMs"))
                             else -> error("RomM download failed (HTTP $code).")
                         }
                     }
@@ -761,8 +808,7 @@ class HttpRommClient(
 
     private suspend fun cacheAuthenticatedCover(remoteUrl: String, cacheKey: String): String {
         diskCache.getCachedUri(cacheKey)?.let { return it }
-        val request = authedRequest(remoteUrl).get().build()
-        val bytes = httpClient.newCall(request).execute().use { response ->
+        val bytes = withAuthedResponse({ authedRequest(remoteUrl).get() }) { response ->
             if (!response.isSuccessful) {
                 error("RomM cover download failed (HTTP ${response.code}).")
             }
@@ -778,12 +824,11 @@ class HttpRommClient(
 
     private fun fetchPlatformRecords(): List<RommPlatformRecord> {
         val url = requireBaseUrl()
-        val request = authedRequest("$url/api/platforms").get().build()
-        val json = httpClient.newCall(request).execute().use { response ->
+        val json = withAuthedResponse({ authedRequest("$url/api/platforms").get() }) { response ->
             when (response.code) {
                 in 200..299 -> response.body?.string().orEmpty()
-                401 -> error("Invalid or expired RomM API token.")
-                403 -> error("RomM token lacks read permissions.")
+                401 -> error(authErrorMessage401())
+                403 -> error(authErrorMessage403())
                 else -> error("Failed to fetch RomM platforms (HTTP ${response.code}).")
             }
         }
@@ -802,17 +847,15 @@ class HttpRommClient(
         while (true) {
             val param = if (useLegacyParam) "platform_id" else "platform_ids"
             val endpoint = "$url/api/roms?$param=$platformId&limit=$PAGE_SIZE&offset=$offset&with_provider_metadata=false"
-            val request = authedRequest(endpoint).get().build()
-            val responseResult = httpClient.newCall(request).execute().use { response ->
+            val (code, body) = withAuthedResponse({ authedRequest(endpoint).get() }) { response ->
                 Pair(response.code, response.body?.string().orEmpty())
             }
-            val (code, body) = responseResult
             if ((code == 400 || code == 422) && !useLegacyParam && offset == 0) {
                 useLegacyParam = true
                 continue
             }
-            if (code == 401) error("Invalid or expired RomM API token.")
-            if (code == 403) error("RomM token lacks read permissions.")
+            if (code == 401) error(authErrorMessage401())
+            if (code == 403) error(authErrorMessage403())
             if (code !in 200..299) error("Failed to fetch RomM ROMs (HTTP $code).")
 
             val page = RommJsonParser.parseRoms(body, url, canonicalConsoleId)
@@ -829,10 +872,13 @@ class HttpRommClient(
     @Suppress("UNCHECKED_CAST")
     private fun fetchRomDetail(romId: String): RomDetail {
         val url = requireBaseUrl()
-        val request = authedRequest("$url/api/roms/$romId").get().build()
-        val json = httpClient.newCall(request).execute().use { response ->
+        val json = withAuthedResponse({ authedRequest("$url/api/roms/$romId").get() }) { response ->
             if (!response.isSuccessful) {
-                error("Could not load RomM game details (HTTP ${response.code}).")
+                when (response.code) {
+                    401 -> error(authErrorMessage401())
+                    403 -> error(authErrorMessage403())
+                    else -> error("Could not load RomM game details (HTTP ${response.code}).")
+                }
             }
             response.body?.string().orEmpty()
         }
@@ -862,9 +908,81 @@ class HttpRommClient(
     private fun requireBaseUrl(): String {
         val url = baseUrl
         if (url.isBlank()) {
-            error("Configure your RomM server URL and API token in Settings first.")
+            error("Configure your RomM server URL and sign in in Settings first.")
         }
         return url
+    }
+
+    private fun canAttemptOAuthFallback(): Boolean =
+        authMode == RommAuthMode.ACCOUNT && username.isNotBlank() && password.isNotBlank()
+
+    private fun authErrorMessage401(): String = when (authMode) {
+        RommAuthMode.ACCOUNT -> "Invalid RomM username or password."
+        RommAuthMode.API_TOKEN -> "Invalid or expired RomM API token."
+    }
+
+    private fun authErrorMessage403(action: String = "read library"): String = when (authMode) {
+        RommAuthMode.ACCOUNT -> "RomM account lacks permission to $action."
+        RommAuthMode.API_TOKEN -> "RomM token lacks permission to $action."
+    }
+
+    private fun <T> withAuthedResponse(
+        buildRequest: () -> Request.Builder,
+        block: (Response) -> T
+    ): T {
+        val firstReq = buildRequest().build()
+        httpClient.newCall(firstReq).execute().use { response ->
+            if (response.code == 401 && canAttemptOAuthFallback()) {
+                if (refreshOrAcquireOAuthToken()) {
+                    val retryReq = buildRequest().build()
+                    return httpClient.newCall(retryReq).execute().use(block)
+                }
+            }
+            return block(response)
+        }
+    }
+
+    @Synchronized
+    private fun refreshOrAcquireOAuthToken(): Boolean {
+        val url = baseUrl
+        if (url.isBlank()) return false
+        val refresh = oauthRefreshToken
+        if (!refresh.isNullOrBlank()) {
+            val refreshBody = FormBody.Builder()
+                .add("grant_type", "refresh_token")
+                .add("refresh_token", refresh)
+                .build()
+            val refreshed = requestOAuthToken("$url/api/token", refreshBody)
+            if (refreshed) return true
+            oauthRefreshToken = null
+        }
+        if (username.isBlank() || password.isBlank()) return false
+        val passwordBody = FormBody.Builder()
+            .add("grant_type", "password")
+            .add("username", username)
+            .add("password", password)
+            .add("scope", OAUTH_SCOPE)
+            .build()
+        return requestOAuthToken("$url/api/token", passwordBody)
+    }
+
+    private fun requestOAuthToken(endpoint: String, formBody: FormBody): Boolean {
+        val req = Request.Builder()
+            .url(endpoint)
+            .header("User-Agent", USER_AGENT)
+            .header("Accept", "application/json")
+            .post(formBody)
+            .build()
+        return runCatching {
+            httpClient.newCall(req).execute().use { response ->
+                if (!response.isSuccessful) return@use false
+                val body = response.body?.string().orEmpty()
+                val parsed = RommAuthHelper.parseOAuthTokenResponse(body) ?: return@use false
+                oauthAccessToken = parsed.first
+                parsed.second?.let { oauthRefreshToken = it }
+                true
+            }
+        }.getOrDefault(false)
     }
 
     private fun authedRequest(url: String): Request.Builder {
@@ -872,9 +990,24 @@ class HttpRommClient(
             .url(url)
             .header("User-Agent", USER_AGENT)
             .header("Accept", "application/json")
-        val token = apiToken
-        if (token.isNotBlank()) {
-            builder.header("Authorization", "Bearer $token")
+        when (authMode) {
+            RommAuthMode.API_TOKEN -> {
+                val token = apiToken
+                if (token.isNotBlank()) {
+                    builder.header("Authorization", "Bearer $token")
+                }
+            }
+            RommAuthMode.ACCOUNT -> {
+                val oauth = oauthAccessToken
+                if (!oauth.isNullOrBlank()) {
+                    builder.header("Authorization", "Bearer $oauth")
+                } else if (username.isNotBlank() && password.isNotBlank()) {
+                    builder.header(
+                        "Authorization",
+                        RommAuthHelper.buildBasicAuthHeader(username, password)
+                    )
+                }
+            }
         }
         return builder
     }
@@ -891,5 +1024,6 @@ class HttpRommClient(
         private const val PAGE_SIZE = 500
         private const val MAX_COVER_BYTES = 10 * 1024 * 1024
         private const val USER_AGENT = "ConsoleFrontEnd-Android"
+        private const val OAUTH_SCOPE = "roms.read platforms.read assets.read firmware.read"
     }
 }

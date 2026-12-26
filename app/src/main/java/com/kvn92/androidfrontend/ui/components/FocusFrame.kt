@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -30,7 +29,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -40,28 +38,6 @@ import androidx.compose.ui.zIndex
 import com.kvn92.androidfrontend.ui.theme.LocalConsoleTheme
 import com.kvn92.androidfrontend.ui.theme.LocalPlatformStyle
 import com.kvn92.androidfrontend.ui.theme.LocalReduceMotion
-
-private fun buildChamferPath(
-    left: Float,
-    top: Float,
-    right: Float,
-    bottom: Float,
-    cut: Float
-): Path {
-    val maxCut = minOf((right - left) / 2f, (bottom - top) / 2f).coerceAtLeast(0f)
-    val c = cut.coerceIn(0f, maxCut)
-    return Path().apply {
-        moveTo(left + c, top)
-        lineTo(right - c, top)
-        lineTo(right, top + c)
-        lineTo(right, bottom - c)
-        lineTo(right - c, bottom)
-        lineTo(left + c, bottom)
-        lineTo(left, bottom - c)
-        lineTo(left, top + c)
-        close()
-    }
-}
 
 /**
  * Precision optical console focus container:
@@ -138,11 +114,8 @@ fun FocusFrame(
         0f
     }
 
-    val shape = if (chamferSize != null) {
-        CutCornerShape(chamferSize)
-    } else {
-        RoundedCornerShape(cornerRadius)
-    }
+    val effectiveCornerRadius = chamferSize?.coerceIn(4.dp, 10.dp) ?: cornerRadius
+    val shape = RoundedCornerShape(effectiveCornerRadius)
     Box(
         modifier = modifier
             .zIndex(if (focused) 2f else 0f)
@@ -159,50 +132,22 @@ fun FocusFrame(
                     val strokeOutset = 2.8.dp.toPx()
                     val strokeWidth = 2.dp.toPx()
 
-                    if (chamferSize != null) {
-                        val baseCut = chamferSize.toPx()
-                        val outerPath = buildChamferPath(
-                            left = -outerGlow,
-                            top = -outerGlow,
-                            right = size.width + outerGlow,
-                            bottom = size.height + outerGlow,
-                            cut = baseCut + outerGlow * 0.45f
-                        )
-                        val rimPath = buildChamferPath(
-                            left = -strokeOutset,
-                            top = -strokeOutset,
-                            right = size.width + strokeOutset,
-                            bottom = size.height + strokeOutset,
-                            cut = baseCut + strokeOutset * 0.45f
-                        )
-                        drawPath(
-                            path = outerPath,
-                            color = accentColor.copy(alpha = pulseAlpha),
-                            style = Stroke(width = 4.5.dp.toPx())
-                        )
-                        drawPath(
-                            path = rimPath,
-                            color = accentColor,
-                            style = Stroke(width = strokeWidth)
-                        )
-                    } else {
-                        // Soft breathing outer halo
-                        drawRoundRect(
-                            color = accentColor.copy(alpha = pulseAlpha),
-                            topLeft = Offset(-outerGlow, -outerGlow),
-                            size = Size(size.width + outerGlow * 2, size.height + outerGlow * 2),
-                            cornerRadius = CornerRadius((cornerRadius + 5.5.dp).toPx()),
-                            style = Stroke(width = 4.5.dp.toPx())
-                        )
-                        // Crisp optical rim
-                        drawRoundRect(
-                            color = accentColor,
-                            topLeft = Offset(-strokeOutset, -strokeOutset),
-                            size = Size(size.width + strokeOutset * 2, size.height + strokeOutset * 2),
-                            cornerRadius = CornerRadius((cornerRadius + 2.8.dp).toPx()),
-                            style = Stroke(width = strokeWidth)
-                        )
-                    }
+                    // Soft breathing outer halo
+                    drawRoundRect(
+                        color = accentColor.copy(alpha = pulseAlpha),
+                        topLeft = Offset(-outerGlow, -outerGlow),
+                        size = Size(size.width + outerGlow * 2, size.height + outerGlow * 2),
+                        cornerRadius = CornerRadius((effectiveCornerRadius + 5.5.dp).toPx()),
+                        style = Stroke(width = 4.5.dp.toPx())
+                    )
+                    // Crisp optical rim
+                    drawRoundRect(
+                        color = accentColor,
+                        topLeft = Offset(-strokeOutset, -strokeOutset),
+                        size = Size(size.width + strokeOutset * 2, size.height + strokeOutset * 2),
+                        cornerRadius = CornerRadius((effectiveCornerRadius + 2.8.dp).toPx()),
+                        style = Stroke(width = strokeWidth)
+                    )
 
                     // 4 subtle corner reticle ticks outside the border
                     val tickOut = 6.5.dp.toPx()

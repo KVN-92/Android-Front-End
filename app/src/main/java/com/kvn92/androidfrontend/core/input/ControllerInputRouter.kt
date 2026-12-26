@@ -31,10 +31,22 @@ object NavigationAccelerationCurve {
     const val TRIGGER_STAGE2_END_MS = 85L
     const val TRIGGER_STAGE3_GLIDE_MS = 70L
 
+    const val KB_INITIAL_DELAY_MS = 180L
+    const val KB_STAGE2_START_MS = 95L
+    const val KB_STAGE2_END_MS = 55L
+    const val KB_STAGE3_GLIDE_MS = 42L
+
     fun computeDirectionalInitialDelayMs(
         isAnalogStick: Boolean,
-        deflection: Float = 1f
+        deflection: Float = 1f,
+        keyboardActive: Boolean = false
     ): Long {
+        if (keyboardActive) {
+            if (!isAnalogStick) return KB_INITIAL_DELAY_MS
+            val norm = normalizeDeflection(deflection)
+            val scale = 1.25f - (0.35f * norm)
+            return (KB_INITIAL_DELAY_MS * scale).toLong().coerceIn(145L, 240L)
+        }
         if (!isAnalogStick) return DPAD_INITIAL_DELAY_MS
         val norm = normalizeDeflection(deflection)
         val scale = 1.45f - (0.60f * norm)
@@ -44,15 +56,21 @@ object NavigationAccelerationCurve {
     fun computeDirectionalRepeatDelayMs(
         elapsedHoldMs: Long,
         isAnalogStick: Boolean,
-        deflection: Float = 1f
+        deflection: Float = 1f,
+        keyboardActive: Boolean = false
     ): Long {
+        val initDelay = if (keyboardActive) KB_INITIAL_DELAY_MS else DPAD_INITIAL_DELAY_MS
+        val stage2Start = if (keyboardActive) KB_STAGE2_START_MS else DPAD_STAGE2_START_MS
+        val stage2End = if (keyboardActive) KB_STAGE2_END_MS else DPAD_STAGE2_END_MS
+        val stage3Glide = if (keyboardActive) KB_STAGE3_GLIDE_MS else DPAD_STAGE3_GLIDE_MS
+
         val base = when {
-            elapsedHoldMs >= RAMP_DURATION_MS -> DPAD_STAGE3_GLIDE_MS
-            elapsedHoldMs <= DPAD_INITIAL_DELAY_MS -> DPAD_STAGE2_START_MS
+            elapsedHoldMs >= RAMP_DURATION_MS -> stage3Glide
+            elapsedHoldMs <= initDelay -> stage2Start
             else -> {
-                val t = ((elapsedHoldMs - DPAD_INITIAL_DELAY_MS).toFloat() /
-                    (RAMP_DURATION_MS - DPAD_INITIAL_DELAY_MS).toFloat()).coerceIn(0f, 1f)
-                (DPAD_STAGE2_START_MS - ((DPAD_STAGE2_START_MS - DPAD_STAGE2_END_MS) * t)).toLong()
+                val t = ((elapsedHoldMs - initDelay).toFloat() /
+                    (RAMP_DURATION_MS - initDelay).toFloat()).coerceIn(0f, 1f)
+                (stage2Start - ((stage2Start - stage2End) * t)).toLong()
             }
         }
         if (!isAnalogStick) return base
@@ -60,10 +78,11 @@ object NavigationAccelerationCurve {
         val norm = normalizeDeflection(deflection)
         val scale = 1.65f - (0.80f * norm)
         val scaled = (base * scale).toLong()
+        val minMs = if (keyboardActive) 38L else 48L
         return if (norm < 0.45f) {
-            scaled.coerceIn(115L, 260L)
+            scaled.coerceIn(if (keyboardActive) 75L else 115L, 260L)
         } else {
-            scaled.coerceIn(48L, 260L)
+            scaled.coerceIn(minMs, 260L)
         }
     }
 
@@ -114,6 +133,9 @@ class ControllerInputRouter(
 
     @Volatile
     var swapFaceButtons: Boolean = false
+
+    @Volatile
+    var keyboardActive: Boolean = false
 
     private var activeLeftStickDirection: ControllerCommand? = null
     private var leftStickRepeatJob: Job? = null
@@ -352,7 +374,8 @@ class ControllerInputRouter(
                     leftStickRepeatJob = scope.launch {
                         val initialDelay = NavigationAccelerationCurve.computeDirectionalInitialDelayMs(
                             isAnalogStick = leftStickIsAnalog,
-                            deflection = leftStickDeflection
+                            deflection = leftStickDeflection,
+                            keyboardActive = keyboardActive
                         )
                         delay(initialDelay)
                         var elapsedMs = initialDelay
@@ -361,7 +384,8 @@ class ControllerInputRouter(
                             val nextDelay = NavigationAccelerationCurve.computeDirectionalRepeatDelayMs(
                                 elapsedHoldMs = elapsedMs,
                                 isAnalogStick = leftStickIsAnalog,
-                                deflection = leftStickDeflection
+                                deflection = leftStickDeflection,
+                                keyboardActive = keyboardActive
                             )
                             delay(nextDelay)
                             elapsedMs += nextDelay
@@ -403,7 +427,8 @@ class ControllerInputRouter(
                     rightStickRepeatJob = scope.launch {
                         val initialDelay = NavigationAccelerationCurve.computeDirectionalInitialDelayMs(
                             isAnalogStick = true,
-                            deflection = rightStickDeflection
+                            deflection = rightStickDeflection,
+                            keyboardActive = keyboardActive
                         )
                         delay(initialDelay)
                         var elapsedMs = initialDelay
@@ -412,7 +437,8 @@ class ControllerInputRouter(
                             val nextDelay = NavigationAccelerationCurve.computeDirectionalRepeatDelayMs(
                                 elapsedHoldMs = elapsedMs,
                                 isAnalogStick = true,
-                                deflection = rightStickDeflection
+                                deflection = rightStickDeflection,
+                                keyboardActive = keyboardActive
                             )
                             delay(nextDelay)
                             elapsedMs += nextDelay
@@ -434,7 +460,7 @@ class ControllerInputRouter(
         }
         if (!l2Latched && l2Value >= AXIS_ACTIVATE_THRESHOLD) {
             l2Latched = true
-            if (emitHardware(ControllerCommand.TRIGGER_L2, source, isRepeat = false)) {
+            if (emitHardware(ControllerCommand.TRIGGER_L2, source, isRepeat = false) && !keyboardActive) {
                 l2AxisRepeatJob?.cancel()
                 l2AxisRepeatJob = startCommandHoldLoop(
                     scope = scope,
@@ -452,7 +478,7 @@ class ControllerInputRouter(
 
         if (!r2Latched && r2Value >= AXIS_ACTIVATE_THRESHOLD) {
             r2Latched = true
-            if (emitHardware(ControllerCommand.TRIGGER_R2, source, isRepeat = false)) {
+            if (emitHardware(ControllerCommand.TRIGGER_R2, source, isRepeat = false) && !keyboardActive) {
                 r2AxisRepeatJob?.cancel()
                 r2AxisRepeatJob = startCommandHoldLoop(
                     scope = scope,
@@ -481,7 +507,8 @@ class ControllerInputRouter(
         } else {
             NavigationAccelerationCurve.computeDirectionalInitialDelayMs(
                 isAnalogStick = false,
-                deflection = 1f
+                deflection = 1f,
+                keyboardActive = keyboardActive
             )
         }
         delay(initialDelay)
@@ -494,7 +521,8 @@ class ControllerInputRouter(
                 NavigationAccelerationCurve.computeDirectionalRepeatDelayMs(
                     elapsedHoldMs = elapsedMs,
                     isAnalogStick = false,
-                    deflection = 1f
+                    deflection = 1f,
+                    keyboardActive = keyboardActive
                 )
             }
             delay(nextDelay)
@@ -561,8 +589,15 @@ class ControllerInputRouter(
 
     private fun ControllerCommand.isRepeatableOnHold(): Boolean =
         isDirectional() ||
-            this == ControllerCommand.TRIGGER_L2 ||
-            this == ControllerCommand.TRIGGER_R2
+            (!keyboardActive && (
+                this == ControllerCommand.TRIGGER_L2 ||
+                    this == ControllerCommand.TRIGGER_R2
+                )) ||
+            (keyboardActive && (
+                this == ControllerCommand.ACTION_X ||
+                    this == ControllerCommand.PREV_HUB ||
+                    this == ControllerCommand.NEXT_HUB
+                ))
 
     companion object {
         const val AXIS_ACTIVATE_THRESHOLD = 0.55f

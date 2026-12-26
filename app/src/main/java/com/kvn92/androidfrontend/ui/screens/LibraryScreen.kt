@@ -66,13 +66,14 @@ import com.kvn92.androidfrontend.data.model.LibraryLandingSection
 import com.kvn92.androidfrontend.data.model.SmartCollectionType
 import com.kvn92.androidfrontend.ui.components.AlphabetFastScrollBar
 import com.kvn92.androidfrontend.ui.components.AppShortcutCard
-import com.kvn92.androidfrontend.ui.components.ConsoleFolderCard
+import com.kvn92.androidfrontend.ui.components.ConsoleCoverFlowDeck
 import com.kvn92.androidfrontend.ui.components.ConsolePlateShapes
 import com.kvn92.androidfrontend.ui.components.ContinuePlayingCard
 import com.kvn92.androidfrontend.ui.components.GameBoxArtCard
 import com.kvn92.androidfrontend.ui.components.KeepListItemVisible
 import com.kvn92.androidfrontend.ui.components.LibrarySpotlightHeader
 import com.kvn92.androidfrontend.ui.components.consoleClickable
+import com.kvn92.androidfrontend.ui.theme.CollectorHudMonoFontFamily
 import com.kvn92.androidfrontend.ui.theme.ConsolePlatformPalette
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
 import com.kvn92.androidfrontend.ui.theme.LocalConsoleTheme
@@ -107,16 +108,24 @@ fun LibraryScreen(
     onOpenSupportedFiles: (String) -> Unit = {},
     showFloatingPrompts: Boolean = true,
     onDeckItemClick: (Int) -> Unit = {},
+    onVisualDeckIndexChange: (Int?) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    var visualDeckIndex by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(uiState.focusedIndex, uiState.isInDetailView, uiState.deckItems.size) {
+        visualDeckIndex = null
+        onVisualDeckIndexChange(null)
+    }
+
     val selectedConsole = uiState.selectedConsole
+    val landingActiveIndex = visualDeckIndex ?: uiState.focusedIndex
     val activeStyle = when {
         selectedConsole != null -> ConsolePlatformPalette.forConsoleId(selectedConsole.id)
         uiState.isInDetailView -> {
             val game = uiState.gamesInConsole.getOrNull(uiState.focusedIndex)
             ConsolePlatformPalette.forConsoleId(game?.consoleId)
         }
-        else -> when (val focusedItem = uiState.deckItems.getOrNull(uiState.focusedIndex)) {
+        else -> when (val focusedItem = uiState.deckItems.getOrNull(landingActiveIndex)) {
             is com.kvn92.androidfrontend.data.model.LibraryDeckItem.BuiltInFolder ->
                 ConsolePlatformPalette.forConsoleId(focusedItem.kind.paletteKey)
             is com.kvn92.androidfrontend.data.model.LibraryDeckItem.CustomCollectionFolder ->
@@ -156,6 +165,11 @@ fun LibraryScreen(
                     uiState = uiState,
                     activeAccent = activeStyle.primaryAccent,
                     reduceMotion = reduceMotion,
+                    visualDeckIndex = visualDeckIndex,
+                    onVisualDeckIndexChange = { idx ->
+                        visualDeckIndex = idx
+                        onVisualDeckIndexChange(idx)
+                    },
                     onDeckItemClick = onDeckItemClick
                 )
             } else {
@@ -186,77 +200,39 @@ private fun LibraryLandingContent(
     uiState: LibraryUiState,
     activeAccent: Color,
     reduceMotion: Boolean,
+    visualDeckIndex: Int?,
+    onVisualDeckIndexChange: (Int?) -> Unit,
     onDeckItemClick: (Int) -> Unit
 ) {
-    val consoleColumns = ConsoleDecksLayoutMath.COLUMNS
-    val consoleRows = ConsoleDecksLayoutMath.VISIBLE_ROWS
-    val totalDeckPages = ConsoleDecksLayoutMath.pageCount(uiState.deckItems.size)
-    val focusedDeckPage = ConsoleDecksLayoutMath.pageForIndex(uiState.focusedIndex)
-        .coerceIn(0, (totalDeckPages - 1).coerceAtLeast(0))
-
-    var displayDeckPage by remember(totalDeckPages) { mutableIntStateOf(focusedDeckPage) }
-    var lastDeckPageMs by remember { mutableLongStateOf(0L) }
-    var skipDeckSlide by remember { mutableStateOf(false) }
-
-    LaunchedEffect(focusedDeckPage) {
-        if (focusedDeckPage != displayDeckPage) {
-            val now = SystemClock.uptimeMillis()
-            skipDeckSlide = reduceMotion || (lastDeckPageMs > 0L && now - lastDeckPageMs < 220L)
-            lastDeckPageMs = now
-            displayDeckPage = focusedDeckPage
-        }
-    }
+    val totalDecks = uiState.deckItems.size
+    val displayIndex = (visualDeckIndex ?: uiState.focusedIndex)
+        .coerceIn(0, (totalDecks - 1).coerceAtLeast(0))
 
     Column(
         modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        // Unified top-left page title matching SettingsScreen, with page dots/counter on the right
+        // Unified top-left page title matching SettingsScreen, with bare tabular index counter
         Box(modifier = Modifier.padding(horizontal = 4.dp)) {
             com.kvn92.androidfrontend.ui.components.StylizedPageTitle(
                 title = "Library",
                 accentColor = activeAccent,
                 trailing = {
-                    if (totalDeckPages > 1) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            val maxDots = 7
-                            val dotRange = if (totalDeckPages <= maxDots) {
-                                0 until totalDeckPages
-                            } else {
-                                val half = maxDots / 2
-                                val start = (displayDeckPage - half).coerceIn(0, totalDeckPages - maxDots)
-                                start until (start + maxDots)
-                            }
-                            for (p in dotRange) {
-                                val selected = p == displayDeckPage
-                                Box(
-                                    modifier = Modifier
-                                        .size(if (selected) 7.dp else 5.dp)
-                                        .clip(CircleShape)
-                                        .background(if (selected) activeAccent else LauncherColors.TextMuted.copy(alpha = 0.45f))
-                                        .consoleClickable {
-                                            skipDeckSlide = reduceMotion
-                                            lastDeckPageMs = SystemClock.uptimeMillis()
-                                            displayDeckPage = p
-                                        }
-                                )
-                            }
-                            Text(
-                                text = String.format(Locale.US, "%02d / %02d", displayDeckPage + 1, totalDeckPages),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = LauncherColors.TextSecondary,
-                                modifier = Modifier.padding(start = 4.dp)
-                            )
-                        }
+                    if (totalDecks > 1) {
+                        Text(
+                            text = String.format(Locale.US, "%02d / %02d", displayIndex + 1, totalDecks),
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontFamily = CollectorHudMonoFontFamily,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = LauncherColors.TextSecondary
+                        )
                     }
                 }
             )
         }
 
-        // Paged 4x2 Unified Folders Grid (All -> Recent -> Favourites -> Custom Collections -> Consoles)
+        // 60fps 3D Fanned Cover-Flow Console Folder Deck
         if (uiState.deckItems.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
@@ -266,92 +242,16 @@ private fun LibraryLandingContent(
                 )
             }
         } else {
-            BoxWithConstraints(
+            ConsoleCoverFlowDeck(
+                items = uiState.deckItems,
+                focusedIndex = uiState.focusedIndex,
+                reduceMotion = reduceMotion,
+                onDeckItemClick = onDeckItemClick,
+                onVisualCenterIndexChange = onVisualDeckIndexChange,
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .pointerInput(totalDeckPages, displayDeckPage) {
-                        var dragAccum = 0f
-                        detectVerticalDragGestures(
-                            onDragStart = { dragAccum = 0f },
-                            onVerticalDrag = { _, dragAmount -> dragAccum += dragAmount },
-                            onDragEnd = {
-                                if (dragAccum < -42f && displayDeckPage < totalDeckPages - 1) {
-                                    skipDeckSlide = reduceMotion
-                                    lastDeckPageMs = SystemClock.uptimeMillis()
-                                    displayDeckPage += 1
-                                } else if (dragAccum > 42f && displayDeckPage > 0) {
-                                    skipDeckSlide = reduceMotion
-                                    lastDeckPageMs = SystemClock.uptimeMillis()
-                                    displayDeckPage -= 1
-                                }
-                            }
-                        )
-                    }
-            ) {
-                val spacingDp = 8f
-                val innerPaddingDp = 4f
-                val metrics = ConsoleDecksLayoutMath.computeMetrics(
-                    viewportHeightDp = maxHeight.value,
-                    spacingDp = spacingDp,
-                    innerPaddingDp = innerPaddingDp
-                )
-
-                AnimatedContent(
-                    targetState = displayDeckPage,
-                    transitionSpec = {
-                        if (reduceMotion || skipDeckSlide) {
-                            EnterTransition.None togetherWith ExitTransition.None
-                        } else {
-                            val movingDown = targetState > initialState
-                            (fadeIn(tween(150)) + slideInVertically(tween(180)) { h ->
-                                if (movingDown) h / 5 else -h / 5
-                            }).togetherWith(
-                                fadeOut(tween(110)) + slideOutVertically(tween(140)) { h ->
-                                    if (movingDown) -h / 6 else h / 6
-                                }
-                            )
-                        }
-                    },
-                    modifier = Modifier.fillMaxSize(),
-                    label = "consoleDecksPagedTransition"
-                ) { page ->
-                    val startIndex = ConsoleDecksLayoutMath.pageStartIndex(page)
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(vertical = innerPaddingDp.dp, horizontal = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(spacingDp.dp)
-                    ) {
-                        for (row in 0 until consoleRows) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(metrics.tileHeightDp.dp),
-                                horizontalArrangement = Arrangement.spacedBy(spacingDp.dp)
-                            ) {
-                                for (col in 0 until consoleColumns) {
-                                    val globalIndex = startIndex + row * consoleColumns + col
-                                    val deckItem = uiState.deckItems.getOrNull(globalIndex)
-                                    if (deckItem != null) {
-                                        com.kvn92.androidfrontend.ui.components.LibraryDeckFolderCard(
-                                            item = deckItem,
-                                            focused = globalIndex == uiState.focusedIndex,
-                                            onClick = { onDeckItemClick(globalIndex) },
-                                            tileHeight = metrics.tileHeightDp.dp,
-                                            stageHeight = metrics.stageHeightDp.dp,
-                                            footerHeight = metrics.footerHeightDp.dp,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                    } else {
-                                        Spacer(modifier = Modifier.weight(1f))
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            )
         }
     }
 }

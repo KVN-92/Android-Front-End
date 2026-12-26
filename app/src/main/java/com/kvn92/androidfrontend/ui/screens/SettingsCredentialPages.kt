@@ -42,6 +42,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -590,49 +591,679 @@ fun IllustratedCredentialFullScreenPage(
 }
 
 @Composable
+fun RommAuthSplitPage(
+    initialUrl: String,
+    initialUsername: String,
+    initialPassword: String,
+    initialToken: String,
+    initialAuthMode: com.kvn92.androidfrontend.data.model.RommAuthMode,
+    testTagPrefix: String,
+    onSave: (String, String, String, String, com.kvn92.androidfrontend.data.model.RommAuthMode) -> Unit,
+    modifier: Modifier = Modifier,
+    pageTitle: String? = null,
+    formTitle: String = "Connect to RomM Server",
+    saveButtonLabel: String = "Test & Save",
+    isBusy: Boolean = false,
+    statusError: String? = null,
+    subPageCommands: SharedFlow<ControllerCommand>? = null,
+    externalFocusedSlot: com.kvn92.androidfrontend.viewmodel.RommLoginSlot? = null,
+    externalAuthMode: com.kvn92.androidfrontend.data.model.RommAuthMode? = null,
+    externalActivationPulse: Long = 0L,
+    externalActivatedSlot: com.kvn92.androidfrontend.viewmodel.RommLoginSlot? = null,
+    onFocusSlotChanged: (com.kvn92.androidfrontend.viewmodel.RommLoginSlot) -> Unit = {},
+    onAuthModeChanged: (com.kvn92.androidfrontend.data.model.RommAuthMode) -> Unit = {},
+    onDismiss: (() -> Unit)? = null,
+    onHapticTick: () -> Unit = {},
+    onHapticConfirm: () -> Unit = {},
+    onHapticBoundary: () -> Unit = {}
+) {
+    if (onDismiss != null) {
+        BackHandler(onBack = onDismiss)
+    }
+
+    val theme = LocalConsoleTheme.current
+    val accent = LocalPlatformStyle.current.primaryAccent
+    val isOled = theme.pack == ConsoleThemePack.OLED_PITCH_BLACK
+    val panelBg = if (isOled) Color(0xFF000000) else theme.background.copy(alpha = 0.98f)
+    val cardBg = if (isOled) Color(0xFF07090E) else theme.glassSurfaceStrong.copy(alpha = 0.92f)
+    val previewPainter = if (LocalInspectionMode.current) {
+        painterResource(R.drawable.img_romm_login_art_1798170912484)
+    } else null
+    val buttonTextColor = if (accent.luminance() > 0.45f) Color(0xFF0A0D12) else Color.White
+
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+
+    var localAuthMode by remember(initialAuthMode) { mutableStateOf(initialAuthMode) }
+    val authMode = externalAuthMode ?: localAuthMode
+
+    var localFocusedSlot by remember {
+        mutableStateOf(com.kvn92.androidfrontend.viewmodel.RommLoginSlot.SERVER_URL)
+    }
+    val focusedSlot = externalFocusedSlot ?: localFocusedSlot
+
+    fun setAuthMode(mode: com.kvn92.androidfrontend.data.model.RommAuthMode) {
+        localAuthMode = mode
+        onAuthModeChanged(mode)
+    }
+
+    fun setFocusSlot(slot: com.kvn92.androidfrontend.viewmodel.RommLoginSlot) {
+        localFocusedSlot = slot
+        onFocusSlotChanged(slot)
+    }
+
+    var serverUrl by remember(initialUrl) { mutableStateOf(initialUrl) }
+    var username by remember(initialUsername) { mutableStateOf(initialUsername) }
+    var password by remember(initialPassword) { mutableStateOf(initialPassword) }
+    var apiToken by remember(initialToken) { mutableStateOf(initialToken) }
+    var secretRevealed by remember { mutableStateOf(false) }
+
+    var urlPulse by remember { mutableStateOf(0L) }
+    var userPulse by remember { mutableStateOf(0L) }
+    var secretPulse by remember { mutableStateOf(0L) }
+
+    val urlFocus = remember { FocusRequester() }
+    val userFocus = remember { FocusRequester() }
+    val secretFocus = remember { FocusRequester() }
+
+    val hasClear = initialUrl.isNotBlank() || initialUsername.isNotBlank() ||
+        initialPassword.isNotBlank() || initialToken.isNotBlank()
+
+    fun submitSave() {
+        focusManager.clearFocus()
+        keyboardController?.hide()
+        onHapticConfirm()
+        onSave(serverUrl, username, password, apiToken, authMode)
+    }
+
+    fun submitClear() {
+        focusManager.clearFocus()
+        keyboardController?.hide()
+        onHapticConfirm()
+        onSave("", "", "", "", authMode)
+    }
+
+    fun handleActivated(slot: com.kvn92.androidfrontend.viewmodel.RommLoginSlot) {
+        when (slot) {
+            com.kvn92.androidfrontend.viewmodel.RommLoginSlot.TAB_ACCOUNT -> {
+                setAuthMode(com.kvn92.androidfrontend.data.model.RommAuthMode.ACCOUNT)
+                onHapticConfirm()
+            }
+            com.kvn92.androidfrontend.viewmodel.RommLoginSlot.TAB_TOKEN -> {
+                setAuthMode(com.kvn92.androidfrontend.data.model.RommAuthMode.API_TOKEN)
+                onHapticConfirm()
+            }
+            com.kvn92.androidfrontend.viewmodel.RommLoginSlot.SERVER_URL -> {
+                onHapticConfirm()
+                urlPulse += 1L
+            }
+            com.kvn92.androidfrontend.viewmodel.RommLoginSlot.USERNAME -> {
+                onHapticConfirm()
+                userPulse += 1L
+            }
+            com.kvn92.androidfrontend.viewmodel.RommLoginSlot.SECRET_FIELD -> {
+                onHapticConfirm()
+                secretPulse += 1L
+            }
+            com.kvn92.androidfrontend.viewmodel.RommLoginSlot.SECRET_EYE_TOGGLE -> {
+                secretRevealed = !secretRevealed
+                onHapticConfirm()
+            }
+            com.kvn92.androidfrontend.viewmodel.RommLoginSlot.CLEAR_BUTTON -> submitClear()
+            com.kvn92.androidfrontend.viewmodel.RommLoginSlot.CONNECT_BUTTON -> submitSave()
+        }
+    }
+
+    if (subPageCommands != null) {
+        val latestFocusedSlot by rememberUpdatedState(focusedSlot)
+        val latestAuthMode by rememberUpdatedState(authMode)
+        val latestHasClear by rememberUpdatedState(hasClear)
+        LaunchedEffect(subPageCommands) {
+            subPageCommands.collect { command ->
+                val currentSlot = latestFocusedSlot
+                val currentMode = latestAuthMode
+                val currentHasClear = latestHasClear
+                val step = com.kvn92.androidfrontend.viewmodel.RommLoginNavigator.step(
+                    current = currentSlot,
+                    command = command,
+                    authMode = currentMode,
+                    hasClear = currentHasClear
+                )
+                step.nextAuthMode?.let { mode ->
+                    if (mode != currentMode) {
+                        setAuthMode(mode)
+                        onHapticTick()
+                    }
+                }
+                if (step.activatedSlot != null) {
+                    handleActivated(step.activatedSlot)
+                } else if (step.nextSlot != currentSlot) {
+                    focusManager.clearFocus()
+                    keyboardController?.hide()
+                    setFocusSlot(step.nextSlot)
+                    onHapticTick()
+                } else if (step.hitBoundary && step.nextAuthMode == null) {
+                    onHapticBoundary()
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(externalActivationPulse) {
+        if (externalActivationPulse > 0L && externalActivatedSlot != null) {
+            handleActivated(externalActivatedSlot)
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(panelBg)
+            .testTag("${testTagPrefix}_fullscreen_config_page")
+    ) {
+        if (pageTitle != null && onDismiss != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 6.dp)
+            ) {
+                StylizedPageTitle(
+                    title = pageTitle,
+                    accentColor = accent,
+                    trailing = {
+                        ConsoleActionPillButton(
+                            label = "Back",
+                            accentColor = accent,
+                            onClick = onDismiss,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("${testTagPrefix}_config_back_button")
+                        )
+                    }
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+        ) {
+            BoxWithConstraints(
+                modifier = Modifier
+                    .weight(0.40f)
+                    .fillMaxHeight()
+            ) {
+                AsyncImage(
+                    model = R.drawable.img_romm_login_art_1798170912484,
+                    contentDescription = "RomM dark neon cloud vault illustration",
+                    placeholder = previewPainter,
+                    error = previewPainter,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .width(maxWidth)
+                        .height(maxHeight)
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.horizontalGradient(
+                                colorStops = arrayOf(
+                                    0.0f to Color.Transparent,
+                                    0.56f to Color.Transparent,
+                                    0.86f to panelBg.copy(alpha = 0.65f),
+                                    1.0f to panelBg
+                                )
+                            )
+                        )
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colorStops = arrayOf(
+                                    0.0f to Color.Transparent,
+                                    0.50f to Color.Transparent,
+                                    0.82f to Color(0xCC04060A),
+                                    1.0f to Color(0xF204060A)
+                                )
+                            )
+                        )
+                )
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(horizontal = 18.dp, vertical = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(ConsolePlateShapes.Badge)
+                            .background(accent.copy(alpha = 0.22f))
+                            .border(1.dp, accent.copy(alpha = 0.72f), ConsolePlateShapes.Badge)
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = "ROMM CLOUD VAULT",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = CollectorHudMonoFontFamily,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 1.1.sp
+                            ),
+                            color = accent
+                        )
+                    }
+                    Text(
+                        text = "Your Self-Hosted ROM Vault",
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontFamily = CollectorDisplayFontFamily,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = LauncherColors.TextPrimary
+                    )
+                    Text(
+                        text = "Sign in with your RomM account or use an optional read-only API token.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LauncherColors.TextSecondary
+                    )
+                }
+            }
+
+            val formScrollState = rememberScrollState()
+            Box(
+                modifier = Modifier
+                    .weight(0.60f)
+                    .fillMaxHeight()
+                    .background(panelBg)
+                    .padding(horizontal = 24.dp, vertical = 16.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 500.dp)
+                        .align(Alignment.Center)
+                        .verticalScroll(formScrollState)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(cardBg)
+                        .border(1.dp, theme.glassBorder, RoundedCornerShape(14.dp))
+                        .padding(horizontal = 22.dp, vertical = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(
+                            text = formTitle,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontFamily = CollectorDisplayFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 19.sp
+                            ),
+                            color = LauncherColors.TextPrimary
+                        )
+                        Text(
+                            text = if (authMode == com.kvn92.androidfrontend.data.model.RommAuthMode.ACCOUNT) {
+                                "Log in with your RomM username and password."
+                            } else {
+                                "Optional: authenticate with a read-only client API token."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = LauncherColors.TextSecondary
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        com.kvn92.androidfrontend.ui.components.ControllerGlyph(
+                            button = "LB",
+                            tint = accent
+                        )
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(
+                                com.kvn92.androidfrontend.data.model.RommAuthMode.ACCOUNT to
+                                    com.kvn92.androidfrontend.viewmodel.RommLoginSlot.TAB_ACCOUNT,
+                                com.kvn92.androidfrontend.data.model.RommAuthMode.API_TOKEN to
+                                    com.kvn92.androidfrontend.viewmodel.RommLoginSlot.TAB_TOKEN
+                            ).forEach { (mode, slot) ->
+                                val selected = authMode == mode
+                                val tabFocused = focusedSlot == slot
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 38.dp)
+                                        .clip(ConsolePlateShapes.Control)
+                                        .background(if (selected) accent.copy(alpha = 0.24f) else Color(0xFF0A0F18))
+                                        .border(
+                                            width = if (tabFocused || selected) 1.5.dp else 1.dp,
+                                            color = when {
+                                                tabFocused -> Color.White.copy(alpha = 0.92f)
+                                                selected -> accent.copy(alpha = 0.85f)
+                                                else -> theme.glassBorder
+                                            },
+                                            shape = ConsolePlateShapes.Control
+                                        )
+                                        .consoleClickable {
+                                            setFocusSlot(slot)
+                                            setAuthMode(mode)
+                                            onHapticConfirm()
+                                        }
+                                        .testTag("${testTagPrefix}_tab_${mode.name.lowercase()}"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = mode.label,
+                                        style = MaterialTheme.typography.labelLarge.copy(
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                        ),
+                                        color = if (selected) LauncherColors.TextPrimary else LauncherColors.TextSecondary,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                        com.kvn92.androidfrontend.ui.components.ControllerGlyph(
+                            button = "RB",
+                            tint = accent
+                        )
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = "SERVER URL",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = CollectorHudMonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.8.sp
+                            ),
+                            color = if (focusedSlot == com.kvn92.androidfrontend.viewmodel.RommLoginSlot.SERVER_URL) {
+                                accent
+                            } else {
+                                LauncherColors.TextMuted
+                            }
+                        )
+                        ConsoleDarkTextField(
+                            value = serverUrl,
+                            onValueChange = { serverUrl = it },
+                            placeholder = "http://192.168.1.50:8080",
+                            accentColor = accent,
+                            controllerFocused = focusedSlot == com.kvn92.androidfrontend.viewmodel.RommLoginSlot.SERVER_URL,
+                            leading = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Cloud,
+                                    contentDescription = null,
+                                    tint = if (focusedSlot == com.kvn92.androidfrontend.viewmodel.RommLoginSlot.SERVER_URL) {
+                                        accent
+                                    } else {
+                                        LauncherColors.TextMuted
+                                    },
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            focusRequester = urlFocus,
+                            keyboardTitle = "RomM Server URL",
+                            keyboardMode = ConsoleKeyboardInputMode.SERVER_URL,
+                            openKeyboardPulse = urlPulse,
+                            onInputFocusChanged = { focused ->
+                                if (focused) setFocusSlot(com.kvn92.androidfrontend.viewmodel.RommLoginSlot.SERVER_URL)
+                            },
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                            keyboardActions = KeyboardActions(onNext = { submitSave() }),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("${testTagPrefix}_server_url_field")
+                        )
+                    }
+
+                    if (authMode == com.kvn92.androidfrontend.data.model.RommAuthMode.ACCOUNT) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = "USERNAME",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = CollectorHudMonoFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.8.sp
+                                ),
+                                color = if (focusedSlot == com.kvn92.androidfrontend.viewmodel.RommLoginSlot.USERNAME) {
+                                    accent
+                                } else {
+                                    LauncherColors.TextMuted
+                                }
+                            )
+                            ConsoleDarkTextField(
+                                value = username,
+                                onValueChange = { username = it },
+                                placeholder = "Your RomM username",
+                                accentColor = accent,
+                                controllerFocused = focusedSlot == com.kvn92.androidfrontend.viewmodel.RommLoginSlot.USERNAME,
+                                leading = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Person,
+                                        contentDescription = null,
+                                        tint = if (focusedSlot == com.kvn92.androidfrontend.viewmodel.RommLoginSlot.USERNAME) {
+                                            accent
+                                        } else {
+                                            LauncherColors.TextMuted
+                                        },
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                },
+                                focusRequester = userFocus,
+                                keyboardTitle = "RomM Username",
+                                keyboardMode = ConsoleKeyboardInputMode.USERNAME,
+                                openKeyboardPulse = userPulse,
+                                onInputFocusChanged = { focused ->
+                                    if (focused) setFocusSlot(com.kvn92.androidfrontend.viewmodel.RommLoginSlot.USERNAME)
+                                },
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                                keyboardActions = KeyboardActions(onNext = { submitSave() }),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("${testTagPrefix}_username_field")
+                            )
+                        }
+                    }
+
+                    val isAccount = authMode == com.kvn92.androidfrontend.data.model.RommAuthMode.ACCOUNT
+                    val secretFocused = focusedSlot == com.kvn92.androidfrontend.viewmodel.RommLoginSlot.SECRET_FIELD
+                    val eyeFocused = focusedSlot == com.kvn92.androidfrontend.viewmodel.RommLoginSlot.SECRET_EYE_TOGGLE
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = if (isAccount) "PASSWORD" else "CLIENT API TOKEN",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = CollectorHudMonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.8.sp
+                            ),
+                            color = if (secretFocused) accent else LauncherColors.TextMuted
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            ConsoleDarkTextField(
+                                value = if (isAccount) password else apiToken,
+                                onValueChange = { next ->
+                                    if (isAccount) password = next else apiToken = next
+                                },
+                                placeholder = if (isAccount) "Enter your RomM password" else "Paste read-only RomM token",
+                                accentColor = accent,
+                                controllerFocused = secretFocused,
+                                leading = {
+                                    Icon(
+                                        imageVector = if (isAccount) Icons.Rounded.Lock else Icons.Rounded.Key,
+                                        contentDescription = null,
+                                        tint = if (secretFocused) accent else LauncherColors.TextMuted,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                },
+                                visualTransformation = if (secretRevealed) {
+                                    VisualTransformation.None
+                                } else {
+                                    PasswordVisualTransformation()
+                                },
+                                focusRequester = secretFocus,
+                                keyboardTitle = if (isAccount) "RomM Password" else "RomM API Token",
+                                keyboardMode = ConsoleKeyboardInputMode.SECRET_TOKEN,
+                                openKeyboardPulse = secretPulse,
+                                onInputFocusChanged = { focused ->
+                                    if (focused) setFocusSlot(com.kvn92.androidfrontend.viewmodel.RommLoginSlot.SECRET_FIELD)
+                                },
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                keyboardActions = KeyboardActions(onDone = { submitSave() }),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("${testTagPrefix}_secret_field")
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(ConsolePlateShapes.Control)
+                                    .background(if (eyeFocused) accent.copy(alpha = 0.22f) else Color(0xFF0A0F18))
+                                    .border(
+                                        width = if (eyeFocused) 1.5.dp else 1.dp,
+                                        color = if (eyeFocused) accent else theme.glassBorder,
+                                        shape = ConsolePlateShapes.Control
+                                    )
+                                    .consoleClickable {
+                                        setFocusSlot(com.kvn92.androidfrontend.viewmodel.RommLoginSlot.SECRET_EYE_TOGGLE)
+                                        secretRevealed = !secretRevealed
+                                        onHapticConfirm()
+                                    }
+                                    .testTag("${testTagPrefix}_secret_eye_toggle"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (secretRevealed) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                    contentDescription = if (secretRevealed) "Hide secret" else "Show secret",
+                                    tint = if (eyeFocused) accent else LauncherColors.TextSecondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    Text(
+                        text = if (isAccount) {
+                            "Tip: Passwords stay strictly on-device and are never included in backups."
+                        } else {
+                            "Tip: Create a read-only token inside RomM → Settings → API Tokens."
+                        },
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                        color = LauncherColors.TextMuted
+                    )
+
+                    if (!statusError.isNullOrBlank()) {
+                        Text(
+                            text = statusError,
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                            color = Color(0xFFFF8F8F)
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (hasClear) {
+                            val clearFocused = focusedSlot == com.kvn92.androidfrontend.viewmodel.RommLoginSlot.CLEAR_BUTTON
+                            Box(
+                                modifier = Modifier
+                                    .heightIn(min = 42.dp)
+                                    .clip(ConsolePlateShapes.Control)
+                                    .background(Color(0xFFFF6E6E).copy(alpha = if (clearFocused) 0.28f else 0.14f))
+                                    .border(
+                                        width = if (clearFocused) 1.5.dp else 1.dp,
+                                        color = Color(0xFFFF6E6E).copy(alpha = if (clearFocused) 0.95f else 0.55f),
+                                        shape = ConsolePlateShapes.Control
+                                    )
+                                    .consoleClickable(enabled = !isBusy) {
+                                        setFocusSlot(com.kvn92.androidfrontend.viewmodel.RommLoginSlot.CLEAR_BUTTON)
+                                        submitClear()
+                                    }
+                                    .padding(horizontal = 16.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Clear",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                    color = Color(0xFFFF9A9A)
+                                )
+                            }
+                        }
+
+                        val saveFocused = focusedSlot == com.kvn92.androidfrontend.viewmodel.RommLoginSlot.CONNECT_BUTTON
+                        Box(
+                            modifier = Modifier
+                                .heightIn(min = 42.dp)
+                                .clip(ConsolePlateShapes.Control)
+                                .background(if (isBusy) accent.copy(alpha = 0.45f) else accent)
+                                .border(
+                                    width = if (saveFocused) 2.dp else 1.dp,
+                                    color = if (saveFocused) Color.White else accent,
+                                    shape = ConsolePlateShapes.Control
+                                )
+                                .consoleClickable(enabled = !isBusy) {
+                                    setFocusSlot(com.kvn92.androidfrontend.viewmodel.RommLoginSlot.CONNECT_BUTTON)
+                                    submitSave()
+                                }
+                                .padding(horizontal = 20.dp)
+                                .testTag("${testTagPrefix}_save_button"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (isBusy) "Connecting..." else saveButtonLabel,
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = buttonTextColor
+                            )
+                        }
+                    }
+                }
+                ConsoleScrollStateScrollbar(
+                    state = formScrollState,
+                    accentColor = accent,
+                    modifier = Modifier.align(Alignment.CenterEnd)
+                )
+            }
+        }
+    }
+}
+
+@Composable
 fun RommConfigFullScreenPage(
     initialUrl: String,
+    initialUsername: String,
+    initialPassword: String,
     initialToken: String,
+    initialAuthMode: com.kvn92.androidfrontend.data.model.RommAuthMode,
     subPageCommands: SharedFlow<ControllerCommand>,
-    onSave: (String, String) -> Unit,
+    onSave: (String, String, String, String, com.kvn92.androidfrontend.data.model.RommAuthMode) -> Unit,
     onDismiss: () -> Unit,
     onHapticTick: () -> Unit = {},
     onHapticConfirm: () -> Unit = {},
     onHapticBoundary: () -> Unit = {}
 ) {
-    IllustratedCredentialFullScreenPage(
-        pageTitle = "RomM Server & Token",
-        illustrationResId = R.drawable.img_romm_login_art_1798170912484,
-        illustrationContentDescription = "RomM dark neon cloud vault illustration",
-        serviceBadge = "RomM Cloud Vault",
-        artHeadline = "Self-Hosted ROM Vault",
-        artTagline = "Connect your RomM instance to browse remote platforms, sync offline artwork, and queue downloads.",
-        formSubtitle = "Enter your RomM server URL and read-only client API token.",
-        fields = listOf(
-            CredentialFieldSpec(
-                label = "Server URL",
-                placeholder = "https://romm.example.com",
-                icon = Icons.Rounded.Cloud,
-                initialValue = initialUrl,
-                isSecret = false,
-                keyboardMode = ConsoleKeyboardInputMode.SERVER_URL
-            ),
-            CredentialFieldSpec(
-                label = "Client API Token",
-                placeholder = "Paste your read-only RomM token",
-                icon = Icons.Rounded.Key,
-                initialValue = initialToken,
-                isSecret = true,
-                keyboardMode = ConsoleKeyboardInputMode.SECRET_TOKEN
-            )
-        ),
-        setupHint = "Tip: Create a read-only token inside RomM → Settings → API Tokens.",
-        saveButtonLabel = "Test & Save",
-        hasInitialCredentials = initialUrl.isNotBlank() || initialToken.isNotBlank(),
+    RommAuthSplitPage(
+        pageTitle = "RomM Server & Login",
+        formTitle = "RomM Server & Login",
+        initialUrl = initialUrl,
+        initialUsername = initialUsername,
+        initialPassword = initialPassword,
+        initialToken = initialToken,
+        initialAuthMode = initialAuthMode,
         testTagPrefix = "settings_romm",
+        saveButtonLabel = "Test & Save",
         subPageCommands = subPageCommands,
-        onSave = { vals -> onSave(vals.getOrElse(0) { "" }, vals.getOrElse(1) { "" }) },
-        onClear = { onSave("", "") },
+        onSave = onSave,
         onDismiss = onDismiss,
         onHapticTick = onHapticTick,
         onHapticConfirm = onHapticConfirm,

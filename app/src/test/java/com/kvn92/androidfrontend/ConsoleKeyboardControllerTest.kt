@@ -321,4 +321,133 @@ class ConsoleKeyboardControllerTest {
         assertFalse(controller.state.value.isOpen)
         assertEquals("tokq", secondSubmitted)
     }
+
+    @Test
+    fun visualColumnMemoryFourEdgeWrapAndHomeJumpsWorkSmoothly() {
+        val controller = ConsoleKeyboardController()
+        controller.open(
+            fieldId = "nav_test",
+            title = "Search",
+            initialText = "hello",
+            inputMode = ConsoleKeyboardInputMode.GENERAL,
+            onTextChanged = {}
+        )
+        val rows = ConsoleKeyboardController.rowsForState(controller.state.value)
+
+        // Wrap left from col 0 to last col of same row
+        assertEquals(2, controller.state.value.focusedRow)
+        assertEquals(0, controller.state.value.focusedCol)
+        controller.handleCommand(ControllerCommand.MOVE_LEFT)
+        assertEquals(2, controller.state.value.focusedRow)
+        assertEquals(rows[2].lastIndex, controller.state.value.focusedCol)
+        // Wrap right back to col 0
+        controller.handleCommand(ControllerCommand.MOVE_RIGHT)
+        assertEquals(0, controller.state.value.focusedCol)
+
+        // Wrap up from row 0 to bottom row, and down back to row 0
+        controller.handleCommand(ControllerCommand.MOVE_UP) // row 1
+        controller.handleCommand(ControllerCommand.MOVE_UP) // row 0
+        assertEquals(0, controller.state.value.focusedRow)
+        controller.handleCommand(ControllerCommand.MOVE_UP) // wraps to bottom row (5)
+        assertEquals(rows.lastIndex, controller.state.value.focusedRow)
+        controller.handleCommand(ControllerCommand.MOVE_DOWN) // wraps back to row 0
+        assertEquals(0, controller.state.value.focusedRow)
+
+        // Right Stick slides text cursor left/right in Standard mode
+        assertEquals(5, controller.state.value.cursorIndex)
+        controller.handleCommand(ControllerCommand.RIGHT_STICK_LEFT)
+        controller.handleCommand(ControllerCommand.RIGHT_STICK_LEFT)
+        assertEquals(3, controller.state.value.cursorIndex)
+        controller.handleCommand(ControllerCommand.RIGHT_STICK_RIGHT)
+        assertEquals(4, controller.state.value.cursorIndex)
+
+        // L3/R3 jump to F/J on QWERTY
+        controller.handleCommand(ControllerCommand.LEFT_STICK_CLICK)
+        assertEquals("f", rows[controller.state.value.focusedRow][controller.state.value.focusedCol].label)
+        controller.handleCommand(ControllerCommand.RIGHT_STICK_CLICK)
+        assertEquals("j", rows[controller.state.value.focusedRow][controller.state.value.focusedCol].label)
+
+        // Visual-column memory across the wide Spacebar row (row 5 -> row 4 -> row 5)
+        val r3 = controller.state.value.focusedRow // row 3 ('j')
+        val c3 = controller.state.value.focusedCol
+        controller.handleCommand(ControllerCommand.MOVE_DOWN) // row 4
+        controller.handleCommand(ControllerCommand.MOVE_DOWN) // row 5 (Space)
+        controller.handleCommand(ControllerCommand.MOVE_UP) // back to row 4
+        controller.handleCommand(ControllerCommand.MOVE_UP) // back near 'j'
+        assertEquals(r3, controller.state.value.focusedRow)
+        assertTrue(kotlin.math.abs(controller.state.value.focusedCol - c3) <= 1)
+
+        // L3/R3 jump to 4/6 on Numpad
+        controller.open(
+            fieldId = "num_jump",
+            title = "RA Game ID",
+            initialText = "",
+            inputMode = ConsoleKeyboardInputMode.NUMERIC_ID,
+            onTextChanged = {}
+        )
+        val numRows = ConsoleKeyboardController.rowsForState(controller.state.value)
+        controller.handleCommand(ControllerCommand.LEFT_STICK_CLICK)
+        assertEquals("4", numRows[controller.state.value.focusedRow][controller.state.value.focusedCol].label)
+        controller.handleCommand(ControllerCommand.RIGHT_STICK_CLICK)
+        assertEquals("6", numRows[controller.state.value.focusedRow][controller.state.value.focusedCol].label)
+    }
+
+    @Test
+    fun dualThumbModeSplitsHalvesAndSubmitsOnSingleStart() {
+        var modeChanged: Boolean? = null
+        var submitted: String? = null
+        val controller = ConsoleKeyboardController(
+            onDualThumbModeChanged = { modeChanged = it }
+        )
+        controller.open(
+            fieldId = "dual_test",
+            title = "Username",
+            initialText = "",
+            inputMode = ConsoleKeyboardInputMode.USERNAME,
+            onTextChanged = {},
+            onSubmit = { submitted = it }
+        )
+        assertFalse(controller.state.value.dualThumbMode)
+
+        // SELECT toggles Dual-Thumb mode ON
+        controller.handleCommand(ControllerCommand.SELECT)
+        assertTrue(controller.state.value.dualThumbMode)
+        assertEquals(true, modeChanged)
+
+        val rows = ConsoleKeyboardController.rowsForState(controller.state.value)
+        // Left cursor preserves its left-half position ('q'), right cursor defaults to row 2 col 6 ('u')
+        assertEquals("q", rows[controller.state.value.focusedRow][controller.state.value.focusedCol].label)
+        assertEquals("u", rows[controller.state.value.rightFocusedRow][controller.state.value.rightFocusedCol].label)
+
+        // LT and A both type left cursor ('q')
+        controller.handleCommand(ControllerCommand.TRIGGER_L2)
+        assertEquals("q", controller.state.value.text)
+        controller.handleCommand(ControllerCommand.CONFIRM)
+        assertEquals("qq", controller.state.value.text)
+
+        // RT types right cursor ('u')
+        controller.handleCommand(ControllerCommand.TRIGGER_R2)
+        assertEquals("qqu", controller.state.value.text)
+
+        // Moving left cursor right clamps strictly within left half
+        repeat(10) { controller.handleCommand(ControllerCommand.MOVE_RIGHT) }
+        val leftHalfMax = (rows[controller.state.value.focusedRow].size / 2) - 1
+        assertTrue(controller.state.value.focusedCol <= leftHalfMax.coerceAtLeast(0))
+
+        // Moving right cursor left clamps strictly within right half
+        repeat(10) { controller.handleCommand(ControllerCommand.RIGHT_STICK_LEFT) }
+        val rightHalfMin = rows[controller.state.value.rightFocusedRow].size / 2
+        assertTrue(controller.state.value.rightFocusedCol >= rightHalfMin)
+
+        // L3 cycles Shift and R3 toggles Symbols
+        controller.handleCommand(ControllerCommand.LEFT_STICK_CLICK)
+        assertEquals(ConsoleKeyboardShiftMode.SHIFT_ONCE, controller.state.value.shiftMode)
+        controller.handleCommand(ControllerCommand.RIGHT_STICK_CLICK)
+        assertEquals(ConsoleKeyboardKeySet.SYMBOLS, controller.state.value.keySet)
+
+        // Single START submits immediately in Dual-Thumb mode
+        controller.handleCommand(ControllerCommand.TOGGLE_QUICK_PANEL)
+        assertFalse(controller.state.value.isOpen)
+        assertEquals("qqu", submitted)
+    }
 }

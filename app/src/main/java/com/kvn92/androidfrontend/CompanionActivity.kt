@@ -94,7 +94,8 @@ class CompanionActivity : ComponentActivity() {
             ConsoleLauncherTheme(
                 themePack = settingsState.preferences.themePack,
                 swapFaceButtons = settingsState.preferences.swapFaceButtons,
-                reduceMotion = settingsState.preferences.reduceMotion
+                reduceMotion = settingsState.preferences.reduceMotion,
+                buttonGlyphStyle = settingsState.preferences.buttonGlyphStyle
             ) {
                 val displayState by container.dualScreenEngine.state.collectAsStateWithLifecycle()
                 val rootModifier = if (settingsState.preferences.immersiveModeEnabled) {

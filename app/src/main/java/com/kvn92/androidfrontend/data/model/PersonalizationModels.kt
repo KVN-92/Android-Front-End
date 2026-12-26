@@ -18,7 +18,47 @@ enum class UiSoundPack(val displayName: String, val description: String) {
     OBSIDIAN_TACTILE("Obsidian Tactile", "Crisp, modern console micro-clicks"),
     GLASS_CHIME("Glass Chime", "Soft airy harmonics inspired by glass OS menus"),
     RETRO_CLICK("Retro Click", "Snappy 16-bit style arcade ticks"),
+    SWITCH_SNAP("Handheld Snap", "Crisp woody tactile snap inspired by handheld consoles"),
+    XMB_CRYSTAL("Crystal Harp", "Silky crystal click and major-9th harp chimes"),
+    DREAM_CHIME("Dream Chime", "Warm late-90s marimba and swirl harmonics"),
+    ARCADE_CHIP("8-Bit Chip", "Punchy classic pulse-wave arcade blips"),
+    MECHANICAL_SWITCH("Mechanical Key", "Damped tactile mechanical switch clicks"),
     MUTED("Mute", "Disable all UI navigation sounds")
+}
+
+/**
+ * Console button glyph visual style applied globally via `LocalButtonGlyphStyle`.
+ */
+enum class ButtonGlyphStyle(val displayName: String, val tagline: String) {
+    AYN("AYN", "AYN handheld A/B/X/Y, LB/RB, LT/RT"),
+    NINTENDO("Nintendo", "Nintendo A/B/X/Y colors, L/R, ZL/ZR, +/-"),
+    PLAYSTATION("PlayStation", "PlayStation ✕ ○ □ △, L1/R1, L2/R2, OPT"),
+    XBOX("Xbox", "Xbox A/B/X/Y colors, LB/RB, LT/RT, MENU"),
+    DREAMCAST("Sega Dreamcast", "Dreamcast A/B/X/Y colors, L/R, START")
+}
+
+/**
+ * Independent procedural animated background layer selectable under Appearance & Audio.
+ */
+enum class AnimatedBackgroundStyle(val displayName: String, val description: String) {
+    THEME_DEFAULT("Theme Default", "Follows the active theme pack's default backdrop"),
+    OFF("Off (Static)", "Static dark canvas with zero background animation"),
+    SILK_WAVES("Silk Waves", "Flowing PS3/PSP XMB-style luminous ribbons"),
+    AMBIENT_ORBS("Ambient Orbs", "Slow drifting PS5-style soft glowing light blobs"),
+    STARFIELD_BOKEH("Starfield & Bokeh", "Gentle parallax stars and floating dust sparks"),
+    AURORA_CURTAINS("Aurora Curtains", "Soft sweeping northern-lights waves across the sky"),
+    HORIZON_GRID("Retro Horizon Grid", "Slow-scrolling perspective neon synthwave grid"),
+    FLOATING_GEOMETRY("Floating Geometry", "Subtle translucent rings, diamonds, and squares drifting in depth"),
+    CIRCUIT_PULSE("Circuit Pulse", "Faint motherboard trace lines with soft glowing light pulses"),
+    GENTLE_EMBERS("Gentle Embers", "Soft slow-falling light streaks and rising embers")
+}
+
+/**
+ * Authentication mode for RomM server connections.
+ */
+enum class RommAuthMode(val label: String) {
+    ACCOUNT("Account"),
+    API_TOKEN("API Token")
 }
 
 /**

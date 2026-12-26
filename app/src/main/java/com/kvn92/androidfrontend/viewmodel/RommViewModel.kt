@@ -65,6 +65,9 @@ object RommFilterHelper {
 
 data class RommUiState(
     val serverUrl: String = "",
+    val username: String = "",
+    val password: String = "",
+    val apiToken: String = "",
     val isConfigured: Boolean = false,
     val hasRomFolder: Boolean = false,
     val romRootFolderUri: String? = null,
@@ -86,7 +89,11 @@ data class RommUiState(
     val alphabetBar: AlphabetBarState = AlphabetBarState(),
     val loginFocusSlot: ServiceLoginFocusSlot = ServiceLoginFocusSlot.PRIMARY_FIELD,
     val loginActivationPulse: Long = 0L,
-    val loginActivatedSlot: ServiceLoginFocusSlot? = null
+    val loginActivatedSlot: ServiceLoginFocusSlot? = null,
+    val rommLoginAuthMode: com.kvn92.androidfrontend.data.model.RommAuthMode = com.kvn92.androidfrontend.data.model.RommAuthMode.ACCOUNT,
+    val rommLoginSlot: RommLoginSlot = RommLoginSlot.SERVER_URL,
+    val rommLoginActivationPulse: Long = 0L,
+    val rommLoginActivatedSlot: RommLoginSlot? = null
 )
 
 class RommViewModel(
@@ -128,6 +135,10 @@ class RommViewModel(
         ) { prefs, _, consoles, games, queueItems ->
             ExternalRommSnapshot(
                 serverUrl = prefs.rommBaseUrl,
+                username = prefs.rommUsername,
+                password = prefs.rommPassword,
+                apiToken = prefs.rommApiToken,
+                authMode = prefs.rommAuthMode,
                 effectiveRomFolder = appStorageManager.resolveEffectiveRomFolderUri(prefs.romRootFolderUri),
                 consoleLabels = consoles.associate { it.id to it.shortName },
                 platformCount = consoles.size,
@@ -137,6 +148,7 @@ class RommViewModel(
         }
 
         viewModelScope.launch {
+            var initializedAuthModeFromPrefs = false
             combine(externalSnapshot, _localControls) { ext, controls ->
                 val allCloud = ext.games
                     .filter { it.romUri?.startsWith("romm://") == true }
@@ -168,8 +180,18 @@ class RommViewModel(
                     isBarFocused = current.alphabetBar.isFocused && filteredCloud.isNotEmpty(),
                     pulseToken = current.alphabetBar.jumpPulseToken
                 )
+                val nextAuthMode = if (!initializedAuthModeFromPrefs) {
+                    initializedAuthModeFromPrefs = true
+                    ext.authMode
+                } else {
+                    current.rommLoginAuthMode
+                }
                 current.copy(
                     serverUrl = ext.serverUrl,
+                    username = ext.username,
+                    password = ext.password,
+                    apiToken = ext.apiToken,
+                    rommLoginAuthMode = nextAuthMode,
                     isConfigured = ext.serverUrl.isNotBlank(),
                     hasRomFolder = !ext.effectiveRomFolder.isNullOrBlank(),
                     romRootFolderUri = ext.effectiveRomFolder,
@@ -217,23 +239,38 @@ class RommViewModel(
     override fun onDirectionOrConfirm(command: ControllerCommand) {
         val state = _uiState.value
         if (!state.isConfigured) {
-            val step = ServiceLoginNavigator.step(state.loginFocusSlot, command)
+            val hasClear = state.serverUrl.isNotBlank() || state.username.isNotBlank() ||
+                state.password.isNotBlank() || state.apiToken.isNotBlank()
+            val step = RommLoginNavigator.step(
+                current = state.rommLoginSlot,
+                command = command,
+                authMode = state.rommLoginAuthMode,
+                hasClear = hasClear
+            )
+            val modeChanged = step.nextAuthMode != null && step.nextAuthMode != state.rommLoginAuthMode
+            val slotChanged = step.nextSlot != state.rommLoginSlot
             when {
                 step.activatedSlot != null -> {
                     haptics.confirm()
                     _uiState.update {
                         it.copy(
-                            loginFocusSlot = step.nextSlot,
-                            loginActivatedSlot = step.activatedSlot,
-                            loginActivationPulse = it.loginActivationPulse + 1L
+                            rommLoginAuthMode = step.nextAuthMode ?: it.rommLoginAuthMode,
+                            rommLoginSlot = step.nextSlot,
+                            rommLoginActivatedSlot = step.activatedSlot,
+                            rommLoginActivationPulse = it.rommLoginActivationPulse + 1L
+                        )
+                    }
+                }
+                modeChanged || slotChanged -> {
+                    haptics.tick()
+                    _uiState.update {
+                        it.copy(
+                            rommLoginAuthMode = step.nextAuthMode ?: it.rommLoginAuthMode,
+                            rommLoginSlot = step.nextSlot
                         )
                     }
                 }
                 step.hitBoundary -> haptics.boundaryThud()
-                step.nextSlot != state.loginFocusSlot -> {
-                    haptics.tick()
-                    _uiState.update { it.copy(loginFocusSlot = step.nextSlot) }
-                }
             }
             return
         }
@@ -330,10 +367,12 @@ class RommViewModel(
         val state = _uiState.value
         if (!state.isConfigured) {
             when (command) {
-                ControllerCommand.RIGHT_STICK_UP -> onDirectionOrConfirm(ControllerCommand.MOVE_UP)
-                ControllerCommand.RIGHT_STICK_DOWN -> onDirectionOrConfirm(ControllerCommand.MOVE_DOWN)
-                ControllerCommand.RIGHT_STICK_LEFT -> onDirectionOrConfirm(ControllerCommand.MOVE_LEFT)
-                ControllerCommand.RIGHT_STICK_RIGHT -> onDirectionOrConfirm(ControllerCommand.MOVE_RIGHT)
+                ControllerCommand.PREV_HUB,
+                ControllerCommand.NEXT_HUB,
+                ControllerCommand.RIGHT_STICK_UP,
+                ControllerCommand.RIGHT_STICK_DOWN,
+                ControllerCommand.RIGHT_STICK_LEFT,
+                ControllerCommand.RIGHT_STICK_RIGHT -> onDirectionOrConfirm(command)
                 else -> Unit
             }
             return
@@ -541,6 +580,28 @@ class RommViewModel(
         }
     }
 
+    fun setRommLoginSlot(slot: RommLoginSlot) {
+        if (_uiState.value.rommLoginSlot != slot) {
+            _uiState.update { it.copy(rommLoginSlot = slot) }
+        }
+    }
+
+    fun setRommLoginAuthMode(mode: com.kvn92.androidfrontend.data.model.RommAuthMode) {
+        if (_uiState.value.rommLoginAuthMode != mode) {
+            _uiState.update { current ->
+                val adjustedSlot = if (
+                    mode == com.kvn92.androidfrontend.data.model.RommAuthMode.API_TOKEN &&
+                    current.rommLoginSlot == RommLoginSlot.USERNAME
+                ) {
+                    RommLoginSlot.SECRET_FIELD
+                } else {
+                    current.rommLoginSlot
+                }
+                current.copy(rommLoginAuthMode = mode, rommLoginSlot = adjustedSlot)
+            }
+        }
+    }
+
     private fun toggleSelection(gameId: String) {
         haptics.tick()
         _localControls.update { current ->
@@ -670,7 +731,7 @@ class RommViewModel(
                     description = if (state.isConfigured) {
                         "Press Y to sync your server library or configure in Settings."
                     } else {
-                        "Connect your self-hosted RomM server and read-only API token in Settings."
+                        "Connect your self-hosted RomM server and sign in."
                     },
                     badgeText = "ROMM"
                 )
@@ -680,6 +741,10 @@ class RommViewModel(
 
     private data class ExternalRommSnapshot(
         val serverUrl: String,
+        val username: String,
+        val password: String,
+        val apiToken: String,
+        val authMode: com.kvn92.androidfrontend.data.model.RommAuthMode,
         val effectiveRomFolder: String?,
         val consoleLabels: Map<String, String>,
         val platformCount: Int,

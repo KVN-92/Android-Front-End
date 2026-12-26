@@ -31,6 +31,11 @@ object ConsoleWaveforms {
             UiSoundPack.OBSIDIAN_TACTILE -> synthTick(pitchMultiplier, baseHz = 520.0, dropHz = 180.0, overHz = 1080.0, durationMs = 16, gain = 0.28, decayRate = 4.8)
             UiSoundPack.GLASS_CHIME -> synthTick(pitchMultiplier, baseHz = 880.0, dropHz = 40.0, overHz = 1760.0, durationMs = 26, gain = 0.22, decayRate = 3.2)
             UiSoundPack.RETRO_CLICK -> synthRetroTick(pitchMultiplier)
+            UiSoundPack.SWITCH_SNAP -> synthTick(pitchMultiplier, baseHz = 690.0, dropHz = 360.0, overHz = 1950.0, durationMs = 12, gain = 0.30, decayRate = 6.2)
+            UiSoundPack.XMB_CRYSTAL -> synthTick(pitchMultiplier, baseHz = 1174.66, dropHz = 30.0, overHz = 2349.32, durationMs = 30, gain = 0.19, decayRate = 3.0)
+            UiSoundPack.DREAM_CHIME -> synthTick(pitchMultiplier, baseHz = 440.0, dropHz = 60.0, overHz = 1320.0, durationMs = 28, gain = 0.24, decayRate = 3.5)
+            UiSoundPack.ARCADE_CHIP -> synthRetroTick(pitchMultiplier * 1.28f)
+            UiSoundPack.MECHANICAL_SWITCH -> synthTick(pitchMultiplier, baseHz = 310.0, dropHz = 140.0, overHz = 1480.0, durationMs = 14, gain = 0.32, decayRate = 5.8)
             UiSoundPack.MUTED -> ShortArray(0)
         }
     }
@@ -41,6 +46,11 @@ object ConsoleWaveforms {
             UiSoundPack.OBSIDIAN_TACTILE -> synthTwoNote(523.25, 783.99, durationMs = 75, gain = 0.30)
             UiSoundPack.GLASS_CHIME -> synthTwoNote(659.25, 987.77, durationMs = 95, gain = 0.24)
             UiSoundPack.RETRO_CLICK -> synthTwoNote(440.0, 880.0, durationMs = 60, gain = 0.26, retroHarmonic = true)
+            UiSoundPack.SWITCH_SNAP -> synthTwoNote(587.33, 880.00, durationMs = 52, gain = 0.30)
+            UiSoundPack.XMB_CRYSTAL -> synthChord(doubleArrayOf(659.25, 987.77, 1318.51, 1479.98), doubleArrayOf(0.34, 0.26, 0.22, 0.16), 130, 0.24, 3.0, false)
+            UiSoundPack.DREAM_CHIME -> synthTwoNote(392.00, 587.33, durationMs = 105, gain = 0.28)
+            UiSoundPack.ARCADE_CHIP -> synthArpChord(doubleArrayOf(523.25, 659.25, 1046.50), durationMs = 95, gain = 0.24)
+            UiSoundPack.MECHANICAL_SWITCH -> synthTick(1.12f, baseHz = 380.0, dropHz = 180.0, overHz = 1720.0, durationMs = 20, gain = 0.34, decayRate = 4.6)
             UiSoundPack.MUTED -> ShortArray(0)
         }
     }
@@ -51,6 +61,11 @@ object ConsoleWaveforms {
             UiSoundPack.OBSIDIAN_TACTILE -> synthTwoNote(587.33, 440.0, durationMs = 65, gain = 0.24)
             UiSoundPack.GLASS_CHIME -> synthTwoNote(783.99, 523.25, durationMs = 82, gain = 0.20)
             UiSoundPack.RETRO_CLICK -> synthTwoNote(587.33, 293.66, durationMs = 55, gain = 0.23, retroHarmonic = true)
+            UiSoundPack.SWITCH_SNAP -> synthTwoNote(659.25, 440.00, durationMs = 46, gain = 0.25)
+            UiSoundPack.XMB_CRYSTAL -> synthTwoNote(987.77, 659.25, durationMs = 92, gain = 0.21)
+            UiSoundPack.DREAM_CHIME -> synthTwoNote(523.25, 349.23, durationMs = 96, gain = 0.24)
+            UiSoundPack.ARCADE_CHIP -> synthTwoNote(783.99, 392.00, durationMs = 58, gain = 0.22, retroHarmonic = true)
+            UiSoundPack.MECHANICAL_SWITCH -> synthTick(0.82f, baseHz = 270.0, dropHz = 120.0, overHz = 1120.0, durationMs = 18, gain = 0.28, decayRate = 5.2)
             UiSoundPack.MUTED -> ShortArray(0)
         }
     }
@@ -60,17 +75,30 @@ object ConsoleWaveforms {
         pack: UiSoundPack = UiSoundPack.OBSIDIAN_TACTILE
     ): ShortArray {
         if (pack == UiSoundPack.MUTED) return ShortArray(0)
-        val durationMs = if (pack == UiSoundPack.GLASS_CHIME) 90 else 70
+        val durationMs = when (pack) {
+            UiSoundPack.GLASS_CHIME, UiSoundPack.XMB_CRYSTAL, UiSoundPack.DREAM_CHIME -> 96
+            UiSoundPack.SWITCH_SNAP, UiSoundPack.MECHANICAL_SWITCH -> 56
+            UiSoundPack.ARCADE_CHIP -> 62
+            else -> 70
+        }
         val sampleCount = (SAMPLE_RATE * durationMs) / 1000
         val raw = DoubleArray(sampleCount)
         var phase = 0.0
         var lcg = if (rising) 1337L else 7331L
         val low = when (pack) {
-            UiSoundPack.GLASS_CHIME -> 420.0
+            UiSoundPack.GLASS_CHIME, UiSoundPack.XMB_CRYSTAL -> 460.0
+            UiSoundPack.DREAM_CHIME -> 300.0
             UiSoundPack.RETRO_CLICK -> 240.0
+            UiSoundPack.ARCADE_CHIP -> 340.0
+            UiSoundPack.MECHANICAL_SWITCH -> 190.0
             else -> 320.0
         }
-        val span = if (pack == UiSoundPack.RETRO_CLICK) 560.0 else 440.0
+        val span = when (pack) {
+            UiSoundPack.RETRO_CLICK -> 560.0
+            UiSoundPack.ARCADE_CHIP -> 720.0
+            UiSoundPack.XMB_CRYSTAL -> 620.0
+            else -> 440.0
+        }
         for (i in 0 until sampleCount) {
             val t = i.toDouble() / sampleCount
             val sweep = if (rising) low + span * t else (low + span) - span * t
@@ -79,8 +107,10 @@ object ConsoleWaveforms {
             val noise = ((lcg ushr 33).toDouble() / Int.MAX_VALUE.toDouble()) - 1.0
             val arch = sin(PI * t)
             raw[i] = when (pack) {
-                UiSoundPack.GLASS_CHIME -> (0.68 * sin(phase) + 0.08 * noise) * arch
+                UiSoundPack.GLASS_CHIME, UiSoundPack.XMB_CRYSTAL -> (0.68 * sin(phase) + 0.08 * noise) * arch
                 UiSoundPack.RETRO_CLICK -> (0.50 * sin(phase) + 0.20 * sin(phase * 3.0) + 0.14 * noise) * arch
+                UiSoundPack.ARCADE_CHIP -> (0.48 * sin(phase) + 0.24 * sin(phase * 3.0) + 0.12 * sin(phase * 5.0) + 0.10 * noise) * arch
+                UiSoundPack.MECHANICAL_SWITCH -> (0.44 * sin(phase) + 0.30 * noise) * arch
                 else -> (0.58 * sin(phase) + 0.18 * noise) * arch
             }
         }
@@ -110,6 +140,40 @@ object ConsoleWaveforms {
                 freqs = doubleArrayOf(261.63, 392.00, 523.25),
                 durationMs = 210,
                 gain = 0.26
+            )
+            UiSoundPack.SWITCH_SNAP -> synthChord(
+                freqs = doubleArrayOf(349.23, 523.25, 698.46, 880.00),
+                amps = doubleArrayOf(0.32, 0.28, 0.22, 0.14),
+                durationMs = 190,
+                gain = 0.28,
+                decayRate = 3.2,
+                retroHarmonic = false
+            )
+            UiSoundPack.XMB_CRYSTAL -> synthArpChord(
+                freqs = doubleArrayOf(392.00, 493.88, 587.33, 783.99),
+                durationMs = 280,
+                gain = 0.24
+            )
+            UiSoundPack.DREAM_CHIME -> synthChord(
+                freqs = doubleArrayOf(220.00, 329.63, 440.00, 554.37, 659.25),
+                amps = doubleArrayOf(0.28, 0.24, 0.22, 0.16, 0.14),
+                durationMs = 290,
+                gain = 0.27,
+                decayRate = 2.3,
+                retroHarmonic = false
+            )
+            UiSoundPack.ARCADE_CHIP -> synthArpChord(
+                freqs = doubleArrayOf(329.63, 440.00, 523.25, 659.25),
+                durationMs = 200,
+                gain = 0.25
+            )
+            UiSoundPack.MECHANICAL_SWITCH -> synthChord(
+                freqs = doubleArrayOf(246.94, 369.99, 493.88),
+                amps = doubleArrayOf(0.38, 0.30, 0.22),
+                durationMs = 175,
+                gain = 0.30,
+                decayRate = 3.8,
+                retroHarmonic = false
             )
             UiSoundPack.MUTED -> ShortArray(0)
         }

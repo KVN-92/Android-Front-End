@@ -20,13 +20,16 @@ import com.kvn92.androidfrontend.data.local.entity.AppShortcutEntity
 import com.kvn92.androidfrontend.data.local.entity.CollectionEntity
 import com.kvn92.androidfrontend.data.local.entity.CollectionItemEntity
 import com.kvn92.androidfrontend.data.local.entity.EmulatorProfileEntity
+import com.kvn92.androidfrontend.data.model.AnimatedBackgroundStyle
 import com.kvn92.androidfrontend.data.model.AppLaunchScreen
+import com.kvn92.androidfrontend.data.model.ButtonGlyphStyle
 import com.kvn92.androidfrontend.data.model.CompanionGameDimMode
 import com.kvn92.androidfrontend.data.model.ConsoleThemePack
 import com.kvn92.androidfrontend.data.model.FloatingPromptMode
 import com.kvn92.androidfrontend.data.model.GamePlayStatus
 import com.kvn92.androidfrontend.data.model.LayoutDensityPreset
 import com.kvn92.androidfrontend.data.model.RomDownloadTarget
+import com.kvn92.androidfrontend.data.model.RommAuthMode
 import com.kvn92.androidfrontend.data.model.ScreenModePreference
 import com.kvn92.androidfrontend.data.model.UiSoundPack
 import kotlinx.coroutines.Dispatchers
@@ -39,10 +42,14 @@ data class BackupPreferencesSnapshot(
     val swapDisplays: Boolean,
     val showPreviewPlaceholders: Boolean = false,
     val hapticsEnabled: Boolean,
+    val hapticsIntensity: Float = 0.70f,
     val includePrereleases: Boolean,
     val rommBaseUrl: String,
+    val rommUsername: String = "",
+    val rommAuthMode: String = RommAuthMode.ACCOUNT.name,
     val raUsername: String,
     val themePack: String = ConsoleThemePack.OBSIDIAN_GLASS.name,
+    val animatedBackground: String = AnimatedBackgroundStyle.THEME_DEFAULT.name,
     val uiSoundPack: String = UiSoundPack.OBSIDIAN_TACTILE.name,
     val uiSfxVolume: Float = 0.80f,
     val ambientBgmEnabled: Boolean = false,
@@ -54,9 +61,11 @@ data class BackupPreferencesSnapshot(
     val romDownloadTarget: String = RomDownloadTarget.INTERNAL.name,
     val defaultAppLaunchScreen: String = AppLaunchScreen.TOP_PRIMARY.name,
     val companionGameDimMode: String = CompanionGameDimMode.BLACKOUT.name,
+    val buttonGlyphStyle: String = ButtonGlyphStyle.AYN.name,
     val swapFaceButtons: Boolean = false,
     val screenScraperUsername: String = "",
     val reduceMotion: Boolean = false,
+    val keyboardDualThumbMode: Boolean = false,
     val showFloatingPrompts: Boolean = true,
     val floatingPromptMode: String = if (showFloatingPrompts) FloatingPromptMode.IDLE_500MS.name else FloatingPromptMode.OFF.name,
     val showLibraryAllFolder: Boolean = true,
@@ -163,10 +172,14 @@ object LauncherBackupCodec {
                 "swapDisplays" to payload.preferences.swapDisplays,
                 "showPreviewPlaceholders" to payload.preferences.showPreviewPlaceholders,
                 "hapticsEnabled" to payload.preferences.hapticsEnabled,
+                "hapticsIntensity" to payload.preferences.hapticsIntensity.toDouble(),
                 "includePrereleases" to payload.preferences.includePrereleases,
                 "rommBaseUrl" to payload.preferences.rommBaseUrl,
+                "rommUsername" to payload.preferences.rommUsername,
+                "rommAuthMode" to payload.preferences.rommAuthMode,
                 "raUsername" to payload.preferences.raUsername,
                 "themePack" to payload.preferences.themePack,
+                "animatedBackground" to payload.preferences.animatedBackground,
                 "uiSoundPack" to payload.preferences.uiSoundPack,
                 "uiSfxVolume" to payload.preferences.uiSfxVolume.toDouble(),
                 "ambientBgmEnabled" to payload.preferences.ambientBgmEnabled,
@@ -178,9 +191,11 @@ object LauncherBackupCodec {
                 "romDownloadTarget" to payload.preferences.romDownloadTarget,
                 "defaultAppLaunchScreen" to payload.preferences.defaultAppLaunchScreen,
                 "companionGameDimMode" to payload.preferences.companionGameDimMode,
+                "buttonGlyphStyle" to payload.preferences.buttonGlyphStyle,
                 "swapFaceButtons" to payload.preferences.swapFaceButtons,
                 "screenScraperUsername" to payload.preferences.screenScraperUsername,
                 "reduceMotion" to payload.preferences.reduceMotion,
+                "keyboardDualThumbMode" to payload.preferences.keyboardDualThumbMode,
                 "showFloatingPrompts" to payload.preferences.showFloatingPrompts,
                 "floatingPromptMode" to payload.preferences.floatingPromptMode,
                 "showLibraryAllFolder" to payload.preferences.showLibraryAllFolder,
@@ -268,10 +283,16 @@ object LauncherBackupCodec {
             swapDisplays = prefsObj.boolVal("swapDisplays") ?: false,
             showPreviewPlaceholders = prefsObj.boolVal("showPreviewPlaceholders") ?: false,
             hapticsEnabled = prefsObj.boolVal("hapticsEnabled") ?: true,
+            hapticsIntensity = (prefsObj.doubleVal("hapticsIntensity")?.toFloat() ?: 0.70f).coerceIn(0f, 1f),
             includePrereleases = prefsObj.boolVal("includePrereleases") ?: true,
             rommBaseUrl = prefsObj.str("rommBaseUrl").orEmpty(),
+            rommUsername = prefsObj.str("rommUsername").orEmpty(),
+            rommAuthMode = RommAuthMode.entries.firstOrNull { it.name == prefsObj.str("rommAuthMode") }?.name
+                ?: RommAuthMode.ACCOUNT.name,
             raUsername = prefsObj.str("raUsername").orEmpty(),
             themePack = prefsObj.str("themePack") ?: ConsoleThemePack.OBSIDIAN_GLASS.name,
+            animatedBackground = AnimatedBackgroundStyle.entries.firstOrNull { it.name == prefsObj.str("animatedBackground") }?.name
+                ?: AnimatedBackgroundStyle.THEME_DEFAULT.name,
             uiSoundPack = prefsObj.str("uiSoundPack") ?: UiSoundPack.OBSIDIAN_TACTILE.name,
             uiSfxVolume = (prefsObj.doubleVal("uiSfxVolume")?.toFloat() ?: 0.80f).coerceIn(0f, 1f),
             ambientBgmEnabled = prefsObj.boolVal("ambientBgmEnabled") ?: false,
@@ -283,9 +304,12 @@ object LauncherBackupCodec {
             romDownloadTarget = prefsObj.str("romDownloadTarget") ?: RomDownloadTarget.INTERNAL.name,
             defaultAppLaunchScreen = prefsObj.str("defaultAppLaunchScreen") ?: AppLaunchScreen.TOP_PRIMARY.name,
             companionGameDimMode = prefsObj.str("companionGameDimMode") ?: CompanionGameDimMode.BLACKOUT.name,
+            buttonGlyphStyle = ButtonGlyphStyle.entries.firstOrNull { it.name == prefsObj.str("buttonGlyphStyle") }?.name
+                ?: ButtonGlyphStyle.AYN.name,
             swapFaceButtons = prefsObj.boolVal("swapFaceButtons") ?: false,
             screenScraperUsername = prefsObj.str("screenScraperUsername").orEmpty(),
             reduceMotion = prefsObj.boolVal("reduceMotion") ?: false,
+            keyboardDualThumbMode = prefsObj.boolVal("keyboardDualThumbMode") ?: false,
             showFloatingPrompts = FloatingPromptMode.fromStored(
                 name = prefsObj.str("floatingPromptMode"),
                 legacyEnabled = prefsObj.boolVal("showFloatingPrompts")
@@ -471,8 +495,13 @@ class LauncherBackupManager(
                 preferencesDataSource.setScreenModePreference(restoredMode)
                 preferencesDataSource.setSwapDisplays(payload.preferences.swapDisplays)
                 preferencesDataSource.setHapticsEnabled(payload.preferences.hapticsEnabled)
+                preferencesDataSource.setHapticsIntensity(payload.preferences.hapticsIntensity)
                 preferencesDataSource.setIncludePrereleases(payload.preferences.includePrereleases)
                 preferencesDataSource.setThemePack(restoredTheme)
+                val restoredBg = AnimatedBackgroundStyle.entries.firstOrNull {
+                    it.name == payload.preferences.animatedBackground
+                } ?: existingPrefs.animatedBackground
+                preferencesDataSource.setAnimatedBackground(restoredBg)
                 preferencesDataSource.setUiSoundPack(restoredSound)
                 preferencesDataSource.setUiSfxVolume(payload.preferences.uiSfxVolume)
                 preferencesDataSource.setAmbientBgmEnabled(payload.preferences.ambientBgmEnabled)
@@ -492,8 +521,13 @@ class LauncherBackupManager(
                     it.name == payload.preferences.companionGameDimMode
                 } ?: existingPrefs.companionGameDimMode
                 preferencesDataSource.setCompanionGameDimMode(restoredDimMode)
+                val restoredGlyphStyle = ButtonGlyphStyle.entries.firstOrNull {
+                    it.name == payload.preferences.buttonGlyphStyle
+                } ?: existingPrefs.buttonGlyphStyle
+                preferencesDataSource.setButtonGlyphStyle(restoredGlyphStyle)
                 preferencesDataSource.setSwapFaceButtons(payload.preferences.swapFaceButtons)
                 preferencesDataSource.setReduceMotion(payload.preferences.reduceMotion)
+                preferencesDataSource.setKeyboardDualThumbMode(payload.preferences.keyboardDualThumbMode)
                 val restoredPromptMode = FloatingPromptMode.fromStored(
                     name = payload.preferences.floatingPromptMode,
                     legacyEnabled = payload.preferences.showFloatingPrompts
@@ -503,8 +537,25 @@ class LauncherBackupManager(
                 preferencesDataSource.setShowLibraryRecentFolder(payload.preferences.showLibraryRecentFolder)
                 preferencesDataSource.setShowLibraryFavouritesFolder(payload.preferences.showLibraryFavouritesFolder)
 
+                val restoredRommAuthMode = RommAuthMode.entries.firstOrNull {
+                    it.name == payload.preferences.rommAuthMode
+                } ?: existingPrefs.rommAuthMode
                 if (existingPrefs.rommBaseUrl.isBlank() && payload.preferences.rommBaseUrl.isNotBlank()) {
-                    preferencesDataSource.setRommConfig(payload.preferences.rommBaseUrl, existingPrefs.rommApiToken)
+                    preferencesDataSource.setRommConfig(
+                        baseUrl = payload.preferences.rommBaseUrl,
+                        username = existingPrefs.rommUsername.ifBlank { payload.preferences.rommUsername },
+                        password = existingPrefs.rommPassword,
+                        apiToken = existingPrefs.rommApiToken,
+                        authMode = restoredRommAuthMode
+                    )
+                } else if (existingPrefs.rommUsername.isBlank() && payload.preferences.rommUsername.isNotBlank()) {
+                    preferencesDataSource.setRommConfig(
+                        baseUrl = existingPrefs.rommBaseUrl,
+                        username = payload.preferences.rommUsername,
+                        password = existingPrefs.rommPassword,
+                        apiToken = existingPrefs.rommApiToken,
+                        authMode = restoredRommAuthMode
+                    )
                 }
                 if (existingPrefs.raUsername.isBlank() && payload.preferences.raUsername.isNotBlank()) {
                     preferencesDataSource.setRetroAchievementsConfig(payload.preferences.raUsername, existingPrefs.raApiKey)
@@ -677,10 +728,14 @@ class LauncherBackupManager(
                 swapDisplays = prefs.swapDisplays,
                 showPreviewPlaceholders = false,
                 hapticsEnabled = prefs.hapticsEnabled,
+                hapticsIntensity = prefs.hapticsIntensity,
                 includePrereleases = prefs.includePrereleases,
                 rommBaseUrl = prefs.rommBaseUrl,
+                rommUsername = prefs.rommUsername,
+                rommAuthMode = prefs.rommAuthMode.name,
                 raUsername = prefs.raUsername,
                 themePack = prefs.themePack.name,
+                animatedBackground = prefs.animatedBackground.name,
                 uiSoundPack = prefs.uiSoundPack.name,
                 uiSfxVolume = prefs.uiSfxVolume,
                 ambientBgmEnabled = prefs.ambientBgmEnabled,
@@ -692,9 +747,11 @@ class LauncherBackupManager(
                 romDownloadTarget = prefs.romDownloadTarget.name,
                 defaultAppLaunchScreen = prefs.defaultAppLaunchScreen.name,
                 companionGameDimMode = prefs.companionGameDimMode.name,
+                buttonGlyphStyle = prefs.buttonGlyphStyle.name,
                 swapFaceButtons = prefs.swapFaceButtons,
                 screenScraperUsername = prefs.screenScraperUsername,
                 reduceMotion = prefs.reduceMotion,
+                keyboardDualThumbMode = prefs.keyboardDualThumbMode,
                 showFloatingPrompts = prefs.floatingPromptMode.enabled,
                 floatingPromptMode = prefs.floatingPromptMode.name,
                 showLibraryAllFolder = prefs.showLibraryAllFolder,

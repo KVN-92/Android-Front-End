@@ -244,7 +244,8 @@ fun PrimaryLauncherSurface(
     onRommSelectAlphabetBucket: (Char) -> Unit = {},
     onRommOpenSettings: () -> Unit = {},
     onRommOpenDownloads: () -> Unit = {},
-    onRommLoginFocusSlotChange: (ServiceLoginFocusSlot) -> Unit = {},
+    onRommLoginFocusSlotChange: (com.kvn92.androidfrontend.viewmodel.RommLoginSlot) -> Unit = {},
+    onRommAuthModeChange: (com.kvn92.androidfrontend.data.model.RommAuthMode) -> Unit = {},
     onRaRefreshClick: () -> Unit = {},
     onRaOpenSettings: () -> Unit = {},
     onRaLoginFocusSlotChange: (ServiceLoginFocusSlot) -> Unit = {},
@@ -283,7 +284,7 @@ fun PrimaryLauncherSurface(
     onDismissScreenScraperDialog: () -> Unit = {},
     onSaveSteamGridKey: (String) -> Unit,
     onDismissSteamGridKeyDialog: () -> Unit,
-    onSaveRommConfig: (String, String) -> Unit,
+    onSaveRommConfig: (String, String, String, String, com.kvn92.androidfrontend.data.model.RommAuthMode) -> Unit,
     onDismissRommDialog: () -> Unit,
     onSaveRaConfig: (String, String) -> Unit,
     onDismissRaDialog: () -> Unit,
@@ -316,12 +317,17 @@ fun PrimaryLauncherSurface(
     onSettingsSubPageHapticBoundary: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    var visualLibraryDeckIndex by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(activeHub, libraryUiState.focusedIndex, libraryUiState.isInDetailView) {
+        visualLibraryDeckIndex = null
+    }
     val (activeArtUrl, activeStyle) = resolveActiveAtmosphere(
         activeHub = activeHub,
         libraryUiState = libraryUiState,
         rommUiState = rommUiState,
         raUiState = raUiState,
-        downloadsUiState = downloadsUiState
+        downloadsUiState = downloadsUiState,
+        visualLibraryDeckIndex = visualLibraryDeckIndex
     )
 
     val soundPlayer = remember { ConsoleUiSoundPlayer() }
@@ -577,7 +583,8 @@ fun PrimaryLauncherSurface(
                 AtmosphericBackdrop(
                     artUrl = activeArtUrl,
                     platformStyle = activeStyle,
-                    wallpaperUrl = settingsUiState.preferences.customWallpaperUri
+                    wallpaperUrl = settingsUiState.preferences.customWallpaperUri,
+                    animatedBackground = settingsUiState.preferences.animatedBackground
                 )
 
                 AnimatedContent(
@@ -608,6 +615,7 @@ fun PrimaryLauncherSurface(
                             uiState = libraryUiState,
                             onConsoleClick = onLibraryConsoleClick,
                             onDeckItemClick = onLibraryDeckItemClick,
+                            onVisualDeckIndexChange = { visualLibraryDeckIndex = it },
                             onContinueGameClick = onLibraryContinueGameClick,
                             onSurpriseMeClick = onLibrarySurpriseMeClick,
                             onSmartCollectionClick = onLibrarySmartCollectionClick,
@@ -655,6 +663,7 @@ fun PrimaryLauncherSurface(
                             onOpenDownloads = onRommOpenDownloads,
                             onConnectRomm = onSaveRommConfig,
                             onLoginFocusSlotChange = onRommLoginFocusSlotChange,
+                            onAuthModeChange = onRommAuthModeChange,
                             showFloatingPrompts = settingsUiState.preferences.showFloatingPrompts
                         )
                         LauncherHub.RETRO_ACHIEVEMENTS -> RetroAchievementsScreen(
@@ -1223,7 +1232,8 @@ private fun resolveActiveAtmosphere(
     libraryUiState: LibraryUiState,
     rommUiState: RommUiState,
     raUiState: RetroAchievementsUiState,
-    downloadsUiState: DownloadsUiState
+    downloadsUiState: DownloadsUiState,
+    visualLibraryDeckIndex: Int? = null
 ): Pair<String?, PlatformVisualStyle> = when (activeHub) {
     LauncherHub.LIBRARY -> {
         val selected = libraryUiState.selectedConsole
@@ -1238,11 +1248,14 @@ private fun resolveActiveAtmosphere(
                 val art = game?.heroArtUrl ?: game?.boxArtUrl
                 art to ConsolePlatformPalette.forConsoleId(game?.consoleId)
             }
-            else -> when (val item = libraryUiState.deckItems.getOrNull(libraryUiState.focusedIndex)) {
-                is LibraryDeckItem.BuiltInFolder -> null to ConsolePlatformPalette.forConsoleId(item.kind.paletteKey)
-                is LibraryDeckItem.CustomCollectionFolder -> null to ConsolePlatformPalette.forConsoleId("folder_collection")
-                is LibraryDeckItem.ConsoleDeck -> (item.console.photoUrl ?: item.console.logoUrl) to ConsolePlatformPalette.forConsoleId(item.console.id)
-                null -> null to ConsolePlatformPalette.forHub(LauncherHub.LIBRARY)
+            else -> {
+                val activeIndex = visualLibraryDeckIndex ?: libraryUiState.focusedIndex
+                when (val item = libraryUiState.deckItems.getOrNull(activeIndex)) {
+                    is LibraryDeckItem.BuiltInFolder -> null to ConsolePlatformPalette.forConsoleId(item.kind.paletteKey)
+                    is LibraryDeckItem.CustomCollectionFolder -> null to ConsolePlatformPalette.forConsoleId("folder_collection")
+                    is LibraryDeckItem.ConsoleDeck -> item.console.photoUrl to ConsolePlatformPalette.forConsoleId(item.console.id)
+                    null -> null to ConsolePlatformPalette.forHub(LauncherHub.LIBRARY)
+                }
             }
         }
     }

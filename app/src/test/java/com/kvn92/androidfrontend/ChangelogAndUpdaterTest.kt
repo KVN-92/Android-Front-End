@@ -44,6 +44,36 @@ class ChangelogAndUpdaterTest {
     }
 
     @Test
+    fun changelogParserGroupsCategorizedSubheadingsAndFlattensBullets() {
+        val grouped = """
+            # Changelog
+
+            ## [Unreleased]
+
+            ## [v0.1.0-alpha.28] - 2026-12-26
+
+            ### Added
+            - **New Feature:** First addition.
+            - **Second Feature:** Another addition.
+
+            ### Improved
+            - Faster transitions.
+
+            ### Fixed
+            - Resolved crossfade seam click.
+        """.trimIndent()
+
+        val section = ChangelogParser.findSectionForVersion(grouped, "0.1.0-alpha.28")
+        assertNotNull(section)
+        assertEquals(3, section?.groups?.size)
+        assertEquals(listOf("Added", "Improved", "Fixed"), section?.groups?.map { it.heading })
+        assertEquals(2, section?.groups?.get(0)?.bullets?.size)
+        assertEquals(1, section?.groups?.get(1)?.bullets?.size)
+        assertEquals(1, section?.groups?.get(2)?.bullets?.size)
+        assertEquals(4, section?.bullets?.size)
+    }
+
+    @Test
     fun releaseParserExtractsVersionCodeAndComparesSemVer() {
         assertEquals(105, GitHubReleaseParser.extractVersionCode("**Version Code:** `105`\nNotes"))
         assertNull(GitHubReleaseParser.extractVersionCode("No version code here"))

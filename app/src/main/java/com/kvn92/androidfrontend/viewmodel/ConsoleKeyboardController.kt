@@ -103,13 +103,19 @@ data class ConsoleKeyboardState(
     val keySet: ConsoleKeyboardKeySet = ConsoleKeyboardKeySet.LETTERS,
     val focusedRow: Int = 2,
     val focusedCol: Int = 0,
+    val anchorX: Float = 0.05f,
+    val dualThumbMode: Boolean = false,
+    val rightFocusedRow: Int = 2,
+    val rightFocusedCol: Int = 6,
+    val rightAnchorX: Float = 0.65f,
     val soundTickToken: Long = 0L,
     val soundConfirmToken: Long = 0L
 )
 
 /**
- * Pure-Kotlin controller-driven QWERTY keyboard engine with URL quick-keys, live caret editing,
- * clipboard paste, revert, and chained Next/Done submit handling.
+ * Pure-Kotlin controller-driven QWERTY keyboard engine with visual-column memory,
+ * 4-edge wrap-around, Right Stick cursor sliding, L3/R3 home-row jumps, Dual-Thumb mode,
+ * URL quick-keys, live caret editing, clipboard paste, revert, and chained Next/Done submit handling.
  */
 class ConsoleKeyboardController(
     private val onTick: () -> Unit = {},
@@ -117,7 +123,11 @@ class ConsoleKeyboardController(
     private val onBack: () -> Unit = {},
     private val onBoundary: () -> Unit = {},
     private val readClipboardText: () -> String = { "" },
-    private val onKeyboardOpened: () -> Unit = {}
+    private val onKeyboardOpened: () -> Unit = {},
+    private val onKeyMove: () -> Unit = onTick,
+    private val onKeyPress: () -> Unit = onConfirm,
+    private val onKeyAction: () -> Unit = onConfirm,
+    private val onDualThumbModeChanged: (Boolean) -> Unit = {}
 ) {
     private val _state = MutableStateFlow(ConsoleKeyboardState())
     val state: StateFlow<ConsoleKeyboardState> = _state.asStateFlow()
@@ -125,6 +135,37 @@ class ConsoleKeyboardController(
     private var activeOnTextChanged: ((String) -> Unit)? = null
     private var activeOnSubmit: ((String) -> Unit)? = null
     private var activeOnClosed: (() -> Unit)? = null
+
+    fun setDualThumbMode(enabled: Boolean) {
+        _state.update { current ->
+            if (current.dualThumbMode == enabled) current
+            else normalizeDualThumbCursors(current.copy(dualThumbMode = enabled))
+        }
+    }
+
+    fun toggleDualThumbMode() {
+        val current = _state.value
+        if (current.inputMode == ConsoleKeyboardInputMode.NUMERIC_ID) {
+            onBoundary()
+            return
+        }
+        val nextEnabled = !current.dualThumbMode
+        _state.update { state ->
+            val updated = normalizeDualThumbCursors(
+                state.copy(
+                    dualThumbMode = nextEnabled,
+                    soundConfirmToken = state.soundConfirmToken + 1L
+                )
+            )
+            updated
+        }
+        onKeyAction()
+        onDualThumbModeChanged(nextEnabled)
+    }
+
+    fun notifyTouchHoverTick() {
+        onKeyMove()
+    }
 
     fun open(
         fieldId: String,
@@ -142,18 +183,19 @@ class ConsoleKeyboardController(
         activeOnTextChanged = onTextChanged
         activeOnSubmit = onSubmit
         activeOnClosed = onClosed
+        val isNumpad = inputMode == ConsoleKeyboardInputMode.NUMERIC_ID
         val startRow = when {
-            inputMode == ConsoleKeyboardInputMode.NUMERIC_ID -> 2
+            isNumpad -> 2
             inputMode == ConsoleKeyboardInputMode.SECRET_TOKEN && initialText.isEmpty() -> 0
             else -> 2
         }
         val startCol = when {
-            inputMode == ConsoleKeyboardInputMode.NUMERIC_ID -> 1
+            isNumpad -> 1
             inputMode == ConsoleKeyboardInputMode.SECRET_TOKEN && initialText.isEmpty() -> 0
             else -> 0
         }
         _state.update { prev ->
-            ConsoleKeyboardState(
+            val base = ConsoleKeyboardState(
                 isOpen = true,
                 fieldId = fieldId,
                 title = title,
@@ -170,11 +212,28 @@ class ConsoleKeyboardController(
                 keySet = ConsoleKeyboardKeySet.LETTERS,
                 focusedRow = startRow,
                 focusedCol = startCol,
+                dualThumbMode = prev.dualThumbMode,
+                rightFocusedRow = 2,
+                rightFocusedCol = if (isNumpad) 2 else 6,
                 soundTickToken = prev.soundTickToken,
                 soundConfirmToken = prev.soundConfirmToken + 1L
             )
+            val rows = rowsForState(base)
+            val safeRow = startRow.coerceIn(0, rows.lastIndex)
+            val safeCol = startCol.coerceIn(0, rows[safeRow].lastIndex)
+            val rightRow = 2.coerceIn(0, rows.lastIndex)
+            val rightMin = if (isNumpad) 0 else splitIndexForRow(rows[rightRow].size)
+            val rightCol = (rightMin + 1).coerceIn(rightMin, rows[rightRow].lastIndex)
+            base.copy(
+                focusedRow = safeRow,
+                focusedCol = safeCol,
+                anchorX = keyCenterX(base, safeRow, safeCol),
+                rightFocusedRow = rightRow,
+                rightFocusedCol = rightCol,
+                rightAnchorX = keyCenterX(base, rightRow, rightCol)
+            )
         }
-        onConfirm()
+        onKeyAction()
         onKeyboardOpened()
     }
 
@@ -199,7 +258,7 @@ class ConsoleKeyboardController(
                 soundTickToken = current.soundTickToken + 1L
             )
         }
-        onTick()
+        onKeyAction()
     }
 
     fun closeKeepingText() {
@@ -222,7 +281,7 @@ class ConsoleKeyboardController(
                 soundTickToken = current.soundTickToken + 1L
             )
         }
-        onTick()
+        onKeyMove()
     }
 
     fun pressKeyAt(row: Int, col: Int) {
@@ -231,7 +290,23 @@ class ConsoleKeyboardController(
         val rows = rowsForState(current)
         val safeRow = row.coerceIn(0, rows.lastIndex)
         val safeCol = col.coerceIn(0, rows[safeRow].lastIndex)
-        _state.update { it.copy(focusedRow = safeRow, focusedCol = safeCol) }
+        val center = keyCenterX(current, safeRow, safeCol)
+        val split = splitIndexForRow(rows[safeRow].size)
+        _state.update { state ->
+            if (state.dualThumbMode && state.inputMode != ConsoleKeyboardInputMode.NUMERIC_ID && safeCol >= split) {
+                state.copy(
+                    rightFocusedRow = safeRow,
+                    rightFocusedCol = safeCol,
+                    rightAnchorX = center
+                )
+            } else {
+                state.copy(
+                    focusedRow = safeRow,
+                    focusedCol = safeCol,
+                    anchorX = center
+                )
+            }
+        }
         pressKey(rows[safeRow][safeCol])
     }
 
@@ -239,73 +314,124 @@ class ConsoleKeyboardController(
         val current = _state.value
         if (!current.isOpen) return false
 
+        val isNumpad = current.inputMode == ConsoleKeyboardInputMode.NUMERIC_ID
+        val effectiveDualThumb = current.dualThumbMode && !isNumpad
         val rows = rowsForState(current)
         val row = current.focusedRow.coerceIn(0, rows.lastIndex)
         val col = current.focusedCol.coerceIn(0, rows[row].lastIndex)
 
+        if (command == ControllerCommand.SELECT) {
+            toggleDualThumbMode()
+            return true
+        }
+
+        if (command == ControllerCommand.BACK) {
+            closeKeepingText()
+            return true
+        }
+
+        if (command == ControllerCommand.HOME) {
+            closeKeepingText()
+            return false
+        }
+
+        if (effectiveDualThumb) {
+            return handleDualThumbCommand(current, rows, row, col, command)
+        }
+
         return when (command) {
             ControllerCommand.MOVE_UP,
             ControllerCommand.RIGHT_STICK_UP -> {
-                if (row <= 0) {
-                    onBoundary()
-                } else {
-                    val targetRow = row - 1
-                    val mappedCol = mapColumn(col, rows[row].lastIndex, rows[targetRow].lastIndex)
-                    _state.update {
-                        it.copy(
-                            focusedRow = targetRow,
-                            focusedCol = mappedCol,
-                            soundTickToken = it.soundTickToken + 1L
-                        )
-                    }
-                    onTick()
+                val targetRow = (row - 1 + rows.size) % rows.size
+                val mappedCol = nearestColForX(current, targetRow, current.anchorX)
+                _state.update {
+                    it.copy(
+                        focusedRow = targetRow,
+                        focusedCol = mappedCol,
+                        soundTickToken = it.soundTickToken + 1L
+                    )
                 }
+                onKeyMove()
                 true
             }
             ControllerCommand.MOVE_DOWN,
             ControllerCommand.RIGHT_STICK_DOWN -> {
-                if (row >= rows.lastIndex) {
-                    onBoundary()
-                } else {
-                    val targetRow = row + 1
-                    val mappedCol = mapColumn(col, rows[row].lastIndex, rows[targetRow].lastIndex)
-                    _state.update {
-                        it.copy(
-                            focusedRow = targetRow,
-                            focusedCol = mappedCol,
-                            soundTickToken = it.soundTickToken + 1L
-                        )
-                    }
-                    onTick()
+                val targetRow = (row + 1) % rows.size
+                val mappedCol = nearestColForX(current, targetRow, current.anchorX)
+                _state.update {
+                    it.copy(
+                        focusedRow = targetRow,
+                        focusedCol = mappedCol,
+                        soundTickToken = it.soundTickToken + 1L
+                    )
                 }
+                onKeyMove()
                 true
             }
-            ControllerCommand.MOVE_LEFT,
-            ControllerCommand.RIGHT_STICK_LEFT -> {
+            ControllerCommand.MOVE_LEFT -> {
                 val size = rows[row].size
                 val nextCol = (col - 1 + size) % size
                 _state.update {
                     it.copy(
                         focusedRow = row,
                         focusedCol = nextCol,
+                        anchorX = keyCenterX(current, row, nextCol),
                         soundTickToken = it.soundTickToken + 1L
                     )
                 }
-                onTick()
+                onKeyMove()
                 true
             }
-            ControllerCommand.MOVE_RIGHT,
-            ControllerCommand.RIGHT_STICK_RIGHT -> {
+            ControllerCommand.MOVE_RIGHT -> {
                 val size = rows[row].size
                 val nextCol = (col + 1) % size
                 _state.update {
                     it.copy(
                         focusedRow = row,
                         focusedCol = nextCol,
+                        anchorX = keyCenterX(current, row, nextCol),
                         soundTickToken = it.soundTickToken + 1L
                     )
                 }
-                onTick()
+                onKeyMove()
+                true
+            }
+            ControllerCommand.RIGHT_STICK_LEFT -> {
+                moveCursorBy(-1)
+                true
+            }
+            ControllerCommand.RIGHT_STICK_RIGHT -> {
+                moveCursorBy(1)
+                true
+            }
+            ControllerCommand.LEFT_STICK_CLICK -> {
+                val (jumpRow, jumpCol) = if (isNumpad) 2 to 0 else 3 to 3 // '4' or 'f'
+                val safeR = jumpRow.coerceIn(0, rows.lastIndex)
+                val safeC = jumpCol.coerceIn(0, rows[safeR].lastIndex)
+                _state.update {
+                    it.copy(
+                        focusedRow = safeR,
+                        focusedCol = safeC,
+                        anchorX = keyCenterX(current, safeR, safeC),
+                        soundTickToken = it.soundTickToken + 1L
+                    )
+                }
+                onKeyMove()
+                true
+            }
+            ControllerCommand.RIGHT_STICK_CLICK -> {
+                val (jumpRow, jumpCol) = if (isNumpad) 2 to 2 else 3 to 6 // '6' or 'j'
+                val safeR = jumpRow.coerceIn(0, rows.lastIndex)
+                val safeC = jumpCol.coerceIn(0, rows[safeR].lastIndex)
+                _state.update {
+                    it.copy(
+                        focusedRow = safeR,
+                        focusedCol = safeC,
+                        anchorX = keyCenterX(current, safeR, safeC),
+                        soundTickToken = it.soundTickToken + 1L
+                    )
+                }
+                onKeyMove()
                 true
             }
             ControllerCommand.CONFIRM -> {
@@ -317,7 +443,7 @@ class ConsoleKeyboardController(
                 true
             }
             ControllerCommand.ACTION_Y -> {
-                if (current.inputMode == ConsoleKeyboardInputMode.NUMERIC_ID) {
+                if (isNumpad) {
                     onBoundary()
                 } else {
                     insertText(" ")
@@ -333,7 +459,7 @@ class ConsoleKeyboardController(
                 true
             }
             ControllerCommand.TRIGGER_L2 -> {
-                if (current.inputMode == ConsoleKeyboardInputMode.NUMERIC_ID) {
+                if (isNumpad) {
                     onBoundary()
                 } else {
                     cycleShiftMode()
@@ -341,7 +467,7 @@ class ConsoleKeyboardController(
                 true
             }
             ControllerCommand.TRIGGER_R2 -> {
-                if (current.inputMode == ConsoleKeyboardInputMode.NUMERIC_ID) {
+                if (isNumpad) {
                     onBoundary()
                 } else {
                     toggleKeySet()
@@ -358,20 +484,194 @@ class ConsoleKeyboardController(
                         it.copy(
                             focusedRow = submitRow,
                             focusedCol = submitCol,
+                            anchorX = keyCenterX(current, submitRow, submitCol),
                             soundTickToken = it.soundTickToken + 1L
                         )
                     }
-                    onTick()
+                    onKeyMove()
                 }
                 true
             }
-            ControllerCommand.BACK -> {
-                closeKeepingText()
+            else -> true
+        }
+    }
+
+    private fun handleDualThumbCommand(
+        current: ConsoleKeyboardState,
+        rows: List<List<ConsoleKeyboardKey>>,
+        leftRow: Int,
+        leftColRaw: Int,
+        command: ControllerCommand
+    ): Boolean {
+        val leftMax = (splitIndexForRow(rows[leftRow].size) - 1).coerceAtLeast(0)
+        val leftCol = leftColRaw.coerceIn(0, leftMax)
+
+        val rightRow = current.rightFocusedRow.coerceIn(0, rows.lastIndex)
+        val rightMin = splitIndexForRow(rows[rightRow].size).coerceAtMost(rows[rightRow].lastIndex)
+        val rightMax = rows[rightRow].lastIndex
+        val rightCol = current.rightFocusedCol.coerceIn(rightMin, rightMax)
+
+        return when (command) {
+            ControllerCommand.MOVE_UP -> {
+                val nextRow = (leftRow - 1 + rows.size) % rows.size
+                val nextMax = (splitIndexForRow(rows[nextRow].size) - 1).coerceAtLeast(0)
+                val nextCol = nearestColForX(current, nextRow, current.anchorX, minCol = 0, maxCol = nextMax)
+                _state.update {
+                    it.copy(
+                        focusedRow = nextRow,
+                        focusedCol = nextCol,
+                        soundTickToken = it.soundTickToken + 1L
+                    )
+                }
+                onKeyMove()
                 true
             }
-            ControllerCommand.HOME -> {
-                closeKeepingText()
-                false
+            ControllerCommand.MOVE_DOWN -> {
+                val nextRow = (leftRow + 1) % rows.size
+                val nextMax = (splitIndexForRow(rows[nextRow].size) - 1).coerceAtLeast(0)
+                val nextCol = nearestColForX(current, nextRow, current.anchorX, minCol = 0, maxCol = nextMax)
+                _state.update {
+                    it.copy(
+                        focusedRow = nextRow,
+                        focusedCol = nextCol,
+                        soundTickToken = it.soundTickToken + 1L
+                    )
+                }
+                onKeyMove()
+                true
+            }
+            ControllerCommand.MOVE_LEFT -> {
+                val width = leftMax + 1
+                val nextCol = (leftCol - 1 + width) % width
+                _state.update {
+                    it.copy(
+                        focusedRow = leftRow,
+                        focusedCol = nextCol,
+                        anchorX = keyCenterX(current, leftRow, nextCol),
+                        soundTickToken = it.soundTickToken + 1L
+                    )
+                }
+                onKeyMove()
+                true
+            }
+            ControllerCommand.MOVE_RIGHT -> {
+                val width = leftMax + 1
+                val nextCol = (leftCol + 1) % width
+                _state.update {
+                    it.copy(
+                        focusedRow = leftRow,
+                        focusedCol = nextCol,
+                        anchorX = keyCenterX(current, leftRow, nextCol),
+                        soundTickToken = it.soundTickToken + 1L
+                    )
+                }
+                onKeyMove()
+                true
+            }
+            ControllerCommand.RIGHT_STICK_UP -> {
+                val nextRow = (rightRow - 1 + rows.size) % rows.size
+                val nextMin = splitIndexForRow(rows[nextRow].size).coerceAtMost(rows[nextRow].lastIndex)
+                val nextCol = nearestColForX(
+                    current,
+                    nextRow,
+                    current.rightAnchorX,
+                    minCol = nextMin,
+                    maxCol = rows[nextRow].lastIndex
+                )
+                _state.update {
+                    it.copy(
+                        rightFocusedRow = nextRow,
+                        rightFocusedCol = nextCol,
+                        soundTickToken = it.soundTickToken + 1L
+                    )
+                }
+                onKeyMove()
+                true
+            }
+            ControllerCommand.RIGHT_STICK_DOWN -> {
+                val nextRow = (rightRow + 1) % rows.size
+                val nextMin = splitIndexForRow(rows[nextRow].size).coerceAtMost(rows[nextRow].lastIndex)
+                val nextCol = nearestColForX(
+                    current,
+                    nextRow,
+                    current.rightAnchorX,
+                    minCol = nextMin,
+                    maxCol = rows[nextRow].lastIndex
+                )
+                _state.update {
+                    it.copy(
+                        rightFocusedRow = nextRow,
+                        rightFocusedCol = nextCol,
+                        soundTickToken = it.soundTickToken + 1L
+                    )
+                }
+                onKeyMove()
+                true
+            }
+            ControllerCommand.RIGHT_STICK_LEFT -> {
+                val width = (rightMax - rightMin + 1).coerceAtLeast(1)
+                val nextCol = rightMin + ((rightCol - rightMin - 1 + width) % width)
+                _state.update {
+                    it.copy(
+                        rightFocusedRow = rightRow,
+                        rightFocusedCol = nextCol,
+                        rightAnchorX = keyCenterX(current, rightRow, nextCol),
+                        soundTickToken = it.soundTickToken + 1L
+                    )
+                }
+                onKeyMove()
+                true
+            }
+            ControllerCommand.RIGHT_STICK_RIGHT -> {
+                val width = (rightMax - rightMin + 1).coerceAtLeast(1)
+                val nextCol = rightMin + ((rightCol - rightMin + 1) % width)
+                _state.update {
+                    it.copy(
+                        rightFocusedRow = rightRow,
+                        rightFocusedCol = nextCol,
+                        rightAnchorX = keyCenterX(current, rightRow, nextCol),
+                        soundTickToken = it.soundTickToken + 1L
+                    )
+                }
+                onKeyMove()
+                true
+            }
+            ControllerCommand.TRIGGER_L2,
+            ControllerCommand.CONFIRM -> {
+                pressKey(rows[leftRow][leftCol])
+                true
+            }
+            ControllerCommand.TRIGGER_R2 -> {
+                pressKey(rows[rightRow][rightCol])
+                true
+            }
+            ControllerCommand.LEFT_STICK_CLICK -> {
+                cycleShiftMode()
+                true
+            }
+            ControllerCommand.RIGHT_STICK_CLICK -> {
+                toggleKeySet()
+                true
+            }
+            ControllerCommand.PREV_HUB -> {
+                moveCursorBy(-1)
+                true
+            }
+            ControllerCommand.NEXT_HUB -> {
+                moveCursorBy(1)
+                true
+            }
+            ControllerCommand.ACTION_X -> {
+                backspace()
+                true
+            }
+            ControllerCommand.ACTION_Y -> {
+                insertText(" ")
+                true
+            }
+            ControllerCommand.TOGGLE_QUICK_PANEL -> {
+                submit()
+                true
             }
             else -> true
         }
@@ -464,7 +764,7 @@ class ConsoleKeyboardController(
                 soundTickToken = it.soundTickToken + 1L
             )
         }
-        onTick()
+        onKeyPress()
         activeOnTextChanged?.invoke(updatedText)
     }
 
@@ -478,7 +778,7 @@ class ConsoleKeyboardController(
                 soundConfirmToken = it.soundConfirmToken + 1L
             )
         }
-        onConfirm()
+        onKeyAction()
         activeOnTextChanged?.invoke(newValue)
     }
 
@@ -498,7 +798,7 @@ class ConsoleKeyboardController(
                 soundTickToken = it.soundTickToken + 1L
             )
         }
-        onTick()
+        onKeyAction()
         activeOnTextChanged?.invoke(updatedText)
     }
 
@@ -518,7 +818,7 @@ class ConsoleKeyboardController(
                 soundTickToken = it.soundTickToken + 1L
             )
         }
-        onTick()
+        onKeyAction()
         activeOnTextChanged?.invoke(updatedText)
     }
 
@@ -536,7 +836,7 @@ class ConsoleKeyboardController(
                 soundTickToken = it.soundTickToken + 1L
             )
         }
-        onTick()
+        onKeyMove()
     }
 
     private fun cycleShiftMode() {
@@ -551,7 +851,7 @@ class ConsoleKeyboardController(
                 soundTickToken = current.soundTickToken + 1L
             )
         }
-        onTick()
+        onKeyAction()
     }
 
     private fun toggleKeySet() {
@@ -561,17 +861,43 @@ class ConsoleKeyboardController(
             } else {
                 ConsoleKeyboardKeySet.LETTERS
             }
-            val nextRows = rowsForState(current.copy(keySet = nextSet))
-            val safeRow = current.focusedRow.coerceIn(0, nextRows.lastIndex)
-            val safeCol = current.focusedCol.coerceIn(0, nextRows[safeRow].lastIndex)
-            current.copy(
-                keySet = nextSet,
+            val updated = normalizeDualThumbCursors(
+                current.copy(
+                    keySet = nextSet,
+                    soundTickToken = current.soundTickToken + 1L
+                )
+            )
+            updated
+        }
+        onKeyAction()
+    }
+
+    private fun normalizeDualThumbCursors(state: ConsoleKeyboardState): ConsoleKeyboardState {
+        val rows = rowsForState(state)
+        val isNumpad = state.inputMode == ConsoleKeyboardInputMode.NUMERIC_ID
+        val safeRow = state.focusedRow.coerceIn(0, rows.lastIndex)
+        val safeRightRow = state.rightFocusedRow.coerceIn(0, rows.lastIndex)
+        return if (state.dualThumbMode && !isNumpad) {
+            val leftMax = (splitIndexForRow(rows[safeRow].size) - 1).coerceAtLeast(0)
+            val leftCol = state.focusedCol.coerceIn(0, leftMax)
+            val rightMin = splitIndexForRow(rows[safeRightRow].size).coerceAtMost(rows[safeRightRow].lastIndex)
+            val rightCol = state.rightFocusedCol.coerceIn(rightMin, rows[safeRightRow].lastIndex)
+            state.copy(
+                focusedRow = safeRow,
+                focusedCol = leftCol,
+                anchorX = keyCenterX(state, safeRow, leftCol),
+                rightFocusedRow = safeRightRow,
+                rightFocusedCol = rightCol,
+                rightAnchorX = keyCenterX(state, safeRightRow, rightCol)
+            )
+        } else {
+            val safeCol = state.focusedCol.coerceIn(0, rows[safeRow].lastIndex)
+            state.copy(
                 focusedRow = safeRow,
                 focusedCol = safeCol,
-                soundTickToken = current.soundTickToken + 1L
+                anchorX = keyCenterX(state, safeRow, safeCol)
             )
         }
-        onTick()
     }
 
     private fun submit() {
@@ -599,10 +925,88 @@ class ConsoleKeyboardController(
         private const val KEYCODE_ENTER = 66
         private const val KEYCODE_NUMPAD_ENTER = 160
 
+        fun splitIndexForRow(rowSize: Int): Int =
+            ((rowSize + 1) / 2).coerceIn(1, rowSize.coerceAtLeast(1))
+
         fun mapColumn(col: Int, prevLastCol: Int, nextLastCol: Int): Int {
             if (prevLastCol <= 0 || nextLastCol <= 0) return 0
             val fraction = col.toFloat() / prevLastCol.toFloat()
             return (fraction * nextLastCol.toFloat()).roundToInt().coerceIn(0, nextLastCol)
+        }
+
+        fun keyHorizontalSpans(state: ConsoleKeyboardState, rowIdx: Int): List<Pair<Float, Float>> {
+            val rows = rowsForState(state)
+            val safeRow = rowIdx.coerceIn(0, rows.lastIndex)
+            val rowKeys = rows[safeRow]
+            val isNumpad = state.inputMode == ConsoleKeyboardInputMode.NUMERIC_ID
+            val leadingPad = if (!isNumpad && safeRow == 3) 0.25f else 0f
+            val trailingPad = if (!isNumpad && safeRow == 3) 0.25f else 0f
+            val weights = rowKeys.map { key ->
+                when {
+                    isNumpad && safeRow == 4 && key is ConsoleKeyboardKey.Text -> 1.35f
+                    isNumpad && safeRow == 4 && key is ConsoleKeyboardKey.Submit -> 1.45f
+                    isNumpad -> 1f
+                    safeRow == 0 -> when {
+                        key.label.length >= 7 -> 1.65f
+                        key.label == "http://" -> 1.45f
+                        key.label.length >= 5 -> 1.20f
+                        key.label.length >= 3 -> 1.00f
+                        else -> 0.80f
+                    }
+                    safeRow in 1..3 -> 1f
+                    safeRow == 4 -> when (key) {
+                        ConsoleKeyboardKey.Shift, ConsoleKeyboardKey.Backspace -> 1.55f
+                        else -> 1f
+                    }
+                    else -> when (key) {
+                        ConsoleKeyboardKey.SymbolsToggle -> 1.30f
+                        ConsoleKeyboardKey.Space -> if (state.singleLine) 2.55f else 2.15f
+                        ConsoleKeyboardKey.Newline -> 0.85f
+                        ConsoleKeyboardKey.Submit -> if (state.singleLine) 1.85f else 1.70f
+                        is ConsoleKeyboardKey.Text -> 0.85f
+                        else -> 0.90f
+                    }
+                }
+            }
+            val total = (leadingPad + trailingPad + weights.sum()).coerceAtLeast(0.001f)
+            var cursor = leadingPad / total
+            return weights.map { w ->
+                val start = cursor
+                val end = start + (w / total)
+                cursor = end
+                start to end
+            }
+        }
+
+        fun keyCenterX(state: ConsoleKeyboardState, rowIdx: Int, colIdx: Int): Float {
+            val spans = keyHorizontalSpans(state, rowIdx)
+            val safeCol = colIdx.coerceIn(0, spans.lastIndex)
+            val (start, end) = spans[safeCol]
+            return (start + end) * 0.5f
+        }
+
+        fun nearestColForX(
+            state: ConsoleKeyboardState,
+            rowIdx: Int,
+            targetX: Float,
+            minCol: Int = 0,
+            maxCol: Int = Int.MAX_VALUE
+        ): Int {
+            val spans = keyHorizontalSpans(state, rowIdx)
+            if (spans.isEmpty()) return 0
+            val lo = minCol.coerceIn(0, spans.lastIndex)
+            val hi = maxCol.coerceIn(lo, spans.lastIndex)
+            var bestCol = lo
+            var bestDist = Float.MAX_VALUE
+            for (c in lo..hi) {
+                val center = (spans[c].first + spans[c].second) * 0.5f
+                val dist = kotlin.math.abs(center - targetX)
+                if (dist < bestDist) {
+                    bestDist = dist
+                    bestCol = c
+                }
+            }
+            return bestCol
         }
 
         fun rowsForState(state: ConsoleKeyboardState): List<List<ConsoleKeyboardKey>> {

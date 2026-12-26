@@ -104,6 +104,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.kvn92.androidfrontend.data.model.AnimatedBackgroundStyle
 import com.kvn92.androidfrontend.data.model.CompanionDeskResolver
 import com.kvn92.androidfrontend.data.model.CompanionGameDimMode
 import com.kvn92.androidfrontend.data.model.CompanionMediaMode
@@ -118,6 +119,7 @@ import com.kvn92.androidfrontend.data.model.RaAchievementItem
 import com.kvn92.androidfrontend.data.model.RaAchievementType
 import com.kvn92.androidfrontend.data.model.RaHashVerificationStatus
 import com.kvn92.androidfrontend.data.model.SearchResultItem
+import com.kvn92.androidfrontend.ui.components.AnimatedBackgroundLayer
 import com.kvn92.androidfrontend.ui.components.CompanionVideoPreviewPlayer
 import com.kvn92.androidfrontend.ui.components.ConsolePlateShapes
 import com.kvn92.androidfrontend.ui.components.ConsoleDarkTextField
@@ -181,6 +183,7 @@ fun CompanionScreen(
     onToggleSingleScreenRaTracker: () -> Unit = {},
     onReturnToLiveRaTracker: () -> Unit = {},
     onOpenSupportedGameFiles: (String) -> Unit = {},
+    animatedBackground: AnimatedBackgroundStyle = AnimatedBackgroundStyle.THEME_DEFAULT,
     modifier: Modifier = Modifier
 ) {
     val theme = LocalConsoleTheme.current
@@ -242,6 +245,16 @@ fun CompanionScreen(
                             )
                         )
                     )
+            )
+        }
+
+        if (!uiState.isCompanionSleeping) {
+            AnimatedBackgroundLayer(
+                style = animatedBackground,
+                primaryColor = accent,
+                secondaryColor = secondaryAccent,
+                modifier = Modifier.fillMaxSize(),
+                intensityScale = 0.52f
             )
         }
 

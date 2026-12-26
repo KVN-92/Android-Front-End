@@ -18,38 +18,143 @@ import kotlin.math.PI
 import kotlin.math.sin
 
 /**
- * Pure Kotlin generator producing a click-free looping ambient console pad
- * using exact integer cycle counts per harmonic over `durationSeconds`.
+ * Pure Kotlin generator producing a click-free looping ambient console menu track
+ * featuring a warm 4-chord progression (Fmaj7 → G6 → Em7 → Am9), soft sub-bass,
+ * gentle plucked celesta arpeggios, and a modulo-wrapped echo tail.
  */
 object AmbientSynthLoopGenerator {
     const val SAMPLE_RATE = 16_000
 
-    fun generateSeamlessPadLoopPcm(durationSeconds: Int = 8): ShortArray {
-        val safeDuration = durationSeconds.coerceIn(2, 16)
-        val totalSamples = SAMPLE_RATE * safeDuration
-        val pcm = ShortArray(totalSamples)
+    private data class Chord(
+        val bassHz: Double,
+        val padHz: DoubleArray,
+        val arpHz: DoubleArray
+    )
 
-        // Exact integer cycle counts ensure phase wraps cleanly to 0 at sample `totalSamples`.
-        val harmonics = listOf(
-            Triple(110.0, 0.28, 1),   // A2 warm root
-            Triple(165.0, 0.18, 2),   // E3 fifth
-            Triple(220.0, 0.14, 1),   // A3 octave
-            Triple(247.5, 0.08, 3),   // B3 gentle ninth shimmer
-            Triple(330.0, 0.06, 2)    // E4 airy halo
+    private val PROGRESSION = listOf(
+        Chord(
+            bassHz = 87.31, // F2
+            padHz = doubleArrayOf(174.61, 220.00, 261.63, 329.63), // F3 A3 C4 E4 (Fmaj7)
+            arpHz = doubleArrayOf(523.25, 659.25, 587.33, 440.00, 659.25, 523.25)
+        ),
+        Chord(
+            bassHz = 98.00, // G2
+            padHz = doubleArrayOf(196.00, 246.94, 293.66, 329.63), // G3 B3 D4 E4 (G6)
+            arpHz = doubleArrayOf(587.33, 659.25, 783.99, 659.25, 587.33, 493.88)
+        ),
+        Chord(
+            bassHz = 82.41, // E2
+            padHz = doubleArrayOf(164.81, 196.00, 246.94, 293.66), // E3 G3 B3 D4 (Em7)
+            arpHz = doubleArrayOf(493.88, 587.33, 659.25, 783.99, 659.25, 493.88)
+        ),
+        Chord(
+            bassHz = 110.00, // A2
+            padHz = doubleArrayOf(164.81, 196.00, 246.94, 261.63), // E3 G3 B3 C4 (Am9 upper)
+            arpHz = doubleArrayOf(523.25, 493.88, 440.00, 392.00, 493.88, 523.25)
         )
+    )
 
-        val invSamples = 1.0 / totalSamples.toDouble()
-        for (i in 0 until totalSamples) {
-            val tNorm = i * invSamples
-            var sample = 0.0
-            for ((freqHz, baseAmp, lfoCycles) in harmonics) {
-                val cycles = kotlin.math.round(freqHz * safeDuration)
-                val carrier = sin(2.0 * PI * cycles * tNorm)
-                val lfo = 0.72 + 0.28 * sin(2.0 * PI * lfoCycles * tNorm)
-                sample += carrier * baseAmp * lfo
+    fun generateSeamlessPadLoopPcm(durationSeconds: Int = 24): ShortArray {
+        val safeDuration = durationSeconds.coerceIn(4, 32)
+        val totalSamples = SAMPLE_RATE * safeDuration
+        val dry = DoubleArray(totalSamples)
+
+        val chordLen = totalSamples / PROGRESSION.size
+        val crossfadeSamples = (chordLen * 0.22).toInt().coerceAtLeast(1)
+
+        // 1. Warm Rhodes/pad chords & soft evolving sub-bass with smooth cosine crossfades
+        for (cIdx in PROGRESSION.indices) {
+            val chord = PROGRESSION[cIdx]
+            val start = cIdx * chordLen
+            val end = if (cIdx == PROGRESSION.lastIndex) totalSamples else (cIdx + 1) * chordLen
+            val span = (end - start).coerceAtLeast(1)
+            val extStart = start
+            val extEnd = end + crossfadeSamples
+
+            val bassCycles = kotlin.math.round(chord.bassHz * safeDuration).coerceAtLeast(1.0)
+            val padCycles = chord.padHz.map { hz -> kotlin.math.round(hz * safeDuration).coerceAtLeast(1.0) }
+
+            for (rawIdx in extStart until extEnd) {
+                val i = rawIdx % totalSamples
+                val local = rawIdx - start
+                val env = when {
+                    local < crossfadeSamples -> {
+                        val t = local.toDouble() / crossfadeSamples
+                        0.5 - 0.5 * kotlin.math.cos(PI * t)
+                    }
+                    local >= span -> {
+                        val t = (crossfadeSamples - (local - span)).toDouble() / crossfadeSamples
+                        0.5 - 0.5 * kotlin.math.cos(PI * t)
+                    }
+                    else -> 1.0
+                }
+                if (env <= 0.0001) continue
+
+                val tNorm = i.toDouble() / totalSamples.toDouble()
+                val lfo = 0.84 + 0.16 * sin(2.0 * PI * 4.0 * tNorm + cIdx * 1.1)
+                val bassPhase = cIdx * 0.9
+                var sample = sin(2.0 * PI * bassCycles * tNorm + bassPhase) * 0.18 * (0.9 + 0.1 * sin(2.0 * PI * 2.0 * tNorm))
+                for (v in padCycles.indices) {
+                    val cycles = padCycles[v]
+                    val phaseOffset = (v + 1) * 1.35 + cIdx * 0.8
+                    val f = sin(2.0 * PI * cycles * tNorm + phaseOffset)
+                    val warmHarmonic = 0.18 * sin(2.0 * PI * cycles * 2.0 * tNorm + phaseOffset * 2.0)
+                    val weight = when (v) {
+                        0 -> 0.15
+                        1 -> 0.13
+                        2 -> 0.12
+                        else -> 0.09
+                    }
+                    sample += (f + warmHarmonic) * weight * lfo
+                }
+                dry[i] += sample * env
             }
-            val gentleMaster = sample * 0.48
-            pcm[i] = (gentleMaster.coerceIn(-0.98, 0.98) * Short.MAX_VALUE).toInt().toShort()
+
+            // 2. Gentle plucked celesta / music-box arpeggio notes across each chord bar
+            val notes = chord.arpHz
+            val noteSpacing = (span / notes.size).coerceAtLeast(1)
+            val noteDuration = (SAMPLE_RATE * 1.8).toInt().coerceAtMost(totalSamples)
+            notes.forEachIndexed { nIdx, freqHz ->
+                val noteStart = start + nIdx * noteSpacing + (noteSpacing * 0.12).toInt()
+                val vel = if (nIdx % 2 == 0) 0.17 else 0.12
+                for (k in 0 until noteDuration) {
+                    val target = (noteStart + k) % totalSamples
+                    val tSec = k.toDouble() / SAMPLE_RATE.toDouble()
+                    val attack = (tSec / 0.018).coerceAtMost(1.0)
+                    val decay = kotlin.math.exp(-tSec * 2.4)
+                    val tone = sin(2.0 * PI * freqHz * tSec) +
+                        0.28 * sin(2.0 * PI * freqHz * 2.0 * tSec) * kotlin.math.exp(-tSec * 4.0) +
+                        0.08 * sin(2.0 * PI * freqHz * 3.0 * tSec) * kotlin.math.exp(-tSec * 6.5)
+                    dry[target] += tone * attack * decay * vel
+                }
+            }
+        }
+
+        // 3. Soft modulo-wrapped echo tail for lush console-menu space with zero seam click
+        val delay1 = (SAMPLE_RATE * 0.375).toInt()
+        val delay2 = (SAMPLE_RATE * 0.750).toInt()
+        val pcm = ShortArray(totalSamples)
+        var lpState = 0.0
+        val rc = 1.0 / (2.0 * PI * 2600.0)
+        val dt = 1.0 / SAMPLE_RATE.toDouble()
+        val alpha = dt / (rc + dt)
+
+        // Pre-warm the low-pass filter from the end of the wrapped mix so sample 0 continues seamlessly.
+        val warmup = 512.coerceAtMost(totalSamples)
+        for (w in (totalSamples - warmup) until totalSamples) {
+            val d1 = dry[(w - delay1 + totalSamples) % totalSamples]
+            val d2 = dry[(w - delay2 + totalSamples) % totalSamples]
+            val mixed = dry[w] * 0.78 + d1 * 0.24 + d2 * 0.12
+            lpState += alpha * (mixed - lpState)
+        }
+
+        for (i in 0 until totalSamples) {
+            val d1 = dry[(i - delay1 + totalSamples) % totalSamples]
+            val d2 = dry[(i - delay2 + totalSamples) % totalSamples]
+            val mixed = dry[i] * 0.78 + d1 * 0.24 + d2 * 0.12
+            lpState += alpha * (mixed - lpState)
+            val mastered = lpState * 0.62
+            pcm[i] = (mastered.coerceIn(-0.96, 0.96) * Short.MAX_VALUE).toInt().toShort()
         }
         return pcm
     }
@@ -240,7 +345,7 @@ class AmbientBgmController(
 
     private fun startSynthLoop() {
         stopInternal()
-        val pcm = cachedSynthPcm ?: AmbientSynthLoopGenerator.generateSeamlessPadLoopPcm(8)
+        val pcm = cachedSynthPcm ?: AmbientSynthLoopGenerator.generateSeamlessPadLoopPcm(24)
             .also { cachedSynthPcm = it }
         runCatching {
             val track = AudioTrack.Builder()

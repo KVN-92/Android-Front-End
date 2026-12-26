@@ -43,7 +43,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -155,12 +157,18 @@ class AppContainer(context: Context) {
     )
 
     val consoleKeyboardController = com.kvn92.androidfrontend.viewmodel.ConsoleKeyboardController(
-        onTick = haptics::tick,
-        onConfirm = haptics::confirm,
+        onTick = haptics::keyMove,
+        onConfirm = haptics::keySubmit,
         onBack = haptics::back,
         onBoundary = haptics::boundaryThud,
         readClipboardText = systemBridge::readClipboardText,
-        onKeyboardOpened = { companionViewModel.wakeCompanionScreen() }
+        onKeyboardOpened = { companionViewModel.wakeCompanionScreen() },
+        onKeyMove = haptics::keyMove,
+        onKeyPress = haptics::keyPress,
+        onKeyAction = haptics::keyAction,
+        onDualThumbModeChanged = { enabled ->
+            appScope.launch { preferencesDataSource.setKeyboardDualThumbMode(enabled) }
+        }
     )
 
     val sessionCoordinator = LauncherSessionCoordinator(
@@ -364,10 +372,21 @@ class AppContainer(context: Context) {
         romDownloadQueueManager.initialize()
 
         appScope.launch {
+            consoleKeyboardController.state
+                .map { it.isOpen }
+                .distinctUntilChanged()
+                .collect { isOpen ->
+                    inputRouter.keyboardActive = isOpen
+                }
+        }
+
+        appScope.launch {
             var didAttemptInitialRaSync = false
             preferencesDataSource.preferencesFlow.collect { prefs ->
                 haptics.enabled = prefs.hapticsEnabled
+                haptics.intensity = prefs.hapticsIntensity
                 inputRouter.swapFaceButtons = prefs.swapFaceButtons
+                consoleKeyboardController.setDualThumbMode(prefs.keyboardDualThumbMode)
                 dualScreenEngine.updatePreferences(prefs)
                 artworkDiskCache.setCustomArtworkFolderUri(prefs.artworkFolderUri)
                 ambientBgmController.updateSettings(
@@ -375,7 +394,13 @@ class AppContainer(context: Context) {
                     volume = prefs.ambientBgmVolume,
                     folderUri = prefs.ambientBgmFolderUri
                 )
-                rommClient.configure(prefs.rommBaseUrl, prefs.rommApiToken)
+                rommClient.configure(
+                    baseUrl = prefs.rommBaseUrl,
+                    username = prefs.rommUsername,
+                    password = prefs.rommPassword,
+                    readOnlyApiToken = prefs.rommApiToken,
+                    authMode = prefs.rommAuthMode
+                )
                 retroAchievementsClient.configure(prefs.raUsername, prefs.raApiKey)
 
                 if (!didAttemptInitialRaSync &&

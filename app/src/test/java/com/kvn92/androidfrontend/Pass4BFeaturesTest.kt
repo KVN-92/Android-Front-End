@@ -61,18 +61,32 @@ class Pass4BFeaturesTest {
 
     @Test
     fun soundPacksGenerateDistinctNonClippingWaveformsAndMuteReturnsEmpty() {
-        val obsidian = ConsoleWaveforms.generateFocusTick(1.0f, UiSoundPack.OBSIDIAN_TACTILE)
-        val glass = ConsoleWaveforms.generateFocusTick(1.0f, UiSoundPack.GLASS_CHIME)
-        val retro = ConsoleWaveforms.generateFocusTick(1.0f, UiSoundPack.RETRO_CLICK)
-        val muted = ConsoleWaveforms.generateFocusTick(1.0f, UiSoundPack.MUTED)
+        val activePacks = UiSoundPack.entries.filter { it != UiSoundPack.MUTED }
+        assertEquals(8, activePacks.size)
 
-        assertTrue(obsidian.isNotEmpty() && obsidian.maxOf { abs(it.toInt()) } < Short.MAX_VALUE)
-        assertTrue(glass.isNotEmpty() && glass.maxOf { abs(it.toInt()) } < Short.MAX_VALUE)
-        assertTrue(retro.isNotEmpty() && retro.maxOf { abs(it.toInt()) } < Short.MAX_VALUE)
-        assertFalse(obsidian.contentEquals(glass))
-        assertFalse(obsidian.contentEquals(retro))
-        assertFalse(glass.contentEquals(retro))
-        assertEquals(0, muted.size)
+        val ticks = activePacks.associateWith { ConsoleWaveforms.generateFocusTick(1.0f, it) }
+        val confirms = activePacks.associateWith { ConsoleWaveforms.generateConfirmChime(it) }
+        val backs = activePacks.associateWith { ConsoleWaveforms.generateBackChime(it) }
+        val swooshes = activePacks.associateWith { ConsoleWaveforms.generateBladeSwoosh(rising = true, pack = it) }
+
+        for (pack in activePacks) {
+            for (wave in listOf(ticks[pack]!!, confirms[pack]!!, backs[pack]!!, swooshes[pack]!!)) {
+                assertTrue("Expected non-empty waveform for $pack", wave.isNotEmpty())
+                assertTrue("Expected non-clipping waveform for $pack", wave.maxOf { abs(it.toInt()) } < Short.MAX_VALUE)
+            }
+        }
+        for (i in activePacks.indices) {
+            for (j in i + 1 until activePacks.size) {
+                val a = activePacks[i]
+                val b = activePacks[j]
+                assertFalse("Ticks must differ: $a vs $b", ticks[a]!!.contentEquals(ticks[b]!!))
+                assertFalse("Confirms must differ: $a vs $b", confirms[a]!!.contentEquals(confirms[b]!!))
+                assertFalse("Backs must differ: $a vs $b", backs[a]!!.contentEquals(backs[b]!!))
+                assertFalse("Swooshes must differ: $a vs $b", swooshes[a]!!.contentEquals(swooshes[b]!!))
+            }
+        }
+
+        assertEquals(0, ConsoleWaveforms.generateFocusTick(1.0f, UiSoundPack.MUTED).size)
         assertEquals(0, ConsoleWaveforms.generateConfirmChime(UiSoundPack.MUTED).size)
         assertEquals(0, ConsoleWaveforms.generateBackChime(UiSoundPack.MUTED).size)
         assertEquals(0, ConsoleWaveforms.generateBladeSwoosh(rising = true, pack = UiSoundPack.MUTED).size)
@@ -80,8 +94,8 @@ class Pass4BFeaturesTest {
 
     @Test
     fun ambientSynthLoopIsSeamlessAndNonClipping() {
-        val pcm = AmbientSynthLoopGenerator.generateSeamlessPadLoopPcm(durationSeconds = 4)
-        assertEquals(AmbientSynthLoopGenerator.SAMPLE_RATE * 4, pcm.size)
+        val pcm = AmbientSynthLoopGenerator.generateSeamlessPadLoopPcm(durationSeconds = 24)
+        assertEquals(AmbientSynthLoopGenerator.SAMPLE_RATE * 24, pcm.size)
         val peak = pcm.maxOf { abs(it.toInt()) }
         assertTrue("Expected audible pad (peak=$peak)", peak > 500)
         assertTrue("Expected non-clipping pad (peak=$peak)", peak < Short.MAX_VALUE)
@@ -89,6 +103,18 @@ class Pass4BFeaturesTest {
             "Expected seamless loop wrap (start=${pcm.first()}, end=${pcm.last()})",
             abs(pcm.first().toInt() - pcm.last().toInt()) < 600
         )
+
+        // Verify harmonic evolution between chord bar 0 and chord bar 2 (not a single flat drone)
+        val barSamples = AmbientSynthLoopGenerator.SAMPLE_RATE * 6
+        val windowLen = AmbientSynthLoopGenerator.SAMPLE_RATE
+        val bar0Offset = AmbientSynthLoopGenerator.SAMPLE_RATE * 2
+        val bar2Offset = barSamples * 2 + AmbientSynthLoopGenerator.SAMPLE_RATE * 2
+        var meanAbsDiff = 0.0
+        for (i in 0 until windowLen) {
+            meanAbsDiff += abs(pcm[bar0Offset + i].toInt() - pcm[bar2Offset + i].toInt())
+        }
+        meanAbsDiff /= windowLen
+        assertTrue("Expected bar 0 and bar 2 to evolve harmonically (meanAbsDiff=$meanAbsDiff)", meanAbsDiff > 150.0)
     }
 
     @Test

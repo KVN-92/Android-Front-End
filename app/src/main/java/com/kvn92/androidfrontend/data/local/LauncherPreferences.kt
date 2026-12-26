@@ -13,12 +13,15 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.kvn92.androidfrontend.core.json.SimpleJson
 import com.kvn92.androidfrontend.core.system.EmulatorOptimizationMode
+import com.kvn92.androidfrontend.data.model.AnimatedBackgroundStyle
 import com.kvn92.androidfrontend.data.model.AppLaunchScreen
+import com.kvn92.androidfrontend.data.model.ButtonGlyphStyle
 import com.kvn92.androidfrontend.data.model.CompanionGameDimMode
 import com.kvn92.androidfrontend.data.model.ConsoleThemePack
 import com.kvn92.androidfrontend.data.model.FloatingPromptMode
 import com.kvn92.androidfrontend.data.model.LayoutDensityPreset
 import com.kvn92.androidfrontend.data.model.RomDownloadTarget
+import com.kvn92.androidfrontend.data.model.RommAuthMode
 import com.kvn92.androidfrontend.data.model.ScreenModePreference
 import com.kvn92.androidfrontend.data.model.UiSoundPack
 import kotlinx.coroutines.flow.Flow
@@ -37,6 +40,7 @@ data class LauncherPreferences(
     val screenModePreference: ScreenModePreference = ScreenModePreference.AUTO,
     val swapDisplays: Boolean = false,
     val hapticsEnabled: Boolean = true,
+    val hapticsIntensity: Float = 0.70f,
     val romRootFolderUri: String? = null,
     val secondaryRomFolderUri: String? = null,
     val romDownloadTarget: RomDownloadTarget = RomDownloadTarget.INTERNAL,
@@ -54,12 +58,16 @@ data class LauncherPreferences(
     val lastRomScanEpochMs: Long = 0L,
     val lastUpdateCheckEpochMs: Long = 0L,
     val rommBaseUrl: String = "",
+    val rommUsername: String = "",
+    val rommPassword: String = "",
     val rommApiToken: String = "",
+    val rommAuthMode: RommAuthMode = RommAuthMode.ACCOUNT,
     val lastRommSyncEpochMs: Long = 0L,
     val raUsername: String = "",
     val raApiKey: String = "",
     val lastRaSyncEpochMs: Long = 0L,
     val themePack: ConsoleThemePack = ConsoleThemePack.OBSIDIAN_GLASS,
+    val animatedBackground: AnimatedBackgroundStyle = AnimatedBackgroundStyle.THEME_DEFAULT,
     val uiSoundPack: UiSoundPack = UiSoundPack.OBSIDIAN_TACTILE,
     val uiSfxVolume: Float = 0.80f,
     val ambientBgmEnabled: Boolean = false,
@@ -72,8 +80,10 @@ data class LauncherPreferences(
     val immersiveModeEnabled: Boolean = true,
     val defaultAppLaunchScreen: AppLaunchScreen = AppLaunchScreen.TOP_PRIMARY,
     val companionGameDimMode: CompanionGameDimMode = CompanionGameDimMode.BLACKOUT,
+    val buttonGlyphStyle: ButtonGlyphStyle = ButtonGlyphStyle.AYN,
     val swapFaceButtons: Boolean = false,
     val reduceMotion: Boolean = false,
+    val keyboardDualThumbMode: Boolean = false,
     val showFloatingPrompts: Boolean = true,
     val floatingPromptMode: FloatingPromptMode = if (showFloatingPrompts) FloatingPromptMode.IDLE_500MS else FloatingPromptMode.OFF,
     val permissionsSetupCompleted: Boolean = false,
@@ -115,6 +125,7 @@ class LauncherPreferencesDataSource(context: Context) {
         val SCREEN_MODE = stringPreferencesKey("screen_mode_preference")
         val SWAP_DISPLAYS = booleanPreferencesKey("swap_displays")
         val HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
+        val HAPTICS_INTENSITY = floatPreferencesKey("haptics_intensity")
         val ROM_ROOT_FOLDER_URI = stringPreferencesKey("rom_root_folder_uri")
         val SECONDARY_ROM_FOLDER_URI = stringPreferencesKey("secondary_rom_folder_uri")
         val ROM_DOWNLOAD_TARGET = stringPreferencesKey("rom_download_target")
@@ -132,12 +143,16 @@ class LauncherPreferencesDataSource(context: Context) {
         val LAST_ROM_SCAN_EPOCH_MS = longPreferencesKey("last_rom_scan_epoch_ms")
         val LAST_UPDATE_CHECK_EPOCH_MS = longPreferencesKey("last_update_check_epoch_ms")
         val ROMM_BASE_URL = stringPreferencesKey("romm_base_url")
+        val ROMM_USERNAME = stringPreferencesKey("romm_username")
+        val ROMM_PASSWORD = stringPreferencesKey("romm_password")
         val ROMM_API_TOKEN = stringPreferencesKey("romm_api_token")
+        val ROMM_AUTH_MODE = stringPreferencesKey("romm_auth_mode")
         val LAST_ROMM_SYNC_EPOCH_MS = longPreferencesKey("last_romm_sync_epoch_ms")
         val RA_USERNAME = stringPreferencesKey("ra_username")
         val RA_API_KEY = stringPreferencesKey("ra_api_key")
         val LAST_RA_SYNC_EPOCH_MS = longPreferencesKey("last_ra_sync_epoch_ms")
         val THEME_PACK = stringPreferencesKey("theme_pack")
+        val ANIMATED_BACKGROUND = stringPreferencesKey("animated_background")
         val UI_SOUND_PACK = stringPreferencesKey("ui_sound_pack")
         val UI_SFX_VOLUME = floatPreferencesKey("ui_sfx_volume")
         val AMBIENT_BGM_ENABLED = booleanPreferencesKey("ambient_bgm_enabled")
@@ -150,8 +165,10 @@ class LauncherPreferencesDataSource(context: Context) {
         val IMMERSIVE_MODE_ENABLED = booleanPreferencesKey("immersive_mode_enabled")
         val DEFAULT_APP_LAUNCH_SCREEN = stringPreferencesKey("default_app_launch_screen")
         val COMPANION_GAME_DIM_MODE = stringPreferencesKey("companion_game_dim_mode")
+        val BUTTON_GLYPH_STYLE = stringPreferencesKey("button_glyph_style")
         val SWAP_FACE_BUTTONS = booleanPreferencesKey("swap_face_buttons")
         val REDUCE_MOTION = booleanPreferencesKey("reduce_motion")
+        val KEYBOARD_DUAL_THUMB_MODE = booleanPreferencesKey("keyboard_dual_thumb_mode")
         val SHOW_FLOATING_PROMPTS = booleanPreferencesKey("show_floating_prompts")
         val FLOATING_PROMPT_MODE = stringPreferencesKey("floating_prompt_mode")
         val PERMISSIONS_SETUP_COMPLETED = booleanPreferencesKey("permissions_setup_completed")
@@ -180,9 +197,15 @@ class LauncherPreferencesDataSource(context: Context) {
             val themeName = prefs[Keys.THEME_PACK]
             val parsedTheme = ConsoleThemePack.entries.firstOrNull { it.name == themeName }
                 ?: ConsoleThemePack.OBSIDIAN_GLASS
+            val bgName = prefs[Keys.ANIMATED_BACKGROUND]
+            val parsedBg = AnimatedBackgroundStyle.entries.firstOrNull { it.name == bgName }
+                ?: AnimatedBackgroundStyle.THEME_DEFAULT
             val soundName = prefs[Keys.UI_SOUND_PACK]
             val parsedSound = UiSoundPack.entries.firstOrNull { it.name == soundName }
                 ?: UiSoundPack.OBSIDIAN_TACTILE
+            val glyphName = prefs[Keys.BUTTON_GLYPH_STYLE]
+            val parsedGlyph = ButtonGlyphStyle.entries.firstOrNull { it.name == glyphName }
+                ?: ButtonGlyphStyle.AYN
             val densityName = prefs[Keys.LAYOUT_DENSITY]
             val parsedDensity = LayoutDensityPreset.entries.firstOrNull { it.name == densityName }
                 ?: LayoutDensityPreset.BALANCED
@@ -199,11 +222,21 @@ class LauncherPreferencesDataSource(context: Context) {
                 name = prefs[Keys.FLOATING_PROMPT_MODE],
                 legacyEnabled = prefs[Keys.SHOW_FLOATING_PROMPTS]
             )
+            val savedRommToken = prefs[Keys.ROMM_API_TOKEN] ?: ""
+            val savedRommUsername = prefs[Keys.ROMM_USERNAME] ?: ""
+            val savedRommAuthMode = prefs[Keys.ROMM_AUTH_MODE]?.let { raw ->
+                RommAuthMode.entries.firstOrNull { it.name == raw }
+            } ?: if (savedRommToken.isNotBlank() && savedRommUsername.isBlank()) {
+                RommAuthMode.API_TOKEN
+            } else {
+                RommAuthMode.ACCOUNT
+            }
 
             LauncherPreferences(
                 screenModePreference = parsedMode,
                 swapDisplays = prefs[Keys.SWAP_DISPLAYS] ?: false,
                 hapticsEnabled = prefs[Keys.HAPTICS_ENABLED] ?: true,
+                hapticsIntensity = (prefs[Keys.HAPTICS_INTENSITY] ?: 0.70f).coerceIn(0f, 1f),
                 romRootFolderUri = prefs[Keys.ROM_ROOT_FOLDER_URI],
                 secondaryRomFolderUri = prefs[Keys.SECONDARY_ROM_FOLDER_URI],
                 romDownloadTarget = parsedDownloadTarget,
@@ -221,12 +254,16 @@ class LauncherPreferencesDataSource(context: Context) {
                 lastRomScanEpochMs = prefs[Keys.LAST_ROM_SCAN_EPOCH_MS] ?: 0L,
                 lastUpdateCheckEpochMs = prefs[Keys.LAST_UPDATE_CHECK_EPOCH_MS] ?: 0L,
                 rommBaseUrl = prefs[Keys.ROMM_BASE_URL] ?: "",
-                rommApiToken = prefs[Keys.ROMM_API_TOKEN] ?: "",
+                rommUsername = savedRommUsername,
+                rommPassword = prefs[Keys.ROMM_PASSWORD] ?: "",
+                rommApiToken = savedRommToken,
+                rommAuthMode = savedRommAuthMode,
                 lastRommSyncEpochMs = prefs[Keys.LAST_ROMM_SYNC_EPOCH_MS] ?: 0L,
                 raUsername = prefs[Keys.RA_USERNAME] ?: "",
                 raApiKey = prefs[Keys.RA_API_KEY] ?: "",
                 lastRaSyncEpochMs = prefs[Keys.LAST_RA_SYNC_EPOCH_MS] ?: 0L,
                 themePack = parsedTheme,
+                animatedBackground = parsedBg,
                 uiSoundPack = parsedSound,
                 uiSfxVolume = (prefs[Keys.UI_SFX_VOLUME] ?: 0.80f).coerceIn(0f, 1f),
                 ambientBgmEnabled = prefs[Keys.AMBIENT_BGM_ENABLED] ?: false,
@@ -239,8 +276,10 @@ class LauncherPreferencesDataSource(context: Context) {
                 immersiveModeEnabled = prefs[Keys.IMMERSIVE_MODE_ENABLED] ?: true,
                 defaultAppLaunchScreen = parsedAppScreen,
                 companionGameDimMode = parsedDimMode,
+                buttonGlyphStyle = parsedGlyph,
                 swapFaceButtons = prefs[Keys.SWAP_FACE_BUTTONS] ?: false,
                 reduceMotion = prefs[Keys.REDUCE_MOTION] ?: false,
+                keyboardDualThumbMode = prefs[Keys.KEYBOARD_DUAL_THUMB_MODE] ?: false,
                 showFloatingPrompts = parsedPromptMode.enabled,
                 floatingPromptMode = parsedPromptMode,
                 permissionsSetupCompleted = prefs[Keys.PERMISSIONS_SETUP_COMPLETED] ?: false,
@@ -316,6 +355,22 @@ class LauncherPreferencesDataSource(context: Context) {
 
     suspend fun setHapticsEnabled(enabled: Boolean) {
         dataStore.edit { it[Keys.HAPTICS_ENABLED] = enabled }
+    }
+
+    suspend fun setHapticsIntensity(intensity: Float) {
+        dataStore.edit { it[Keys.HAPTICS_INTENSITY] = intensity.coerceIn(0f, 1f) }
+    }
+
+    suspend fun setButtonGlyphStyle(style: ButtonGlyphStyle) {
+        dataStore.edit { it[Keys.BUTTON_GLYPH_STYLE] = style.name }
+    }
+
+    suspend fun setAnimatedBackground(style: AnimatedBackgroundStyle) {
+        dataStore.edit { it[Keys.ANIMATED_BACKGROUND] = style.name }
+    }
+
+    suspend fun setKeyboardDualThumbMode(enabled: Boolean) {
+        dataStore.edit { it[Keys.KEYBOARD_DUAL_THUMB_MODE] = enabled }
     }
 
     suspend fun setRomRootFolderUri(uri: String?) {
@@ -396,6 +451,29 @@ class LauncherPreferencesDataSource(context: Context) {
         dataStore.edit {
             if (cleanUrl.isEmpty()) it.remove(Keys.ROMM_BASE_URL) else it[Keys.ROMM_BASE_URL] = cleanUrl
             if (cleanToken.isEmpty()) it.remove(Keys.ROMM_API_TOKEN) else it[Keys.ROMM_API_TOKEN] = cleanToken
+            if (cleanToken.isNotEmpty()) {
+                it[Keys.ROMM_AUTH_MODE] = RommAuthMode.API_TOKEN.name
+            }
+        }
+    }
+
+    suspend fun setRommConfig(
+        baseUrl: String,
+        username: String,
+        password: String,
+        apiToken: String,
+        authMode: RommAuthMode
+    ) {
+        val cleanUrl = baseUrl.trim()
+        val cleanUser = username.trim()
+        val cleanPass = password
+        val cleanToken = apiToken.trim()
+        dataStore.edit {
+            if (cleanUrl.isEmpty()) it.remove(Keys.ROMM_BASE_URL) else it[Keys.ROMM_BASE_URL] = cleanUrl
+            if (cleanUser.isEmpty()) it.remove(Keys.ROMM_USERNAME) else it[Keys.ROMM_USERNAME] = cleanUser
+            if (cleanPass.isEmpty()) it.remove(Keys.ROMM_PASSWORD) else it[Keys.ROMM_PASSWORD] = cleanPass
+            if (cleanToken.isEmpty()) it.remove(Keys.ROMM_API_TOKEN) else it[Keys.ROMM_API_TOKEN] = cleanToken
+            it[Keys.ROMM_AUTH_MODE] = authMode.name
         }
     }
 
