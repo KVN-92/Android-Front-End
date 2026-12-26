@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -119,7 +120,9 @@ import com.kvn92.androidfrontend.ui.components.ConsoleScrollStateScrollbar
 import com.kvn92.androidfrontend.ui.components.ConsoleSegmentedBar
 import com.kvn92.androidfrontend.ui.components.ConsoleValueStepper
 import com.kvn92.androidfrontend.ui.components.ControllerGlyph
+import com.kvn92.androidfrontend.ui.components.ControllerLegendBar
 import com.kvn92.androidfrontend.ui.components.CustomWallpaperModal
+import com.kvn92.androidfrontend.ui.components.FocusFrame
 import com.kvn92.androidfrontend.ui.components.KeepListItemVisible
 import com.kvn92.androidfrontend.ui.components.SaveFoldersModal
 import com.kvn92.androidfrontend.ui.components.ScraperQueueModal
@@ -168,6 +171,8 @@ fun SettingsScreen(
     uiState: SettingsUiState,
     onActivateRow: (SettingsRow) -> Unit,
     onResetCustomFolder: (SettingsRow) -> Unit = {},
+    onConfirmFolderReset: () -> Unit = {},
+    onDismissFolderReset: () -> Unit = {},
     onCycleEmulator: (String) -> Unit,
     onDismissEmulatorDialog: () -> Unit,
     onOpenCustomEmulatorDialog: () -> Unit = {},
@@ -750,6 +755,207 @@ fun SettingsScreen(
                 onHapticBoundary = onSubPageHapticBoundary
             )
         }
+
+        val pendingResetRow = uiState.pendingFolderResetRow
+        AnimatedVisibility(
+            visible = pendingResetRow != null,
+            enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(150)),
+            exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(120))
+        ) {
+            if (pendingResetRow != null) {
+                ConfirmFolderResetDialog(
+                    row = pendingResetRow,
+                    uiState = uiState,
+                    focusedIndex = uiState.pendingFolderResetFocusedIndex,
+                    onConfirm = onConfirmFolderReset,
+                    onDismiss = onDismissFolderReset
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConfirmFolderResetDialog(
+    row: SettingsRow,
+    uiState: SettingsUiState,
+    focusedIndex: Int,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val theme = LocalConsoleTheme.current
+    val accent = LauncherColors.AccentAmber
+    val safeFocus = focusedIndex.coerceIn(0, 1)
+
+    val (title, body, confirmLabel) = when (row) {
+        SettingsRow.ROM_FOLDER -> Triple(
+            "Reset ROM Folder?",
+            "Stop using the custom ROM folder and return to ${uiState.storageState.defaultRomsDisplayPath}. Your game files will not be deleted.",
+            "Reset"
+        )
+        SettingsRow.SECONDARY_ROM_FOLDER -> Triple(
+            "Disconnect SD Card Folder?",
+            "Remove the linked SD card or extra ROM folder and re-scan your library. Play time, favorites, and notes are kept, and files will not be deleted.",
+            "Disconnect"
+        )
+        SettingsRow.ARTWORK_FOLDER -> Triple(
+            "Reset Game Art Folder?",
+            "Stop using the custom artwork folder and return to ${uiState.storageState.defaultGameArtDisplayPath}. Existing images will not be deleted.",
+            "Reset"
+        )
+        SettingsRow.AMBIENT_BGM_FOLDER -> Triple(
+            "Reset Music Folder?",
+            "Stop using the custom music folder and return to ${uiState.storageState.defaultMusicDisplayPath}. Your audio files will not be deleted.",
+            "Reset"
+        )
+        else -> Triple(
+            "Reset Folder Override?",
+            "Return this folder setting to its default location. Your files will not be deleted.",
+            "Reset"
+        )
+    }
+
+    BackHandler(enabled = true) { onDismiss() }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.74f))
+            .consoleClickable(onClick = onDismiss)
+            .testTag("settings_confirm_folder_reset_dialog"),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(min = 320.dp, max = 500.dp)
+                .fillMaxWidth(0.74f)
+                .clip(RoundedCornerShape(18.dp))
+                .background(theme.glassSurfaceStrong)
+                .border(1.5.dp, accent.copy(alpha = 0.72f), RoundedCornerShape(18.dp))
+                .consoleClickable { /* consume click inside card */ }
+                .padding(horizontal = 20.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(accent.copy(alpha = 0.16f))
+                        .border(1.dp, accent.copy(alpha = 0.58f), RoundedCornerShape(12.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Restore,
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontFamily = CollectorDisplayFontFamily,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = LauncherColors.TextPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Text(
+                text = body,
+                style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
+                color = LauncherColors.TextSecondary
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                FocusFrame(
+                    focused = safeFocus == 0,
+                    onClick = onDismiss,
+                    cornerRadius = 10.dp,
+                    accentColor = LauncherColors.FocusCyan,
+                    surfaceColor = if (safeFocus == 0) {
+                        LauncherColors.FocusCyan.copy(alpha = 0.16f)
+                    } else {
+                        theme.surface.copy(alpha = 0.85f)
+                    },
+                    focusedScale = 1.02f,
+                    unfocusedAlpha = 0.92f,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 42.dp)
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                            .testTag("settings_confirm_folder_reset_cancel"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Cancel",
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontFamily = CollectorDisplayFontFamily,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = LauncherColors.TextPrimary
+                        )
+                    }
+                }
+                FocusFrame(
+                    focused = safeFocus == 1,
+                    onClick = onConfirm,
+                    cornerRadius = 10.dp,
+                    accentColor = accent,
+                    surfaceColor = if (safeFocus == 1) {
+                        accent.copy(alpha = 0.22f)
+                    } else {
+                        theme.surface.copy(alpha = 0.85f)
+                    },
+                    focusedScale = 1.02f,
+                    unfocusedAlpha = 0.92f,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 42.dp)
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                            .testTag("settings_confirm_folder_reset_confirm"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = confirmLabel,
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontFamily = CollectorDisplayFontFamily,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = if (safeFocus == 1) LauncherColors.TextPrimary else accent
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                ControllerLegendBar(
+                    items = listOf(
+                        "A" to "Select",
+                        "B" to "Cancel"
+                    )
+                )
+            }
+        }
     }
 }
 
@@ -962,17 +1168,28 @@ private fun SettingsOptionRow(
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .consoleClickable(onClick = onResetCustomFolder)
-                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                        .testTag("settings_reset_custom_folder_${row.name.lowercase()}"),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = "Reset",
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontFamily = CollectorDisplayFontFamily,
-                            fontWeight = FontWeight.SemiBold
-                        ),
-                        color = LauncherColors.AccentAmber
-                    )
+                    Box(
+                        modifier = Modifier
+                            .height(30.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(LauncherColors.AccentAmber.copy(alpha = 0.12f))
+                            .border(
+                                width = 1.dp,
+                                color = LauncherColors.AccentAmber.copy(alpha = 0.55f),
+                                shape = RoundedCornerShape(999.dp)
+                            )
+                            .padding(horizontal = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        ControllerGlyph(
+                            button = "X",
+                            actionLabel = "Reset",
+                            tint = LauncherColors.AccentAmber
+                        )
+                    }
                 }
             }
 
@@ -1162,7 +1379,7 @@ private fun describeSettingsRow(row: SettingsRow, uiState: SettingsUiState): Tri
         },
         when {
             !uiState.preferences.romRootFolderUri.isNullOrBlank() ->
-                "Scanning custom ROM root ${StorageUriUtils.shortTreeLabel(uiState.preferences.romRootFolderUri)}. Select to change or tap Reset to return to default."
+                "Scanning custom ROM root ${StorageUriUtils.shortTreeLabel(uiState.preferences.romRootFolderUri)}. Select to change or press X to reset to default."
             uiState.storageState.hasAllFilesAccess ->
                 "Using default ${uiState.storageState.defaultRomsDisplayPath} with per-console subfolders. Select to point to any custom storage folder."
             else ->
@@ -1173,7 +1390,7 @@ private fun describeSettingsRow(row: SettingsRow, uiState: SettingsUiState): Tri
     SettingsRow.SECONDARY_ROM_FOLDER -> Triple(
         if (!uiState.preferences.secondaryRomFolderUri.isNullOrBlank()) "Connected" else "Optional",
         if (!uiState.preferences.secondaryRomFolderUri.isNullOrBlank()) {
-            "Merging extra ROMs from ${StorageUriUtils.shortTreeLabel(uiState.preferences.secondaryRomFolderUri)} with Internal storage. Tap Reset to disconnect."
+            "Merging extra ROMs from ${StorageUriUtils.shortTreeLabel(uiState.preferences.secondaryRomFolderUri)} with Internal storage. Press X to disconnect."
         } else {
             "Link a microSD card or external ROM directory alongside Internal storage. Internal wins duplicates and unplugging preserves favorites and play time."
         },

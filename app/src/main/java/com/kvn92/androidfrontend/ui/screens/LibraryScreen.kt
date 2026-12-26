@@ -71,7 +71,6 @@ import com.kvn92.androidfrontend.ui.components.ContinuePlayingCard
 import com.kvn92.androidfrontend.ui.components.GameBoxArtCard
 import com.kvn92.androidfrontend.ui.components.KeepListItemVisible
 import com.kvn92.androidfrontend.ui.components.LibrarySpotlightHeader
-import com.kvn92.androidfrontend.ui.components.SuspendedGameBannerCard
 import com.kvn92.androidfrontend.ui.components.consoleClickable
 import com.kvn92.androidfrontend.ui.theme.ConsolePlatformPalette
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
@@ -86,8 +85,6 @@ fun LibraryScreen(
     uiState: LibraryUiState,
     onConsoleClick: (Int) -> Unit,
     onContinueGameClick: (Int) -> Unit = {},
-    onResumeSuspendedClick: () -> Unit = {},
-    onCloseSuspendedClick: () -> Unit = {},
     onSurpriseMeClick: () -> Unit = {},
     onSmartCollectionClick: (SmartCollectionType) -> Unit,
     onCustomCollectionClick: (Int) -> Unit,
@@ -116,9 +113,6 @@ fun LibraryScreen(
         uiState.isInDetailView -> {
             val game = uiState.gamesInConsole.getOrNull(uiState.focusedIndex)
             ConsolePlatformPalette.forConsoleId(game?.consoleId)
-        }
-        uiState.landingSection == LibraryLandingSection.SUSPENDED_GAME -> {
-            ConsolePlatformPalette.forConsoleId(uiState.suspendedSession?.consoleId)
         }
         uiState.landingSection == LibraryLandingSection.CONTINUE_PLAYING -> {
             val game = uiState.continuePlayingGames.getOrNull(uiState.focusedContinueIndex)
@@ -161,8 +155,6 @@ fun LibraryScreen(
                     activeAccent = activeStyle.primaryAccent,
                     reduceMotion = reduceMotion,
                     onContinueGameClick = onContinueGameClick,
-                    onResumeSuspendedClick = onResumeSuspendedClick,
-                    onCloseSuspendedClick = onCloseSuspendedClick,
                     onSurpriseMeClick = onSurpriseMeClick,
                     onSmartCollectionClick = onSmartCollectionClick,
                     onCustomCollectionClick = onCustomCollectionClick,
@@ -198,8 +190,6 @@ private fun LibraryLandingContent(
     activeAccent: Color,
     reduceMotion: Boolean,
     onContinueGameClick: (Int) -> Unit,
-    onResumeSuspendedClick: () -> Unit,
-    onCloseSuspendedClick: () -> Unit,
     onSurpriseMeClick: () -> Unit,
     onSmartCollectionClick: (SmartCollectionType) -> Unit,
     onCustomCollectionClick: (Int) -> Unit,
@@ -207,7 +197,6 @@ private fun LibraryLandingContent(
     onConsoleClick: (Int) -> Unit
 ) {
     val collectionsRowState = rememberLazyListState()
-    val suspended = uiState.suspendedSession
     val hasContinue = uiState.continuePlayingGames.isNotEmpty()
     val smartEntries = SmartCollectionType.entries
 
@@ -240,23 +229,12 @@ private fun LibraryLandingContent(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(7.dp)
     ) {
-        // 1. Suspended Game + Continue Playing Row (strict 72.dp height preserved)
-        if (suspended != null || hasContinue) {
-            val headerLabel = when {
-                suspended != null && hasContinue -> "SUSPENDED  •  CONTINUE PLAYING"
-                suspended != null -> "SUSPENDED GAME"
-                else -> "CONTINUE PLAYING"
-            }
-            val headerHighlighted = uiState.landingSection == LibraryLandingSection.SUSPENDED_GAME ||
-                uiState.landingSection == LibraryLandingSection.CONTINUE_PLAYING
+        // 1. Continue Playing Row (up to 4 landscape quick-resume cards)
+        if (hasContinue) {
             Text(
-                text = headerLabel,
+                text = "CONTINUE PLAYING",
                 style = MaterialTheme.typography.labelSmall,
-                color = if (headerHighlighted) {
-                    if (uiState.landingSection == LibraryLandingSection.SUSPENDED_GAME) LauncherColors.StatusGreen else activeAccent
-                } else {
-                    LauncherColors.TextMuted
-                },
+                color = if (uiState.landingSection == LibraryLandingSection.CONTINUE_PLAYING) activeAccent else LauncherColors.TextMuted,
                 modifier = Modifier.padding(horizontal = 4.dp)
             )
             Row(
@@ -265,45 +243,18 @@ private fun LibraryLandingContent(
                     .padding(horizontal = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (suspended != null) {
-                    SuspendedGameBannerCard(
-                        suspended = suspended,
-                        focused = uiState.landingSection == LibraryLandingSection.SUSPENDED_GAME,
-                        onResumeClick = onResumeSuspendedClick,
-                        onCloseClick = onCloseSuspendedClick,
-                        height = 72.dp,
-                        modifier = Modifier.weight(if (hasContinue) 1.45f else 1f)
-                    )
-                    if (hasContinue) {
-                        for (slot in 0 until 3) {
-                            val game = uiState.continuePlayingGames.getOrNull(slot)
-                            if (game != null) {
-                                ContinuePlayingCard(
-                                    game = game,
-                                    focused = uiState.landingSection == LibraryLandingSection.CONTINUE_PLAYING && uiState.focusedContinueIndex == slot,
-                                    onClick = { onContinueGameClick(slot) },
-                                    height = 72.dp,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            } else {
-                                Spacer(modifier = Modifier.weight(1f))
-                            }
-                        }
-                    }
-                } else {
-                    for (slot in 0 until 4) {
-                        val game = uiState.continuePlayingGames.getOrNull(slot)
-                        if (game != null) {
-                            ContinuePlayingCard(
-                                game = game,
-                                focused = uiState.landingSection == LibraryLandingSection.CONTINUE_PLAYING && uiState.focusedContinueIndex == slot,
-                                onClick = { onContinueGameClick(slot) },
-                                height = 72.dp,
-                                modifier = Modifier.weight(1f)
-                            )
-                        } else {
-                            Spacer(modifier = Modifier.weight(1f))
-                        }
+                for (slot in 0 until 4) {
+                    val game = uiState.continuePlayingGames.getOrNull(slot)
+                    if (game != null) {
+                        ContinuePlayingCard(
+                            game = game,
+                            focused = uiState.landingSection == LibraryLandingSection.CONTINUE_PLAYING && uiState.focusedContinueIndex == slot,
+                            onClick = { onContinueGameClick(slot) },
+                            height = 72.dp,
+                            modifier = Modifier.weight(1f)
+                        )
+                    } else {
+                        Spacer(modifier = Modifier.weight(1f))
                     }
                 }
             }
@@ -758,7 +709,6 @@ private fun LibraryDetailContent(
                                                     tileHeight = metrics.tileHeightDp.dp,
                                                     hasRetroAchievements = game.id in uiState.raTrackedGameIds,
                                                     raVerificationStatus = uiState.raVerificationByGameId[game.id]?.status,
-                                                    isPaused = uiState.suspendedSession?.gameId == game.id,
                                                     modifier = Modifier.weight(1f)
                                                 )
                                             }

@@ -450,10 +450,21 @@ data class SettingsUiState(
     val showRaDialog: Boolean = false,
     val showScraperQueueModal: Boolean = false,
     val showSaveFoldersModal: Boolean = false,
-    val showWallpaperModal: Boolean = false
+    val showWallpaperModal: Boolean = false,
+    val pendingFolderResetRow: SettingsRow? = null,
+    val pendingFolderResetFocusedIndex: Int = 0
 ) {
     val focusedRow: SettingsRow
         get() = SettingsRow.entries.getOrElse(focusedIndex) { SettingsRow.THEME_PACK }
+
+    val hasFocusedCustomFolderOverride: Boolean
+        get() = when (focusedRow) {
+            SettingsRow.ROM_FOLDER -> !preferences.romRootFolderUri.isNullOrBlank()
+            SettingsRow.SECONDARY_ROM_FOLDER -> !preferences.secondaryRomFolderUri.isNullOrBlank()
+            SettingsRow.ARTWORK_FOLDER -> !preferences.artworkFolderUri.isNullOrBlank()
+            SettingsRow.AMBIENT_BGM_FOLDER -> !preferences.ambientBgmFolderUri.isNullOrBlank()
+            else -> false
+        }
 
     val filteredEmulatorRows: List<ConsoleEmulatorAssignment>
         get() = when (emulatorFilterTab) {
@@ -466,7 +477,8 @@ data class SettingsUiState(
     val hasOpenModal: Boolean
         get() = showEmulatorDialog || showCustomEmulatorDialog || appPickerConsoleId != null ||
             showScreenScraperDialog || showSteamGridKeyDialog || showRommDialog ||
-            showRaDialog || showScraperQueueModal || showSaveFoldersModal || showWallpaperModal
+            showRaDialog || showScraperQueueModal || showSaveFoldersModal || showWallpaperModal ||
+            pendingFolderResetRow != null
 
     val hasAppUpdateAvailable: Boolean
         get() = updateState is UpdateFlowState.UpdateAvailable ||
@@ -704,6 +716,10 @@ class SettingsViewModel(
 
     override fun onBack(): Boolean {
         val state = _uiState.value
+        if (state.pendingFolderResetRow != null) {
+            dismissFolderResetDialog()
+            return true
+        }
         if (state.showScraperQueueModal) {
             dismissScraperQueueModal()
             return true
@@ -759,6 +775,10 @@ class SettingsViewModel(
 
     override fun onDirectionOrConfirm(command: ControllerCommand) {
         val state = _uiState.value
+        if (state.pendingFolderResetRow != null) {
+            handleFolderResetDialogCommand(command)
+            return
+        }
         if (state.showCustomEmulatorDialog || state.showScreenScraperDialog || state.showSteamGridKeyDialog ||
             state.showRommDialog || state.showRaDialog || state.showScraperQueueModal ||
             state.showSaveFoldersModal || state.showWallpaperModal
@@ -839,7 +859,7 @@ class SettingsViewModel(
                 }
             }
             ControllerCommand.MOVE_LEFT -> {
-                if (canRowStepHorizontally(activeRow, state) || hasCustomFolderOverride(activeRow)) {
+                if (canRowStepHorizontally(activeRow, state)) {
                     handleHorizontalStep(activeRow, forward = false)
                 } else {
                     haptics.boundaryThud()
@@ -898,20 +918,22 @@ class SettingsViewModel(
             SettingsRow.AMBIENT_BGM_VOLUME -> setAmbientBgmVolume(_uiState.value.preferences.ambientBgmVolume + delta)
             SettingsRow.ROM_DOWNLOAD_TARGET -> toggleRomDownloadTarget()
             SettingsRow.SWAP_FACE_BUTTONS -> toggleSwapFaceButtons()
-            SettingsRow.ROM_FOLDER,
-            SettingsRow.SECONDARY_ROM_FOLDER,
-            SettingsRow.ARTWORK_FOLDER,
-            SettingsRow.AMBIENT_BGM_FOLDER -> if (!forward && hasCustomFolderOverride(row)) {
-                resetCustomFolder(row)
-            } else {
-                haptics.boundaryThud()
-            }
             else -> haptics.boundaryThud()
         }
     }
 
     override fun onSecondaryAction(command: ControllerCommand) {
         val state = _uiState.value
+        if (state.pendingFolderResetRow != null) {
+            when (command) {
+                ControllerCommand.RIGHT_STICK_UP -> onDirectionOrConfirm(ControllerCommand.MOVE_UP)
+                ControllerCommand.RIGHT_STICK_DOWN -> onDirectionOrConfirm(ControllerCommand.MOVE_DOWN)
+                ControllerCommand.RIGHT_STICK_LEFT -> onDirectionOrConfirm(ControllerCommand.MOVE_LEFT)
+                ControllerCommand.RIGHT_STICK_RIGHT -> onDirectionOrConfirm(ControllerCommand.MOVE_RIGHT)
+                else -> Unit
+            }
+            return
+        }
         if (state.showCustomEmulatorDialog || state.showScreenScraperDialog || state.showSteamGridKeyDialog ||
             state.showRommDialog || state.showRaDialog || state.showScraperQueueModal ||
             state.showSaveFoldersModal || state.showWallpaperModal
@@ -961,8 +983,8 @@ class SettingsViewModel(
             ControllerCommand.TRIGGER_R2 -> if (state.paneFocus == SettingsPaneFocus.CONTENT) jumpTo(catRows.last().ordinal)
             ControllerCommand.ACTION_X -> {
                 val focusedRow = state.focusedRow
-                if (hasCustomFolderOverride(focusedRow)) {
-                    resetCustomFolder(focusedRow)
+                if (state.paneFocus == SettingsPaneFocus.CONTENT && hasCustomFolderOverride(focusedRow)) {
+                    requestResetCustomFolder(focusedRow)
                 } else {
                     cycleScreenMode(forward = true)
                 }
@@ -1459,6 +1481,72 @@ class SettingsViewModel(
             artworkDiskCache.setCustomArtworkFolderUri(uriString)
             refreshArtworkCacheStats()
             coordinator.postMessage("Custom Game Art folder saved.")
+        }
+    }
+
+    fun requestResetCustomFolder(row: SettingsRow) {
+        if (!hasCustomFolderOverride(row)) return
+        _uiState.update {
+            it.copy(
+                focusedIndex = row.ordinal,
+                selectedCategory = SettingsCategory.categoryForRow(row),
+                paneFocus = SettingsPaneFocus.CONTENT,
+                pendingFolderResetRow = row,
+                pendingFolderResetFocusedIndex = 0
+            )
+        }
+        haptics.confirm()
+        publishCurrentFocus()
+    }
+
+    fun dismissFolderResetDialog() {
+        if (_uiState.value.pendingFolderResetRow == null) return
+        _uiState.update {
+            it.copy(
+                pendingFolderResetRow = null,
+                pendingFolderResetFocusedIndex = 0
+            )
+        }
+        haptics.back()
+    }
+
+    fun confirmResetCustomFolder() {
+        val row = _uiState.value.pendingFolderResetRow ?: return
+        _uiState.update {
+            it.copy(
+                pendingFolderResetRow = null,
+                pendingFolderResetFocusedIndex = 0
+            )
+        }
+        haptics.confirm()
+        resetCustomFolder(row)
+    }
+
+    private fun handleFolderResetDialogCommand(command: ControllerCommand) {
+        val currentIdx = _uiState.value.pendingFolderResetFocusedIndex
+        when (command) {
+            ControllerCommand.MOVE_LEFT,
+            ControllerCommand.MOVE_UP -> {
+                if (currentIdx != 0) {
+                    _uiState.update { it.copy(pendingFolderResetFocusedIndex = 0) }
+                    haptics.tick()
+                } else {
+                    haptics.boundaryThud()
+                }
+            }
+            ControllerCommand.MOVE_RIGHT,
+            ControllerCommand.MOVE_DOWN -> {
+                if (currentIdx != 1) {
+                    _uiState.update { it.copy(pendingFolderResetFocusedIndex = 1) }
+                    haptics.tick()
+                } else {
+                    haptics.boundaryThud()
+                }
+            }
+            ControllerCommand.CONFIRM -> {
+                if (currentIdx == 1) confirmResetCustomFolder() else dismissFolderResetDialog()
+            }
+            else -> Unit
         }
     }
 
@@ -2477,14 +2565,14 @@ class SettingsViewModel(
             }
             SettingsRow.ROM_FOLDER -> when {
                 !state.preferences.romRootFolderUri.isNullOrBlank() ->
-                    "Custom: ${StorageUriUtils.shortTreeLabel(state.preferences.romRootFolderUri)}. Press X / Left to reset to ${state.storageState.defaultRomsDisplayPath}."
+                    "Custom: ${StorageUriUtils.shortTreeLabel(state.preferences.romRootFolderUri)}. Press X to reset to ${state.storageState.defaultRomsDisplayPath}."
                 state.storageState.hasAllFilesAccess ->
                     "Using default ${state.storageState.defaultRomsDisplayPath}. Select to override with a custom folder."
                 else ->
                     "Grant storage access above for ${state.storageState.defaultRomsDisplayPath}, or pick a custom folder."
             }
             SettingsRow.SECONDARY_ROM_FOLDER -> if (!state.preferences.secondaryRomFolderUri.isNullOrBlank()) {
-                "Connected: ${StorageUriUtils.shortTreeLabel(state.preferences.secondaryRomFolderUri)}. Games merge with Internal (Internal wins duplicates). Unplugging keeps play time, favorites & notes. Press X / Left to remove."
+                "Connected: ${StorageUriUtils.shortTreeLabel(state.preferences.secondaryRomFolderUri)}. Games merge with Internal (Internal wins duplicates). Unplugging keeps play time, favorites & notes. Press X to disconnect."
             } else {
                 "Optional SD card or extra ROM folder combined into your library alongside Internal storage."
             }
@@ -2496,7 +2584,7 @@ class SettingsViewModel(
             SettingsRow.SCAN_ROMS -> state.romScanSummary.ifBlank { "Scan your active ROM folder into the launcher library." }
             SettingsRow.ARTWORK_FOLDER -> when {
                 !state.preferences.artworkFolderUri.isNullOrBlank() ->
-                    "Custom: ${StorageUriUtils.shortTreeLabel(state.preferences.artworkFolderUri)}. Press X / Left to reset to ${state.storageState.defaultGameArtDisplayPath}."
+                    "Custom: ${StorageUriUtils.shortTreeLabel(state.preferences.artworkFolderUri)}. Press X to reset to ${state.storageState.defaultGameArtDisplayPath}."
                 state.storageState.hasAllFilesAccess ->
                     "Using default ES-DE ${state.storageState.defaultGameArtDisplayPath} (.nomedia enabled). Select to override."
                 else ->
@@ -2555,7 +2643,7 @@ class SettingsViewModel(
             SettingsRow.AMBIENT_BGM_VOLUME -> "Independent volume for ambient background music (${(state.preferences.ambientBgmVolume * 100).toInt()}%)."
             SettingsRow.AMBIENT_BGM_FOLDER -> when {
                 !state.preferences.ambientBgmFolderUri.isNullOrBlank() ->
-                    "Custom: ${StorageUriUtils.friendlyFolderName(state.preferences.ambientBgmFolderUri)}. Press X / Left to reset to ${state.storageState.defaultMusicDisplayPath}."
+                    "Custom: ${StorageUriUtils.friendlyFolderName(state.preferences.ambientBgmFolderUri)}. Press X to reset to ${state.storageState.defaultMusicDisplayPath}."
                 state.storageState.hasAllFilesAccess ->
                     "Uses tracks in ${state.storageState.defaultMusicDisplayPath} (or built-in synth pad if empty)."
                 else ->

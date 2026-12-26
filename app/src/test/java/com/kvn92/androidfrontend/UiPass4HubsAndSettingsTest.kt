@@ -406,4 +406,51 @@ class UiPass4HubsAndSettingsTest {
         assertEquals("snes9x_libretro_android.so", option.coreName)
         assertTrue(option.isInstalled)
     }
+
+    @Test
+    fun settingsUiStateTracksFocusedCustomFolderOverrideAndResetModal() {
+        val prefs = com.kvn92.androidfrontend.data.local.LauncherPreferences(
+            romRootFolderUri = "content://roms",
+            secondaryRomFolderUri = "content://sd_roms",
+            artworkFolderUri = "content://art",
+            ambientBgmFolderUri = "content://music"
+        )
+        assertTrue(
+            SettingsUiState(
+                preferences = prefs,
+                focusedIndex = SettingsRow.ROM_FOLDER.ordinal
+            ).hasFocusedCustomFolderOverride
+        )
+        assertTrue(
+            SettingsUiState(
+                preferences = prefs,
+                focusedIndex = SettingsRow.SECONDARY_ROM_FOLDER.ordinal
+            ).hasFocusedCustomFolderOverride
+        )
+        assertTrue(
+            SettingsUiState(
+                preferences = prefs,
+                focusedIndex = SettingsRow.ARTWORK_FOLDER.ordinal
+            ).hasFocusedCustomFolderOverride
+        )
+        assertTrue(
+            SettingsUiState(
+                preferences = prefs,
+                focusedIndex = SettingsRow.AMBIENT_BGM_FOLDER.ordinal
+            ).hasFocusedCustomFolderOverride
+        )
+        assertFalse(
+            SettingsUiState(
+                preferences = prefs,
+                focusedIndex = SettingsRow.THEME_PACK.ordinal
+            ).hasFocusedCustomFolderOverride
+        )
+        assertFalse(
+            SettingsUiState(
+                focusedIndex = SettingsRow.ROM_FOLDER.ordinal
+            ).hasFocusedCustomFolderOverride
+        )
+        assertFalse(SettingsUiState().hasOpenModal)
+        assertTrue(SettingsUiState(pendingFolderResetRow = SettingsRow.ROM_FOLDER).hasOpenModal)
+    }
 }

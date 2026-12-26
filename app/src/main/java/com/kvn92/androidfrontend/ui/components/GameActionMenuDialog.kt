@@ -91,28 +91,24 @@ fun GameActionMenuDialog(
     onDismissTextEdit: () -> Unit = {},
     raVerification: RomRaVerificationResult? = null,
     onOpenSupportedFiles: (String) -> Unit = {},
-    showScrim: Boolean = true,
-    isGameSuspended: Boolean = false,
-    onCloseRunningGame: () -> Unit = {}
+    showScrim: Boolean = true
 ) {
     val style = ConsolePlatformPalette.forConsoleId(game.consoleId)
     val theme = LocalConsoleTheme.current
     val isCloud = game.romUri?.startsWith("romm://") == true
     val subtitle = buildString {
         append(style.monogram)
-        if (isGameSuspended) append(" • Paused")
         if (game.isHidden) append(" • Hidden")
         if (isCloud) append(" • Cloud")
         else if (game.isStorageOffline) append(" • SD Offline")
         if (discCount > 1) append(" • $discCount Discs")
     }
 
-    val quickRows = remember(discCount, retroArchCores.size, collections, isGameSuspended) {
+    val quickRows = remember(discCount, retroArchCores.size, collections) {
         buildGameQuickDrawerRows(
             discCount = discCount,
             hasRetroArchCores = retroArchCores.isNotEmpty(),
-            collectionIds = collections.map { it.id },
-            isSuspended = isGameSuspended
+            collectionIds = collections.map { it.id }
         )
     }
 
@@ -147,28 +143,11 @@ fun GameActionMenuDialog(
                         itemsIndexed(quickRows) { index, row ->
                             val focused = index == focusedRowIndex
                             when (row) {
-                                GameQuickDrawerRow.CloseRunningGame -> DrawerActionRow(
-                                    title = "Close Running Game",
-                                    subtitle = "Quit background emulator & end suspended session",
-                                    valuePill = "CLOSE",
-                                    accentColor = androidx.compose.ui.graphics.Color(0xFFFB7185),
-                                    focused = focused,
-                                    highlighted = true,
-                                    onClick = onCloseRunningGame
-                                )
                                 GameQuickDrawerRow.Play -> DrawerActionRow(
-                                    title = when {
-                                        isGameSuspended -> "Resume Game"
-                                        isCloud -> "Download & Play"
-                                        else -> "Play"
-                                    },
-                                    subtitle = when {
-                                        isGameSuspended -> "Jump right back into where you left off"
-                                        isCloud -> "Add ROM to Downloads queue"
-                                        else -> "Launch in selected emulator"
-                                    },
+                                    title = if (isCloud) "Download & Play" else "Play",
+                                    subtitle = if (isCloud) "Add ROM to Downloads queue" else "Launch in selected emulator",
                                     valuePill = "A",
-                                    accentColor = if (isGameSuspended) LauncherColors.StatusGreen else style.primaryAccent,
+                                    accentColor = style.primaryAccent,
                                     focused = focused,
                                     highlighted = true,
                                     onClick = onLaunch

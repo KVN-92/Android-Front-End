@@ -1,6 +1,5 @@
 package com.kvn92.androidfrontend.core.system
 
-import android.app.ActivityManager
 import android.content.ClipData
 import android.content.ComponentName
 import android.content.Context
@@ -14,7 +13,6 @@ import com.kvn92.androidfrontend.data.local.dao.EmulatorProfileDao
 import com.kvn92.androidfrontend.data.local.entity.toModel
 import com.kvn92.androidfrontend.data.model.EmulatorProfile
 import com.kvn92.androidfrontend.data.model.GameItem
-import com.kvn92.androidfrontend.data.model.SuspendedGameSession
 import com.kvn92.androidfrontend.data.remote.impl.BuiltInConsoleCatalog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -23,80 +21,21 @@ import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
-/**
- * Pure Kotlin decision rules for emulator suspend/resume vs. clean cartridge-swap switching.
- */
-object EmulatorSessionSwitchPolicy {
-    fun shouldResumeSuspendedSession(
-        suspended: SuspendedGameSession?,
-        gameId: String,
-        targetRomUri: String,
-        targetPackageName: String,
-        targetRetroArchCore: String?
-    ): Boolean {
-        if (suspended == null) return false
-        return suspended.gameId == gameId &&
-            suspended.romUri == targetRomUri &&
-            suspended.emulatorPackageName == targetPackageName &&
-            suspended.retroArchCore.orEmpty() == targetRetroArchCore.orEmpty()
-    }
-
-    fun packagesToCloseBeforeFreshLaunch(
-        trackedOpenPackages: Set<String>,
-        targetPackageName: String,
-        ownPackageName: String
-    ): Set<String> = (trackedOpenPackages + targetPackageName)
-        .filterTo(LinkedHashSet()) { it.isNotBlank() && it != ownPackageName }
-
-    fun computeFreshLaunchIntentFlags(
+object RetroArchLaunchRetryPolicy {
+    fun shouldRetryAfterWarmExit(
         strategy: String,
-        hadPreviousOpenSessionForTarget: Boolean
-    ): Int {
-        val base = Intent.FLAG_ACTIVITY_NEW_TASK or
-            Intent.FLAG_GRANT_READ_URI_PERMISSION or
-            Intent.FLAG_ACTIVITY_CLEAR_TOP
-        return if (strategy == EmulatorLaunchMeta.STRATEGY_RETROARCH) {
-            // Never set CLEAR_TASK for RetroActivityFuture: NativeActivity recreation inside
-            // a dirty Linux PID corrupts libretro C globals instead of calling System.exit(0).
-            base
-        } else if (hadPreviousOpenSessionForTarget) {
-            base or Intent.FLAG_ACTIVITY_CLEAR_TASK
-        } else {
-            base
-        }
-    }
-
-    fun computeResumeIntentFlags(): Int =
-        Intent.FLAG_ACTIVITY_NEW_TASK or
-            Intent.FLAG_ACTIVITY_SINGLE_TOP or
-            Intent.FLAG_GRANT_READ_URI_PERMISSION
-
-    fun shouldFollowThroughWarmRetroArchExit(
-        strategy: String,
-        isResume: Boolean,
+        wasHostResumedBeforeDispatch: Boolean,
         pauseCountBefore: Int,
         pauseCountAfter: Int,
-        isHostStillInForeground: Boolean
+        isHostResumedAfterSettle: Boolean
     ): Boolean = strategy == EmulatorLaunchMeta.STRATEGY_RETROARCH &&
-        !isResume &&
-        pauseCountBefore == pauseCountAfter &&
-        isHostStillInForeground
-
-    fun canResumeOnSecondHomePress(
-        suspended: SuspendedGameSession?,
-        nowEpochMs: Long,
-        minDebounceMs: Long = 400L
-    ): Boolean = suspended != null && (nowEpochMs - suspended.suspendedAtEpochMs) >= minDebounceMs
+        wasHostResumedBeforeDispatch &&
+        pauseCountAfter >= pauseCountBefore &&
+        isHostResumedAfterSettle
 }
 
 sealed interface EmulatorLaunchResult {
-    data class Launched(
-        val emulatorName: String,
-        val packageName: String,
-        val romUri: String? = null,
-        val retroArchCore: String? = null,
-        val wasResumed: Boolean = false
-    ) : EmulatorLaunchResult
+    data class Launched(val emulatorName: String, val packageName: String) : EmulatorLaunchResult
     data class OpenedAppFallback(
         val emulatorName: String,
         val packageName: String,
@@ -127,35 +66,25 @@ class EmulatorLauncher(
     private val hostPauseEpoch = AtomicInteger(0)
 
     @Volatile
+    var isLaunchHandoffInFlight: Boolean = false
+        private set
+
+    @Volatile
     private var foregroundActivityStarter: ((Intent) -> Unit)? = null
 
     @Volatile
-    private var hostForegroundChecker: () -> Boolean = { false }
+    private var hostResumedChecker: () -> Boolean = { false }
 
     fun setForegroundActivityStarter(starter: ((Intent) -> Unit)?) {
         foregroundActivityStarter = starter
     }
 
-    fun setHostForegroundChecker(checker: () -> Boolean) {
-        hostForegroundChecker = checker
+    fun setHostResumedChecker(checker: () -> Boolean) {
+        hostResumedChecker = checker
     }
 
     fun notifyHostActivityPaused() {
         hostPauseEpoch.incrementAndGet()
-    }
-
-    fun closeEmulatorPackages(packages: Collection<String>) {
-        if (packages.isEmpty()) return
-        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return
-        val ownPackage = context.packageName
-        packages.forEach { pkg ->
-            if (pkg.isNotBlank() && pkg != ownPackage) {
-                runCatching { am.killBackgroundProcesses(pkg) }
-                    .onFailure { err ->
-                        Log.w(TAG, "Failed to close background emulator $pkg: ${err.message}")
-                    }
-            }
-        }
     }
 
     fun invalidateInstalledPackageCache() {
@@ -243,12 +172,7 @@ class EmulatorLauncher(
         }
     }
 
-    suspend fun launchGame(
-        game: GameItem,
-        overrideRomUri: String? = null,
-        suspendedSession: SuspendedGameSession? = null,
-        trackedOpenPackages: Set<String> = emptySet()
-    ): EmulatorLaunchResult {
+    suspend fun launchGame(game: GameItem, overrideRomUri: String? = null): EmulatorLaunchResult {
         if (game.isStorageOffline) {
             return EmulatorLaunchResult.Failed(
                 message = "${game.displayTitle} is stored on your SD card. Insert the SD card to play.",
@@ -307,8 +231,6 @@ class EmulatorLauncher(
         } else {
             rawMeta
         }
-        val effectiveCore = meta.retroArchCore
-            ?.takeIf { it.isNotBlank() && meta.strategy == EmulatorLaunchMeta.STRATEGY_RETROARCH }
         val launchLabel = if (coreOverride != null && meta.strategy == EmulatorLaunchMeta.STRATEGY_RETROARCH) {
             "${installedProfile.displayName.substringBefore(" (")} ($coreOverride)"
         } else if (meta.strategy == EmulatorLaunchMeta.STRATEGY_RETROARCH && !installedProfile.displayName.contains("RetroArch", ignoreCase = true)) {
@@ -327,122 +249,83 @@ class EmulatorLauncher(
             )
         }
 
-        val isResume = EmulatorSessionSwitchPolicy.shouldResumeSuspendedSession(
-            suspended = suspendedSession,
-            gameId = game.id,
-            targetRomUri = romUriString,
-            targetPackageName = installedProfile.packageName,
-            targetRetroArchCore = effectiveCore
-        )
-
-        if (isResume && meta.strategy != EmulatorLaunchMeta.STRATEGY_RETROARCH) {
-            val resumeTaskIntent = runCatching {
-                packageManager.getLaunchIntentForPackage(installedProfile.packageName)
-            }.getOrNull()?.apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
-            }
-            if (resumeTaskIntent != null) {
-                val resumed = withContext(Dispatchers.Main.immediate) {
-                    runCatching { dispatchIntent(resumeTaskIntent) }
-                }
-                if (resumed.isSuccess) {
-                    return EmulatorLaunchResult.Launched(
-                        emulatorName = launchLabel,
-                        packageName = installedProfile.packageName,
-                        romUri = romUriString,
-                        retroArchCore = effectiveCore,
-                        wasResumed = true
-                    )
-                }
-            }
-        }
-
-        val hadPreviousOpenSessionForTarget =
-            installedProfile.packageName in trackedOpenPackages ||
-                suspendedSession?.emulatorPackageName == installedProfile.packageName
-
-        if (!isResume) {
-            val toClose = EmulatorSessionSwitchPolicy.packagesToCloseBeforeFreshLaunch(
-                trackedOpenPackages = trackedOpenPackages,
-                targetPackageName = installedProfile.packageName,
-                ownPackageName = context.packageName
-            )
-            closeEmulatorPackages(toClose)
-            if (hadPreviousOpenSessionForTarget) {
-                delay(140L)
-            }
-        }
-
-        val intentFlags = if (isResume) {
-            EmulatorSessionSwitchPolicy.computeResumeIntentFlags()
-        } else {
-            EmulatorSessionSwitchPolicy.computeFreshLaunchIntentFlags(
-                strategy = meta.strategy,
-                hadPreviousOpenSessionForTarget = hadPreviousOpenSessionForTarget
-            )
-        }
-
         val candidates = buildCandidateIntents(
             profile = installedProfile,
             meta = meta,
             shareableUri = resolved.shareableUri,
             rawFilePath = resolved.rawFilePath,
             romUriString = romUriString,
-            title = game.displayTitle,
-            intentFlags = intentFlags
+            title = game.displayTitle
         )
 
         val attemptDiagnostics = mutableListOf<String>()
-        for ((candidateLabel, intent) in candidates) {
-            val targetPackage = intent.component?.packageName
-                ?: intent.`package`
-                ?: installedProfile.packageName
+        isLaunchHandoffInFlight = true
+        try {
+            for ((candidateLabel, intent) in candidates) {
+                val targetPackage = intent.component?.packageName
+                    ?: intent.`package`
+                    ?: installedProfile.packageName
 
-            // Pre-verify explicit component exportability so we skip unexported activities cleanly.
-            val resolveFailure = checkIntentResolvable(intent)
-            if (resolveFailure != null) {
-                attemptDiagnostics.add("$candidateLabel: $resolveFailure")
-                continue
-            }
+                // Pre-verify explicit component exportability so we skip unexported activities cleanly.
+                val resolveFailure = checkIntentResolvable(intent)
+                if (resolveFailure != null) {
+                    attemptDiagnostics.add("$candidateLabel: $resolveFailure")
+                    continue
+                }
 
-            grantUriSafely(targetPackage, resolved.shareableUri)
-            val pauseBefore = hostPauseEpoch.get()
-            val launchAttempt = withContext(Dispatchers.Main.immediate) {
-                runCatching { dispatchIntent(intent) }
-            }
-            if (launchAttempt.isSuccess) {
-                if (meta.strategy == EmulatorLaunchMeta.STRATEGY_RETROARCH && !isResume && hostForegroundChecker()) {
-                    var waitedMs = 0
-                    while (waitedMs < 500 && hostPauseEpoch.get() == pauseBefore && hostForegroundChecker()) {
-                        delay(50L)
-                        waitedMs += 50
-                    }
-                    if (EmulatorSessionSwitchPolicy.shouldFollowThroughWarmRetroArchExit(
-                            strategy = meta.strategy,
-                            isResume = isResume,
-                            pauseCountBefore = pauseBefore,
-                            pauseCountAfter = hostPauseEpoch.get(),
-                            isHostStillInForeground = hostForegroundChecker()
-                        )
+                grantUriSafely(targetPackage, resolved.shareableUri)
+                val pauseBefore = hostPauseEpoch.get()
+                val wasHostResumedBeforeDispatch = hostResumedChecker()
+                val launchAttempt = withContext(Dispatchers.Main.immediate) {
+                    runCatching { dispatchIntent(intent) }
+                }
+                if (launchAttempt.isSuccess) {
+                    if (meta.strategy == EmulatorLaunchMeta.STRATEGY_RETROARCH &&
+                        wasHostResumedBeforeDispatch
                     ) {
-                        withContext(Dispatchers.Main.immediate) {
-                            runCatching { dispatchIntent(intent) }
+                        var waitedNoPauseMs = 0
+                        while (waitedNoPauseMs < 360 && hostPauseEpoch.get() == pauseBefore) {
+                            delay(40L)
+                            waitedNoPauseMs += 40
+                        }
+                        if (hostPauseEpoch.get() > pauseBefore) {
+                            var waitedBounceMs = 0
+                            while (waitedBounceMs < 800 && !hostResumedChecker()) {
+                                delay(40L)
+                                waitedBounceMs += 40
+                            }
+                        }
+                        if (RetroArchLaunchRetryPolicy.shouldRetryAfterWarmExit(
+                                strategy = meta.strategy,
+                                wasHostResumedBeforeDispatch = wasHostResumedBeforeDispatch,
+                                pauseCountBefore = pauseBefore,
+                                pauseCountAfter = hostPauseEpoch.get(),
+                                isHostResumedAfterSettle = hostResumedChecker()
+                            )
+                        ) {
+                            delay(160L)
+                            if (hostResumedChecker()) {
+                                grantUriSafely(targetPackage, resolved.shareableUri)
+                                val retryIntent = Intent(intent)
+                                withContext(Dispatchers.Main.immediate) {
+                                    runCatching { dispatchIntent(retryIntent) }
+                                }
+                            }
                         }
                     }
+                    return EmulatorLaunchResult.Launched(
+                        emulatorName = launchLabel,
+                        packageName = targetPackage
+                    )
+                } else {
+                    val err = launchAttempt.exceptionOrNull()
+                    val detail = "${err?.javaClass?.simpleName ?: "Error"}: ${err?.message ?: "Rejected by Android"}"
+                    Log.w(TAG, "Candidate '$candidateLabel' failed for $launchLabel: $detail")
+                    attemptDiagnostics.add("$candidateLabel: $detail")
                 }
-                return EmulatorLaunchResult.Launched(
-                    emulatorName = launchLabel,
-                    packageName = targetPackage,
-                    romUri = romUriString,
-                    retroArchCore = effectiveCore,
-                    wasResumed = isResume
-                )
-            } else {
-                val err = launchAttempt.exceptionOrNull()
-                val detail = "${err?.javaClass?.simpleName ?: "Error"}: ${err?.message ?: "Rejected by Android"}"
-                Log.w(TAG, "Candidate '$candidateLabel' failed for $launchLabel: $detail")
-                attemptDiagnostics.add("$candidateLabel: $detail")
             }
+        } finally {
+            isLaunchHandoffInFlight = false
         }
 
         val friendlyReason = buildFriendlyFailureMessage(
@@ -604,15 +487,14 @@ class EmulatorLauncher(
         shareableUri: Uri,
         rawFilePath: String?,
         romUriString: String,
-        title: String,
-        intentFlags: Int = Intent.FLAG_ACTIVITY_NEW_TASK or
-            Intent.FLAG_GRANT_READ_URI_PERMISSION or
-            Intent.FLAG_ACTIVITY_CLEAR_TOP
+        title: String
     ): List<Pair<String, Intent>> {
         val clip = runCatching {
             ClipData.newUri(context.contentResolver, title, shareableUri)
         }.getOrNull()
-        val baseFlags = intentFlags
+        val baseFlags = Intent.FLAG_ACTIVITY_NEW_TASK or
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or
+            Intent.FLAG_ACTIVITY_CLEAR_TOP
         val pkg = profile.packageName
         val uriString = shareableUri.toString()
         val pathOrUri = rawFilePath ?: uriString

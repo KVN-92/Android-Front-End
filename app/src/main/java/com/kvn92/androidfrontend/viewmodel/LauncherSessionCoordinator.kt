@@ -26,8 +26,6 @@ interface HubInputHandler {
     fun onSecondaryAction(command: ControllerCommand) {}
     fun onBack(): Boolean = false
     fun onHubActivated() {}
-    fun onReturnFromExternalAppToHome() {}
-    fun onHomePressedAtRootHub(): Boolean = false
 }
 
 /**
@@ -284,35 +282,6 @@ class LauncherSessionCoordinator(
         _homeRestoreEvents.tryEmit(reason)
     }
 
-    fun handleHomeButtonPress(wasAlreadyInLauncherForeground: Boolean, reason: String) {
-        val hasCoordinatorOverlay = _whatsNewSection.value != null ||
-            _isPermissionsChecklistOpen.value ||
-            _launchIgnition.value != null ||
-            _isSearchOverlayOpen.value ||
-            _isQuickPanelOpen.value
-        val shouldReturnToLibraryRoot = !wasAlreadyInLauncherForeground ||
-            hasCoordinatorOverlay ||
-            _activeHub.value != LauncherHub.LIBRARY
-
-        if (shouldReturnToLibraryRoot) {
-            _isQuickPanelOpen.value = false
-            _isSearchOverlayOpen.value = false
-            _isPermissionsChecklistOpen.value = false
-            _permissionsChecklistIsFirstRun.value = false
-            _whatsNewSection.value = null
-            _launchIgnition.value = null
-            _activeHub.value = LauncherHub.LIBRARY
-            handlers[LauncherHub.LIBRARY]?.onReturnFromExternalAppToHome()
-            handlers[LauncherHub.LIBRARY]?.onHubActivated()
-            _homeRestoreEvents.tryEmit(reason)
-        } else {
-            val consumed = handlers[LauncherHub.LIBRARY]?.onHomePressedAtRootHub() == true
-            if (!consumed) {
-                _homeRestoreEvents.tryEmit(reason)
-            }
-        }
-    }
-
     fun requestLaunchFocused() {
         val current = _focusedPreview.value ?: return
         if (current.canLaunch) {
@@ -404,7 +373,7 @@ class LauncherSessionCoordinator(
         if (_launchIgnition.value != null) {
             if (command == ControllerCommand.HOME) {
                 clearLaunchIgnition()
-                handleHomeButtonPress(wasAlreadyInLauncherForeground = true, reason = "Home during Launch Ignition")
+                requestHomeRestore("Home during Launch Ignition")
             }
             return
         }
@@ -414,7 +383,7 @@ class LauncherSessionCoordinator(
                 ControllerCommand.BACK -> closeSearchOverlay()
                 ControllerCommand.HOME -> {
                     haptics.confirm()
-                    handleHomeButtonPress(wasAlreadyInLauncherForeground = true, reason = "Home from Search")
+                    requestHomeRestore("Home from Search")
                 }
                 ControllerCommand.MOVE_UP,
                 ControllerCommand.RIGHT_STICK_UP -> {
@@ -446,7 +415,7 @@ class LauncherSessionCoordinator(
 
         if (command == ControllerCommand.HOME) {
             haptics.confirm()
-            handleHomeButtonPress(wasAlreadyInLauncherForeground = true, reason = "Virtual/Hardware Home")
+            requestHomeRestore("Virtual/Hardware Home")
             return
         }
 

@@ -152,8 +152,6 @@ fun PrimaryLauncherSurface(
     onOpenSystemSettings: () -> Unit,
     onLibraryConsoleClick: (Int) -> Unit,
     onLibraryContinueGameClick: (Int) -> Unit = {},
-    onLibraryResumeSuspendedClick: () -> Unit = {},
-    onLibraryCloseSuspendedClick: () -> Unit = {},
     onLibrarySurpriseMeClick: () -> Unit = {},
     onLibrarySmartCollectionClick: (SmartCollectionType) -> Unit = {},
     onLibraryCustomCollectionClick: (Int) -> Unit = {},
@@ -176,7 +174,6 @@ fun PrimaryLauncherSurface(
     onLibraryBatchScrapeArt: () -> Unit = {},
     onLibraryBatchAddToCollection: (String) -> Unit = {},
     onGameMenuLaunch: (GameItem) -> Unit = {},
-    onGameMenuCloseRunningGame: () -> Unit = {},
     onGameMenuChooseDisc: (GameItem) -> Unit = {},
     onGameMenuToggleFavorite: (GameItem) -> Unit = {},
     onGameMenuSetPlayStatus: (gameId: String, status: GamePlayStatus) -> Unit = { _, _ -> },
@@ -251,6 +248,8 @@ fun PrimaryLauncherSurface(
     onSettingsSelectCategory: (SettingsCategory, Boolean) -> Unit = { _, _ -> },
     onSettingsStepRow: (SettingsRow, Boolean) -> Unit = { _, _ -> },
     onResetCustomFolder: (SettingsRow) -> Unit = {},
+    onConfirmFolderReset: () -> Unit = {},
+    onDismissFolderReset: () -> Unit = {},
     onCycleEmulator: (String) -> Unit,
     onCycleEmulatorDirection: (String, Boolean) -> Unit = { consoleId, _ -> onCycleEmulator(consoleId) },
     onSelectEmulatorFilterTab: (EmulatorFilterTab) -> Unit = {},
@@ -345,7 +344,7 @@ fun PrimaryLauncherSurface(
         libraryUiState.actionMenuGame != null -> "gdrawer:${libraryUiState.actionDrawerTab.name}:${libraryUiState.actionDrawerFocusedIndex}"
         appsUiState.actionMenuApp != null -> "adrawer:${appsUiState.actionDrawerTab.name}:${appsUiState.actionMenuFocusedIndex}"
         isQuickPanelOpen -> "blade:${leftBladeTab.name}:${if (leftBladeTab == LeftBladeTab.PAGES) leftBladePageFocusedIndex else quickPanelFocusedIndex}"
-        activeHub == LauncherHub.LIBRARY -> "lib:${libraryUiState.landingSection.name}:${libraryUiState.suspendedSession?.gameId}:${libraryUiState.focusedContinueIndex}:${libraryUiState.focusedCollectionIndex}:${libraryUiState.selectedConsole?.id}:${libraryUiState.focusedIndex}:${libraryUiState.alphabetBar.isFocused}"
+        activeHub == LauncherHub.LIBRARY -> "lib:${libraryUiState.landingSection.name}:${libraryUiState.focusedContinueIndex}:${libraryUiState.focusedCollectionIndex}:${libraryUiState.selectedConsole?.id}:${libraryUiState.focusedIndex}:${libraryUiState.alphabetBar.isFocused}"
         activeHub == LauncherHub.APPS -> "apps:${appsUiState.activeFilter}:${appsUiState.focusedIndex}:${appsUiState.alphabetBar.isFocused}"
         activeHub == LauncherHub.ROMM -> "romm:${rommUiState.focusedIndex}:${rommUiState.alphabetBar.isFocused}"
         activeHub == LauncherHub.RETRO_ACHIEVEMENTS -> "ra:${raUiState.selectedGame?.gameId}:${raUiState.focusedIndex}:${raUiState.checklistFilter.name}:${raUiState.checklistFocusedIndex}"
@@ -584,8 +583,6 @@ fun PrimaryLauncherSurface(
                             uiState = libraryUiState,
                             onConsoleClick = onLibraryConsoleClick,
                             onContinueGameClick = onLibraryContinueGameClick,
-                            onResumeSuspendedClick = onLibraryResumeSuspendedClick,
-                            onCloseSuspendedClick = onLibraryCloseSuspendedClick,
                             onSurpriseMeClick = onLibrarySurpriseMeClick,
                             onSmartCollectionClick = onLibrarySmartCollectionClick,
                             onCustomCollectionClick = onLibraryCustomCollectionClick,
@@ -669,6 +666,8 @@ fun PrimaryLauncherSurface(
                             onSelectCategory = onSettingsSelectCategory,
                             onStepRow = onSettingsStepRow,
                             onResetCustomFolder = onResetCustomFolder,
+                            onConfirmFolderReset = onConfirmFolderReset,
+                            onDismissFolderReset = onDismissFolderReset,
                             onCycleEmulator = onCycleEmulator,
                             onCycleEmulatorDirection = onCycleEmulatorDirection,
                             onSelectEmulatorFilterTab = onSelectEmulatorFilterTab,
@@ -863,9 +862,7 @@ fun PrimaryLauncherSurface(
                         onDismissTextEdit = onGameDismissTextEdit,
                         raVerification = libraryUiState.raVerificationByGameId[menuGame.id],
                         onOpenSupportedFiles = onLibraryOpenSupportedFiles,
-                        showScrim = false,
-                        isGameSuspended = libraryUiState.suspendedSession?.gameId == menuGame.id,
-                        onCloseRunningGame = onGameMenuCloseRunningGame
+                        showScrim = false
                     )
                 }
             }
@@ -1060,13 +1057,6 @@ private fun resolveFloatingPrompts(
                 "B" to "Back",
                 "A" to "Play"
             )
-            libraryUiState.landingSection == LibraryLandingSection.SUSPENDED_GAME -> mapOf(
-                "L3" to "Search",
-                "START" to "Guide",
-                "Y" to "Options",
-                "X" to "Close",
-                "A" to "Resume"
-            )
             libraryUiState.landingSection == LibraryLandingSection.CONTINUE_PLAYING -> mapOf(
                 "L3" to "Search",
                 "START" to "Guide",
@@ -1133,11 +1123,14 @@ private fun resolveFloatingPrompts(
                 "A" to "Enter"
             )
         } else {
-            mapOf(
-                "START" to "Guide",
-                "B" to "Categories",
-                "A" to "Change"
-            )
+            buildMap {
+                put("START", "Guide")
+                if (settingsUiState.hasFocusedCustomFolderOverride) {
+                    put("X", "Reset")
+                }
+                put("B", "Categories")
+                put("A", "Change")
+            }
         }
     }
     return FloatingPromptOrder.orderPrompts(actions)
@@ -1162,10 +1155,6 @@ private fun resolveActiveAtmosphere(
                 val game = libraryUiState.gamesInConsole.getOrNull(libraryUiState.focusedIndex)
                 val art = game?.heroArtUrl ?: game?.boxArtUrl
                 art to ConsolePlatformPalette.forConsoleId(game?.consoleId)
-            }
-            libraryUiState.landingSection == LibraryLandingSection.SUSPENDED_GAME -> {
-                val suspended = libraryUiState.suspendedSession
-                suspended?.artUrl to ConsolePlatformPalette.forConsoleId(suspended?.consoleId)
             }
             libraryUiState.landingSection == LibraryLandingSection.CONTINUE_PLAYING -> {
                 val game = libraryUiState.continuePlayingGames.getOrNull(libraryUiState.focusedContinueIndex)

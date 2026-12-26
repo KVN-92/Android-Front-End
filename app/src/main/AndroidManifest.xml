@@ -7,9 +7,6 @@
         android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
 
-    <!-- Cleanly close backgrounded emulators when switching games or closing a suspended game (install-time normal permission) -->
-    <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
-
     <!-- Prepared for Pass 2 GitHub Releases self-updater -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 

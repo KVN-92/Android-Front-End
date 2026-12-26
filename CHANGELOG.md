@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [v0.1.0-alpha.24] - 2026-12-26
+
+- **Removed background emulator closing, Shizuku integration, and Home suspend/resume:** Removed Shizuku, Enhanced Device Access, automatic/manual background emulator closing, the **Suspended Game** card, **PAUSED** badges, and **Close Running Game** so game launching stays simple and standard on Android.
+- **Fixed alternating 2nd-attempt RetroArch launches:** When switching games while RetroArch 1.22 is already open in the background and it exits and bounces back to the launcher, the new game now automatically cold-boots on the same press instead of failing until the 3rd try.
+- **Safer custom folder reset in Settings:** Pressing **Left** on a custom folder row no longer resets it by accident. Press **X** (or tap the **X Reset** pill) to open a confirmation dialog that defaults to **Cancel**.
+
 ## [v0.1.0-alpha.23] - 2026-12-25
 
 - **First-try emulator game switching:** Automatically closes tracked background emulators before launching a different game (using Android's normal install-time background-close permission — zero manual user toggles required), keeps RetroArch's native process safe by omitting `CLEAR_TASK`, and automatically follows through on the same press if device firmware blocks background closing and RetroArch triggers its internal warm self-exit.

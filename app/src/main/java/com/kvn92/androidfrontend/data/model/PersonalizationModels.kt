@@ -252,27 +252,9 @@ object GamesGridLayoutMath {
 }
 
 /**
- * Snapshot of a game suspended when returning to Home from an active emulator session.
- */
-data class SuspendedGameSession(
-    val gameId: String,
-    val gameTitle: String,
-    val consoleId: String,
-    val romUri: String,
-    val emulatorPackageName: String,
-    val emulatorLabel: String,
-    val retroArchCore: String? = null,
-    val artUrl: String? = null,
-    val clearLogoUrl: String? = null,
-    val suspendedAtEpochMs: Long = 0L,
-    val sessionElapsedMs: Long = 0L
-)
-
-/**
  * Top-level navigable sections on the Library landing view.
  */
 enum class LibraryLandingSection {
-    SUSPENDED_GAME,
     CONTINUE_PLAYING,
     COLLECTIONS,
     CONSOLE_DECKS
@@ -438,7 +420,6 @@ val CREATE_COLLECTION_PRESETS: List<String> = listOf(
  * ViewModel controller navigation and Compose rendering can never drift apart.
  */
 sealed interface GameQuickDrawerRow {
-    data object CloseRunningGame : GameQuickDrawerRow
     data object Play : GameQuickDrawerRow
     data object ChooseDisc : GameQuickDrawerRow
     data object Favorite : GameQuickDrawerRow
@@ -453,10 +434,8 @@ sealed interface GameQuickDrawerRow {
 fun buildGameQuickDrawerRows(
     discCount: Int,
     hasRetroArchCores: Boolean,
-    collectionIds: List<String>,
-    isSuspended: Boolean = false
+    collectionIds: List<String>
 ): List<GameQuickDrawerRow> = buildList {
-    if (isSuspended) add(GameQuickDrawerRow.CloseRunningGame)
     add(GameQuickDrawerRow.Play)
     if (discCount > 1) add(GameQuickDrawerRow.ChooseDisc)
     add(GameQuickDrawerRow.Favorite)
