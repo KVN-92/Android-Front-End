@@ -1765,7 +1765,22 @@ class SettingsViewModel(
                 return@launch
             }
             _uiState.update { it.copy(rommStatus = "Testing connection...") }
-            rommClient.ping()
+            val pingResult = rommClient.ping()
+            val normalizedInput = com.kvn92.androidfrontend.data.remote.impl.RommJsonParser.normalizeBaseUrl(trimmedUrl)
+            val resolvedUrl = rommClient.resolvedBaseUrl()
+            val schemeSwitched = !com.kvn92.androidfrontend.data.remote.impl.RommJsonParser.hasExplicitScheme(trimmedUrl) &&
+                resolvedUrl.isNotBlank() &&
+                resolvedUrl != normalizedInput
+            if (schemeSwitched) {
+                preferencesDataSource.setRommConfig(
+                    baseUrl = resolvedUrl,
+                    username = trimmedUser,
+                    password = password,
+                    apiToken = trimmedToken,
+                    authMode = authMode
+                )
+            }
+            pingResult
                 .onSuccess {
                     _uiState.update { it.copy(rommStatus = "Connected — syncing library...") }
                     coordinator.postMessage("Connected to RomM server! Syncing library...")
@@ -2616,9 +2631,13 @@ class SettingsViewModel(
 
     fun openWhatsNew() {
         val markdown = changelogProvider()
-        val section = ChangelogParser.findSectionForVersion(markdown, BuildConfig.VERSION_NAME)
-        if (section != null) {
-            coordinator.showWhatsNew(section)
+        val digest = ChangelogParser.buildSummaryDigest(
+            markdown = markdown,
+            currentVersionName = BuildConfig.VERSION_NAME,
+            isPostUpdate = false
+        )
+        if (digest != null) {
+            coordinator.showWhatsNew(digest, initialTab = WhatsNewTab.SUMMARY)
         } else {
             coordinator.postMessage("No changelog notes found for v${BuildConfig.VERSION_NAME}.")
         }
@@ -2765,7 +2784,7 @@ class SettingsViewModel(
                     "Using app-private cache until storage access is granted or a custom folder is chosen."
             }
             SettingsRow.EMULATOR_PROFILES -> "Choose which installed emulator launches each console platform."
-            SettingsRow.ROMM_SERVER -> state.preferences.rommBaseUrl.ifBlank { "Enter your self-hosted RomM URL and sign in with username/password or API token." }
+            SettingsRow.ROMM_SERVER -> state.preferences.rommBaseUrl.ifBlank { "Enter your RomM IP (e.g. 192.168.1.50:8080) or URL and sign in." }
             SettingsRow.RETRO_ACHIEVEMENTS -> state.raStatus.ifBlank { "Sign in with your RetroAchievements username and Web API key." }
             SettingsRow.SCRAPE_ARTWORK -> "Open the cancellable bulk artwork queue for box art, hero banners, clear logos, screenshots, and details."
             SettingsRow.SCREENSCRAPER_ACCOUNT -> if (

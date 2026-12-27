@@ -88,6 +88,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -134,7 +135,9 @@ import com.kvn92.androidfrontend.ui.components.SaveFoldersModal
 import com.kvn92.androidfrontend.ui.components.ScraperQueueModal
 import com.kvn92.androidfrontend.ui.components.SlidingCenterRailRowLayout
 import com.kvn92.androidfrontend.ui.components.StylizedPageTitle
+import com.kvn92.androidfrontend.ui.components.XboxCurvedBladeShape
 import com.kvn92.androidfrontend.ui.components.consoleClickable
+import com.kvn92.androidfrontend.ui.components.drawRightCurvedHighlight
 import com.kvn92.androidfrontend.ui.theme.CollectorDisplayFontFamily
 import com.kvn92.androidfrontend.ui.theme.CollectorHudMonoFontFamily
 import com.kvn92.androidfrontend.ui.theme.ConsolePlatformPalette
@@ -324,10 +327,28 @@ fun SettingsScreen(
                     animationSpec = tween(durationMillis = animDurationMs, easing = FastOutSlowInEasing),
                     label = "settingsRailWidth"
                 )
-                val dividerColor = if (isOled) {
-                    LauncherColors.TextPrimary.copy(alpha = 0.48f)
-                } else {
-                    LauncherColors.TextPrimary.copy(alpha = 0.40f)
+                val railCurveShape = remember { XboxCurvedBladeShape(rightCurveDepthDp = 14.dp) }
+                val railEdgeFocus by animateFloatAsState(
+                    targetValue = if (isRailExpanded) 1f else 0f,
+                    animationSpec = tween(durationMillis = animDurationMs, easing = FastOutSlowInEasing),
+                    label = "settingsRailEdgeFocus"
+                )
+                val railSurfaceBrush = remember(theme.glassSurfaceStrong, isOled) {
+                    if (isOled) {
+                        Brush.horizontalGradient(
+                            listOf(
+                                Color(0xFF000000).copy(alpha = 0.72f),
+                                Color(0xFF06090F).copy(alpha = 0.56f)
+                            )
+                        )
+                    } else {
+                        Brush.horizontalGradient(
+                            listOf(
+                                theme.glassSurfaceStrong.copy(alpha = 0.62f),
+                                theme.glassSurfaceStrong.copy(alpha = 0.34f)
+                            )
+                        )
+                    }
                 }
 
                 val railScrollState = rememberScrollState()
@@ -346,12 +367,23 @@ fun SettingsScreen(
                     }
                 }
                 Row(modifier = Modifier.fillMaxSize()) {
-                    // Left Categories Rail: vertically centered when all 10 fit, auto-scrolls on shorter displays
+                    // Left Categories Rail: blade-style slight curved border, vertically centered when all 10 fit
                     Box(
                         modifier = Modifier
                             .width(railWidth)
                             .fillMaxHeight()
+                            .clip(railCurveShape)
+                            .background(railSurfaceBrush)
+                            .drawWithContent {
+                                drawContent()
+                                drawRightCurvedHighlight(
+                                    curveDepthPx = 14.dp.toPx(),
+                                    color = accent.copy(alpha = 0.42f + 0.46f * railEdgeFocus),
+                                    strokeWidthPx = (1.1.dp + 0.75.dp * railEdgeFocus).toPx()
+                                )
+                            }
                             .onGloballyPositioned { railViewportHeightPx = it.size.height }
+                            .testTag("settings_rail_divider")
                     ) {
                         Column(
                             modifier = Modifier
@@ -461,7 +493,7 @@ fun SettingsScreen(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .graphicsLayer { alpha = expandedContentAlpha }
-                                                .padding(start = 14.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
+                                                .padding(start = 14.dp, end = 18.dp, top = 4.dp, bottom = 4.dp),
                                             trailingGap = 6.dp,
                                             mainContent = {
                                                 Row(
@@ -518,7 +550,7 @@ fun SettingsScreen(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .graphicsLayer { alpha = collapsedIconAlpha }
-                                                .padding(vertical = 4.dp),
+                                                .padding(end = 5.dp, top = 4.dp, bottom = 4.dp),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Icon(
@@ -556,21 +588,14 @@ fun SettingsScreen(
                             ConsoleScrollStateScrollbar(
                                 state = railScrollState,
                                 accentColor = accent,
-                                modifier = Modifier.align(Alignment.CenterEnd)
+                                modifier = Modifier
+                                    .align(Alignment.CenterEnd)
+                                    .padding(end = 14.dp)
                             )
                         }
                     }
 
-                    // Crisp 2dp Solid High-Contrast Dividing Edge spanning down to bottom screen edge
-                    Box(
-                        modifier = Modifier
-                            .width(2.dp)
-                            .fillMaxHeight()
-                            .background(dividerColor)
-                            .testTag("settings_rail_divider")
-                    )
-
-                    // Right Content Pane (flush against the 2dp rail divider, slim expandable rows + 152dp aligned control boxes)
+                    // Right Content Pane (sits cleanly beside the curved rail border, slim expandable rows + 152dp aligned control boxes)
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -1561,7 +1586,7 @@ private fun describeSettingsRow(row: SettingsRow, uiState: SettingsUiState): Tri
     SettingsRow.ROMM_SERVER -> Triple(
         if (uiState.preferences.rommBaseUrl.isNotBlank()) "Configured" else "Configure",
         uiState.preferences.rommBaseUrl.ifBlank {
-            "Connect your self-hosted RomM server using username/password or an optional Client API Token to browse and download cloud ROMs."
+            "Enter your RomM IP (e.g. 192.168.1.50:8080) or URL and sign in."
         },
         uiState.preferences.rommBaseUrl.isNotBlank()
     )

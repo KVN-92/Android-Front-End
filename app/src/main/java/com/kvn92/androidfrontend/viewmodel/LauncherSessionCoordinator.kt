@@ -4,7 +4,8 @@ import com.kvn92.androidfrontend.core.input.ControllerCommand
 import com.kvn92.androidfrontend.core.input.ControllerInputRouter
 import com.kvn92.androidfrontend.core.input.HapticFeedbackController
 import com.kvn92.androidfrontend.core.system.AndroidSystemBridge
-import com.kvn92.androidfrontend.core.system.ChangelogSection
+import com.kvn92.androidfrontend.core.system.ChangelogParser
+import com.kvn92.androidfrontend.core.system.ReleaseSummaryDigest
 import com.kvn92.androidfrontend.data.model.CompanionTab
 import com.kvn92.androidfrontend.data.model.FocusedItemPreview
 import com.kvn92.androidfrontend.data.model.LaunchIgnitionState
@@ -20,6 +21,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+
+enum class WhatsNewTab {
+    SUMMARY,
+    FULL
+}
 
 interface HubInputHandler {
     fun onDirectionOrConfirm(command: ControllerCommand)
@@ -213,8 +219,17 @@ class LauncherSessionCoordinator(
     private val _focusedPreview = MutableStateFlow<FocusedItemPreview?>(null)
     val focusedPreview: StateFlow<FocusedItemPreview?> = _focusedPreview.asStateFlow()
 
-    private val _whatsNewSection = MutableStateFlow<ChangelogSection?>(null)
-    val whatsNewSection: StateFlow<ChangelogSection?> = _whatsNewSection.asStateFlow()
+    private val _whatsNewDigest = MutableStateFlow<ReleaseSummaryDigest?>(null)
+    val whatsNewDigest: StateFlow<ReleaseSummaryDigest?> = _whatsNewDigest.asStateFlow()
+
+    private val _whatsNewTab = MutableStateFlow(WhatsNewTab.SUMMARY)
+    val whatsNewTab: StateFlow<WhatsNewTab> = _whatsNewTab.asStateFlow()
+
+    private val _whatsNewHistoryIndex = MutableStateFlow(0)
+    val whatsNewHistoryIndex: StateFlow<Int> = _whatsNewHistoryIndex.asStateFlow()
+
+    private val _whatsNewLightboxIndex = MutableStateFlow<Int?>(null)
+    val whatsNewLightboxIndex: StateFlow<Int?> = _whatsNewLightboxIndex.asStateFlow()
 
     private val _whatsNewDismissedEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
     val whatsNewDismissedEvents: SharedFlow<Unit> = _whatsNewDismissedEvents.asSharedFlow()
@@ -466,16 +481,89 @@ class LauncherSessionCoordinator(
         _stepFocusedSettingEvents.tryEmit(forward)
     }
 
-    fun showWhatsNew(section: ChangelogSection) {
+    fun showWhatsNew(
+        digest: ReleaseSummaryDigest,
+        initialTab: WhatsNewTab = WhatsNewTab.SUMMARY
+    ) {
         _isQuickPanelOpen.value = false
         _isSearchOverlayOpen.value = false
-        _whatsNewSection.value = section
+        _whatsNewTab.value = initialTab
+        _whatsNewHistoryIndex.value = 0
+        _whatsNewLightboxIndex.value = null
+        _whatsNewDigest.value = digest
+    }
+
+    fun selectWhatsNewTab(tab: WhatsNewTab) {
+        if (_whatsNewTab.value != tab) {
+            _whatsNewTab.value = tab
+            _whatsNewLightboxIndex.value = null
+            haptics.tick()
+        }
+    }
+
+    fun selectWhatsNewHistoryIndex(index: Int) {
+        val digest = _whatsNewDigest.value ?: return
+        val maxIdx = maxHistoryChipIndex(digest)
+        val clamped = index.coerceIn(0, maxIdx)
+        if (_whatsNewHistoryIndex.value != clamped) {
+            _whatsNewHistoryIndex.value = clamped
+            _whatsNewLightboxIndex.value = null
+            haptics.tick()
+        }
+    }
+
+    fun openWhatsNewLightbox(index: Int = 0) {
+        val digest = _whatsNewDigest.value ?: return
+        val shots = ChangelogParser.screenshotsForView(
+            digest = digest,
+            isFullTab = _whatsNewTab.value == WhatsNewTab.FULL,
+            historyChipIndex = _whatsNewHistoryIndex.value
+        )
+        if (shots.isEmpty()) return
+        _whatsNewLightboxIndex.value = index.coerceIn(0, shots.lastIndex)
+        haptics.confirm()
+    }
+
+    fun closeWhatsNewLightbox() {
+        if (_whatsNewLightboxIndex.value == null) return
+        _whatsNewLightboxIndex.value = null
+        haptics.back()
+    }
+
+    fun stepWhatsNewLightbox(delta: Int) {
+        val digest = _whatsNewDigest.value ?: return
+        val current = _whatsNewLightboxIndex.value ?: return
+        val shots = ChangelogParser.screenshotsForView(
+            digest = digest,
+            isFullTab = _whatsNewTab.value == WhatsNewTab.FULL,
+            historyChipIndex = _whatsNewHistoryIndex.value
+        )
+        if (shots.isEmpty()) {
+            _whatsNewLightboxIndex.value = null
+            return
+        }
+        val next = (current + delta).coerceIn(0, shots.lastIndex)
+        if (next != current) {
+            _whatsNewLightboxIndex.value = next
+            haptics.tick()
+        } else {
+            haptics.boundaryThud()
+        }
     }
 
     fun dismissWhatsNew() {
-        if (_whatsNewSection.value == null) return
-        _whatsNewSection.value = null
+        if (_whatsNewDigest.value == null) return
+        _whatsNewDigest.value = null
+        _whatsNewTab.value = WhatsNewTab.SUMMARY
+        _whatsNewHistoryIndex.value = 0
+        _whatsNewLightboxIndex.value = null
         _whatsNewDismissedEvents.tryEmit(Unit)
+    }
+
+    private fun maxHistoryChipIndex(digest: ReleaseSummaryDigest): Int {
+        val extraAllNewChip = if (digest.isPostUpdate && digest.includedVersionCount > 1) 1 else 0
+        val totalChips = extraAllNewChip + digest.historySections.size
+        return (totalChips - 1).coerceAtLeast(0)
     }
 
     fun updateVisiblePermissions(ids: List<LauncherPermissionId>) {
@@ -524,7 +612,23 @@ class LauncherSessionCoordinator(
             return
         }
 
-        if (_whatsNewSection.value != null) {
+        val activeDigest = _whatsNewDigest.value
+        if (activeDigest != null) {
+            if (_whatsNewLightboxIndex.value != null) {
+                when (command) {
+                    ControllerCommand.PREV_HUB,
+                    ControllerCommand.MOVE_LEFT,
+                    ControllerCommand.RIGHT_STICK_LEFT -> stepWhatsNewLightbox(-1)
+                    ControllerCommand.NEXT_HUB,
+                    ControllerCommand.MOVE_RIGHT,
+                    ControllerCommand.RIGHT_STICK_RIGHT -> stepWhatsNewLightbox(1)
+                    ControllerCommand.BACK,
+                    ControllerCommand.CONFIRM,
+                    ControllerCommand.ACTION_X -> closeWhatsNewLightbox()
+                    else -> Unit
+                }
+                return
+            }
             when (command) {
                 ControllerCommand.MOVE_UP,
                 ControllerCommand.RIGHT_STICK_UP -> {
@@ -535,6 +639,70 @@ class LauncherSessionCoordinator(
                 ControllerCommand.RIGHT_STICK_DOWN -> {
                     haptics.tick()
                     _whatsNewScrollEvents.tryEmit(1)
+                }
+                ControllerCommand.PREV_HUB,
+                ControllerCommand.MOVE_LEFT,
+                ControllerCommand.RIGHT_STICK_LEFT -> {
+                    if (_whatsNewTab.value != WhatsNewTab.SUMMARY) {
+                        _whatsNewTab.value = WhatsNewTab.SUMMARY
+                        _whatsNewLightboxIndex.value = null
+                        haptics.tick()
+                    } else {
+                        haptics.boundaryThud()
+                    }
+                }
+                ControllerCommand.NEXT_HUB,
+                ControllerCommand.MOVE_RIGHT,
+                ControllerCommand.RIGHT_STICK_RIGHT -> {
+                    if (_whatsNewTab.value != WhatsNewTab.FULL) {
+                        _whatsNewTab.value = WhatsNewTab.FULL
+                        _whatsNewLightboxIndex.value = null
+                        haptics.tick()
+                    } else {
+                        haptics.boundaryThud()
+                    }
+                }
+                ControllerCommand.TRIGGER_L2 -> {
+                    val maxIdx = maxHistoryChipIndex(activeDigest)
+                    if (_whatsNewTab.value == WhatsNewTab.FULL && maxIdx > 0) {
+                        val next = _whatsNewHistoryIndex.value - 1
+                        if (next >= 0) {
+                            _whatsNewHistoryIndex.value = next
+                            _whatsNewLightboxIndex.value = null
+                            haptics.tick()
+                        } else {
+                            haptics.boundaryThud()
+                        }
+                    } else {
+                        haptics.boundaryThud()
+                    }
+                }
+                ControllerCommand.TRIGGER_R2 -> {
+                    val maxIdx = maxHistoryChipIndex(activeDigest)
+                    if (_whatsNewTab.value == WhatsNewTab.FULL && maxIdx > 0) {
+                        val next = _whatsNewHistoryIndex.value + 1
+                        if (next <= maxIdx) {
+                            _whatsNewHistoryIndex.value = next
+                            _whatsNewLightboxIndex.value = null
+                            haptics.tick()
+                        } else {
+                            haptics.boundaryThud()
+                        }
+                    } else {
+                        haptics.boundaryThud()
+                    }
+                }
+                ControllerCommand.ACTION_X -> {
+                    val shots = ChangelogParser.screenshotsForView(
+                        digest = activeDigest,
+                        isFullTab = _whatsNewTab.value == WhatsNewTab.FULL,
+                        historyChipIndex = _whatsNewHistoryIndex.value
+                    )
+                    if (shots.isNotEmpty()) {
+                        openWhatsNewLightbox(0)
+                    } else {
+                        haptics.boundaryThud()
+                    }
                 }
                 ControllerCommand.CONFIRM -> {
                     haptics.confirm()

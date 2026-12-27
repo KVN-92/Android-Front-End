@@ -31,7 +31,10 @@ fun BoundPrimarySurface(
     val leftBladeTab by container.sessionCoordinator.leftBladeTab.collectAsStateWithLifecycle()
     val leftBladePageFocus by container.sessionCoordinator.leftBladePageFocusedIndex.collectAsStateWithLifecycle()
     val quickPanelFocus by container.sessionCoordinator.quickPanelFocusedIndex.collectAsStateWithLifecycle()
-    val whatsNewSection by container.sessionCoordinator.whatsNewSection.collectAsStateWithLifecycle()
+    val whatsNewDigest by container.sessionCoordinator.whatsNewDigest.collectAsStateWithLifecycle()
+    val whatsNewTab by container.sessionCoordinator.whatsNewTab.collectAsStateWithLifecycle()
+    val whatsNewHistoryIndex by container.sessionCoordinator.whatsNewHistoryIndex.collectAsStateWithLifecycle()
+    val whatsNewLightboxIndex by container.sessionCoordinator.whatsNewLightboxIndex.collectAsStateWithLifecycle()
     val isPermissionsChecklistOpen by container.sessionCoordinator.isPermissionsChecklistOpen.collectAsStateWithLifecycle()
     val permissionsChecklistIsFirstRun by container.sessionCoordinator.permissionsChecklistIsFirstRun.collectAsStateWithLifecycle()
     val permissionsChecklistFocus by container.sessionCoordinator.permissionsChecklistFocusedIndex.collectAsStateWithLifecycle()
@@ -58,7 +61,10 @@ fun BoundPrimarySurface(
             leftBladeTab = leftBladeTab,
             leftBladePageFocusedIndex = leftBladePageFocus,
             quickPanelFocusedIndex = quickPanelFocus,
-            whatsNewSection = whatsNewSection,
+            whatsNewDigest = whatsNewDigest,
+            whatsNewTab = whatsNewTab,
+            whatsNewHistoryIndex = whatsNewHistoryIndex,
+            whatsNewLightboxIndex = whatsNewLightboxIndex,
             isPermissionsChecklistOpen = isPermissionsChecklistOpen,
             permissionsChecklistIsFirstRun = permissionsChecklistIsFirstRun,
             permissionsChecklistFocusedIndex = permissionsChecklistFocus,
@@ -90,6 +96,11 @@ fun BoundPrimarySurface(
             onOpenQuickPanel = container.sessionCoordinator::toggleQuickPanel,
             onDismissQuickPanel = { container.sessionCoordinator.setQuickPanelOpen(false) },
             onToggleAppsFilter = container.sessionCoordinator::requestToggleAppsFilter,
+            onSelectWhatsNewTab = container.sessionCoordinator::selectWhatsNewTab,
+            onSelectWhatsNewHistoryIndex = container.sessionCoordinator::selectWhatsNewHistoryIndex,
+            onOpenWhatsNewLightbox = container.sessionCoordinator::openWhatsNewLightbox,
+            onCloseWhatsNewLightbox = container.sessionCoordinator::closeWhatsNewLightbox,
+            onStepWhatsNewLightbox = container.sessionCoordinator::stepWhatsNewLightbox,
             onDismissWhatsNew = container::dismissWhatsNew,
             onOpenWifi = { container.systemBridge.openWifiPanel() },
             onOpenBluetooth = {

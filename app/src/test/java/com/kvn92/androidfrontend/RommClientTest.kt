@@ -14,7 +14,8 @@ class RommClientTest {
     @Test
     fun normalizesUrlsAndResolvesRelativeCovers() {
         assertEquals("https://romm.example.com", RommJsonParser.normalizeBaseUrl("  romm.example.com/  "))
-        assertEquals("http://192.168.1.10:8080", RommJsonParser.normalizeBaseUrl("http://192.168.1.10:8080/"))
+        assertEquals("http://192.168.1.10:8080", RommJsonParser.normalizeBaseUrl("HTTP://192.168.1.10:8080/"))
+        assertEquals("https://192.168.1.50:8080", RommJsonParser.normalizeBaseUrl("https://192.168.1.50:8080/"))
         assertEquals("", RommJsonParser.normalizeBaseUrl("   "))
 
         assertEquals(
@@ -22,10 +23,43 @@ class RommClientTest {
             RommJsonParser.resolveAssetUrl("https://romm.example.com/", "/assets/covers/12.jpg")
         )
         assertEquals(
+            "http://192.168.1.50:8080/assets/covers/12.jpg",
+            RommJsonParser.resolveAssetUrl("192.168.1.50:8080", "/assets/covers/12.jpg")
+        )
+        assertEquals(
             "https://cdn.example.com/cover.png",
             RommJsonParser.resolveAssetUrl("https://romm.example.com", "https://cdn.example.com/cover.png")
         )
         assertNull(RommJsonParser.resolveAssetUrl("https://romm.example.com", ""))
+    }
+
+    @Test
+    fun normalizesPureIpAndLocalAddressesWithoutScheme() {
+        // Pure IPv4 + port / no port / HTTPS ports
+        assertEquals("http://192.168.1.50:8080", RommJsonParser.normalizeBaseUrl("192.168.1.50:8080"))
+        assertEquals("http://10.0.0.12:3000", RommJsonParser.normalizeBaseUrl("  10.0.0.12:3000/  "))
+        assertEquals("http://192.168.1.50", RommJsonParser.normalizeBaseUrl("192.168.1.50"))
+        assertEquals("http://192.168.1.50:80", RommJsonParser.normalizeBaseUrl("192.168.1.50:80"))
+        assertEquals("https://192.168.1.50:443", RommJsonParser.normalizeBaseUrl("192.168.1.50:443"))
+        assertEquals("https://192.168.1.50:8443", RommJsonParser.normalizeBaseUrl("192.168.1.50:8443"))
+
+        // Localhost, single-label, LAN suffix, IPv6, and domain with custom port
+        assertEquals("http://localhost:8080", RommJsonParser.normalizeBaseUrl("localhost:8080"))
+        assertEquals("http://romm.local:8080", RommJsonParser.normalizeBaseUrl("romm.local:8080"))
+        assertEquals("http://nas:8080", RommJsonParser.normalizeBaseUrl("nas:8080"))
+        assertEquals("http://[::1]:8080", RommJsonParser.normalizeBaseUrl("[::1]:8080"))
+        assertEquals("http://romm.example.com:8080", RommJsonParser.normalizeBaseUrl("romm.example.com:8080"))
+
+        // Helper edge cases
+        assertEquals(true, RommJsonParser.hasExplicitScheme("http://192.168.1.50:8080"))
+        assertEquals(true, RommJsonParser.hasExplicitScheme("HTTPS://romm.example.com"))
+        assertEquals(false, RommJsonParser.hasExplicitScheme("192.168.1.50:8080"))
+        assertEquals("https://192.168.1.50:8080", RommJsonParser.alternateSchemeUrl("http://192.168.1.50:8080"))
+        assertEquals("http://romm.example.com", RommJsonParser.alternateSchemeUrl("https://romm.example.com/"))
+        assertNull(RommJsonParser.alternateSchemeUrl("192.168.1.50:8080"))
+        assertEquals(true, RommJsonParser.isIpv4Address("192.168.1.50"))
+        assertEquals(false, RommJsonParser.isIpv4Address("999.1.1.1"))
+        assertEquals(false, RommJsonParser.isIpv4Address("1.2.3"))
     }
 
     @Test

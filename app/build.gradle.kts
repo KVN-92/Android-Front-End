@@ -108,9 +108,58 @@ android {
     }
 
     val generatedChangelogAssetsDir = layout.buildDirectory.dir("generated/assets/changelog")
-    val syncChangelogAsset = tasks.register<Copy>("syncChangelogAsset") {
-        from(rootProject.file("CHANGELOG.md"))
-        into(generatedChangelogAssetsDir)
+    val rootChangelogFile = rootProject.file("CHANGELOG.md")
+    val rootChangelogShotsDir = rootProject.file("docs/changelog")
+    val syncChangelogAsset = tasks.register("syncChangelogAsset") {
+        inputs.file(rootChangelogFile)
+        inputs.dir(rootChangelogShotsDir).optional()
+        outputs.dir(generatedChangelogAssetsDir)
+        doLast {
+            val outDir = generatedChangelogAssetsDir.get().asFile
+            outDir.deleteRecursively()
+            outDir.mkdirs()
+            val outShotsDir = File(outDir, "docs/changelog")
+
+            if (rootChangelogFile.exists()) {
+                rootChangelogFile.copyTo(File(outDir, "CHANGELOG.md"), overwrite = true)
+                val lines = rootChangelogFile.readLines(Charsets.UTF_8)
+                val headerRegex = Regex("""^##\s+\[([^]]+)]""")
+                val imgRegex = Regex("""!\[[^\]]*]\((docs/changelog/[^)\s]+)""")
+
+                var sawFirstReleased = false
+                var capture = false
+                val referencedPaths = linkedSetOf<String>()
+                for (line in lines) {
+                    val trimmed = line.trim()
+                    val headerMatch = headerRegex.find(trimmed)
+                    if (headerMatch != null) {
+                        val currentTag = headerMatch.groupValues[1]
+                        if (currentTag.equals("Unreleased", ignoreCase = true)) {
+                            capture = true
+                        } else if (!sawFirstReleased) {
+                            sawFirstReleased = true
+                            capture = true
+                        } else {
+                            capture = false
+                        }
+                        continue
+                    }
+                    if (capture) {
+                        imgRegex.findAll(trimmed).forEach { match ->
+                            referencedPaths.add(match.groupValues[1])
+                        }
+                    }
+                }
+
+                referencedPaths.forEach { relPath ->
+                    val srcFile = File(rootChangelogShotsDir, relPath.removePrefix("docs/changelog/"))
+                    if (srcFile.exists() && srcFile.isFile) {
+                        outShotsDir.mkdirs()
+                        srcFile.copyTo(File(outShotsDir, srcFile.name), overwrite = true)
+                    }
+                }
+            }
+        }
     }
 
     sourceSets {

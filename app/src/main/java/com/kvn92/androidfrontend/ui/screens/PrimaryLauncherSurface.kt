@@ -46,8 +46,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.kvn92.androidfrontend.core.input.ControllerCommand
-import com.kvn92.androidfrontend.core.system.ChangelogSection
+import com.kvn92.androidfrontend.core.system.ReleaseSummaryDigest
 import com.kvn92.androidfrontend.core.system.EmulatorOptimizationMode
+import com.kvn92.androidfrontend.viewmodel.WhatsNewTab
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import com.kvn92.androidfrontend.core.system.InstalledAppInfo
@@ -122,7 +123,10 @@ fun PrimaryLauncherSurface(
     leftBladeTab: LeftBladeTab,
     leftBladePageFocusedIndex: Int,
     quickPanelFocusedIndex: Int,
-    whatsNewSection: ChangelogSection?,
+    whatsNewDigest: ReleaseSummaryDigest?,
+    whatsNewTab: WhatsNewTab = WhatsNewTab.SUMMARY,
+    whatsNewHistoryIndex: Int = 0,
+    whatsNewLightboxIndex: Int? = null,
     statusBanner: String?,
     libraryUiState: LibraryUiState,
     appsUiState: AppsUiState,
@@ -154,6 +158,11 @@ fun PrimaryLauncherSurface(
     onOpenQuickPanel: () -> Unit,
     onDismissQuickPanel: () -> Unit,
     onToggleAppsFilter: () -> Unit,
+    onSelectWhatsNewTab: (WhatsNewTab) -> Unit = {},
+    onSelectWhatsNewHistoryIndex: (Int) -> Unit = {},
+    onOpenWhatsNewLightbox: (Int) -> Unit = {},
+    onCloseWhatsNewLightbox: () -> Unit = {},
+    onStepWhatsNewLightbox: (Int) -> Unit = {},
     onDismissWhatsNew: () -> Unit,
     onOpenWifi: () -> Unit,
     onOpenBluetooth: () -> Unit,
@@ -364,7 +373,7 @@ fun PrimaryLauncherSurface(
     var previousGameDrawerTab by remember { mutableStateOf(libraryUiState.actionDrawerTab) }
     var previousAppDrawerOpen by remember { mutableStateOf(appsUiState.actionMenuApp != null) }
     var previousAppDrawerTab by remember { mutableStateOf(appsUiState.actionDrawerTab) }
-    var previousWhatsNewOpen by remember { mutableStateOf(whatsNewSection != null) }
+    var previousWhatsNewOpen by remember { mutableStateOf(whatsNewDigest != null) }
     var previousLibraryDetailKey by remember {
         mutableStateOf(
             libraryUiState.selectedConsole?.id
@@ -456,8 +465,8 @@ fun PrimaryLauncherSurface(
             previousBladeTab = leftBladeTab
         }
     }
-    LaunchedEffect(whatsNewSection != null) {
-        val open = whatsNewSection != null
+    LaunchedEffect(whatsNewDigest != null) {
+        val open = whatsNewDigest != null
         if (open != previousWhatsNewOpen) {
             if (open) soundPlayer.playConfirm() else soundPlayer.playBack()
             previousWhatsNewOpen = open
@@ -497,7 +506,7 @@ fun PrimaryLauncherSurface(
     val hasModalOpen = isQuickPanelOpen ||
         isPermissionsChecklistOpen ||
         isSearchOverlayOpen ||
-        whatsNewSection != null ||
+        whatsNewDigest != null ||
         libraryUiState.actionMenuGame != null ||
         appsUiState.actionMenuApp != null ||
         libraryUiState.discPickerGame != null ||
@@ -1100,14 +1109,22 @@ fun PrimaryLauncherSurface(
             }
 
             AnimatedVisibility(
-                visible = whatsNewSection != null,
+                visible = whatsNewDigest != null,
                 enter = fadeIn(tween(if (reduceMotion) 0 else 160)),
                 exit = fadeOut(tween(if (reduceMotion) 0 else 140))
             ) {
-                whatsNewSection?.let { section ->
+                whatsNewDigest?.let { digest ->
                     WhatsNewDialog(
-                        section = section,
+                        digest = digest,
+                        activeTab = whatsNewTab,
+                        selectedHistoryIndex = whatsNewHistoryIndex,
+                        onSelectTab = onSelectWhatsNewTab,
+                        onSelectHistoryIndex = onSelectWhatsNewHistoryIndex,
                         onDismiss = onDismissWhatsNew,
+                        lightboxIndex = whatsNewLightboxIndex,
+                        onOpenLightbox = onOpenWhatsNewLightbox,
+                        onCloseLightbox = onCloseWhatsNewLightbox,
+                        onStepLightbox = onStepWhatsNewLightbox,
                         scrollEvents = whatsNewScrollEvents
                     )
                 }

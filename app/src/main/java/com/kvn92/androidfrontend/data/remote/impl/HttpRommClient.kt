@@ -97,16 +97,97 @@ sealed interface RommDownloadState {
 object RommJsonParser {
     private const val CLOUD_SCHEME_PREFIX = "romm://"
 
-    fun normalizeBaseUrl(raw: String): String {
-        val trimmed = raw.trim().trimEnd('/')
-        if (trimmed.isEmpty()) return ""
-        return if (trimmed.startsWith("http://", ignoreCase = true) ||
+    fun hasExplicitScheme(raw: String): Boolean {
+        val trimmed = raw.trim()
+        return trimmed.startsWith("http://", ignoreCase = true) ||
             trimmed.startsWith("https://", ignoreCase = true)
-        ) {
-            trimmed
-        } else {
-            "https://$trimmed"
+    }
+
+    fun alternateSchemeUrl(url: String): String? {
+        val trimmed = url.trim().trimEnd('/')
+        return when {
+            trimmed.startsWith("http://", ignoreCase = true) -> "https://${trimmed.substring(7)}"
+            trimmed.startsWith("https://", ignoreCase = true) -> "http://${trimmed.substring(8)}"
+            else -> null
         }
+    }
+
+    fun isIpv4Address(host: String): Boolean {
+        val parts = host.split('.')
+        if (parts.size != 4) return false
+        return parts.all { part ->
+            part.isNotEmpty() && part.length <= 3 && part.all { it in '0'..'9' } && part.toInt() in 0..255
+        }
+    }
+
+    fun normalizeBaseUrl(raw: String): String {
+        val trimmed = raw.trim()
+            .let { if (it.startsWith("//")) it.substring(2) else it }
+            .trimEnd('/')
+        if (trimmed.isEmpty()) return ""
+        if (trimmed.startsWith("http://", ignoreCase = true)) {
+            val rest = trimmed.substring(7)
+            return if (rest.isBlank()) "" else "http://$rest"
+        }
+        if (trimmed.startsWith("https://", ignoreCase = true)) {
+            val rest = trimmed.substring(8)
+            return if (rest.isBlank()) "" else "https://$rest"
+        }
+
+        val authority = trimmed.substringBefore('/')
+        val host: String
+        val port: Int?
+        val isIpv6: Boolean
+        if (authority.startsWith("[")) {
+            val closeIdx = authority.indexOf(']')
+            if (closeIdx > 0) {
+                host = authority.substring(0, closeIdx + 1)
+                isIpv6 = true
+                val afterBracket = authority.substring(closeIdx + 1)
+                port = if (afterBracket.startsWith(":")) {
+                    afterBracket.substring(1).takeIf { p -> p.isNotEmpty() && p.all { it in '0'..'9' } }?.toIntOrNull()
+                } else {
+                    null
+                }
+            } else {
+                host = authority
+                isIpv6 = true
+                port = null
+            }
+        } else {
+            isIpv6 = false
+            val colonIdx = authority.lastIndexOf(':')
+            val candidatePort = if (colonIdx in 1 until authority.lastIndex) {
+                authority.substring(colonIdx + 1)
+            } else {
+                null
+            }
+            if (candidatePort != null && candidatePort.all { it in '0'..'9' } && candidatePort.toIntOrNull() != null) {
+                host = authority.substring(0, colonIdx)
+                port = candidatePort.toIntOrNull()
+            } else {
+                host = authority
+                port = null
+            }
+        }
+
+        val scheme = when {
+            port == 443 || port == 8443 -> "https"
+            port == 80 -> "http"
+            isIpv6 ||
+                isIpv4Address(host) ||
+                host.equals("localhost", ignoreCase = true) ||
+                !host.contains('.') ||
+                host.endsWith(".local", ignoreCase = true) ||
+                host.endsWith(".lan", ignoreCase = true) ||
+                host.endsWith(".home", ignoreCase = true) ||
+                host.endsWith(".home.arpa", ignoreCase = true) ||
+                host.endsWith(".internal", ignoreCase = true) ||
+                host.endsWith(".localhost", ignoreCase = true) ||
+                port != null -> "http"
+            else -> "https"
+        }
+        return "$scheme://$trimmed"
     }
 
     fun resolveAssetUrl(baseUrl: String, pathOrUrl: String?): String? {
@@ -344,6 +425,9 @@ class HttpRommClient(
     private var baseUrl: String = ""
 
     @Volatile
+    private var hadExplicitScheme: Boolean = true
+
+    @Volatile
     private var username: String = ""
 
     @Volatile
@@ -367,6 +451,8 @@ class HttpRommClient(
     private val _downloadState = MutableStateFlow<RommDownloadState>(RommDownloadState.Idle)
     val downloadState: StateFlow<RommDownloadState> = _downloadState.asStateFlow()
 
+    fun resolvedBaseUrl(): String = baseUrl
+
     override suspend fun configure(baseUrl: String, readOnlyApiToken: String) {
         val cleanToken = readOnlyApiToken.trim()
         configure(
@@ -385,6 +471,7 @@ class HttpRommClient(
         readOnlyApiToken: String,
         authMode: RommAuthMode
     ) {
+        this.hadExplicitScheme = RommJsonParser.hasExplicitScheme(baseUrl)
         this.baseUrl = RommJsonParser.normalizeBaseUrl(baseUrl)
         this.username = username.trim()
         this.password = password
@@ -396,17 +483,59 @@ class HttpRommClient(
 
     override suspend fun ping(): Result<Boolean> = withContext(Dispatchers.IO) {
         runCatching {
-            val url = requireBaseUrl()
-            withAuthedResponse({ authedRequest("$url/api/platforms").get() }) { response ->
-                when (response.code) {
-                    in 200..299 -> true
-                    401 -> error(authErrorMessage401())
-                    403 -> error(authErrorMessage403())
-                    else -> error("RomM server returned HTTP ${response.code}.")
+            val primaryUrl = requireBaseUrl()
+            try {
+                pingAt(primaryUrl)
+            } catch (primaryErr: Throwable) {
+                val canTryAlternate = !hadExplicitScheme && (
+                    primaryErr is IOException ||
+                        (primaryErr is RommHttpException && (primaryErr.code == 400 || primaryErr.code == 497))
+                    )
+                val fallbackUrl = if (canTryAlternate) {
+                    RommJsonParser.alternateSchemeUrl(primaryUrl)
+                } else {
+                    null
+                }
+                if (fallbackUrl == null) {
+                    throw primaryErr
+                }
+                this@HttpRommClient.baseUrl = fallbackUrl
+                try {
+                    pingAt(fallbackUrl)
+                } catch (fallbackErr: Throwable) {
+                    if (fallbackErr is RommHttpException && (fallbackErr.code == 401 || fallbackErr.code == 403)) {
+                        // Server responded on the alternate scheme; keep it so we report the real auth error.
+                        throw fallbackErr
+                    }
+                    this@HttpRommClient.baseUrl = primaryUrl
+                    throw primaryErr
                 }
             }
         }
     }
+
+    private fun pingAt(targetBaseUrl: String): Boolean {
+        val prevBase = this.baseUrl
+        this.baseUrl = targetBaseUrl
+        return try {
+            withAuthedResponse({ authedRequest("$targetBaseUrl/api/platforms").get() }) { response ->
+                when (response.code) {
+                    in 200..299 -> true
+                    401 -> throw RommHttpException(401, authErrorMessage401())
+                    403 -> throw RommHttpException(403, authErrorMessage403())
+                    else -> throw RommHttpException(
+                        response.code,
+                        "RomM server returned HTTP ${response.code}."
+                    )
+                }
+            }
+        } catch (err: Throwable) {
+            this.baseUrl = prevBase
+            throw err
+        }
+    }
+
+    private class RommHttpException(val code: Int, message: String) : IllegalStateException(message)
 
     override suspend fun fetchPlatforms(): Result<List<ConsoleInfo>> = withContext(Dispatchers.IO) {
         runCatching {

@@ -517,18 +517,31 @@ class AppContainer(context: Context) {
             if (!prefs.permissionsSetupCompleted) {
                 sessionCoordinator.openPermissionsChecklist(firstRun = true)
             }
+            val versionAdvanced = prefs.lastSeenVersionCode > 0 && (
+                prefs.lastSeenVersionCode < BuildConfig.VERSION_CODE ||
+                    (prefs.lastSeenChangelogVersion.isNotBlank() &&
+                        !prefs.lastSeenChangelogVersion.equals(BuildConfig.VERSION_NAME, ignoreCase = true))
+                )
             if (prefs.lastSeenVersionCode == 0) {
                 preferencesDataSource.markVersionSeen(
                     versionCode = BuildConfig.VERSION_CODE,
                     versionName = BuildConfig.VERSION_NAME
                 )
-            } else if (prefs.lastSeenVersionCode < BuildConfig.VERSION_CODE) {
+            } else if (versionAdvanced) {
                 val markdown = withContext(Dispatchers.IO) {
                     ChangelogParser.readBundledChangelog(appContext)
                 }
-                val section = ChangelogParser.findSectionForVersion(markdown, BuildConfig.VERSION_NAME)
-                if (section != null) {
-                    sessionCoordinator.showWhatsNew(section)
+                val digest = ChangelogParser.buildSummaryDigest(
+                    markdown = markdown,
+                    currentVersionName = BuildConfig.VERSION_NAME,
+                    previousVersionName = prefs.lastSeenChangelogVersion,
+                    isPostUpdate = true
+                )
+                if (digest != null) {
+                    sessionCoordinator.showWhatsNew(
+                        digest = digest,
+                        initialTab = com.kvn92.androidfrontend.viewmodel.WhatsNewTab.SUMMARY
+                    )
                 } else {
                     preferencesDataSource.markVersionSeen(
                         versionCode = BuildConfig.VERSION_CODE,

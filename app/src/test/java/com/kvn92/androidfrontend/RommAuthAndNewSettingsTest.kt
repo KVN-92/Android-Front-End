@@ -160,10 +160,13 @@ class RommAuthAndNewSettingsTest {
 
     @Test
     fun coverFlowDeckMathProducesSymmetricFannedGeometryAndWindowClamping() {
-        // Medium-sleek 3D tilt symmetry and sign convention (left +28..+40°, center = 0°, right -28..-40°)
+        // Neat 1:1 3D square proportions
+        assertEquals(1f, CoverFlowDeckMath.CARD_ASPECT_RATIO, 0.001f)
+
+        // Concave curved 3D tilt symmetry and sign convention (left +28..+34°, center = 0°, right -28..-34°)
         assertEquals(0f, CoverFlowDeckMath.rotationYDegrees(0f), 0.001f)
         assertEquals(28f, CoverFlowDeckMath.rotationYDegrees(-1f), 0.001f)
-        assertEquals(40f, CoverFlowDeckMath.rotationYDegrees(-5f), 0.001f)
+        assertEquals(34f, CoverFlowDeckMath.rotationYDegrees(-5f), 0.001f)
         assertEquals(-28f, CoverFlowDeckMath.rotationYDegrees(1f), 0.001f)
         assertEquals(
             -CoverFlowDeckMath.rotationYDegrees(2.5f),
@@ -173,17 +176,17 @@ class RommAuthAndNewSettingsTest {
         assertEquals(0f, CoverFlowDeckMath.rotationYDegrees(-2f, reduceMotion = true), 0.001f)
         assertEquals(0f, CoverFlowDeckMath.rotationYDegrees(2f, reduceMotion = true), 0.001f)
 
-        // Stronger hero scale contrast: 1.28x center, 0.72x neighbor, 0.54x outer wing
-        assertEquals(1.28f, CoverFlowDeckMath.scale(0f), 0.001f)
-        assertEquals(0.72f, CoverFlowDeckMath.scale(1f), 0.001f)
-        assertEquals(0.54f, CoverFlowDeckMath.scale(5f), 0.001f)
+        // Strong hero scale contrast: 1.22x center, 0.78x neighbor, 0.64x outer wing
+        assertEquals(1.22f, CoverFlowDeckMath.scale(0f), 0.001f)
+        assertEquals(0.78f, CoverFlowDeckMath.scale(1f), 0.001f)
+        assertEquals(0.64f, CoverFlowDeckMath.scale(5f), 0.001f)
         assertTrue(CoverFlowDeckMath.scale(0f) > CoverFlowDeckMath.scale(1f))
         assertTrue(CoverFlowDeckMath.scale(1f) > CoverFlowDeckMath.scale(2f))
         assertTrue(CoverFlowDeckMath.scale(2f) > CoverFlowDeckMath.scale(4f))
 
-        // Edge-to-edge horizontal translation is 0 at center, strictly increasing, and matches 1:1 drag step
+        // Slight-overlap edge-to-edge horizontal translation is 0 at center, strictly increasing, and matches 1:1 drag step
         val containerW = 800f
-        val cardW = 135f
+        val cardW = 180f
         assertEquals(0f, CoverFlowDeckMath.translationXPx(0f, containerW, cardW), 0.001f)
         val positions = (-6..6).map { CoverFlowDeckMath.translationXPx(it.toFloat(), containerW, cardW) }
         for (i in 0 until positions.lastIndex) {
@@ -191,7 +194,7 @@ class RommAuthAndNewSettingsTest {
         }
         assertTrue(
             "Expected wing to stretch toward screen edge",
-            CoverFlowDeckMath.translationXPx(5f, containerW, cardW) > 320f
+            CoverFlowDeckMath.translationXPx(5f, containerW, cardW) > 360f
         )
         assertEquals(
             CoverFlowDeckMath.translationXPx(1f, containerW, cardW),
@@ -205,15 +208,15 @@ class RommAuthAndNewSettingsTest {
         assertEquals(4..16, CoverFlowDeckMath.visibleIndexRange(10, 20))
         assertEquals(13..19, CoverFlowDeckMath.visibleIndexRange(19, 20))
 
-        // 100% opaque cards + dramatic progressive black dimming scrim (0 -> 0.85)
+        // 100% opaque cards + progressive black dimming scrim (0 -> 0.78)
         assertEquals(1f, CoverFlowDeckMath.layerAlpha(0f), 0.001f)
         assertEquals(1f, CoverFlowDeckMath.layerAlpha(2f), 0.001f)
         assertEquals(1f, CoverFlowDeckMath.layerAlpha(6f), 0.001f)
         assertEquals(0f, CoverFlowDeckMath.dimScrimAlpha(0f), 0.001f)
-        assertEquals(0.32f, CoverFlowDeckMath.dimScrimAlpha(1f), 0.001f)
-        assertEquals(0.56f, CoverFlowDeckMath.dimScrimAlpha(2f), 0.001f)
-        assertEquals(0.73f, CoverFlowDeckMath.dimScrimAlpha(3f), 0.001f)
-        assertEquals(0.85f, CoverFlowDeckMath.dimScrimAlpha(6f), 0.001f)
+        assertEquals(0.28f, CoverFlowDeckMath.dimScrimAlpha(1f), 0.001f)
+        assertEquals(0.52f, CoverFlowDeckMath.dimScrimAlpha(2f), 0.001f)
+        assertEquals(0.68f, CoverFlowDeckMath.dimScrimAlpha(3f), 0.001f)
+        assertEquals(0.78f, CoverFlowDeckMath.dimScrimAlpha(6f), 0.001f)
 
         // Zoomed-in side cards (1.55x) smoothly zooming out to full view (1.0x) at center
         assertEquals(1.0f, CoverFlowDeckMath.artworkZoomScale(0f), 0.001f)
@@ -222,7 +225,7 @@ class RommAuthAndNewSettingsTest {
         assertTrue(CoverFlowDeckMath.artworkZoomScale(0.5f) in 1.2f..1.35f)
         assertEquals(1.0f, CoverFlowDeckMath.artworkZoomScale(2f, reduceMotion = true), 0.001f)
 
-        // Inner shadow-box parallax & physical 3D slab edge thickness
+        // Inner shadow-box parallax & thick 3D box side-wall thickness
         assertEquals(0f, CoverFlowDeckMath.artworkParallaxPx(0f, cardW), 0.001f)
         assertTrue(CoverFlowDeckMath.artworkParallaxPx(1f, cardW) > 0f)
         assertEquals(
@@ -233,7 +236,7 @@ class RommAuthAndNewSettingsTest {
         assertEquals(0f, CoverFlowDeckMath.artworkParallaxPx(1f, cardW, reduceMotion = true), 0.001f)
 
         assertEquals(0f, CoverFlowDeckMath.slabEdgeThicknessPx(0f, 12f), 0.001f)
-        assertEquals(8f, CoverFlowDeckMath.slabEdgeThicknessPx(1f, 12f), 0.001f)
+        assertEquals(9.36f, CoverFlowDeckMath.slabEdgeThicknessPx(1f, 12f), 0.001f)
         assertEquals(12f, CoverFlowDeckMath.slabEdgeThicknessPx(-2f, 12f), 0.001f)
         assertEquals(0f, CoverFlowDeckMath.slabEdgeThicknessPx(1f, 12f, reduceMotion = true), 0.001f)
 

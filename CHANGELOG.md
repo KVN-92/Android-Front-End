@@ -2,10 +2,25 @@
 
 ## [Unreleased]
 
+## [v0.1.0-alpha.31] - 2026-12-26
+
+### Added
+- **Post-update What's New summary & visual changelog:** Automatically opens a concise executive briefing when launching after an update (rolling up skipped releases), with category stat chips, 2-column highlight cards, `LB`/`RB` switching to Full Notes, `LT`/`RT` version browsing, and inline `16:9` feature screenshots (`X` opens the full-screen preview).
+  ![Post-Update What's New Summary](docs/changelog/feature-whats-new-summary.webp)
+
+### Improved
+- **Neat 3D square console carousel:** Updated the Library carousel to crisp 1:1 3D square boxes (`3dp` corners, zero glass sheen) with thick perspective-tapered 3D side walls, `1dp` mitered outlines, soft contact shadows under every box, `±28°–34°` concave tilt, slight overlap, and smooth zero-bounce ease-out motion.
+  ![Neat 3D Square Console Carousel](docs/changelog/feature-3d-square-carousel.webp)
+- **Curved Settings categories border:** Replaced the straight vertical divider with the matching `14dp` convex curved blade border, subtle rail fill, animated accent glow, and extra right padding across all 10 streamlined categories.
+  ![Curved Settings Categories Border](docs/changelog/feature-curved-settings-rail.webp)
+- **Scheme-less RomM IP login:** Enter a bare IP and port like `192.168.1.50:8080` without typing `http://` or `https://` — enables cleartext LAN HTTP, defaults IPs and local hosts to `http://` (domains/443/8443 to `https://`), and automatically falls back and saves the working scheme.
+  ![Scheme-Less RomM IP Login](docs/changelog/feature-romm-ip-login.webp)
+
 ## [v0.1.0-alpha.30] - 2026-12-26
 
 ### Added
 - **Live Emulators summary card:** Selecting **Settings → Emulators** shows an installed/total count and detected RetroArch build right inside the pane, and pressing `A` or `Right` (or tapping the card) opens the fullscreen Emulator Profiles manager directly (`B` returns to the category list).
+  ![10-Category Settings & Live Emulators Summary](docs/changelog/feature-curved-settings-rail.webp)
 - **Green Online Services status dot:** The **Online Services** category displays a live green dot when RomM or RetroAchievements is configured.
 
 ### Improved

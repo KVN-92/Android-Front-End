@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.calculateTargetValue
 import androidx.compose.animation.core.exponentialDecay
@@ -53,6 +54,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -92,15 +95,15 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 
 /**
- * Pure-Kotlin geometry, parallax, zoom, slab thickness, and scrim curves for the
- * 3D physical Cover-Flow console deck. Zero Android/Compose dependencies for direct JVM testing.
+ * Pure-Kotlin geometry, parallax, zoom, 3D side-wall thickness, and scrim curves for the
+ * neat 3D square console carousel. Zero Android/Compose dependencies for direct JVM testing.
  */
 object CoverFlowDeckMath {
     const val VISIBLE_HALF_WINDOW = 6
-    const val CARD_ASPECT_RATIO = 2f / 3f
-    const val HERO_SCALE = 1.28f
-    const val NEIGHBOR_SCALE = 0.72f
-    const val MIN_WING_SCALE = 0.54f
+    const val CARD_ASPECT_RATIO = 1f
+    const val HERO_SCALE = 1.22f
+    const val NEIGHBOR_SCALE = 0.78f
+    const val MIN_WING_SCALE = 0.64f
     const val SIDE_ARTWORK_ZOOM = 1.55f
 
     fun visibleIndexRange(centerIndex: Int, itemCount: Int): IntRange {
@@ -112,41 +115,40 @@ object CoverFlowDeckMath {
     }
 
     /**
-     * Medium-sleek 3D tilt:
-     * - Left wing (`delta < 0`): positive `rotationY` (`+28° -> +40°`), facing inward right.
+     * Concave curved 3D tilt:
+     * - Left wing (`delta < 0`): positive `rotationY` (`+28° -> +34°`), outer-left edge closer.
      * - Center (`delta == 0`): `0°`, facing straight forward.
-     * - Right wing (`delta > 0`): negative `rotationY` (`-28° -> -40°`), facing inward left.
+     * - Right wing (`delta > 0`): negative `rotationY` (`-28° -> -34°`), outer-right edge closer.
      */
     fun rotationYDegrees(delta: Float, reduceMotion: Boolean = false): Float {
         if (reduceMotion || abs(delta) < 0.0001f) return 0f
         val a = abs(delta)
         val sign = if (delta < 0f) -1f else 1f
         val firstStep = a.coerceAtMost(1f)
-        val extra = (a - 1f).coerceAtLeast(0f).coerceAtMost(4f)
-        val magnitude = ((firstStep * 28f) + (extra * 3f)).coerceAtMost(40f)
+        val extra = (a - 1f).coerceAtLeast(0f).coerceAtMost(3f)
+        val magnitude = ((firstStep * 28f) + (extra * 2f)).coerceAtMost(34f)
         return -sign * magnitude
     }
 
     /**
-     * Edge-to-edge progressive horizontal spacing calculated from the full container width
-     * so 5–6 fanned cards cleanly fill both left and right wings out to the screen edges.
+     * Slight-overlap (~12–18%) edge-to-edge horizontal spacing calculated from the full container width
+     * so 3D square boxes stretch comfortably across the screen while exposing their thick side walls.
      */
     fun translationXPx(delta: Float, containerWidthPx: Float, cardWidthPx: Float): Float {
         val a = abs(delta)
         if (a < 0.0001f) return 0f
         val sign = if (delta < 0f) -1f else 1f
-        val halfWidth = (containerWidthPx * 0.5f).coerceAtLeast(cardWidthPx * 1.5f)
-        val firstSlot = maxOf(cardWidthPx * 0.90f, halfWidth * 0.29f)
-            .coerceAtMost(halfWidth * 0.39f)
+        val halfWidth = (containerWidthPx * 0.5f).coerceAtLeast(cardWidthPx * 1.4f)
+        val firstSlot = (cardWidthPx * 0.84f).coerceIn(cardWidthPx * 0.76f, halfWidth * 0.56f)
         if (a <= 1f) {
             return sign * (a * firstSlot)
         }
-        val wingTargetAt6 = maxOf(halfWidth * 1.02f, firstSlot + cardWidthPx * 2.2f)
-        val wingSpan = (wingTargetAt6 - firstSlot).coerceAtLeast(cardWidthPx)
+        val wingTargetAt5 = maxOf(halfWidth * 1.18f, firstSlot + cardWidthPx * 2.15f)
+        val wingSpan = (wingTargetAt5 - firstSlot).coerceAtLeast(cardWidthPx * 1.4f)
         val extra = a - 1f
-        val t = (extra / 5f).coerceAtMost(1f)
-        val curved = t * (1.14f - 0.14f * t)
-        val overflow = (extra - 5f).coerceAtLeast(0f) * (wingSpan * 0.14f)
+        val t = (extra / 4f).coerceAtMost(1f)
+        val curved = t * (1.12f - 0.12f * t)
+        val overflow = (extra - 4f).coerceAtLeast(0f) * (wingSpan * 0.15f)
         return sign * (firstSlot + wingSpan * curved + overflow)
     }
 
@@ -157,8 +159,8 @@ object CoverFlowDeckMath {
         translationXPx(1f, containerWidthPx, cardWidthPx).coerceAtLeast(1f)
 
     /**
-     * Strong hero contrast: center `1.28f`, immediate neighbors `0.72f`,
-     * stepping smoothly down to `0.54f` along the centered horizontal midline.
+     * Strong hero contrast: center `1.22f`, immediate neighbors `0.78f`,
+     * tapering linearly down to `0.64f` along the centered horizontal midline.
      */
     fun scale(delta: Float): Float {
         val a = abs(delta)
@@ -166,8 +168,8 @@ object CoverFlowDeckMath {
             val eased = (1f - cos(a * PI.toFloat())) * 0.5f
             HERO_SCALE - (HERO_SCALE - NEIGHBOR_SCALE) * eased
         } else {
-            val extra = (a - 1f).coerceAtMost(4f)
-            (NEIGHBOR_SCALE - extra * 0.045f).coerceAtLeast(MIN_WING_SCALE)
+            val t = ((a - 1f) / 3f).coerceIn(0f, 1f)
+            NEIGHBOR_SCALE - (NEIGHBOR_SCALE - MIN_WING_SCALE) * t
         }
     }
 
@@ -177,22 +179,22 @@ object CoverFlowDeckMath {
     fun layerAlpha(delta: Float): Float = 1f
 
     /**
-     * Dramatic progressive black overlay scrim dimming receding wing cards:
-     * `0 -> 0f`, `±1 -> 0.32f`, `±2 -> 0.56f`, `±3 -> 0.73f`, ramping smoothly up to `0.85f`.
+     * Progressive black overlay scrim dimming receding 3D wing boxes:
+     * `0 -> 0f`, `±1 -> 0.28f`, `±2 -> 0.52f`, `±3 -> 0.68f`, ramping smoothly up to `0.78f`.
      */
     fun dimScrimAlpha(delta: Float): Float {
         val a = abs(delta)
         return when {
-            a <= 1f -> a * 0.32f
-            a <= 2f -> 0.32f + (a - 1f) * 0.24f
-            a <= 3f -> 0.56f + (a - 2f) * 0.17f
-            else -> (0.73f + (a - 3f) * 0.06f).coerceAtMost(0.85f)
+            a <= 1f -> a * 0.28f
+            a <= 2f -> 0.28f + (a - 1f) * 0.24f
+            a <= 3f -> 0.52f + (a - 2f) * 0.16f
+            else -> (0.68f + (a - 3f) * 0.05f).coerceAtMost(0.78f)
         }
     }
 
     /**
-     * Side cards show bold macro zoomed-in artwork (`1.55x`), smoothly zooming out
-     * to reveal the full picture (`1.0x`) as the card arrives in the center hero slot.
+     * Side boxes show bold macro zoomed-in artwork (`1.55x`), smoothly zooming out
+     * to reveal the full picture (`1.0x`) as the box arrives in the center hero slot.
      */
     fun artworkZoomScale(delta: Float, reduceMotion: Boolean = false): Float {
         if (reduceMotion) return 1f
@@ -202,17 +204,19 @@ object CoverFlowDeckMath {
     }
 
     /**
-     * Subtle inner shadow-box parallax shifting hardware art relative to its backing card.
+     * Subtle inner shadow-box parallax shifting hardware art relative to its backing square.
      */
     fun artworkParallaxPx(delta: Float, cardWidthPx: Float, reduceMotion: Boolean = false): Float =
         if (reduceMotion) 0f else delta.coerceIn(-2f, 2f) * cardWidthPx * 0.085f
 
     /**
-     * Physical 3D extruded side-edge/spine thickness widening smoothly as cards tilt.
+     * Thick 3D extruded side-wall width widening quickly as boxes rotate off center:
+     * `0` at center, `78%` of max thickness at `±1`, `100%` by `±2`.
      */
     fun slabEdgeThicknessPx(delta: Float, maxThicknessPx: Float, reduceMotion: Boolean = false): Float {
-        if (reduceMotion || abs(delta) < 0.04f) return 0f
-        val t = abs(delta).coerceIn(0f, 1.5f) / 1.5f
+        if (reduceMotion || abs(delta) < 0.02f) return 0f
+        val a = abs(delta)
+        val t = if (a <= 1f) a * 0.78f else (0.78f + ((a - 1f).coerceAtMost(1f) * 0.22f))
         return (t * maxThicknessPx).coerceIn(0f, maxThicknessPx)
     }
 
@@ -283,12 +287,13 @@ private fun resolveCardContent(item: LibraryDeckItem): CoverFlowCardContent = wh
 }
 
 /**
- * 60fps edge-to-edge 3D physical Cover-Flow console carousel:
- * - Solid 3D slab thickness edges, inner artwork parallax, dynamic diagonal glass sheen,
- *   and grounded center floor shadow/reflection — all in GPU draw phase.
- * - Side cards zoom into hardware artwork (`1.55x`) and smoothly zoom out to full picture (`1.0x`)
- *   in the larger center hero slot with a razor-thin `1dp` translucent gradient hairline.
- * - Official crisp white vector console logo replaces the text title below the card alongside
+ * 60fps edge-to-edge neat 3D square console carousel:
+ * - Solid 100% opaque 3D square boxes with thick perspective-tapered side walls, crisp 1dp
+ *   outlines, soft contact shadows under every box, and zero glass sheen.
+ * - Smooth ease-out glide with zero bounce on D-pad steps, plus 1:1 finger-speed touch dragging.
+ * - Side boxes zoom into hardware artwork (`1.55x`) and smoothly zoom out to full picture (`1.0x`)
+ *   in the larger center hero slot.
+ * - Official crisp white vector console logo replaces the text title below the box alongside
  *   one compact dot-separated metadata line.
  */
 @Composable
@@ -324,9 +329,15 @@ fun ConsoleCoverFlowDeck(
     }
 
     val targetIndex = (localTouchIndex ?: safeFocused).coerceIn(0, items.lastIndex)
-    val deckSpring = remember {
+    val deckEaseOut = remember {
+        tween<Float>(
+            durationMillis = 380,
+            easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+        )
+    }
+    val touchSettleSpring = remember {
         spring<Float>(
-            dampingRatio = 0.85f,
+            dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessMediumLow
         )
     }
@@ -338,11 +349,16 @@ fun ConsoleCoverFlowDeck(
         pendingFlingVelocity = 0f
         if (reduceMotion) {
             deckPosition.snapTo(targetIndex.toFloat())
+        } else if (abs(initialVelocity) > 0.1f) {
+            deckPosition.animateTo(
+                targetValue = targetIndex.toFloat(),
+                animationSpec = touchSettleSpring,
+                initialVelocity = initialVelocity
+            )
         } else {
             deckPosition.animateTo(
                 targetValue = targetIndex.toFloat(),
-                animationSpec = deckSpring,
-                initialVelocity = initialVelocity
+                animationSpec = deckEaseOut
             )
         }
     }
@@ -358,14 +374,14 @@ fun ConsoleCoverFlowDeck(
         latestOnVisualCenterChange(if (localTouchIndex != null) windowCenterIndex else null)
     }
 
-    val cardShape = remember { RoundedCornerShape(16.dp) }
-    val cornerRadiusDp = 16.dp
+    val cardShape = remember { RoundedCornerShape(3.dp) }
+    val cornerRadiusDp = 3.dp
 
     Column(
         modifier = modifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Full-width edge-to-edge 3D Cover-Flow Stage
+        // Full-width edge-to-edge 3D square carousel stage
         BoxWithConstraints(
             modifier = Modifier
                 .weight(1f)
@@ -373,10 +389,11 @@ fun ConsoleCoverFlowDeck(
             contentAlignment = Alignment.Center
         ) {
             val containerWidthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
-            val cardHeight = ((maxHeight - 14.dp) / CoverFlowDeckMath.HERO_SCALE)
-                .coerceIn(124.dp, 310.dp)
-            val cardWidth = (cardHeight * CoverFlowDeckMath.CARD_ASPECT_RATIO)
-                .coerceAtMost((maxWidth * 0.36f) / CoverFlowDeckMath.HERO_SCALE)
+            val cardSide = ((maxHeight - 26.dp) / CoverFlowDeckMath.HERO_SCALE)
+                .coerceIn(116.dp, 260.dp)
+                .coerceAtMost((maxWidth * 0.38f) / CoverFlowDeckMath.HERO_SCALE)
+            val cardWidth = cardSide
+            val cardHeight = cardSide
             val cardWidthPx = with(density) { cardWidth.toPx() }.coerceAtLeast(1f)
             val pixelsPerCard = CoverFlowDeckMath.dragPixelsPerCard(containerWidthPx, cardWidthPx)
             val visibleRange = CoverFlowDeckMath.visibleIndexRange(windowCenterIndex, items.size)
@@ -616,7 +633,7 @@ private fun CoverFlowDeckCard(
         content.photoUrl?.takeIf { it.isNotBlank() }?.let { url ->
             ImageRequest.Builder(context)
                 .data(url)
-                .size(440, 660)
+                .size(560, 560)
                 .precision(Precision.INEXACT)
                 .crossfade(false)
                 .build()
@@ -650,20 +667,22 @@ private fun CoverFlowDeckCard(
             1.0f to Color.Black.copy(alpha = 0.42f)
         )
     }
-    val slabEdgeBrush = remember(style.primaryAccent) {
+    val sideWallBrush = remember(style.primaryAccent) {
         Brush.verticalGradient(
-            0.0f to Color(0xFF0B0E14),
-            0.22f to Color(0xFF2B3242),
-            0.50f to style.primaryAccent.copy(alpha = 0.36f),
-            0.80f to Color(0xFF1C222E),
-            1.0f to Color(0xFF06080D)
+            0.0f to Color(0xFF141923),
+            0.48f to Color(0xFF19202D).copy(alpha = 1f),
+            0.54f to style.primaryAccent.copy(alpha = 0.22f),
+            1.0f to Color(0xFF0A0E16)
         )
     }
+    val sideWallFillBase = remember { Color(0xFF121721) }
+    val sideWallPath = remember { Path() }
+    val sideWallStrokePath = remember { Path() }
     val centerHairlineBrush = remember(style.primaryAccent) {
         Brush.verticalGradient(
-            0.0f to Color.White.copy(alpha = 0.62f),
-            0.50f to style.primaryAccent.copy(alpha = 0.48f),
-            1.0f to Color.White.copy(alpha = 0.24f)
+            0.0f to Color.White.copy(alpha = 0.78f),
+            0.50f to style.primaryAccent.copy(alpha = 0.56f),
+            1.0f to Color.White.copy(alpha = 0.36f)
         )
     }
     val cardDescription = remember(content.title, content.compactMetaLine) {
@@ -672,236 +691,234 @@ private fun CoverFlowDeckCard(
             .joinToString(", ")
     }
 
+    // Outer layer keeps horizontal position, scale, and flat elliptical contact shadow grounded beneath every tilted box.
     Box(
         modifier = Modifier
             .zIndex(zIndexValue)
             .size(width = cardWidth, height = cardHeight)
             .graphicsLayer {
                 val delta = index - deckPositionProvider()
-                val absDelta = abs(delta)
                 val s = CoverFlowDeckMath.scale(delta)
-                val centerProximity = (1f - absDelta / 0.38f).coerceIn(0f, 1f)
 
                 translationX = CoverFlowDeckMath.translationXPx(delta, containerWidthPx, cardWidthPx)
                 translationY = 0f
                 scaleX = s
                 scaleY = s
-                rotationY = CoverFlowDeckMath.rotationYDegrees(delta, reduceMotion)
-                cameraDistance = 12.5f * density
                 alpha = CoverFlowDeckMath.layerAlpha(delta)
-
-                shadowElevation = if (centerProximity > 0f) 20.dp.toPx() * centerProximity else 0f
-                shape = cardShape
                 clip = false
-                spotShadowColor = Color.Black.copy(alpha = 0.78f)
-                ambientShadowColor = Color.Black.copy(alpha = 0.56f)
             }
             .drawBehind {
                 val delta = index - deckPositionProvider()
                 val absDelta = abs(delta)
-                val centerProximity = (1f - absDelta / 0.45f).coerceIn(0f, 1f)
-                val cr = cornerRadiusDp.toPx()
+                val centerProximity = (1f - absDelta / 0.55f).coerceIn(0f, 1f)
+                val shadowAlpha = (0.24f + 0.26f * centerProximity).coerceIn(0.24f, 0.50f)
+                val floorCenter = Offset(size.width * 0.5f, size.height + 12.dp.toPx())
+                val shadowW = size.width * (0.86f + 0.10f * centerProximity)
+                val shadowH = (12.dp + 5.dp * centerProximity).toPx()
 
-                // Grounded 3D floor shadow & subtle platform reflection beneath floating center hero card
+                // Soft elliptical contact shadow hovering underneath every visible 3D box
+                drawOval(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color.Black.copy(alpha = shadowAlpha),
+                            Color.Transparent
+                        ),
+                        center = floorCenter,
+                        radius = shadowW * 0.5f
+                    ),
+                    topLeft = Offset(floorCenter.x - shadowW * 0.5f, floorCenter.y - shadowH * 0.5f),
+                    size = Size(shadowW, shadowH)
+                )
+
+                // Subtle platform-colored ground glow beneath the focused center square
                 if (centerProximity > 0.02f) {
-                    val floorCenter = Offset(size.width * 0.5f, size.height + 10.dp.toPx())
-                    val shadowW = size.width * 0.92f
-                    val shadowH = 18.dp.toPx()
                     drawOval(
                         brush = Brush.radialGradient(
                             colors = listOf(
-                                Color.Black.copy(alpha = 0.52f * centerProximity),
+                                style.primaryAccent.copy(alpha = 0.18f * centerProximity),
                                 Color.Transparent
                             ),
-                            center = floorCenter,
-                            radius = shadowW * 0.5f
+                            center = Offset(size.width * 0.5f, size.height + 6.dp.toPx()),
+                            radius = size.width * 0.44f
                         ),
-                        topLeft = Offset(floorCenter.x - shadowW * 0.5f, floorCenter.y - shadowH * 0.5f),
-                        size = Size(shadowW, shadowH)
-                    )
-                    drawOval(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                style.primaryAccent.copy(alpha = 0.20f * centerProximity),
-                                Color.Transparent
-                            ),
-                            center = Offset(size.width * 0.5f, size.height + 4.dp.toPx()),
-                            radius = size.width * 0.46f
-                        ),
-                        topLeft = Offset(size.width * 0.08f, size.height - 2.dp.toPx()),
+                        topLeft = Offset(size.width * 0.08f, size.height - 1.dp.toPx()),
                         size = Size(size.width * 0.84f, 14.dp.toPx())
-                    )
-                }
-
-                // Physical 3D extruded slab thickness edge/spine widening as the card tilts
-                val edgeThickness = CoverFlowDeckMath.slabEdgeThicknessPx(
-                    delta = delta,
-                    maxThicknessPx = 8.5.dp.toPx(),
-                    reduceMotion = reduceMotion
-                )
-                if (edgeThickness > 0.4f) {
-                    val insetOverlap = 3.dp.toPx()
-                    val edgeX = if (delta < 0f) -edgeThickness + insetOverlap else size.width - insetOverlap
-                    drawRoundRect(
-                        brush = slabEdgeBrush,
-                        topLeft = Offset(edgeX, 2.dp.toPx()),
-                        size = Size(edgeThickness + insetOverlap, size.height - 4.dp.toPx()),
-                        cornerRadius = CornerRadius(cr * 0.55f)
-                    )
-                    val rimX = if (delta < 0f) edgeX + 1.dp.toPx() else edgeX + edgeThickness + insetOverlap - 1.dp.toPx()
-                    drawLine(
-                        color = Color.White.copy(alpha = 0.24f),
-                        start = Offset(rimX, cr * 0.5f),
-                        end = Offset(rimX, size.height - cr * 0.5f),
-                        strokeWidth = 1.dp.toPx()
-                    )
-                }
-            }
-            .semantics {
-                role = Role.Button
-                contentDescription = cardDescription
-            }
-            .consoleClickable(onClick = onClick)
-            .clip(cardShape)
-            // Solid 100% opaque base surface guarantees zero bleed-through from cards stacked behind.
-            .background(opaqueBaseColor)
-            .background(cardBrush)
-            .drawWithContent {
-                drawContent()
-
-                val delta = index - deckPositionProvider()
-                val absDelta = abs(delta)
-                val centerFactor = (1f - absDelta).coerceIn(0f, 1f)
-                val cr = cornerRadiusDp.toPx()
-
-                // Dynamic 3D diagonal glass sheen sweeping smoothly across the card face on rotation
-                if (!reduceMotion) {
-                    val sheenCenterX = size.width * (0.5f - delta * 0.38f)
-                    val sheenBand = size.width * 0.52f
-                    val sheenStrength = (0.16f - absDelta * 0.025f).coerceIn(0.04f, 0.16f)
-                    drawRoundRect(
-                        brush = Brush.linearGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                Color.White.copy(alpha = sheenStrength),
-                                Color.Transparent
-                            ),
-                            start = Offset(sheenCenterX - sheenBand, 0f),
-                            end = Offset(sheenCenterX + sheenBand, size.height)
-                        ),
-                        cornerRadius = CornerRadius(cr)
-                    )
-                }
-
-                // Dramatic progressive black overlay scrim dimming receding wing cards (NOT card alpha)
-                val dim = CoverFlowDeckMath.dimScrimAlpha(delta)
-                if (dim > 0.005f) {
-                    drawRoundRect(
-                        color = Color.Black.copy(alpha = dim),
-                        cornerRadius = CornerRadius(cr)
-                    )
-                }
-
-                // Subtle perimeter bevel separating stacked cards
-                drawRoundRect(
-                    color = Color.White.copy(alpha = 0.14f),
-                    cornerRadius = CornerRadius(cr),
-                    style = Stroke(width = 0.75.dp.toPx())
-                )
-
-                // Crisp bright catchlight on the angled outer edge
-                if (absDelta > 0.08f) {
-                    val edgeX = if (delta < 0f) 1.dp.toPx() else size.width - 1.dp.toPx()
-                    drawLine(
-                        brush = Brush.verticalGradient(
-                            0.0f to Color.Transparent,
-                            0.22f to Color.White.copy(alpha = 0.38f),
-                            0.72f to style.primaryAccent.copy(alpha = 0.24f),
-                            1.0f to Color.Transparent
-                        ),
-                        start = Offset(edgeX, cr * 0.5f),
-                        end = Offset(edgeX, size.height - cr * 0.5f),
-                        strokeWidth = 1.dp.toPx()
-                    )
-                }
-
-                // Razor-thin 1dp translucent white-to-platform-accent gradient hairline on focused hero card
-                if (centerFactor > 0.02f) {
-                    drawRoundRect(
-                        brush = centerHairlineBrush,
-                        alpha = centerFactor,
-                        cornerRadius = CornerRadius(cr),
-                        style = Stroke(width = 1.dp.toPx())
                     )
                 }
             }
     ) {
-        // Inner parallax + macro zoom-in (wings: 1.55x) -> zoom-out (center: 1.0x) artwork layer
+        // Inner 3D rotated neat square box with thick perspective side wall & crisp 1dp box outlines
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
                     val delta = index - deckPositionProvider()
-                    val zoom = CoverFlowDeckMath.artworkZoomScale(delta, reduceMotion)
-                    scaleX = zoom
-                    scaleY = zoom
-                    translationX = CoverFlowDeckMath.artworkParallaxPx(delta, cardWidthPx, reduceMotion)
-                },
-            contentAlignment = Alignment.Center
-        ) {
-            if (photoRequest != null) {
-                AsyncImage(
-                    model = photoRequest,
-                    contentDescription = content.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(photoScrim)
-                )
-            } else {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    drawRect(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                style.primaryAccent.copy(alpha = 0.28f),
-                                Color.Transparent
-                            ),
-                            center = Offset(size.width * 0.5f, size.height * 0.48f),
-                            radius = size.width * 0.78f
-                        )
-                    )
+                    val absDelta = abs(delta)
+                    val centerProximity = (1f - absDelta / 0.38f).coerceIn(0f, 1f)
+
+                    rotationY = CoverFlowDeckMath.rotationYDegrees(delta, reduceMotion)
+                    cameraDistance = 9f * density
+                    shadowElevation = if (centerProximity > 0f) 16.dp.toPx() * centerProximity else 0f
+                    shape = cardShape
+                    clip = false
+                    spotShadowColor = Color.Black.copy(alpha = 0.72f)
+                    ambientShadowColor = Color.Black.copy(alpha = 0.48f)
                 }
-                if (bundledArtRequest != null) {
+                .drawBehind {
+                    val delta = index - deckPositionProvider()
+                    val absDelta = abs(delta)
+                    val edgeThickness = CoverFlowDeckMath.slabEdgeThicknessPx(
+                        delta = delta,
+                        maxThicknessPx = 16.dp.toPx(),
+                        reduceMotion = reduceMotion
+                    )
+                    if (edgeThickness > 0.4f) {
+                        val taperY = (edgeThickness / size.width.coerceAtLeast(1f)) * size.height * 0.34f
+                        val isLeftWing = delta < 0f
+                        val frontX = if (isLeftWing) 0f else size.width
+                        val backX = if (isLeftWing) -edgeThickness else size.width + edgeThickness
+
+                        sideWallPath.reset()
+                        sideWallPath.moveTo(frontX, 0f)
+                        sideWallPath.lineTo(backX, taperY)
+                        sideWallPath.lineTo(backX, size.height - taperY)
+                        sideWallPath.lineTo(frontX, size.height)
+                        sideWallPath.close()
+
+                        // Solid opaque dark 3D side wall dimmed cohesively with the card face
+                        drawPath(path = sideWallPath, color = sideWallFillBase)
+                        drawPath(path = sideWallPath, brush = sideWallBrush)
+                        val dim = CoverFlowDeckMath.dimScrimAlpha(delta)
+                        if (dim > 0.005f) {
+                            drawPath(path = sideWallPath, color = Color.Black.copy(alpha = dim))
+                        }
+
+                        // Crisp 1dp mitered outer box outline (top bevel, vertical back spine, bottom bevel)
+                        sideWallStrokePath.reset()
+                        sideWallStrokePath.moveTo(frontX, 0f)
+                        sideWallStrokePath.lineTo(backX, taperY)
+                        sideWallStrokePath.lineTo(backX, size.height - taperY)
+                        sideWallStrokePath.lineTo(frontX, size.height)
+                        val wallOutlineAlpha = (0.58f - absDelta * 0.11f).coerceIn(0.18f, 0.58f)
+                        drawPath(
+                            path = sideWallStrokePath,
+                            color = Color.White.copy(alpha = wallOutlineAlpha),
+                            style = Stroke(width = 1.dp.toPx(), join = StrokeJoin.Miter)
+                        )
+                    }
+                }
+                .semantics {
+                    role = Role.Button
+                    contentDescription = cardDescription
+                }
+                .consoleClickable(onClick = onClick)
+                .clip(cardShape)
+                // Solid 100% opaque base surface guarantees zero bleed-through from boxes stacked behind.
+                .background(opaqueBaseColor)
+                .background(cardBrush)
+                .drawWithContent {
+                    drawContent()
+
+                    val delta = index - deckPositionProvider()
+                    val absDelta = abs(delta)
+                    val centerFactor = (1f - absDelta).coerceIn(0f, 1f)
+                    val cr = cornerRadiusDp.toPx()
+
+                    // Progressive black overlay scrim dimming receding 3D boxes (NO glass sheen, NO transparency)
+                    val dim = CoverFlowDeckMath.dimScrimAlpha(delta)
+                    if (dim > 0.005f) {
+                        drawRoundRect(
+                            color = Color.Black.copy(alpha = dim),
+                            cornerRadius = CornerRadius(cr)
+                        )
+                    }
+
+                    // Crisp 1dp square perimeter box outline on every box
+                    val outlineAlpha = (0.48f - absDelta * 0.09f).coerceIn(0.16f, 0.48f)
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = outlineAlpha),
+                        cornerRadius = CornerRadius(cr),
+                        style = Stroke(width = 1.dp.toPx())
+                    )
+
+                    // Crisp 1.15dp bright translucent white-to-platform-accent hairline on the focused center square
+                    if (centerFactor > 0.02f) {
+                        drawRoundRect(
+                            brush = centerHairlineBrush,
+                            alpha = centerFactor,
+                            cornerRadius = CornerRadius(cr),
+                            style = Stroke(width = 1.15.dp.toPx())
+                        )
+                    }
+                }
+        ) {
+            // Inner parallax + macro zoom-in (wings: 1.55x) -> zoom-out (center: 1.0x) artwork layer
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val delta = index - deckPositionProvider()
+                        val zoom = CoverFlowDeckMath.artworkZoomScale(delta, reduceMotion)
+                        scaleX = zoom
+                        scaleY = zoom
+                        translationX = CoverFlowDeckMath.artworkParallaxPx(delta, cardWidthPx, reduceMotion)
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                if (photoRequest != null) {
                     AsyncImage(
-                        model = bundledArtRequest,
+                        model = photoRequest,
                         contentDescription = content.title,
-                        contentScale = ContentScale.Fit,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(horizontal = cardWidth * 0.08f, vertical = cardHeight * 0.10f)
+                            .background(photoScrim)
                     )
                 } else {
-                    val emblemModifier = Modifier
-                        .size(width = cardWidth * 0.74f, height = cardHeight * 0.44f)
-                    if (content.consoleId != null) {
-                        ConsoleHardwareEmblem(
-                            consoleId = content.consoleId,
-                            primaryAccent = style.primaryAccent,
-                            secondaryAccent = style.secondaryAccent,
-                            strokeAlpha = 0.94f,
-                            modifier = emblemModifier
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        drawRect(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    style.primaryAccent.copy(alpha = 0.28f),
+                                    Color.Transparent
+                                ),
+                                center = Offset(size.width * 0.5f, size.height * 0.48f),
+                                radius = size.width * 0.78f
+                            )
                         )
-                    } else if (content.silhouette != null) {
-                        ConsoleSilhouetteEmblem(
-                            silhouette = content.silhouette,
-                            primaryAccent = style.primaryAccent,
-                            secondaryAccent = style.secondaryAccent,
-                            strokeAlpha = 0.94f,
-                            modifier = emblemModifier
+                    }
+                    if (bundledArtRequest != null) {
+                        AsyncImage(
+                            model = bundledArtRequest,
+                            contentDescription = content.title,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = cardWidth * 0.08f, vertical = cardHeight * 0.08f)
                         )
+                    } else {
+                        val emblemModifier = Modifier
+                            .size(width = cardWidth * 0.72f, height = cardHeight * 0.52f)
+                        if (content.consoleId != null) {
+                            ConsoleHardwareEmblem(
+                                consoleId = content.consoleId,
+                                primaryAccent = style.primaryAccent,
+                                secondaryAccent = style.secondaryAccent,
+                                strokeAlpha = 0.94f,
+                                modifier = emblemModifier
+                            )
+                        } else if (content.silhouette != null) {
+                            ConsoleSilhouetteEmblem(
+                                silhouette = content.silhouette,
+                                primaryAccent = style.primaryAccent,
+                                secondaryAccent = style.secondaryAccent,
+                                strokeAlpha = 0.94f,
+                                modifier = emblemModifier
+                            )
+                        }
                     }
                 }
             }

@@ -172,6 +172,9 @@ jobs:
             fi
           fi
 
+          RAW_BASE="https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${GITHUB_SHA}/docs/changelog/"
+          CHANGELOG_BODY=$(printf '%s\n' "$CHANGELOG_BODY" | sed "s|(docs/changelog/|(${RAW_BASE}|g")
+
           cat > "$NOTES_FILE" <<EOF
           ## What's New
 

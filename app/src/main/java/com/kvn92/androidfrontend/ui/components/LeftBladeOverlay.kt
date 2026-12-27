@@ -104,7 +104,7 @@ import com.kvn92.androidfrontend.viewmodel.QuickSettingsGridModel
  * Sleek convex Xbox 360–inspired curved blade outline along the right spine edge
  * (and optional gentle left edge when Quick Settings glides over Pages).
  */
-private class XboxCurvedBladeShape(
+internal class XboxCurvedBladeShape(
     private val rightCurveDepthDp: Dp = 14.dp,
     private val leftCurveDepthDp: Dp = 0.dp
 ) : Shape {
@@ -482,7 +482,7 @@ fun LeftBladeOverlay(
     }
 }
 
-private fun androidx.compose.ui.graphics.drawscope.ContentDrawScope.drawRightCurvedHighlight(
+internal fun androidx.compose.ui.graphics.drawscope.ContentDrawScope.drawRightCurvedHighlight(
     curveDepthPx: Float,
     color: Color,
     strokeWidthPx: Float

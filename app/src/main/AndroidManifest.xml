@@ -59,7 +59,8 @@
         android:requestLegacyExternalStorage="true"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
-        android:theme="@style/Theme.ConsoleFrontEnd">
+        android:theme="@style/Theme.ConsoleFrontEnd"
+        android:usesCleartextTraffic="true">
 
         <activity
             android:name=".MainActivity"

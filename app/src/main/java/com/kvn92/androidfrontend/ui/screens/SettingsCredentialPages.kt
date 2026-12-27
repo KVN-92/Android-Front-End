@@ -977,7 +977,7 @@ fun RommAuthSplitPage(
 
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            text = "SERVER URL",
+                            text = "SERVER ADDRESS / IP",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = CollectorHudMonoFontFamily,
                                 fontWeight = FontWeight.Bold,
@@ -992,7 +992,7 @@ fun RommAuthSplitPage(
                         ConsoleDarkTextField(
                             value = serverUrl,
                             onValueChange = { serverUrl = it },
-                            placeholder = "http://192.168.1.50:8080",
+                            placeholder = "192.168.1.50:8080 or romm.example.com",
                             accentColor = accent,
                             controllerFocused = focusedSlot == com.kvn92.androidfrontend.viewmodel.RommLoginSlot.SERVER_URL,
                             leading = {
@@ -1008,7 +1008,7 @@ fun RommAuthSplitPage(
                                 )
                             },
                             focusRequester = urlFocus,
-                            keyboardTitle = "RomM Server URL",
+                            keyboardTitle = "RomM Server Address or IP",
                             keyboardMode = ConsoleKeyboardInputMode.SERVER_URL,
                             openKeyboardPulse = urlPulse,
                             onInputFocusChanged = { focused ->
