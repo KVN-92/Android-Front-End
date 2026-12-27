@@ -469,25 +469,32 @@ class SafRomScanner(
                 }
             }
 
-            // Keep cloud-only RomM entries so local rescans never wipe synced server titles.
+            // Keep cloud-only RomM entries so local rescans never wipe synced server titles,
+            // without adding built-in cloud-only consoles or counting cloud ROMs in Local Library counts.
             for (existing in existingGames) {
                 if (existing.romUri?.startsWith("romm://") == true && existing.id !in discoveredGames) {
                     discoveredGames[existing.id] = existing.copy(
                         storageSource = GameStorageSource.CLOUD,
                         isStorageOffline = false
                     )
-                    if (existing.consoleId !in discoveredConsoles) {
+                    if (existing.consoleId.startsWith("romm_") && existing.consoleId !in discoveredConsoles) {
                         existingConsolesById[existing.consoleId]?.let { existingConsole ->
-                            discoveredConsoles[existing.consoleId] = existingConsole
+                            discoveredConsoles[existing.consoleId] = existingConsole.copy(gameCount = 0)
                         }
                     }
                 }
             }
 
-            // Recompute console game counts across Internal, Secondary, Offline SD, and RomM cloud entries.
-            val gameCountsByConsole = discoveredGames.values.groupingBy { it.consoleId }.eachCount()
+            // Recompute console game counts strictly from local device / SD card games.
+            val localCountsByConsole = discoveredGames.values
+                .filter {
+                    it.romUri?.startsWith("romm://") != true &&
+                        it.storageSource != GameStorageSource.CLOUD
+                }
+                .groupingBy { it.consoleId }
+                .eachCount()
             val updatedConsoles = discoveredConsoles.mapValues { (id, console) ->
-                console.copy(gameCount = gameCountsByConsole[id] ?: console.gameCount)
+                console.copy(gameCount = localCountsByConsole[id] ?: 0)
             }
 
             if (discoveredGames.isEmpty()) {
@@ -667,7 +674,9 @@ class SafRomScanner(
                 manufacturer = spec.info.manufacturer,
                 bio = spec.info.bio,
                 photoUrl = spec.info.photoUrl ?: existingConsole?.photoUrl,
-                logoUrl = spec.info.logoUrl ?: existingConsole?.logoUrl,
+                logoUrl = spec.info.logoUrl ?: existingConsole?.logoUrl?.takeUnless {
+                    LibraryQueryEngine.isRemoteHttpUrl(it)
+                },
                 romFolderUri = existingConsole?.romFolderUri ?: folderUriString,
                 gameCount = existingConsoleCount
             )

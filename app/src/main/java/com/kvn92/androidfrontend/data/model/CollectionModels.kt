@@ -111,7 +111,12 @@ enum class LibraryFilterOption(val label: String) {
     LOCAL_ONLY("Local"),
     CLOUD_ONLY("Cloud"),
     NEVER_PLAYED("Unplayed"),
-    HIDDEN("Hidden")
+    HIDDEN("Hidden");
+
+    companion object {
+        val LOCAL_LIBRARY_OPTIONS: List<LibraryFilterOption> =
+            entries.filter { it != LOCAL_ONLY && it != CLOUD_ONLY }
+    }
 }
 
 enum class CompanionTab(val label: String) {

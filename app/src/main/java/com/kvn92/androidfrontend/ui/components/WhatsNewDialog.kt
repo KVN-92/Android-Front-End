@@ -287,8 +287,8 @@ fun WhatsNewDialog(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(horizontal = 14.dp, vertical = 7.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
             // Hero Update Banner Card
             Box(
@@ -302,7 +302,7 @@ fun WhatsNewDialog(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(54.dp)
+                            .height(38.dp)
                             .background(
                                 Brush.verticalGradient(
                                     colors = listOf(accent.copy(alpha = 0.13f), Color.Transparent)
@@ -324,16 +324,16 @@ fun WhatsNewDialog(
                     Row(
                         modifier = Modifier
                             .weight(1f)
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
@@ -344,15 +344,15 @@ fun WhatsNewDialog(
                                     },
                                     contentDescription = null,
                                     tint = accent,
-                                    modifier = Modifier.size(13.dp)
+                                    modifier = Modifier.size(12.dp)
                                 )
                                 Text(
                                     text = eyebrowText,
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontFamily = CollectorHudMonoFontFamily,
-                                        fontSize = 10.sp,
+                                        fontSize = 9.5.sp,
                                         fontWeight = FontWeight.ExtraBold,
-                                        letterSpacing = 1.0.sp
+                                        letterSpacing = 0.9.sp
                                     ),
                                     color = accent,
                                     maxLines = 1,
@@ -360,76 +360,80 @@ fun WhatsNewDialog(
                                 )
                             }
 
-                            Text(
-                                text = if (digest.isPostUpdate && activeTab == WhatsNewTab.SUMMARY) {
-                                    "Updated to ${digest.currentVersionTag}"
-                                } else {
-                                    "What's New in $displayedVersionTag"
-                                },
-                                style = MaterialTheme.typography.titleLarge.copy(
-                                    fontFamily = CollectorDisplayFontFamily,
-                                    fontSize = 20.sp,
-                                    lineHeight = 24.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    letterSpacing = (-0.2).sp
-                                ),
-                                color = LauncherColors.TextPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = if (digest.isPostUpdate && activeTab == WhatsNewTab.SUMMARY) {
+                                        "Updated to ${digest.currentVersionTag}"
+                                    } else {
+                                        "What's New in $displayedVersionTag"
+                                    },
+                                    style = MaterialTheme.typography.titleLarge.copy(
+                                        fontFamily = CollectorDisplayFontFamily,
+                                        fontSize = 16.5.sp,
+                                        lineHeight = 20.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        letterSpacing = (-0.2).sp
+                                    ),
+                                    color = LauncherColors.TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.horizontalScroll(rememberScrollState())
+                                ) {
+                                    if (digest.addedCount > 0) {
+                                        CategoryStatChip(
+                                            category = ChangelogCategory.ADDED,
+                                            label = "+${digest.addedCount} New",
+                                            color = categoryAccentColor(ChangelogCategory.ADDED, accent)
+                                        )
+                                    }
+                                    if (digest.improvedCount > 0) {
+                                        CategoryStatChip(
+                                            category = ChangelogCategory.IMPROVED,
+                                            label = "${digest.improvedCount} Improved",
+                                            color = categoryAccentColor(ChangelogCategory.IMPROVED, accent)
+                                        )
+                                    }
+                                    if (digest.fixedCount > 0) {
+                                        CategoryStatChip(
+                                            category = ChangelogCategory.FIXED,
+                                            label = "${digest.fixedCount} Fixed",
+                                            color = categoryAccentColor(ChangelogCategory.FIXED, accent)
+                                        )
+                                    }
+                                    if (digest.removedCount > 0) {
+                                        CategoryStatChip(
+                                            category = ChangelogCategory.REMOVED,
+                                            label = "${digest.removedCount} Cleaned Up",
+                                            color = categoryAccentColor(ChangelogCategory.REMOVED, accent)
+                                        )
+                                    }
+                                }
+                            }
 
                             Text(
                                 text = digest.overviewLine,
                                 style = MaterialTheme.typography.bodySmall.copy(
-                                    fontSize = 12.5.sp,
-                                    lineHeight = 16.sp
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 14.5.sp
                                 ),
                                 color = LauncherColors.TextSecondary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .padding(top = 2.dp)
-                                    .horizontalScroll(rememberScrollState())
-                            ) {
-                                if (digest.addedCount > 0) {
-                                    CategoryStatChip(
-                                        category = ChangelogCategory.ADDED,
-                                        label = "+${digest.addedCount} New",
-                                        color = categoryAccentColor(ChangelogCategory.ADDED, accent)
-                                    )
-                                }
-                                if (digest.improvedCount > 0) {
-                                    CategoryStatChip(
-                                        category = ChangelogCategory.IMPROVED,
-                                        label = "${digest.improvedCount} Improved",
-                                        color = categoryAccentColor(ChangelogCategory.IMPROVED, accent)
-                                    )
-                                }
-                                if (digest.fixedCount > 0) {
-                                    CategoryStatChip(
-                                        category = ChangelogCategory.FIXED,
-                                        label = "${digest.fixedCount} Fixed",
-                                        color = categoryAccentColor(ChangelogCategory.FIXED, accent)
-                                    )
-                                }
-                                if (digest.removedCount > 0) {
-                                    CategoryStatChip(
-                                        category = ChangelogCategory.REMOVED,
-                                        label = "${digest.removedCount} Cleaned Up",
-                                        color = categoryAccentColor(ChangelogCategory.REMOVED, accent)
-                                    )
-                                }
-                            }
                         }
 
                         // Squared LB/RB View Switcher
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             ControllerGlyph(button = "LB", tint = accent)
@@ -467,7 +471,7 @@ fun WhatsNewDialog(
                         modifier = Modifier
                             .weight(1f)
                             .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         versionChips.forEach { chip ->
@@ -482,14 +486,14 @@ fun WhatsNewDialog(
                                         shape = ConsolePlateShapes.Chip
                                     )
                                     .consoleClickable { onSelectHistoryIndex(chip.index) }
-                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                                    .padding(horizontal = 9.dp, vertical = 3.5.dp)
                                     .testTag("whats_new_version_chip_${chip.index}")
                             ) {
                                 Text(
                                     text = chip.label,
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontFamily = CollectorHudMonoFontFamily,
-                                        fontSize = 10.5.sp,
+                                        fontSize = 10.sp,
                                         fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium
                                     ),
                                     color = if (selected) Color.White else LauncherColors.TextSecondary,
@@ -510,6 +514,7 @@ fun WhatsNewDialog(
                 contentAlignment = Alignment.TopCenter
             ) {
                 val useTwoColumns = maxWidth >= 560.dp
+                val useSideThumbnail = maxWidth >= 460.dp
 
                 when (activeTab) {
                     WhatsNewTab.SUMMARY -> {
@@ -520,16 +525,16 @@ fun WhatsNewDialog(
                             state = listState,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .widthIn(max = 900.dp),
-                            contentPadding = PaddingValues(top = 2.dp, bottom = 18.dp, end = 14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                .widthIn(max = 940.dp),
+                            contentPadding = PaddingValues(top = 2.dp, bottom = 10.dp, end = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             itemsIndexed(rows) { _, pair ->
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(IntrinsicSize.Min),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
                                 ) {
                                     pair.forEach { entry ->
                                         val shotIdx = entry.screenshot?.let { shot ->
@@ -566,7 +571,7 @@ fun WhatsNewDialog(
                                                 shape = RoundedCornerShape(8.dp)
                                             )
                                             .consoleClickable { onSelectTab(WhatsNewTab.FULL) }
-                                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                                            .padding(horizontal = 12.dp, vertical = 7.dp)
                                             .testTag("whats_new_expand_full_card"),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
@@ -575,7 +580,7 @@ fun WhatsNewDialog(
                                             text = "+$remainingHiddenCount more ${if (remainingHiddenCount == 1) "detail" else "details"} in Full Notes  •  Press RB or tap to expand",
                                             style = MaterialTheme.typography.labelMedium.copy(
                                                 fontWeight = FontWeight.SemiBold,
-                                                fontSize = 12.sp
+                                                fontSize = 11.5.sp
                                             ),
                                             color = Color.White
                                         )
@@ -583,7 +588,7 @@ fun WhatsNewDialog(
                                             imageVector = Icons.Rounded.ChevronRight,
                                             contentDescription = "Open Full Notes",
                                             tint = accent,
-                                            modifier = Modifier.size(18.dp)
+                                            modifier = Modifier.size(16.dp)
                                         )
                                     }
                                 }
@@ -596,9 +601,9 @@ fun WhatsNewDialog(
                             state = listState,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .widthIn(max = 840.dp),
-                            contentPadding = PaddingValues(top = 2.dp, bottom = 18.dp, end = 14.dp),
-                            verticalArrangement = Arrangement.spacedBy(7.dp)
+                                .widthIn(max = 900.dp),
+                            contentPadding = PaddingValues(top = 2.dp, bottom = 10.dp, end = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             itemsIndexed(fullRows) { idx, item ->
                                 when (item) {
@@ -607,25 +612,25 @@ fun WhatsNewDialog(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .padding(
-                                                    top = if (idx == 0) 2.dp else 10.dp,
-                                                    bottom = 2.dp
+                                                    top = if (idx == 0) 2.dp else 7.dp,
+                                                    bottom = 1.dp
                                                 ),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(7.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Icon(
                                                 imageVector = categoryIcon(item.category),
                                                 contentDescription = null,
                                                 tint = item.color,
-                                                modifier = Modifier.size(14.dp)
+                                                modifier = Modifier.size(13.dp)
                                             )
                                             Text(
                                                 text = item.category.label.uppercase(),
                                                 style = MaterialTheme.typography.labelSmall.copy(
                                                     fontFamily = CollectorHudMonoFontFamily,
-                                                    fontSize = 11.sp,
+                                                    fontSize = 10.5.sp,
                                                     fontWeight = FontWeight.ExtraBold,
-                                                    letterSpacing = 1.1.sp
+                                                    letterSpacing = 1.0.sp
                                                 ),
                                                 color = item.color
                                             )
@@ -633,13 +638,13 @@ fun WhatsNewDialog(
                                                 modifier = Modifier
                                                     .clip(ConsolePlateShapes.Badge)
                                                     .background(item.color.copy(alpha = 0.16f))
-                                                    .padding(horizontal = 6.dp, vertical = 1.dp)
+                                                    .padding(horizontal = 5.dp, vertical = 1.dp)
                                             ) {
                                                 Text(
                                                     text = "${item.count}",
                                                     style = MaterialTheme.typography.labelSmall.copy(
                                                         fontFamily = CollectorHudMonoFontFamily,
-                                                        fontSize = 10.sp,
+                                                        fontSize = 9.5.sp,
                                                         fontWeight = FontWeight.Bold
                                                     ),
                                                     color = item.color
@@ -672,6 +677,7 @@ fun WhatsNewDialog(
                                             cardBg = cardBg,
                                             borderColor = theme.glassBorder,
                                             showVersionTag = hasAllNewRollupChip && safeChipIndex == 0,
+                                            useSideThumbnail = useSideThumbnail,
                                             bundledFiles = bundledFiles,
                                             onScreenshotClick = shotIdx?.let { shotPos -> { onOpenLightbox(shotPos) } }
                                         )
@@ -752,21 +758,21 @@ private fun CategoryStatChip(
             .clip(RoundedCornerShape(6.dp))
             .background(color.copy(alpha = 0.14f))
             .border(1.dp, color.copy(alpha = 0.42f), RoundedCornerShape(6.dp))
-            .padding(horizontal = 8.dp, vertical = 3.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
             imageVector = categoryIcon(category),
             contentDescription = null,
             tint = color,
-            modifier = Modifier.size(12.dp)
+            modifier = Modifier.size(11.dp)
         )
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(
                 fontFamily = CollectorHudMonoFontFamily,
-                fontSize = 10.sp,
+                fontSize = 9.5.sp,
                 fontWeight = FontWeight.Bold
             ),
             color = Color.White,
@@ -794,14 +800,14 @@ private fun WhatsNewTabButton(
                 shape = ConsolePlateShapes.Control
             )
             .consoleClickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 7.dp),
+            .padding(horizontal = 10.dp, vertical = 5.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium.copy(
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                fontSize = 12.sp
+                fontSize = 11.5.sp
             ),
             color = if (selected) Color.White else LauncherColors.TextSecondary,
             maxLines = 1
@@ -834,9 +840,64 @@ private fun HighlightSummaryCard(
                 .fillMaxHeight()
                 .background(color)
         )
-        Column(
-            modifier = Modifier.weight(1f)
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 10.dp, vertical = 7.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.5.dp)
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = categoryIcon(entry.category),
+                        contentDescription = null,
+                        tint = color,
+                        modifier = Modifier.size(11.dp)
+                    )
+                    Text(
+                        text = entry.category.label.uppercase(),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = CollectorHudMonoFontFamily,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 0.85.sp
+                        ),
+                        color = color,
+                        maxLines = 1
+                    )
+                }
+                Text(
+                    text = entry.headline,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontFamily = CollectorDisplayFontFamily,
+                        fontSize = 13.sp,
+                        lineHeight = 16.5.sp,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = Color.White,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (entry.summary.isNotBlank()) {
+                    Text(
+                        text = entry.summary,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = 11.5.sp,
+                            lineHeight = 15.5.sp
+                        ),
+                        color = LauncherColors.TextSecondary,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
             if (shot != null) {
                 val model = remember(shot.path, bundledFiles) {
                     resolveChangelogScreenshotModel(shot.path, bundledFiles)
@@ -844,16 +905,18 @@ private fun HighlightSummaryCard(
                 val req = remember(model, context) {
                     ImageRequest.Builder(context)
                         .data(model)
-                        .size(960, 540)
+                        .size(480, 270)
                         .precision(Precision.INEXACT)
                         .crossfade(true)
                         .build()
                 }
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth()
+                        .width(122.dp)
                         .aspectRatio(16f / 9f)
+                        .clip(RoundedCornerShape(5.dp))
                         .background(Color(0xFF06090E))
+                        .border(1.dp, borderColor, RoundedCornerShape(5.dp))
                         .then(
                             if (onScreenshotClick != null) {
                                 Modifier.consoleClickable(onClick = onScreenshotClick)
@@ -869,93 +932,23 @@ private fun HighlightSummaryCard(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
-                    Row(
+                    Box(
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
-                            .padding(8.dp)
+                            .padding(4.dp)
+                            .size(18.dp)
                             .clip(RoundedCornerShape(4.dp))
                             .background(Color(0xD2070A10))
-                            .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(4.dp))
-                            .padding(horizontal = 7.dp, vertical = 3.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(4.dp)),
+                        contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Fullscreen,
                             contentDescription = "Zoom screenshot",
                             tint = Color.White,
-                            modifier = Modifier.size(12.dp)
-                        )
-                        Text(
-                            text = "Zoom",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = CollectorHudMonoFontFamily,
-                                fontSize = 9.5.sp,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = Color.White
+                            modifier = Modifier.size(11.dp)
                         )
                     }
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .height(1.dp)
-                            .background(borderColor)
-                    )
-                }
-            }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = categoryIcon(entry.category),
-                        contentDescription = null,
-                        tint = color,
-                        modifier = Modifier.size(12.dp)
-                    )
-                    Text(
-                        text = entry.category.label.uppercase(),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = CollectorHudMonoFontFamily,
-                            fontSize = 9.5.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 0.9.sp
-                        ),
-                        color = color,
-                        maxLines = 1
-                    )
-                }
-                Text(
-                    text = entry.headline,
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontFamily = CollectorDisplayFontFamily,
-                        fontSize = 14.sp,
-                        lineHeight = 18.sp,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = Color.White,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (entry.summary.isNotBlank()) {
-                    Text(
-                        text = entry.summary,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontSize = 12.5.sp,
-                            lineHeight = 17.5.sp
-                        ),
-                        color = LauncherColors.TextSecondary,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis
-                    )
                 }
             }
         }
@@ -970,6 +963,7 @@ private fun FullNoteDetailCard(
     cardBg: Color,
     borderColor: Color,
     showVersionTag: Boolean,
+    useSideThumbnail: Boolean,
     bundledFiles: Set<String>,
     onScreenshotClick: (() -> Unit)?
 ) {
@@ -992,69 +986,74 @@ private fun FullNoteDetailCard(
                 .fillMaxHeight()
                 .background(categoryColor.copy(alpha = 0.85f))
         )
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(horizontal = 12.dp, vertical = 9.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
+        if (shot != null && useSideThumbnail) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 11.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = entry.headline,
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = Color.White,
-                    modifier = Modifier.weight(1f)
-                )
-                if (showVersionTag && !entry.versionTag.isNullOrBlank()) {
-                    Text(
-                        text = entry.versionTag,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = CollectorHudMonoFontFamily,
-                            fontSize = 9.5.sp,
-                            fontWeight = FontWeight.SemiBold
-                        ),
-                        color = categoryColor
-                    )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.5.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = entry.headline,
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontSize = 12.5.sp,
+                                lineHeight = 16.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = Color.White,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (showVersionTag && !entry.versionTag.isNullOrBlank()) {
+                            Text(
+                                text = entry.versionTag,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = CollectorHudMonoFontFamily,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                color = categoryColor
+                            )
+                        }
+                    }
+                    if (formattedBody.text.isNotBlank() && formattedBody.text != entry.headline) {
+                        Text(
+                            text = formattedBody,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontSize = 11.5.sp,
+                                lineHeight = 16.sp
+                            ),
+                            color = LauncherColors.TextSecondary
+                        )
+                    }
                 }
-            }
-            if (formattedBody.text.isNotBlank() && formattedBody.text != entry.headline) {
-                Text(
-                    text = formattedBody,
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontSize = 12.5.sp,
-                        lineHeight = 18.sp
-                    ),
-                    color = LauncherColors.TextSecondary
-                )
-            }
-            if (shot != null) {
                 val model = remember(shot.path, bundledFiles) {
                     resolveChangelogScreenshotModel(shot.path, bundledFiles)
                 }
                 val req = remember(model, context) {
                     ImageRequest.Builder(context)
                         .data(model)
-                        .size(960, 540)
+                        .size(480, 270)
                         .precision(Precision.INEXACT)
                         .crossfade(true)
                         .build()
                 }
                 Box(
                     modifier = Modifier
-                        .padding(top = 4.dp)
-                        .fillMaxWidth()
-                        .widthIn(max = 500.dp)
+                        .width(144.dp)
                         .aspectRatio(16f / 9f)
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(RoundedCornerShape(5.dp))
                         .background(Color(0xFF06090E))
-                        .border(1.dp, borderColor, RoundedCornerShape(6.dp))
+                        .border(1.dp, borderColor, RoundedCornerShape(5.dp))
                         .then(
                             if (onScreenshotClick != null) {
                                 Modifier.consoleClickable(onClick = onScreenshotClick)
@@ -1073,29 +1072,138 @@ private fun FullNoteDetailCard(
                     Row(
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
-                            .padding(8.dp)
+                            .padding(4.dp)
                             .clip(RoundedCornerShape(4.dp))
                             .background(Color(0xD2070A10))
                             .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(4.dp))
-                            .padding(horizontal = 7.dp, vertical = 3.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            .padding(horizontal = 5.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Fullscreen,
                             contentDescription = "Zoom screenshot",
                             tint = Color.White,
-                            modifier = Modifier.size(12.dp)
+                            modifier = Modifier.size(11.dp)
                         )
                         Text(
-                            text = "Preview",
+                            text = "Zoom",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = CollectorHudMonoFontFamily,
-                                fontSize = 9.5.sp,
+                                fontSize = 8.5.sp,
                                 fontWeight = FontWeight.Bold
                             ),
                             color = Color.White
                         )
+                    }
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 11.dp, vertical = 7.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = entry.headline,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontSize = 12.5.sp,
+                            lineHeight = 16.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = Color.White,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (showVersionTag && !entry.versionTag.isNullOrBlank()) {
+                        Text(
+                            text = entry.versionTag,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = CollectorHudMonoFontFamily,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = categoryColor
+                        )
+                    }
+                }
+                if (formattedBody.text.isNotBlank() && formattedBody.text != entry.headline) {
+                    Text(
+                        text = formattedBody,
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontSize = 11.5.sp,
+                            lineHeight = 16.sp
+                        ),
+                        color = LauncherColors.TextSecondary
+                    )
+                }
+                if (shot != null) {
+                    val model = remember(shot.path, bundledFiles) {
+                        resolveChangelogScreenshotModel(shot.path, bundledFiles)
+                    }
+                    val req = remember(model, context) {
+                        ImageRequest.Builder(context)
+                            .data(model)
+                            .size(480, 270)
+                            .precision(Precision.INEXACT)
+                            .crossfade(true)
+                            .build()
+                    }
+                    Box(
+                        modifier = Modifier
+                            .padding(top = 3.dp)
+                            .width(168.dp)
+                            .aspectRatio(16f / 9f)
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(Color(0xFF06090E))
+                            .border(1.dp, borderColor, RoundedCornerShape(5.dp))
+                            .then(
+                                if (onScreenshotClick != null) {
+                                    Modifier.consoleClickable(onClick = onScreenshotClick)
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .testTag("whats_new_full_screenshot")
+                    ) {
+                        AsyncImage(
+                            model = req,
+                            contentDescription = shot.caption,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(4.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(Color(0xD2070A10))
+                                .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(4.dp))
+                                .padding(horizontal = 5.dp, vertical = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Fullscreen,
+                                contentDescription = "Zoom screenshot",
+                                tint = Color.White,
+                                modifier = Modifier.size(11.dp)
+                            )
+                            Text(
+                                text = "Zoom",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = CollectorHudMonoFontFamily,
+                                    fontSize = 8.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = Color.White
+                            )
+                        }
                     }
                 }
             }

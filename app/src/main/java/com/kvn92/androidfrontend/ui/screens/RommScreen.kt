@@ -1,59 +1,74 @@
 package com.kvn92.androidfrontend.ui.screens
 
+import android.os.SystemClock
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckBox
-import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
-import androidx.compose.material.icons.rounded.Checklist
-import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Key
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
-import com.kvn92.androidfrontend.R
 import com.kvn92.androidfrontend.data.model.DownloadQueueItem
 import com.kvn92.androidfrontend.data.model.DownloadQueueStatus
-import com.kvn92.androidfrontend.data.model.GameItem
 import com.kvn92.androidfrontend.data.model.GamesGridLayoutMath
+import com.kvn92.androidfrontend.data.model.LauncherHub
+import com.kvn92.androidfrontend.data.model.LibraryDeckItem
+import com.kvn92.androidfrontend.data.model.LibraryFilterOption
+import com.kvn92.androidfrontend.data.model.LibrarySortOption
+import com.kvn92.androidfrontend.data.model.RommAuthMode
 import com.kvn92.androidfrontend.ui.components.AlphabetFastScrollBar
+import com.kvn92.androidfrontend.ui.components.ConsoleCoverFlowDeck
 import com.kvn92.androidfrontend.ui.components.ConsolePlateShapes
-import com.kvn92.androidfrontend.ui.components.ConsoleHardwareEmblem
 import com.kvn92.androidfrontend.ui.components.ConsolePulsingLoader
 import com.kvn92.androidfrontend.ui.components.ConsoleSegmentedBar
-import com.kvn92.androidfrontend.ui.components.ControllerGlyph
-import com.kvn92.androidfrontend.ui.components.FocusFrame
-import com.kvn92.androidfrontend.ui.components.ServiceSplitLoginPage
+import com.kvn92.androidfrontend.ui.components.GameBoxArtCard
+import com.kvn92.androidfrontend.ui.components.LibrarySpotlightHeader
+import com.kvn92.androidfrontend.ui.components.SpotlightControlChip
 import com.kvn92.androidfrontend.ui.components.StylizedPageTitle
 import com.kvn92.androidfrontend.ui.components.consoleClickable
 import com.kvn92.androidfrontend.ui.theme.CollectorHudMonoFontFamily
@@ -61,15 +76,22 @@ import com.kvn92.androidfrontend.ui.theme.ConsolePlatformPalette
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
 import com.kvn92.androidfrontend.ui.theme.LocalConsoleTheme
 import com.kvn92.androidfrontend.ui.theme.LocalPlatformStyle
-import com.kvn92.androidfrontend.viewmodel.ConsoleKeyboardInputMode
+import com.kvn92.androidfrontend.ui.theme.LocalReduceMotion
+import com.kvn92.androidfrontend.viewmodel.RommInstallFilter
+import com.kvn92.androidfrontend.viewmodel.RommLoginSlot
 import com.kvn92.androidfrontend.viewmodel.RommUiState
-import com.kvn92.androidfrontend.viewmodel.ServiceLoginFocusSlot
+import java.util.Locale
 
 @Composable
 fun RommScreen(
     uiState: RommUiState,
     onSyncClick: () -> Unit,
     onGameClick: (Int) -> Unit,
+    onDeckItemClick: (Int) -> Unit = {},
+    onVisualDeckIndexChange: (Int?) -> Unit = {},
+    onBackToConsoles: () -> Unit = {},
+    onCycleSort: () -> Unit = {},
+    onCycleFilter: () -> Unit = {},
     onSelectSystemFilter: (String?) -> Unit = {},
     onToggleBatchMode: () -> Unit = {},
     onToggleSelectAll: () -> Unit = {},
@@ -77,15 +99,12 @@ fun RommScreen(
     onSelectAlphabetBucket: (Char) -> Unit = {},
     onOpenSettings: () -> Unit,
     onOpenDownloads: () -> Unit,
-    onConnectRomm: (String, String, String, String, com.kvn92.androidfrontend.data.model.RommAuthMode) -> Unit = { _, _, _, _, _ -> },
-    onLoginFocusSlotChange: (com.kvn92.androidfrontend.viewmodel.RommLoginSlot) -> Unit = {},
-    onAuthModeChange: (com.kvn92.androidfrontend.data.model.RommAuthMode) -> Unit = {},
+    onConnectRomm: (String, String, String, String, RommAuthMode) -> Unit = { _, _, _, _, _ -> },
+    onLoginFocusSlotChange: (RommLoginSlot) -> Unit = {},
+    onAuthModeChange: (RommAuthMode) -> Unit = {},
     modifier: Modifier = Modifier,
     showFloatingPrompts: Boolean = true
 ) {
-    val accent = LocalPlatformStyle.current.primaryAccent
-    val theme = LocalConsoleTheme.current
-
     if (!uiState.isConfigured) {
         RommAuthSplitPage(
             initialUrl = uiState.serverUrl,
@@ -110,78 +129,138 @@ fun RommScreen(
         return
     }
 
-    val columns = GamesGridLayoutMath.COLUMNS
-    val rows = GamesGridLayoutMath.VISIBLE_ROWS
-    val totalPages = GamesGridLayoutMath.pageCount(uiState.cloudGames.size)
-    val focusedPage = GamesGridLayoutMath.pageForIndex(uiState.focusedIndex).coerceIn(0, totalPages - 1)
-    val startIndex = GamesGridLayoutMath.pageStartIndex(focusedPage)
+    var visualDeckIndex by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(uiState.deckFocusedIndex, uiState.isInDetailView, uiState.deckItems.size) {
+        visualDeckIndex = null
+        onVisualDeckIndexChange(null)
+    }
+
+    val selectedConsole = uiState.selectedConsole
+    val landingActiveIndex = visualDeckIndex ?: uiState.deckFocusedIndex
+    val activeStyle = when {
+        selectedConsole != null -> ConsolePlatformPalette.forConsoleId(selectedConsole.id)
+        uiState.isInDetailView -> {
+            val game = uiState.cloudGames.getOrNull(uiState.focusedIndex)
+            game?.let { ConsolePlatformPalette.forConsoleId(it.consoleId) }
+                ?: ConsolePlatformPalette.forConsoleId("folder_all")
+        }
+        else -> when (val focusedItem = uiState.deckItems.getOrNull(landingActiveIndex)) {
+            is LibraryDeckItem.BuiltInFolder -> ConsolePlatformPalette.forConsoleId(focusedItem.kind.paletteKey)
+            is LibraryDeckItem.CustomCollectionFolder -> ConsolePlatformPalette.forConsoleId("folder_collection")
+            is LibraryDeckItem.ConsoleDeck -> ConsolePlatformPalette.forConsoleId(focusedItem.console.id)
+            null -> ConsolePlatformPalette.forHub(LauncherHub.ROMM)
+        }
+    }
+    val reduceMotion = LocalReduceMotion.current
+    val showRightBar = uiState.isInDetailView && uiState.alphabetBar.visible
+
+    CompositionLocalProvider(LocalPlatformStyle provides activeStyle) {
+        AnimatedContent(
+            targetState = uiState.isInDetailView,
+            transitionSpec = {
+                if (reduceMotion) {
+                    EnterTransition.None togetherWith ExitTransition.None
+                } else if (!initialState && targetState) {
+                    (fadeIn(tween(190)) + scaleIn(tween(200, easing = FastOutSlowInEasing), initialScale = 0.94f))
+                        .togetherWith(fadeOut(tween(130)) + scaleOut(tween(160), targetScale = 1.05f))
+                } else {
+                    (fadeIn(tween(170)) + scaleIn(tween(180, easing = FastOutSlowInEasing), initialScale = 1.05f))
+                        .togetherWith(fadeOut(tween(120)) + scaleOut(tween(150), targetScale = 0.94f))
+                }
+            },
+            modifier = modifier
+                .fillMaxSize()
+                .padding(
+                    start = if (uiState.isInDetailView) 14.dp else 0.dp,
+                    end = when {
+                        !uiState.isInDetailView -> 0.dp
+                        showRightBar -> 6.dp
+                        else -> 14.dp
+                    },
+                    top = 8.dp,
+                    bottom = 8.dp
+                ),
+            label = "rommFolderDepthZoom"
+        ) { inDetail ->
+            if (!inDetail) {
+                RommLandingContent(
+                    uiState = uiState,
+                    activeAccent = activeStyle.primaryAccent,
+                    reduceMotion = reduceMotion,
+                    visualDeckIndex = visualDeckIndex,
+                    onVisualDeckIndexChange = { idx ->
+                        visualDeckIndex = idx
+                        onVisualDeckIndexChange(idx)
+                    },
+                    onDeckItemClick = onDeckItemClick,
+                    onSyncClick = onSyncClick,
+                    onOpenDownloads = onOpenDownloads
+                )
+            } else {
+                RommDetailContent(
+                    uiState = uiState,
+                    activeAccent = activeStyle.primaryAccent,
+                    activeSecondaryAccent = activeStyle.secondaryAccent,
+                    reduceMotion = reduceMotion,
+                    onBackToConsoles = onBackToConsoles,
+                    onCycleSort = onCycleSort,
+                    onCycleFilter = onCycleFilter,
+                    onToggleBatchMode = onToggleBatchMode,
+                    onToggleSelectAll = onToggleSelectAll,
+                    onDownloadSelectedBatch = onDownloadSelectedBatch,
+                    onSyncClick = onSyncClick,
+                    onOpenDownloads = onOpenDownloads,
+                    onGameClick = onGameClick,
+                    onSelectAlphabetBucket = onSelectAlphabetBucket
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RommLandingContent(
+    uiState: RommUiState,
+    activeAccent: Color,
+    reduceMotion: Boolean,
+    visualDeckIndex: Int?,
+    onVisualDeckIndexChange: (Int?) -> Unit,
+    onDeckItemClick: (Int) -> Unit,
+    onSyncClick: () -> Unit,
+    onOpenDownloads: () -> Unit
+) {
+    val theme = LocalConsoleTheme.current
+    val totalDecks = uiState.deckItems.size
+    val displayIndex = (visualDeckIndex ?: uiState.deckFocusedIndex)
+        .coerceIn(0, (totalDecks - 1).coerceAtLeast(0))
 
     Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(
-                start = 16.dp,
-                end = if (uiState.alphabetBar.visible) 6.dp else 16.dp,
-                top = 8.dp,
-                bottom = 8.dp
-            ),
-        verticalArrangement = Arrangement.spacedBy(7.dp)
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        StylizedPageTitle(
-            title = "RomM",
-            accentColor = accent,
-            modifier = Modifier.padding(end = if (uiState.alphabetBar.visible) 10.dp else 0.dp),
-            trailing = {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (uiState.cloudGames.isNotEmpty() || uiState.isBatchMode) {
+        Box(modifier = Modifier.padding(horizontal = 18.dp)) {
+            StylizedPageTitle(
+                title = "RomM",
+                accentColor = activeAccent,
+                trailing = {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Row(
                             modifier = Modifier
                                 .clip(ConsolePlateShapes.Chip)
-                                .background(
-                                    if (uiState.isBatchMode) accent.copy(alpha = 0.24f)
-                                    else theme.surfaceVariant
-                                )
-                                .border(
-                                    1.dp,
-                                    if (uiState.isBatchMode) accent else theme.glassBorder,
-                                    ConsolePlateShapes.Chip
-                                )
-                                .consoleClickable(onClick = onToggleBatchMode)
-                                .padding(horizontal = 9.dp, vertical = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                Icons.Rounded.Checklist,
-                                null,
-                                tint = if (uiState.isBatchMode) accent else LauncherColors.TextSecondary,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Text(
-                                text = if (uiState.isBatchMode) "Done" else "Select",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (uiState.isBatchMode) LauncherColors.TextPrimary else LauncherColors.TextSecondary
-                            )
-                        }
-                    }
-                    if (uiState.isConfigured) {
-                        Row(
-                            modifier = Modifier
-                                .clip(ConsolePlateShapes.Chip)
-                                .background(accent.copy(alpha = 0.20f))
-                                .border(1.dp, accent.copy(alpha = 0.7f), ConsolePlateShapes.Chip)
+                                .background(activeAccent.copy(alpha = 0.20f))
+                                .border(1.dp, activeAccent.copy(alpha = 0.70f), ConsolePlateShapes.Chip)
                                 .consoleClickable(onClick = onSyncClick)
                                 .padding(horizontal = 9.dp, vertical = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             if (uiState.isSyncing) {
-                                ConsolePulsingLoader(accentColor = accent, compact = true)
+                                ConsolePulsingLoader(accentColor = activeAccent, compact = true)
                             } else {
-                                Icon(Icons.Rounded.CloudSync, null, tint = accent, modifier = Modifier.size(13.dp))
+                                Icon(Icons.Rounded.CloudSync, null, tint = activeAccent, modifier = Modifier.size(13.dp))
                             }
                             Text(
                                 text = if (uiState.isSyncing) "Syncing..." else "Sync",
@@ -189,213 +268,237 @@ fun RommScreen(
                                 color = LauncherColors.TextPrimary
                             )
                         }
-                    }
-                    val dlLabel = if (uiState.activeQueueCount > 0) {
-                        "Queue (${uiState.activeQueueCount})"
-                    } else {
-                        "Queue"
-                    }
-                    Row(
-                        modifier = Modifier
-                            .clip(ConsolePlateShapes.Chip)
-                            .background(
-                                if (uiState.activeQueueCount > 0) LauncherColors.FocusCyan.copy(alpha = 0.18f)
-                                else theme.surfaceVariant
-                            )
-                            .border(
-                                1.dp,
-                                if (uiState.activeQueueCount > 0) LauncherColors.FocusCyan.copy(alpha = 0.65f)
-                                else theme.glassBorder,
-                                ConsolePlateShapes.Chip
-                            )
-                            .consoleClickable(onClick = onOpenDownloads)
-                            .padding(horizontal = 9.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            Icons.Rounded.Download,
-                            null,
-                            tint = if (uiState.activeQueueCount > 0) LauncherColors.FocusCyan else LauncherColors.TextSecondary,
-                            modifier = Modifier.size(13.dp)
-                        )
-                        Text(
-                            dlLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (uiState.activeQueueCount > 0) LauncherColors.TextPrimary else LauncherColors.TextSecondary
-                        )
-                    }
-                }
-            }
-        )
-
-        // Compact Storefront Spotlight Header
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(
-                    Brush.horizontalGradient(
-                        colors = listOf(
-                            accent.copy(alpha = 0.14f),
-                            theme.glassSurfaceStrong
-                        )
-                    )
-                )
-                .border(1.dp, theme.glassBorder, RoundedCornerShape(12.dp))
-                .padding(horizontal = 12.dp, vertical = 7.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text(
-                    text = if (uiState.isConfigured) uiState.serverUrl else "RomM Server Not Connected",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = LauncherColors.TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = uiState.statusMessage.ifBlank {
-                        if (uiState.isConfigured) {
-                            "Browse synced cloud covers and queue direct ROM transfers to your library."
+                        val dlLabel = if (uiState.activeQueueCount > 0) {
+                            "Queue (${uiState.activeQueueCount})"
                         } else {
-                            "Connect your self-hosted RomM address and read-only API token in Settings."
+                            "Queue"
                         }
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = LauncherColors.TextSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            if (uiState.isConfigured) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    StorefrontStatChip(label = "SYS", value = "${uiState.platformCount}", accent = accent)
-                    StorefrontStatChip(label = "CLOUD", value = "${uiState.totalCloudCount}", accent = accent)
-                    StorefrontStatChip(label = "LOCAL", value = "${uiState.localGamesCount}", accent = LauncherColors.StatusGreen)
-                    if (totalPages > 1) {
-                        Box(
+                        Row(
                             modifier = Modifier
-                                .clip(ConsolePlateShapes.Badge)
-                                .background(theme.backgroundElevated)
-                                .border(1.dp, theme.glassBorder, ConsolePlateShapes.Badge)
-                                .padding(horizontal = 7.dp, vertical = 3.dp)
+                                .clip(ConsolePlateShapes.Chip)
+                                .background(
+                                    if (uiState.activeQueueCount > 0) LauncherColors.FocusCyan.copy(alpha = 0.18f)
+                                    else theme.surfaceVariant
+                                )
+                                .border(
+                                    1.dp,
+                                    if (uiState.activeQueueCount > 0) LauncherColors.FocusCyan.copy(alpha = 0.65f)
+                                    else theme.glassBorder,
+                                    ConsolePlateShapes.Chip
+                                )
+                                .consoleClickable(onClick = onOpenDownloads)
+                                .padding(horizontal = 9.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
+                            Icon(
+                                Icons.Rounded.Download,
+                                null,
+                                tint = if (uiState.activeQueueCount > 0) LauncherColors.FocusCyan else LauncherColors.TextSecondary,
+                                modifier = Modifier.size(13.dp)
+                            )
                             Text(
-                                text = "PG ${focusedPage + 1}/$totalPages",
-                                style = MaterialTheme.typography.labelSmall.copy(
+                                text = dlLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (uiState.activeQueueCount > 0) LauncherColors.TextPrimary else LauncherColors.TextSecondary
+                            )
+                        }
+                        if (totalDecks > 1) {
+                            Text(
+                                text = String.format(Locale.US, "%02d / %02d", displayIndex + 1, totalDecks),
+                                style = MaterialTheme.typography.labelMedium.copy(
                                     fontFamily = CollectorHudMonoFontFamily,
-                                    fontSize = 10.sp
+                                    fontFeatureSettings = "tnum"
                                 ),
                                 color = LauncherColors.TextSecondary
                             )
                         }
                     }
                 }
-            } else {
-                Row(
-                    modifier = Modifier
-                        .clip(ConsolePlateShapes.Control)
-                        .background(accent.copy(alpha = 0.22f))
-                        .border(1.dp, accent, ConsolePlateShapes.Control)
-                        .consoleClickable(onClick = onOpenSettings)
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Rounded.Settings, null, tint = accent, modifier = Modifier.size(14.dp))
-                    Text("Configure", style = MaterialTheme.typography.labelSmall, color = LauncherColors.TextPrimary)
-                }
-            }
+            )
         }
 
-        // Live active download bar
-        val activeItem = uiState.activeDownloadItem
-        if (activeItem != null) {
-            val waitingCount = (uiState.activeQueueCount - 1).coerceAtLeast(0)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(accent.copy(alpha = 0.14f))
-                    .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
-                    .consoleClickable(onClick = onOpenDownloads)
-                    .padding(horizontal = 11.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = buildString {
-                        append("DL: ${activeItem.title}")
-                        if (waitingCount > 0) append(" (+$waitingCount)")
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = LauncherColors.TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(0.45f)
-                )
-                ConsoleSegmentedBar(
-                    progress = activeItem.progressFraction.coerceIn(0f, 1f),
-                    accentColor = accent,
-                    segments = 16,
-                    height = 6.dp,
-                    modifier = Modifier.weight(0.45f)
-                )
-                Text(
-                    text = "${(activeItem.progressFraction * 100).toInt()}%",
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = CollectorHudMonoFontFamily),
-                    color = accent
+        uiState.activeDownloadItem?.let { activeItem ->
+            Box(modifier = Modifier.padding(horizontal = 18.dp)) {
+                ActiveRommDownloadBar(
+                    activeItem = activeItem,
+                    activeQueueCount = uiState.activeQueueCount,
+                    accent = activeAccent,
+                    onClick = onOpenDownloads
                 )
             }
         }
 
-        // Single-row System Filter strip (LB / RB)
-        if (uiState.systemFilters.size >= 2) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                ControllerGlyph(button = "LB", tint = accent)
-                LazyRow(
-                    modifier = Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+        if (uiState.deckItems.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(horizontal = 24.dp)
                 ) {
-                    items(uiState.systemFilters, key = { it.consoleId ?: "__all__" }) { opt ->
-                        val selected = opt.consoleId == uiState.selectedConsoleId
-                        Box(
+                    if (uiState.isSyncing) {
+                        ConsolePulsingLoader(accentColor = activeAccent, compact = false)
+                    }
+                    Text(
+                        text = when {
+                            uiState.isSyncing -> uiState.statusMessage.ifBlank { "Syncing your RomM server..." }
+                            uiState.statusMessage.isNotBlank() -> uiState.statusMessage
+                            else -> "No cloud ROMs synced yet. Press Sync (or Y) to pull your RomM server."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = LauncherColors.TextMuted
+                    )
+                    if (!uiState.isSyncing) {
+                        Row(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (selected) accent.copy(alpha = 0.24f) else theme.glassSurface)
-                                .border(
-                                    1.dp,
-                                    if (selected) accent else theme.glassBorder,
-                                    RoundedCornerShape(8.dp)
-                                )
-                                .consoleClickable { onSelectSystemFilter(opt.consoleId) }
-                                .padding(horizontal = 9.dp, vertical = 3.5.dp)
+                                .clip(ConsolePlateShapes.Control)
+                                .background(activeAccent.copy(alpha = 0.22f))
+                                .border(1.dp, activeAccent.copy(alpha = 0.80f), ConsolePlateShapes.Control)
+                                .consoleClickable(onClick = onSyncClick)
+                                .padding(horizontal = 14.dp, vertical = 7.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
+                            Icon(Icons.Rounded.CloudSync, null, tint = activeAccent, modifier = Modifier.size(15.dp))
                             Text(
-                                text = "${opt.label} (${opt.count})",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
-                                ),
-                                color = if (selected) LauncherColors.TextPrimary else LauncherColors.TextSecondary,
-                                maxLines = 1
+                                text = "Sync Server",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = LauncherColors.TextPrimary
                             )
                         }
                     }
                 }
-                ControllerGlyph(button = "RB", tint = accent)
             }
+        } else {
+            ConsoleCoverFlowDeck(
+                items = uiState.deckItems,
+                focusedIndex = uiState.deckFocusedIndex,
+                reduceMotion = reduceMotion,
+                onDeckItemClick = onDeckItemClick,
+                onVisualCenterIndexChange = onVisualDeckIndexChange,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun RommDetailContent(
+    uiState: RommUiState,
+    activeAccent: Color,
+    activeSecondaryAccent: Color,
+    reduceMotion: Boolean,
+    onBackToConsoles: () -> Unit,
+    onCycleSort: () -> Unit,
+    onCycleFilter: () -> Unit,
+    onToggleBatchMode: () -> Unit,
+    onToggleSelectAll: () -> Unit,
+    onDownloadSelectedBatch: () -> Unit,
+    onSyncClick: () -> Unit,
+    onOpenDownloads: () -> Unit,
+    onGameClick: (Int) -> Unit,
+    onSelectAlphabetBucket: (Char) -> Unit
+) {
+    val theme = LocalConsoleTheme.current
+    val selectedConsole = uiState.selectedConsole
+    val totalGames = uiState.cloudGames.size
+    val columns = GamesGridLayoutMath.COLUMNS
+    val rows = GamesGridLayoutMath.VISIBLE_ROWS
+    val totalPages = GamesGridLayoutMath.pageCount(totalGames)
+    val focusedPage = GamesGridLayoutMath.pageForIndex(uiState.focusedIndex).coerceIn(0, totalPages - 1)
+
+    val detailKey = selectedConsole?.id ?: "romm_all"
+    var displayPage by remember(detailKey, uiState.installFilter, uiState.sortOption, totalPages) {
+        mutableIntStateOf(focusedPage)
+    }
+    var lastPageChangeMs by remember { mutableLongStateOf(0L) }
+    var skipPageAnimation by remember { mutableStateOf(false) }
+
+    LaunchedEffect(focusedPage) {
+        if (focusedPage != displayPage) {
+            val now = SystemClock.uptimeMillis()
+            skipPageAnimation = reduceMotion || uiState.alphabetBar.isFocused || (lastPageChangeMs > 0L && now - lastPageChangeMs < 220L)
+            lastPageChangeMs = now
+            displayPage = focusedPage
+        }
+    }
+
+    val focusedGame = uiState.cloudGames.getOrNull(uiState.focusedIndex)
+    val focusedQueueItem = focusedGame?.let { uiState.queueStatusesByGameId[it.id] }
+    val focusedInstalled = focusedGame != null && focusedGame.id in uiState.locallyInstalledGameIds
+    val focusedStatusLabel = when (focusedQueueItem?.status) {
+        DownloadQueueStatus.DOWNLOADING -> "Downloading ${(focusedQueueItem.progressFraction * 100).toInt()}%"
+        DownloadQueueStatus.QUEUED -> "Queued"
+        DownloadQueueStatus.PAUSED -> "Paused"
+        DownloadQueueStatus.FAILED -> "Retry"
+        DownloadQueueStatus.COMPLETED -> "On Device"
+        null -> if (focusedInstalled) "On Device" else "RomM Cloud"
+        else -> "RomM Cloud"
+    }
+    val deckShortLabel = selectedConsole?.shortName ?: "ALL"
+
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(7.dp)
+    ) {
+        LibrarySpotlightHeader(
+            deckShortLabel = deckShortLabel,
+            consoleIdForEmblem = selectedConsole?.id ?: focusedGame?.consoleId,
+            accentColor = activeAccent,
+            secondaryAccent = activeSecondaryAccent,
+            focusedGame = focusedGame,
+            focusedAppTitle = null,
+            focusedDiscCount = 1,
+            sortOption = uiState.sortOption,
+            filterOption = LibraryFilterOption.ALL,
+            displayPage = displayPage,
+            totalPages = totalPages,
+            onBack = onBackToConsoles,
+            onCycleSort = onCycleSort,
+            onCycleFilter = onCycleFilter,
+            statusTextOverride = focusedStatusLabel,
+            trailingControls = {
+                SpotlightControlChip(
+                    text = if (uiState.sortOption == LibrarySortOption.RELEASE_YEAR) "Year" else "A–Z",
+                    tint = activeAccent,
+                    onClick = onCycleSort
+                )
+                SpotlightControlChip(
+                    text = uiState.installFilter.label,
+                    tint = if (uiState.installFilter == RommInstallFilter.ALL) LauncherColors.TextSecondary else LauncherColors.AccentAmber,
+                    onClick = onCycleFilter
+                )
+                SpotlightControlChip(
+                    text = if (uiState.isBatchMode) "Done" else "Select",
+                    tint = if (uiState.isBatchMode) activeAccent else LauncherColors.TextSecondary,
+                    onClick = onToggleBatchMode
+                )
+                SpotlightControlChip(
+                    text = if (uiState.isSyncing) "Syncing..." else "Sync",
+                    tint = activeAccent,
+                    onClick = onSyncClick
+                )
+                if (uiState.activeQueueCount > 0) {
+                    SpotlightControlChip(
+                        text = "Queue (${uiState.activeQueueCount})",
+                        tint = LauncherColors.FocusCyan,
+                        onClick = onOpenDownloads
+                    )
+                }
+            }
+        )
+
+        uiState.activeDownloadItem?.let { activeItem ->
+            ActiveRommDownloadBar(
+                activeItem = activeItem,
+                activeQueueCount = uiState.activeQueueCount,
+                accent = activeAccent,
+                onClick = onOpenDownloads
+            )
         }
 
-        // Compact Batch Download Bar
         if (uiState.isBatchMode) {
             val allVisibleSelected = uiState.cloudGames.isNotEmpty() &&
                 uiState.cloudGames.all { it.id in uiState.selectedGameIds }
@@ -403,8 +506,8 @@ fun RommScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
-                    .background(accent.copy(alpha = 0.14f))
-                    .border(1.dp, accent.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                    .background(activeAccent.copy(alpha = 0.14f))
+                    .border(1.dp, activeAccent.copy(alpha = 0.50f), RoundedCornerShape(10.dp))
                     .padding(horizontal = 10.dp, vertical = 5.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -421,7 +524,7 @@ fun RommScreen(
                     Text(
                         text = if (allVisibleSelected) "Clear Visible" else "Select All",
                         style = MaterialTheme.typography.labelSmall,
-                        color = accent,
+                        color = activeAccent,
                         modifier = Modifier
                             .clip(ConsolePlateShapes.Chip)
                             .consoleClickable(onClick = onToggleSelectAll)
@@ -431,15 +534,18 @@ fun RommScreen(
                         modifier = Modifier
                             .clip(ConsolePlateShapes.Chip)
                             .background(
-                                if (uiState.selectedGameIds.isNotEmpty()) accent.copy(alpha = 0.28f)
+                                if (uiState.selectedGameIds.isNotEmpty()) activeAccent.copy(alpha = 0.28f)
                                 else theme.surfaceVariant
                             )
                             .border(
                                 1.dp,
-                                if (uiState.selectedGameIds.isNotEmpty()) accent else theme.glassBorder,
+                                if (uiState.selectedGameIds.isNotEmpty()) activeAccent else theme.glassBorder,
                                 ConsolePlateShapes.Chip
                             )
-                            .consoleClickable(enabled = uiState.selectedGameIds.isNotEmpty(), onClick = onDownloadSelectedBatch)
+                            .consoleClickable(
+                                enabled = uiState.selectedGameIds.isNotEmpty(),
+                                onClick = onDownloadSelectedBatch
+                            )
                             .padding(horizontal = 10.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -455,18 +561,13 @@ fun RommScreen(
             }
         }
 
-        if (uiState.cloudGames.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                contentAlignment = Alignment.Center
-            ) {
+        if (totalGames == 0) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
-                    text = when {
-                        uiState.totalCloudCount > 0 -> "No cloud ROMs match this system filter."
-                        uiState.isConfigured -> "No cloud ROMs synced yet. Press Sync (or Y) to pull your RomM library."
-                        else -> "Set up RomM in Settings to browse and download your cloud ROMs here."
+                    text = when (uiState.installFilter) {
+                        RommInstallFilter.ON_DEVICE -> "No cloud ROMs from this view are downloaded yet."
+                        RommInstallFilter.NOT_DOWNLOADED -> "Every ROM in this view is already on your device!"
+                        RommInstallFilter.ALL -> "No matching cloud ROMs in this view."
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = LauncherColors.TextMuted
@@ -483,44 +584,91 @@ fun RommScreen(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
+                        .pointerInput(totalPages, displayPage) {
+                            var dragAccum = 0f
+                            detectVerticalDragGestures(
+                                onDragStart = { dragAccum = 0f },
+                                onVerticalDrag = { _, dragAmount -> dragAccum += dragAmount },
+                                onDragEnd = {
+                                    if (dragAccum < -42f && displayPage < totalPages - 1) {
+                                        skipPageAnimation = reduceMotion
+                                        lastPageChangeMs = SystemClock.uptimeMillis()
+                                        displayPage += 1
+                                    } else if (dragAccum > 42f && displayPage > 0) {
+                                        skipPageAnimation = reduceMotion
+                                        lastPageChangeMs = SystemClock.uptimeMillis()
+                                        displayPage -= 1
+                                    }
+                                }
+                            )
+                        }
                 ) {
+                    val spacingDp = 8f
+                    val innerPaddingDp = 5f
                     val metrics = GamesGridLayoutMath.computeMetrics(
                         viewportHeightDp = maxHeight.value,
-                        spacingDp = 8f,
-                        innerPaddingDp = 4f,
-                        footerHeightDp = 34f
+                        spacingDp = spacingDp,
+                        innerPaddingDp = innerPaddingDp
                     )
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(vertical = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        for (rowIdx in 0 until rows) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .weight(1f),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                for (colIdx in 0 until columns) {
-                                    val absoluteIdx = startIndex + rowIdx * columns + colIdx
-                                    val game = uiState.cloudGames.getOrNull(absoluteIdx)
-                                    if (game != null) {
-                                        RommStorefrontCard(
-                                            game = game,
-                                            queueItem = uiState.queueStatusesByGameId[game.id],
-                                            focused = absoluteIdx == uiState.focusedIndex && !uiState.alphabetBar.isFocused,
-                                            isBatchMode = uiState.isBatchMode,
-                                            isSelected = game.id in uiState.selectedGameIds,
-                                            footerHeightDp = metrics.footerHeightDp,
-                                            onClick = { onGameClick(absoluteIdx) },
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .fillMaxHeight()
-                                        )
-                                    } else {
-                                        Box(modifier = Modifier.weight(1f).fillMaxHeight())
+
+                    AnimatedContent(
+                        targetState = displayPage,
+                        transitionSpec = {
+                            if (reduceMotion || skipPageAnimation || uiState.alphabetBar.isFocused) {
+                                EnterTransition.None togetherWith ExitTransition.None
+                            } else {
+                                val movingDown = targetState > initialState
+                                (fadeIn(tween(150)) + slideInVertically(tween(180)) { h ->
+                                    if (movingDown) h / 5 else -h / 5
+                                }).togetherWith(
+                                    fadeOut(tween(110)) + slideOutVertically(tween(140)) { h ->
+                                        if (movingDown) -h / 6 else h / 6
+                                    }
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                        label = "rommPagedGridTransition"
+                    ) { page ->
+                        val startIndex = GamesGridLayoutMath.pageStartIndex(page)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(vertical = innerPaddingDp.dp, horizontal = 3.dp),
+                            verticalArrangement = Arrangement.spacedBy(spacingDp.dp)
+                        ) {
+                            for (row in 0 until rows) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(metrics.tileHeightDp.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(spacingDp.dp)
+                                ) {
+                                    for (col in 0 until columns) {
+                                        val globalIndex = startIndex + row * columns + col
+                                        if (globalIndex < totalGames) {
+                                            val game = uiState.cloudGames[globalIndex]
+                                            GameBoxArtCard(
+                                                game = game,
+                                                focused = !uiState.alphabetBar.isFocused && globalIndex == uiState.focusedIndex,
+                                                onClick = { onGameClick(globalIndex) },
+                                                isBatchSelected = game.id in uiState.selectedGameIds,
+                                                showBatchCheckbox = uiState.isBatchMode,
+                                                artHeight = metrics.artHeightDp.dp,
+                                                footerHeight = metrics.footerHeightDp.dp,
+                                                tileHeight = metrics.tileHeightDp.dp,
+                                                consoleBadgeText = if (selectedConsole == null) {
+                                                    ConsolePlatformPalette.forConsoleId(game.consoleId).monogram
+                                                } else {
+                                                    null
+                                                },
+                                                downloadQueueItem = uiState.queueStatusesByGameId[game.id],
+                                                isInstalledLocally = game.id in uiState.locallyInstalledGameIds,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        } else {
+                                            Spacer(modifier = Modifier.weight(1f))
+                                        }
                                     }
                                 }
                             }
@@ -531,7 +679,7 @@ fun RommScreen(
                 if (uiState.alphabetBar.visible) {
                     AlphabetFastScrollBar(
                         state = uiState.alphabetBar,
-                        accentColor = accent,
+                        accentColor = activeAccent,
                         onSelectBucket = onSelectAlphabetBucket,
                         modifier = Modifier.fillMaxHeight()
                     )
@@ -542,170 +690,46 @@ fun RommScreen(
 }
 
 @Composable
-private fun StorefrontStatChip(
-    label: String,
-    value: String,
-    accent: Color
+private fun ActiveRommDownloadBar(
+    activeItem: DownloadQueueItem,
+    activeQueueCount: Int,
+    accent: Color,
+    onClick: () -> Unit
 ) {
-    Column(horizontalAlignment = Alignment.End) {
+    val waitingCount = (activeQueueCount - 1).coerceAtLeast(0)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(accent.copy(alpha = 0.14f))
+            .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+            .consoleClickable(onClick = onClick)
+            .padding(horizontal = 11.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         Text(
-            text = value,
-            style = MaterialTheme.typography.labelLarge.copy(
-                fontFamily = CollectorHudMonoFontFamily,
-                fontWeight = FontWeight.Bold
-            ),
+            text = buildString {
+                append("DL: ${activeItem.title}")
+                if (waitingCount > 0) append(" (+$waitingCount)")
+            },
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = LauncherColors.TextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(0.45f)
+        )
+        ConsoleSegmentedBar(
+            progress = activeItem.progressFraction.coerceIn(0f, 1f),
+            accentColor = accent,
+            segments = 16,
+            height = 6.dp,
+            modifier = Modifier.weight(0.45f)
+        )
+        Text(
+            text = "${(activeItem.progressFraction * 100).toInt()}%",
+            style = MaterialTheme.typography.labelSmall.copy(fontFamily = CollectorHudMonoFontFamily),
             color = accent
         )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp),
-            color = LauncherColors.TextMuted
-        )
-    }
-}
-
-@Composable
-private fun RommStorefrontCard(
-    game: GameItem,
-    queueItem: DownloadQueueItem?,
-    focused: Boolean,
-    isBatchMode: Boolean,
-    isSelected: Boolean,
-    footerHeightDp: Float,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val theme = LocalConsoleTheme.current
-    val style = ConsolePlatformPalette.forConsoleId(game.consoleId)
-    val cardAccent = if (isSelected) LauncherColors.StatusGreen else style.primaryAccent
-    val artUrl = game.boxArtUrl?.takeIf { it.isNotBlank() }
-        ?: game.heroArtUrl?.takeIf { it.isNotBlank() }
-
-    val (badgeText, badgeColor) = when (queueItem?.status) {
-        DownloadQueueStatus.DOWNLOADING -> "${(queueItem.progressFraction * 100).toInt()}%" to LauncherColors.FocusCyan
-        DownloadQueueStatus.QUEUED -> "QUEUED" to LauncherColors.TextSecondary
-        DownloadQueueStatus.PAUSED -> "PAUSED" to LauncherColors.AccentAmber
-        DownloadQueueStatus.FAILED -> "RETRY" to LauncherColors.AccentAmber
-        DownloadQueueStatus.COMPLETED -> "SAVED" to LauncherColors.StatusGreen
-        else -> "CLOUD" to style.primaryAccent
-    }
-
-    FocusFrame(
-        focused = focused,
-        onClick = onClick,
-        cornerRadius = 11.dp,
-        accentColor = cardAccent,
-        surfaceColor = theme.glassSurface,
-        focusedScale = 1.02f,
-        modifier = modifier
-    ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                style.primaryAccent.copy(alpha = 0.14f),
-                                theme.backgroundElevated
-                            )
-                        )
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                if (artUrl != null) {
-                    AsyncImage(
-                        model = artUrl,
-                        contentDescription = game.displayTitle,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(4.dp)
-                    )
-                } else {
-                    ConsoleHardwareEmblem(
-                        consoleId = game.consoleId,
-                        primaryAccent = style.primaryAccent,
-                        secondaryAccent = style.secondaryAccent,
-                        strokeAlpha = 0.65f,
-                        modifier = Modifier.size(44.dp)
-                    )
-                }
-
-                // Top status badge
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(5.dp)
-                        .clip(RoundedCornerShape(5.dp))
-                        .background(Color.Black.copy(alpha = 0.72f))
-                        .border(0.8.dp, badgeColor.copy(alpha = 0.72f), RoundedCornerShape(5.dp))
-                        .padding(horizontal = 5.dp, vertical = 1.5.dp)
-                ) {
-                    Text(
-                        text = badgeText,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = CollectorHudMonoFontFamily,
-                            fontSize = 8.5.sp,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = badgeColor,
-                        maxLines = 1
-                    )
-                }
-
-                if (isBatchMode) {
-                    Icon(
-                        imageVector = if (isSelected) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
-                        contentDescription = if (isSelected) "Selected" else "Not selected",
-                        tint = if (isSelected) LauncherColors.StatusGreen else LauncherColors.TextPrimary,
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(5.dp)
-                            .size(18.dp)
-                    )
-                }
-            }
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(footerHeightDp.dp)
-                    .background(theme.glassSurfaceStrong.copy(alpha = 0.94f))
-                    .padding(horizontal = 7.dp, vertical = 4.dp),
-                verticalArrangement = Arrangement.Center
-            ) {
-                Text(
-                    text = game.displayTitle,
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.SemiBold
-                    ),
-                    color = LauncherColors.TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = listOfNotNull(style.monogram, game.releaseYear?.toString()).joinToString(" • "),
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = CollectorHudMonoFontFamily,
-                        fontSize = 8.5.sp
-                    ),
-                    color = style.primaryAccent,
-                    maxLines = 1
-                )
-            }
-
-            if (queueItem?.status == DownloadQueueStatus.DOWNLOADING) {
-                ConsoleSegmentedBar(
-                    progress = queueItem.progressFraction.coerceIn(0f, 1f),
-                    accentColor = LauncherColors.FocusCyan,
-                    segments = 12,
-                    height = 4.dp,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        }
     }
 }

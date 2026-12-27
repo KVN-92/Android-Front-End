@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+## [v0.1.0-alpha.32] - 2026-12-26
+
+### Improved
+- **9-card 3D square console carousel:** Scaled the outer console boxes smaller and tighter so **9 boxes** appear at once (center hero + **4 on each side**), progressively shrinking (`1.24× → 0.72× → 0.58× → 0.46× → 0.36×`) and dimming (`0% → 22% → 42% → 60% → 76%`) outward from center with slot `±5` waiting off-screen for smooth glides.
+- **RomM Server Library-parity redesign:** Replaced the flat storefront view with the exact same two-stage Library aesthetic — top-left `RomM` title with `Sync`/`Queue` chips, the 9-card 3D square console carousel (`All` + each server platform), Folder Depth Zoom transitions, `LibrarySpotlightHeader`, 4×3 paged `GameBoxArtCard` grid with live download progress bars and `On Device` checkmarks, and right-side `A–Z` fast-scroll bar.
+- **Compact What's New changelog & smaller screenshot thumbnails:** Slimmed the header banner with inline category chips and replaced oversized stacked `16:9` banners with compact side-by-side thumbnails (`122dp` in Summary, `144dp` in Full Notes) so changes stay readable without constant scrolling (tap or press `X` to open the full-screen preview).
+
+### Fixed
+- **Strict Local Library isolation from RomM:** Kept **Library** restricted strictly to games stored on your device or SD card, separated downloaded RomM games onto dedicated local entries so both **Library** and **RomM** (`On Device`) stay accurate, pruned stale cloud rows on disconnect/resync, migrated any prior in-place downloaded `romm_*` entries safely, and excluded cloud games from backups, RetroAchievements matching, and bulk artwork scrapes.
+- **Protected official console vector logos:** Prevented RomM platform syncs from overwriting built-in console logos or local game counts, and prioritized bundled pure-white vector logos over remote HTTP(S) `logoUrl` overrides.
+
 ## [v0.1.0-alpha.31] - 2026-12-26
 
 ### Added

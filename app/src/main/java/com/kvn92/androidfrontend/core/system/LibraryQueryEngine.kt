@@ -21,6 +21,48 @@ object LibraryQueryEngine {
 
     const val RECENT_FOLDER_MAX_GAMES = 15
 
+    fun isCloudOnlyGame(game: GameItem): Boolean =
+        game.romUri?.startsWith("romm://") == true ||
+            game.storageSource == com.kvn92.androidfrontend.data.model.GameStorageSource.CLOUD
+
+    fun isLocalGame(game: GameItem): Boolean = !isCloudOnlyGame(game)
+
+    fun isRemoteHttpUrl(url: String?): Boolean =
+        url != null && (url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true))
+
+    fun filterLocalLibrary(
+        consoles: List<ConsoleInfo>,
+        games: List<GameItem>,
+        catalogConsolesById: Map<String, ConsoleInfo> = emptyMap()
+    ): Pair<List<ConsoleInfo>, List<GameItem>> {
+        val localGames = games.filter(::isLocalGame)
+        val counts = localGames.groupingBy { it.consoleId }.eachCount()
+        val seenIds = HashSet<String>()
+        val localConsoles = buildList {
+            consoles.forEach { console ->
+                val count = counts[console.id] ?: 0
+                if (count > 0 && seenIds.add(console.id)) {
+                    val safeLogo = console.logoUrl?.takeUnless {
+                        console.id in catalogConsolesById && isRemoteHttpUrl(it)
+                    }
+                    add(console.copy(gameCount = count, logoUrl = safeLogo))
+                }
+            }
+            counts.forEach { (consoleId, count) ->
+                if (count > 0 && consoleId !in seenIds) {
+                    catalogConsolesById[consoleId]?.let { spec ->
+                        seenIds.add(consoleId)
+                        add(spec.copy(gameCount = count))
+                    }
+                }
+            }
+        }.sortedWith(
+            compareBy<ConsoleInfo> { if (it.releaseYear > 0) it.releaseYear else Int.MAX_VALUE }
+                .thenBy { it.name.lowercase() }
+        )
+        return localConsoles to localGames
+    }
+
     fun applySortAndFilter(
         games: List<GameItem>,
         sort: LibrarySortOption,

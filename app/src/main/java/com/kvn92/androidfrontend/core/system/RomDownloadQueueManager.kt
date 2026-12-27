@@ -2,14 +2,20 @@ package com.kvn92.androidfrontend.core.system
 
 import android.content.Context
 import com.kvn92.androidfrontend.data.local.LauncherPreferencesDataSource
+import com.kvn92.androidfrontend.data.local.dao.ConsoleDao
 import com.kvn92.androidfrontend.data.local.dao.DownloadQueueDao
 import com.kvn92.androidfrontend.data.local.dao.GameDao
+import com.kvn92.androidfrontend.data.local.entity.ConsoleEntity
 import com.kvn92.androidfrontend.data.local.entity.DownloadQueueEntity
+import com.kvn92.androidfrontend.data.local.entity.GameEntity
 import com.kvn92.androidfrontend.data.local.entity.toModel
 import com.kvn92.androidfrontend.data.model.DownloadQueueItem
 import com.kvn92.androidfrontend.data.model.DownloadQueuePolicy
 import com.kvn92.androidfrontend.data.model.DownloadQueueStatus
 import com.kvn92.androidfrontend.data.model.GameItem
+import com.kvn92.androidfrontend.data.model.GamePlayStatus
+import com.kvn92.androidfrontend.data.model.GameStorageSource
+import com.kvn92.androidfrontend.data.remote.impl.BuiltInConsoleCatalog
 import com.kvn92.androidfrontend.data.remote.impl.HttpRommClient
 import com.kvn92.androidfrontend.data.remote.impl.RommJsonParser
 import kotlinx.coroutines.CancellationException
@@ -34,7 +40,9 @@ class RomDownloadQueueManager(
     @Suppress("unused") private val context: Context,
     private val scope: CoroutineScope,
     private val downloadQueueDao: DownloadQueueDao,
+    private val consoleDao: ConsoleDao,
     private val gameDao: GameDao,
+    private val consoleCatalog: BuiltInConsoleCatalog,
     private val preferencesDataSource: LauncherPreferencesDataSource,
     private val appStorageManager: AppStorageManager,
     private val rommClient: HttpRommClient,
@@ -298,12 +306,80 @@ class RomDownloadQueueManager(
 
                 val doneNow = System.currentTimeMillis()
                 result.onSuccess { downloaded ->
-                    gameDao.updateRomLocation(
-                        gameId = next.gameId,
+                    val cloudGame = gameDao.getById(next.gameId)
+                    val allExisting = gameDao.getAllOnce()
+                    val folderSlug = consoleCatalog.esdeFolderForConsoleId(next.consoleId)
+                    val localGameId = RomFilenameParser.stableGameId(next.consoleId, "$folderSlug/${next.fileName}")
+                    val existingLocal = allExisting.firstOrNull {
+                        !it.id.startsWith("romm_") &&
+                            (it.romUri == downloaded.localUri || it.id == localGameId)
+                    }
+                    val targetLocalId = existingLocal?.id ?: localGameId
+                    val localEntity = GameEntity(
+                        id = targetLocalId,
+                        consoleId = next.consoleId,
+                        title = existingLocal?.title ?: cloudGame?.title ?: next.title,
                         romUri = downloaded.localUri,
+                        boxArtUrl = existingLocal?.boxArtUrl ?: cloudGame?.boxArtUrl,
+                        heroArtUrl = existingLocal?.heroArtUrl ?: cloudGame?.heroArtUrl,
+                        description = existingLocal?.description?.takeIf { it.isNotBlank() }
+                            ?: cloudGame?.description?.takeIf { !it.startsWith("Hosted on RomM") }
+                            ?: "${next.title} • ${next.fileName}",
+                        releaseYear = existingLocal?.releaseYear ?: cloudGame?.releaseYear,
+                        lastPlayedEpochMs = existingLocal?.lastPlayedEpochMs,
+                        playTimeMinutes = existingLocal?.playTimeMinutes ?: 0,
+                        isFavorite = existingLocal?.isFavorite ?: false,
+                        customTitle = existingLocal?.customTitle,
+                        isHidden = existingLocal?.isHidden ?: false,
+                        overrideEmulatorProfileId = existingLocal?.overrideEmulatorProfileId,
+                        overrideRetroArchCore = existingLocal?.overrideRetroArchCore,
+                        discUrisJson = existingLocal?.discUrisJson ?: "[]",
+                        raGameIdOverride = existingLocal?.raGameIdOverride,
+                        guideUriOverride = existingLocal?.guideUriOverride,
+                        guideBookmarkPage = existingLocal?.guideBookmarkPage ?: 0,
+                        notes = existingLocal?.notes.orEmpty(),
+                        clearLogoUrl = existingLocal?.clearLogoUrl,
+                        screenshotUrl = existingLocal?.screenshotUrl,
+                        videoUriOverride = existingLocal?.videoUriOverride,
                         storageSource = next.storageSource,
-                        isStorageOffline = false
+                        isStorageOffline = false,
+                        romMd5Hash = existingLocal?.romMd5Hash,
+                        developer = existingLocal?.developer ?: cloudGame?.developer,
+                        publisher = existingLocal?.publisher ?: cloudGame?.publisher,
+                        genre = existingLocal?.genre ?: cloudGame?.genre,
+                        players = existingLocal?.players ?: cloudGame?.players,
+                        rating = existingLocal?.rating ?: cloudGame?.rating,
+                        playStatus = existingLocal?.playStatus ?: GamePlayStatus.NONE.name
                     )
+                    gameDao.upsertAll(listOf(localEntity))
+
+                    val localConsoleCount = gameDao.getAllOnce().count {
+                        it.consoleId == next.consoleId &&
+                            it.romUri?.startsWith("romm://") != true &&
+                            it.storageSource != GameStorageSource.CLOUD
+                    }
+                    val existingConsole = consoleDao.getAllOnce().firstOrNull { it.id == next.consoleId }
+                    val specInfo = consoleCatalog.getSpecById(next.consoleId)?.info
+                    val consoleEntity = if (specInfo != null) {
+                        ConsoleEntity(
+                            id = specInfo.id,
+                            name = specInfo.name,
+                            shortName = specInfo.shortName,
+                            releaseYear = specInfo.releaseYear,
+                            manufacturer = specInfo.manufacturer,
+                            bio = specInfo.bio,
+                            photoUrl = existingConsole?.photoUrl ?: specInfo.photoUrl,
+                            logoUrl = null,
+                            romFolderUri = existingConsole?.romFolderUri,
+                            gameCount = localConsoleCount
+                        )
+                    } else {
+                        existingConsole?.copy(gameCount = localConsoleCount)
+                    }
+                    if (consoleEntity != null) {
+                        consoleDao.upsertAll(listOf(consoleEntity))
+                    }
+
                     downloadQueueDao.markCompleted(
                         id = next.id,
                         downloadedUri = downloaded.localUri,
@@ -311,7 +387,7 @@ class RomDownloadQueueManager(
                         totalBytes = downloaded.totalBytes,
                         updatedAtEpochMs = doneNow
                     )
-                    onStatusMessage("Downloaded ${next.title}.")
+                    onStatusMessage("Downloaded ${next.title} to Library.")
                 }.onFailure { err ->
                     val current = downloadQueueDao.getById(next.id)?.toModel()
                     if (current != null && current.status != DownloadQueueStatus.PAUSED) {

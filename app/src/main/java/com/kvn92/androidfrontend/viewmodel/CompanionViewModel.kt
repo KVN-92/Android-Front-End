@@ -22,6 +22,7 @@ import com.kvn92.androidfrontend.data.model.FocusedItemPreview
 import com.kvn92.androidfrontend.data.model.GameItem
 import com.kvn92.androidfrontend.data.model.LauncherHub
 import com.kvn92.androidfrontend.data.model.SearchResultItem
+import com.kvn92.androidfrontend.data.remote.impl.BuiltInConsoleCatalog
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -56,8 +57,12 @@ class CompanionViewModel(
     private val preferencesDataSource: LauncherPreferencesDataSource,
     private val consoleDao: ConsoleDao,
     private val gameDao: GameDao,
-    private val shortcutDao: ShortcutDao
+    private val shortcutDao: ShortcutDao,
+    private val consoleCatalog: BuiltInConsoleCatalog = BuiltInConsoleCatalog()
 ) : ViewModel() {
+
+    private val catalogConsolesById: Map<String, ConsoleInfo> =
+        consoleCatalog.allSpecs().associate { it.info.id to it.info }
 
     private val _companionDimMode = MutableStateFlow(CompanionGameDimMode.BLACKOUT)
     private val _reduceMotion = MutableStateFlow(false)
@@ -203,9 +208,14 @@ class CompanionViewModel(
     }
 
     private fun recomputeSearch(query: String) {
+        val (localConsoles, _) = LibraryQueryEngine.filterLocalLibrary(
+            consoles = cachedConsoles,
+            games = cachedGames,
+            catalogConsolesById = catalogConsolesById
+        )
         val results = LibraryQueryEngine.searchAll(
             query = query,
-            consoles = cachedConsoles,
+            consoles = localConsoles,
             games = cachedGames,
             apps = cachedApps
         )

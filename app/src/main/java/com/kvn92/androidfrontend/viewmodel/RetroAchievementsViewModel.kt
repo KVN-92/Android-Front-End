@@ -81,7 +81,13 @@ class RetroAchievementsViewModel(
                 retroAchievementsClient.profileFeed,
                 localGamesFlow
             ) { prefs, feed, gameEntities ->
-                Triple(prefs, feed, gameEntities.map { it.toModel() }.filter { !it.isHidden })
+                Triple(
+                    prefs,
+                    feed,
+                    gameEntities.map { it.toModel() }.filter {
+                        !it.isHidden && com.kvn92.androidfrontend.core.system.LibraryQueryEngine.isLocalGame(it)
+                    }
+                )
             }.collect { (prefs, feed, localGames) ->
                 val configured = prefs.raUsername.isNotBlank() && prefs.raApiKey.isNotBlank()
                 val allTracked = feed?.allTrackedGames.orEmpty()

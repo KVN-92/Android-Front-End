@@ -99,11 +99,15 @@ import kotlin.math.roundToInt
  * neat 3D square console carousel. Zero Android/Compose dependencies for direct JVM testing.
  */
 object CoverFlowDeckMath {
-    const val VISIBLE_HALF_WINDOW = 6
+    const val VISIBLE_HALF_WINDOW = 5
     const val CARD_ASPECT_RATIO = 1f
-    const val HERO_SCALE = 1.22f
-    const val NEIGHBOR_SCALE = 0.78f
-    const val MIN_WING_SCALE = 0.64f
+    const val HERO_SCALE = 1.24f
+    const val NEIGHBOR_SCALE = 0.72f
+    const val WING_2_SCALE = 0.58f
+    const val WING_3_SCALE = 0.46f
+    const val WING_4_SCALE = 0.36f
+    const val MIN_WING_SCALE = 0.28f
+    const val HERO_MAX_WIDTH_FRACTION = 0.27f
     const val SIDE_ARTWORK_ZOOM = 1.55f
 
     fun visibleIndexRange(centerIndex: Int, itemCount: Int): IntRange {
@@ -131,25 +135,28 @@ object CoverFlowDeckMath {
     }
 
     /**
-     * Slight-overlap (~12–18%) edge-to-edge horizontal spacing calculated from the full container width
-     * so 3D square boxes stretch comfortably across the screen while exposing their thick side walls.
+     * Edge-to-edge overlapped horizontal spacing so 4 visible wing boxes sit cleanly inside
+     * each half of the viewport (`9` total visible boxes) while slot `±5` waits just off-screen.
      */
     fun translationXPx(delta: Float, containerWidthPx: Float, cardWidthPx: Float): Float {
         val a = abs(delta)
         if (a < 0.0001f) return 0f
         val sign = if (delta < 0f) -1f else 1f
-        val halfWidth = (containerWidthPx * 0.5f).coerceAtLeast(cardWidthPx * 1.4f)
-        val firstSlot = (cardWidthPx * 0.84f).coerceIn(cardWidthPx * 0.76f, halfWidth * 0.56f)
-        if (a <= 1f) {
-            return sign * (a * firstSlot)
+        val halfWidth = (containerWidthPx * 0.5f).coerceAtLeast(cardWidthPx * 1.6f)
+        val s1 = minOf(halfWidth * 0.365f, cardWidthPx * 0.86f)
+        val s2 = minOf(halfWidth * 0.565f, s1 + cardWidthPx * 0.48f)
+        val s3 = minOf(halfWidth * 0.735f, s2 + cardWidthPx * 0.40f)
+        val s4 = minOf(halfWidth * 0.885f, s3 + cardWidthPx * 0.34f)
+        val s5 = maxOf(halfWidth * 1.12f, s4 + cardWidthPx * 0.52f)
+        val magnitude = when {
+            a <= 1f -> a * s1
+            a <= 2f -> s1 + (a - 1f) * (s2 - s1)
+            a <= 3f -> s2 + (a - 2f) * (s3 - s2)
+            a <= 4f -> s3 + (a - 3f) * (s4 - s3)
+            a <= 5f -> s4 + (a - 4f) * (s5 - s4)
+            else -> s5 + (a - 5f) * (s5 - s4)
         }
-        val wingTargetAt5 = maxOf(halfWidth * 1.18f, firstSlot + cardWidthPx * 2.15f)
-        val wingSpan = (wingTargetAt5 - firstSlot).coerceAtLeast(cardWidthPx * 1.4f)
-        val extra = a - 1f
-        val t = (extra / 4f).coerceAtMost(1f)
-        val curved = t * (1.12f - 0.12f * t)
-        val overflow = (extra - 4f).coerceAtLeast(0f) * (wingSpan * 0.15f)
-        return sign * (firstSlot + wingSpan * curved + overflow)
+        return sign * magnitude
     }
 
     /**
@@ -159,17 +166,20 @@ object CoverFlowDeckMath {
         translationXPx(1f, containerWidthPx, cardWidthPx).coerceAtLeast(1f)
 
     /**
-     * Strong hero contrast: center `1.22f`, immediate neighbors `0.78f`,
-     * tapering linearly down to `0.64f` along the centered horizontal midline.
+     * Strong hero contrast tapering smoothly across 4 visible wing cards on each side:
+     * `0 -> 1.24`, `±1 -> 0.72`, `±2 -> 0.58`, `±3 -> 0.46`, `±4 -> 0.36`, `±5+ -> 0.28`.
      */
     fun scale(delta: Float): Float {
         val a = abs(delta)
-        return if (a <= 1f) {
-            val eased = (1f - cos(a * PI.toFloat())) * 0.5f
-            HERO_SCALE - (HERO_SCALE - NEIGHBOR_SCALE) * eased
-        } else {
-            val t = ((a - 1f) / 3f).coerceIn(0f, 1f)
-            NEIGHBOR_SCALE - (NEIGHBOR_SCALE - MIN_WING_SCALE) * t
+        return when {
+            a <= 1f -> {
+                val eased = (1f - cos(a * PI.toFloat())) * 0.5f
+                HERO_SCALE - (HERO_SCALE - NEIGHBOR_SCALE) * eased
+            }
+            a <= 2f -> NEIGHBOR_SCALE - (NEIGHBOR_SCALE - WING_2_SCALE) * (a - 1f)
+            a <= 3f -> WING_2_SCALE - (WING_2_SCALE - WING_3_SCALE) * (a - 2f)
+            a <= 4f -> WING_3_SCALE - (WING_3_SCALE - WING_4_SCALE) * (a - 3f)
+            else -> WING_4_SCALE - (WING_4_SCALE - MIN_WING_SCALE) * (a - 4f).coerceIn(0f, 1f)
         }
     }
 
@@ -180,15 +190,16 @@ object CoverFlowDeckMath {
 
     /**
      * Progressive black overlay scrim dimming receding 3D wing boxes:
-     * `0 -> 0f`, `±1 -> 0.28f`, `±2 -> 0.52f`, `±3 -> 0.68f`, ramping smoothly up to `0.78f`.
+     * `0 -> 0f`, `±1 -> 0.22f`, `±2 -> 0.42f`, `±3 -> 0.60f`, `±4 -> 0.76f`, ramping up to `0.86f`.
      */
     fun dimScrimAlpha(delta: Float): Float {
         val a = abs(delta)
         return when {
-            a <= 1f -> a * 0.28f
-            a <= 2f -> 0.28f + (a - 1f) * 0.24f
-            a <= 3f -> 0.52f + (a - 2f) * 0.16f
-            else -> (0.68f + (a - 3f) * 0.05f).coerceAtMost(0.78f)
+            a <= 1f -> a * 0.22f
+            a <= 2f -> 0.22f + (a - 1f) * 0.20f
+            a <= 3f -> 0.42f + (a - 2f) * 0.18f
+            a <= 4f -> 0.60f + (a - 3f) * 0.16f
+            else -> (0.76f + (a - 4f) * 0.10f).coerceAtMost(0.86f)
         }
     }
 
@@ -390,8 +401,8 @@ fun ConsoleCoverFlowDeck(
         ) {
             val containerWidthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
             val cardSide = ((maxHeight - 26.dp) / CoverFlowDeckMath.HERO_SCALE)
-                .coerceIn(116.dp, 260.dp)
-                .coerceAtMost((maxWidth * 0.38f) / CoverFlowDeckMath.HERO_SCALE)
+                .coerceIn(72.dp, 240.dp)
+                .coerceAtMost((maxWidth * CoverFlowDeckMath.HERO_MAX_WIDTH_FRACTION) / CoverFlowDeckMath.HERO_SCALE)
             val cardWidth = cardSide
             val cardHeight = cardSide
             val cardWidthPx = with(density) { cardWidth.toPx() }.coerceAtLeast(1f)
@@ -529,8 +540,18 @@ fun ConsoleCoverFlowDeck(
                 label = "coverFlowFocusedMetadata"
             ) { meta ->
                 if (meta != null) {
-                    val customLogoReq = remember(meta.logoUrl, context) {
-                        meta.logoUrl?.takeIf { it.isNotBlank() }?.let { url ->
+                    val bundledLogoRes = remember(meta.consoleId) {
+                        ConsoleBundledArtwork.logoRes(meta.consoleId)
+                    }
+                    val customLogoUrl = meta.logoUrl?.takeIf { url ->
+                        url.isNotBlank() && (
+                            bundledLogoRes == null ||
+                                (!url.startsWith("http://", ignoreCase = true) &&
+                                    !url.startsWith("https://", ignoreCase = true))
+                            )
+                    }
+                    val customLogoReq = remember(customLogoUrl, context) {
+                        customLogoUrl?.let { url ->
                             ImageRequest.Builder(context)
                                 .data(url)
                                 .size(480, 140)
@@ -538,9 +559,6 @@ fun ConsoleCoverFlowDeck(
                                 .crossfade(false)
                                 .build()
                         }
-                    }
-                    val bundledLogoRes = remember(meta.consoleId) {
-                        ConsoleBundledArtwork.logoRes(meta.consoleId)
                     }
                     val bundledLogoReq = remember(bundledLogoRes, context) {
                         bundledLogoRes?.let { resId ->
@@ -799,7 +817,7 @@ private fun CoverFlowDeckCard(
                         sideWallStrokePath.lineTo(backX, taperY)
                         sideWallStrokePath.lineTo(backX, size.height - taperY)
                         sideWallStrokePath.lineTo(frontX, size.height)
-                        val wallOutlineAlpha = (0.58f - absDelta * 0.11f).coerceIn(0.18f, 0.58f)
+                        val wallOutlineAlpha = (0.56f - absDelta * 0.095f).coerceIn(0.14f, 0.56f)
                         drawPath(
                             path = sideWallStrokePath,
                             color = Color.White.copy(alpha = wallOutlineAlpha),
@@ -834,7 +852,7 @@ private fun CoverFlowDeckCard(
                     }
 
                     // Crisp 1dp square perimeter box outline on every box
-                    val outlineAlpha = (0.48f - absDelta * 0.09f).coerceIn(0.16f, 0.48f)
+                    val outlineAlpha = (0.46f - absDelta * 0.08f).coerceIn(0.12f, 0.46f)
                     drawRoundRect(
                         color = Color.White.copy(alpha = outlineAlpha),
                         cornerRadius = CornerRadius(cr),

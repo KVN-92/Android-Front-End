@@ -64,11 +64,13 @@ fun LibrarySpotlightHeader(
     onCycleFilter: () -> Unit,
     focusedGameVerification: RomRaVerificationResult? = null,
     onOpenSupportedFiles: (String) -> Unit = {},
+    statusTextOverride: String? = null,
+    trailingControls: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val theme = LocalConsoleTheme.current
     val spotlightTitle = focusedGame?.displayTitle ?: focusedAppTitle ?: deckShortLabel
-    val metadataLine = focusedGame?.let { buildSpotlightMetaLine(it, focusedDiscCount) }
+    val metadataLine = focusedGame?.let { buildSpotlightMetaLine(it, focusedDiscCount, statusTextOverride) }
         ?: if (focusedAppTitle != null) "Android Shortcut" else "Empty View"
 
     Row(
@@ -147,92 +149,96 @@ fun LibrarySpotlightHeader(
             horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (focusedGame != null && focusedGameVerification != null) {
-                when (focusedGameVerification.status) {
-                    RaHashVerificationStatus.VERIFIED -> {
-                        Row(
-                            modifier = Modifier
-                                .clip(ConsolePlateShapes.Chip)
-                                .background(LauncherColors.StatusGreen.copy(alpha = 0.18f))
-                                .border(0.9.dp, LauncherColors.StatusGreen.copy(alpha = 0.72f), ConsolePlateShapes.Chip)
-                                .padding(horizontal = 7.dp, vertical = 3.dp),
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Verified,
-                                contentDescription = "RA Verified",
-                                tint = LauncherColors.StatusGreen,
-                                modifier = Modifier.size(11.dp)
-                            )
-                            Text(
-                                text = "RA Verified",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
-                                color = LauncherColors.StatusGreen,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                    RaHashVerificationStatus.MISMATCH -> {
-                        val url = focusedGameVerification.supportedFilesUrl
-                        Row(
-                            modifier = Modifier
-                                .clip(ConsolePlateShapes.Chip)
-                                .background(LauncherColors.AccentAmber.copy(alpha = 0.18f))
-                                .border(0.9.dp, LauncherColors.AccentAmber.copy(alpha = 0.75f), ConsolePlateShapes.Chip)
-                                .then(
-                                    if (!url.isNullOrBlank()) {
-                                        Modifier.consoleClickable { onOpenSupportedFiles(url) }
-                                    } else {
-                                        Modifier
-                                    }
-                                )
-                                .padding(horizontal = 7.dp, vertical = 3.dp),
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.WarningAmber,
-                                contentDescription = "Hash Mismatch",
-                                tint = LauncherColors.AccentAmber,
-                                modifier = Modifier.size(11.dp)
-                            )
-                            Text(
-                                text = if (!url.isNullOrBlank()) "Hash Mismatch • Files" else "Hash Mismatch",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
-                                color = LauncherColors.AccentAmber,
-                                maxLines = 1
-                            )
-                            if (!url.isNullOrBlank()) {
+            if (trailingControls != null) {
+                trailingControls()
+            } else {
+                if (focusedGame != null && focusedGameVerification != null) {
+                    when (focusedGameVerification.status) {
+                        RaHashVerificationStatus.VERIFIED -> {
+                            Row(
+                                modifier = Modifier
+                                    .clip(ConsolePlateShapes.Chip)
+                                    .background(LauncherColors.StatusGreen.copy(alpha = 0.18f))
+                                    .border(0.9.dp, LauncherColors.StatusGreen.copy(alpha = 0.72f), ConsolePlateShapes.Chip)
+                                    .padding(horizontal = 7.dp, vertical = 3.dp),
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.OpenInNew,
-                                    contentDescription = "Supported Game Files",
-                                    tint = LauncherColors.AccentAmber,
-                                    modifier = Modifier.size(10.dp)
+                                    imageVector = Icons.Rounded.Verified,
+                                    contentDescription = "RA Verified",
+                                    tint = LauncherColors.StatusGreen,
+                                    modifier = Modifier.size(11.dp)
+                                )
+                                Text(
+                                    text = "RA Verified",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                                    color = LauncherColors.StatusGreen,
+                                    maxLines = 1
                                 )
                             }
                         }
+                        RaHashVerificationStatus.MISMATCH -> {
+                            val url = focusedGameVerification.supportedFilesUrl
+                            Row(
+                                modifier = Modifier
+                                    .clip(ConsolePlateShapes.Chip)
+                                    .background(LauncherColors.AccentAmber.copy(alpha = 0.18f))
+                                    .border(0.9.dp, LauncherColors.AccentAmber.copy(alpha = 0.75f), ConsolePlateShapes.Chip)
+                                    .then(
+                                        if (!url.isNullOrBlank()) {
+                                            Modifier.consoleClickable { onOpenSupportedFiles(url) }
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
+                                    .padding(horizontal = 7.dp, vertical = 3.dp),
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.WarningAmber,
+                                    contentDescription = "Hash Mismatch",
+                                    tint = LauncherColors.AccentAmber,
+                                    modifier = Modifier.size(11.dp)
+                                )
+                                Text(
+                                    text = if (!url.isNullOrBlank()) "Hash Mismatch • Files" else "Hash Mismatch",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                                    color = LauncherColors.AccentAmber,
+                                    maxLines = 1
+                                )
+                                if (!url.isNullOrBlank()) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.OpenInNew,
+                                        contentDescription = "Supported Game Files",
+                                        tint = LauncherColors.AccentAmber,
+                                        modifier = Modifier.size(10.dp)
+                                    )
+                                }
+                            }
+                        }
+                        RaHashVerificationStatus.SET_MATCHED_BY_TITLE -> {
+                            SpotlightControlChip(
+                                text = "RA Set",
+                                tint = LauncherColors.AccentAmber,
+                                onClick = {}
+                            )
+                        }
+                        else -> Unit
                     }
-                    RaHashVerificationStatus.SET_MATCHED_BY_TITLE -> {
-                        SpotlightControlChip(
-                            text = "RA Set",
-                            tint = LauncherColors.AccentAmber,
-                            onClick = {}
-                        )
-                    }
-                    else -> Unit
                 }
+                SpotlightControlChip(
+                    text = sortOption.label,
+                    tint = accentColor,
+                    onClick = onCycleSort
+                )
+                SpotlightControlChip(
+                    text = filterOption.label,
+                    tint = if (filterOption == LibraryFilterOption.ALL) LauncherColors.TextSecondary else LauncherColors.AccentAmber,
+                    onClick = onCycleFilter
+                )
             }
-            SpotlightControlChip(
-                text = sortOption.label,
-                tint = accentColor,
-                onClick = onCycleSort
-            )
-            SpotlightControlChip(
-                text = filterOption.label,
-                tint = if (filterOption == LibraryFilterOption.ALL) LauncherColors.TextSecondary else LauncherColors.AccentAmber,
-                onClick = onCycleFilter
-            )
             if (totalPages > 1) {
                 Text(
                     text = String.format(Locale.US, "%02d / %02d", displayPage + 1, totalPages),
@@ -247,7 +253,7 @@ fun LibrarySpotlightHeader(
 }
 
 @Composable
-private fun SpotlightControlChip(
+internal fun SpotlightControlChip(
     text: String,
     tint: Color,
     onClick: () -> Unit
@@ -270,7 +276,11 @@ private fun SpotlightControlChip(
     }
 }
 
-private fun buildSpotlightMetaLine(game: GameItem, discCount: Int): String = buildList {
+private fun buildSpotlightMetaLine(
+    game: GameItem,
+    discCount: Int,
+    statusTextOverride: String? = null
+): String = buildList {
     game.releaseYear?.takeIf { it > 0 }?.let { add(it.toString()) }
     game.developer?.takeIf { it.isNotBlank() }?.let { add(it) }
         ?: game.publisher?.takeIf { it.isNotBlank() }?.let { add(it) }
@@ -287,9 +297,11 @@ private fun buildSpotlightMetaLine(game: GameItem, discCount: Int): String = bui
     if (discCount >= 2) {
         add("$discCount Discs")
     }
-    if (game.isStorageOffline) {
+    if (!statusTextOverride.isNullOrBlank()) {
+        add(statusTextOverride)
+    } else if (game.isStorageOffline) {
         add("SD Offline")
     } else if (game.romUri?.startsWith("romm://") == true) {
         add("Cloud")
     }
-}.joinToString(" • ").ifBlank { "Ready to Play" }
+}.joinToString(" • ").ifBlank { statusTextOverride ?: "Ready to Play" }

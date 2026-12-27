@@ -792,12 +792,18 @@ class HttpRommClient(
 
             val existingGames = gameDao.getAllOnce()
             val existingById = existingGames.associateBy { it.id }
-            val existingByConsoleTitle = existingGames.associateBy {
-                "${it.consoleId}:${RommJsonParser.normalizeTitleKey(it.title)}"
-            }
-            val existingConsolesById = consoleDao.getAllOnce().associateBy { it.id }
+            val existingLocalUris = existingGames
+                .filter {
+                    !it.romUri.isNullOrBlank() &&
+                        it.romUri.startsWith("romm://").not() &&
+                        it.storageSource != com.kvn92.androidfrontend.data.model.GameStorageSource.CLOUD
+                }
+                .mapTo(HashSet()) { it.romUri!! }
+            val existingConsoles = consoleDao.getAllOnce()
+            val existingConsolesById = existingConsoles.associateBy { it.id }
 
-            val allMergedGames = LinkedHashMap<String, GameEntity>()
+            val cloudGamesToUpsert = LinkedHashMap<String, GameEntity>()
+            val migratedLocalGames = LinkedHashMap<String, GameEntity>()
             val coverTargets = mutableListOf<Triple<String, String, String>>() // (gameId, cacheKey, remoteCoverUrl)
 
             for ((idx, platform) in platforms.withIndex()) {
@@ -809,93 +815,147 @@ class HttpRommClient(
 
                 for (record in romRecords) {
                     val remoteGame = record.gameItem
-                    val titleKey = "${remoteGame.consoleId}:${RommJsonParser.normalizeTitleKey(remoteGame.title)}"
-                    val previous = existingById[remoteGame.id] ?: existingByConsoleTitle[titleKey]
-                    val targetId = previous?.id ?: remoteGame.id
-                    val preservedRomUri = previous?.romUri?.takeIf { !it.startsWith("romm://") }
-                        ?: remoteGame.romUri
-
+                    val cloudId = remoteGame.id
+                    val previousCloud = existingById[cloudId]
                     val esdeSystem = consoleCatalog.esdeFolderForConsoleId(remoteGame.consoleId)
-                    val romStem = EsdeNaming.extractRomStem(preservedRomUri, remoteGame.title)
+
+                    // Legacy alpha.31 migration: if a previous version downloaded a RomM game in-place onto
+                    // "romm_<id>", copy that local entry onto its stable local game ID before restoring the cloud row.
+                    val legacyLocalUri = previousCloud?.romUri?.takeIf {
+                        it.isNotBlank() && !it.startsWith("romm://")
+                    }
+                    if (previousCloud != null && legacyLocalUri != null) {
+                        val stableLocalId = com.kvn92.androidfrontend.core.system.RomFilenameParser
+                            .stableGameId(remoteGame.consoleId, "$esdeSystem/${record.fileName}")
+                        if (stableLocalId !in existingById &&
+                            stableLocalId !in migratedLocalGames &&
+                            existingLocalUris.add(legacyLocalUri)
+                        ) {
+                            migratedLocalGames[stableLocalId] = previousCloud.copy(
+                                id = stableLocalId,
+                                storageSource = previousCloud.storageSource
+                                    .takeUnless { it == com.kvn92.androidfrontend.data.model.GameStorageSource.CLOUD }
+                                    ?: com.kvn92.androidfrontend.data.model.GameStorageSource.INTERNAL
+                            )
+                        }
+                    }
+
+                    val romStem = EsdeNaming.extractRomStem(remoteGame.romUri, remoteGame.title)
                     val cachedKey = EsdeNaming.mediaCacheKey(
                         AppStorageLayout.ESDE_MEDIA_COVERS,
                         esdeSystem,
                         romStem
                     )
-                    val existingLocalBox = previous?.boxArtUrl?.takeIf { ArtworkDiskCache.isLocalArtworkUri(it) }
+                    val existingLocalBox = previousCloud?.boxArtUrl?.takeIf { ArtworkDiskCache.isLocalArtworkUri(it) }
                         ?: diskCache.getCachedUri(cachedKey)
                     val remoteCover = remoteGame.boxArtUrl
 
                     if (existingLocalBox == null && !remoteCover.isNullOrBlank()) {
-                        coverTargets.add(Triple(targetId, cachedKey, remoteCover))
+                        coverTargets.add(Triple(cloudId, cachedKey, remoteCover))
                     }
 
-                    allMergedGames[targetId] = GameEntity(
-                        id = targetId,
+                    val preserveStatsFromPrevious = previousCloud != null && legacyLocalUri == null
+                    cloudGamesToUpsert[cloudId] = GameEntity(
+                        id = cloudId,
                         consoleId = remoteGame.consoleId,
-                        title = previous?.title ?: remoteGame.title,
-                        romUri = preservedRomUri,
-                        boxArtUrl = existingLocalBox ?: previous?.boxArtUrl ?: remoteCover,
-                        heroArtUrl = previous?.heroArtUrl ?: remoteGame.heroArtUrl,
+                        title = remoteGame.title,
+                        romUri = remoteGame.romUri,
+                        boxArtUrl = existingLocalBox ?: remoteCover ?: previousCloud?.boxArtUrl,
+                        heroArtUrl = previousCloud?.heroArtUrl ?: remoteGame.heroArtUrl,
                         description = if (remoteGame.description.isNotBlank() &&
                             !remoteGame.description.startsWith("Hosted on RomM")
                         ) {
                             remoteGame.description
                         } else {
-                            previous?.description?.takeIf { it.isNotBlank() } ?: remoteGame.description
+                            previousCloud?.description?.takeIf { it.isNotBlank() } ?: remoteGame.description
                         },
-                        releaseYear = previous?.releaseYear ?: remoteGame.releaseYear,
-                        lastPlayedEpochMs = previous?.lastPlayedEpochMs,
-                        playTimeMinutes = previous?.playTimeMinutes ?: 0,
-                        isFavorite = previous?.isFavorite ?: false,
-                        customTitle = previous?.customTitle,
-                        isHidden = previous?.isHidden ?: false,
-                        overrideEmulatorProfileId = previous?.overrideEmulatorProfileId,
-                        overrideRetroArchCore = previous?.overrideRetroArchCore,
-                        discUrisJson = previous?.discUrisJson ?: "[]",
-                        raGameIdOverride = previous?.raGameIdOverride,
-                        guideUriOverride = previous?.guideUriOverride,
-                        guideBookmarkPage = previous?.guideBookmarkPage ?: 0,
-                        notes = previous?.notes.orEmpty(),
-                        clearLogoUrl = previous?.clearLogoUrl,
-                        screenshotUrl = previous?.screenshotUrl,
-                        videoUriOverride = previous?.videoUriOverride,
-                        storageSource = previous?.storageSource ?: com.kvn92.androidfrontend.data.model.GameStorageSource.CLOUD,
-                        isStorageOffline = previous?.isStorageOffline ?: false,
-                        romMd5Hash = previous?.romMd5Hash,
-                        developer = previous?.developer ?: remoteGame.developer,
-                        publisher = previous?.publisher ?: remoteGame.publisher,
-                        genre = previous?.genre ?: remoteGame.genre,
-                        players = previous?.players ?: remoteGame.players,
-                        rating = previous?.rating ?: remoteGame.rating,
-                        playStatus = previous?.playStatus ?: com.kvn92.androidfrontend.data.model.GamePlayStatus.NONE.name
+                        releaseYear = remoteGame.releaseYear ?: previousCloud?.releaseYear,
+                        lastPlayedEpochMs = if (preserveStatsFromPrevious) previousCloud?.lastPlayedEpochMs else null,
+                        playTimeMinutes = if (preserveStatsFromPrevious) previousCloud?.playTimeMinutes ?: 0 else 0,
+                        isFavorite = if (preserveStatsFromPrevious) previousCloud?.isFavorite ?: false else false,
+                        customTitle = if (preserveStatsFromPrevious) previousCloud?.customTitle else null,
+                        isHidden = if (preserveStatsFromPrevious) previousCloud?.isHidden ?: false else false,
+                        overrideEmulatorProfileId = if (preserveStatsFromPrevious) previousCloud?.overrideEmulatorProfileId else null,
+                        overrideRetroArchCore = if (preserveStatsFromPrevious) previousCloud?.overrideRetroArchCore else null,
+                        discUrisJson = "[]",
+                        raGameIdOverride = if (preserveStatsFromPrevious) previousCloud?.raGameIdOverride else null,
+                        guideUriOverride = if (preserveStatsFromPrevious) previousCloud?.guideUriOverride else null,
+                        guideBookmarkPage = if (preserveStatsFromPrevious) previousCloud?.guideBookmarkPage ?: 0 else 0,
+                        notes = if (preserveStatsFromPrevious) previousCloud?.notes.orEmpty() else "",
+                        clearLogoUrl = previousCloud?.clearLogoUrl,
+                        screenshotUrl = previousCloud?.screenshotUrl,
+                        videoUriOverride = previousCloud?.videoUriOverride,
+                        storageSource = com.kvn92.androidfrontend.data.model.GameStorageSource.CLOUD,
+                        isStorageOffline = false,
+                        romMd5Hash = null,
+                        developer = remoteGame.developer ?: previousCloud?.developer,
+                        publisher = remoteGame.publisher ?: previousCloud?.publisher,
+                        genre = remoteGame.genre ?: previousCloud?.genre,
+                        players = remoteGame.players ?: previousCloud?.players,
+                        rating = remoteGame.rating ?: previousCloud?.rating,
+                        playStatus = if (preserveStatsFromPrevious) {
+                            previousCloud?.playStatus ?: com.kvn92.androidfrontend.data.model.GamePlayStatus.NONE.name
+                        } else {
+                            com.kvn92.androidfrontend.data.model.GamePlayStatus.NONE.name
+                        }
                     )
                 }
             }
 
-            if (allMergedGames.isNotEmpty()) {
-                gameDao.upsertAll(allMergedGames.values.toList())
+            if (migratedLocalGames.isNotEmpty()) {
+                gameDao.upsertAll(migratedLocalGames.values.toList())
+            }
+            if (cloudGamesToUpsert.isNotEmpty()) {
+                gameDao.upsertAll(cloudGamesToUpsert.values.toList())
+                gameDao.deleteCloudGamesNotIn(cloudGamesToUpsert.keys.toList())
+            } else {
+                gameDao.deleteAllCloudGames()
             }
 
-            val gameCountsByConsole = gameDao.getAllOnce().groupingBy { it.consoleId }.eachCount()
-            val mergedConsoles = platforms.map { platform ->
-                val info = platform.consoleInfo
-                val prev = existingConsolesById[info.id]
-                ConsoleEntity(
-                    id = info.id,
-                    name = info.name,
-                    shortName = info.shortName,
-                    releaseYear = if (info.releaseYear > 0) info.releaseYear else (prev?.releaseYear ?: 0),
-                    manufacturer = prev?.manufacturer ?: info.manufacturer,
-                    bio = prev?.bio?.takeIf { it.isNotBlank() } ?: info.bio,
-                    photoUrl = prev?.photoUrl ?: info.photoUrl,
-                    logoUrl = info.logoUrl ?: prev?.logoUrl,
-                    romFolderUri = prev?.romFolderUri,
-                    gameCount = gameCountsByConsole[info.id] ?: info.gameCount
-                )
+            // Recompute local-only console counts and strip any polluted remote HTTP(S) logos on built-in consoles.
+            val localCountsByConsole = gameDao.getAllOnce()
+                .filter {
+                    it.romUri?.startsWith("romm://") != true &&
+                        it.storageSource != com.kvn92.androidfrontend.data.model.GameStorageSource.CLOUD
+                }
+                .groupingBy { it.consoleId }
+                .eachCount()
+
+            val consoleUpdates = LinkedHashMap<String, ConsoleEntity>()
+            for (existing in existingConsoles) {
+                val isBuiltIn = consoleCatalog.getSpecById(existing.id) != null
+                val cleanedLogo = existing.logoUrl?.takeUnless {
+                    isBuiltIn && com.kvn92.androidfrontend.core.system.LibraryQueryEngine.isRemoteHttpUrl(it)
+                }
+                val localCount = localCountsByConsole[existing.id] ?: 0
+                if (cleanedLogo != existing.logoUrl || localCount != existing.gameCount) {
+                    consoleUpdates[existing.id] = existing.copy(
+                        logoUrl = cleanedLogo,
+                        gameCount = localCount
+                    )
+                }
             }
-            if (mergedConsoles.isNotEmpty()) {
-                consoleDao.upsertAll(mergedConsoles)
+
+            // Only store metadata rows for unmapped custom `romm_*` platforms (with gameCount = 0).
+            for (platform in platforms) {
+                val info = platform.consoleInfo
+                if (info.id.startsWith("romm_") && info.id !in existingConsolesById) {
+                    consoleUpdates[info.id] = ConsoleEntity(
+                        id = info.id,
+                        name = info.name,
+                        shortName = info.shortName,
+                        releaseYear = info.releaseYear,
+                        manufacturer = info.manufacturer,
+                        bio = info.bio,
+                        photoUrl = info.photoUrl,
+                        logoUrl = info.logoUrl,
+                        romFolderUri = null,
+                        gameCount = 0
+                    )
+                }
+            }
+            if (consoleUpdates.isNotEmpty()) {
+                consoleDao.upsertAll(consoleUpdates.values.toList())
             }
 
             var coversCached = 0
@@ -908,7 +968,7 @@ class HttpRommClient(
 
             RommSyncSummary(
                 platformsSynced = platforms.size,
-                romsSynced = allMergedGames.size,
+                romsSynced = cloudGamesToUpsert.size,
                 coversCached = coversCached
             )
         }

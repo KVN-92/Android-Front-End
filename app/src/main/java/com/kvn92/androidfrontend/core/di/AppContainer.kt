@@ -183,7 +183,9 @@ class AppContainer(context: Context) {
         context = appContext,
         scope = appScope,
         downloadQueueDao = database.downloadQueueDao(),
+        consoleDao = database.consoleDao(),
         gameDao = database.gameDao(),
+        consoleCatalog = consoleCatalog,
         preferencesDataSource = preferencesDataSource,
         appStorageManager = appStorageManager,
         rommClient = rommClient,
@@ -209,7 +211,8 @@ class AppContainer(context: Context) {
             artworkDiskCache = artworkDiskCache,
             rommClient = rommClient,
             romDownloadQueueManager = romDownloadQueueManager,
-            retroAchievementsClient = retroAchievementsClient
+            retroAchievementsClient = retroAchievementsClient,
+            consoleCatalog = consoleCatalog
         )
     }
 
@@ -222,7 +225,8 @@ class AppContainer(context: Context) {
             preferencesDataSource = preferencesDataSource,
             appStorageManager = appStorageManager,
             rommClient = rommClient,
-            romDownloadQueueManager = romDownloadQueueManager
+            romDownloadQueueManager = romDownloadQueueManager,
+            consoleCatalog = consoleCatalog
         )
     }
 
@@ -273,7 +277,8 @@ class AppContainer(context: Context) {
             preferencesDataSource = preferencesDataSource,
             consoleDao = database.consoleDao(),
             gameDao = database.gameDao(),
-            shortcutDao = database.shortcutDao()
+            shortcutDao = database.shortcutDao(),
+            consoleCatalog = consoleCatalog
         )
     }
 

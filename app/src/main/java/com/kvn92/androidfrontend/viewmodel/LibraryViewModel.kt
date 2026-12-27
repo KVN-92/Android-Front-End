@@ -163,9 +163,13 @@ class LibraryViewModel(
     private val artworkDiskCache: ArtworkDiskCache,
     private val rommClient: HttpRommClient,
     private val romDownloadQueueManager: RomDownloadQueueManager,
-    private val retroAchievementsClient: HttpRetroAchievementsClient
+    private val retroAchievementsClient: HttpRetroAchievementsClient,
+    private val consoleCatalog: com.kvn92.androidfrontend.data.remote.impl.BuiltInConsoleCatalog =
+        com.kvn92.androidfrontend.data.remote.impl.BuiltInConsoleCatalog()
 ) : ViewModel(), HubInputHandler {
 
+    private val catalogConsolesById: Map<String, ConsoleInfo> =
+        consoleCatalog.allSpecs().associate { it.info.id to it.info }
     private var allGames: List<GameItem> = emptyList()
     private var allProfiles: List<EmulatorProfile> = emptyList()
     private var allInstalledApps: List<InstalledAppInfo> = emptyList()
@@ -252,9 +256,14 @@ class LibraryViewModel(
                 val collections = values[4] as List<GameCollection>
 
                 allProfiles = profiles.map { it.toModel() }
-                val hasScanned = dbConsoles.isNotEmpty() || dbGames.isNotEmpty()
-                val consoles = dbConsoles.map { it.toModel() }
-                val games = dbGames.map { it.toModel() }
+                val rawConsoles = dbConsoles.map { it.toModel() }
+                val rawGames = dbGames.map { it.toModel() }
+                val (consoles, games) = LibraryQueryEngine.filterLocalLibrary(
+                    consoles = rawConsoles,
+                    games = rawGames,
+                    catalogConsolesById = catalogConsolesById
+                )
+                val hasScanned = consoles.isNotEmpty() || games.isNotEmpty()
 
                 allGames = games
                 val continuePlaying = LibraryQueryEngine.resolveContinuePlaying(games, maxItems = 4)
@@ -274,6 +283,11 @@ class LibraryViewModel(
                 )
 
                 val current = _uiState.value
+                val normalizedFilter = if (current.filterOption in LibraryFilterOption.LOCAL_LIBRARY_OPTIONS) {
+                    current.filterOption
+                } else {
+                    LibraryFilterOption.ALL
+                }
                 val selectedConsole = consoles.firstOrNull { it.id == current.selectedConsole?.id }
                 val selectedCustom = collections.firstOrNull { it.id == current.selectedCustomCollection?.id }
                 val managedTarget = current.manageCollectionTarget?.let { t ->
@@ -286,7 +300,7 @@ class LibraryViewModel(
                     selectedCustom = selectedCustom,
                     games = games,
                     sort = current.sortOption,
-                    filter = current.filterOption
+                    filter = normalizedFilter
                 )
                 val totalDetail = detailGames.size + detailApps.size
                 val topCount = if (current.isInDetailView) totalDetail else deckItems.size
@@ -341,6 +355,7 @@ class LibraryViewModel(
                     gamesInConsole = detailGames,
                     collectionApps = detailApps,
                     raTrackedGameIds = raTrackedIds,
+                    filterOption = normalizedFilter,
                     landingSection = nextLandingSection,
                     focusedContinueIndex = safeContinueIdx,
                     savedConsoleDeckIndex = safeSavedDeckIdx,
@@ -430,6 +445,7 @@ class LibraryViewModel(
 
         viewModelScope.launch {
             coordinator.activateSearchResultEvents.collect { item ->
+                if (item.isCloud) return@collect
                 when {
                     item.targetKey.startsWith("console:") -> {
                         openConsole(item.targetKey.removePrefix("console:"))
@@ -1391,8 +1407,9 @@ class LibraryViewModel(
     }
 
     fun cycleFilter() {
-        val values = LibraryFilterOption.entries
-        val next = values[(_uiState.value.filterOption.ordinal + 1) % values.size]
+        val values = LibraryFilterOption.LOCAL_LIBRARY_OPTIONS
+        val currentIdx = values.indexOf(_uiState.value.filterOption).takeIf { it >= 0 } ?: 0
+        val next = values[(currentIdx + 1) % values.size]
         setFilterOption(next)
         coordinator.postMessage("Filter: ${next.label}")
     }

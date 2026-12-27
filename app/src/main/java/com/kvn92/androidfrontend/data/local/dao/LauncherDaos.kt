@@ -176,6 +176,12 @@ interface GameDao {
         rating: Float?
     )
 
+    @Query("DELETE FROM games WHERE romUri LIKE 'romm://%' OR storageSource = 'CLOUD'")
+    suspend fun deleteAllCloudGames()
+
+    @Query("DELETE FROM games WHERE (romUri LIKE 'romm://%' OR storageSource = 'CLOUD') AND id NOT IN (:keepIds)")
+    suspend fun deleteCloudGamesNotIn(keepIds: List<String>)
+
     @Query("DELETE FROM games WHERE id NOT IN (:keepIds)")
     suspend fun deleteNotIn(keepIds: List<String>)
 

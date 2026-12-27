@@ -694,7 +694,10 @@ class LauncherBackupManager(
 
     private suspend fun buildPayload(): Pair<LauncherBackupPayload, BackupExportSummary> {
         val prefs = preferencesDataSource.preferencesFlow.first()
-        val games = gameDao.getAllOnce()
+        val games = gameDao.getAllOnce().filter {
+            it.romUri?.startsWith("romm://") != true &&
+                it.storageSource != com.kvn92.androidfrontend.data.model.GameStorageSource.CLOUD
+        }
         val profiles = emulatorProfileDao.getAllOnce()
         val shortcuts = shortcutDao.getAppShortcutsOnce()
         val collections = collectionDao.getCollectionsOnce()

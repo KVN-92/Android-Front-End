@@ -1760,6 +1760,7 @@ class SettingsViewModel(
                 authMode = authMode
             )
             if (trimmedUrl.isBlank()) {
+                gameDao.deleteAllCloudGames()
                 _uiState.update { it.copy(rommStatus = "Cleared") }
                 coordinator.postMessage("RomM server configuration cleared.")
                 return@launch
@@ -1932,9 +1933,11 @@ class SettingsViewModel(
     fun startScrapeQueue(mode: ScrapeQueueMode) {
         if (_uiState.value.scrapeQueueState.isRunning) return
         viewModelScope.launch {
-            val games = gameDao.getAllOnce().map { it.toModel() }
+            val games = gameDao.getAllOnce()
+                .map { it.toModel() }
+                .filter { com.kvn92.androidfrontend.core.system.LibraryQueryEngine.isLocalGame(it) }
             if (games.isEmpty()) {
-                coordinator.postMessage("Scan your ROM folder or sync RomM first.")
+                coordinator.postMessage("Scan a local ROM folder first.")
                 return@launch
             }
             artworkScraper.startBulkQueue(

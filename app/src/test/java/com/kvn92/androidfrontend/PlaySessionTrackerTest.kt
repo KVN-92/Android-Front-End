@@ -97,6 +97,8 @@ class PlaySessionTrackerTest {
             players: String?,
             rating: Float?
         ) = Unit
+        override suspend fun deleteAllCloudGames() = Unit
+        override suspend fun deleteCloudGamesNotIn(keepIds: List<String>) = Unit
         override suspend fun deleteNotIn(keepIds: List<String>) = Unit
         override suspend fun deleteAll() = Unit
     }

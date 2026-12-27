@@ -47,8 +47,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.kvn92.androidfrontend.data.model.ConsoleMediaFormat
+import com.kvn92.androidfrontend.data.model.DownloadQueueItem
+import com.kvn92.androidfrontend.data.model.DownloadQueueStatus
 import com.kvn92.androidfrontend.data.model.GameItem
 import com.kvn92.androidfrontend.data.model.RaHashVerificationStatus
+import com.kvn92.androidfrontend.ui.theme.CollectorHudMonoFontFamily
 import com.kvn92.androidfrontend.ui.theme.ConsolePlatformPalette
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
 import com.kvn92.androidfrontend.ui.theme.LocalConsoleTheme
@@ -72,7 +75,9 @@ fun GameBoxArtCard(
     tileHeight: Dp = artHeight + footerHeight,
     hasRetroAchievements: Boolean = false,
     raVerificationStatus: RaHashVerificationStatus? = null,
-    consoleBadgeText: String? = null
+    consoleBadgeText: String? = null,
+    downloadQueueItem: DownloadQueueItem? = null,
+    isInstalledLocally: Boolean = false
 ) {
     val style = ConsolePlatformPalette.forConsoleId(game.consoleId)
     val theme = LocalConsoleTheme.current
@@ -192,16 +197,64 @@ fun GameBoxArtCard(
                     .border(0.75.dp, theme.glassRimLight.copy(alpha = 0.42f), RoundedCornerShape(11.dp))
             )
 
-            // Corner 1 — Top-Left: SD Offline or Cloud pip
-            if (game.isStorageOffline || isCloud) {
-                CornerIconPip(
-                    icon = if (game.isStorageOffline) Icons.Rounded.Storage else Icons.Rounded.CloudDownload,
-                    contentDescription = if (game.isStorageOffline) "SD Offline" else "Cloud ROM",
-                    tint = if (game.isStorageOffline) LauncherColors.AccentAmber else LauncherColors.FocusCyan,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(5.dp)
-                )
+            // Corner 1 — Top-Left: Download status, On Device check, SD Offline, or Cloud pip
+            when {
+                downloadQueueItem?.status == DownloadQueueStatus.DOWNLOADING -> {
+                    CornerTextBadge(
+                        text = "${(downloadQueueItem.progressFraction * 100).toInt()}%",
+                        tint = LauncherColors.FocusCyan,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(5.dp)
+                    )
+                }
+                downloadQueueItem?.status == DownloadQueueStatus.QUEUED -> {
+                    CornerTextBadge(
+                        text = "QUEUED",
+                        tint = LauncherColors.FocusCyan,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(5.dp)
+                    )
+                }
+                downloadQueueItem?.status == DownloadQueueStatus.PAUSED -> {
+                    CornerTextBadge(
+                        text = "PAUSED",
+                        tint = LauncherColors.AccentAmber,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(5.dp)
+                    )
+                }
+                downloadQueueItem?.status == DownloadQueueStatus.FAILED -> {
+                    CornerTextBadge(
+                        text = "RETRY",
+                        tint = LauncherColors.AccentAmber,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(5.dp)
+                    )
+                }
+                isInstalledLocally || downloadQueueItem?.status == DownloadQueueStatus.COMPLETED -> {
+                    CornerIconPip(
+                        icon = Icons.Rounded.Check,
+                        contentDescription = "On Device",
+                        tint = LauncherColors.StatusGreen,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(5.dp)
+                    )
+                }
+                game.isStorageOffline || isCloud -> {
+                    CornerIconPip(
+                        icon = if (game.isStorageOffline) Icons.Rounded.Storage else Icons.Rounded.CloudDownload,
+                        contentDescription = if (game.isStorageOffline) "SD Offline" else "Cloud ROM",
+                        tint = if (game.isStorageOffline) LauncherColors.AccentAmber else LauncherColors.FocusCyan,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(5.dp)
+                    )
+                }
             }
 
             // Corner 2 — Top-Right: Favorite star or Batch checkbox
@@ -325,7 +378,44 @@ fun GameBoxArtCard(
                     )
                 }
             }
+            if (downloadQueueItem?.status == DownloadQueueStatus.DOWNLOADING) {
+                ConsoleSegmentedBar(
+                    progress = downloadQueueItem.progressFraction.coerceIn(0f, 1f),
+                    accentColor = LauncherColors.FocusCyan,
+                    segments = 12,
+                    height = 3.dp,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                )
+            }
         }
+    }
+}
+
+@Composable
+private fun CornerTextBadge(
+    text: String,
+    tint: Color,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .clip(ConsolePlateShapes.Badge)
+            .background(Color.Black.copy(alpha = 0.78f))
+            .border(0.8.dp, tint.copy(alpha = 0.72f), ConsolePlateShapes.Badge)
+            .padding(horizontal = 5.dp, vertical = 1.5.dp)
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = CollectorHudMonoFontFamily,
+                fontSize = 8.sp,
+                fontWeight = FontWeight.Bold
+            ),
+            color = tint,
+            maxLines = 1
+        )
     }
 }
 

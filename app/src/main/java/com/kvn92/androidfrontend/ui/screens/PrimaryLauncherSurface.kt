@@ -251,6 +251,10 @@ fun PrimaryLauncherSurface(
     onAppsRefresh: () -> Unit = {},
     onRommSyncClick: () -> Unit = {},
     onRommGameClick: (Int) -> Unit = {},
+    onRommDeckItemClick: (Int) -> Unit = {},
+    onRommBack: () -> Unit = {},
+    onRommCycleSort: () -> Unit = {},
+    onRommCycleFilter: () -> Unit = {},
     onRommSelectSystemFilter: (String?) -> Unit = {},
     onRommToggleBatchMode: () -> Unit = {},
     onRommToggleSelectAll: () -> Unit = {},
@@ -333,8 +337,12 @@ fun PrimaryLauncherSurface(
     modifier: Modifier = Modifier
 ) {
     var visualLibraryDeckIndex by remember { mutableStateOf<Int?>(null) }
+    var visualRommDeckIndex by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(activeHub, libraryUiState.focusedIndex, libraryUiState.isInDetailView) {
         visualLibraryDeckIndex = null
+    }
+    LaunchedEffect(activeHub, rommUiState.deckFocusedIndex, rommUiState.isInDetailView) {
+        visualRommDeckIndex = null
     }
     val (activeArtUrl, activeStyle) = resolveActiveAtmosphere(
         activeHub = activeHub,
@@ -342,7 +350,8 @@ fun PrimaryLauncherSurface(
         rommUiState = rommUiState,
         raUiState = raUiState,
         downloadsUiState = downloadsUiState,
-        visualLibraryDeckIndex = visualLibraryDeckIndex
+        visualLibraryDeckIndex = visualLibraryDeckIndex,
+        visualRommDeckIndex = visualRommDeckIndex
     )
 
     val effectiveUiSoundPack = if (settingsUiState.preferences.uiSfxEnabled) {
@@ -381,6 +390,15 @@ fun PrimaryLauncherSurface(
                 ?: libraryUiState.selectedCustomCollection?.id
         )
     }
+    var previousRommDetailKey by remember {
+        mutableStateOf(
+            when {
+                rommUiState.selectedConsole != null -> "console:${rommUiState.selectedConsole.id}"
+                rommUiState.isViewingAllFolder -> "all"
+                else -> null
+            }
+        )
+    }
 
     val focusKey = when {
         libraryUiState.launchError != null -> "launcherr:${libraryUiState.launchError.focusedActionIndex}"
@@ -395,7 +413,7 @@ fun PrimaryLauncherSurface(
         isQuickPanelOpen -> "blade:${leftBladeTab.name}:${if (leftBladeTab == LeftBladeTab.PAGES) leftBladePageFocusedIndex else quickPanelFocusedIndex}"
         activeHub == LauncherHub.LIBRARY -> "lib:${libraryUiState.selectedConsole?.id}:${libraryUiState.selectedSmartCollection?.id}:${libraryUiState.selectedCustomCollection?.id}:${libraryUiState.focusedIndex}:${libraryUiState.alphabetBar.isFocused}"
         activeHub == LauncherHub.APPS -> "apps:${appsUiState.activeFilter}:${appsUiState.focusedIndex}:${appsUiState.alphabetBar.isFocused}"
-        activeHub == LauncherHub.ROMM -> "romm:${rommUiState.focusedIndex}:${rommUiState.alphabetBar.isFocused}"
+        activeHub == LauncherHub.ROMM -> "romm:${rommUiState.isInDetailView}:${rommUiState.selectedConsole?.id}:${rommUiState.deckFocusedIndex}:${rommUiState.focusedIndex}:${rommUiState.alphabetBar.isFocused}"
         activeHub == LauncherHub.RETRO_ACHIEVEMENTS -> "ra:${raUiState.selectedGame?.gameId}:${raUiState.focusedIndex}:${raUiState.checklistFilter.name}:${raUiState.checklistFocusedIndex}"
         activeHub == LauncherHub.DOWNLOADS -> "dl:${downloadsUiState.focusedIndex}"
         activeHub == LauncherHub.SETTINGS -> "set:${settingsUiState.paneFocus.name}:${settingsUiState.selectedCategory.name}:${settingsUiState.focusedIndex}:${settingsUiState.emulatorDialogFocusedIndex}:${settingsUiState.emulatorPaneFocus.name}:${settingsUiState.emulatorCoreFocusedIndex}"
@@ -485,6 +503,17 @@ fun PrimaryLauncherSurface(
             previousLibraryDetailKey = currentId
         }
     }
+    LaunchedEffect(rommUiState.selectedConsole?.id, rommUiState.isViewingAllFolder) {
+        val currentId = when {
+            rommUiState.selectedConsole != null -> "console:${rommUiState.selectedConsole.id}"
+            rommUiState.isViewingAllFolder -> "all"
+            else -> null
+        }
+        if (currentId != previousRommDetailKey) {
+            if (currentId != null) soundPlayer.playConfirm() else soundPlayer.playBack()
+            previousRommDetailKey = currentId
+        }
+    }
     LaunchedEffect(focusKey) {
         if (focusKey != previousFocusKey) {
             val sameSurface = focusKey.substringBefore(':') == previousFocusKey.substringBefore(':')
@@ -541,6 +570,7 @@ fun PrimaryLauncherSurface(
         settingsUiState.paneFocus,
         libraryUiState.isInDetailView,
         libraryUiState.landingSection,
+        rommUiState.isInDetailView,
         raUiState.selectedGame?.gameId
     ) {
         if (!promptMode.enabled || hasModalOpen || isTouchMode) {
@@ -674,6 +704,11 @@ fun PrimaryLauncherSurface(
                             uiState = rommUiState,
                             onSyncClick = onRommSyncClick,
                             onGameClick = onRommGameClick,
+                            onDeckItemClick = onRommDeckItemClick,
+                            onVisualDeckIndexChange = { visualRommDeckIndex = it },
+                            onBackToConsoles = onRommBack,
+                            onCycleSort = onRommCycleSort,
+                            onCycleFilter = onRommCycleFilter,
                             onSelectSystemFilter = onRommSelectSystemFilter,
                             onToggleBatchMode = onRommToggleBatchMode,
                             onToggleSelectAll = onRommToggleSelectAll,
@@ -1210,17 +1245,34 @@ private fun resolveFloatingPrompts(
             "X" to "Options",
             "A" to "Launch"
         )
-        LauncherHub.ROMM -> if (!rommUiState.isConfigured) {
-            mapOf(
+        LauncherHub.ROMM -> when {
+            !rommUiState.isConfigured -> mapOf(
                 "START" to "Guide",
                 "A" to "Select"
             )
-        } else {
-            mapOf(
-                "LB/RB" to "System",
+            !rommUiState.isInDetailView -> mapOf(
+                "L3" to "Search",
+                "START" to "Guide",
+                "Y" to "Sync",
+                "X" to "Queue",
+                "A" to if (rommUiState.deckItems.isNotEmpty()) "Open" else "Sync"
+            )
+            rommUiState.isBatchMode -> mapOf(
+                "LB/RB" to "Sort/Filter",
+                "START" to "Guide",
+                "Y" to "Download",
+                "X" to "Done",
+                "B" to "Cancel",
+                "A" to "Toggle"
+            )
+            else -> mapOf(
+                "LT/RT" to "A–Z",
+                "LB/RB" to "Sort/Filter",
+                "L3" to "Search",
                 "START" to "Guide",
                 "Y" to "Sync",
                 "X" to "Select",
+                "B" to "Back",
                 "A" to "Queue"
             )
         }
@@ -1276,7 +1328,8 @@ private fun resolveActiveAtmosphere(
     rommUiState: RommUiState,
     raUiState: RetroAchievementsUiState,
     downloadsUiState: DownloadsUiState,
-    visualLibraryDeckIndex: Int? = null
+    visualLibraryDeckIndex: Int? = null,
+    visualRommDeckIndex: Int? = null
 ): Pair<String?, PlatformVisualStyle> = when (activeHub) {
     LauncherHub.LIBRARY -> {
         val selected = libraryUiState.selectedConsole
@@ -1304,13 +1357,28 @@ private fun resolveActiveAtmosphere(
     }
     LauncherHub.APPS -> null to ConsolePlatformPalette.forHub(LauncherHub.APPS)
     LauncherHub.ROMM -> {
-        val game = rommUiState.cloudGames.getOrNull(rommUiState.focusedIndex)
-        val style = if (game != null) {
-            ConsolePlatformPalette.forConsoleId(game.consoleId)
-        } else {
-            ConsolePlatformPalette.forHub(LauncherHub.ROMM)
+        val selected = rommUiState.selectedConsole
+        when {
+            selected != null -> {
+                val game = rommUiState.cloudGames.getOrNull(rommUiState.focusedIndex)
+                val art = game?.heroArtUrl ?: game?.boxArtUrl ?: selected.photoUrl
+                art to ConsolePlatformPalette.forConsoleId(selected.id)
+            }
+            rommUiState.isInDetailView -> {
+                val game = rommUiState.cloudGames.getOrNull(rommUiState.focusedIndex)
+                val art = game?.heroArtUrl ?: game?.boxArtUrl
+                art to ConsolePlatformPalette.forConsoleId(game?.consoleId)
+            }
+            else -> {
+                val activeIndex = visualRommDeckIndex ?: rommUiState.deckFocusedIndex
+                when (val item = rommUiState.deckItems.getOrNull(activeIndex)) {
+                    is LibraryDeckItem.BuiltInFolder -> null to ConsolePlatformPalette.forConsoleId(item.kind.paletteKey)
+                    is LibraryDeckItem.CustomCollectionFolder -> null to ConsolePlatformPalette.forConsoleId("folder_collection")
+                    is LibraryDeckItem.ConsoleDeck -> item.console.photoUrl to ConsolePlatformPalette.forConsoleId(item.console.id)
+                    null -> null to ConsolePlatformPalette.forHub(LauncherHub.ROMM)
+                }
+            }
         }
-        (game?.heroArtUrl ?: game?.boxArtUrl) to style
     }
     LauncherHub.RETRO_ACHIEVEMENTS -> {
         val raGame = raUiState.selectedGame

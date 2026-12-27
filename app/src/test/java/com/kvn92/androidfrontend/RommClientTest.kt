@@ -149,4 +149,222 @@ class RommClientTest {
         assertEquals(1, v3Page.total)
         assertEquals("Tetris", v3Page.items[0].gameItem.title)
     }
+
+    @Test
+    fun filterLocalLibraryIsolatesLocalGamesCountsAndStripsRemoteBuiltInLogos() {
+        val catalogById = catalog.allSpecs().associate { it.info.id to it.info }
+        val dbConsoles = listOf(
+            com.kvn92.androidfrontend.data.model.ConsoleInfo(
+                id = "snes",
+                name = "Super Nintendo",
+                shortName = "SNES",
+                releaseYear = 1990,
+                manufacturer = "Nintendo",
+                bio = "16-bit",
+                logoUrl = "https://romm.local/assets/snes.svg",
+                gameCount = 99
+            ),
+            com.kvn92.androidfrontend.data.model.ConsoleInfo(
+                id = "nes",
+                name = "NES",
+                shortName = "NES",
+                releaseYear = 1983,
+                manufacturer = "Nintendo",
+                bio = "8-bit",
+                logoUrl = "file:///custom/nes.png",
+                gameCount = 10
+            ),
+            com.kvn92.androidfrontend.data.model.ConsoleInfo(
+                id = "gba",
+                name = "Game Boy Advance",
+                shortName = "GBA",
+                releaseYear = 2001,
+                manufacturer = "Nintendo",
+                bio = "32-bit",
+                logoUrl = "https://romm.local/assets/gba.svg",
+                gameCount = 5
+            ),
+            com.kvn92.androidfrontend.data.model.ConsoleInfo(
+                id = "romm_vectrex",
+                name = "Vectrex",
+                shortName = "VECT",
+                releaseYear = 0,
+                manufacturer = "RomM Library",
+                bio = "Cloud only",
+                gameCount = 2
+            )
+        )
+        val dbGames = listOf(
+            com.kvn92.androidfrontend.data.model.GameItem(
+                id = "local_snes_1",
+                consoleId = "snes",
+                title = "Super Metroid",
+                romUri = "file:///roms/snes/Super%20Metroid.sfc",
+                storageSource = com.kvn92.androidfrontend.data.model.GameStorageSource.INTERNAL
+            ),
+            com.kvn92.androidfrontend.data.model.GameItem(
+                id = "local_nes_1",
+                consoleId = "nes",
+                title = "Zelda",
+                romUri = "content://sd/nes/Zelda.nes",
+                storageSource = com.kvn92.androidfrontend.data.model.GameStorageSource.SECONDARY
+            ),
+            com.kvn92.androidfrontend.data.model.GameItem(
+                id = "local_psx_1",
+                consoleId = "psx",
+                title = "Xenogears",
+                romUri = "file:///roms/psx/Xenogears.chd",
+                storageSource = com.kvn92.androidfrontend.data.model.GameStorageSource.INTERNAL
+            ),
+            com.kvn92.androidfrontend.data.model.GameItem(
+                id = "romm_101",
+                consoleId = "snes",
+                title = "Chrono Trigger",
+                romUri = "romm://101/Chrono%20Trigger.sfc",
+                storageSource = com.kvn92.androidfrontend.data.model.GameStorageSource.CLOUD
+            ),
+            com.kvn92.androidfrontend.data.model.GameItem(
+                id = "cloud_flagged",
+                consoleId = "gba",
+                title = "Minish Cap",
+                romUri = null,
+                storageSource = com.kvn92.androidfrontend.data.model.GameStorageSource.CLOUD
+            ),
+            com.kvn92.androidfrontend.data.model.GameItem(
+                id = "romm_200",
+                consoleId = "romm_vectrex",
+                title = "Mine Storm",
+                romUri = "romm://200/Mine%20Storm.vec",
+                storageSource = com.kvn92.androidfrontend.data.model.GameStorageSource.CLOUD
+            )
+        )
+
+        val (localConsoles, localGames) = com.kvn92.androidfrontend.core.system.LibraryQueryEngine.filterLocalLibrary(
+            consoles = dbConsoles,
+            games = dbGames,
+            catalogConsolesById = catalogById
+        )
+
+        assertEquals(listOf("local_snes_1", "local_nes_1", "local_psx_1"), localGames.map { it.id })
+        // Ordered chronologically: NES (1983), SNES (1990), synthesized PSX (1994) — GBA & romm_vectrex dropped
+        assertEquals(listOf("nes", "snes", "psx"), localConsoles.map { it.id })
+        assertEquals(1, localConsoles[0].gameCount)
+        assertEquals("file:///custom/nes.png", localConsoles[0].logoUrl)
+        assertEquals(1, localConsoles[1].gameCount)
+        assertNull(localConsoles[1].logoUrl)
+        assertEquals(1, localConsoles[2].gameCount)
+    }
+
+    @Test
+    fun rommDeckHelperBuildsDecksMatchesInstalledAndFiltersProperly() {
+        val cloudGames = listOf(
+            com.kvn92.androidfrontend.data.model.GameItem(
+                id = "romm_1",
+                consoleId = "snes",
+                title = "Chrono Trigger",
+                romUri = "romm://1/Chrono%20Trigger%20%28USA%29.sfc",
+                releaseYear = 1995,
+                storageSource = com.kvn92.androidfrontend.data.model.GameStorageSource.CLOUD
+            ),
+            com.kvn92.androidfrontend.data.model.GameItem(
+                id = "romm_2",
+                consoleId = "snes",
+                title = "EarthBound",
+                romUri = "romm://2/EarthBound%20%28USA%29.sfc",
+                releaseYear = 1994,
+                storageSource = com.kvn92.androidfrontend.data.model.GameStorageSource.CLOUD
+            ),
+            com.kvn92.androidfrontend.data.model.GameItem(
+                id = "romm_3",
+                consoleId = "nes",
+                title = "Metroid",
+                romUri = "romm://3/Metroid.nes",
+                releaseYear = 1986,
+                storageSource = com.kvn92.androidfrontend.data.model.GameStorageSource.CLOUD
+            )
+        )
+        val localGames = listOf(
+            com.kvn92.androidfrontend.data.model.GameItem(
+                id = "local_snes_ct",
+                consoleId = "snes",
+                title = "Chrono Trigger",
+                romUri = "file:///roms/snes/CT.sfc",
+                storageSource = com.kvn92.androidfrontend.data.model.GameStorageSource.INTERNAL
+            )
+        )
+        val queueItems = listOf(
+            com.kvn92.androidfrontend.data.model.DownloadQueueItem(
+                id = "romm_3",
+                gameId = "romm_3",
+                rommRomId = "3",
+                consoleId = "nes",
+                title = "Metroid",
+                fileName = "Metroid.nes",
+                targetFolderUri = "file:///roms",
+                storageSource = com.kvn92.androidfrontend.data.model.GameStorageSource.INTERNAL,
+                status = com.kvn92.androidfrontend.data.model.DownloadQueueStatus.COMPLETED
+            )
+        )
+        val dbConsoles = listOf(
+            com.kvn92.androidfrontend.data.model.ConsoleInfo(
+                id = "snes",
+                name = "SNES",
+                shortName = "SNES",
+                releaseYear = 1990,
+                manufacturer = "Nintendo",
+                bio = "16-bit",
+                logoUrl = "https://romm.local/assets/snes.svg",
+                gameCount = 99
+            )
+        )
+
+        val (rommConsoles, decks) = com.kvn92.androidfrontend.viewmodel.RommDeckHelper.buildRommConsolesAndDecks(
+            cloudGames = cloudGames,
+            dbConsoles = dbConsoles,
+            catalog = catalog
+        )
+        assertEquals(listOf("nes", "snes"), rommConsoles.map { it.id })
+        assertNull(rommConsoles[1].logoUrl)
+        assertEquals(2, rommConsoles[1].gameCount)
+        assertEquals(listOf("builtin:smart_all", "console:nes", "console:snes"), decks.map { it.id })
+        assertEquals(3, decks[0].gameCount)
+
+        val installedIds = com.kvn92.androidfrontend.viewmodel.RommDeckHelper.computeLocallyInstalledCloudIds(
+            cloudGames = cloudGames,
+            localGames = localGames,
+            queueItems = queueItems
+        )
+        assertEquals(setOf("romm_1", "romm_3"), installedIds)
+
+        assertEquals(
+            listOf("romm_2"),
+            com.kvn92.androidfrontend.viewmodel.RommDeckHelper.filterAndSortDetailGames(
+                cloudGames = cloudGames,
+                selectedConsoleId = "snes",
+                installFilter = com.kvn92.androidfrontend.viewmodel.RommInstallFilter.NOT_DOWNLOADED,
+                sortOption = com.kvn92.androidfrontend.data.model.LibrarySortOption.TITLE_ASC,
+                installedIds = installedIds
+            ).map { it.id }
+        )
+        assertEquals(
+            listOf("romm_1"),
+            com.kvn92.androidfrontend.viewmodel.RommDeckHelper.filterAndSortDetailGames(
+                cloudGames = cloudGames,
+                selectedConsoleId = "snes",
+                installFilter = com.kvn92.androidfrontend.viewmodel.RommInstallFilter.ON_DEVICE,
+                sortOption = com.kvn92.androidfrontend.data.model.LibrarySortOption.TITLE_ASC,
+                installedIds = installedIds
+            ).map { it.id }
+        )
+        assertEquals(
+            listOf("romm_1", "romm_2", "romm_3"),
+            com.kvn92.androidfrontend.viewmodel.RommDeckHelper.filterAndSortDetailGames(
+                cloudGames = cloudGames,
+                selectedConsoleId = null,
+                installFilter = com.kvn92.androidfrontend.viewmodel.RommInstallFilter.ALL,
+                sortOption = com.kvn92.androidfrontend.data.model.LibrarySortOption.RELEASE_YEAR,
+                installedIds = installedIds
+            ).map { it.id }
+        )
+    }
 }
