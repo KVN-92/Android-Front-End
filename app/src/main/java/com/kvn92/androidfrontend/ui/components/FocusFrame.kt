@@ -20,8 +20,10 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -77,28 +79,28 @@ fun FocusFrame(
 
     val targetScale = if (focused) focusedScale else 1f
     val targetAlpha = if (focused) 1f else unfocusedAlpha
-    val scale = if (reduceMotion) {
-        targetScale
+    val scaleState: State<Float> = if (reduceMotion) {
+        rememberUpdatedState(targetScale)
     } else {
         animateFloatAsState(
             targetValue = targetScale,
             animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
             label = "focusScale"
-        ).value
+        )
     }
-    val contentAlpha = if (reduceMotion) {
-        targetAlpha
+    val contentAlphaState: State<Float> = if (reduceMotion) {
+        rememberUpdatedState(targetAlpha)
     } else {
         animateFloatAsState(
             targetValue = targetAlpha,
             animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
             label = "focusAlpha"
-        ).value
+        )
     }
 
-    val pulseAlpha = if (focused && !reduceMotion) {
+    val pulseAlphaState: State<Float> = if (focused && !reduceMotion) {
         val pulseTransition = rememberInfiniteTransition(label = "focusPulseTransition")
-        val value by pulseTransition.animateFloat(
+        pulseTransition.animateFloat(
             initialValue = 0.20f,
             targetValue = 0.38f,
             animationSpec = infiniteRepeatable(
@@ -107,27 +109,28 @@ fun FocusFrame(
             ),
             label = "focusPulseAlpha"
         )
-        value
     } else if (focused) {
-        0.28f
+        remember { mutableFloatStateOf(0.28f) }
     } else {
-        0f
+        remember { mutableFloatStateOf(0f) }
     }
 
     val effectiveCornerRadius = chamferSize?.coerceIn(4.dp, 10.dp) ?: cornerRadius
-    val shape = RoundedCornerShape(effectiveCornerRadius)
+    val shape = remember(effectiveCornerRadius) { RoundedCornerShape(effectiveCornerRadius) }
     Box(
         modifier = modifier
             .zIndex(if (focused) 2f else 0f)
             .bringIntoViewRequester(bringIntoViewRequester)
             .padding(5.dp)
             .graphicsLayer {
+                val scale = scaleState.value
                 scaleX = scale
                 scaleY = scale
-                alpha = contentAlpha
+                alpha = contentAlphaState.value
             }
             .drawBehind {
                 if (focused) {
+                    val pulseAlpha = pulseAlphaState.value
                     val outerGlow = 5.5.dp.toPx()
                     val strokeOutset = 2.8.dp.toPx()
                     val strokeWidth = 2.dp.toPx()

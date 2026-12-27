@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [v0.1.0-alpha.38] - 2026-12-27
+
+### Improved
+- **Lower idle CPU/GPU usage in backdrops & focus frames:** Cached static radial blooms and CRT scanlines in `AtmosphericBackdrop` via `drawWithCache`, deferred `AnimatedBackgroundLayer` phase reads into `Canvas` (eliminating 60fps recomposition on both Primary and Companion screens), reused a single `Path` across `SILK_WAVES`, `AURORA_CURTAINS`, `FLOATING_GEOMETRY`, and `CIRCUIT_PULSE`, trimmed wave curve segments, paused backdrop animations behind opaque full-screen modals (`PrimaryLauncherSurface`), and deferred `FocusFrame` scale/alpha/pulse reads to `graphicsLayer` / `drawBehind`.
+
+### Fixed
+- **Accurate `FrameMetrics` jank & FPS telemetry:** Updated `PerformanceTelemetryRecorder` to evaluate jank against `FrameMetrics.DEADLINE` on Android 12+ (eliminating false 100% jank warnings on triple-buffered dual-screen 60 Hz frames) and computed `estimatedFps` from actual delivered frame cadence (`measuredFrames / sampleWindowMs`).
+
 ## [v0.1.0-alpha.37] - 2026-12-27
 
 ### Fixed

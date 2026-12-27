@@ -14,11 +14,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -61,7 +64,8 @@ fun AtmosphericBackdrop(
     wallpaperUrl: String? = null,
     animatedBackground: AnimatedBackgroundStyle = AnimatedBackgroundStyle.THEME_DEFAULT,
     debounceMs: Long = 120L,
-    lowResHint: Boolean = false
+    lowResHint: Boolean = false,
+    pauseAnimation: Boolean = false
 ) {
     val context = LocalContext.current
     val theme = LocalConsoleTheme.current
@@ -134,59 +138,68 @@ fun AtmosphericBackdrop(
             }
         }
 
-        // Theme-aware blooms and CRT scanlines
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-            if (w <= 0f || h <= 0f) return@Canvas
+        // Theme-aware blooms and CRT scanlines cached across draws
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithCache {
+                    val w = size.width
+                    val h = size.height
+                    val bloomScale = theme.bloomAlphaMultiplier
+                    val drawBlooms = w > 0f && h > 0f && bloomScale > 0f && !isOled
+                    val centerBloom = if (drawBlooms) {
+                        Brush.radialGradient(
+                            colors = listOf(primaryColor.copy(alpha = (0.20f * bloomScale).coerceAtMost(0.34f)), Color.Transparent),
+                            center = Offset(w * 0.50f, h * 0.42f),
+                            radius = w * 0.54f
+                        )
+                    } else null
+                    val topRightBloom = if (drawBlooms) {
+                        Brush.radialGradient(
+                            colors = listOf(primaryColor.copy(alpha = (0.24f * bloomScale).coerceAtMost(0.45f)), Color.Transparent),
+                            center = Offset(w * 0.84f, h * 0.16f),
+                            radius = w * 0.62f
+                        )
+                    } else null
+                    val bottomLeftBloom = if (drawBlooms) {
+                        Brush.radialGradient(
+                            colors = listOf(secondaryColor.copy(alpha = (0.18f * bloomScale).coerceAtMost(0.36f)), Color.Transparent),
+                            center = Offset(w * 0.14f, h * 0.88f),
+                            radius = w * 0.58f
+                        )
+                    } else null
+                    val spacing = 4.dp.toPx()
+                    val strokeWidth = 1.dp.toPx()
+                    val lineColor = Color.Black.copy(alpha = 0.18f)
+                    val drawScanlines = w > 0f && h > 0f && theme.showScanlines
 
-            val bloomScale = theme.bloomAlphaMultiplier
-            if (bloomScale > 0f && !isOled) {
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(primaryColor.copy(alpha = (0.20f * bloomScale).coerceAtMost(0.34f)), Color.Transparent),
-                        center = Offset(w * 0.50f, h * 0.42f),
-                        radius = w * 0.54f
-                    )
-                )
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(primaryColor.copy(alpha = (0.24f * bloomScale).coerceAtMost(0.45f)), Color.Transparent),
-                        center = Offset(w * 0.84f, h * 0.16f),
-                        radius = w * 0.62f
-                    )
-                )
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(secondaryColor.copy(alpha = (0.18f * bloomScale).coerceAtMost(0.36f)), Color.Transparent),
-                        center = Offset(w * 0.14f, h * 0.88f),
-                        radius = w * 0.58f
-                    )
-                )
-            }
-
-            if (theme.showScanlines) {
-                val spacing = 4.dp.toPx()
-                var y = 0f
-                val lineColor = Color.Black.copy(alpha = 0.18f)
-                while (y < h) {
-                    drawLine(
-                        color = lineColor,
-                        start = Offset(0f, y),
-                        end = Offset(w, y),
-                        strokeWidth = 1.dp.toPx()
-                    )
-                    y += spacing
+                    onDrawBehind {
+                        if (centerBloom != null) drawRect(brush = centerBloom)
+                        if (topRightBloom != null) drawRect(brush = topRightBloom)
+                        if (bottomLeftBloom != null) drawRect(brush = bottomLeftBloom)
+                        if (drawScanlines) {
+                            var y = 0f
+                            while (y < h) {
+                                drawLine(
+                                    color = lineColor,
+                                    start = Offset(0f, y),
+                                    end = Offset(w, y),
+                                    strokeWidth = strokeWidth
+                                )
+                                y += spacing
+                            }
+                        }
+                    }
                 }
-            }
-        }
+        )
 
         AnimatedBackgroundLayer(
             style = animatedBackground,
             primaryColor = primaryColor,
             secondaryColor = secondaryColor,
             modifier = Modifier.fillMaxSize(),
-            intensityScale = 1.0f
+            intensityScale = 1.0f,
+            pauseAnimation = pauseAnimation
         )
 
         // Cinema vignette scrim protecting crossbar and shelf readability
@@ -215,7 +228,8 @@ fun AnimatedBackgroundLayer(
     primaryColor: Color,
     secondaryColor: Color,
     modifier: Modifier = Modifier,
-    intensityScale: Float = 1.0f
+    intensityScale: Float = 1.0f,
+    pauseAnimation: Boolean = false
 ) {
     val theme = LocalConsoleTheme.current
     val reduceMotion = LocalReduceMotion.current
@@ -233,10 +247,10 @@ fun AnimatedBackgroundLayer(
     }
 
     val safeScale = intensityScale.coerceIn(0.15f, 1.4f)
-    val shouldAnimate = !reduceMotion
-    val phase = if (shouldAnimate) {
+    val shouldAnimate = !reduceMotion && !pauseAnimation
+    val phaseState: State<Float> = if (shouldAnimate) {
         val transition = rememberInfiniteTransition(label = "animatedBg_${resolvedStyle.name}")
-        val animated by transition.animateFloat(
+        transition.animateFloat(
             initialValue = 0f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
@@ -245,11 +259,11 @@ fun AnimatedBackgroundLayer(
             ),
             label = "animatedBgPhase"
         )
-        animated
     } else {
-        0.35f
+        remember { mutableFloatStateOf(0.35f) }
     }
 
+    val reusablePath = remember { Path() }
     val twoPi = (2.0 * PI).toFloat()
     val useThemeWaveIntensity = style == AnimatedBackgroundStyle.THEME_DEFAULT
 
@@ -257,6 +271,7 @@ fun AnimatedBackgroundLayer(
         val w = size.width
         val h = size.height
         if (w <= 0f || h <= 0f) return@Canvas
+        val phase = phaseState.value
 
         when (resolvedStyle) {
             AnimatedBackgroundStyle.SILK_WAVES -> {
@@ -268,20 +283,20 @@ fun AnimatedBackgroundLayer(
                     val baseY = h * (startY + wave * stepY)
                     val amp = h * (0.045f + wave * 0.011f)
                     val shift = phase * twoPi * (1f + wave * 0.16f) + wave * 1.4f
-                    val path = Path()
-                    val steps = 28
+                    reusablePath.reset()
+                    val steps = 20
                     for (step in 0..steps) {
                         val xFrac = step.toFloat() / steps
                         val x = xFrac * w
                         val y = baseY +
                             sin(xFrac * twoPi * 1.25f + shift) * amp +
                             cos(xFrac * twoPi * 0.65f - shift * 0.7f) * (amp * 0.45f)
-                        if (step == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                        if (step == 0) reusablePath.moveTo(x, y) else reusablePath.lineTo(x, y)
                     }
                     val waveColor = if (wave % 2 == 0) primaryColor else secondaryColor
                     val alpha = ((0.12f - wave * 0.012f) * waveStrength).coerceIn(0.02f, 0.28f)
                     drawPath(
-                        path = path,
+                        path = reusablePath,
                         color = waveColor.copy(alpha = alpha),
                         style = Stroke(width = (3.6f - wave * 0.35f).coerceAtLeast(1.3f).dp.toPx(), cap = StrokeCap.Round)
                     )
@@ -362,22 +377,22 @@ fun AnimatedBackgroundLayer(
                 for (i in 0 until bands) {
                     val baseY = h * (0.14f + i * 0.16f)
                     val curtainH = h * 0.24f
-                    val path = Path()
-                    val steps = 24
+                    reusablePath.reset()
+                    val steps = 18
                     val shift = phase * twoPi * (1f + i * 0.15f) + i * 1.2f
-                    path.moveTo(0f, baseY + curtainH)
+                    reusablePath.moveTo(0f, baseY + curtainH)
                     for (s in 0..steps) {
                         val xf = s.toFloat() / steps
                         val x = xf * w
                         val wave = sin(xf * twoPi * 1.4f + shift) * h * 0.055f +
                             cos(xf * twoPi * 0.7f - shift * 0.6f) * h * 0.03f
-                        path.lineTo(x, baseY + wave)
+                        reusablePath.lineTo(x, baseY + wave)
                     }
-                    path.lineTo(w, baseY + curtainH)
-                    path.close()
+                    reusablePath.lineTo(w, baseY + curtainH)
+                    reusablePath.close()
                     val c = if (i % 2 == 0) primaryColor else secondaryColor
                     drawPath(
-                        path = path,
+                        path = reusablePath,
                         brush = Brush.verticalGradient(
                             0.0f to Color.Transparent,
                             0.45f to c.copy(alpha = (0.14f * safeScale).coerceAtMost(0.24f)),
@@ -456,15 +471,14 @@ fun AnimatedBackgroundLayer(
                                 style = Stroke(width = 1.5.dp.toPx())
                             )
                             else -> {
-                                val diamond = Path().apply {
-                                    moveTo(cx, cy - r * 0.75f)
-                                    lineTo(cx + r * 0.75f, cy)
-                                    lineTo(cx, cy + r * 0.75f)
-                                    lineTo(cx - r * 0.75f, cy)
-                                    close()
-                                }
+                                reusablePath.reset()
+                                reusablePath.moveTo(cx, cy - r * 0.75f)
+                                reusablePath.lineTo(cx + r * 0.75f, cy)
+                                reusablePath.lineTo(cx, cy + r * 0.75f)
+                                reusablePath.lineTo(cx - r * 0.75f, cy)
+                                reusablePath.close()
                                 drawPath(
-                                    path = diamond,
+                                    path = reusablePath,
                                     color = color.copy(alpha = alpha),
                                     style = Stroke(width = 1.5.dp.toPx())
                                 )
@@ -484,14 +498,13 @@ fun AnimatedBackgroundLayer(
                     val xBreak1 = w * (0.24f + (i % 3) * 0.14f)
                     val xBreak2 = xBreak1 + w * 0.12f
                     val y1 = y0 + (if (i % 2 == 0) 1f else -1f) * h * 0.055f
-                    val path = Path().apply {
-                        moveTo(0f, y0)
-                        lineTo(xBreak1, y0)
-                        lineTo(xBreak2, y1)
-                        lineTo(w, y1)
-                    }
+                    reusablePath.reset()
+                    reusablePath.moveTo(0f, y0)
+                    reusablePath.lineTo(xBreak1, y0)
+                    reusablePath.lineTo(xBreak2, y1)
+                    reusablePath.lineTo(w, y1)
                     val color = if (i % 2 == 0) primaryColor else secondaryColor
-                    drawPath(path = path, color = color.copy(alpha = baseAlpha), style = Stroke(width = stroke))
+                    drawPath(path = reusablePath, color = color.copy(alpha = baseAlpha), style = Stroke(width = stroke))
                     // Moving pulse dot along the horizontal segment
                     val pFrac = (phase * (1.4f + (i % 3) * 0.45f) + i * 0.21f) % 1f
                     val px = pFrac * w

@@ -102,14 +102,24 @@ class PerformanceTelemetryRecorder(
             val syncMs = syncNs / 1_000_000f
             val gpuMs = gpuNs / 1_000_000f
 
+            val isJankyFrame = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val deadlineNs = metrics.getMetric(FrameMetrics.DEADLINE)
+                if (deadlineNs > 0L) {
+                    totalNs > deadlineNs
+                } else {
+                    totalMs > (1000f / currentRefreshHz.coerceIn(30f, 240f)) * 1.1f
+                }
+            } else {
+                totalMs > (1000f / currentRefreshHz.coerceIn(30f, 240f)) * 1.1f
+            }
+
             synchronized(frameLock) {
-                val budgetMs = (1000f / currentRefreshHz.coerceIn(30f, 240f))
                 totalFrameBuf[bufWriteIdx] = totalMs
                 bufWriteIdx = (bufWriteIdx + 1) % FRAME_BUF_CAPACITY
                 if (bufCount < FRAME_BUF_CAPACITY) bufCount++
 
                 winFrames++
-                if (totalMs > budgetMs * 1.1f) {
+                if (isJankyFrame) {
                     winJanky++
                 }
                 winSumTotalMs += totalMs
@@ -275,9 +285,11 @@ class PerformanceTelemetryRecorder(
         val cpuCores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
         val cpuCorePct: Float
         val cpuTotalPct: Float
+        val sampleWindowMs: Long
         synchronized(stateLock) {
             val wallDelta = (nowWall - lastWallTimeMs).coerceAtLeast(0L)
             val cpuDelta = (nowCpu - lastCpuTimeMs).coerceAtLeast(0L)
+            sampleWindowMs = if (lastWallTimeMs > 0L) wallDelta else 0L
             if (lastWallTimeMs > 0L && wallDelta >= 200L) {
                 cpuCorePct = ((cpuDelta.toFloat() / wallDelta.toFloat()) * 100f).coerceIn(0f, cpuCores * 100f)
                 cpuTotalPct = (cpuCorePct / cpuCores.toFloat()).coerceIn(0f, 100f)
@@ -354,7 +366,13 @@ class PerformanceTelemetryRecorder(
 
         val frameBudgetMs = 1000f / refreshHz.coerceIn(30f, 240f)
         val jankPct = if (measuredFrames > 0) (jankyFrames.toFloat() / measuredFrames.toFloat()) * 100f else 0f
-        val estimatedFps = if (avgFrameMs > 0.1f) (1000f / avgFrameMs).coerceIn(0f, refreshHz) else 0f
+        val estimatedFps = when {
+            measuredFrames > 0 && sampleWindowMs >= 500L ->
+                ((measuredFrames * 1000f) / sampleWindowMs.toFloat()).coerceIn(0f, refreshHz)
+            avgFrameMs > 0.1f ->
+                (1000f / avgFrameMs).coerceIn(0f, refreshHz)
+            else -> 0f
+        }
         val timeLabel = synchronized(TIME_FORMAT_LOCK) { TIME_FORMAT.format(Date(nowEpoch)) }
         val activeCtx = runCatching { contextSummaryProvider() }.getOrDefault("")
 

@@ -785,13 +785,21 @@ fun PrimaryLauncherSurface(
                     .fillMaxSize()
                     .then(contentBlurModifier)
             ) {
+                val isBackdropOccluded = whatsNewDigest != null ||
+                    isPermissionsChecklistOpen ||
+                    settingsUiState.showDeveloperLogsModal ||
+                    settingsUiState.showCreditsModal ||
+                    settingsUiState.showSaveFoldersModal ||
+                    settingsUiState.showWallpaperModal ||
+                    settingsUiState.showScraperQueueModal
                 AtmosphericBackdrop(
                     artUrl = activeArtUrl,
                     platformStyle = activeStyle,
                     wallpaperUrl = settingsUiState.preferences.customWallpaperUri,
                     animatedBackground = settingsUiState.preferences.animatedBackground,
                     debounceMs = if (activeHub == LauncherHub.ROMM && rommUiState.isInDetailView) 200L else 120L,
-                    lowResHint = activeHub == LauncherHub.ROMM
+                    lowResHint = activeHub == LauncherHub.ROMM,
+                    pauseAnimation = isBackdropOccluded
                 )
 
                 AnimatedContent(
