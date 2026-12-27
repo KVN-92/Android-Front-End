@@ -17,8 +17,11 @@ import com.kvn92.androidfrontend.data.local.LauncherPreferences
 import com.kvn92.androidfrontend.data.model.ActiveScreenMode
 import com.kvn92.androidfrontend.data.model.AppLaunchScreen
 import com.kvn92.androidfrontend.data.model.ScreenModePreference
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
@@ -43,11 +46,16 @@ class DualScreenEngine(
     private var activePresentation: CompanionPresentation? = null
     private var presentationDisplayId: Int? = null
     private var companionActivityDisplayId: Int? = null
+    @Volatile
+    private var companionActivityResumedDisplayId: Int? = null
     private var externalAppOnSecondaryPackage: String? = null
     private var listenerRegistered: Boolean = false
 
     private val _state = MutableStateFlow(DisplayEnvironmentState())
     val state: StateFlow<DisplayEnvironmentState> = _state.asStateFlow()
+
+    private val _companionStoppedEvents = MutableSharedFlow<Int>(extraBufferCapacity = 4)
+    val companionStoppedEvents: SharedFlow<Int> = _companionStoppedEvents.asSharedFlow()
 
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) = refreshDisplayState()
@@ -150,10 +158,39 @@ class DualScreenEngine(
         }
     }
 
-    fun onCompanionActivityStopped() {
-        companionActivityDisplayId = null
-        _state.update { it.copy(companionActivityActive = false) }
+    fun onCompanionActivityResumed(displayId: Int) {
+        companionActivityDisplayId = displayId
+        companionActivityResumedDisplayId = displayId
+        dismissPresentation()
+        _state.update {
+            it.copy(
+                companionActivityActive = true,
+                presentationFallbackActive = false,
+                needsOverlayPermissionPrompt = false,
+                readinessMessage = null
+            )
+        }
     }
+
+    fun onCompanionActivityPaused(displayId: Int) {
+        if (companionActivityResumedDisplayId == displayId) {
+            companionActivityResumedDisplayId = null
+        }
+    }
+
+    fun onCompanionActivityStopped(displayId: Int? = null) {
+        if (displayId == null || companionActivityResumedDisplayId == displayId) {
+            companionActivityResumedDisplayId = null
+        }
+        if (displayId == null || companionActivityDisplayId == displayId) {
+            companionActivityDisplayId = null
+        }
+        _state.update { it.copy(companionActivityActive = companionActivityDisplayId != null) }
+        _companionStoppedEvents.tryEmit(displayId ?: -1)
+    }
+
+    fun isCompanionResumedOn(displayId: Int?): Boolean =
+        displayId != null && companionActivityResumedDisplayId == displayId
 
     fun resolveOrientationPolicy(): LauncherOrientationPolicy =
         ScreenModeResolver.resolveOrientationPolicy(
@@ -245,6 +282,11 @@ class DualScreenEngine(
         }
 
         _state.update { it.copy(lastRestoreReason = reason) }
+
+        // Avoid redundant relaunch when CompanionActivity is already resumed on the target screen.
+        if (isCompanionResumedOn(secondaryDisplayId)) {
+            return
+        }
 
         val launchedActivity = tryLaunchCompanionActivity(hostActivity, secondaryDisplay)
         if (launchedActivity) {

@@ -157,6 +157,11 @@ fun PrimaryLauncherSurface(
     onDismissWhatsNew: () -> Unit,
     onOpenWifi: () -> Unit,
     onOpenBluetooth: () -> Unit,
+    onToggleMute: () -> Unit = {},
+    onToggleAutoBrightness: () -> Unit = {},
+    onToggleHaptics: () -> Unit = {},
+    onToggleMenuSounds: () -> Unit = {},
+    onToggleSwapScreens: () -> Unit = {},
     onBrightnessChange: (Float) -> Unit,
     onRequestBrightnessPermission: () -> Unit,
     onVolumeChange: (Float) -> Unit,
@@ -300,6 +305,7 @@ fun PrimaryLauncherSurface(
     onPickCustomWallpaper: () -> Unit = {},
     onClearCustomWallpaper: () -> Unit = {},
     onDismissWallpaperModal: () -> Unit = {},
+    onDismissCreditsModal: () -> Unit = {},
     onFocusEmulatorConsole: (Int, Boolean) -> Unit = { _, _ -> },
     onSelectEmulatorProfile: (String, String) -> Unit = { _, _ -> },
     onOptimizeEmulatorMode: (EmulatorOptimizationMode) -> Unit = {},
@@ -330,14 +336,19 @@ fun PrimaryLauncherSurface(
         visualLibraryDeckIndex = visualLibraryDeckIndex
     )
 
+    val effectiveUiSoundPack = if (settingsUiState.preferences.uiSfxEnabled) {
+        settingsUiState.preferences.uiSoundPack
+    } else {
+        com.kvn92.androidfrontend.data.model.UiSoundPack.MUTED
+    }
     val soundPlayer = remember { ConsoleUiSoundPlayer() }
     LaunchedEffect(
-        settingsUiState.preferences.uiSoundPack,
+        effectiveUiSoundPack,
         settingsUiState.preferences.uiSfxVolume,
         systemStatus.mediaVolumeStep
     ) {
         soundPlayer.configure(
-            pack = settingsUiState.preferences.uiSoundPack,
+            pack = effectiveUiSoundPack,
             volume = settingsUiState.preferences.uiSfxVolume,
             systemVolumeStep = systemStatus.mediaVolumeStep
         )
@@ -731,6 +742,7 @@ fun PrimaryLauncherSurface(
                             onPickCustomWallpaper = onPickCustomWallpaper,
                             onClearCustomWallpaper = onClearCustomWallpaper,
                             onDismissWallpaperModal = onDismissWallpaperModal,
+                            onDismissCreditsModal = onDismissCreditsModal,
                             onFocusEmulatorConsole = onFocusEmulatorConsole,
                             onSelectEmulatorProfile = onSelectEmulatorProfile,
                             onOptimizeEmulatorMode = onOptimizeEmulatorMode,
@@ -1043,11 +1055,25 @@ fun PrimaryLauncherSurface(
                     onDismiss = onDismissQuickPanel,
                     onOpenWifi = onOpenWifi,
                     onOpenBluetooth = onOpenBluetooth,
+                    onToggleMute = onToggleMute,
+                    onToggleAutoBrightness = onToggleAutoBrightness,
+                    onToggleHaptics = onToggleHaptics,
+                    onToggleMenuSounds = onToggleMenuSounds,
+                    onToggleSwapScreens = onToggleSwapScreens,
+                    onOpenSearch = {
+                        onDismissQuickPanel()
+                        onOpenSearch()
+                    },
                     onBrightnessChange = onBrightnessChange,
                     onRequestBrightnessPermission = onRequestBrightnessPermission,
                     onVolumeChange = onVolumeChange,
                     onOpenSystemSettings = onOpenSystemSettings,
                     onToggleAppsFilter = onToggleAppsFilter,
+                    hapticsEnabled = settingsUiState.preferences.hapticsEnabled,
+                    menuSoundsEnabled = settingsUiState.preferences.uiSfxEnabled &&
+                        settingsUiState.preferences.uiSoundPack != com.kvn92.androidfrontend.data.model.UiSoundPack.MUTED,
+                    swapDisplays = settingsUiState.preferences.swapDisplays,
+                    hasDualScreen = settingsUiState.displayState.hasSecondaryDisplay,
                     activeDownloadsCount = downloadsUiState.activeCount +
                         (if (downloadsUiState.artworkQueueState.isRunning) 1 else 0),
                     permissionsMissingCount = (
@@ -1099,7 +1125,7 @@ fun PrimaryLauncherSurface(
                         controller = consoleKeyboardController,
                         accentColor = activeStyle.primaryAccent,
                         compact = false,
-                        uiSoundPack = settingsUiState.preferences.uiSoundPack,
+                        uiSoundPack = effectiveUiSoundPack,
                         uiSfxVolume = settingsUiState.preferences.uiSfxVolume,
                         systemVolumeStep = systemStatus.mediaVolumeStep,
                         modifier = Modifier

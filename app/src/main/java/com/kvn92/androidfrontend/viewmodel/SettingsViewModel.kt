@@ -132,6 +132,7 @@ enum class SettingsRow(val title: String) {
     CHECK_UPDATES("Check for App Updates"),
     INCLUDE_PRERELEASES("Include Pre-Releases"),
     WHATS_NEW("What's New (Changelog)"),
+    ARTWORK_CREDITS("Artwork & Open-Source Credits"),
     BUTTON_GLYPH_STYLE("Button Glyph Style"),
     SWAP_FACE_BUTTONS("Swap A/B & X/Y Buttons"),
     HAPTICS("Controller Haptic Detents"),
@@ -344,7 +345,8 @@ enum class SettingsCategory(
                     SettingsRow.AUTO_CHECK_UPDATES,
                     SettingsRow.CHECK_UPDATES,
                     SettingsRow.INCLUDE_PRERELEASES,
-                    SettingsRow.WHATS_NEW
+                    SettingsRow.WHATS_NEW,
+                    SettingsRow.ARTWORK_CREDITS
                 )
             )
         )
@@ -475,6 +477,7 @@ data class SettingsUiState(
     val showScraperQueueModal: Boolean = false,
     val showSaveFoldersModal: Boolean = false,
     val showWallpaperModal: Boolean = false,
+    val showCreditsModal: Boolean = false,
     val pendingFolderResetRow: SettingsRow? = null,
     val pendingFolderResetFocusedIndex: Int = 0
 ) {
@@ -502,7 +505,7 @@ data class SettingsUiState(
         get() = showEmulatorDialog || showCustomEmulatorDialog || appPickerConsoleId != null ||
             showScreenScraperDialog || showSteamGridKeyDialog || showRommDialog ||
             showRaDialog || showScraperQueueModal || showSaveFoldersModal || showWallpaperModal ||
-            pendingFolderResetRow != null
+            showCreditsModal || pendingFolderResetRow != null
 
     val hasAppUpdateAvailable: Boolean
         get() = updateState is UpdateFlowState.UpdateAvailable ||
@@ -756,6 +759,10 @@ class SettingsViewModel(
             dismissWallpaperModal()
             return true
         }
+        if (state.showCreditsModal) {
+            dismissCreditsModal()
+            return true
+        }
         if (state.appPickerConsoleId != null) {
             dismissAppPicker()
             return true
@@ -805,7 +812,7 @@ class SettingsViewModel(
         }
         if (state.showCustomEmulatorDialog || state.showScreenScraperDialog || state.showSteamGridKeyDialog ||
             state.showRommDialog || state.showRaDialog || state.showScraperQueueModal ||
-            state.showSaveFoldersModal || state.showWallpaperModal
+            state.showSaveFoldersModal || state.showWallpaperModal || state.showCreditsModal
         ) {
             _subPageCommands.tryEmit(command)
             return
@@ -963,7 +970,7 @@ class SettingsViewModel(
         }
         if (state.showCustomEmulatorDialog || state.showScreenScraperDialog || state.showSteamGridKeyDialog ||
             state.showRommDialog || state.showRaDialog || state.showScraperQueueModal ||
-            state.showSaveFoldersModal || state.showWallpaperModal
+            state.showSaveFoldersModal || state.showWallpaperModal || state.showCreditsModal
         ) {
             when (command) {
                 ControllerCommand.PREV_HUB,
@@ -1343,6 +1350,7 @@ class SettingsViewModel(
             SettingsRow.CHECK_UPDATES -> handleCheckOrInstallUpdate()
             SettingsRow.INCLUDE_PRERELEASES -> toggleIncludePrereleases()
             SettingsRow.WHATS_NEW -> openWhatsNew()
+            SettingsRow.ARTWORK_CREDITS -> _uiState.update { it.copy(showCreditsModal = true) }
             SettingsRow.BUTTON_GLYPH_STYLE -> cycleButtonGlyphStyle(forward = true)
             SettingsRow.SWAP_FACE_BUTTONS -> toggleSwapFaceButtons()
             SettingsRow.HAPTICS -> toggleHaptics()
@@ -2132,8 +2140,30 @@ class SettingsViewModel(
         _uiState.update { it.copy(showWallpaperModal = false) }
     }
 
+    fun dismissCreditsModal() {
+        _uiState.update { it.copy(showCreditsModal = false) }
+    }
+
     fun setUiSoundPack(pack: UiSoundPack) {
-        viewModelScope.launch { preferencesDataSource.setUiSoundPack(pack) }
+        viewModelScope.launch {
+            preferencesDataSource.setUiSoundPack(pack)
+            if (pack != UiSoundPack.MUTED) {
+                preferencesDataSource.setUiSfxEnabled(true)
+            }
+        }
+        haptics.tick()
+    }
+
+    fun toggleMenuSoundsQuick() {
+        val prefs = _uiState.value.preferences
+        val currentlyEnabled = prefs.uiSfxEnabled && prefs.uiSoundPack != UiSoundPack.MUTED
+        val nextEnabled = !currentlyEnabled
+        viewModelScope.launch {
+            preferencesDataSource.setUiSfxEnabled(nextEnabled)
+            if (nextEnabled && prefs.uiSoundPack == UiSoundPack.MUTED) {
+                preferencesDataSource.setUiSoundPack(UiSoundPack.OBSIDIAN_TACTILE)
+            }
+        }
         haptics.tick()
     }
 
@@ -2787,6 +2817,7 @@ class SettingsViewModel(
             SettingsRow.CHECK_UPDATES -> "Check GitHub Releases for a newer signed Console Front-End APK."
             SettingsRow.INCLUDE_PRERELEASES -> "Include alpha pre-release builds when checking for updates."
             SettingsRow.WHATS_NEW -> "Read release notes for v${state.versionName} offline anytime."
+            SettingsRow.ARTWORK_CREDITS -> "View creators, artwork sources, and open-source licenses for bundled console illustrations and icons."
             SettingsRow.BUTTON_GLYPH_STYLE -> "${state.preferences.buttonGlyphStyle.displayName} button icons (${state.preferences.buttonGlyphStyle.tagline})."
             SettingsRow.SWAP_FACE_BUTTONS -> "Swap A/B (Confirm/Back) and X/Y actions across physical controllers, the portrait test deck, and on-screen button prompts."
             SettingsRow.HAPTICS -> "Subtle controller micro-detents on D-pad movement and button presses."
@@ -2915,6 +2946,7 @@ class SettingsViewModel(
         }
         SettingsRow.INCLUDE_PRERELEASES -> if (state.preferences.includePrereleases) "On" else "Off"
         SettingsRow.WHATS_NEW -> "Changelog"
+        SettingsRow.ARTWORK_CREDITS -> "Credits"
         SettingsRow.BUTTON_GLYPH_STYLE -> state.preferences.buttonGlyphStyle.displayName
         SettingsRow.SWAP_FACE_BUTTONS -> if (state.preferences.swapFaceButtons) "Swapped" else "Standard"
         SettingsRow.HAPTICS -> if (state.preferences.hapticsEnabled) "On" else "Off"

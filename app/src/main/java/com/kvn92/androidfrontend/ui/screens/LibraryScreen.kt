@@ -157,7 +157,16 @@ fun LibraryScreen(
             },
             modifier = modifier
                 .fillMaxSize()
-                .padding(start = 14.dp, end = if (showRightBar) 6.dp else 14.dp, top = 8.dp, bottom = bottomPadding),
+                .padding(
+                    start = if (uiState.isInDetailView) 14.dp else 0.dp,
+                    end = when {
+                        !uiState.isInDetailView -> 0.dp
+                        showRightBar -> 6.dp
+                        else -> 14.dp
+                    },
+                    top = 8.dp,
+                    bottom = bottomPadding
+                ),
             label = "libraryFolderDepthZoom"
         ) { inDetail ->
             if (!inDetail) {
@@ -213,7 +222,7 @@ private fun LibraryLandingContent(
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         // Unified top-left page title matching SettingsScreen, with bare tabular index counter
-        Box(modifier = Modifier.padding(horizontal = 4.dp)) {
+        Box(modifier = Modifier.padding(horizontal = 18.dp)) {
             com.kvn92.androidfrontend.ui.components.StylizedPageTitle(
                 title = "Library",
                 accentColor = activeAccent,

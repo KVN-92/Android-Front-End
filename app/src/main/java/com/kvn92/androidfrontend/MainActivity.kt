@@ -47,6 +47,7 @@ import com.kvn92.androidfrontend.ui.screens.LauncherRootScaffold
 import com.kvn92.androidfrontend.ui.theme.ConsoleLauncherTheme
 import com.kvn92.androidfrontend.viewmodel.LibraryUiEffect
 import com.kvn92.androidfrontend.viewmodel.SettingsUiEffect
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -67,6 +68,9 @@ class MainActivity : ComponentActivity() {
     private var pendingLocalArtTarget: Pair<String, LocalArtSlot>? = null
     private var pendingVideoSnapGameId: String? = null
     private var isMediaReceiverRegistered: Boolean = false
+    private var homeCompanionWatchdogJob: Job? = null
+    @Volatile
+    private var homeRestoreGuardUntilMs: Long = 0L
     @Volatile
     private var isActivityResumedInForeground: Boolean = false
 
@@ -390,7 +394,21 @@ class MainActivity : ComponentActivity() {
 
         lifecycleScope.launch {
             container.sessionCoordinator.homeRestoreEvents.collect { reason ->
+                schedulePostHomeCompanionVerify(reason)
                 ensureCompanion(reason, forceRestore = true)
+            }
+        }
+
+        lifecycleScope.launch {
+            container.dualScreenEngine.companionStoppedEvents.collect {
+                val state = container.dualScreenEngine.state.value
+                if (isActivityResumedInForeground &&
+                    System.currentTimeMillis() <= homeRestoreGuardUntilMs &&
+                    state.activeMode == ActiveScreenMode.REAL_DUAL_DISPLAY &&
+                    state.externalAppOnSecondaryPackage == null
+                ) {
+                    ensureCompanion("Post-Home Companion Reclaim", forceRestore = true)
+                }
             }
         }
 
@@ -504,6 +522,7 @@ class MainActivity : ComponentActivity() {
         val isHomeIntent = intent.hasCategory(Intent.CATEGORY_HOME)
         if (isHomeIntent) {
             container.sessionCoordinator.requestHomeRestore("Hardware Home Intent")
+            schedulePostHomeCompanionVerify("Hardware Home Intent")
         } else {
             ensureCompanion("Activity NewIntent", forceRestore = false)
         }
@@ -565,6 +584,7 @@ class MainActivity : ComponentActivity() {
         applyOrientationPolicy()
         if (container.dualScreenEngine.state.value.activeMode == ActiveScreenMode.REAL_DUAL_DISPLAY) {
             ensureCompanion("MainActivity Resume", forceRestore = false)
+            schedulePostHomeCompanionVerify("MainActivity Resume")
         }
     }
 
@@ -580,12 +600,32 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         super.onPause()
         isActivityResumedInForeground = false
+        homeCompanionWatchdogJob?.cancel()
+        homeCompanionWatchdogJob = null
         container.emulatorLauncher.notifyHostActivityPaused()
         container.emulatorLauncher.setHostResumedChecker { false }
         container.emulatorLauncher.setForegroundActivityStarter(null)
         container.appUpdater.setForegroundActivityStarter(null)
         container.onLauncherPaused()
         container.inputRouter.cancelAxisRepeat()
+    }
+
+    private fun schedulePostHomeCompanionVerify(reason: String) {
+        homeRestoreGuardUntilMs = System.currentTimeMillis() + 1_000L
+        homeCompanionWatchdogJob?.cancel()
+        homeCompanionWatchdogJob = lifecycleScope.launch {
+            for (delayMs in longArrayOf(160L, 450L)) {
+                delay(delayMs)
+                val state = container.dualScreenEngine.state.value
+                if (isActivityResumedInForeground &&
+                    state.activeMode == ActiveScreenMode.REAL_DUAL_DISPLAY &&
+                    state.externalAppOnSecondaryPackage == null &&
+                    !container.dualScreenEngine.isCompanionResumedOn(state.secondaryDisplayId)
+                ) {
+                    ensureCompanion("$reason (Watchdog)", forceRestore = true)
+                }
+            }
+        }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {

@@ -72,6 +72,7 @@ class AndroidSystemBridge(
     private val bridgeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val refreshInFlight = AtomicBoolean(false)
     private val refreshPending = AtomicBoolean(false)
+    private var lastNonZeroMediaVolumeStep: Int? = null
 
     // Must be initialized BEFORE _systemStatus because readSnapshot() reads its value.
     private val _windowBrightnessOverride = MutableStateFlow<Float?>(null)
@@ -257,6 +258,12 @@ class AndroidSystemBridge(
         val clamped = fraction.coerceIn(0f, 1f)
         val max = manager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
         val targetStep = (clamped * max).roundToInt().coerceIn(0, max)
+        if (targetStep > 0) {
+            lastNonZeroMediaVolumeStep = targetStep
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && manager.isStreamMute(AudioManager.STREAM_MUSIC)) {
+                runCatching { manager.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0) }
+            }
+        }
         runCatching {
             manager.setStreamVolume(AudioManager.STREAM_MUSIC, targetStep, 0)
         }
@@ -264,7 +271,8 @@ class AndroidSystemBridge(
             it.copy(
                 mediaVolumeFraction = targetStep.toFloat() / max.toFloat(),
                 mediaVolumeStep = targetStep,
-                mediaVolumeMax = max
+                mediaVolumeMax = max,
+                isMediaMuted = targetStep == 0
             )
         }
         refreshStatus()
@@ -275,6 +283,12 @@ class AndroidSystemBridge(
         val max = manager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
         val current = manager.getStreamVolume(AudioManager.STREAM_MUSIC)
         val target = (current + delta).coerceIn(0, max)
+        if (target > 0) {
+            lastNonZeroMediaVolumeStep = target
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && manager.isStreamMute(AudioManager.STREAM_MUSIC)) {
+                runCatching { manager.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0) }
+            }
+        }
         runCatching {
             manager.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
         }
@@ -282,10 +296,58 @@ class AndroidSystemBridge(
             it.copy(
                 mediaVolumeFraction = target.toFloat() / max.toFloat(),
                 mediaVolumeStep = target,
-                mediaVolumeMax = max
+                mediaVolumeMax = max,
+                isMediaMuted = target == 0
             )
         }
         refreshStatus()
+    }
+
+    /**
+     * Mutes media audio while remembering the prior non-zero step, or restores it on unmute.
+     */
+    fun toggleMediaMute(): Boolean {
+        val manager = audioManager ?: return false
+        val max = manager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val current = manager.getStreamVolume(AudioManager.STREAM_MUSIC).coerceIn(0, max)
+        val isCurrentlyMuted = current == 0 ||
+            (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && runCatching {
+                manager.isStreamMute(AudioManager.STREAM_MUSIC)
+            }.getOrDefault(false))
+        return if (isCurrentlyMuted) {
+            val restoreStep = (lastNonZeroMediaVolumeStep ?: (max / 2).coerceAtLeast(1)).coerceIn(1, max)
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    manager.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0)
+                }
+                manager.setStreamVolume(AudioManager.STREAM_MUSIC, restoreStep, 0)
+            }
+            _systemStatus.update {
+                it.copy(
+                    mediaVolumeFraction = restoreStep.toFloat() / max.toFloat(),
+                    mediaVolumeStep = restoreStep,
+                    mediaVolumeMax = max,
+                    isMediaMuted = false
+                )
+            }
+            refreshStatus()
+            false
+        } else {
+            lastNonZeroMediaVolumeStep = current
+            runCatching {
+                manager.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
+            }
+            _systemStatus.update {
+                it.copy(
+                    mediaVolumeFraction = 0f,
+                    mediaVolumeStep = 0,
+                    mediaVolumeMax = max,
+                    isMediaMuted = true
+                )
+            }
+            refreshStatus()
+            true
+        }
     }
 
     /**
@@ -317,6 +379,7 @@ class AndroidSystemBridge(
         _systemStatus.update {
             it.copy(
                 brightnessFraction = clamped,
+                isAutoBrightnessEnabled = false,
                 canWriteSystemSettings = Settings.System.canWrite(context)
             )
         }
@@ -324,6 +387,48 @@ class AndroidSystemBridge(
 
     fun adjustBrightnessStep(delta: Float) {
         setBrightnessFraction(_systemStatus.value.brightnessFraction + delta)
+    }
+
+    /**
+     * Toggles Android auto-brightness when WRITE_SETTINGS is granted, or opens the
+     * Modify System Settings permission page if not yet allowed.
+     */
+    fun toggleAutoBrightness(): Boolean {
+        if (!Settings.System.canWrite(context)) {
+            openWriteSettingsPermission()
+            return false
+        }
+        val currentMode = runCatching {
+            Settings.System.getInt(
+                context.contentResolver,
+                Settings.System.SCREEN_BRIGHTNESS_MODE,
+                Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+            )
+        }.getOrDefault(Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
+        val enableAuto = currentMode != Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
+        val updated = runCatching {
+            Settings.System.putInt(
+                context.contentResolver,
+                Settings.System.SCREEN_BRIGHTNESS_MODE,
+                if (enableAuto) {
+                    Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
+                } else {
+                    Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+                }
+            )
+            _windowBrightnessOverride.value = null
+            true
+        }.getOrDefault(false)
+        if (updated) {
+            _systemStatus.update {
+                it.copy(
+                    isAutoBrightnessEnabled = enableAuto,
+                    canWriteSystemSettings = true
+                )
+            }
+            refreshStatus()
+        }
+        return updated
     }
 
     fun openWifiPanel(): Boolean = startSettingsIntent(
@@ -518,6 +623,20 @@ class AndroidSystemBridge(
 
         val maxVol = audioManager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC)?.coerceAtLeast(1) ?: 15
         val curVol = audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC)?.coerceIn(0, maxVol) ?: 0
+        if (curVol > 0) {
+            lastNonZeroMediaVolumeStep = curVol
+        }
+        val isMediaMuted = curVol == 0 ||
+            (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && runCatching {
+                audioManager?.isStreamMute(AudioManager.STREAM_MUSIC) == true
+            }.getOrDefault(false))
+        val isAutoBrightnessEnabled = runCatching {
+            Settings.System.getInt(
+                context.contentResolver,
+                Settings.System.SCREEN_BRIGHTNESS_MODE,
+                Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+            ) == Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
+        }.getOrDefault(false)
         val canWrite = runCatching { Settings.System.canWrite(context) }.getOrDefault(false)
         val overrideBrightness = _windowBrightnessOverride.value
         val brightnessFraction = overrideBrightness ?: runCatching {
@@ -566,7 +685,9 @@ class AndroidSystemBridge(
             mediaVolumeFraction = curVol.toFloat() / maxVol.toFloat(),
             mediaVolumeStep = curVol,
             mediaVolumeMax = maxVol,
+            isMediaMuted = isMediaMuted,
             brightnessFraction = brightnessFraction,
+            isAutoBrightnessEnabled = isAutoBrightnessEnabled,
             canWriteSystemSettings = canWrite,
             isDefaultHomeLauncher = isDefaultHome,
             canRequestInstallPackages = canRequestInstallPackages,

@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+## [v0.1.0-alpha.29] - 2026-12-26
+
+### Added
+- **Human-crafted console artwork, official vector logos & monochrome badges (all 52 systems):** Bundled studio hardware illustrations and crisp pure-white vector console logos on 3D Cover-Flow and folder cards (keeping custom URL overrides as top priority), plus tinted monochrome silhouette badges across Emulator Profiles, Downloads, RomM, and compact headers.
+- **In-app Artwork & Open-Source Credits:** Added a controller-scrollable **Artwork & Credits** page in **Settings → System & Updates → Updates & About** (plus root `NOTICE.md`) crediting Szymon Kulak, ES-DE Linear (Northwestern Software AB, Leon Styhre & Weestuarty), Dan Patrick, and Libretro / RetroArch Assets.
+
+### Improved
+- **Xbox 360–inspired overlapping Left Blade menu:** Removed the top `LT`/`RT` tab bar in favor of curved split-edge overlapping blades with tappable peeking spines (`RT` / `LT`), a shared app logo and status header on both blades, larger bold Pages labels (`18sp → 21sp`), and single smooth slide haptics when gliding between blades.
+- **Redesigned Quick Settings blade:** Moved **Brightness** and **Volume** sliders to the top (`A` on Volume toggles Mute) followed by a 2-column illuminated toggle and action grid (`Wi-Fi`, `Bluetooth`, `Mute`, `Auto-Bright`, `Haptics`, `Menu SFX`, `Swap Screens`, `Search`, `Apps Filter`, and `Android Settings`) with zero orphan half-rows.
+- **Stronger 3D Cover-Flow console deck:** Cranked inward side-card tilt up to `±56°–65°` with closer `9f` perspective camera depth, crisp leading/inner bevel edge highlights, and full edge-to-edge horizontal spread (`±6` cards filling both wings).
+- **1:1 touch swiping & momentum fling:** Continuous float-index drag tracks finger movement 1:1 with natural momentum decay on release, while D-pad/stick taps glide on a snappy `Spring.StiffnessMediumLow` (`0.85` damping) spring.
+- **Solid opaque cards & hero contrast:** Kept every card 100% opaque (zero bleed-through) with a progressive black dimming scrim (`0%` center → `18%` → `36%` → up to `64%`), elevated hero center card (`1.22×` scale vs `0.76×` neighbors down to `0.60×`) with a bright white border/glow, and descending `-|distance|` overlap ordering.
+- **3-line slow-fading console metadata:** Stacked **Console Name**, **Manufacturer • Year**, and **Game count** cleanly beneath the hero card with a debounced slow fade (`450ms` in / `350ms` out).
+
+### Fixed
+- **Dual-screen Home button Companion persistence:** Registered `CompanionActivity` as official `CATEGORY_SECONDARY_HOME`, prevented it from running on the primary display, tracked live resumed/stopped state in `DualScreenEngine`, and added a post-Home watchdog/reclaim guard so pressing Home keeps the Companion screen visible without losing your active Companion tab or Library spot.
+
 ## [v0.1.0-alpha.28] - 2026-12-26
 
 ### Added

@@ -121,6 +121,7 @@ import com.kvn92.androidfrontend.ui.components.ConsoleSegmentedBar
 import com.kvn92.androidfrontend.ui.components.ConsoleValueStepper
 import com.kvn92.androidfrontend.ui.components.ControllerGlyph
 import com.kvn92.androidfrontend.ui.components.ControllerLegendBar
+import com.kvn92.androidfrontend.ui.components.ArtworkCreditsDialog
 import com.kvn92.androidfrontend.ui.components.CustomWallpaperModal
 import com.kvn92.androidfrontend.ui.components.FocusFrame
 import com.kvn92.androidfrontend.ui.components.KeepListItemVisible
@@ -208,6 +209,7 @@ fun SettingsScreen(
     onPickCustomWallpaper: () -> Unit = {},
     onClearCustomWallpaper: () -> Unit = {},
     onDismissWallpaperModal: () -> Unit = {},
+    onDismissCreditsModal: () -> Unit = {},
     modifier: Modifier = Modifier,
     onSelectCategory: (SettingsCategory, Boolean) -> Unit = { _, _ -> },
     onStepRow: (SettingsRow, Boolean) -> Unit = { _, _ -> },
@@ -759,6 +761,19 @@ fun SettingsScreen(
                 onHapticTick = onSubPageHapticTick,
                 onHapticConfirm = onSubPageHapticConfirm,
                 onHapticBoundary = onSubPageHapticBoundary
+            )
+        }
+
+        AnimatedVisibility(
+            visible = uiState.showCreditsModal,
+            enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(150)),
+            exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(120))
+        ) {
+            ArtworkCreditsDialog(
+                onDismiss = onDismissCreditsModal,
+                subPageCommands = subPageCommands,
+                onHapticTick = onSubPageHapticTick,
+                onHapticConfirm = onSubPageHapticConfirm
             )
         }
 
@@ -1655,6 +1670,11 @@ private fun describeSettingsRow(row: SettingsRow, uiState: SettingsUiState): Tri
     SettingsRow.WHATS_NEW -> Triple(
         "Changelog",
         "Opens the bundled offline release notes for v${uiState.versionName} detailing recent improvements, new features, and bug fixes.",
+        true
+    )
+    SettingsRow.ARTWORK_CREDITS -> Triple(
+        "View Credits",
+        "Credits the open-source artists and projects behind the console hardware artwork, vector logos, and monochrome badges.",
         true
     )
     SettingsRow.BUTTON_GLYPH_STYLE -> Triple(

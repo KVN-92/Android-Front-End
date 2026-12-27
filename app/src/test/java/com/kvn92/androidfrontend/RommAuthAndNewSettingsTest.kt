@@ -160,10 +160,11 @@ class RommAuthAndNewSettingsTest {
 
     @Test
     fun coverFlowDeckMathProducesSymmetricFannedGeometryAndWindowClamping() {
-        // Rotation symmetry and sign convention (left > 0°, center = 0°, right < 0°)
+        // Strong 3D tilt symmetry and sign convention (left +56..+65°, center = 0°, right -56..-65°)
         assertEquals(0f, CoverFlowDeckMath.rotationYDegrees(0f), 0.001f)
-        assertTrue(CoverFlowDeckMath.rotationYDegrees(-1f) > 0f)
-        assertTrue(CoverFlowDeckMath.rotationYDegrees(1f) < 0f)
+        assertTrue(CoverFlowDeckMath.rotationYDegrees(-1f) >= 55f)
+        assertTrue(CoverFlowDeckMath.rotationYDegrees(-5f) in 55f..65f)
+        assertTrue(CoverFlowDeckMath.rotationYDegrees(1f) <= -55f)
         assertEquals(
             -CoverFlowDeckMath.rotationYDegrees(2.5f),
             CoverFlowDeckMath.rotationYDegrees(-2.5f),
@@ -172,35 +173,52 @@ class RommAuthAndNewSettingsTest {
         assertEquals(0f, CoverFlowDeckMath.rotationYDegrees(-2f, reduceMotion = true), 0.001f)
         assertEquals(0f, CoverFlowDeckMath.rotationYDegrees(2f, reduceMotion = true), 0.001f)
 
-        // Scale peaks at 1f and decreases outward
-        assertEquals(1f, CoverFlowDeckMath.scale(0f), 0.001f)
+        // Dramatic hero scale contrast: 1.22x center, 0.76x neighbor, 0.60x outer wing
+        assertEquals(1.22f, CoverFlowDeckMath.scale(0f), 0.001f)
+        assertEquals(0.76f, CoverFlowDeckMath.scale(1f), 0.001f)
+        assertEquals(0.60f, CoverFlowDeckMath.scale(5f), 0.001f)
         assertTrue(CoverFlowDeckMath.scale(0f) > CoverFlowDeckMath.scale(1f))
         assertTrue(CoverFlowDeckMath.scale(1f) > CoverFlowDeckMath.scale(2f))
         assertTrue(CoverFlowDeckMath.scale(2f) > CoverFlowDeckMath.scale(4f))
 
-        // Horizontal translation is 0 at center and strictly monotonic
-        val cardW = 200f
-        assertEquals(0f, CoverFlowDeckMath.translationXPx(0f, cardW), 0.001f)
-        val positions = (-5..5).map { CoverFlowDeckMath.translationXPx(it.toFloat(), cardW) }
+        // Edge-to-edge horizontal translation is 0 at center, strictly increasing, and matches 1:1 drag step
+        val containerW = 800f
+        val cardW = 135f
+        assertEquals(0f, CoverFlowDeckMath.translationXPx(0f, containerW, cardW), 0.001f)
+        val positions = (-6..6).map { CoverFlowDeckMath.translationXPx(it.toFloat(), containerW, cardW) }
         for (i in 0 until positions.lastIndex) {
             assertTrue("translationX must be strictly increasing", positions[i] < positions[i + 1])
         }
+        assertTrue(
+            "Expected wing to stretch toward screen edge",
+            CoverFlowDeckMath.translationXPx(5f, containerW, cardW) > 320f
+        )
+        assertEquals(
+            CoverFlowDeckMath.translationXPx(1f, containerW, cardW),
+            CoverFlowDeckMath.dragPixelsPerCard(containerW, cardW),
+            0.001f
+        )
 
-        // Window clamping (center ±5 max)
+        // Window clamping (center ±6 max)
         assertEquals(IntRange.EMPTY, CoverFlowDeckMath.visibleIndexRange(0, 0))
-        assertEquals(0..5, CoverFlowDeckMath.visibleIndexRange(0, 20))
-        assertEquals(5..15, CoverFlowDeckMath.visibleIndexRange(10, 20))
-        assertEquals(14..19, CoverFlowDeckMath.visibleIndexRange(19, 20))
+        assertEquals(0..6, CoverFlowDeckMath.visibleIndexRange(0, 20))
+        assertEquals(4..16, CoverFlowDeckMath.visibleIndexRange(10, 20))
+        assertEquals(13..19, CoverFlowDeckMath.visibleIndexRange(19, 20))
 
-        // Dimming increases outward; alpha stays high on inner wings and fades to 0 past outer window
+        // 100% opaque cards + progressive black dimming scrim
+        assertEquals(1f, CoverFlowDeckMath.layerAlpha(0f), 0.001f)
+        assertEquals(1f, CoverFlowDeckMath.layerAlpha(2f), 0.001f)
+        assertEquals(1f, CoverFlowDeckMath.layerAlpha(6f), 0.001f)
         assertEquals(0f, CoverFlowDeckMath.dimScrimAlpha(0f), 0.001f)
-        assertTrue(CoverFlowDeckMath.dimScrimAlpha(1f) < CoverFlowDeckMath.dimScrimAlpha(3f))
-        assertTrue(CoverFlowDeckMath.layerAlpha(1f) > 0.9f)
-        assertEquals(0f, CoverFlowDeckMath.layerAlpha(6f), 0.001f)
+        assertEquals(0.18f, CoverFlowDeckMath.dimScrimAlpha(1f), 0.001f)
+        assertEquals(0.36f, CoverFlowDeckMath.dimScrimAlpha(2f), 0.001f)
+        assertEquals(0.50f, CoverFlowDeckMath.dimScrimAlpha(3f), 0.001f)
+        assertTrue(CoverFlowDeckMath.dimScrimAlpha(6f) in 0.58f..0.65f)
 
-        // zIndex peaks at center and descends outward
-        assertTrue(CoverFlowDeckMath.zIndexFor(5, 5) > CoverFlowDeckMath.zIndexFor(4, 5))
-        assertTrue(CoverFlowDeckMath.zIndexFor(4, 5) > CoverFlowDeckMath.zIndexFor(2, 5))
+        // zIndex equals -abs(index - center), peaking at 0f and descending outward
+        assertEquals(0f, CoverFlowDeckMath.zIndexFor(5, 5), 0.001f)
+        assertEquals(-1f, CoverFlowDeckMath.zIndexFor(4, 5), 0.001f)
+        assertEquals(-3f, CoverFlowDeckMath.zIndexFor(2, 5), 0.001f)
         assertEquals(CoverFlowDeckMath.zIndexFor(3, 5), CoverFlowDeckMath.zIndexFor(7, 5), 0.001f)
     }
 }

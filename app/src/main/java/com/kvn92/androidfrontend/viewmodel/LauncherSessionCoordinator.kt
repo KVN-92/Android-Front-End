@@ -29,6 +29,139 @@ interface HubInputHandler {
 }
 
 /**
+ * Focusable controls inside the Quick Settings blade (sliders on top, 2-column illuminated tiles below).
+ */
+enum class QuickSettingControl {
+    BRIGHTNESS_SLIDER,
+    VOLUME_SLIDER,
+    WIFI,
+    BLUETOOTH,
+    MUTE_AUDIO,
+    AUTO_BRIGHTNESS,
+    HAPTICS,
+    MENU_SOUNDS,
+    SWAP_SCREENS,
+    SEARCH_GAMES,
+    APPS_FILTER,
+    ANDROID_SETTINGS
+}
+
+/**
+ * Pure-Kotlin layout and D-pad grid navigation rules shared between Quick Settings UI and coordinator.
+ */
+object QuickSettingsGridModel {
+    fun buildRows(
+        activeHub: LauncherHub,
+        hasDualScreen: Boolean
+    ): List<List<QuickSettingControl>> {
+        val rows = mutableListOf<List<QuickSettingControl>>(
+            listOf(QuickSettingControl.BRIGHTNESS_SLIDER),
+            listOf(QuickSettingControl.VOLUME_SLIDER)
+        )
+        val tiles = mutableListOf(
+            QuickSettingControl.WIFI,
+            QuickSettingControl.BLUETOOTH,
+            QuickSettingControl.MUTE_AUDIO,
+            QuickSettingControl.AUTO_BRIGHTNESS,
+            QuickSettingControl.HAPTICS,
+            QuickSettingControl.MENU_SOUNDS
+        )
+        if (hasDualScreen) {
+            tiles.add(QuickSettingControl.SWAP_SCREENS)
+        }
+        tiles.add(QuickSettingControl.SEARCH_GAMES)
+        if (activeHub == LauncherHub.APPS) {
+            tiles.add(QuickSettingControl.APPS_FILTER)
+        }
+        tiles.add(QuickSettingControl.ANDROID_SETTINGS)
+
+        var idx = 0
+        while (idx < tiles.size) {
+            val remaining = tiles.size - idx
+            if (remaining >= 2) {
+                rows.add(listOf(tiles[idx], tiles[idx + 1]))
+                idx += 2
+            } else {
+                rows.add(listOf(tiles[idx]))
+                idx += 1
+            }
+        }
+        return rows
+    }
+
+    fun flattened(
+        activeHub: LauncherHub,
+        hasDualScreen: Boolean
+    ): List<QuickSettingControl> = buildRows(activeHub, hasDualScreen).flatten()
+
+    fun moveFocus(
+        rows: List<List<QuickSettingControl>>,
+        currentIndex: Int,
+        direction: ControllerCommand,
+        preferredColumn: Int
+    ): Pair<Int, Int> {
+        if (rows.isEmpty()) return 0 to 0
+        val total = rows.sumOf { it.size }.coerceAtLeast(1)
+        val safeIdx = currentIndex.coerceIn(0, total - 1)
+        var cursor = 0
+        var rowIdx = 0
+        var colIdx = 0
+        for ((r, row) in rows.withIndex()) {
+            if (safeIdx < cursor + row.size) {
+                rowIdx = r
+                colIdx = safeIdx - cursor
+                break
+            }
+            cursor += row.size
+        }
+
+        fun indexOf(targetRow: Int, targetCol: Int): Int {
+            var offset = 0
+            for (r in 0 until targetRow) offset += rows[r].size
+            return offset + targetCol.coerceIn(0, rows[targetRow].lastIndex)
+        }
+
+        return when (direction) {
+            ControllerCommand.MOVE_UP -> {
+                if (rowIdx <= 0) {
+                    safeIdx to preferredColumn
+                } else {
+                    val targetRow = rowIdx - 1
+                    val targetCol = preferredColumn.coerceIn(0, rows[targetRow].lastIndex)
+                    indexOf(targetRow, targetCol) to preferredColumn
+                }
+            }
+            ControllerCommand.MOVE_DOWN -> {
+                if (rowIdx >= rows.lastIndex) {
+                    safeIdx to preferredColumn
+                } else {
+                    val targetRow = rowIdx + 1
+                    val targetCol = preferredColumn.coerceIn(0, rows[targetRow].lastIndex)
+                    indexOf(targetRow, targetCol) to preferredColumn
+                }
+            }
+            ControllerCommand.MOVE_LEFT -> {
+                if (rows[rowIdx].size <= 1 || colIdx <= 0) {
+                    safeIdx to colIdx
+                } else {
+                    val nextCol = colIdx - 1
+                    indexOf(rowIdx, nextCol) to nextCol
+                }
+            }
+            ControllerCommand.MOVE_RIGHT -> {
+                if (rows[rowIdx].size <= 1 || colIdx >= rows[rowIdx].lastIndex) {
+                    safeIdx to colIdx
+                } else {
+                    val nextCol = colIdx + 1
+                    indexOf(rowIdx, nextCol) to nextCol
+                }
+            }
+            else -> safeIdx to preferredColumn
+        }
+    }
+}
+
+/**
  * Coordinates top-level hub navigation, Left Blade focus trapping, focused item
  * mirroring to Screen 2 (Companion), cross-library search, game action menu routing,
  * guided permissions checklist, launch ignition, and Home-restore lifecycle events.
@@ -125,6 +258,19 @@ class LauncherSessionCoordinator(
     private val _toggleAppsFilterRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
     val toggleAppsFilterRequests: SharedFlow<Unit> = _toggleAppsFilterRequests.asSharedFlow()
 
+    private val _toggleHapticsRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+    val toggleHapticsRequests: SharedFlow<Unit> = _toggleHapticsRequests.asSharedFlow()
+
+    private val _toggleMenuSoundsRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+    val toggleMenuSoundsRequests: SharedFlow<Unit> = _toggleMenuSoundsRequests.asSharedFlow()
+
+    private val _toggleSwapDisplaysRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+    val toggleSwapDisplaysRequests: SharedFlow<Unit> = _toggleSwapDisplaysRequests.asSharedFlow()
+
+    @Volatile
+    private var hasDualScreen: Boolean = false
+    private var quickPanelPreferredColumn: Int = 0
+
     private val _surpriseMeRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
     val surpriseMeRequests: SharedFlow<Unit> = _surpriseMeRequests.asSharedFlow()
 
@@ -168,6 +314,14 @@ class LauncherSessionCoordinator(
         _createCollectionRequests.tryEmit(Unit)
     }
 
+    fun setHasDualScreen(enabled: Boolean) {
+        hasDualScreen = enabled
+        val maxIdx = quickPanelMaxIndex()
+        if (_quickPanelFocusedIndex.value > maxIdx) {
+            _quickPanelFocusedIndex.value = maxIdx
+        }
+    }
+
     fun setQuickPanelOpen(open: Boolean) {
         if (_isQuickPanelOpen.value == open) return
         _isQuickPanelOpen.value = open
@@ -175,6 +329,7 @@ class LauncherSessionCoordinator(
             _leftBladeTab.value = LeftBladeTab.PAGES
             _leftBladePageFocusedIndex.value = _activeHub.value.ordinal
             _quickPanelFocusedIndex.value = 0
+            quickPanelPreferredColumn = 0
             systemBridge.refreshStatus()
         }
         haptics.panelSlide(opening = open)
@@ -190,7 +345,7 @@ class LauncherSessionCoordinator(
         } else {
             _quickPanelFocusedIndex.value = _quickPanelFocusedIndex.value.coerceIn(0, quickPanelMaxIndex())
         }
-        haptics.tick()
+        haptics.panelSlide(opening = tab == LeftBladeTab.QUICK_SETTINGS)
     }
 
     fun swapLeftBladeTab() {
@@ -217,7 +372,7 @@ class LauncherSessionCoordinator(
     }
 
     private fun quickPanelMaxIndex(): Int =
-        if (_activeHub.value == LauncherHub.APPS) QUICK_ITEM_APPS_FILTER else QUICK_ITEM_SETTINGS
+        QuickSettingsGridModel.flattened(_activeHub.value, hasDualScreen).lastIndex.coerceAtLeast(0)
 
     fun openSearchOverlay() {
         _isQuickPanelOpen.value = false
@@ -507,9 +662,23 @@ class LauncherSessionCoordinator(
             setQuickPanelOpen(false)
             return
         }
-        if (command == ControllerCommand.TRIGGER_L2 || command == ControllerCommand.TRIGGER_R2) {
+        if (command == ControllerCommand.TRIGGER_R2 || command == ControllerCommand.NEXT_HUB) {
             if (!isRepeat) {
-                swapLeftBladeTab()
+                if (_leftBladeTab.value == LeftBladeTab.PAGES) {
+                    setLeftBladeTab(LeftBladeTab.QUICK_SETTINGS)
+                } else {
+                    haptics.boundaryThud()
+                }
+            }
+            return
+        }
+        if (command == ControllerCommand.TRIGGER_L2 || command == ControllerCommand.PREV_HUB) {
+            if (!isRepeat) {
+                if (_leftBladeTab.value == LeftBladeTab.QUICK_SETTINGS) {
+                    setLeftBladeTab(LeftBladeTab.PAGES)
+                } else {
+                    haptics.boundaryThud()
+                }
             }
             return
         }
@@ -519,54 +688,77 @@ class LauncherSessionCoordinator(
             return
         }
 
-        val maxIdx = quickPanelMaxIndex()
+        val rows = QuickSettingsGridModel.buildRows(_activeHub.value, hasDualScreen)
+        val flat = rows.flatten()
+        val maxIdx = flat.lastIndex.coerceAtLeast(0)
         val index = _quickPanelFocusedIndex.value.coerceIn(0, maxIdx)
+        val focusedControl = flat.getOrElse(index) { QuickSettingControl.BRIGHTNESS_SLIDER }
         when (command) {
-            ControllerCommand.MOVE_UP -> {
-                val next = (index - 1).coerceAtLeast(0)
-                if (next == index) haptics.boundaryThud() else haptics.tick()
-                _quickPanelFocusedIndex.value = next
-            }
+            ControllerCommand.MOVE_UP,
             ControllerCommand.MOVE_DOWN -> {
-                val next = (index + 1).coerceAtMost(maxIdx)
+                val (next, nextCol) = QuickSettingsGridModel.moveFocus(
+                    rows = rows,
+                    currentIndex = index,
+                    direction = command,
+                    preferredColumn = quickPanelPreferredColumn
+                )
+                quickPanelPreferredColumn = nextCol
                 if (next == index) haptics.boundaryThud() else haptics.tick()
                 _quickPanelFocusedIndex.value = next
             }
             ControllerCommand.MOVE_LEFT -> {
-                when (index) {
-                    QUICK_ITEM_BRIGHTNESS -> {
+                when (focusedControl) {
+                    QuickSettingControl.BRIGHTNESS_SLIDER -> {
                         systemBridge.adjustBrightnessStep(-0.08f)
                         haptics.tick()
                     }
-                    QUICK_ITEM_VOLUME -> {
+                    QuickSettingControl.VOLUME_SLIDER -> {
                         systemBridge.adjustMediaVolumeStep(-1)
                         haptics.tick()
                     }
-                    QUICK_ITEM_APPS_FILTER -> requestToggleAppsFilter()
-                    else -> haptics.boundaryThud()
+                    else -> {
+                        val (next, nextCol) = QuickSettingsGridModel.moveFocus(
+                            rows = rows,
+                            currentIndex = index,
+                            direction = command,
+                            preferredColumn = quickPanelPreferredColumn
+                        )
+                        quickPanelPreferredColumn = nextCol
+                        if (next == index) haptics.boundaryThud() else haptics.tick()
+                        _quickPanelFocusedIndex.value = next
+                    }
                 }
             }
             ControllerCommand.MOVE_RIGHT -> {
-                when (index) {
-                    QUICK_ITEM_BRIGHTNESS -> {
+                when (focusedControl) {
+                    QuickSettingControl.BRIGHTNESS_SLIDER -> {
                         systemBridge.adjustBrightnessStep(0.08f)
                         haptics.tick()
                     }
-                    QUICK_ITEM_VOLUME -> {
+                    QuickSettingControl.VOLUME_SLIDER -> {
                         systemBridge.adjustMediaVolumeStep(1)
                         haptics.tick()
                     }
-                    QUICK_ITEM_APPS_FILTER -> requestToggleAppsFilter()
-                    else -> haptics.boundaryThud()
+                    else -> {
+                        val (next, nextCol) = QuickSettingsGridModel.moveFocus(
+                            rows = rows,
+                            currentIndex = index,
+                            direction = command,
+                            preferredColumn = quickPanelPreferredColumn
+                        )
+                        quickPanelPreferredColumn = nextCol
+                        if (next == index) haptics.boundaryThud() else haptics.tick()
+                        _quickPanelFocusedIndex.value = next
+                    }
                 }
             }
             ControllerCommand.LEFT_STICK_CLICK -> {
-                when (index) {
-                    QUICK_ITEM_BRIGHTNESS -> {
+                when (focusedControl) {
+                    QuickSettingControl.BRIGHTNESS_SLIDER -> {
                         systemBridge.setBrightnessFraction(0.25f)
                         haptics.tick()
                     }
-                    QUICK_ITEM_VOLUME -> {
+                    QuickSettingControl.VOLUME_SLIDER -> {
                         systemBridge.setMediaVolumeFraction(0.25f)
                         haptics.tick()
                     }
@@ -574,12 +766,12 @@ class LauncherSessionCoordinator(
                 }
             }
             ControllerCommand.RIGHT_STICK_CLICK -> {
-                when (index) {
-                    QUICK_ITEM_BRIGHTNESS -> {
+                when (focusedControl) {
+                    QuickSettingControl.BRIGHTNESS_SLIDER -> {
                         systemBridge.setBrightnessFraction(0.75f)
                         haptics.tick()
                     }
-                    QUICK_ITEM_VOLUME -> {
+                    QuickSettingControl.VOLUME_SLIDER -> {
                         systemBridge.setMediaVolumeFraction(0.75f)
                         haptics.tick()
                     }
@@ -604,22 +796,31 @@ class LauncherSessionCoordinator(
             }
             ControllerCommand.CONFIRM -> {
                 haptics.confirm()
-                when (index) {
-                    QUICK_ITEM_WIFI -> systemBridge.openWifiPanel()
-                    QUICK_ITEM_BLUETOOTH -> {
+                when (focusedControl) {
+                    QuickSettingControl.BRIGHTNESS_SLIDER -> systemBridge.openWriteSettingsPermission()
+                    QuickSettingControl.VOLUME_SLIDER -> systemBridge.toggleMediaMute()
+                    QuickSettingControl.WIFI -> systemBridge.openWifiPanel()
+                    QuickSettingControl.BLUETOOTH -> {
                         if (!systemBridge.systemStatus.value.hasBluetoothPermission) {
                             _permissionActionRequests.tryEmit(LauncherPermissionId.BLUETOOTH_CONNECT)
                         } else {
                             systemBridge.openBluetoothSettings()
                         }
                     }
-                    QUICK_ITEM_BRIGHTNESS -> systemBridge.openWriteSettingsPermission()
-                    QUICK_ITEM_VOLUME -> systemBridge.adjustMediaVolumeStep(1)
-                    QUICK_ITEM_SETTINGS -> {
+                    QuickSettingControl.MUTE_AUDIO -> systemBridge.toggleMediaMute()
+                    QuickSettingControl.AUTO_BRIGHTNESS -> systemBridge.toggleAutoBrightness()
+                    QuickSettingControl.HAPTICS -> _toggleHapticsRequests.tryEmit(Unit)
+                    QuickSettingControl.MENU_SOUNDS -> _toggleMenuSoundsRequests.tryEmit(Unit)
+                    QuickSettingControl.SWAP_SCREENS -> _toggleSwapDisplaysRequests.tryEmit(Unit)
+                    QuickSettingControl.SEARCH_GAMES -> {
+                        setQuickPanelOpen(false)
+                        requestOpenSearch()
+                    }
+                    QuickSettingControl.APPS_FILTER -> requestToggleAppsFilter()
+                    QuickSettingControl.ANDROID_SETTINGS -> {
                         setQuickPanelOpen(false)
                         systemBridge.openSystemSettings()
                     }
-                    QUICK_ITEM_APPS_FILTER -> requestToggleAppsFilter()
                 }
             }
             else -> Unit

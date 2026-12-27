@@ -69,6 +69,7 @@ data class LauncherPreferences(
     val themePack: ConsoleThemePack = ConsoleThemePack.OBSIDIAN_GLASS,
     val animatedBackground: AnimatedBackgroundStyle = AnimatedBackgroundStyle.THEME_DEFAULT,
     val uiSoundPack: UiSoundPack = UiSoundPack.OBSIDIAN_TACTILE,
+    val uiSfxEnabled: Boolean = true,
     val uiSfxVolume: Float = 0.80f,
     val ambientBgmEnabled: Boolean = false,
     val ambientBgmVolume: Float = 0.35f,
@@ -154,6 +155,7 @@ class LauncherPreferencesDataSource(context: Context) {
         val THEME_PACK = stringPreferencesKey("theme_pack")
         val ANIMATED_BACKGROUND = stringPreferencesKey("animated_background")
         val UI_SOUND_PACK = stringPreferencesKey("ui_sound_pack")
+        val UI_SFX_ENABLED = booleanPreferencesKey("ui_sfx_enabled")
         val UI_SFX_VOLUME = floatPreferencesKey("ui_sfx_volume")
         val AMBIENT_BGM_ENABLED = booleanPreferencesKey("ambient_bgm_enabled")
         val AMBIENT_BGM_VOLUME = floatPreferencesKey("ambient_bgm_volume")
@@ -265,6 +267,7 @@ class LauncherPreferencesDataSource(context: Context) {
                 themePack = parsedTheme,
                 animatedBackground = parsedBg,
                 uiSoundPack = parsedSound,
+                uiSfxEnabled = prefs[Keys.UI_SFX_ENABLED] ?: true,
                 uiSfxVolume = (prefs[Keys.UI_SFX_VOLUME] ?: 0.80f).coerceIn(0f, 1f),
                 ambientBgmEnabled = prefs[Keys.AMBIENT_BGM_ENABLED] ?: false,
                 ambientBgmVolume = (prefs[Keys.AMBIENT_BGM_VOLUME] ?: 0.35f).coerceIn(0f, 1f),
@@ -500,6 +503,10 @@ class LauncherPreferencesDataSource(context: Context) {
 
     suspend fun setUiSoundPack(soundPack: UiSoundPack) {
         dataStore.edit { it[Keys.UI_SOUND_PACK] = soundPack.name }
+    }
+
+    suspend fun setUiSfxEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.UI_SFX_ENABLED] = enabled }
     }
 
     suspend fun setUiSfxVolume(volume: Float) {

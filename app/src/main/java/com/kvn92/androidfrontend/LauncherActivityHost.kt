@@ -101,6 +101,11 @@ fun BoundPrimarySurface(
                     container.systemBridge.openBluetoothSettings()
                 }
             },
+            onToggleMute = { container.systemBridge.toggleMediaMute() },
+            onToggleAutoBrightness = { container.systemBridge.toggleAutoBrightness() },
+            onToggleHaptics = container.settingsViewModel::toggleHaptics,
+            onToggleMenuSounds = container.settingsViewModel::toggleMenuSoundsQuick,
+            onToggleSwapScreens = container.settingsViewModel::toggleSwapDisplays,
             onBrightnessChange = container.systemBridge::setBrightnessFraction,
             onRequestBrightnessPermission = { container.systemBridge.openWriteSettingsPermission() },
             onVolumeChange = container.systemBridge::setMediaVolumeFraction,
@@ -246,6 +251,7 @@ fun BoundPrimarySurface(
             onPickCustomWallpaper = container.settingsViewModel::requestPickCustomWallpaper,
             onClearCustomWallpaper = container.settingsViewModel::clearCustomWallpaper,
             onDismissWallpaperModal = container.settingsViewModel::dismissWallpaperModal,
+            onDismissCreditsModal = container.settingsViewModel::dismissCreditsModal,
             onFocusEmulatorConsole = container.settingsViewModel::focusEmulatorConsole,
             onSelectEmulatorProfile = container.settingsViewModel::selectEmulatorForConsole,
             onOptimizeEmulatorMode = container.settingsViewModel::optimizeEmulatorsForMode,
@@ -279,6 +285,11 @@ fun BoundCompanionSurface(
     val isDualScreenMode = displayState.activeMode != ActiveScreenMode.SINGLE_LANDSCAPE
     val kbAccent = companionState.syncedConsoleId?.let { ConsolePlatformPalette.forConsoleId(it).primaryAccent }
         ?: ConsolePlatformPalette.forHub(companionState.activeHub).primaryAccent
+    val effectiveKbSoundPack = if (settingsState.preferences.uiSfxEnabled) {
+        settingsState.preferences.uiSoundPack
+    } else {
+        com.kvn92.androidfrontend.data.model.UiSoundPack.MUTED
+    }
 
     CompositionLocalProvider(LocalConsoleKeyboard provides container.consoleKeyboardController) {
         Box(modifier = modifier.fillMaxSize()) {
@@ -323,7 +334,7 @@ fun BoundCompanionSurface(
                     accentColor = kbAccent,
                     compact = true,
                     fullScreen = true,
-                    uiSoundPack = settingsState.preferences.uiSoundPack,
+                    uiSoundPack = effectiveKbSoundPack,
                     uiSfxVolume = settingsState.preferences.uiSfxVolume,
                     systemVolumeStep = systemStatus.mediaVolumeStep,
                     modifier = Modifier.fillMaxSize()

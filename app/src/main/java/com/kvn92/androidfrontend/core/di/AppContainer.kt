@@ -445,6 +445,33 @@ class AppContainer(context: Context) {
         }
 
         appScope.launch {
+            dualScreenEngine.state
+                .map { it.hasSecondaryDisplay }
+                .distinctUntilChanged()
+                .collect { hasSecondary ->
+                    sessionCoordinator.setHasDualScreen(hasSecondary)
+                }
+        }
+
+        appScope.launch {
+            sessionCoordinator.toggleHapticsRequests.collect {
+                settingsViewModel.toggleHaptics()
+            }
+        }
+
+        appScope.launch {
+            sessionCoordinator.toggleMenuSoundsRequests.collect {
+                settingsViewModel.toggleMenuSoundsQuick()
+            }
+        }
+
+        appScope.launch {
+            sessionCoordinator.toggleSwapDisplaysRequests.collect {
+                settingsViewModel.toggleSwapDisplays()
+            }
+        }
+
+        appScope.launch {
             var wasDownloading = false
             var wasScraping = false
             combine(

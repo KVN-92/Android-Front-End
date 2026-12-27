@@ -40,11 +40,10 @@ class CompanionActivity : ComponentActivity() {
         ImmersiveModeController.apply(window, immersiveModeEnabled)
         lastAppliedImmersiveMode = immersiveModeEnabled
 
-        val currentDisplayId = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
-            display?.displayId ?: Display.DEFAULT_DISPLAY
-        } else {
-            @Suppress("DEPRECATION")
-            windowManager.defaultDisplay?.displayId ?: Display.DEFAULT_DISPLAY
+        val currentDisplayId = resolveCurrentDisplayId()
+        if (currentDisplayId == Display.DEFAULT_DISPLAY) {
+            finish()
+            return
         }
         container.dualScreenEngine.onCompanionActivityStarted(currentDisplayId)
 
@@ -127,9 +126,37 @@ class CompanionActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        ImmersiveModeController.reapplySystemBarsIfNeeded(window, immersiveModeEnabled)
+        container.dualScreenEngine.onCompanionActivityResumed(resolveCurrentDisplayId())
+        val isHome = intent.hasCategory(android.content.Intent.CATEGORY_SECONDARY_HOME) ||
+            intent.hasCategory(android.content.Intent.CATEGORY_HOME)
+        if (isHome) {
+            container.sessionCoordinator.requestHomeRestore("Secondary Display Home Intent")
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        container.dualScreenEngine.onCompanionActivityResumed(resolveCurrentDisplayId())
+    }
+
     override fun onResume() {
         super.onResume()
         ImmersiveModeController.reapplySystemBarsIfNeeded(window, immersiveModeEnabled)
+        container.dualScreenEngine.onCompanionActivityResumed(resolveCurrentDisplayId())
+    }
+
+    override fun onPause() {
+        container.dualScreenEngine.onCompanionActivityPaused(resolveCurrentDisplayId())
+        super.onPause()
+    }
+
+    override fun onStop() {
+        container.dualScreenEngine.onCompanionActivityStopped(resolveCurrentDisplayId())
+        super.onStop()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -140,10 +167,18 @@ class CompanionActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        container.dualScreenEngine.onCompanionActivityStopped()
+        container.dualScreenEngine.onCompanionActivityStopped(resolveCurrentDisplayId())
         container.inputRouter.cancelAxisRepeat()
         super.onDestroy()
     }
+
+    private fun resolveCurrentDisplayId(): Int =
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            display?.displayId ?: Display.DEFAULT_DISPLAY
+        } else {
+            @Suppress("DEPRECATION")
+            windowManager.defaultDisplay?.displayId ?: Display.DEFAULT_DISPLAY
+        }
 
     @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {

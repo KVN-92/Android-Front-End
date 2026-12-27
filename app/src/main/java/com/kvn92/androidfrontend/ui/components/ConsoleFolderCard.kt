@@ -195,30 +195,44 @@ private fun SeamlessDeckCard(
                             )
                     )
                 } else {
-                    val emblemModifier = Modifier
-                        .align(Alignment.Center)
-                        .padding(bottom = 18.dp)
-                        .size(width = 86.dp, height = (tileHeight * 0.44f).coerceIn(42.dp, 68.dp))
-                    if (consoleId != null) {
-                        ConsoleHardwareEmblem(
-                            consoleId = consoleId,
-                            primaryAccent = style.primaryAccent,
-                            secondaryAccent = style.secondaryAccent,
-                            strokeAlpha = if (focused) 0.96f else 0.72f,
-                            modifier = emblemModifier
+                    val bundledArtRes = ConsoleBundledArtwork.hardwareArtRes(consoleId)
+                    if (bundledArtRes != null) {
+                        androidx.compose.foundation.Image(
+                            painter = androidx.compose.ui.res.painterResource(id = bundledArtRes),
+                            contentDescription = title,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .padding(bottom = 18.dp, start = 14.dp, end = 14.dp)
+                                .size(width = 110.dp, height = (tileHeight * 0.52f).coerceIn(48.dp, 82.dp))
                         )
-                    } else if (silhouette != null) {
-                        ConsoleSilhouetteEmblem(
-                            silhouette = silhouette,
-                            primaryAccent = style.primaryAccent,
-                            secondaryAccent = style.secondaryAccent,
-                            strokeAlpha = if (focused) 0.96f else 0.72f,
-                            modifier = emblemModifier
-                        )
+                    } else {
+                        val emblemModifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(bottom = 18.dp)
+                            .size(width = 86.dp, height = (tileHeight * 0.44f).coerceIn(42.dp, 68.dp))
+                        if (consoleId != null) {
+                            ConsoleHardwareEmblem(
+                                consoleId = consoleId,
+                                primaryAccent = style.primaryAccent,
+                                secondaryAccent = style.secondaryAccent,
+                                strokeAlpha = if (focused) 0.96f else 0.72f,
+                                modifier = emblemModifier
+                            )
+                        } else if (silhouette != null) {
+                            ConsoleSilhouetteEmblem(
+                                silhouette = silhouette,
+                                primaryAccent = style.primaryAccent,
+                                secondaryAccent = style.secondaryAccent,
+                                strokeAlpha = if (focused) 0.96f else 0.72f,
+                                modifier = emblemModifier
+                            )
+                        }
                     }
                 }
 
                 // Top-left bare short-name or logo (no pill/box)
+                val bundledLogoRes = ConsoleBundledArtwork.logoRes(consoleId)
                 if (!logoUrl.isNullOrBlank()) {
                     AsyncImage(
                         model = logoUrl,
@@ -229,6 +243,17 @@ private fun SeamlessDeckCard(
                             .padding(start = 12.dp, top = 10.dp)
                             .height(14.dp)
                             .widthIn(max = 52.dp)
+                    )
+                } else if (bundledLogoRes != null) {
+                    androidx.compose.foundation.Image(
+                        painter = androidx.compose.ui.res.painterResource(id = bundledLogoRes),
+                        contentDescription = shortLabel,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(start = 12.dp, top = 10.dp)
+                            .height(14.dp)
+                            .widthIn(max = 60.dp)
                     )
                 } else {
                     Text(
