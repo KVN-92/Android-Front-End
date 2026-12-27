@@ -86,6 +86,8 @@ import com.kvn92.androidfrontend.ui.components.CreateCollectionDialog
 import com.kvn92.androidfrontend.ui.components.DiscPickerDialog
 import com.kvn92.androidfrontend.ui.components.GameActionMenuDialog
 import com.kvn92.androidfrontend.ui.components.GameLaunchErrorDialog
+import com.kvn92.androidfrontend.ui.components.IdleGameHudFormatter
+import com.kvn92.androidfrontend.ui.components.IdleGameSpotlightHud
 import com.kvn92.androidfrontend.ui.components.LaunchIgnitionOverlay
 import com.kvn92.androidfrontend.ui.components.LeftBladeOverlay
 import com.kvn92.androidfrontend.ui.components.ManageCollectionDialog
@@ -101,9 +103,13 @@ import com.kvn92.androidfrontend.ui.theme.LocalConsoleTheme
 import com.kvn92.androidfrontend.ui.theme.LocalPlatformStyle
 import com.kvn92.androidfrontend.ui.theme.LocalReduceMotion
 import com.kvn92.androidfrontend.ui.theme.PlatformVisualStyle
+import com.kvn92.androidfrontend.viewmodel.AppsFilter
+import com.kvn92.androidfrontend.viewmodel.AppsPaneFocus
 import com.kvn92.androidfrontend.viewmodel.AppsUiState
 import com.kvn92.androidfrontend.viewmodel.ConsoleKeyboardController
 import com.kvn92.androidfrontend.viewmodel.ConsoleKeyboardState
+import com.kvn92.androidfrontend.viewmodel.DownloadsCategory
+import com.kvn92.androidfrontend.viewmodel.DownloadsPaneFocus
 import com.kvn92.androidfrontend.viewmodel.DownloadsUiState
 import com.kvn92.androidfrontend.viewmodel.EmulatorFilterTab
 import com.kvn92.androidfrontend.viewmodel.EmulatorOptionUi
@@ -240,6 +246,7 @@ fun PrimaryLauncherSurface(
     onNonRaWarningToggleSkip: () -> Unit = {},
     onNonRaWarningCancel: () -> Unit = {},
     onAppsItemClick: (Int) -> Unit,
+    onAppsSelectCategory: (AppsFilter, Boolean) -> Unit = { _, _ -> },
     onAppsSelectAlphabetBucket: (Char) -> Unit = {},
     onAppsLaunchFromMenu: (InstalledAppInfo) -> Unit = {},
     onAppsLaunchOnScreen: (InstalledAppInfo, AppLaunchScreen) -> Unit = { app, _ -> onAppsLaunchFromMenu(app) },
@@ -275,6 +282,7 @@ fun PrimaryLauncherSurface(
     onRaTogglePinAchievement: (String, String) -> Unit = { _, _ -> },
     onRaPlayLocalGame: (String) -> Unit = {},
     onRaOpenGuideForGame: (String) -> Unit = {},
+    onDownloadsSelectCategory: (DownloadsCategory, Boolean) -> Unit = { _, _ -> },
     onDownloadsToggleItem: (String) -> Unit = {},
     onDownloadsCancelItem: (String) -> Unit = {},
     onDownloadsPauseAll: () -> Unit = {},
@@ -282,8 +290,11 @@ fun PrimaryLauncherSurface(
     onDownloadsClearFinished: () -> Unit = {},
     onDownloadsOpenRomm: () -> Unit = {},
     onDownloadsTriggerAppUpdate: () -> Unit = {},
+    onDownloadsOpenWhatsNew: () -> Unit = {},
+    onDownloadsStartArtworkScrape: (ScrapeQueueMode) -> Unit = {},
     onDownloadsCancelArtworkQueue: () -> Unit = {},
     onDownloadsOpenSettings: () -> Unit = {},
+    onFloatingPromptAction: (String) -> Unit = {},
     onSettingsRowClick: (SettingsRow) -> Unit,
     onSettingsSelectCategory: (SettingsCategory, Boolean) -> Unit = { _, _ -> },
     onSettingsStepRow: (SettingsRow, Boolean) -> Unit = { _, _ -> },
@@ -412,10 +423,10 @@ fun PrimaryLauncherSurface(
         appsUiState.actionMenuApp != null -> "adrawer:${appsUiState.actionDrawerTab.name}:${appsUiState.actionMenuFocusedIndex}"
         isQuickPanelOpen -> "blade:${leftBladeTab.name}:${if (leftBladeTab == LeftBladeTab.PAGES) leftBladePageFocusedIndex else quickPanelFocusedIndex}"
         activeHub == LauncherHub.LIBRARY -> "lib:${libraryUiState.selectedConsole?.id}:${libraryUiState.selectedSmartCollection?.id}:${libraryUiState.selectedCustomCollection?.id}:${libraryUiState.focusedIndex}:${libraryUiState.alphabetBar.isFocused}"
-        activeHub == LauncherHub.APPS -> "apps:${appsUiState.activeFilter}:${appsUiState.focusedIndex}:${appsUiState.alphabetBar.isFocused}"
+        activeHub == LauncherHub.APPS -> "apps:${appsUiState.paneFocus.name}:${appsUiState.activeFilter}:${appsUiState.focusedIndex}:${appsUiState.alphabetBar.isFocused}"
         activeHub == LauncherHub.ROMM -> "romm:${rommUiState.isInDetailView}:${rommUiState.selectedConsole?.id}:${rommUiState.deckFocusedIndex}:${rommUiState.focusedIndex}:${rommUiState.alphabetBar.isFocused}"
         activeHub == LauncherHub.RETRO_ACHIEVEMENTS -> "ra:${raUiState.selectedGame?.gameId}:${raUiState.focusedIndex}:${raUiState.checklistFilter.name}:${raUiState.checklistFocusedIndex}"
-        activeHub == LauncherHub.DOWNLOADS -> "dl:${downloadsUiState.focusedIndex}"
+        activeHub == LauncherHub.DOWNLOADS -> "dl:${downloadsUiState.paneFocus.name}:${downloadsUiState.selectedCategory.name}:${downloadsUiState.focusedIndex}"
         activeHub == LauncherHub.SETTINGS -> "set:${settingsUiState.paneFocus.name}:${settingsUiState.selectedCategory.name}:${settingsUiState.focusedIndex}:${settingsUiState.emulatorDialogFocusedIndex}:${settingsUiState.emulatorPaneFocus.name}:${settingsUiState.emulatorCoreFocusedIndex}"
         else -> ""
     }
@@ -551,6 +562,11 @@ fun PrimaryLauncherSurface(
     var isTouchMode by remember { mutableStateOf(false) }
     var lastHandledControllerPulse by remember { mutableLongStateOf(controllerActivityPulse) }
     var promptsIdleVisible by remember { mutableStateOf(false) }
+    var topHudIdleVisible by remember { mutableStateOf(false) }
+
+    val isInGameGridFolder =
+        (activeHub == LauncherHub.LIBRARY && libraryUiState.isInDetailView) ||
+            (activeHub == LauncherHub.ROMM && rommUiState.isInDetailView)
 
     LaunchedEffect(controllerActivityPulse) {
         if (controllerActivityPulse != lastHandledControllerPulse) {
@@ -571,7 +587,10 @@ fun PrimaryLauncherSurface(
         libraryUiState.isInDetailView,
         libraryUiState.landingSection,
         rommUiState.isInDetailView,
-        raUiState.selectedGame?.gameId
+        raUiState.selectedGame?.gameId,
+        appsUiState.paneFocus,
+        downloadsUiState.paneFocus,
+        downloadsUiState.selectedCategory
     ) {
         if (!promptMode.enabled || hasModalOpen || isTouchMode) {
             promptsIdleVisible = false
@@ -581,6 +600,32 @@ fun PrimaryLauncherSurface(
             promptsIdleVisible = false
             delay(promptMode.idleDelayMs ?: 500L)
             promptsIdleVisible = true
+        }
+    }
+
+    LaunchedEffect(
+        promptMode,
+        controllerActivityPulse,
+        isTouchMode,
+        activeHub,
+        hasModalOpen,
+        libraryUiState.isInDetailView,
+        libraryUiState.focusedIndex,
+        libraryUiState.selectedConsole?.id,
+        libraryUiState.selectedSmartCollection?.id,
+        libraryUiState.selectedCustomCollection?.id,
+        rommUiState.isInDetailView,
+        rommUiState.focusedIndex,
+        rommUiState.selectedConsole?.id
+    ) {
+        if (!isInGameGridFolder || hasModalOpen) {
+            topHudIdleVisible = false
+        } else if (promptMode == FloatingPromptMode.ALWAYS_ON && !isTouchMode) {
+            topHudIdleVisible = true
+        } else {
+            topHudIdleVisible = false
+            delay(promptMode.idleDelayMs ?: 500L)
+            topHudIdleVisible = true
         }
     }
 
@@ -608,17 +653,44 @@ fun PrimaryLauncherSurface(
         ),
         label = "floatingPromptDrift"
     )
-    val promptDriftPx = with(LocalDensity.current) { promptDriftDp.toPx() }
+    val topHudAlpha by animateFloatAsState(
+        targetValue = if (topHudIdleVisible) 1f else 0f,
+        animationSpec = tween(
+            durationMillis = when {
+                reduceMotion -> 0
+                topHudIdleVisible -> 1200
+                else -> 250
+            },
+            easing = FastOutSlowInEasing
+        ),
+        label = "topHudAlpha"
+    )
+    val topHudDriftDp by animateDpAsState(
+        targetValue = if (topHudIdleVisible || reduceMotion) 0.dp else (-10).dp,
+        animationSpec = tween(
+            durationMillis = when {
+                reduceMotion -> 0
+                topHudIdleVisible -> 1200
+                else -> 250
+            },
+            easing = FastOutSlowInEasing
+        ),
+        label = "topHudDrift"
+    )
+    val density = LocalDensity.current
+    val promptDriftPx = with(density) { promptDriftDp.toPx() }
+    val topHudDriftPx = with(density) { topHudDriftDp.toPx() }
+    val bottomPromptGuardPx = with(density) { 46.dp.toPx() }
 
     CompositionLocalProvider(LocalPlatformStyle provides activeStyle) {
         Box(
             modifier = modifier
                 .fillMaxSize()
-                .pointerInput(Unit) {
+                .pointerInput(bottomPromptGuardPx) {
                     awaitPointerEventScope {
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Initial)
-                            if (event.changes.any { it.pressed }) {
+                            if (event.changes.any { it.pressed && it.position.y < size.height - bottomPromptGuardPx }) {
                                 isTouchMode = true
                             }
                         }
@@ -634,7 +706,9 @@ fun PrimaryLauncherSurface(
                     artUrl = activeArtUrl,
                     platformStyle = activeStyle,
                     wallpaperUrl = settingsUiState.preferences.customWallpaperUri,
-                    animatedBackground = settingsUiState.preferences.animatedBackground
+                    animatedBackground = settingsUiState.preferences.animatedBackground,
+                    debounceMs = if (activeHub == LauncherHub.ROMM && rommUiState.isInDetailView) 200L else 120L,
+                    lowResHint = activeHub == LauncherHub.ROMM
                 )
 
                 AnimatedContent(
@@ -691,6 +765,7 @@ fun PrimaryLauncherSurface(
                         LauncherHub.APPS -> AppsScreen(
                             uiState = appsUiState,
                             onAppClick = onAppsItemClick,
+                            onSelectCategory = onAppsSelectCategory,
                             onSelectAlphabetBucket = onAppsSelectAlphabetBucket,
                             onAppLaunchFromMenu = onAppsLaunchFromMenu,
                             onAppLaunchOnScreen = onAppsLaunchOnScreen,
@@ -739,6 +814,7 @@ fun PrimaryLauncherSurface(
                         )
                         LauncherHub.DOWNLOADS -> DownloadsScreen(
                             uiState = downloadsUiState,
+                            onSelectCategory = onDownloadsSelectCategory,
                             onToggleItem = onDownloadsToggleItem,
                             onCancelItem = onDownloadsCancelItem,
                             onPauseAll = onDownloadsPauseAll,
@@ -746,6 +822,8 @@ fun PrimaryLauncherSurface(
                             onClearFinished = onDownloadsClearFinished,
                             onOpenRomm = onDownloadsOpenRomm,
                             onTriggerAppUpdate = onDownloadsTriggerAppUpdate,
+                            onOpenWhatsNew = onDownloadsOpenWhatsNew,
+                            onStartArtworkScrape = onDownloadsStartArtworkScrape,
                             onCancelArtworkQueue = onDownloadsCancelArtworkQueue,
                             onOpenSettings = onDownloadsOpenSettings,
                             showFloatingPrompts = settingsUiState.preferences.showFloatingPrompts
@@ -806,12 +884,43 @@ fun PrimaryLauncherSurface(
                     }
                 }
 
+                if (isInGameGridFolder && topHudAlpha > 0.005f) {
+                    val focusedGame = when (activeHub) {
+                        LauncherHub.LIBRARY -> libraryUiState.gamesInConsole.getOrNull(libraryUiState.focusedIndex)
+                        LauncherHub.ROMM -> rommUiState.cloudGames.getOrNull(rommUiState.focusedIndex)
+                        else -> null
+                    }
+                    val focusedAppLabel = if (activeHub == LauncherHub.LIBRARY && focusedGame == null) {
+                        libraryUiState.collectionApps.getOrNull(
+                            libraryUiState.focusedIndex - libraryUiState.gamesInConsole.size
+                        )?.shortcut?.label
+                    } else {
+                        null
+                    }
+                    val hudTitle = focusedGame?.displayTitle ?: focusedAppLabel
+                    if (!hudTitle.isNullOrBlank()) {
+                        IdleGameSpotlightHud(
+                            title = hudTitle,
+                            clearLogoUrl = focusedGame?.clearLogoUrl,
+                            metadataLine = focusedGame?.let { IdleGameHudFormatter.buildMetadataLine(it) }.orEmpty(),
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .graphicsLayer {
+                                    alpha = topHudAlpha
+                                    translationY = topHudDriftPx
+                                }
+                        )
+                    }
+                }
+
                 if (promptAlpha > 0.005f) {
                     val (leftPrompts, rightPrompts) = resolveFloatingPrompts(
                         activeHub = activeHub,
                         libraryUiState = libraryUiState,
+                        appsUiState = appsUiState,
                         rommUiState = rommUiState,
                         raUiState = raUiState,
+                        downloadsUiState = downloadsUiState,
                         settingsUiState = settingsUiState
                     )
                     if (leftPrompts.isNotEmpty() || rightPrompts.isNotEmpty()) {
@@ -819,6 +928,7 @@ fun PrimaryLauncherSurface(
                             leftPrompts = leftPrompts,
                             rightPrompts = rightPrompts,
                             accentColor = activeStyle.primaryAccent,
+                            onPromptClick = onFloatingPromptAction,
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .padding(horizontal = 14.dp, vertical = 8.dp)
@@ -1206,8 +1316,10 @@ fun PrimaryLauncherSurface(
 private fun resolveFloatingPrompts(
     activeHub: LauncherHub,
     libraryUiState: LibraryUiState,
+    appsUiState: AppsUiState,
     rommUiState: RommUiState,
     raUiState: RetroAchievementsUiState,
+    downloadsUiState: DownloadsUiState,
     settingsUiState: SettingsUiState
 ): Pair<List<Pair<String, String>>, List<Pair<String, String>>> {
     val actions: Map<String, String> = when (activeHub) {
@@ -1239,12 +1351,23 @@ private fun resolveFloatingPrompts(
                 put("A", "Open")
             }
         }
-        LauncherHub.APPS -> mapOf(
-            "LT/RT" to "A–Z",
-            "START" to "Guide",
-            "X" to "Options",
-            "A" to "Launch"
-        )
+        LauncherHub.APPS -> if (appsUiState.paneFocus == AppsPaneFocus.RAIL) {
+            mapOf(
+                "LB/RB" to "Category",
+                "START" to "Guide",
+                "A" to "Enter"
+            )
+        } else {
+            mapOf(
+                "LT/RT" to "A–Z",
+                "LB/RB" to "Category",
+                "START" to "Guide",
+                "Y" to "Refresh",
+                "X" to "Options",
+                "B" to "Categories",
+                "A" to "Launch"
+            )
+        }
         LauncherHub.ROMM -> when {
             !rommUiState.isConfigured -> mapOf(
                 "START" to "Guide",
@@ -1297,11 +1420,51 @@ private fun resolveFloatingPrompts(
                 "A" to "Open"
             )
         }
-        LauncherHub.DOWNLOADS -> mapOf(
-            "START" to "Guide",
-            "X" to "Cancel",
-            "A" to "Pause"
-        )
+        LauncherHub.DOWNLOADS -> if (downloadsUiState.paneFocus == DownloadsPaneFocus.RAIL) {
+            mapOf(
+                "LB/RB" to "Category",
+                "START" to "Guide",
+                "A" to "Enter"
+            )
+        } else {
+            when (downloadsUiState.selectedCategory) {
+                DownloadsCategory.QUEUE -> if (downloadsUiState.queueItems.isEmpty()) {
+                    mapOf(
+                        "LB/RB" to "Category",
+                        "START" to "Guide",
+                        "B" to "Categories",
+                        "A" to "RomM"
+                    )
+                } else {
+                    buildMap {
+                        put("LB/RB", "Category")
+                        put("START", "Guide")
+                        when {
+                            downloadsUiState.completedCount > 0 -> put("Y", "Clear")
+                            downloadsUiState.activeCount > 0 -> put("Y", "Pause")
+                            downloadsUiState.pausedCount > 0 -> put("Y", "Resume")
+                        }
+                        put("X", "Cancel")
+                        put("B", "Categories")
+                        put("A", "Toggle")
+                    }
+                }
+                DownloadsCategory.UPDATES -> mapOf(
+                    "LB/RB" to "Category",
+                    "START" to "Guide",
+                    "Y" to "Update",
+                    "B" to "Categories",
+                    "A" to "Select"
+                )
+                DownloadsCategory.ARTWORK -> mapOf(
+                    "LB/RB" to "Category",
+                    "START" to "Guide",
+                    "Y" to (if (downloadsUiState.artworkQueueState.isRunning) "Stop" else "Scrape"),
+                    "B" to "Categories",
+                    "A" to "Select"
+                )
+            }
+        }
         LauncherHub.SETTINGS -> if (settingsUiState.paneFocus == SettingsPaneFocus.RAIL) {
             mapOf(
                 "LB/RB" to "Category",

@@ -59,7 +59,9 @@ fun AtmosphericBackdrop(
     platformStyle: PlatformVisualStyle,
     modifier: Modifier = Modifier,
     wallpaperUrl: String? = null,
-    animatedBackground: AnimatedBackgroundStyle = AnimatedBackgroundStyle.THEME_DEFAULT
+    animatedBackground: AnimatedBackgroundStyle = AnimatedBackgroundStyle.THEME_DEFAULT,
+    debounceMs: Long = 120L,
+    lowResHint: Boolean = false
 ) {
     val context = LocalContext.current
     val theme = LocalConsoleTheme.current
@@ -68,12 +70,12 @@ fun AtmosphericBackdrop(
 
     // Slight debounce keeps rapid D-pad / stick holding smooth without decoding every skipped console photo.
     var debouncedArt by remember { mutableStateOf(resolvedArt) }
-    LaunchedEffect(resolvedArt, reduceMotion) {
+    LaunchedEffect(resolvedArt, reduceMotion, debounceMs) {
         if (resolvedArt == debouncedArt) return@LaunchedEffect
         if (reduceMotion) {
             debouncedArt = resolvedArt
         } else {
-            delay(120L)
+            delay(debounceMs)
             debouncedArt = resolvedArt
         }
     }
@@ -111,11 +113,15 @@ fun AtmosphericBackdrop(
             label = "backdropArtCrossfade"
         ) { currentArt ->
             if (!currentArt.isNullOrBlank()) {
-                val request = remember(currentArt, context) {
+                val request = remember(currentArt, context, lowResHint) {
                     ImageRequest.Builder(context)
                         .data(currentArt)
-                        .size(960, 540)
+                        .size(
+                            if (lowResHint) 480 else 960,
+                            if (lowResHint) 270 else 540
+                        )
                         .precision(Precision.INEXACT)
+                        .allowRgb565(true)
                         .build()
                 }
                 AsyncImage(

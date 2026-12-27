@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [v0.1.0-alpha.33] - 2026-12-26
+
+### Improved
+- **Full-bleed 5×4 Games Grid (Library & RomM):** Expanded console folder grids from `4×3` (`12/page`) to **`5×4` (`20/page`)**, removed the permanent top console/game bar and page numbers, slimmed corner badges, dropped the duplicate background image decode inside `GameBoxArtCard` for 2× faster page loads, and added quiet next-page thumbnail prefetching.
+- **Idle floating top game HUD:** When you pause inside a Library or RomM console folder, the focused game's **Clear Logo** (or bold shadowed title) and **`Release Year • Studio • Genre • ★ Rating`** smoothly fade in and slide down from the top edge over a soft dark fade scrim — synced with your bottom button glyphs timing (still reveals after `0.5s` idle even when glyphs are `Off` or during touch). Visible bottom button glyphs are now tappable.
+- **Apps & Downloads curved-rail revamp:** Updated both **Apps** and **Downloads** to match **Settings** with the `14dp` curved collapsible left category rail (starting directly in the right content pane with the rail collapsed to icons; press `Left` at the edge or `B` to expand, `LB`/`RB` to switch categories). **Apps** now filters across `All`, `Games`, `Emulators`, and `Pinned` in a crisp **5×4** square-tile grid with zero page dots/numbers. **Downloads** uses borderless flush rows across `ROM Queue` (with inline text actions and active transfer pinned first), self-contained `App Updates` (check/install + What's New), and `Artwork Scrape` (missing/refresh/cancel directly in Downloads).
+
+### Fixed
+- **RomM Server lag, stuttering & artwork speed:** Decoupled D-pad focus navigation from query recomputation in `RommViewModel`, moved filtering/sorting/matching onto `Dispatchers.Default`, switched `AlphabetIndex` focus updates to O(1) in both RomM and Library, switched RomM browsing to lightweight `path_cover_small` covers with instant non-blocking Sync (removing upfront cover downloads), configured an authenticated Coil `ImageLoader` (`25%` RAM / `200 MB` disk cache, `RGB_565` downsampling), and automatically upgraded downloaded ROMs to high-res covers in the background.
+
 ## [v0.1.0-alpha.32] - 2026-12-26
 
 ### Improved

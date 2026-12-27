@@ -457,7 +457,8 @@ fun ConsoleFloatingPromptBar(
     leftPrompts: List<Pair<String, String>>,
     rightPrompts: List<Pair<String, String>>,
     accentColor: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onPromptClick: ((String) -> Unit)? = null
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -465,12 +466,20 @@ fun ConsoleFloatingPromptBar(
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (leftPrompts.isNotEmpty()) {
-            StandalonePromptGroup(prompts = leftPrompts, accentColor = accentColor)
+            StandalonePromptGroup(
+                prompts = leftPrompts,
+                accentColor = accentColor,
+                onPromptClick = onPromptClick
+            )
         } else {
             Box(modifier = Modifier.size(1.dp))
         }
         if (rightPrompts.isNotEmpty()) {
-            StandalonePromptGroup(prompts = rightPrompts, accentColor = accentColor)
+            StandalonePromptGroup(
+                prompts = rightPrompts,
+                accentColor = accentColor,
+                onPromptClick = onPromptClick
+            )
         }
     }
 }
@@ -478,20 +487,29 @@ fun ConsoleFloatingPromptBar(
 @Composable
 private fun StandalonePromptGroup(
     prompts: List<Pair<String, String>>,
-    accentColor: Color
+    accentColor: Color,
+    onPromptClick: ((String) -> Unit)? = null
 ) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         prompts.forEach { (button, label) ->
-            ControllerGlyph(
-                button = button,
-                actionLabel = label,
-                tint = accentColor,
-                uniformThemeAccent = true,
-                dropShadow = true
-            )
+            Box(
+                modifier = if (onPromptClick != null) {
+                    Modifier.consoleClickable { onPromptClick(button) }
+                } else {
+                    Modifier
+                }
+            ) {
+                ControllerGlyph(
+                    button = button,
+                    actionLabel = label,
+                    tint = accentColor,
+                    uniformThemeAccent = true,
+                    dropShadow = true
+                )
+            }
         }
     }
 }

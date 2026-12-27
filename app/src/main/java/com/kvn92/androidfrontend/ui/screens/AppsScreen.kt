@@ -4,6 +4,9 @@ import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -12,6 +15,9 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -22,9 +28,19 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Gamepad
+import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -38,27 +54,45 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.kvn92.androidfrontend.core.system.InstalledAppInfo
 import com.kvn92.androidfrontend.data.model.AppLaunchScreen
 import com.kvn92.androidfrontend.data.model.AppsGridLayoutMath
+import com.kvn92.androidfrontend.data.model.ConsoleThemePack
 import com.kvn92.androidfrontend.data.model.PreferredAppScreen
 import com.kvn92.androidfrontend.ui.components.AlphabetFastScrollBar
 import com.kvn92.androidfrontend.ui.components.AppShortcutCard
 import com.kvn92.androidfrontend.ui.components.ConsolePulsingLoader
+import com.kvn92.androidfrontend.ui.components.SlidingCenterRailRowLayout
 import com.kvn92.androidfrontend.ui.components.StylizedPageTitle
+import com.kvn92.androidfrontend.ui.components.XboxCurvedBladeShape
 import com.kvn92.androidfrontend.ui.components.consoleClickable
+import com.kvn92.androidfrontend.ui.components.drawRightCurvedHighlight
+import com.kvn92.androidfrontend.ui.theme.CollectorDisplayFontFamily
+import com.kvn92.androidfrontend.ui.theme.CollectorHudMonoFontFamily
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
+import com.kvn92.androidfrontend.ui.theme.LocalConsoleTheme
 import com.kvn92.androidfrontend.ui.theme.LocalPlatformStyle
 import com.kvn92.androidfrontend.ui.theme.LocalReduceMotion
 import com.kvn92.androidfrontend.viewmodel.AppsFilter
+import com.kvn92.androidfrontend.viewmodel.AppsPaneFocus
 import com.kvn92.androidfrontend.viewmodel.AppsUiState
 
 @Composable
 fun AppsScreen(
     uiState: AppsUiState,
     onAppClick: (Int) -> Unit,
+    onSelectCategory: (AppsFilter, Boolean) -> Unit = { _, _ -> },
     onSelectAlphabetBucket: (Char) -> Unit = {},
     onAppLaunchFromMenu: (InstalledAppInfo) -> Unit = {},
     onAppLaunchOnScreen: (InstalledAppInfo, AppLaunchScreen) -> Unit = { app, _ -> onAppLaunchFromMenu(app) },
@@ -69,15 +103,30 @@ fun AppsScreen(
     showFloatingPrompts: Boolean = true,
     modifier: Modifier = Modifier
 ) {
+    val theme = LocalConsoleTheme.current
     val accent = LocalPlatformStyle.current.primaryAccent
     val reduceMotion = LocalReduceMotion.current
+    val isOled = theme.pack == ConsoleThemePack.OLED_PITCH_BLACK
+    val isRailExpanded = uiState.paneFocus == AppsPaneFocus.RAIL
+    val animDurationMs = if (reduceMotion) 0 else 200
+
+    val expandedContentAlpha by animateFloatAsState(
+        targetValue = if (isRailExpanded) 1f else 0f,
+        animationSpec = tween(durationMillis = animDurationMs, easing = FastOutSlowInEasing),
+        label = "appsRailExpandedAlpha"
+    )
+    val rightPaneAlpha by animateFloatAsState(
+        targetValue = if (isRailExpanded) 0.52f else 1f,
+        animationSpec = tween(durationMillis = animDurationMs, easing = FastOutSlowInEasing),
+        label = "appsRightPaneAlpha"
+    )
+
     val columns = AppsGridLayoutMath.COLUMNS
     val rows = AppsGridLayoutMath.VISIBLE_ROWS
     val itemsPerPage = AppsGridLayoutMath.ITEMS_PER_PAGE
     val totalPages = AppsGridLayoutMath.pageCount(uiState.filteredApps.size)
     val focusedPage = AppsGridLayoutMath.pageForIndex(uiState.focusedIndex).coerceIn(0, totalPages - 1)
 
-    // Keep paged display synced with controller focus, while also allowing touch swipes/dots.
     var displayPage by remember(uiState.activeFilter, totalPages) {
         mutableIntStateOf(focusedPage)
     }
@@ -93,202 +142,386 @@ fun AppsScreen(
         }
     }
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(
-                start = 14.dp,
-                end = if (uiState.alphabetBar.visible) 6.dp else 14.dp,
-                top = 8.dp,
-                bottom = 8.dp
-            )
-    ) {
+    Column(modifier = modifier.fillMaxSize()) {
         Column(
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 6.dp)
         ) {
             StylizedPageTitle(
                 title = "Apps",
                 accentColor = accent,
-                trailing = if (!uiState.isLoading && totalPages > 1) {
+                trailing = if (!uiState.isLoading) {
                     {
-                        val maxDots = 9
-                        val dotRange = if (totalPages <= maxDots) {
-                            0 until totalPages
-                        } else {
-                            val half = maxDots / 2
-                            val start = (displayPage - half).coerceIn(0, totalPages - maxDots)
-                            start until (start + maxDots)
-                        }
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(end = 118.dp)
-                        ) {
-                            for (p in dotRange) {
-                                val selected = p == displayPage
-                                Box(
-                                    modifier = Modifier
-                                        .size(if (selected) 8.dp else 6.dp)
-                                        .clip(CircleShape)
-                                        .background(if (selected) accent else LauncherColors.TextMuted.copy(alpha = 0.45f))
-                                        .consoleClickable {
-                                            skipPageAnimation = reduceMotion
-                                            lastPageChangeMs = SystemClock.uptimeMillis()
-                                            displayPage = p
-                                        }
-                                )
-                            }
-                            Text(
-                                text = "${displayPage + 1} / $totalPages",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = LauncherColors.TextSecondary,
-                                modifier = Modifier.padding(start = 4.dp)
-                            )
-                        }
+                        val count = uiState.filteredApps.size
+                        Text(
+                            text = "${uiState.activeFilter.label} • $count",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = CollectorHudMonoFontFamily,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = LauncherColors.TextSecondary
+                        )
                     }
                 } else {
                     null
                 }
             )
+        }
 
-            when {
-                uiState.isLoading -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        ConsolePulsingLoader(accentColor = accent, label = "Loading apps...")
-                    }
-                }
-                uiState.filteredApps.isEmpty() -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = if (uiState.activeFilter == AppsFilter.GAMES) {
-                                "No installed apps are marked as games by Android."
-                            } else {
-                                "No launchable installed apps were found."
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = LauncherColors.TextMuted
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+        ) {
+            val expandedRailWidth = maxWidth * 0.30f
+            val collapsedRailWidth = maxOf(maxWidth * 0.10f, 48.dp)
+            val railWidth by animateDpAsState(
+                targetValue = if (isRailExpanded) expandedRailWidth else collapsedRailWidth,
+                animationSpec = tween(durationMillis = animDurationMs, easing = FastOutSlowInEasing),
+                label = "appsRailWidth"
+            )
+            val railCurveShape = remember { XboxCurvedBladeShape(rightCurveDepthDp = 14.dp) }
+            val railEdgeFocus by animateFloatAsState(
+                targetValue = if (isRailExpanded) 1f else 0f,
+                animationSpec = tween(durationMillis = animDurationMs, easing = FastOutSlowInEasing),
+                label = "appsRailEdgeFocus"
+            )
+            val railSurfaceBrush = remember(theme.glassSurfaceStrong, isOled) {
+                if (isOled) {
+                    Brush.horizontalGradient(
+                        listOf(
+                            Color(0xFF000000).copy(alpha = 0.72f),
+                            Color(0xFF06090F).copy(alpha = 0.56f)
                         )
-                    }
+                    )
+                } else {
+                    Brush.horizontalGradient(
+                        listOf(
+                            theme.glassSurfaceStrong.copy(alpha = 0.62f),
+                            theme.glassSurfaceStrong.copy(alpha = 0.34f)
+                        )
+                    )
                 }
-                else -> {
-                    Row(
+            }
+
+            Row(modifier = Modifier.fillMaxSize()) {
+                // Curved Left Blade Category Rail matching SettingsScreen
+                Box(
+                    modifier = Modifier
+                        .width(railWidth)
+                        .fillMaxHeight()
+                        .clip(railCurveShape)
+                        .background(railSurfaceBrush)
+                        .drawWithContent {
+                            drawContent()
+                            drawRightCurvedHighlight(
+                                curveDepthPx = 14.dp.toPx(),
+                                color = accent.copy(alpha = 0.42f + 0.46f * railEdgeFocus),
+                                strokeWidthPx = (1.1.dp + 0.75.dp * railEdgeFocus).toPx()
+                            )
+                        }
+                        .testTag("apps_rail_divider")
+                ) {
+                    Column(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(
+                                top = 4.dp,
+                                bottom = if (showFloatingPrompts) 36.dp else 12.dp
+                            )
+                            .testTag("apps_category_rail"),
+                        verticalArrangement = Arrangement.spacedBy(
+                            space = 4.dp,
+                            alignment = Alignment.CenterVertically
+                        )
                     ) {
-                        BoxWithConstraints(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .pointerInput(totalPages, displayPage) {
-                                    var dragAccum = 0f
-                                    detectVerticalDragGestures(
-                                        onDragStart = { dragAccum = 0f },
-                                        onVerticalDrag = { _, dragAmount -> dragAccum += dragAmount },
-                                        onDragEnd = {
-                                            if (dragAccum < -42f && displayPage < totalPages - 1) {
-                                                skipPageAnimation = reduceMotion
-                                                lastPageChangeMs = SystemClock.uptimeMillis()
-                                                displayPage += 1
-                                            } else if (dragAccum > 42f && displayPage > 0) {
-                                                skipPageAnimation = reduceMotion
-                                                lastPageChangeMs = SystemClock.uptimeMillis()
-                                                displayPage -= 1
+                        AppsFilter.entries.forEach { category ->
+                            val interactionSource = remember { MutableInteractionSource() }
+                            val isHovered by interactionSource.collectIsHoveredAsState()
+                            val selected = category == uiState.activeFilter
+                            val highlighted = selected || isHovered
+                            val count = uiState.categoryCounts[category] ?: 0
+                            val popAnimMs = if (reduceMotion) 0 else 200
+                            val expandedPopProgress by animateFloatAsState(
+                                targetValue = if ((selected || isHovered) && isRailExpanded) 1f else 0f,
+                                animationSpec = tween(durationMillis = popAnimMs, easing = FastOutSlowInEasing),
+                                label = "appsCategoryPop_${category.name}"
+                            )
+                            val highlightAlpha by animateFloatAsState(
+                                targetValue = when {
+                                    (selected && isRailExpanded) || isHovered -> 1f
+                                    selected -> 0.72f
+                                    else -> 0f
+                                },
+                                animationSpec = tween(durationMillis = popAnimMs, easing = FastOutSlowInEasing),
+                                label = "appsCategoryHighlight_${category.name}"
+                            )
+                            val iconSize by animateDpAsState(
+                                targetValue = when {
+                                    isRailExpanded -> (16f + 3.5f * expandedPopProgress).dp
+                                    highlighted -> 24.dp
+                                    else -> 20.dp
+                                },
+                                animationSpec = tween(durationMillis = popAnimMs, easing = FastOutSlowInEasing),
+                                label = "appsCategoryIconSize_${category.name}"
+                            )
+                            val labelFontSize = (12.5f + 2f * expandedPopProgress).sp
+
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 38.dp)
+                                    .background(
+                                        if (highlightAlpha > 0.01f) {
+                                            Brush.horizontalGradient(
+                                                colorStops = arrayOf(
+                                                    0.0f to accent.copy(alpha = 0.30f * highlightAlpha),
+                                                    0.55f to accent.copy(alpha = 0.10f * highlightAlpha),
+                                                    1.0f to Color.Transparent
+                                                )
+                                            )
+                                        } else {
+                                            Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
+                                        }
+                                    )
+                                    .hoverable(interactionSource)
+                                    .consoleClickable { onSelectCategory(category, isRailExpanded) }
+                                    .testTag("apps_category_${category.name.lowercase()}"),
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                if (highlightAlpha > 0.02f) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.CenterStart)
+                                            .width(3.dp)
+                                            .height(22.dp)
+                                            .clip(RoundedCornerShape(topEnd = 3.dp, bottomEnd = 3.dp))
+                                            .background(accent.copy(alpha = 0.95f * highlightAlpha))
+                                    )
+                                }
+
+                                if (expandedContentAlpha > 0.02f) {
+                                    SlidingCenterRailRowLayout(
+                                        centerProgress = expandedPopProgress,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .graphicsLayer { alpha = expandedContentAlpha }
+                                            .padding(start = 14.dp, end = 18.dp, top = 4.dp, bottom = 4.dp),
+                                        trailingGap = 6.dp,
+                                        mainContent = {
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Icon(
+                                                    imageVector = appsCategoryIcon(category),
+                                                    contentDescription = category.label,
+                                                    tint = if (highlighted) Color.White else LauncherColors.TextSecondary.copy(alpha = 0.68f),
+                                                    modifier = Modifier.size(iconSize)
+                                                )
+                                                Text(
+                                                    text = category.label,
+                                                    style = MaterialTheme.typography.titleSmall.copy(
+                                                        fontFamily = CollectorDisplayFontFamily,
+                                                        fontSize = labelFontSize,
+                                                        fontWeight = if (highlighted) FontWeight.ExtraBold else FontWeight.Medium
+                                                    ),
+                                                    color = if (highlighted) Color.White else LauncherColors.TextSecondary.copy(alpha = 0.70f),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f, fill = false)
+                                                )
                                             }
+                                        },
+                                        trailingContent = {
+                                            Text(
+                                                text = count.toString(),
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontFamily = CollectorHudMonoFontFamily,
+                                                    fontSize = 9.5.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontFeatureSettings = "tnum"
+                                                ),
+                                                color = if (highlighted) accent else LauncherColors.TextMuted,
+                                                maxLines = 1
+                                            )
                                         }
                                     )
                                 }
-                        ) {
-                            val spacingDp = 8f
-                            // Reserve padding so focused card lift/glow border is never clipped.
-                            val innerPaddingDp = 6f
-                            val metrics = AppsGridLayoutMath.computeMetrics(
-                                viewportHeightDp = maxHeight.value,
-                                spacingDp = spacingDp,
-                                innerPaddingDp = innerPaddingDp
-                            )
 
-                            AnimatedContent(
-                                targetState = displayPage,
-                                transitionSpec = {
-                                    if (reduceMotion || skipPageAnimation || uiState.alphabetBar.isFocused) {
-                                        EnterTransition.None togetherWith ExitTransition.None
-                                    } else {
-                                        val movingDown = targetState > initialState
-                                        (fadeIn(tween(150)) + slideInVertically(tween(180)) { h ->
-                                            if (movingDown) h / 5 else -h / 5
-                                        }).togetherWith(
-                                            fadeOut(tween(110)) + slideOutVertically(tween(140)) { h ->
-                                                if (movingDown) -h / 6 else h / 6
-                                            }
+                                val collapsedIconAlpha = 1f - expandedContentAlpha
+                                if (collapsedIconAlpha > 0.02f) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .graphicsLayer { alpha = collapsedIconAlpha }
+                                            .padding(end = 5.dp, top = 4.dp, bottom = 4.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = appsCategoryIcon(category),
+                                            contentDescription = category.label,
+                                            tint = if (highlighted) accent else LauncherColors.TextSecondary.copy(alpha = 0.56f),
+                                            modifier = Modifier.size(iconSize)
                                         )
                                     }
-                                },
-                                modifier = Modifier.fillMaxSize(),
-                                label = "appsPagedGridTransition"
-                            ) { page ->
-                                val startIndex = AppsGridLayoutMath.pageStartIndex(page)
-                                val pageApps = uiState.filteredApps.drop(startIndex).take(itemsPerPage)
+                                }
+                            }
+                        }
+                    }
+                }
 
-                                Column(
+                // Right Content Pane: Crisp 5x4 Apps Grid (no page dots or page numbers)
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .graphicsLayer { alpha = rightPaneAlpha }
+                        .padding(
+                            start = 8.dp,
+                            end = if (uiState.alphabetBar.visible) 4.dp else 12.dp,
+                            top = 2.dp,
+                            bottom = if (showFloatingPrompts) 34.dp else 8.dp
+                        )
+                ) {
+                    when {
+                        uiState.isLoading -> {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                ConsolePulsingLoader(accentColor = accent, label = "Loading apps...")
+                            }
+                        }
+                        uiState.filteredApps.isEmpty() -> {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = when (uiState.activeFilter) {
+                                        AppsFilter.ALL -> "No launchable installed apps were found."
+                                        AppsFilter.GAMES -> "No installed apps are marked as games by Android."
+                                        AppsFilter.EMULATORS -> "No known emulator apps are installed yet."
+                                        AppsFilter.PINNED -> "No pinned apps yet. Press X on any app to pin it here."
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = LauncherColors.TextMuted
+                                )
+                            }
+                        }
+                        else -> {
+                            Row(
+                                modifier = Modifier.fillMaxSize(),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                BoxWithConstraints(
                                     modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(vertical = innerPaddingDp.dp, horizontal = 2.dp),
-                                    verticalArrangement = Arrangement.spacedBy(spacingDp.dp)
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                        .pointerInput(totalPages, displayPage) {
+                                            var dragAccum = 0f
+                                            detectVerticalDragGestures(
+                                                onDragStart = { dragAccum = 0f },
+                                                onVerticalDrag = { _, dragAmount -> dragAccum += dragAmount },
+                                                onDragEnd = {
+                                                    if (dragAccum < -42f && displayPage < totalPages - 1) {
+                                                        skipPageAnimation = reduceMotion
+                                                        lastPageChangeMs = SystemClock.uptimeMillis()
+                                                        displayPage += 1
+                                                    } else if (dragAccum > 42f && displayPage > 0) {
+                                                        skipPageAnimation = reduceMotion
+                                                        lastPageChangeMs = SystemClock.uptimeMillis()
+                                                        displayPage -= 1
+                                                    }
+                                                }
+                                            )
+                                        }
                                 ) {
-                                    for (row in 0 until rows) {
-                                        Row(
+                                    val spacingDp = 6f
+                                    val innerPaddingDp = 4f
+                                    val metrics = AppsGridLayoutMath.computeMetrics(
+                                        viewportHeightDp = maxHeight.value,
+                                        spacingDp = spacingDp,
+                                        innerPaddingDp = innerPaddingDp
+                                    )
+
+                                    AnimatedContent(
+                                        targetState = displayPage,
+                                        transitionSpec = {
+                                            if (reduceMotion || skipPageAnimation || uiState.alphabetBar.isFocused) {
+                                                EnterTransition.None togetherWith ExitTransition.None
+                                            } else {
+                                                val movingDown = targetState > initialState
+                                                (fadeIn(tween(150)) + slideInVertically(tween(180)) { h ->
+                                                    if (movingDown) h / 5 else -h / 5
+                                                }).togetherWith(
+                                                    fadeOut(tween(110)) + slideOutVertically(tween(140)) { h ->
+                                                        if (movingDown) -h / 6 else h / 6
+                                                    }
+                                                )
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxSize(),
+                                        label = "appsPagedGridTransition"
+                                    ) { page ->
+                                        val startIndex = AppsGridLayoutMath.pageStartIndex(page)
+                                        val pageApps = uiState.filteredApps.drop(startIndex).take(itemsPerPage)
+
+                                        Column(
                                             modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(metrics.tileHeightDp.dp),
-                                            horizontalArrangement = Arrangement.spacedBy(spacingDp.dp)
+                                                .fillMaxSize()
+                                                .padding(vertical = innerPaddingDp.dp, horizontal = 2.dp),
+                                            verticalArrangement = Arrangement.spacedBy(spacingDp.dp)
                                         ) {
-                                            for (col in 0 until columns) {
-                                                val localIndex = row * columns + col
-                                                val app = pageApps.getOrNull(localIndex)
-                                                if (app != null) {
-                                                    val globalIndex = startIndex + localIndex
-                                                    AppShortcutCard(
-                                                        appInfo = app,
-                                                        focused = !uiState.alphabetBar.isFocused && globalIndex == uiState.focusedIndex,
-                                                        onClick = { onAppClick(globalIndex) },
-                                                        tileHeight = metrics.tileHeightDp.dp,
-                                                        cleanConsoleTile = true,
-                                                        modifier = Modifier.weight(1f)
-                                                    )
-                                                } else {
-                                                    Spacer(modifier = Modifier.weight(1f))
+                                            for (row in 0 until rows) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(metrics.tileHeightDp.dp),
+                                                    horizontalArrangement = Arrangement.spacedBy(spacingDp.dp)
+                                                ) {
+                                                    for (col in 0 until columns) {
+                                                        val localIndex = row * columns + col
+                                                        val app = pageApps.getOrNull(localIndex)
+                                                        if (app != null) {
+                                                            val globalIndex = startIndex + localIndex
+                                                            AppShortcutCard(
+                                                                appInfo = app,
+                                                                focused = !isRailExpanded &&
+                                                                    !uiState.alphabetBar.isFocused &&
+                                                                    globalIndex == uiState.focusedIndex,
+                                                                onClick = { onAppClick(globalIndex) },
+                                                                tileHeight = metrics.tileHeightDp.dp,
+                                                                cleanConsoleTile = true,
+                                                                modifier = Modifier.weight(1f)
+                                                            )
+                                                        } else {
+                                                            Spacer(modifier = Modifier.weight(1f))
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
                                     }
                                 }
-                            }
-                        }
 
-                        if (uiState.alphabetBar.visible) {
-                            AlphabetFastScrollBar(
-                                state = uiState.alphabetBar,
-                                accentColor = accent,
-                                onSelectBucket = onSelectAlphabetBucket,
-                                modifier = Modifier.fillMaxHeight()
-                            )
+                                if (uiState.alphabetBar.visible) {
+                                    AlphabetFastScrollBar(
+                                        state = uiState.alphabetBar,
+                                        accentColor = accent,
+                                        onSelectBucket = onSelectAlphabetBucket,
+                                        modifier = Modifier.fillMaxHeight()
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
         }
     }
+}
+
+private fun appsCategoryIcon(category: AppsFilter): ImageVector = when (category) {
+    AppsFilter.ALL -> Icons.Rounded.Apps
+    AppsFilter.GAMES -> Icons.Rounded.SportsEsports
+    AppsFilter.EMULATORS -> Icons.Rounded.Gamepad
+    AppsFilter.PINNED -> Icons.Rounded.PushPin
 }

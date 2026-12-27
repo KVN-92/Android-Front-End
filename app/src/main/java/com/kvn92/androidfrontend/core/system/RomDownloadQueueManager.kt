@@ -353,6 +353,28 @@ class RomDownloadQueueManager(
                     )
                     gameDao.upsertAll(listOf(localEntity))
 
+                    val currentLocalBox = existingLocal?.boxArtUrl
+                    if (currentLocalBox.isNullOrBlank() ||
+                        LibraryQueryEngine.isRemoteHttpUrl(currentLocalBox)
+                    ) {
+                        val heroArt = localEntity.heroArtUrl
+                        val rommId = next.rommRomId
+                        val consoleId = next.consoleId
+                        val dlFileName = next.fileName
+                        val dlTitle = next.title
+                        scope.launch(Dispatchers.IO) {
+                            val highResUri = rommClient.cacheHighResCoverForRom(
+                                romId = rommId,
+                                consoleId = consoleId,
+                                fileName = dlFileName,
+                                title = dlTitle
+                            )
+                            if (highResUri != null) {
+                                gameDao.updateArtwork(targetLocalId, highResUri, heroArt)
+                            }
+                        }
+                    }
+
                     val localConsoleCount = gameDao.getAllOnce().count {
                         it.consoleId == next.consoleId &&
                             it.romUri?.startsWith("romm://") != true &&

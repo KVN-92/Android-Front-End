@@ -186,6 +186,7 @@ fun BoundPrimarySurface(
             onNonRaWarningToggleSkip = container.libraryViewModel::toggleNonRaWarningSkipForGame,
             onNonRaWarningCancel = container.libraryViewModel::dismissNonRaLaunchWarning,
             onAppsItemClick = container.appsViewModel::onAppTapped,
+            onAppsSelectCategory = container.appsViewModel::selectCategory,
             onAppsSelectAlphabetBucket = container.appsViewModel::selectAlphabetBucket,
             onAppsLaunchFromMenu = container.appsViewModel::launchFromMenu,
             onAppsLaunchOnScreen = container.appsViewModel::launchFromMenuOnScreen,
@@ -221,6 +222,7 @@ fun BoundPrimarySurface(
             onRaTogglePinAchievement = container.retroAchievementsViewModel::togglePinAchievement,
             onRaPlayLocalGame = container.retroAchievementsViewModel::launchMatchedLocalGame,
             onRaOpenGuideForGame = container.retroAchievementsViewModel::openGuideForRaGame,
+            onDownloadsSelectCategory = container.downloadsViewModel::selectCategory,
             onDownloadsToggleItem = container.downloadsViewModel::togglePauseResumeOrRetry,
             onDownloadsCancelItem = container.downloadsViewModel::cancelItem,
             onDownloadsPauseAll = container.downloadsViewModel::pauseAll,
@@ -228,8 +230,26 @@ fun BoundPrimarySurface(
             onDownloadsClearFinished = container.downloadsViewModel::clearFinished,
             onDownloadsOpenRomm = container.downloadsViewModel::openRomm,
             onDownloadsTriggerAppUpdate = container.downloadsViewModel::triggerAppUpdate,
+            onDownloadsOpenWhatsNew = container.downloadsViewModel::openWhatsNew,
+            onDownloadsStartArtworkScrape = container.downloadsViewModel::startArtworkScrape,
             onDownloadsCancelArtworkQueue = container.downloadsViewModel::cancelArtworkQueue,
             onDownloadsOpenSettings = container.downloadsViewModel::openSettings,
+            onFloatingPromptAction = { button ->
+                val cmd = when (button.trim().uppercase()) {
+                    "A" -> com.kvn92.androidfrontend.core.input.ControllerCommand.CONFIRM
+                    "B" -> com.kvn92.androidfrontend.core.input.ControllerCommand.BACK
+                    "X" -> com.kvn92.androidfrontend.core.input.ControllerCommand.ACTION_X
+                    "Y" -> com.kvn92.androidfrontend.core.input.ControllerCommand.ACTION_Y
+                    "LB/RB" -> com.kvn92.androidfrontend.core.input.ControllerCommand.NEXT_HUB
+                    "LT/RT" -> com.kvn92.androidfrontend.core.input.ControllerCommand.TRIGGER_R2
+                    "L3" -> com.kvn92.androidfrontend.core.input.ControllerCommand.LEFT_STICK_CLICK
+                    "START" -> com.kvn92.androidfrontend.core.input.ControllerCommand.TOGGLE_QUICK_PANEL
+                    else -> null
+                }
+                if (cmd != null) {
+                    container.sessionCoordinator.dispatchCommand(cmd)
+                }
+            },
             onSettingsRowClick = container.settingsViewModel::activateRow,
             onSettingsSelectCategory = container.settingsViewModel::selectCategory,
             onSettingsStepRow = container.settingsViewModel::stepRow,

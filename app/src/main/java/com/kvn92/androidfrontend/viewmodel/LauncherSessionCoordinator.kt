@@ -599,6 +599,10 @@ class LauncherSessionCoordinator(
         _permissionActionRequests.tryEmit(id)
     }
 
+    fun dispatchCommand(command: ControllerCommand) {
+        handleCommand(command, isRepeat = false)
+    }
+
     private fun handleCommand(command: ControllerCommand, isRepeat: Boolean = false) {
         if (_launchIgnition.value != null) {
             if (command == ControllerCommand.HOME) {

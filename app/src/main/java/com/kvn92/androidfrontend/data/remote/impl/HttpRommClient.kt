@@ -291,7 +291,8 @@ object RommJsonParser {
     fun parseRoms(
         jsonText: String,
         baseUrl: String,
-        canonicalConsoleId: String
+        canonicalConsoleId: String,
+        preferSmallCover: Boolean = true
     ): RommRomsPage {
         val root = SimpleJson.parse(jsonText)
         val total: Int?
@@ -314,7 +315,7 @@ object RommJsonParser {
 
         val parsed = rawItems.mapNotNull { entry ->
             val obj = entry as? Map<String, Any?> ?: return@mapNotNull null
-            parseSingleRomMap(obj, baseUrl, canonicalConsoleId)
+            parseSingleRomMap(obj, baseUrl, canonicalConsoleId, preferSmallCover = preferSmallCover)
         }
         return RommRomsPage(items = parsed, total = total)
     }
@@ -323,7 +324,8 @@ object RommJsonParser {
     fun parseSingleRomMap(
         obj: Map<String, Any?>,
         baseUrl: String,
-        canonicalConsoleId: String
+        canonicalConsoleId: String,
+        preferSmallCover: Boolean = true
     ): RommRomRecord? {
         val romId = obj["id"]?.toString()?.trim().orEmpty()
         if (romId.isEmpty()) return null
@@ -337,9 +339,15 @@ object RommJsonParser {
             ?: fileName.substringBeforeLast('.')
 
         val summary = obj.str("summary")?.trim().orEmpty()
-        val coverPath = obj.str("url_cover")
-            ?: obj.str("path_cover_large")
-            ?: obj.str("path_cover_small")
+        val coverPath = if (preferSmallCover) {
+            obj.str("path_cover_small")
+                ?: obj.str("path_cover_large")
+                ?: obj.str("url_cover")
+        } else {
+            obj.str("url_cover")
+                ?: obj.str("path_cover_large")
+                ?: obj.str("path_cover_small")
+        }
         val coverUrl = resolveAssetUrl(baseUrl, coverPath)
 
         val metadatum = obj.obj("metadatum")
@@ -452,6 +460,41 @@ class HttpRommClient(
     val downloadState: StateFlow<RommDownloadState> = _downloadState.asStateFlow()
 
     fun resolvedBaseUrl(): String = baseUrl
+
+    fun isRommHostUrl(url: String): Boolean {
+        val base = baseUrl.trimEnd('/')
+        if (base.isEmpty()) return false
+        if (!url.startsWith(base, ignoreCase = true)) return false
+        if (url.length == base.length) return true
+        val next = url[base.length]
+        return next == '/' || next == '?' || next == '#'
+    }
+
+    fun applyImageAuthHeaders(builder: Request.Builder) {
+        builder.header("User-Agent", USER_AGENT)
+        when (authMode) {
+            RommAuthMode.API_TOKEN -> {
+                val token = apiToken
+                if (token.isNotBlank()) {
+                    builder.header("Authorization", "Bearer $token")
+                }
+            }
+            RommAuthMode.ACCOUNT -> {
+                val oauth = oauthAccessToken
+                if (!oauth.isNullOrBlank()) {
+                    builder.header("Authorization", "Bearer $oauth")
+                } else if (username.isNotBlank() && password.isNotBlank()) {
+                    builder.header(
+                        "Authorization",
+                        RommAuthHelper.buildBasicAuthHeader(username, password)
+                    )
+                }
+            }
+        }
+    }
+
+    fun refreshAuthForInterceptor(): Boolean =
+        canAttemptOAuthFallback() && refreshOrAcquireOAuthToken()
 
     override suspend fun configure(baseUrl: String, readOnlyApiToken: String) {
         val cleanToken = readOnlyApiToken.trim()
@@ -804,7 +847,6 @@ class HttpRommClient(
 
             val cloudGamesToUpsert = LinkedHashMap<String, GameEntity>()
             val migratedLocalGames = LinkedHashMap<String, GameEntity>()
-            val coverTargets = mutableListOf<Triple<String, String, String>>() // (gameId, cacheKey, remoteCoverUrl)
 
             for ((idx, platform) in platforms.withIndex()) {
                 onProgress("Syncing ${platform.consoleInfo.name} (${idx + 1}/${platforms.size})...")
@@ -840,19 +882,8 @@ class HttpRommClient(
                         }
                     }
 
-                    val romStem = EsdeNaming.extractRomStem(remoteGame.romUri, remoteGame.title)
-                    val cachedKey = EsdeNaming.mediaCacheKey(
-                        AppStorageLayout.ESDE_MEDIA_COVERS,
-                        esdeSystem,
-                        romStem
-                    )
-                    val existingLocalBox = previousCloud?.boxArtUrl?.takeIf { ArtworkDiskCache.isLocalArtworkUri(it) }
-                        ?: diskCache.getCachedUri(cachedKey)
+                    // Store lightweight path_cover_small URL directly for fast on-demand Coil disk caching.
                     val remoteCover = remoteGame.boxArtUrl
-
-                    if (existingLocalBox == null && !remoteCover.isNullOrBlank()) {
-                        coverTargets.add(Triple(cloudId, cachedKey, remoteCover))
-                    }
 
                     val preserveStatsFromPrevious = previousCloud != null && legacyLocalUri == null
                     cloudGamesToUpsert[cloudId] = GameEntity(
@@ -860,7 +891,7 @@ class HttpRommClient(
                         consoleId = remoteGame.consoleId,
                         title = remoteGame.title,
                         romUri = remoteGame.romUri,
-                        boxArtUrl = existingLocalBox ?: remoteCover ?: previousCloud?.boxArtUrl,
+                        boxArtUrl = remoteCover ?: previousCloud?.boxArtUrl,
                         heroArtUrl = previousCloud?.heroArtUrl ?: remoteGame.heroArtUrl,
                         description = if (remoteGame.description.isNotBlank() &&
                             !remoteGame.description.startsWith("Hosted on RomM")
@@ -958,41 +989,32 @@ class HttpRommClient(
                 consoleDao.upsertAll(consoleUpdates.values.toList())
             }
 
-            var coversCached = 0
-            if (coverTargets.isNotEmpty()) {
-                onProgress("Caching ${coverTargets.size} RomM covers...")
-                coversCached = cacheCoversConcurrently(coverTargets, gameDao)
-            }
-
             preferencesDataSource.setLastRommSyncEpochMs(System.currentTimeMillis())
 
             RommSyncSummary(
                 platformsSynced = platforms.size,
                 romsSynced = cloudGamesToUpsert.size,
-                coversCached = coversCached
+                coversCached = 0
             )
         }
     }
 
-    private suspend fun cacheCoversConcurrently(
-        targets: List<Triple<String, String, String>>,
-        gameDao: GameDao
-    ): Int = coroutineScope {
-        val semaphore = Semaphore(3)
-        val cachedCount = AtomicInteger(0)
-        targets.map { (gameId, cacheKey, remoteUrl) ->
-            async(Dispatchers.IO) {
-                semaphore.withPermit {
-                    runCatching {
-                        val localUri = cacheAuthenticatedCover(remoteUrl, cacheKey)
-                        val existing = gameDao.getById(gameId)
-                        gameDao.updateArtwork(gameId, localUri, existing?.heroArtUrl)
-                        cachedCount.incrementAndGet()
-                    }
-                }
-            }
-        }.awaitAll()
-        cachedCount.get()
+    suspend fun cacheHighResCoverForRom(
+        romId: String,
+        consoleId: String,
+        fileName: String,
+        title: String
+    ): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val detail = fetchRomDetail(romId)
+            val coverUrl = detail.coverUrl ?: return@runCatching null
+            val esdeSystem = consoleCatalog.esdeFolderForConsoleId(consoleId)
+            val romStem = EsdeNaming.extractRomStem(fileName, title)
+            cacheAuthenticatedCover(
+                coverUrl,
+                EsdeNaming.mediaCacheKey(AppStorageLayout.ESDE_MEDIA_COVERS, esdeSystem, romStem)
+            )
+        }.getOrNull()
     }
 
     private suspend fun cacheAuthenticatedCover(remoteUrl: String, cacheKey: String): String {
@@ -1083,7 +1105,7 @@ class HttpRommClient(
             ?: lastPlatformMap.values.firstOrNull { it.fsSlug.equals(platformSlug, ignoreCase = true) }?.consoleInfo?.id
             ?: platformSlug.lowercase().ifEmpty { "romm" }
 
-        val parsed = RommJsonParser.parseSingleRomMap(obj, url, consoleId)
+        val parsed = RommJsonParser.parseSingleRomMap(obj, url, consoleId, preferSmallCover = false)
             ?: error("RomM game details were incomplete.")
         return RomDetail(
             romId = parsed.romId,

@@ -261,9 +261,9 @@ class UiPass4HubsAndSettingsTest {
     }
 
     @Test
-    fun rommGridConstantsMatch4x3Storefront() {
-        assertEquals(4, RommViewModel.ROMM_COLUMNS)
-        assertEquals(12, RommViewModel.ROMM_ITEMS_PER_PAGE)
+    fun rommGridConstantsMatch5x4Storefront() {
+        assertEquals(5, RommViewModel.ROMM_COLUMNS)
+        assertEquals(20, RommViewModel.ROMM_ITEMS_PER_PAGE)
     }
 
     @Test

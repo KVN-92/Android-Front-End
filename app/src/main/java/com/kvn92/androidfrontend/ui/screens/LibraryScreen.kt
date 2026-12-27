@@ -56,7 +56,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import coil.imageLoader
+import coil.request.ImageRequest
+import coil.size.Precision
 import com.kvn92.androidfrontend.core.system.MultiDiscGrouper
 import com.kvn92.androidfrontend.data.model.ConsoleDecksLayoutMath
 import com.kvn92.androidfrontend.data.model.GamePlayStatus
@@ -68,9 +72,10 @@ import com.kvn92.androidfrontend.ui.components.AlphabetFastScrollBar
 import com.kvn92.androidfrontend.ui.components.AppShortcutCard
 import com.kvn92.androidfrontend.ui.components.ConsoleCoverFlowDeck
 import com.kvn92.androidfrontend.ui.components.ConsolePlateShapes
+import com.kvn92.androidfrontend.ui.components.GAME_THUMB_TARGET_HEIGHT
+import com.kvn92.androidfrontend.ui.components.GAME_THUMB_TARGET_WIDTH
 import com.kvn92.androidfrontend.ui.components.GameBoxArtCard
 import com.kvn92.androidfrontend.ui.components.KeepListItemVisible
-import com.kvn92.androidfrontend.ui.components.LibrarySpotlightHeader
 import com.kvn92.androidfrontend.ui.components.consoleClickable
 import com.kvn92.androidfrontend.ui.theme.CollectorHudMonoFontFamily
 import com.kvn92.androidfrontend.ui.theme.ConsolePlatformPalette
@@ -79,6 +84,7 @@ import com.kvn92.androidfrontend.ui.theme.LocalConsoleTheme
 import com.kvn92.androidfrontend.ui.theme.LocalPlatformStyle
 import com.kvn92.androidfrontend.ui.theme.LocalReduceMotion
 import com.kvn92.androidfrontend.viewmodel.LibraryUiState
+import kotlinx.coroutines.delay
 import java.util.Locale
 
 @Composable
@@ -157,14 +163,14 @@ fun LibraryScreen(
             modifier = modifier
                 .fillMaxSize()
                 .padding(
-                    start = if (uiState.isInDetailView) 14.dp else 0.dp,
+                    start = if (uiState.isInDetailView) 10.dp else 0.dp,
                     end = when {
                         !uiState.isInDetailView -> 0.dp
-                        showRightBar -> 6.dp
-                        else -> 14.dp
+                        showRightBar -> 4.dp
+                        else -> 10.dp
                     },
-                    top = 8.dp,
-                    bottom = bottomPadding
+                    top = if (uiState.isInDetailView) 6.dp else 8.dp,
+                    bottom = if (uiState.isInDetailView) 6.dp else bottomPadding
                 ),
             label = "libraryFolderDepthZoom"
         ) { inDetail ->
@@ -282,6 +288,7 @@ private fun LibraryDetailContent(
     onBatchAddToCollection: (String) -> Unit,
     onOpenSupportedFiles: (String) -> Unit = {}
 ) {
+    val context = LocalContext.current
     val selectedConsole = uiState.selectedConsole
     val totalGames = uiState.gamesInConsole.size
     val totalItems = totalGames + uiState.collectionApps.size
@@ -309,49 +316,37 @@ private fun LibraryDetailContent(
         }
     }
 
-    val focusedGame = uiState.gamesInConsole.getOrNull(uiState.focusedIndex)
-    val focusedApp = if (focusedGame == null) {
-        uiState.collectionApps.getOrNull(uiState.focusedIndex - totalGames)
-    } else {
-        null
+    // Quietly prefetch next page's 20 thumbnails when idle using matching cache key params.
+    LaunchedEffect(displayPage, detailKey, totalGames) {
+        val nextPageStart = GamesGridLayoutMath.pageStartIndex(displayPage + 1)
+        if (nextPageStart >= totalGames) return@LaunchedEffect
+        delay(300L)
+        val loader = context.imageLoader
+        val end = (nextPageStart + GamesGridLayoutMath.ITEMS_PER_PAGE).coerceAtMost(totalGames)
+        for (i in nextPageStart until end) {
+            val url = uiState.gamesInConsole[i].boxArtUrl?.takeIf { it.isNotBlank() } ?: continue
+            loader.enqueue(
+                ImageRequest.Builder(context)
+                    .data(url)
+                    .size(GAME_THUMB_TARGET_WIDTH, GAME_THUMB_TARGET_HEIGHT)
+                    .precision(Precision.INEXACT)
+                    .allowRgb565(true)
+                    .build()
+            )
+        }
     }
-    val focusedDiscCount = focusedGame?.let { MultiDiscGrouper.decodeDiscs(it.discUrisJson).size.coerceAtLeast(1) } ?: 1
-    val deckShortLabel = selectedConsole?.shortName
-        ?: uiState.selectedSmartCollection?.label?.uppercase()
-        ?: uiState.selectedCustomCollection?.name?.uppercase()
-        ?: "LIBRARY"
 
     Column(
         modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(7.dp)
+        verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        // Top Spotlight Header
-        LibrarySpotlightHeader(
-            deckShortLabel = deckShortLabel,
-            consoleIdForEmblem = selectedConsole?.id ?: focusedGame?.consoleId,
-            accentColor = activeAccent,
-            secondaryAccent = activeSecondaryAccent,
-            focusedGame = focusedGame,
-            focusedAppTitle = focusedApp?.shortcut?.label,
-            focusedDiscCount = focusedDiscCount,
-            sortOption = uiState.sortOption,
-            filterOption = uiState.filterOption,
-            displayPage = displayPage,
-            totalPages = totalPages,
-            onBack = onBackToConsoles,
-            onCycleSort = onCycleSort,
-            onCycleFilter = onCycleFilter,
-            focusedGameVerification = focusedGame?.let { uiState.raVerificationByGameId[it.id] },
-            onOpenSupportedFiles = onOpenSupportedFiles
-        )
-
         if (uiState.isBatchMode && uiState.selectedBatchGameIds.isNotEmpty()) {
             LazyRow(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(8.dp))
                     .background(LauncherColors.StatusGreen.copy(alpha = 0.12f))
-                    .border(1.dp, LauncherColors.StatusGreen.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                    .border(1.dp, LauncherColors.StatusGreen.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
                     .padding(horizontal = 10.dp, vertical = 5.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -411,7 +406,7 @@ private fun LibraryDetailContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 BoxWithConstraints(
                     modifier = Modifier
@@ -436,8 +431,8 @@ private fun LibraryDetailContent(
                             )
                         }
                 ) {
-                    val spacingDp = 8f
-                    val innerPaddingDp = 5f
+                    val spacingDp = 6f
+                    val innerPaddingDp = 4f
                     val metrics = GamesGridLayoutMath.computeMetrics(
                         viewportHeightDp = maxHeight.value,
                         spacingDp = spacingDp,
@@ -467,7 +462,7 @@ private fun LibraryDetailContent(
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(vertical = innerPaddingDp.dp, horizontal = 3.dp),
+                                .padding(vertical = innerPaddingDp.dp, horizontal = 2.dp),
                             verticalArrangement = Arrangement.spacedBy(spacingDp.dp)
                         ) {
                             for (row in 0 until rows) {

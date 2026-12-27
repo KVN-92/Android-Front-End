@@ -97,6 +97,27 @@ class AppContainer(context: Context) {
         consoleCatalog = consoleCatalog,
         preferencesDataSource = preferencesDataSource
     )
+    val coilHttpClient: OkHttpClient = httpClient.newBuilder()
+        .addInterceptor { chain ->
+            val req = chain.request()
+            val urlStr = req.url.toString()
+            if (!rommClient.isRommHostUrl(urlStr) || req.header("Authorization") != null) {
+                return@addInterceptor chain.proceed(req)
+            }
+            val authedReq = req.newBuilder().apply {
+                rommClient.applyImageAuthHeaders(this)
+            }.build()
+            val firstResponse = chain.proceed(authedReq)
+            if (firstResponse.code == 401 && rommClient.refreshAuthForInterceptor()) {
+                firstResponse.close()
+                val retryReq = req.newBuilder().apply {
+                    rommClient.applyImageAuthHeaders(this)
+                }.build()
+                return@addInterceptor chain.proceed(retryReq)
+            }
+            firstResponse
+        }
+        .build()
     val retroAchievementsClient = HttpRetroAchievementsClient(
         httpClient = httpClient,
         preferencesDataSource = preferencesDataSource,
@@ -251,7 +272,10 @@ class AppContainer(context: Context) {
             romDownloadQueueManager = romDownloadQueueManager,
             artworkScraper = artworkScraper,
             appUpdateFlow = appUpdater.flowState,
-            onTriggerAppUpdate = { settingsViewModel.handleCheckOrInstallUpdate() }
+            onTriggerAppUpdate = { settingsViewModel.handleCheckOrInstallUpdate() },
+            onOpenWhatsNew = { settingsViewModel.openWhatsNew() },
+            onStartArtworkScrape = { mode -> settingsViewModel.startScrapeQueue(mode) },
+            currentVersionName = BuildConfig.VERSION_NAME
         )
     }
 
@@ -264,7 +288,8 @@ class AppContainer(context: Context) {
             shortcutDao = database.shortcutDao(),
             collectionDao = database.collectionDao(),
             preferencesDataSource = preferencesDataSource,
-            playSessionTracker = playSessionTracker
+            playSessionTracker = playSessionTracker,
+            emulatorProfileDao = database.emulatorProfileDao()
         )
     }
 

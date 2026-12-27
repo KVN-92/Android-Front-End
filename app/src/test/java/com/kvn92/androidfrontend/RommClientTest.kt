@@ -151,6 +151,30 @@ class RommClientTest {
     }
 
     @Test
+    fun prefersSmallCoverForBrowsingAndLargeForDownloads() {
+        val json = """
+            {
+              "total": 1,
+              "items": [
+                {
+                  "id": 77,
+                  "name": "Super Metroid",
+                  "fs_name": "Super Metroid.sfc",
+                  "url_cover": "/assets/covers/77_orig.png",
+                  "path_cover_large": "/assets/covers/77_large.png",
+                  "path_cover_small": "/assets/covers/77_small.png"
+                }
+              ]
+            }
+        """.trimIndent()
+        val browse = RommJsonParser.parseRoms(json, "https://romm.local", "snes", preferSmallCover = true)
+        assertEquals("https://romm.local/assets/covers/77_small.png", browse.items[0].gameItem.boxArtUrl)
+
+        val detail = RommJsonParser.parseRoms(json, "https://romm.local", "snes", preferSmallCover = false)
+        assertEquals("https://romm.local/assets/covers/77_orig.png", detail.items[0].gameItem.boxArtUrl)
+    }
+
+    @Test
     fun filterLocalLibraryIsolatesLocalGamesCountsAndStripsRemoteBuiltInLogos() {
         val catalogById = catalog.allSpecs().associate { it.info.id to it.info }
         val dbConsoles = listOf(

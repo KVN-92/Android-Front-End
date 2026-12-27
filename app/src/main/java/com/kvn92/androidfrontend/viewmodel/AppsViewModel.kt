@@ -6,10 +6,12 @@ import com.kvn92.androidfrontend.core.display.DualScreenEngine
 import com.kvn92.androidfrontend.core.input.ControllerCommand
 import com.kvn92.androidfrontend.core.input.HapticFeedbackController
 import com.kvn92.androidfrontend.core.system.AndroidSystemBridge
+import com.kvn92.androidfrontend.core.system.EmulatorPresetCatalog
 import com.kvn92.androidfrontend.core.system.InstalledAppInfo
 import com.kvn92.androidfrontend.core.system.PlaySessionTracker
 import com.kvn92.androidfrontend.data.local.LauncherPreferencesDataSource
 import com.kvn92.androidfrontend.data.local.dao.CollectionDao
+import com.kvn92.androidfrontend.data.local.dao.EmulatorProfileDao
 import com.kvn92.androidfrontend.data.local.dao.ShortcutDao
 import com.kvn92.androidfrontend.data.local.entity.CollectionItemEntity
 import com.kvn92.androidfrontend.data.local.entity.toEntity
@@ -35,14 +37,59 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 enum class AppsFilter(val label: String) {
-    ALL("All Apps"),
-    GAMES("Games Only")
+    ALL("All"),
+    GAMES("Games"),
+    EMULATORS("Emulators"),
+    PINNED("Pinned")
+}
+
+enum class AppsPaneFocus {
+    RAIL,
+    CONTENT
+}
+
+/**
+ * Pure Kotlin helper for filtering installed apps across the curved left blade categories.
+ */
+object AppsCatalogHelper {
+    fun filterApps(
+        apps: List<InstalledAppInfo>,
+        filter: AppsFilter,
+        emulatorPackages: Set<String>
+    ): List<InstalledAppInfo> {
+        val normalizedEmu = emulatorPackages.mapTo(HashSet()) { it.lowercase() }
+        val filtered = when (filter) {
+            AppsFilter.ALL -> apps
+            AppsFilter.GAMES -> apps.filter { it.shortcut.isGame }
+            AppsFilter.EMULATORS -> apps.filter { it.shortcut.packageName.lowercase() in normalizedEmu }
+            AppsFilter.PINNED -> apps.filter { it.shortcut.isPinnedToHome }
+        }
+        return filtered.sortedWith(
+            compareBy<InstalledAppInfo> { AlphabetIndex.sortTitleKey(it.shortcut.label) }
+                .thenBy { it.shortcut.label.lowercase() }
+        )
+    }
+
+    fun categoryCounts(
+        apps: List<InstalledAppInfo>,
+        emulatorPackages: Set<String>
+    ): Map<AppsFilter, Int> {
+        val normalizedEmu = emulatorPackages.mapTo(HashSet()) { it.lowercase() }
+        return mapOf(
+            AppsFilter.ALL to apps.size,
+            AppsFilter.GAMES to apps.count { it.shortcut.isGame },
+            AppsFilter.EMULATORS to apps.count { it.shortcut.packageName.lowercase() in normalizedEmu },
+            AppsFilter.PINNED to apps.count { it.shortcut.isPinnedToHome }
+        )
+    }
 }
 
 data class AppsUiState(
     val allApps: List<InstalledAppInfo> = emptyList(),
     val filteredApps: List<InstalledAppInfo> = emptyList(),
     val activeFilter: AppsFilter = AppsFilter.ALL,
+    val paneFocus: AppsPaneFocus = AppsPaneFocus.CONTENT,
+    val categoryCounts: Map<AppsFilter, Int> = emptyMap(),
     val focusedIndex: Int = 0,
     val columns: Int = AppsGridLayoutMath.COLUMNS,
     val layoutDensity: LayoutDensityPreset = LayoutDensityPreset.BALANCED,
@@ -64,15 +111,46 @@ class AppsViewModel(
     private val shortcutDao: ShortcutDao,
     private val collectionDao: CollectionDao,
     private val preferencesDataSource: LauncherPreferencesDataSource,
-    private val playSessionTracker: PlaySessionTracker
+    private val playSessionTracker: PlaySessionTracker,
+    private val emulatorProfileDao: EmulatorProfileDao? = null
 ) : ViewModel(), HubInputHandler {
 
+    private var emulatorPackages: Set<String> = EmulatorPresetCatalog.allPackageNames()
+        .mapTo(HashSet()) { it.lowercase() }
     private val _uiState = MutableStateFlow(AppsUiState())
     val uiState: StateFlow<AppsUiState> = _uiState.asStateFlow()
 
     init {
         coordinator.registerHandler(LauncherHub.APPS, this)
         refreshInstalledApps()
+
+        emulatorProfileDao?.let { dao ->
+            viewModelScope.launch {
+                dao.observeAll().collect { profiles ->
+                    val merged = HashSet<String>()
+                    EmulatorPresetCatalog.allPackageNames().forEach { merged.add(it.lowercase()) }
+                    profiles.forEach { profile ->
+                        if (profile.packageName.isNotBlank()) merged.add(profile.packageName.lowercase())
+                    }
+                    emulatorPackages = merged
+                    _uiState.update { current ->
+                        val filtered = applyFilter(current.allApps, current.activeFilter)
+                        val safeIdx = if (filtered.isNotEmpty()) current.focusedIndex.coerceIn(0, filtered.lastIndex) else 0
+                        current.copy(
+                            filteredApps = filtered,
+                            categoryCounts = AppsCatalogHelper.categoryCounts(current.allApps, emulatorPackages),
+                            focusedIndex = safeIdx,
+                            alphabetBar = buildAlphabetBar(
+                                apps = filtered,
+                                focusedIndex = safeIdx,
+                                isBarFocused = current.alphabetBar.isFocused && current.actionMenuApp == null,
+                                pulseToken = current.alphabetBar.jumpPulseToken
+                            )
+                        )
+                    }
+                }
+            }
+        }
 
         viewModelScope.launch {
             preferencesDataSource.preferencesFlow.collect { prefs ->
@@ -184,6 +262,7 @@ class AppsViewModel(
                 current.copy(
                     allApps = apps,
                     filteredApps = filtered,
+                    categoryCounts = AppsCatalogHelper.categoryCounts(apps, emulatorPackages),
                     focusedIndex = safeIndex,
                     isLoading = false,
                     actionMenuApp = updatedMenuApp,
@@ -202,10 +281,45 @@ class AppsViewModel(
     }
 
     fun selectFilter(filter: AppsFilter) {
+        val nextPane = if (applyFilter(_uiState.value.allApps, filter).isEmpty()) {
+            AppsPaneFocus.RAIL
+        } else {
+            _uiState.value.paneFocus
+        }
+        applySelectedFilter(filter, nextPane)
+    }
+
+    fun selectCategory(filter: AppsFilter, enterContent: Boolean) {
+        val filtered = applyFilter(_uiState.value.allApps, filter)
+        val nextPane = if (enterContent && filtered.isNotEmpty()) {
+            AppsPaneFocus.CONTENT
+        } else {
+            AppsPaneFocus.RAIL
+        }
+        if (enterContent && filtered.isNotEmpty()) haptics.confirm() else haptics.tick()
+        _uiState.update { current ->
+            current.copy(
+                activeFilter = filter,
+                paneFocus = nextPane,
+                filteredApps = filtered,
+                focusedIndex = 0,
+                alphabetBar = buildAlphabetBar(
+                    apps = filtered,
+                    focusedIndex = 0,
+                    isBarFocused = false,
+                    pulseToken = current.alphabetBar.jumpPulseToken
+                )
+            )
+        }
+        publishCurrentFocus()
+    }
+
+    private fun applySelectedFilter(filter: AppsFilter, paneFocus: AppsPaneFocus) {
         _uiState.update { current ->
             val filtered = applyFilter(current.allApps, filter)
             current.copy(
                 activeFilter = filter,
+                paneFocus = if (filtered.isEmpty()) AppsPaneFocus.RAIL else paneFocus,
                 filteredApps = filtered,
                 focusedIndex = 0,
                 alphabetBar = buildAlphabetBar(
@@ -336,6 +450,11 @@ class AppsViewModel(
             setAlphabetBarFocused(false)
             return true
         }
+        if (state.paneFocus == AppsPaneFocus.CONTENT) {
+            _uiState.update { it.copy(paneFocus = AppsPaneFocus.RAIL) }
+            haptics.tick()
+            return true
+        }
         return false
     }
 
@@ -346,9 +465,18 @@ class AppsViewModel(
             handleActionMenuCommand(command, state, menuApp)
             return
         }
+        if (state.paneFocus == AppsPaneFocus.RAIL) {
+            handleRailCommand(state, command)
+            return
+        }
         val count = state.filteredApps.size
         if (count == 0) {
-            if (command != ControllerCommand.CONFIRM) haptics.boundaryThud()
+            if (command == ControllerCommand.MOVE_LEFT) {
+                _uiState.update { it.copy(paneFocus = AppsPaneFocus.RAIL) }
+                haptics.tick()
+            } else if (command != ControllerCommand.CONFIRM) {
+                haptics.boundaryThud()
+            }
             return
         }
 
@@ -370,7 +498,14 @@ class AppsViewModel(
         val cols = state.columns.coerceAtLeast(1)
         val idx = state.focusedIndex
         when (command) {
-            ControllerCommand.MOVE_LEFT -> moveTo(idx - 1, count)
+            ControllerCommand.MOVE_LEFT -> {
+                if (idx % cols == 0) {
+                    _uiState.update { it.copy(paneFocus = AppsPaneFocus.RAIL) }
+                    haptics.tick()
+                } else {
+                    moveTo(idx - 1, count)
+                }
+            }
             ControllerCommand.MOVE_RIGHT -> {
                 val inRightmostSlot = (idx % cols == cols - 1) || (idx == count - 1)
                 if (inRightmostSlot && state.alphabetBar.showLetters) {
@@ -387,6 +522,35 @@ class AppsViewModel(
                 haptics.confirm()
                 launchApp(app)
             }
+            else -> Unit
+        }
+    }
+
+    private fun handleRailCommand(state: AppsUiState, command: ControllerCommand) {
+        val categories = AppsFilter.entries
+        val curIdx = categories.indexOf(state.activeFilter).coerceAtLeast(0)
+        when (command) {
+            ControllerCommand.MOVE_UP -> {
+                if (curIdx <= 0) haptics.boundaryThud() else {
+                    applySelectedFilter(categories[curIdx - 1], AppsPaneFocus.RAIL)
+                }
+            }
+            ControllerCommand.MOVE_DOWN -> {
+                if (curIdx >= categories.lastIndex) haptics.boundaryThud() else {
+                    applySelectedFilter(categories[curIdx + 1], AppsPaneFocus.RAIL)
+                }
+            }
+            ControllerCommand.MOVE_RIGHT,
+            ControllerCommand.CONFIRM -> {
+                if (state.filteredApps.isNotEmpty()) {
+                    _uiState.update { it.copy(paneFocus = AppsPaneFocus.CONTENT) }
+                    haptics.confirm()
+                    publishCurrentFocus()
+                } else {
+                    haptics.boundaryThud()
+                }
+            }
+            ControllerCommand.MOVE_LEFT -> haptics.boundaryThud()
             else -> Unit
         }
     }
@@ -503,8 +667,8 @@ class AppsViewModel(
             ControllerCommand.RIGHT_STICK_DOWN -> onDirectionOrConfirm(ControllerCommand.MOVE_DOWN)
             ControllerCommand.RIGHT_STICK_LEFT -> onDirectionOrConfirm(ControllerCommand.MOVE_LEFT)
             ControllerCommand.RIGHT_STICK_RIGHT -> onDirectionOrConfirm(ControllerCommand.MOVE_RIGHT)
-            ControllerCommand.PREV_HUB -> selectFilter(AppsFilter.ALL)
-            ControllerCommand.NEXT_HUB -> selectFilter(AppsFilter.GAMES)
+            ControllerCommand.PREV_HUB -> cycleFilter(forward = false)
+            ControllerCommand.NEXT_HUB -> cycleFilter(forward = true)
             ControllerCommand.TRIGGER_L2 -> {
                 if (state.alphabetBar.showLetters) {
                     stepAlphabetLetter(forward = false, pulseBubble = true)
@@ -522,8 +686,10 @@ class AppsViewModel(
             ControllerCommand.LEFT_STICK_CLICK -> coordinator.requestOpenSearch()
             ControllerCommand.RIGHT_STICK_CLICK -> jumpTo((count - 1).coerceAtLeast(0), count)
             ControllerCommand.ACTION_X -> {
-                val app = state.filteredApps.getOrNull(state.focusedIndex) ?: return
-                openAppActionMenu(app)
+                if (state.paneFocus == AppsPaneFocus.CONTENT) {
+                    val app = state.filteredApps.getOrNull(state.focusedIndex) ?: return
+                    openAppActionMenu(app)
+                }
             }
             ControllerCommand.ACTION_Y -> {
                 haptics.confirm()
@@ -534,19 +700,29 @@ class AppsViewModel(
         }
     }
 
+    private fun cycleFilter(forward: Boolean) {
+        val entries = AppsFilter.entries
+        val cur = entries.indexOf(_uiState.value.activeFilter).coerceAtLeast(0)
+        val next = entries[(cur + if (forward) 1 else -1 + entries.size) % entries.size]
+        selectFilter(next)
+        coordinator.postMessage(next.label)
+    }
+
     private fun jumpTo(target: Int, count: Int) {
         if (count == 0 || target == _uiState.value.focusedIndex) {
             haptics.boundaryThud()
             return
         }
         _uiState.update { current ->
+            val focusedTitle = current.filteredApps.getOrNull(target)?.shortcut?.label
             current.copy(
                 focusedIndex = target,
-                alphabetBar = buildAlphabetBar(
-                    apps = current.filteredApps,
+                alphabetBar = AlphabetIndex.withUpdatedFocus(
+                    current = current.alphabetBar,
+                    focusedTitle = focusedTitle,
                     focusedIndex = target,
-                    isBarFocused = current.alphabetBar.isFocused,
-                    pulseToken = current.alphabetBar.jumpPulseToken
+                    totalCount = current.filteredApps.size,
+                    isBarFocused = current.alphabetBar.isFocused
                 )
             )
         }
@@ -558,12 +734,14 @@ class AppsViewModel(
         val app = _uiState.value.filteredApps.getOrNull(index) ?: return
         _uiState.update { current ->
             current.copy(
+                paneFocus = AppsPaneFocus.CONTENT,
                 focusedIndex = index,
-                alphabetBar = buildAlphabetBar(
-                    apps = current.filteredApps,
+                alphabetBar = AlphabetIndex.withUpdatedFocus(
+                    current = current.alphabetBar,
+                    focusedTitle = app.shortcut.label,
                     focusedIndex = index,
-                    isBarFocused = false,
-                    pulseToken = current.alphabetBar.jumpPulseToken
+                    totalCount = current.filteredApps.size,
+                    isBarFocused = false
                 )
             )
         }
@@ -623,13 +801,15 @@ class AppsViewModel(
             return
         }
         _uiState.update { current ->
+            val focusedTitle = current.filteredApps.getOrNull(target)?.shortcut?.label
             current.copy(
                 focusedIndex = target,
-                alphabetBar = buildAlphabetBar(
-                    apps = current.filteredApps,
+                alphabetBar = AlphabetIndex.withUpdatedFocus(
+                    current = current.alphabetBar,
+                    focusedTitle = focusedTitle,
                     focusedIndex = target,
-                    isBarFocused = current.alphabetBar.isFocused,
-                    pulseToken = current.alphabetBar.jumpPulseToken
+                    totalCount = current.filteredApps.size,
+                    isBarFocused = current.alphabetBar.isFocused
                 )
             )
         }
@@ -658,13 +838,16 @@ class AppsViewModel(
         }
         val nextPulse = if (pulseBubble) state.alphabetBar.jumpPulseToken + 1 else state.alphabetBar.jumpPulseToken
         _uiState.update { current ->
+            val focusedTitle = current.filteredApps.getOrNull(next.second)?.shortcut?.label
             current.copy(
                 focusedIndex = next.second,
-                alphabetBar = buildAlphabetBar(
-                    apps = current.filteredApps,
+                alphabetBar = AlphabetIndex.withUpdatedFocus(
+                    current = current.alphabetBar,
+                    focusedTitle = focusedTitle,
                     focusedIndex = next.second,
+                    totalCount = current.filteredApps.size,
                     isBarFocused = current.alphabetBar.isFocused,
-                    pulseToken = nextPulse
+                    jumpPulseToken = nextPulse
                 )
             )
         }
@@ -686,16 +869,8 @@ class AppsViewModel(
         jumpPulseToken = pulseToken
     )
 
-    private fun applyFilter(apps: List<InstalledAppInfo>, filter: AppsFilter): List<InstalledAppInfo> {
-        val filtered = when (filter) {
-            AppsFilter.ALL -> apps
-            AppsFilter.GAMES -> apps.filter { it.shortcut.isGame }
-        }
-        return filtered.sortedWith(
-            compareBy<InstalledAppInfo> { AlphabetIndex.sortTitleKey(it.shortcut.label) }
-                .thenBy { it.shortcut.label.lowercase() }
-        )
-    }
+    private fun applyFilter(apps: List<InstalledAppInfo>, filter: AppsFilter): List<InstalledAppInfo> =
+        AppsCatalogHelper.filterApps(apps, filter, emulatorPackages)
 
     private fun publishCurrentFocus() {
         val state = _uiState.value
@@ -717,7 +892,12 @@ class AppsViewModel(
                 FocusedItemPreview(
                     hub = LauncherHub.APPS,
                     title = "Apps",
-                    subtitle = if (state.activeFilter == AppsFilter.GAMES) "No games flagged" else "No launchable apps",
+                    subtitle = when (state.activeFilter) {
+                        AppsFilter.ALL -> "No launchable apps"
+                        AppsFilter.GAMES -> "No games flagged"
+                        AppsFilter.EMULATORS -> "No emulators installed"
+                        AppsFilter.PINNED -> "No pinned apps"
+                    },
                     description = "Installed Android apps appear here and launch directly from the launcher.",
                     badgeText = "APPS"
                 )

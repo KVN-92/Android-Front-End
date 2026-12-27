@@ -1904,15 +1904,15 @@ class LibraryViewModel(
         val state = _uiState.value
         val game = state.gamesInConsole.getOrNull(index) ?: return
         _uiState.update { current ->
+            val totalCount = current.gamesInConsole.size + current.collectionApps.size
             current.copy(
                 focusedIndex = index,
-                alphabetBar = buildDetailAlphabetBar(
-                    games = current.gamesInConsole,
-                    apps = current.collectionApps,
+                alphabetBar = AlphabetIndex.withUpdatedFocus(
+                    current = current.alphabetBar,
+                    focusedTitle = game.displayTitle,
                     focusedIndex = index,
-                    sort = current.sortOption,
-                    isBarFocused = false,
-                    pulseToken = current.alphabetBar.jumpPulseToken
+                    totalCount = totalCount,
+                    isBarFocused = false
                 )
             )
         }
@@ -1929,15 +1929,15 @@ class LibraryViewModel(
         val app = state.collectionApps.getOrNull(index) ?: return
         val targetIdx = state.gamesInConsole.size + index
         _uiState.update { current ->
+            val totalCount = current.gamesInConsole.size + current.collectionApps.size
             current.copy(
                 focusedIndex = targetIdx,
-                alphabetBar = buildDetailAlphabetBar(
-                    games = current.gamesInConsole,
-                    apps = current.collectionApps,
+                alphabetBar = AlphabetIndex.withUpdatedFocus(
+                    current = current.alphabetBar,
+                    focusedTitle = app.shortcut.label,
                     focusedIndex = targetIdx,
-                    sort = current.sortOption,
-                    isBarFocused = false,
-                    pulseToken = current.alphabetBar.jumpPulseToken
+                    totalCount = totalCount,
+                    isBarFocused = false
                 )
             )
         }
@@ -2533,15 +2533,18 @@ class LibraryViewModel(
         val target = state.alphabetBar.firstIndexByBucket[bucket] ?: return
         val nextPulse = state.alphabetBar.jumpPulseToken + 1
         _uiState.update { current ->
+            val totalCount = current.gamesInConsole.size + current.collectionApps.size
+            val focusedTitle = current.gamesInConsole.getOrNull(target)?.displayTitle
+                ?: current.collectionApps.getOrNull(target - current.gamesInConsole.size)?.shortcut?.label
             current.copy(
                 focusedIndex = target,
-                alphabetBar = buildDetailAlphabetBar(
-                    games = current.gamesInConsole,
-                    apps = current.collectionApps,
+                alphabetBar = AlphabetIndex.withUpdatedFocus(
+                    current = current.alphabetBar,
+                    focusedTitle = focusedTitle,
                     focusedIndex = target,
-                    sort = current.sortOption,
+                    totalCount = totalCount,
                     isBarFocused = current.alphabetBar.isFocused,
-                    pulseToken = nextPulse
+                    jumpPulseToken = nextPulse
                 )
             )
         }
@@ -2590,15 +2593,18 @@ class LibraryViewModel(
         }
         val nextPulse = if (pulseBubble) state.alphabetBar.jumpPulseToken + 1 else state.alphabetBar.jumpPulseToken
         _uiState.update { current ->
+            val totalCount = current.gamesInConsole.size + current.collectionApps.size
+            val focusedTitle = current.gamesInConsole.getOrNull(next.second)?.displayTitle
+                ?: current.collectionApps.getOrNull(next.second - current.gamesInConsole.size)?.shortcut?.label
             current.copy(
                 focusedIndex = next.second,
-                alphabetBar = buildDetailAlphabetBar(
-                    games = current.gamesInConsole,
-                    apps = current.collectionApps,
+                alphabetBar = AlphabetIndex.withUpdatedFocus(
+                    current = current.alphabetBar,
+                    focusedTitle = focusedTitle,
                     focusedIndex = next.second,
-                    sort = current.sortOption,
+                    totalCount = totalCount,
                     isBarFocused = current.alphabetBar.isFocused,
-                    pulseToken = nextPulse
+                    jumpPulseToken = nextPulse
                 )
             )
         }
@@ -2685,16 +2691,16 @@ class LibraryViewModel(
             return
         }
         _uiState.update { current ->
+            val focusedTitle = current.gamesInConsole.getOrNull(target)?.displayTitle
+                ?: current.collectionApps.getOrNull(target - current.gamesInConsole.size)?.shortcut?.label
             current.copy(
                 focusedIndex = target,
                 alphabetBar = if (current.isInDetailView) {
-                    buildDetailAlphabetBar(
-                        games = current.gamesInConsole,
-                        apps = current.collectionApps,
+                    AlphabetIndex.withUpdatedFocus(
+                        current = current.alphabetBar,
+                        focusedTitle = focusedTitle,
                         focusedIndex = target,
-                        sort = current.sortOption,
-                        isBarFocused = current.alphabetBar.isFocused,
-                        pulseToken = current.alphabetBar.jumpPulseToken
+                        totalCount = count
                     )
                 } else {
                     current.alphabetBar
@@ -2711,16 +2717,16 @@ class LibraryViewModel(
             return
         }
         _uiState.update { current ->
+            val focusedTitle = current.gamesInConsole.getOrNull(target)?.displayTitle
+                ?: current.collectionApps.getOrNull(target - current.gamesInConsole.size)?.shortcut?.label
             current.copy(
                 focusedIndex = target,
                 alphabetBar = if (current.isInDetailView) {
-                    buildDetailAlphabetBar(
-                        games = current.gamesInConsole,
-                        apps = current.collectionApps,
+                    AlphabetIndex.withUpdatedFocus(
+                        current = current.alphabetBar,
+                        focusedTitle = focusedTitle,
                         focusedIndex = target,
-                        sort = current.sortOption,
-                        isBarFocused = current.alphabetBar.isFocused,
-                        pulseToken = current.alphabetBar.jumpPulseToken
+                        totalCount = count
                     )
                 } else {
                     current.alphabetBar

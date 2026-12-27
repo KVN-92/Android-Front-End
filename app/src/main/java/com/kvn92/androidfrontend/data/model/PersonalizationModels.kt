@@ -206,11 +206,11 @@ data class AppsGridMetrics(
 )
 
 /**
- * Pure Kotlin layout calculator for the Apps 5x3 scaling grid (testable on JVM).
+ * Pure Kotlin layout calculator for the Apps 5x4 scaling grid (testable on JVM).
  */
 object AppsGridLayoutMath {
     const val COLUMNS = 5
-    const val VISIBLE_ROWS = 3
+    const val VISIBLE_ROWS = 4
     const val ITEMS_PER_PAGE = COLUMNS * VISIBLE_ROWS
 
     fun pageForIndex(index: Int): Int =
@@ -229,9 +229,9 @@ object AppsGridLayoutMath {
     ): AppsGridMetrics {
         val rawTileHeight =
             (viewportHeightDp - innerPaddingDp * 2f - spacingDp * (VISIBLE_ROWS - 1)) / VISIBLE_ROWS
-        val tileHeightDp = rawTileHeight.coerceAtLeast(52f)
-        val iconBoxDp = (tileHeightDp * 0.46f).coerceIn(30f, 64f)
-        val iconDp = iconBoxDp * 0.84f
+        val tileHeightDp = rawTileHeight.coerceAtLeast(50f)
+        val iconBoxDp = (tileHeightDp * 0.48f).coerceIn(26f, 56f)
+        val iconDp = iconBoxDp * 0.86f
         return AppsGridMetrics(
             columns = COLUMNS,
             visibleRows = VISIBLE_ROWS,
@@ -243,7 +243,7 @@ object AppsGridLayoutMath {
 }
 
 /**
- * Computed sizing metrics ensuring the Games detail view displays a full 4x3 grid with zero cut-off rows.
+ * Computed sizing metrics ensuring the Games detail view displays a full 5x4 grid with zero cut-off rows.
  */
 data class GamesGridMetrics(
     val columns: Int,
@@ -254,11 +254,11 @@ data class GamesGridMetrics(
 )
 
 /**
- * Pure Kotlin layout calculator for the Games 4x3 paged scaling grid (testable on JVM).
+ * Pure Kotlin layout calculator for the Games 5x4 paged scaling grid (testable on JVM).
  */
 object GamesGridLayoutMath {
-    const val COLUMNS = 4
-    const val VISIBLE_ROWS = 3
+    const val COLUMNS = 5
+    const val VISIBLE_ROWS = 4
     const val ITEMS_PER_PAGE = COLUMNS * VISIBLE_ROWS
 
     fun pageForIndex(index: Int): Int =
@@ -278,9 +278,9 @@ object GamesGridLayoutMath {
     ): GamesGridMetrics {
         val rawTileHeight =
             (viewportHeightDp - innerPaddingDp * 2f - spacingDp * (VISIBLE_ROWS - 1)) / VISIBLE_ROWS
-        val tileHeightDp = rawTileHeight.coerceAtLeast(78f)
+        val tileHeightDp = rawTileHeight.coerceAtLeast(56f)
         val safeFooter = footerHeightDp.coerceAtMost(tileHeightDp * 0.42f)
-        val artHeightDp = (tileHeightDp - safeFooter).coerceAtLeast(40f)
+        val artHeightDp = (tileHeightDp - safeFooter).coerceAtLeast(36f)
         return GamesGridMetrics(
             columns = COLUMNS,
             visibleRows = VISIBLE_ROWS,

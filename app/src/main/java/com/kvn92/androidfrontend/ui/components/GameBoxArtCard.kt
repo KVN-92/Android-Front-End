@@ -29,6 +29,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,6 +40,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -46,6 +48,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Precision
 import com.kvn92.androidfrontend.data.model.ConsoleMediaFormat
 import com.kvn92.androidfrontend.data.model.DownloadQueueItem
 import com.kvn92.androidfrontend.data.model.DownloadQueueStatus
@@ -56,10 +60,13 @@ import com.kvn92.androidfrontend.ui.theme.ConsolePlatformPalette
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
 import com.kvn92.androidfrontend.ui.theme.LocalConsoleTheme
 
+internal const val GAME_THUMB_TARGET_WIDTH = 280
+internal const val GAME_THUMB_TARGET_HEIGHT = 360
+
 /**
- * Refined Physical Collector Case for the 4x3 Games Grid.
- * Keeps unfocused cards pure artwork (zero text footers) with uncropped covers,
- * stylized cartridge / optical disc / game-card fallbacks, and at most 4 corner pips.
+ * Refined Physical Collector Case for the 5x4 Games Grid.
+ * Performs a single downsampled RGB_565 uncropped Fit decode over a dark platform-tinted surface
+ * with slimmer corner badges for 20-card density.
  */
 @Composable
 fun GameBoxArtCard(
@@ -79,6 +86,7 @@ fun GameBoxArtCard(
     downloadQueueItem: DownloadQueueItem? = null,
     isInstalledLocally: Boolean = false
 ) {
+    val context = LocalContext.current
     val style = ConsolePlatformPalette.forConsoleId(game.consoleId)
     val theme = LocalConsoleTheme.current
     val mediaFormat = ConsoleMediaFormat.forConsoleId(game.consoleId)
@@ -89,7 +97,7 @@ fun GameBoxArtCard(
         focused = focused || isBatchSelected,
         onClick = onClick,
         modifier = modifier,
-        cornerRadius = 11.dp,
+        cornerRadius = 8.dp,
         accentColor = if (isBatchSelected) LauncherColors.StatusGreen else style.primaryAccent,
         surfaceColor = theme.surface
     ) {
@@ -100,9 +108,9 @@ fun GameBoxArtCard(
                 .background(
                     Brush.linearGradient(
                         colors = listOf(
-                            style.primaryAccent.copy(alpha = 0.20f),
+                            style.primaryAccent.copy(alpha = 0.22f),
                             theme.backgroundElevated,
-                            style.secondaryAccent.copy(alpha = 0.16f)
+                            style.secondaryAccent.copy(alpha = 0.14f)
                         )
                     )
                 )
@@ -112,30 +120,25 @@ fun GameBoxArtCard(
                     .fillMaxSize()
                     .graphicsLayer { alpha = if (game.isStorageOffline) 0.48f else 1f }
             ) {
-                if (!game.boxArtUrl.isNullOrBlank()) {
-                    // Ambient muted bleed behind uncropped box art so wide/square/tall shapes never chop logos
+                val boxArtUrl = game.boxArtUrl
+                if (!boxArtUrl.isNullOrBlank()) {
+                    val artRequest = remember(boxArtUrl, context) {
+                        ImageRequest.Builder(context)
+                            .data(boxArtUrl)
+                            .size(GAME_THUMB_TARGET_WIDTH, GAME_THUMB_TARGET_HEIGHT)
+                            .precision(Precision.INEXACT)
+                            .allowRgb565(true)
+                            .build()
+                    }
                     AsyncImage(
-                        model = game.boxArtUrl,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer { alpha = 0.20f }
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(Color.Black.copy(alpha = 0.36f))
-                    )
-                    AsyncImage(
-                        model = game.boxArtUrl,
+                        model = artRequest,
                         contentDescription = labelTitle,
                         contentScale = ContentScale.Fit,
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(
-                                start = if (mediaFormat == ConsoleMediaFormat.OPTICAL_DISC) 6.dp else 3.dp,
-                                top = if (mediaFormat == ConsoleMediaFormat.OPTICAL_DISC) 3.dp else 5.dp,
+                                start = if (mediaFormat == ConsoleMediaFormat.OPTICAL_DISC) 5.dp else 3.dp,
+                                top = if (mediaFormat == ConsoleMediaFormat.OPTICAL_DISC) 3.dp else 4.dp,
                                 end = 3.dp,
                                 bottom = 3.dp
                             )
@@ -161,7 +164,7 @@ fun GameBoxArtCard(
                 ) {
                     Box(
                         modifier = Modifier
-                            .width(3.dp)
+                            .width(2.5.dp)
                             .fillMaxHeight()
                             .background(Color.White.copy(alpha = 0.14f))
                     )
@@ -169,7 +172,7 @@ fun GameBoxArtCard(
                         modifier = Modifier
                             .width(1.dp)
                             .fillMaxHeight()
-                            .background(Color.Black.copy(alpha = 0.50f))
+                            .background(Color.Black.copy(alpha = 0.48f))
                     )
                 }
             } else {
@@ -177,12 +180,12 @@ fun GameBoxArtCard(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .fillMaxWidth()
-                        .height(2.dp)
+                        .height(1.5.dp)
                         .background(
                             Brush.horizontalGradient(
                                 colors = listOf(
                                     Color.Transparent,
-                                    theme.glassRimLight.copy(alpha = 0.65f),
+                                    theme.glassRimLight.copy(alpha = 0.60f),
                                     Color.Transparent
                                 )
                             )
@@ -194,7 +197,7 @@ fun GameBoxArtCard(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .border(0.75.dp, theme.glassRimLight.copy(alpha = 0.42f), RoundedCornerShape(11.dp))
+                    .border(0.75.dp, theme.glassRimLight.copy(alpha = 0.38f), RoundedCornerShape(8.dp))
             )
 
             // Corner 1 — Top-Left: Download status, On Device check, SD Offline, or Cloud pip
@@ -205,7 +208,7 @@ fun GameBoxArtCard(
                         tint = LauncherColors.FocusCyan,
                         modifier = Modifier
                             .align(Alignment.TopStart)
-                            .padding(5.dp)
+                            .padding(3.5.dp)
                     )
                 }
                 downloadQueueItem?.status == DownloadQueueStatus.QUEUED -> {
@@ -214,7 +217,7 @@ fun GameBoxArtCard(
                         tint = LauncherColors.FocusCyan,
                         modifier = Modifier
                             .align(Alignment.TopStart)
-                            .padding(5.dp)
+                            .padding(3.5.dp)
                     )
                 }
                 downloadQueueItem?.status == DownloadQueueStatus.PAUSED -> {
@@ -223,7 +226,7 @@ fun GameBoxArtCard(
                         tint = LauncherColors.AccentAmber,
                         modifier = Modifier
                             .align(Alignment.TopStart)
-                            .padding(5.dp)
+                            .padding(3.5.dp)
                     )
                 }
                 downloadQueueItem?.status == DownloadQueueStatus.FAILED -> {
@@ -232,7 +235,7 @@ fun GameBoxArtCard(
                         tint = LauncherColors.AccentAmber,
                         modifier = Modifier
                             .align(Alignment.TopStart)
-                            .padding(5.dp)
+                            .padding(3.5.dp)
                     )
                 }
                 isInstalledLocally || downloadQueueItem?.status == DownloadQueueStatus.COMPLETED -> {
@@ -242,7 +245,7 @@ fun GameBoxArtCard(
                         tint = LauncherColors.StatusGreen,
                         modifier = Modifier
                             .align(Alignment.TopStart)
-                            .padding(5.dp)
+                            .padding(3.5.dp)
                     )
                 }
                 game.isStorageOffline || isCloud -> {
@@ -252,7 +255,7 @@ fun GameBoxArtCard(
                         tint = if (game.isStorageOffline) LauncherColors.AccentAmber else LauncherColors.FocusCyan,
                         modifier = Modifier
                             .align(Alignment.TopStart)
-                            .padding(5.dp)
+                            .padding(3.5.dp)
                     )
                 }
             }
@@ -262,8 +265,8 @@ fun GameBoxArtCard(
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(5.dp)
-                        .size(20.dp)
+                        .padding(3.5.dp)
+                        .size(17.dp)
                         .clip(ConsolePlateShapes.Badge)
                         .background(if (isBatchSelected) LauncherColors.StatusGreen else Color.Black.copy(alpha = 0.72f))
                         .border(1.dp, if (isBatchSelected) LauncherColors.StatusGreen else theme.glassBorder, ConsolePlateShapes.Badge),
@@ -274,7 +277,7 @@ fun GameBoxArtCard(
                             imageVector = Icons.Rounded.Check,
                             contentDescription = "Selected",
                             tint = theme.background,
-                            modifier = Modifier.size(12.dp)
+                            modifier = Modifier.size(11.dp)
                         )
                     }
                 }
@@ -285,7 +288,7 @@ fun GameBoxArtCard(
                     tint = LauncherColors.AccentAmber,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(5.dp)
+                        .padding(3.5.dp)
                 )
             }
 
@@ -294,8 +297,8 @@ fun GameBoxArtCard(
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
-                        .padding(5.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        .padding(3.5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (!consoleBadgeText.isNullOrBlank()) {
@@ -303,15 +306,15 @@ fun GameBoxArtCard(
                             modifier = Modifier
                                 .clip(ConsolePlateShapes.Badge)
                                 .background(Color.Black.copy(alpha = 0.80f))
-                                .border(0.8.dp, style.primaryAccent.copy(alpha = 0.72f), ConsolePlateShapes.Badge)
-                                .padding(horizontal = 5.dp, vertical = 1.5.dp)
+                                .border(0.75.dp, style.primaryAccent.copy(alpha = 0.72f), ConsolePlateShapes.Badge)
+                                .padding(horizontal = 3.5.dp, vertical = 1.dp)
                         ) {
                             Text(
                                 text = consoleBadgeText,
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 8.sp,
+                                    fontSize = 7.5.sp,
                                     fontWeight = FontWeight.ExtraBold,
-                                    letterSpacing = 0.4.sp
+                                    letterSpacing = 0.3.sp
                                 ),
                                 color = style.primaryAccent,
                                 maxLines = 1
@@ -323,8 +326,8 @@ fun GameBoxArtCard(
                             modifier = Modifier
                                 .clip(ConsolePlateShapes.Badge)
                                 .background(Color.Black.copy(alpha = 0.74f))
-                                .border(0.8.dp, style.primaryAccent.copy(alpha = 0.65f), ConsolePlateShapes.Badge)
-                                .padding(horizontal = 5.dp, vertical = 2.dp),
+                                .border(0.75.dp, style.primaryAccent.copy(alpha = 0.65f), ConsolePlateShapes.Badge)
+                                .padding(horizontal = 3.5.dp, vertical = 1.dp),
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -332,11 +335,11 @@ fun GameBoxArtCard(
                                 imageVector = Icons.Rounded.Album,
                                 contentDescription = "Multi-disc",
                                 tint = style.primaryAccent,
-                                modifier = Modifier.size(10.dp)
+                                modifier = Modifier.size(9.dp)
                             )
                             Text(
                                 text = "$discCount",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 7.5.sp, fontWeight = FontWeight.Bold),
                                 color = style.primaryAccent,
                                 maxLines = 1
                             )
@@ -354,7 +357,7 @@ fun GameBoxArtCard(
                         tint = LauncherColors.StatusGreen,
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
-                            .padding(5.dp)
+                            .padding(3.5.dp)
                     )
                 }
                 raVerificationStatus == RaHashVerificationStatus.MISMATCH -> {
@@ -364,7 +367,7 @@ fun GameBoxArtCard(
                         tint = LauncherColors.AccentAmber,
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
-                            .padding(5.dp)
+                            .padding(3.5.dp)
                     )
                 }
                 hasRetroAchievements || raVerificationStatus == RaHashVerificationStatus.SET_MATCHED_BY_TITLE -> {
@@ -374,7 +377,7 @@ fun GameBoxArtCard(
                         tint = LauncherColors.AccentAmber,
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
-                            .padding(5.dp)
+                            .padding(3.5.dp)
                     )
                 }
             }
@@ -403,14 +406,14 @@ private fun CornerTextBadge(
         modifier = modifier
             .clip(ConsolePlateShapes.Badge)
             .background(Color.Black.copy(alpha = 0.78f))
-            .border(0.8.dp, tint.copy(alpha = 0.72f), ConsolePlateShapes.Badge)
-            .padding(horizontal = 5.dp, vertical = 1.5.dp)
+            .border(0.75.dp, tint.copy(alpha = 0.72f), ConsolePlateShapes.Badge)
+            .padding(horizontal = 4.dp, vertical = 1.dp)
     ) {
         Text(
             text = text,
             style = MaterialTheme.typography.labelSmall.copy(
                 fontFamily = CollectorHudMonoFontFamily,
-                fontSize = 8.sp,
+                fontSize = 7.5.sp,
                 fontWeight = FontWeight.Bold
             ),
             color = tint,
@@ -428,17 +431,17 @@ private fun CornerIconPip(
 ) {
     Box(
         modifier = modifier
-            .size(19.dp)
+            .size(16.dp)
             .clip(ConsolePlateShapes.Badge)
             .background(Color.Black.copy(alpha = 0.72f))
-            .border(0.8.dp, tint.copy(alpha = 0.68f), ConsolePlateShapes.Badge),
+            .border(0.75.dp, tint.copy(alpha = 0.68f), ConsolePlateShapes.Badge),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
             tint = tint,
-            modifier = Modifier.size(11.dp)
+            modifier = Modifier.size(9.5.dp)
         )
     }
 }

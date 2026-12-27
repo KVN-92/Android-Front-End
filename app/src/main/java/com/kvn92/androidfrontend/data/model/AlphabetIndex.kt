@@ -104,6 +104,39 @@ object AlphabetIndex {
         )
     }
 
+    /**
+     * Updates active bucket, scroll progress, and focus state in O(1) without rescanning titles.
+     */
+    fun withUpdatedFocus(
+        current: AlphabetBarState,
+        focusedTitle: String?,
+        focusedIndex: Int,
+        totalCount: Int,
+        isBarFocused: Boolean = current.isFocused,
+        jumpPulseToken: Int = current.jumpPulseToken
+    ): AlphabetBarState {
+        if (!current.visible || totalCount <= 0) {
+            return current.copy(isFocused = false, jumpPulseToken = jumpPulseToken)
+        }
+        val safeFocus = focusedIndex.coerceIn(0, totalCount - 1)
+        val activeBucket = if (current.showLetters && focusedTitle != null) {
+            bucketForTitle(focusedTitle)
+        } else {
+            current.activeBucket
+        }
+        val scrollProgress = if (totalCount <= 1) {
+            0f
+        } else {
+            (safeFocus.toFloat() / (totalCount - 1).toFloat()).coerceIn(0f, 1f)
+        }
+        return current.copy(
+            isFocused = isBarFocused && current.showLetters,
+            activeBucket = activeBucket,
+            scrollProgress = scrollProgress,
+            jumpPulseToken = jumpPulseToken
+        )
+    }
+
     fun nextAvailableBucketIndex(
         firstIndexByBucket: Map<Char, Int>,
         currentBucket: Char,

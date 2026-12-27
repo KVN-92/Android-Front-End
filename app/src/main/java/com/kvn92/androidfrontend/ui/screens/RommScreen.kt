@@ -50,25 +50,26 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.imageLoader
+import coil.request.ImageRequest
+import coil.size.Precision
 import com.kvn92.androidfrontend.data.model.DownloadQueueItem
-import com.kvn92.androidfrontend.data.model.DownloadQueueStatus
 import com.kvn92.androidfrontend.data.model.GamesGridLayoutMath
 import com.kvn92.androidfrontend.data.model.LauncherHub
 import com.kvn92.androidfrontend.data.model.LibraryDeckItem
-import com.kvn92.androidfrontend.data.model.LibraryFilterOption
-import com.kvn92.androidfrontend.data.model.LibrarySortOption
 import com.kvn92.androidfrontend.data.model.RommAuthMode
 import com.kvn92.androidfrontend.ui.components.AlphabetFastScrollBar
 import com.kvn92.androidfrontend.ui.components.ConsoleCoverFlowDeck
 import com.kvn92.androidfrontend.ui.components.ConsolePlateShapes
 import com.kvn92.androidfrontend.ui.components.ConsolePulsingLoader
 import com.kvn92.androidfrontend.ui.components.ConsoleSegmentedBar
+import com.kvn92.androidfrontend.ui.components.GAME_THUMB_TARGET_HEIGHT
+import com.kvn92.androidfrontend.ui.components.GAME_THUMB_TARGET_WIDTH
 import com.kvn92.androidfrontend.ui.components.GameBoxArtCard
-import com.kvn92.androidfrontend.ui.components.LibrarySpotlightHeader
-import com.kvn92.androidfrontend.ui.components.SpotlightControlChip
 import com.kvn92.androidfrontend.ui.components.StylizedPageTitle
 import com.kvn92.androidfrontend.ui.components.consoleClickable
 import com.kvn92.androidfrontend.ui.theme.CollectorHudMonoFontFamily
@@ -80,6 +81,7 @@ import com.kvn92.androidfrontend.ui.theme.LocalReduceMotion
 import com.kvn92.androidfrontend.viewmodel.RommInstallFilter
 import com.kvn92.androidfrontend.viewmodel.RommLoginSlot
 import com.kvn92.androidfrontend.viewmodel.RommUiState
+import kotlinx.coroutines.delay
 import java.util.Locale
 
 @Composable
@@ -171,14 +173,14 @@ fun RommScreen(
             modifier = modifier
                 .fillMaxSize()
                 .padding(
-                    start = if (uiState.isInDetailView) 14.dp else 0.dp,
+                    start = if (uiState.isInDetailView) 10.dp else 0.dp,
                     end = when {
                         !uiState.isInDetailView -> 0.dp
-                        showRightBar -> 6.dp
-                        else -> 14.dp
+                        showRightBar -> 4.dp
+                        else -> 10.dp
                     },
-                    top = 8.dp,
-                    bottom = 8.dp
+                    top = if (uiState.isInDetailView) 6.dp else 8.dp,
+                    bottom = if (uiState.isInDetailView) 6.dp else 8.dp
                 ),
             label = "rommFolderDepthZoom"
         ) { inDetail ->
@@ -401,6 +403,7 @@ private fun RommDetailContent(
     onGameClick: (Int) -> Unit,
     onSelectAlphabetBucket: (Char) -> Unit
 ) {
+    val context = LocalContext.current
     val theme = LocalConsoleTheme.current
     val selectedConsole = uiState.selectedConsole
     val totalGames = uiState.cloudGames.size
@@ -425,71 +428,30 @@ private fun RommDetailContent(
         }
     }
 
-    val focusedGame = uiState.cloudGames.getOrNull(uiState.focusedIndex)
-    val focusedQueueItem = focusedGame?.let { uiState.queueStatusesByGameId[it.id] }
-    val focusedInstalled = focusedGame != null && focusedGame.id in uiState.locallyInstalledGameIds
-    val focusedStatusLabel = when (focusedQueueItem?.status) {
-        DownloadQueueStatus.DOWNLOADING -> "Downloading ${(focusedQueueItem.progressFraction * 100).toInt()}%"
-        DownloadQueueStatus.QUEUED -> "Queued"
-        DownloadQueueStatus.PAUSED -> "Paused"
-        DownloadQueueStatus.FAILED -> "Retry"
-        DownloadQueueStatus.COMPLETED -> "On Device"
-        null -> if (focusedInstalled) "On Device" else "RomM Cloud"
-        else -> "RomM Cloud"
+    // Quietly prefetch next page's 20 lightweight thumbnails when idle.
+    LaunchedEffect(displayPage, detailKey, totalGames) {
+        val nextPageStart = GamesGridLayoutMath.pageStartIndex(displayPage + 1)
+        if (nextPageStart >= totalGames) return@LaunchedEffect
+        delay(300L)
+        val loader = context.imageLoader
+        val end = (nextPageStart + GamesGridLayoutMath.ITEMS_PER_PAGE).coerceAtMost(totalGames)
+        for (i in nextPageStart until end) {
+            val url = uiState.cloudGames[i].boxArtUrl?.takeIf { it.isNotBlank() } ?: continue
+            loader.enqueue(
+                ImageRequest.Builder(context)
+                    .data(url)
+                    .size(GAME_THUMB_TARGET_WIDTH, GAME_THUMB_TARGET_HEIGHT)
+                    .precision(Precision.INEXACT)
+                    .allowRgb565(true)
+                    .build()
+            )
+        }
     }
-    val deckShortLabel = selectedConsole?.shortName ?: "ALL"
 
     Column(
         modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(7.dp)
+        verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        LibrarySpotlightHeader(
-            deckShortLabel = deckShortLabel,
-            consoleIdForEmblem = selectedConsole?.id ?: focusedGame?.consoleId,
-            accentColor = activeAccent,
-            secondaryAccent = activeSecondaryAccent,
-            focusedGame = focusedGame,
-            focusedAppTitle = null,
-            focusedDiscCount = 1,
-            sortOption = uiState.sortOption,
-            filterOption = LibraryFilterOption.ALL,
-            displayPage = displayPage,
-            totalPages = totalPages,
-            onBack = onBackToConsoles,
-            onCycleSort = onCycleSort,
-            onCycleFilter = onCycleFilter,
-            statusTextOverride = focusedStatusLabel,
-            trailingControls = {
-                SpotlightControlChip(
-                    text = if (uiState.sortOption == LibrarySortOption.RELEASE_YEAR) "Year" else "A–Z",
-                    tint = activeAccent,
-                    onClick = onCycleSort
-                )
-                SpotlightControlChip(
-                    text = uiState.installFilter.label,
-                    tint = if (uiState.installFilter == RommInstallFilter.ALL) LauncherColors.TextSecondary else LauncherColors.AccentAmber,
-                    onClick = onCycleFilter
-                )
-                SpotlightControlChip(
-                    text = if (uiState.isBatchMode) "Done" else "Select",
-                    tint = if (uiState.isBatchMode) activeAccent else LauncherColors.TextSecondary,
-                    onClick = onToggleBatchMode
-                )
-                SpotlightControlChip(
-                    text = if (uiState.isSyncing) "Syncing..." else "Sync",
-                    tint = activeAccent,
-                    onClick = onSyncClick
-                )
-                if (uiState.activeQueueCount > 0) {
-                    SpotlightControlChip(
-                        text = "Queue (${uiState.activeQueueCount})",
-                        tint = LauncherColors.FocusCyan,
-                        onClick = onOpenDownloads
-                    )
-                }
-            }
-        )
-
         uiState.activeDownloadItem?.let { activeItem ->
             ActiveRommDownloadBar(
                 activeItem = activeItem,
@@ -505,9 +467,9 @@ private fun RommDetailContent(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(8.dp))
                     .background(activeAccent.copy(alpha = 0.14f))
-                    .border(1.dp, activeAccent.copy(alpha = 0.50f), RoundedCornerShape(10.dp))
+                    .border(1.dp, activeAccent.copy(alpha = 0.50f), RoundedCornerShape(8.dp))
                     .padding(horizontal = 10.dp, vertical = 5.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -578,7 +540,7 @@ private fun RommDetailContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 BoxWithConstraints(
                     modifier = Modifier
@@ -603,8 +565,8 @@ private fun RommDetailContent(
                             )
                         }
                 ) {
-                    val spacingDp = 8f
-                    val innerPaddingDp = 5f
+                    val spacingDp = 6f
+                    val innerPaddingDp = 4f
                     val metrics = GamesGridLayoutMath.computeMetrics(
                         viewportHeightDp = maxHeight.value,
                         spacingDp = spacingDp,
@@ -634,7 +596,7 @@ private fun RommDetailContent(
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(vertical = innerPaddingDp.dp, horizontal = 3.dp),
+                                .padding(vertical = innerPaddingDp.dp, horizontal = 2.dp),
                             verticalArrangement = Arrangement.spacedBy(spacingDp.dp)
                         ) {
                             for (row in 0 until rows) {
