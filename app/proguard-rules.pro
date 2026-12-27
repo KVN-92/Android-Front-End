@@ -5,6 +5,8 @@
 # Room database entities, DAOs, and generated implementations
 -keep class * extends androidx.room.RoomDatabase { *; }
 -keep @androidx.room.Entity class * { *; }
+-keep interface com.kvn92.androidfrontend.data.local.dao.** { *; }
+-keep class com.kvn92.androidfrontend.data.local.dao.** { *; }
 -keep class androidx.room.** { *; }
 -dontwarn androidx.room.**
 

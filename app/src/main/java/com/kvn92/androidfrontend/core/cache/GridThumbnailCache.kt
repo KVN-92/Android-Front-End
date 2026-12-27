@@ -198,16 +198,27 @@ class GridThumbnailCache(
         if (getCachedFile(sourceUri) != null) return
         val key = GridThumbnailKeyHelper.keyForUri(sourceUri)
         val snapshot = runCatching {
-            scaleDownIfNeeded(
-                source = bitmap,
+            val softwareSource = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                bitmap.config == Bitmap.Config.HARDWARE
+            ) {
+                bitmap.copy(Bitmap.Config.ARGB_8888, false) ?: return@runCatching null
+            } else {
+                bitmap
+            }
+            val scaled = scaleDownIfNeeded(
+                source = softwareSource,
                 maxW = GridThumbnailKeyHelper.TARGET_WIDTH,
                 maxH = GridThumbnailKeyHelper.TARGET_HEIGHT
-            ).let { scaled ->
-                if (scaled === bitmap) {
-                    bitmap.copy(Bitmap.Config.ARGB_8888, false)
-                } else {
+            )
+            when {
+                scaled !== softwareSource -> {
+                    if (softwareSource !== bitmap && !softwareSource.isRecycled) {
+                        softwareSource.recycle()
+                    }
                     scaled
                 }
+                softwareSource !== bitmap -> softwareSource
+                else -> bitmap.copy(Bitmap.Config.ARGB_8888, false)
             }
         }.getOrNull() ?: return
 

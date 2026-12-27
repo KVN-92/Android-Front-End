@@ -18,6 +18,8 @@ import com.kvn92.androidfrontend.core.json.str
 import com.kvn92.androidfrontend.data.local.LauncherPreferencesDataSource
 import com.kvn92.androidfrontend.data.local.dao.ConsoleDao
 import com.kvn92.androidfrontend.data.local.dao.GameDao
+import com.kvn92.androidfrontend.data.local.dao.deleteByIds
+import com.kvn92.androidfrontend.data.local.dao.deleteCloudGamesExcept
 import com.kvn92.androidfrontend.data.local.entity.ConsoleEntity
 import com.kvn92.androidfrontend.data.local.entity.GameEntity
 import com.kvn92.androidfrontend.data.model.ConsoleInfo

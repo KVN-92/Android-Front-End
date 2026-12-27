@@ -47,6 +47,8 @@ import com.kvn92.androidfrontend.viewmodel.LibraryViewModel
 import com.kvn92.androidfrontend.viewmodel.RetroAchievementsViewModel
 import com.kvn92.androidfrontend.viewmodel.RommViewModel
 import com.kvn92.androidfrontend.viewmodel.SettingsViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -65,7 +67,21 @@ import java.util.concurrent.TimeUnit
  */
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
-    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    @Volatile
+    private var logRecorderForScope: DeveloperLogRecorder? = null
+    private val appExceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        if (throwable !is CancellationException) {
+            runCatching {
+                logRecorderForScope?.recordError(
+                    source = "AppScope",
+                    summary = throwable.message ?: throwable.javaClass.simpleName,
+                    throwable = throwable
+                )
+            }
+        }
+    }
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + appExceptionHandler)
 
     val database = LauncherDatabase.create(appContext)
     val preferencesDataSource = LauncherPreferencesDataSource(appContext)
@@ -83,7 +99,7 @@ class AppContainer(context: Context) {
         contextSummaryProvider = {
             runCatching { "hub=${sessionCoordinator.activeHub.value.name}" }.getOrDefault("")
         }
-    )
+    ).also { logRecorderForScope = it }
     val performanceTelemetryRecorder = PerformanceTelemetryRecorder(
         context = appContext,
         storageManager = appStorageManager,
@@ -392,10 +408,10 @@ class AppContainer(context: Context) {
 
     fun onStorageAccessRefreshed() {
         appScope.launch(Dispatchers.IO) {
-            appStorageManager.ensureAppFoldersCreated()
-            developerLogRecorder.exportToPublicFolder()
-            performanceTelemetryRecorder.exportPerformanceReportToFolder()
-            settingsViewModel.refreshArtworkCacheStats()
+            runCatching { appStorageManager.ensureAppFoldersCreated() }
+            runCatching { developerLogRecorder.exportToPublicFolder() }
+            runCatching { performanceTelemetryRecorder.exportPerformanceReportToFolder(captureIfMissing = false) }
+            runCatching { settingsViewModel.refreshArtworkCacheStats() }
             runSilentStartupScan()
         }
     }
@@ -457,7 +473,7 @@ class AppContainer(context: Context) {
 
     init {
         appScope.launch(Dispatchers.IO) {
-            appStorageManager.ensureAppFoldersCreated()
+            runCatching { appStorageManager.ensureAppFoldersCreated() }
             runSilentStartupScan()
         }
         romDownloadQueueManager.initialize()

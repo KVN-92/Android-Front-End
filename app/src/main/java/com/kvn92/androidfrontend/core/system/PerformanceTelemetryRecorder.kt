@@ -16,6 +16,7 @@ import com.kvn92.androidfrontend.data.model.PerformanceHealthStatus
 import com.kvn92.androidfrontend.data.model.PerformanceSample
 import com.kvn92.androidfrontend.data.model.PerformanceTelemetrySnapshot
 import com.kvn92.androidfrontend.data.model.PerformanceThresholds
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -51,7 +52,9 @@ class PerformanceTelemetryRecorder(
     private val appContext = context.applicationContext
     private val activityManager = appContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
     private val privateLogsDir = File(appContext.filesDir, AppStorageLayout.SUBDIR_LOGS).apply { mkdirs() }
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, _ -> }
+    )
 
     private val _snapshot = MutableStateFlow(PerformanceTelemetrySnapshot())
     val snapshot: StateFlow<PerformanceTelemetrySnapshot> = _snapshot.asStateFlow()
@@ -82,37 +85,42 @@ class PerformanceTelemetryRecorder(
     private val lastAlertTimeByBucket = HashMap<String, Long>()
 
     private val frameListener = Window.OnFrameMetricsAvailableListener { _, metrics, _ ->
-        if (metrics.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 1L) return@OnFrameMetricsAvailableListener
-        val totalNs = metrics.getMetric(FrameMetrics.TOTAL_DURATION)
-        if (totalNs <= 0L) return@OnFrameMetricsAvailableListener
-        val syncNs = metrics.getMetric(FrameMetrics.SYNC_DURATION).coerceAtLeast(0L)
-        val gpuNs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            metrics.getMetric(FrameMetrics.GPU_DURATION).coerceAtLeast(0L)
-        } else {
-            (metrics.getMetric(FrameMetrics.COMMAND_ISSUE_DURATION).coerceAtLeast(0L) +
-                metrics.getMetric(FrameMetrics.SWAP_BUFFERS_DURATION).coerceAtLeast(0L))
-        }
-
-        val totalMs = totalNs / 1_000_000f
-        val syncMs = syncNs / 1_000_000f
-        val gpuMs = gpuNs / 1_000_000f
-
-        synchronized(frameLock) {
-            val budgetMs = (1000f / currentRefreshHz.coerceIn(30f, 240f))
-            totalFrameBuf[bufWriteIdx] = totalMs
-            bufWriteIdx = (bufWriteIdx + 1) % FRAME_BUF_CAPACITY
-            if (bufCount < FRAME_BUF_CAPACITY) bufCount++
-
-            winFrames++
-            if (totalMs > budgetMs * 1.1f) {
-                winJanky++
+        try {
+            if (metrics == null) return@OnFrameMetricsAvailableListener
+            if (metrics.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 1L) return@OnFrameMetricsAvailableListener
+            val totalNs = metrics.getMetric(FrameMetrics.TOTAL_DURATION)
+            if (totalNs <= 0L) return@OnFrameMetricsAvailableListener
+            val syncNs = metrics.getMetric(FrameMetrics.SYNC_DURATION).coerceAtLeast(0L)
+            val gpuNs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                metrics.getMetric(FrameMetrics.GPU_DURATION).coerceAtLeast(0L)
+            } else {
+                (metrics.getMetric(FrameMetrics.COMMAND_ISSUE_DURATION).coerceAtLeast(0L) +
+                    metrics.getMetric(FrameMetrics.SWAP_BUFFERS_DURATION).coerceAtLeast(0L))
             }
-            winSumTotalMs += totalMs
-            winSumGpuMs += gpuMs
-            winSumSyncMs += syncMs
-            if (totalMs > winMaxFrameMs) {
-                winMaxFrameMs = totalMs
+
+            val totalMs = totalNs / 1_000_000f
+            val syncMs = syncNs / 1_000_000f
+            val gpuMs = gpuNs / 1_000_000f
+
+            synchronized(frameLock) {
+                val budgetMs = (1000f / currentRefreshHz.coerceIn(30f, 240f))
+                totalFrameBuf[bufWriteIdx] = totalMs
+                bufWriteIdx = (bufWriteIdx + 1) % FRAME_BUF_CAPACITY
+                if (bufCount < FRAME_BUF_CAPACITY) bufCount++
+
+                winFrames++
+                if (totalMs > budgetMs * 1.1f) {
+                    winJanky++
+                }
+                winSumTotalMs += totalMs
+                winSumGpuMs += gpuMs
+                winSumSyncMs += syncMs
+                if (totalMs > winMaxFrameMs) {
+                    winMaxFrameMs = totalMs
+                }
             }
+        } catch (_: Throwable) {
+            // OEM FrameMetrics implementations can throw unexpectedly on background HandlerThread.
         }
     }
 
@@ -214,13 +222,17 @@ class PerformanceTelemetryRecorder(
         }
     }
 
-    suspend fun exportPerformanceReportToFolder(): Result<String> = withContext(Dispatchers.IO) {
+    suspend fun exportPerformanceReportToFolder(
+        captureIfMissing: Boolean = true
+    ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val now = System.currentTimeMillis()
-            if (_snapshot.value.latest == null || now - lastSampleEpochMs > 2_000L) {
+            if (captureIfMissing && (_snapshot.value.latest == null || now - lastSampleEpochMs > 2_000L)) {
                 captureSampleInternal(forceAlertOnElevated = false)
             }
-            val targetDir = storageManager.defaultLogsDir() ?: privateLogsDir.apply { mkdirs() }
+            val targetDir = runCatching { storageManager.defaultLogsDir() }.getOrNull()
+                ?: runCatching { appContext.getExternalFilesDir(AppStorageLayout.SUBDIR_LOGS)?.apply { mkdirs() } }.getOrNull()
+                ?: privateLogsDir.apply { mkdirs() }
             val outFile = File(targetDir, PUBLIC_PERF_LOG_FILE_NAME)
             val displayDir = if (targetDir.absolutePath.endsWith("/${AppStorageLayout.ROOT_FOLDER_NAME}/${AppStorageLayout.SUBDIR_LOGS}")) {
                 "/${AppStorageLayout.ROOT_FOLDER_NAME}/${AppStorageLayout.SUBDIR_LOGS}"
@@ -446,12 +458,19 @@ class PerformanceTelemetryRecorder(
 
     private fun writePerformanceLogSync(snapshot: PerformanceTelemetrySnapshot) {
         runCatching {
-            val targetDir = storageManager.defaultLogsDir() ?: return@runCatching
+            val targetDir = runCatching { storageManager.defaultLogsDir() }.getOrNull()
+                ?: runCatching { appContext.getExternalFilesDir(AppStorageLayout.SUBDIR_LOGS)?.apply { mkdirs() } }.getOrNull()
+                ?: return@runCatching
+            val displayDir = if (targetDir.absolutePath.endsWith("/${AppStorageLayout.ROOT_FOLDER_NAME}/${AppStorageLayout.SUBDIR_LOGS}")) {
+                "/${AppStorageLayout.ROOT_FOLDER_NAME}/${AppStorageLayout.SUBDIR_LOGS}"
+            } else {
+                targetDir.absolutePath
+            }
             val outFile = File(targetDir, PUBLIC_PERF_LOG_FILE_NAME)
             outFile.writeText(
                 DeveloperLogFormatter.formatPerformanceReport(
                     snapshot,
-                    "/${AppStorageLayout.ROOT_FOLDER_NAME}/${AppStorageLayout.SUBDIR_LOGS}"
+                    displayDir
                 ),
                 Charsets.UTF_8
             )

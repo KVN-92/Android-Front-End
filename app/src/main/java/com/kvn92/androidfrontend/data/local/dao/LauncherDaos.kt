@@ -31,12 +31,6 @@ interface ConsoleDao {
     @Query("DELETE FROM consoles WHERE id IN (:ids)")
     suspend fun deleteByIdsChunk(ids: List<String>)
 
-    suspend fun deleteByIds(ids: List<String>) {
-        ids.chunked(500).forEach { chunk ->
-            if (chunk.isNotEmpty()) deleteByIdsChunk(chunk)
-        }
-    }
-
     @Query("DELETE FROM consoles")
     suspend fun deleteAll()
 }
@@ -193,19 +187,6 @@ interface GameDao {
 
     @Query("DELETE FROM games WHERE id IN (:ids)")
     suspend fun deleteByIdsChunk(ids: List<String>)
-
-    suspend fun deleteByIds(ids: List<String>) {
-        ids.chunked(500).forEach { chunk ->
-            if (chunk.isNotEmpty()) deleteByIdsChunk(chunk)
-        }
-    }
-
-    suspend fun deleteCloudGamesExcept(keepIds: Set<String>) {
-        val stale = getAllCloudGameIds().filter { it !in keepIds }
-        if (stale.isNotEmpty()) {
-            deleteByIds(stale)
-        }
-    }
 
     @Query("DELETE FROM games WHERE romUri LIKE 'romm://%' OR storageSource = 'CLOUD'")
     suspend fun deleteAllCloudGames()
@@ -399,4 +380,23 @@ interface CollectionDao {
 
     @Query("DELETE FROM collection_items WHERE collectionId = :collectionId")
     suspend fun deleteItemsForCollection(collectionId: String)
+}
+
+suspend fun ConsoleDao.deleteByIds(ids: List<String>) {
+    ids.chunked(500).forEach { chunk ->
+        if (chunk.isNotEmpty()) deleteByIdsChunk(chunk)
+    }
+}
+
+suspend fun GameDao.deleteByIds(ids: List<String>) {
+    ids.chunked(500).forEach { chunk ->
+        if (chunk.isNotEmpty()) deleteByIdsChunk(chunk)
+    }
+}
+
+suspend fun GameDao.deleteCloudGamesExcept(keepIds: Set<String>) {
+    val stale = getAllCloudGameIds().filter { it !in keepIds }
+    if (stale.isNotEmpty()) {
+        deleteByIds(stale)
+    }
 }

@@ -2,6 +2,7 @@ package com.kvn92.androidfrontend.core.system
 
 import android.content.Context
 import android.os.Build
+import android.os.Environment
 import com.kvn92.androidfrontend.BuildConfig
 import com.kvn92.androidfrontend.core.json.SimpleJson
 import com.kvn92.androidfrontend.core.json.arr
@@ -11,6 +12,7 @@ import com.kvn92.androidfrontend.data.model.DeveloperLogEntry
 import com.kvn92.androidfrontend.data.model.DeveloperLogFormatter
 import com.kvn92.androidfrontend.data.model.DeveloperLogSanitizer
 import com.kvn92.androidfrontend.data.model.DeveloperLogSeverity
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -50,7 +52,9 @@ class DeveloperLogRecorder(
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val ioDispatcher = Dispatchers.IO.limitedParallelism(1)
-    private val writerScope = CoroutineScope(SupervisorJob() + ioDispatcher)
+    private val writerScope = CoroutineScope(
+        SupervisorJob() + ioDispatcher + CoroutineExceptionHandler { _, _ -> }
+    )
 
     private val _entries = MutableStateFlow<List<DeveloperLogEntry>>(loadEntriesFromDisk())
     val entries: StateFlow<List<DeveloperLogEntry>> = _entries.asStateFlow()
@@ -63,7 +67,11 @@ class DeveloperLogRecorder(
 
     fun installUncaughtExceptionHandler() {
         if (!crashHandlerInstalled.compareAndSet(false, true)) return
-        previousCrashHandler = Thread.getDefaultUncaughtExceptionHandler()
+        activeRecorder = this
+        val baseHandler = systemUncaughtHandler ?: Thread.getDefaultUncaughtExceptionHandler().also {
+            systemUncaughtHandler = it
+        }
+        previousCrashHandler = baseHandler
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
             runCatching {
                 val contextInfo = runCatching { contextSummaryProvider() }.getOrDefault("")
@@ -127,7 +135,7 @@ class DeveloperLogRecorder(
     suspend fun exportToPublicFolder(): Result<String> = withContext(ioDispatcher) {
         runCatching {
             val snapshot = synchronized(lock) { _entries.value }
-            val targetDir = storageManager.defaultLogsDir() ?: privateLogsDir.apply { mkdirs() }
+            val targetDir = resolveExportDir()
             val outFile = File(targetDir, PUBLIC_LOG_FILE_NAME)
             val text = DeveloperLogFormatter.formatAllForClipboard(
                 entries = snapshot,
@@ -150,6 +158,13 @@ class DeveloperLogRecorder(
             }
         }
         runCatching {
+            appContext.getExternalFilesDir(AppStorageLayout.SUBDIR_LOGS)?.listFiles()?.forEach { file ->
+                if (file.isFile && (file.name.endsWith(".log") || file.name.endsWith(".txt") || file.name.endsWith(".json"))) {
+                    file.delete()
+                }
+            }
+        }
+        runCatching {
             storageManager.defaultLogsDir()?.listFiles()?.forEach { file ->
                 if (file.isFile && (file.name.endsWith(".log") || file.name.endsWith(".txt"))) {
                     file.delete()
@@ -160,12 +175,20 @@ class DeveloperLogRecorder(
 
     fun preferredLogFolderDisplay(): String {
         val publicDir = runCatching { storageManager.defaultLogsDir() }.getOrNull()
-        return if (publicDir != null) {
-            "/${AppStorageLayout.ROOT_FOLDER_NAME}/${AppStorageLayout.SUBDIR_LOGS}"
-        } else {
-            "${privateLogsDir.absolutePath} (app-private)"
+        if (publicDir != null) {
+            return "/${AppStorageLayout.ROOT_FOLDER_NAME}/${AppStorageLayout.SUBDIR_LOGS}"
         }
+        val externalAppDir = runCatching { appContext.getExternalFilesDir(AppStorageLayout.SUBDIR_LOGS) }.getOrNull()
+        if (externalAppDir != null) {
+            return externalAppDir.absolutePath
+        }
+        return "${privateLogsDir.absolutePath} (app-private)"
     }
+
+    private fun resolveExportDir(): File =
+        runCatching { storageManager.defaultLogsDir() }.getOrNull()
+            ?: runCatching { appContext.getExternalFilesDir(AppStorageLayout.SUBDIR_LOGS)?.apply { mkdirs() } }.getOrNull()
+            ?: privateLogsDir.apply { mkdirs() }
 
     private fun recordInternal(
         severity: DeveloperLogSeverity,
@@ -241,29 +264,7 @@ class DeveloperLogRecorder(
     }
 
     private fun persistJsonSync(entries: List<DeveloperLogEntry>) {
-        runCatching {
-            if (!privateLogsDir.exists()) privateLogsDir.mkdirs()
-            val payload = entries.map { entry ->
-                mapOf(
-                    "id" to entry.id,
-                    "timestampEpochMs" to entry.timestampEpochMs,
-                    "formattedTime" to entry.formattedTime,
-                    "severity" to entry.severity.name,
-                    "source" to entry.source,
-                    "summary" to entry.summary,
-                    "details" to entry.details,
-                    "appVersion" to entry.appVersion,
-                    "deviceInfo" to entry.deviceInfo
-                )
-            }
-            val tmp = File(privateLogsDir, "$PRIVATE_JSON_FILE_NAME.tmp")
-            tmp.writeText(SimpleJson.stringify(payload), Charsets.UTF_8)
-            if (privateJsonFile.exists()) privateJsonFile.delete()
-            if (!tmp.renameTo(privateJsonFile)) {
-                tmp.copyTo(privateJsonFile, overwrite = true)
-                tmp.delete()
-            }
-        }
+        writeEntriesJsonAtomic(privateLogsDir, entries)
     }
 
     private fun writeCrashFileSync(entry: DeveloperLogEntry) {
@@ -277,6 +278,12 @@ class DeveloperLogRecorder(
             File(privateLogsDir, fileName).writeText(body, Charsets.UTF_8)
         }
         runCatching {
+            appContext.getExternalFilesDir(AppStorageLayout.SUBDIR_LOGS)?.let { extDir ->
+                if (!extDir.exists()) extDir.mkdirs()
+                File(extDir, fileName).writeText(body, Charsets.UTF_8)
+            }
+        }
+        runCatching {
             storageManager.defaultLogsDir()?.let { publicDir ->
                 File(publicDir, fileName).writeText(body, Charsets.UTF_8)
             }
@@ -285,38 +292,19 @@ class DeveloperLogRecorder(
 
     private fun writePublicLogSync(entries: List<DeveloperLogEntry>) {
         runCatching {
-            val publicDir = storageManager.defaultLogsDir() ?: return@runCatching
+            val targetDir = runCatching { storageManager.defaultLogsDir() }.getOrNull()
+                ?: runCatching { appContext.getExternalFilesDir(AppStorageLayout.SUBDIR_LOGS)?.apply { mkdirs() } }.getOrNull()
+                ?: return@runCatching
             val text = DeveloperLogFormatter.formatAllForClipboard(
                 entries = entries,
-                logPathDisplay = "/${AppStorageLayout.ROOT_FOLDER_NAME}/${AppStorageLayout.SUBDIR_LOGS}"
+                logPathDisplay = displayPathFor(targetDir)
             )
-            File(publicDir, PUBLIC_LOG_FILE_NAME).writeText(text, Charsets.UTF_8)
+            File(targetDir, PUBLIC_LOG_FILE_NAME).writeText(text, Charsets.UTF_8)
         }
     }
 
-    @Suppress("UNCHECKED_CAST")
-    private fun loadEntriesFromDisk(): List<DeveloperLogEntry> = runCatching {
-        if (!privateJsonFile.exists()) return@runCatching emptyList()
-        val parsed = SimpleJson.parse(privateJsonFile.readText(Charsets.UTF_8)) as? List<*>
-            ?: return@runCatching emptyList()
-        parsed.mapNotNull { item ->
-            val obj = item as? Map<String, Any?> ?: return@mapNotNull null
-            val severityName = obj.str("severity").orEmpty()
-            val severity = DeveloperLogSeverity.entries.firstOrNull { it.name == severityName }
-                ?: DeveloperLogSeverity.ERROR
-            DeveloperLogEntry(
-                id = obj.str("id") ?: UUID.randomUUID().toString(),
-                timestampEpochMs = obj.longVal("timestampEpochMs") ?: 0L,
-                formattedTime = obj.str("formattedTime").orEmpty(),
-                severity = severity,
-                source = obj.str("source").orEmpty().ifBlank { "App" },
-                summary = obj.str("summary").orEmpty(),
-                details = obj.str("details").orEmpty(),
-                appVersion = obj.str("appVersion").orEmpty(),
-                deviceInfo = obj.str("deviceInfo").orEmpty()
-            )
-        }.take(MAX_ENTRIES)
-    }.getOrDefault(emptyList())
+    private fun loadEntriesFromDisk(): List<DeveloperLogEntry> =
+        readEntriesFromDir(privateLogsDir)
 
     private fun displayPathFor(dir: File): String =
         if (dir.absolutePath.endsWith("/${AppStorageLayout.ROOT_FOLDER_NAME}/${AppStorageLayout.SUBDIR_LOGS}")) {
@@ -334,5 +322,137 @@ class DeveloperLogRecorder(
         private val DATE_FORMAT_LOCK = Any()
         private val DISPLAY_TIME_FORMAT = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
         private val CRASH_FILE_FORMAT = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
+
+        private val bootstrapInstalled = AtomicBoolean(false)
+
+        @Volatile
+        private var systemUncaughtHandler: Thread.UncaughtExceptionHandler? = null
+
+        @Volatile
+        private var activeRecorder: DeveloperLogRecorder? = null
+
+        fun installBootstrapCrashHandler(context: Context) {
+            if (!bootstrapInstalled.compareAndSet(false, true)) return
+            val appCtx = context.applicationContext ?: context
+            if (systemUncaughtHandler == null) {
+                systemUncaughtHandler = Thread.getDefaultUncaughtExceptionHandler()
+            }
+            val deviceLabel =
+                "${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE}, SDK ${Build.VERSION.SDK_INT})"
+            val appVersionLabel = "v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})"
+
+            Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+                if (activeRecorder == null) {
+                    runCatching {
+                        val now = System.currentTimeMillis()
+                        val formattedTime = synchronized(DATE_FORMAT_LOCK) {
+                            DISPLAY_TIME_FORMAT.format(Date(now))
+                        }
+                        val stamp = synchronized(DATE_FORMAT_LOCK) {
+                            CRASH_FILE_FORMAT.format(Date(now))
+                        }
+                        val details = buildString {
+                            appendLine("Thread: ${thread.name}")
+                            appendLine("Phase: StartupBootstrap (before AppContainer ready)")
+                            appendLine()
+                            append(throwable.stackTraceToString())
+                        }
+                        val entry = DeveloperLogEntry(
+                            id = UUID.randomUUID().toString(),
+                            timestampEpochMs = now,
+                            formattedTime = formattedTime,
+                            severity = DeveloperLogSeverity.CRASH,
+                            source = "StartupBootstrap",
+                            summary = DeveloperLogSanitizer.redact(
+                                throwable.javaClass.simpleName +
+                                    (throwable.message?.takeIf { it.isNotBlank() }?.let { ": $it" } ?: "")
+                            ).take(240),
+                            details = DeveloperLogSanitizer.redact(details).take(MAX_DETAILS_CHARS),
+                            appVersion = appVersionLabel,
+                            deviceInfo = deviceLabel
+                        )
+                        val body = DeveloperLogFormatter.formatSingleForClipboard(entry)
+                        val fileName = "crash_$stamp.txt"
+                        val candidateDirs = listOfNotNull(
+                            runCatching {
+                                @Suppress("DEPRECATION")
+                                File(
+                                    Environment.getExternalStorageDirectory(),
+                                    "${AppStorageLayout.ROOT_FOLDER_NAME}/${AppStorageLayout.SUBDIR_LOGS}"
+                                )
+                            }.getOrNull(),
+                            runCatching {
+                                appCtx.getExternalFilesDir(AppStorageLayout.SUBDIR_LOGS)
+                            }.getOrNull(),
+                            runCatching {
+                                File(appCtx.filesDir, AppStorageLayout.SUBDIR_LOGS)
+                            }.getOrNull()
+                        )
+                        candidateDirs.forEach { dir ->
+                            runCatching {
+                                if (!dir.exists()) dir.mkdirs()
+                                File(dir, fileName).writeText(body, Charsets.UTF_8)
+                                val existing = readEntriesFromDir(dir)
+                                val updated = (listOf(entry) + existing).take(MAX_ENTRIES)
+                                writeEntriesJsonAtomic(dir, updated)
+                            }
+                        }
+                    }
+                }
+                systemUncaughtHandler?.uncaughtException(thread, throwable)
+            }
+        }
+
+        private fun writeEntriesJsonAtomic(dir: File, entries: List<DeveloperLogEntry>) {
+            runCatching {
+                if (!dir.exists()) dir.mkdirs()
+                val jsonFile = File(dir, PRIVATE_JSON_FILE_NAME)
+                val payload = entries.map { entry ->
+                    mapOf(
+                        "id" to entry.id,
+                        "timestampEpochMs" to entry.timestampEpochMs,
+                        "formattedTime" to entry.formattedTime,
+                        "severity" to entry.severity.name,
+                        "source" to entry.source,
+                        "summary" to entry.summary,
+                        "details" to entry.details,
+                        "appVersion" to entry.appVersion,
+                        "deviceInfo" to entry.deviceInfo
+                    )
+                }
+                val tmp = File(dir, "$PRIVATE_JSON_FILE_NAME.tmp")
+                tmp.writeText(SimpleJson.stringify(payload), Charsets.UTF_8)
+                if (jsonFile.exists()) jsonFile.delete()
+                if (!tmp.renameTo(jsonFile)) {
+                    tmp.copyTo(jsonFile, overwrite = true)
+                    tmp.delete()
+                }
+            }
+        }
+
+        @Suppress("UNCHECKED_CAST")
+        private fun readEntriesFromDir(dir: File): List<DeveloperLogEntry> = runCatching {
+            val jsonFile = File(dir, PRIVATE_JSON_FILE_NAME)
+            if (!jsonFile.exists()) return@runCatching emptyList()
+            val parsed = SimpleJson.parse(jsonFile.readText(Charsets.UTF_8)) as? List<*>
+                ?: return@runCatching emptyList()
+            parsed.mapNotNull { item ->
+                val obj = item as? Map<String, Any?> ?: return@mapNotNull null
+                val severityName = obj.str("severity").orEmpty()
+                val severity = DeveloperLogSeverity.entries.firstOrNull { it.name == severityName }
+                    ?: DeveloperLogSeverity.ERROR
+                DeveloperLogEntry(
+                    id = obj.str("id") ?: UUID.randomUUID().toString(),
+                    timestampEpochMs = obj.longVal("timestampEpochMs") ?: 0L,
+                    formattedTime = obj.str("formattedTime").orEmpty(),
+                    severity = severity,
+                    source = obj.str("source").orEmpty().ifBlank { "App" },
+                    summary = obj.str("summary").orEmpty(),
+                    details = obj.str("details").orEmpty(),
+                    appVersion = obj.str("appVersion").orEmpty(),
+                    deviceInfo = obj.str("deviceInfo").orEmpty()
+                )
+            }.take(MAX_ENTRIES)
+        }.getOrDefault(emptyList())
     }
 }

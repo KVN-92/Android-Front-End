@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [v0.1.0-alpha.35] - 2026-12-27
+
+### Fixed
+- **Immediate startup crash hotfix (3D carousel & draw guards):** Replaced static top-level `Paint` allocations and `canvas.saveLayer(...)` inside `ConsoleCoverFlowDeck` with `remember`-scoped `ColorFilter` / pure accent desaturation, and guarded every carousel `Canvas`/`drawBehind`/`drawWithContent` block and `Brush.radialGradient` radius against zero-sized draw passes.
+- **Early startup crash capture & ImageLoader guard:** Added a pre-`AppContainer` bootstrap uncaught exception handler that mirrors redacted `crash_*.txt` logs to `/ConsoleFrontEnd/logs/`, app external `files/logs/`, and app-private storage, and guarded `ConsoleLauncherApp.newImageLoader()` against uninitialized `container` access.
+- **Telemetry, thumbnail cache, coroutine scope & R8 DAO hardening:** Wrapped `FrameMetrics` ingestion in `try/catch`, skipped heavy cold-boot `Debug.getMemoryInfo` sampling during `onResume()`, guarded `Bitmap.Config.HARDWARE` copies in `GridThumbnailCache`, added `CoroutineExceptionHandler` guards to background scopes, moved chunked Room DAO helpers out of interface default `suspend` methods into extension functions, and added explicit R8 `-keep` rules for DAO classes/interfaces.
+
 ## [v0.1.0-alpha.34] - 2026-12-27
 
 ### Added

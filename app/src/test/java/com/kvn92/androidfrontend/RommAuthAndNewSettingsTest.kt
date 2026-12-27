@@ -1,7 +1,9 @@
 package com.kvn92.androidfrontend
 
+import androidx.compose.ui.graphics.Color
 import com.kvn92.androidfrontend.core.input.ControllerCommand
 import com.kvn92.androidfrontend.core.system.BackupPreferencesSnapshot
+import com.kvn92.androidfrontend.core.system.ChangelogParser
 import com.kvn92.androidfrontend.core.system.LauncherBackupCodec
 import com.kvn92.androidfrontend.core.system.LauncherBackupPayload
 import com.kvn92.androidfrontend.data.model.AnimatedBackgroundStyle
@@ -12,6 +14,7 @@ import com.kvn92.androidfrontend.ui.components.ControllerGlyphSpecResolver
 import com.kvn92.androidfrontend.ui.components.CoverFlowDeckMath
 import com.kvn92.androidfrontend.ui.components.GlyphVectorIcon
 import com.kvn92.androidfrontend.ui.components.PhysicalGlyphShape
+import com.kvn92.androidfrontend.ui.components.desaturateColor
 import com.kvn92.androidfrontend.viewmodel.RommLoginNavigator
 import com.kvn92.androidfrontend.viewmodel.RommLoginSlot
 import org.junit.Assert.assertEquals
@@ -20,6 +23,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class RommAuthAndNewSettingsTest {
 
@@ -326,5 +330,49 @@ class RommAuthAndNewSettingsTest {
         assertNotNull(ControllerGlyphSpecResolver.resolveCap("X", ButtonGlyphStyle.DREAMCAST).outerRingColorHex)
         assertNotNull(ControllerGlyphSpecResolver.resolveCap("Y", ButtonGlyphStyle.DREAMCAST).outerRingColorHex)
         assertEquals(PhysicalGlyphShape.DREAMCAST_TRIANGLE, ControllerGlyphSpecResolver.resolveCap("START", ButtonGlyphStyle.DREAMCAST).shape)
+    }
+
+    @Test
+    fun changelogPostUpdateDigestParsesRealChangelogFile() {
+        val changelogFile = listOf(File("../CHANGELOG.md"), File("CHANGELOG.md"))
+            .firstOrNull { it.exists() && it.isFile }
+        assertNotNull("Expected CHANGELOG.md to exist in repository root", changelogFile)
+        val markdown = changelogFile!!.readText(Charsets.UTF_8)
+
+        val digest = ChangelogParser.buildSummaryDigest(
+            markdown = markdown,
+            currentVersionName = "0.1.0-alpha.34",
+            previousVersionName = "0.1.0-alpha.33",
+            isPostUpdate = true
+        )
+        assertNotNull("Expected non-null post-update digest for alpha.33 -> alpha.34", digest)
+        assertEquals("v0.1.0-alpha.34", digest!!.currentVersionTag)
+        assertEquals("v0.1.0-alpha.33", digest.previousVersionTag)
+        assertTrue(digest.isPostUpdate)
+        assertTrue("Expected highlights for alpha.34", digest.highlights.isNotEmpty())
+        assertTrue("Expected allEntries for alpha.34", digest.allEntries.isNotEmpty())
+    }
+
+    @Test
+    fun desaturateColorMatchesExpectedSaturationEndpoints() {
+        val source = Color(red = 0.8f, green = 0.2f, blue = 0.4f, alpha = 0.75f)
+
+        val mono = desaturateColor(source, 0f)
+        assertEquals(mono.red, mono.green, 0.005f)
+        assertEquals(mono.green, mono.blue, 0.005f)
+        assertEquals(source.alpha, mono.alpha, 0.005f)
+
+        val mid = desaturateColor(source, 0.5f)
+        val expectedLum = 0.2126f * source.red + 0.7152f * source.green + 0.0722f * source.blue
+        assertEquals(expectedLum + (source.red - expectedLum) * 0.5f, mid.red, 0.005f)
+        assertEquals(expectedLum + (source.green - expectedLum) * 0.5f, mid.green, 0.005f)
+        assertEquals(expectedLum + (source.blue - expectedLum) * 0.5f, mid.blue, 0.005f)
+        assertEquals(source.alpha, mid.alpha, 0.005f)
+
+        val full = desaturateColor(source, 1f)
+        assertEquals(source.red, full.red, 0.005f)
+        assertEquals(source.green, full.green, 0.005f)
+        assertEquals(source.blue, full.blue, 0.005f)
+        assertEquals(source.alpha, full.alpha, 0.005f)
     }
 }

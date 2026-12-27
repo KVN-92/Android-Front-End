@@ -51,17 +51,14 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
-import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
@@ -101,12 +98,17 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 
 private const val SATURATION_STEPS = 32
-private val SATURATION_PAINTS: Array<Paint> = Array(SATURATION_STEPS + 1) { idx ->
-    Paint().apply {
-        colorFilter = ColorFilter.colorMatrix(
-            ColorMatrix().apply { setToSaturation(idx.toFloat() / SATURATION_STEPS.toFloat()) }
-        )
-    }
+
+internal fun desaturateColor(color: Color, saturation: Float): Color {
+    val s = saturation.coerceIn(0f, 1f)
+    if (s >= 0.999f) return color
+    val lum = (0.2126f * color.red + 0.7152f * color.green + 0.0722f * color.blue).coerceIn(0f, 1f)
+    return Color(
+        red = (lum + (color.red - lum) * s).coerceIn(0f, 1f),
+        green = (lum + (color.green - lum) * s).coerceIn(0f, 1f),
+        blue = (lum + (color.blue - lum) * s).coerceIn(0f, 1f),
+        alpha = color.alpha
+    )
 }
 
 /**
@@ -413,6 +415,17 @@ fun ConsoleCoverFlowDeck(
     val cornerRadiusDp = 3.dp
 
     val pageAccent = LocalPlatformStyle.current.primaryAccent
+    val saturationFilters = remember {
+        Array<ColorFilter?>(SATURATION_STEPS + 1) { idx ->
+            if (idx >= SATURATION_STEPS) {
+                null
+            } else {
+                ColorFilter.colorMatrix(
+                    ColorMatrix().apply { setToSaturation(idx.toFloat() / SATURATION_STEPS.toFloat()) }
+                )
+            }
+        }
+    }
     Column(
         modifier = modifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -509,6 +522,7 @@ fun ConsoleCoverFlowDeck(
                         .fillMaxSize()
                         .zIndex(-10f)
                 ) {
+                    if (size.width <= 1f || size.height <= 1f) return@Canvas
                     val w = size.width
                     val h = size.height
                     val cx = w * 0.5f
@@ -550,6 +564,7 @@ fun ConsoleCoverFlowDeck(
                     )
 
                     // Illuminated radial halo directly behind the center hero card
+                    val haloRadius = (heroPx * 0.92f).coerceAtLeast(1f)
                     drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(
@@ -558,14 +573,14 @@ fun ConsoleCoverFlowDeck(
                                 Color.Transparent
                             ),
                             center = Offset(cx, h * 0.5f),
-                            radius = heroPx * 0.92f
+                            radius = haloRadius
                         ),
                         center = Offset(cx, h * 0.5f),
-                        radius = heroPx * 0.92f
+                        radius = haloRadius
                     )
 
                     // Bright elliptical floor spotlight pool beneath the center hero card
-                    val poolW = heroPx * 1.32f
+                    val poolW = (heroPx * 1.32f).coerceAtLeast(2f)
                     val poolH = 30.dp.toPx()
                     drawOval(
                         brush = Brush.radialGradient(
@@ -575,7 +590,7 @@ fun ConsoleCoverFlowDeck(
                                 Color.Transparent
                             ),
                             center = Offset(cx, floorY),
-                            radius = poolW * 0.5f
+                            radius = (poolW * 0.5f).coerceAtLeast(1f)
                         ),
                         topLeft = Offset(cx - poolW * 0.5f, floorY - poolH * 0.5f),
                         size = Size(poolW, poolH)
@@ -592,6 +607,7 @@ fun ConsoleCoverFlowDeck(
                             reduceMotion = reduceMotion,
                             content = content,
                             pageAccent = pageAccent,
+                            saturationFilters = saturationFilters,
                             cardWidth = cardWidth,
                             cardHeight = cardHeight,
                             containerWidthPx = containerWidthPx,
@@ -744,6 +760,7 @@ private fun CoverFlowDeckCard(
     reduceMotion: Boolean,
     content: CoverFlowCardContent,
     pageAccent: Color,
+    saturationFilters: Array<ColorFilter?>,
     cardWidth: Dp,
     cardHeight: Dp,
     containerWidthPx: Float,
@@ -760,6 +777,22 @@ private fun CoverFlowDeckCard(
         Color(0xFF0A0D14)
     } else {
         Color(0xFF111622)
+    }
+
+    val satBucket by remember(index) {
+        derivedStateOf {
+            (CoverFlowDeckMath.colorSaturation(index - deckPositionProvider()) * SATURATION_STEPS.toFloat())
+                .roundToInt()
+                .coerceIn(0, SATURATION_STEPS)
+        }
+    }
+    val quantizedSat = satBucket.toFloat() / SATURATION_STEPS.toFloat()
+    val activeColorFilter = saturationFilters[satBucket]
+    val displayPrimaryAccent = remember(style.primaryAccent, quantizedSat) {
+        desaturateColor(style.primaryAccent, quantizedSat)
+    }
+    val displaySecondaryAccent = remember(style.secondaryAccent, quantizedSat) {
+        desaturateColor(style.secondaryAccent, quantizedSat)
     }
 
     val photoRequest = remember(content.photoUrl, context) {
@@ -786,9 +819,9 @@ private fun CoverFlowDeckCard(
         }
     }
 
-    val cardBrush = remember(style, opaqueBaseColor) {
+    val cardBrush = remember(displayPrimaryAccent, opaqueBaseColor) {
         Brush.verticalGradient(
-            0.0f to style.primaryAccent.copy(alpha = 0.22f),
+            0.0f to displayPrimaryAccent.copy(alpha = 0.22f),
             0.46f to opaqueBaseColor,
             1.0f to opaqueBaseColor
         )
@@ -847,6 +880,7 @@ private fun CoverFlowDeckCard(
                 clip = false
             }
             .drawBehind {
+                if (size.width <= 1f || size.height <= 1f) return@drawBehind
                 val delta = index - deckPositionProvider()
                 val absDelta = abs(delta)
                 val centerProximity = (1f - absDelta / 0.55f).coerceIn(0f, 1f)
@@ -863,7 +897,7 @@ private fun CoverFlowDeckCard(
                             Color.Transparent
                         ),
                         center = floorCenter,
-                        radius = shadowW * 0.5f
+                        radius = (shadowW * 0.5f).coerceAtLeast(1f)
                     ),
                     topLeft = Offset(floorCenter.x - shadowW * 0.5f, floorCenter.y - shadowH * 0.5f),
                     size = Size(shadowW, shadowH)
@@ -888,6 +922,7 @@ private fun CoverFlowDeckCard(
                     ambientShadowColor = Color.Black.copy(alpha = 0.48f)
                 }
                 .drawBehind {
+                    if (size.width <= 1f || size.height <= 1f) return@drawBehind
                     val delta = index - deckPositionProvider()
                     val absDelta = abs(delta)
                     val edgeThickness = CoverFlowDeckMath.slabEdgeThicknessPx(
@@ -936,7 +971,7 @@ private fun CoverFlowDeckCard(
                 }
                 .consoleClickable(onClick = onClick)
         ) {
-            // Hardware-clipped inner face isolating art, monochrome B&W saturation, bottom seal, and scrim.
+            // Hardware-clipped inner face isolating art, bottom seal, dimming scrim, and outlines.
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -947,22 +982,16 @@ private fun CoverFlowDeckCard(
                     .background(opaqueBaseColor)
                     .background(cardBrush)
                     .drawWithContent {
+                        if (size.width <= 1f || size.height <= 1f) {
+                            drawContent()
+                            return@drawWithContent
+                        }
                         val delta = index - deckPositionProvider()
                         val absDelta = abs(delta)
                         val centerFactor = (1f - absDelta).coerceIn(0f, 1f)
-                        val sat = CoverFlowDeckMath.colorSaturation(delta)
                         val cr = cornerRadiusDp.toPx()
 
-                        if (sat < 0.995f) {
-                            val bucket = (sat * SATURATION_STEPS.toFloat()).roundToInt().coerceIn(0, SATURATION_STEPS)
-                            drawIntoCanvas { canvas ->
-                                canvas.saveLayer(Rect(0f, 0f, size.width, size.height), SATURATION_PAINTS[bucket])
-                                this@drawWithContent.drawContent()
-                                canvas.restore()
-                            }
-                        } else {
-                            drawContent()
-                        }
+                        drawContent()
 
                         // Subtle bottom-edge seal eliminating stray glow bleed under 3D rotation
                         drawRect(brush = bottomEdgeSealBrush)
@@ -1024,6 +1053,7 @@ private fun CoverFlowDeckCard(
                             model = photoRequest,
                             contentDescription = content.title,
                             contentScale = ContentScale.Crop,
+                            colorFilter = activeColorFilter,
                             modifier = Modifier.fillMaxSize()
                         )
                         Box(
@@ -1033,14 +1063,15 @@ private fun CoverFlowDeckCard(
                         )
                     } else {
                         Canvas(modifier = Modifier.fillMaxSize()) {
+                            if (size.width <= 1f || size.height <= 1f) return@Canvas
                             drawRect(
                                 brush = Brush.radialGradient(
                                     colors = listOf(
-                                        style.primaryAccent.copy(alpha = 0.28f),
+                                        displayPrimaryAccent.copy(alpha = 0.28f),
                                         Color.Transparent
                                     ),
                                     center = Offset(size.width * 0.5f, size.height * 0.48f),
-                                    radius = size.width * 0.50f
+                                    radius = (size.width * 0.50f).coerceAtLeast(1f)
                                 )
                             )
                         }
@@ -1049,6 +1080,7 @@ private fun CoverFlowDeckCard(
                                 model = bundledArtRequest,
                                 contentDescription = content.title,
                                 contentScale = ContentScale.Fit,
+                                colorFilter = activeColorFilter,
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .padding(horizontal = cardWidth * 0.08f, vertical = cardHeight * 0.08f)
@@ -1059,16 +1091,16 @@ private fun CoverFlowDeckCard(
                             if (content.consoleId != null) {
                                 ConsoleHardwareEmblem(
                                     consoleId = content.consoleId,
-                                    primaryAccent = style.primaryAccent,
-                                    secondaryAccent = style.secondaryAccent,
+                                    primaryAccent = displayPrimaryAccent,
+                                    secondaryAccent = displaySecondaryAccent,
                                     strokeAlpha = 0.94f,
                                     modifier = emblemModifier
                                 )
                             } else if (content.silhouette != null) {
                                 ConsoleSilhouetteEmblem(
                                     silhouette = content.silhouette,
-                                    primaryAccent = style.primaryAccent,
-                                    secondaryAccent = style.secondaryAccent,
+                                    primaryAccent = displayPrimaryAccent,
+                                    secondaryAccent = displaySecondaryAccent,
                                     strokeAlpha = 0.94f,
                                     modifier = emblemModifier
                                 )
