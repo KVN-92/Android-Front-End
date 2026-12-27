@@ -3,8 +3,10 @@ package com.kvn92.androidfrontend
 import com.kvn92.androidfrontend.data.remote.impl.BuiltInConsoleCatalog
 import com.kvn92.androidfrontend.data.remote.impl.RommJsonParser
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RommClientTest {
@@ -169,9 +171,26 @@ class RommClientTest {
         """.trimIndent()
         val browse = RommJsonParser.parseRoms(json, "https://romm.local", "snes", preferSmallCover = true)
         assertEquals("https://romm.local/assets/covers/77_small.png", browse.items[0].gameItem.boxArtUrl)
+        assertEquals("https://romm.local/assets/covers/77_large.png", browse.items[0].gameItem.heroArtUrl)
 
         val detail = RommJsonParser.parseRoms(json, "https://romm.local", "snes", preferSmallCover = false)
-        assertEquals("https://romm.local/assets/covers/77_orig.png", detail.items[0].gameItem.boxArtUrl)
+        assertEquals("https://romm.local/assets/covers/77_large.png", detail.items[0].gameItem.boxArtUrl)
+
+        val noLargeJson = """
+            {
+              "items": [
+                {
+                  "id": 78,
+                  "name": "EarthBound",
+                  "fs_name": "EarthBound.sfc",
+                  "url_cover": "/assets/covers/78_orig.png",
+                  "path_cover_small": "/assets/covers/78_small.png"
+                }
+              ]
+            }
+        """.trimIndent()
+        val detailFallback = RommJsonParser.parseRoms(noLargeJson, "https://romm.local", "snes", preferSmallCover = false)
+        assertEquals("https://romm.local/assets/covers/78_orig.png", detailFallback.items[0].gameItem.boxArtUrl)
     }
 
     @Test
@@ -390,5 +409,155 @@ class RommClientTest {
                 installedIds = installedIds
             ).map { it.id }
         )
+    }
+
+    @Test
+    fun rommDeckHelperMergesServerPlatformsBeforeRomsAreCached() {
+        val serverPlatforms = listOf(
+            com.kvn92.androidfrontend.data.model.ConsoleInfo(
+                id = "xbox",
+                name = "Xbox",
+                shortName = "XBOX",
+                releaseYear = 2001,
+                manufacturer = "Microsoft",
+                bio = "6th gen",
+                gameCount = 12
+            ),
+            com.kvn92.androidfrontend.data.model.ConsoleInfo(
+                id = "switch2",
+                name = "Nintendo Switch 2",
+                shortName = "NS2",
+                releaseYear = 2025,
+                manufacturer = "Nintendo",
+                bio = "Hybrid",
+                gameCount = 0
+            )
+        )
+        val (consoles, decks) = com.kvn92.androidfrontend.viewmodel.RommDeckHelper.buildRommConsolesAndDecks(
+            cloudGames = emptyList(),
+            dbConsoles = emptyList(),
+            catalog = catalog,
+            serverPlatforms = serverPlatforms
+        )
+        assertEquals(listOf("xbox"), consoles.map { it.id })
+        assertEquals(12, consoles[0].gameCount)
+        assertEquals(listOf("builtin:smart_all", "console:xbox"), decks.map { it.id })
+    }
+
+    @Test
+    fun gridThumbnailKeyHelperMatchesGridSizeAndComputesSampleSize() {
+        val helper = com.kvn92.androidfrontend.core.cache.GridThumbnailKeyHelper
+        assertTrue(helper.isGridThumbnailSize(280, 360))
+        assertFalse(helper.isGridThumbnailSize(104, 136))
+        assertFalse(helper.isGridThumbnailSize(960, 540))
+        assertFalse(helper.isGridThumbnailSize(null, 360))
+
+        assertEquals(1, helper.computeInSampleSize(280, 360, 280, 360))
+        assertEquals(2, helper.computeInSampleSize(560, 720, 280, 360))
+        assertEquals(4, helper.computeInSampleSize(1120, 1440, 280, 360))
+        assertEquals(8, helper.computeInSampleSize(2240, 2880, 280, 360))
+    }
+
+    @Test
+    fun developerLogSanitizerFormatterAndPerformanceThresholdsWork() {
+        val dirty = "Authorization: Bearer abc.def_123 Basic YWJj token=rmm_secret99 http://admin:hunter2@192.168.1.5:8080/api api_key=myRaKey password=topsecret https://ra.org/api?y=12345&u=me"
+        val clean = com.kvn92.androidfrontend.data.model.DeveloperLogSanitizer.redact(dirty)
+        assertFalse(clean.contains("abc.def_123"))
+        assertFalse(clean.contains("YWJj"))
+        assertFalse(clean.contains("rmm_secret99"))
+        assertFalse(clean.contains("hunter2"))
+        assertFalse(clean.contains("myRaKey"))
+        assertFalse(clean.contains("topsecret"))
+        assertFalse(clean.contains("12345"))
+        assertTrue(clean.contains("Authorization: [REDACTED]"))
+        assertTrue(clean.contains("Basic [REDACTED]"))
+        assertTrue(clean.contains("rmm_[REDACTED]"))
+
+        val entry = com.kvn92.androidfrontend.data.model.DeveloperLogEntry(
+            id = "e1",
+            timestampEpochMs = 1766700000000L,
+            formattedTime = "2026-12-27 12:00:00",
+            severity = com.kvn92.androidfrontend.data.model.DeveloperLogSeverity.ERROR,
+            source = "RomM",
+            summary = "Sync failed",
+            details = "Bearer secret_token_xyz",
+            appVersion = "v0.1.0",
+            deviceInfo = "TestDevice"
+        )
+        val single = com.kvn92.androidfrontend.data.model.DeveloperLogFormatter.formatSingleForClipboard(entry)
+        assertTrue(single.contains("### [ERROR] RomM — Sync failed"))
+        assertFalse(single.contains("secret_token_xyz"))
+
+        val all = com.kvn92.androidfrontend.data.model.DeveloperLogFormatter.formatAllForClipboard(
+            entries = listOf(entry),
+            logPathDisplay = "/ConsoleFrontEnd/logs"
+        )
+        assertTrue(all.contains("/ConsoleFrontEnd/logs"))
+        assertTrue(all.contains("Sync failed"))
+
+        val baseSample = com.kvn92.androidfrontend.data.model.PerformanceSample(
+            timestampEpochMs = 1L,
+            formattedTime = "12:00:00",
+            activeContext = "LIBRARY",
+            javaHeapUsedMb = 60f,
+            javaHeapMaxMb = 256f,
+            javaHeapPercent = 23f,
+            nativeHeapMb = 40f,
+            totalPssMb = 180f,
+            graphicsMemoryMb = 80f,
+            coilMemCacheMb = 24f,
+            coilMemCacheMaxMb = 96f,
+            deviceAvailRamMb = 4096f,
+            deviceTotalRamMb = 8192f,
+            isLowMemory = false,
+            cpuCoreUsagePercent = 20f,
+            cpuTotalCapacityPercent = 3f,
+            cpuCores = 8,
+            activeThreadCount = 32,
+            displayRefreshHz = 60f,
+            frameBudgetMs = 16.6f,
+            measuredFrames = 120,
+            avgFrameMs = 8.0f,
+            p95FrameMs = 12.0f,
+            maxFrameMs = 18.0f,
+            avgGpuMs = 4.0f,
+            avgSyncUploadMs = 1.0f,
+            jankyFrames = 2,
+            jankPercent = 1.7f,
+            estimatedFps = 60f
+        )
+        val (okStatus, okWarnings) = com.kvn92.androidfrontend.data.model.PerformanceThresholds.evaluate(baseSample)
+        assertEquals(com.kvn92.androidfrontend.data.model.PerformanceHealthStatus.OPTIMAL, okStatus)
+        assertTrue(okWarnings.isEmpty())
+
+        val (elevStatus, elevWarnings) = com.kvn92.androidfrontend.data.model.PerformanceThresholds.evaluate(
+            baseSample.copy(totalPssMb = 400f, maxFrameMs = 180f)
+        )
+        assertEquals(com.kvn92.androidfrontend.data.model.PerformanceHealthStatus.ELEVATED, elevStatus)
+        assertEquals(2, elevWarnings.size)
+
+        val (highStatus, highWarnings) = com.kvn92.androidfrontend.data.model.PerformanceThresholds.evaluate(
+            baseSample.copy(
+                javaHeapPercent = 92f,
+                graphicsMemoryMb = 290f,
+                cpuCoreUsagePercent = 160f,
+                jankPercent = 40f,
+                jankyFrames = 48
+            )
+        )
+        assertEquals(com.kvn92.androidfrontend.data.model.PerformanceHealthStatus.HIGH, highStatus)
+        assertTrue(highWarnings.size >= 4)
+
+        val report = com.kvn92.androidfrontend.data.model.DeveloperLogFormatter.formatPerformanceReport(
+            snapshot = com.kvn92.androidfrontend.data.model.PerformanceTelemetrySnapshot(
+                latest = baseSample.copy(health = highStatus, activeWarnings = highWarnings),
+                peakTotalPssMb = 420f,
+                alertCount = 2
+            ),
+            logPathDisplay = "/ConsoleFrontEnd/logs"
+        )
+        assertTrue(report.contains("# Console Front-End Performance Report"))
+        assertTrue(report.contains("## Active Warnings"))
+        assertTrue(report.contains("High Usage"))
     }
 }

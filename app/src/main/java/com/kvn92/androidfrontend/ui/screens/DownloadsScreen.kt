@@ -889,7 +889,8 @@ private fun FlushActiveTransferRow(
     val context = LocalContext.current
     val theme = LocalConsoleTheme.current
     val style = ConsolePlatformPalette.forConsoleId(item.consoleId)
-    val accent = LauncherColors.FocusCyan
+    val pageAccent = LocalPlatformStyle.current.primaryAccent
+    val accent = pageAccent
     val destLabel = if (item.storageSource == GameStorageSource.SECONDARY) "SD Card" else "Internal"
     val pct = (item.progressFraction * 100).toInt().coerceIn(0, 100)
 
@@ -1050,12 +1051,13 @@ private fun FlushQueueItemRow(
     val context = LocalContext.current
     val theme = LocalConsoleTheme.current
     val style = ConsolePlatformPalette.forConsoleId(item.consoleId)
+    val pageAccent = LocalPlatformStyle.current.primaryAccent
     val accent = when (item.status) {
-        DownloadQueueStatus.DOWNLOADING -> LauncherColors.FocusCyan
+        DownloadQueueStatus.DOWNLOADING -> pageAccent
         DownloadQueueStatus.COMPLETED -> LauncherColors.StatusGreen
         DownloadQueueStatus.PAUSED,
         DownloadQueueStatus.FAILED -> LauncherColors.AccentAmber
-        else -> style.primaryAccent
+        else -> pageAccent
     }
     val destLabel = if (item.storageSource == GameStorageSource.SECONDARY) "SD Card" else "Internal"
     val showProgress = item.status == DownloadQueueStatus.DOWNLOADING ||

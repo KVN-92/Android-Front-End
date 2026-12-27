@@ -18,7 +18,7 @@ class AppStorageLayoutTest {
         assertEquals("ConsoleFrontEnd", AppStorageLayout.ROOT_FOLDER_NAME)
         assertEquals(".nomedia", AppStorageLayout.NOMEDIA_FILE_NAME)
         assertEquals(
-            listOf("ROMs", "downloaded_media", "music", "backups", "updates"),
+            listOf("ROMs", "downloaded_media", "music", "backups", "updates", "logs"),
             AppStorageLayout.allTopLevelSubdirs
         )
         assertEquals(

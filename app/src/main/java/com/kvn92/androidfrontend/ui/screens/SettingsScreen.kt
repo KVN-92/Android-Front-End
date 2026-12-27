@@ -45,6 +45,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.BrightnessMedium
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Collections
@@ -108,7 +109,10 @@ import com.kvn92.androidfrontend.core.system.InstalledAppInfo
 import com.kvn92.androidfrontend.core.system.StorageUriUtils
 import com.kvn92.androidfrontend.data.model.CompanionGameDimMode
 import com.kvn92.androidfrontend.data.model.ConsoleThemePack
+import com.kvn92.androidfrontend.data.model.DeveloperLogEntry
+import com.kvn92.androidfrontend.data.model.DeveloperLogSeverity
 import com.kvn92.androidfrontend.data.model.EmulatorProfile
+import com.kvn92.androidfrontend.data.model.PerformanceHealthStatus
 import com.kvn92.androidfrontend.data.model.RomDownloadTarget
 import com.kvn92.androidfrontend.data.model.ScrapeQueueMode
 import com.kvn92.androidfrontend.data.model.SettingsPaneFocus
@@ -129,6 +133,7 @@ import com.kvn92.androidfrontend.ui.components.ControllerGlyph
 import com.kvn92.androidfrontend.ui.components.ControllerLegendBar
 import com.kvn92.androidfrontend.ui.components.ArtworkCreditsDialog
 import com.kvn92.androidfrontend.ui.components.CustomWallpaperModal
+import com.kvn92.androidfrontend.ui.components.DeveloperLogsDialog
 import com.kvn92.androidfrontend.ui.components.FocusFrame
 import com.kvn92.androidfrontend.ui.components.KeepListItemVisible
 import com.kvn92.androidfrontend.ui.components.SaveFoldersModal
@@ -218,6 +223,12 @@ fun SettingsScreen(
     onClearCustomWallpaper: () -> Unit = {},
     onDismissWallpaperModal: () -> Unit = {},
     onDismissCreditsModal: () -> Unit = {},
+    onCopyDeveloperLogEntry: (DeveloperLogEntry) -> Unit = {},
+    onCopyAllDeveloperLogs: () -> Unit = {},
+    onCopyPerformanceReport: () -> Unit = {},
+    onExportDeveloperLogs: () -> Unit = {},
+    onClearDeveloperLogs: () -> Unit = {},
+    onDismissDeveloperLogsModal: () -> Unit = {},
     modifier: Modifier = Modifier,
     onSelectCategory: (SettingsCategory, Boolean) -> Unit = { _, _ -> },
     onStepRow: (SettingsRow, Boolean) -> Unit = { _, _ -> },
@@ -412,6 +423,16 @@ fun SettingsScreen(
                                         !uiState.permissionsReadiness.allEssentialGranted && missingPermsCount > 0 ->
                                             "${missingPermsCount}!" to LauncherColors.AccentAmber
                                         else -> null
+                                    }
+                                    SettingsCategory.DEVELOPER -> {
+                                        val crashCount = uiState.developerLogs.count { it.severity == DeveloperLogSeverity.CRASH }
+                                        val highPerf = uiState.performanceSnapshot.latest?.health == PerformanceHealthStatus.HIGH
+                                        when {
+                                            crashCount > 0 -> "${crashCount}!" to LauncherColors.StatusRed
+                                            highPerf -> "HI" to LauncherColors.StatusRed
+                                            uiState.developerLogs.isNotEmpty() -> "${uiState.developerLogs.size}" to LauncherColors.AccentAmber
+                                            else -> null
+                                        }
                                     }
                                     else -> null
                                 }
@@ -850,6 +871,29 @@ fun SettingsScreen(
                 subPageCommands = subPageCommands,
                 onHapticTick = onSubPageHapticTick,
                 onHapticConfirm = onSubPageHapticConfirm
+            )
+        }
+
+        AnimatedVisibility(
+            visible = uiState.showDeveloperLogsModal,
+            enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(150)),
+            exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(120))
+        ) {
+            DeveloperLogsDialog(
+                entries = uiState.developerLogs,
+                performanceSnapshot = uiState.performanceSnapshot,
+                logFolderDisplay = uiState.developerLogFolderDisplay,
+                statusMessage = uiState.developerLogStatus,
+                onCopyEntry = onCopyDeveloperLogEntry,
+                onCopyAll = onCopyAllDeveloperLogs,
+                onCopyPerformanceReport = onCopyPerformanceReport,
+                onExportLogs = onExportDeveloperLogs,
+                onClearLogs = onClearDeveloperLogs,
+                onDismiss = onDismissDeveloperLogsModal,
+                subPageCommands = subPageCommands,
+                onHapticTick = onSubPageHapticTick,
+                onHapticConfirm = onSubPageHapticConfirm,
+                onHapticBoundary = onSubPageHapticBoundary
             )
         }
 
@@ -1799,6 +1843,52 @@ private fun describeSettingsRow(row: SettingsRow, uiState: SettingsUiState): Tri
         "Shows the 'Favourites' folder in the Library grid containing every game you have starred across all consoles.",
         uiState.preferences.showLibraryFavouritesFolder
     )
+    SettingsRow.DEVELOPER_VIEW_LOGS -> {
+        val crashCount = uiState.developerLogs.count { it.severity == DeveloperLogSeverity.CRASH }
+        val perf = uiState.performanceSnapshot.latest
+        val valueLabel = when {
+            crashCount > 0 -> "$crashCount Crash${if (crashCount == 1) "" else "es"}"
+            uiState.developerLogs.isNotEmpty() -> "${uiState.developerLogs.size} Issues"
+            perf != null -> perf.health.label
+            else -> "Open"
+        }
+        val perfSummary = perf?.let {
+            " • RAM ${it.totalPssMb.toInt()} MB, CPU ${it.cpuCoreUsagePercent.toInt()}%, Jank ${it.jankPercent.toInt()}%"
+        }.orEmpty()
+        Triple(
+            valueLabel,
+            "Inspect recorded app crashes, caught errors, warnings, and live RAM/CPU/GPU telemetry stored in ${uiState.developerLogFolderDisplay}$perfSummary.",
+            crashCount == 0 && perf?.health != PerformanceHealthStatus.HIGH
+        )
+    }
+    SettingsRow.DEVELOPER_COPY_PERFORMANCE -> {
+        val perf = uiState.performanceSnapshot.latest
+        val label = perf?.let { "${it.totalPssMb.toInt()} MB / ${it.jankPercent.toInt()}% jank" } ?: "Copy"
+        Triple(
+            label,
+            "Copies a formatted Markdown performance snapshot (RAM/PSS, Java/Native heap, GPU memory, CPU %, frame times, and alerts) ready to paste.",
+            perf?.health != PerformanceHealthStatus.HIGH
+        )
+    }
+    SettingsRow.DEVELOPER_COPY_LATEST -> Triple(
+        if (uiState.developerLogs.isNotEmpty()) "Copy Issue" else "Empty",
+        uiState.developerLogs.firstOrNull()?.let {
+            "Copies latest [${it.severity.label}] from ${it.source}: ${it.summary}"
+        } ?: "No crashes or errors captured yet. Press A on any future issue to copy it immediately.",
+        uiState.developerLogs.isNotEmpty()
+    )
+    SettingsRow.DEVELOPER_EXPORT_LOGS -> Triple(
+        "Save Logs",
+        uiState.developerLogStatus.ifBlank {
+            "Writes console_frontend_issues.log and performance_metrics.log directly to ${uiState.developerLogFolderDisplay}."
+        },
+        true
+    )
+    SettingsRow.DEVELOPER_CLEAR_LOGS -> Triple(
+        "Clear All",
+        "Removes all recorded crash/error logs and resets session performance peaks and rolling telemetry history.",
+        true
+    )
 }
 
 private fun settingsCategoryIcon(category: SettingsCategory): ImageVector = when (category) {
@@ -1812,6 +1902,7 @@ private fun settingsCategoryIcon(category: SettingsCategory): ImageVector = when
     SettingsCategory.ONLINE_SERVICES -> Icons.Rounded.CloudSync
     SettingsCategory.BACKUPS_SAVES -> Icons.Rounded.Backup
     SettingsCategory.SYSTEM_UPDATES -> Icons.Rounded.SystemUpdate
+    SettingsCategory.DEVELOPER -> Icons.Rounded.BugReport
 }
 
 private fun settingsSubSectionIcon(sectionId: SettingsSubSectionId): ImageVector = when (sectionId) {
@@ -1827,6 +1918,7 @@ private fun settingsSubSectionIcon(sectionId: SettingsSubSectionId): ImageVector
     SettingsSubSectionId.LAUNCHER_CONFIG -> Icons.Rounded.Backup
     SettingsSubSectionId.SAVE_SNAPSHOTS -> Icons.Rounded.Save
     SettingsSubSectionId.SYSTEM_UPDATES -> Icons.Rounded.SystemUpdate
+    SettingsSubSectionId.DEVELOPER -> Icons.Rounded.BugReport
 }
 
 private fun describeUpdateRow(

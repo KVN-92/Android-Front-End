@@ -59,6 +59,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import coil.imageLoader
+import coil.request.Disposable
 import coil.request.ImageRequest
 import coil.size.Precision
 import com.kvn92.androidfrontend.core.system.MultiDiscGrouper
@@ -114,6 +115,7 @@ fun LibraryScreen(
     showFloatingPrompts: Boolean = true,
     onDeckItemClick: (Int) -> Unit = {},
     onVisualDeckIndexChange: (Int?) -> Unit = {},
+    onPrioritizeVisibleCovers: (Collection<String>) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var visualDeckIndex by remember { mutableStateOf<Int?>(null) }
@@ -124,22 +126,7 @@ fun LibraryScreen(
 
     val selectedConsole = uiState.selectedConsole
     val landingActiveIndex = visualDeckIndex ?: uiState.focusedIndex
-    val activeStyle = when {
-        selectedConsole != null -> ConsolePlatformPalette.forConsoleId(selectedConsole.id)
-        uiState.isInDetailView -> {
-            val game = uiState.gamesInConsole.getOrNull(uiState.focusedIndex)
-            ConsolePlatformPalette.forConsoleId(game?.consoleId)
-        }
-        else -> when (val focusedItem = uiState.deckItems.getOrNull(landingActiveIndex)) {
-            is com.kvn92.androidfrontend.data.model.LibraryDeckItem.BuiltInFolder ->
-                ConsolePlatformPalette.forConsoleId(focusedItem.kind.paletteKey)
-            is com.kvn92.androidfrontend.data.model.LibraryDeckItem.CustomCollectionFolder ->
-                ConsolePlatformPalette.forConsoleId("folder_collection")
-            is com.kvn92.androidfrontend.data.model.LibraryDeckItem.ConsoleDeck ->
-                ConsolePlatformPalette.forConsoleId(focusedItem.console.id)
-            null -> ConsolePlatformPalette.forHub(com.kvn92.androidfrontend.data.model.LauncherHub.LIBRARY)
-        }
-    }
+    val activeStyle = ConsolePlatformPalette.forHub(com.kvn92.androidfrontend.data.model.LauncherHub.LIBRARY)
     val reduceMotion = LocalReduceMotion.current
     val showRightBar = uiState.isInDetailView && uiState.alphabetBar.visible
     val bottomPadding = 8.dp
@@ -202,7 +189,8 @@ fun LibraryScreen(
                     onBatchScrapeArt = onBatchScrapeArt,
                     onBatchHide = onBatchHide,
                     onBatchAddToCollection = onBatchAddToCollection,
-                    onOpenSupportedFiles = onOpenSupportedFiles
+                    onOpenSupportedFiles = onOpenSupportedFiles,
+                    onPrioritizeVisibleCovers = onPrioritizeVisibleCovers
                 )
             }
         }
@@ -218,9 +206,36 @@ private fun LibraryLandingContent(
     onVisualDeckIndexChange: (Int?) -> Unit,
     onDeckItemClick: (Int) -> Unit
 ) {
+    val context = LocalContext.current
     val totalDecks = uiState.deckItems.size
     val displayIndex = (visualDeckIndex ?: uiState.focusedIndex)
         .coerceIn(0, (totalDecks - 1).coerceAtLeast(0))
+    val activeDeckId = uiState.deckItems.getOrNull(displayIndex)?.id
+
+    // Pre-warm Page 1's 20 lightweight grid thumbnails after hovering 120ms on a console folder.
+    LaunchedEffect(activeDeckId, uiState.previewCoverUrlsByDeckId) {
+        val urls = activeDeckId?.let { uiState.previewCoverUrlsByDeckId[it] }.orEmpty()
+        if (urls.isEmpty()) return@LaunchedEffect
+        delay(120L)
+        val loader = context.imageLoader
+        val disposables = mutableListOf<Disposable>()
+        try {
+            urls.forEach { url ->
+                disposables += loader.enqueue(
+                    ImageRequest.Builder(context)
+                        .data(url)
+                        .size(GAME_THUMB_TARGET_WIDTH, GAME_THUMB_TARGET_HEIGHT)
+                        .precision(Precision.INEXACT)
+                        .allowRgb565(true)
+                        .crossfade(false)
+                        .build()
+                )
+            }
+            kotlinx.coroutines.awaitCancellation()
+        } finally {
+            disposables.forEach { it.dispose() }
+        }
+    }
 
     Column(
         modifier = Modifier.fillMaxSize(),
@@ -286,7 +301,8 @@ private fun LibraryDetailContent(
     onBatchScrapeArt: () -> Unit,
     onBatchHide: (Boolean) -> Unit,
     onBatchAddToCollection: (String) -> Unit,
-    onOpenSupportedFiles: (String) -> Unit = {}
+    onOpenSupportedFiles: (String) -> Unit = {},
+    onPrioritizeVisibleCovers: (Collection<String>) -> Unit = {}
 ) {
     val context = LocalContext.current
     val selectedConsole = uiState.selectedConsole
@@ -316,6 +332,17 @@ private fun LibraryDetailContent(
         }
     }
 
+    LaunchedEffect(detailKey, displayPage, totalGames) {
+        val start = GamesGridLayoutMath.pageStartIndex(displayPage)
+        val end = (start + GamesGridLayoutMath.ITEMS_PER_PAGE).coerceAtMost(totalGames)
+        val visibleUrls = buildList {
+            for (i in start until end) {
+                uiState.gamesInConsole[i].boxArtUrl?.takeIf { it.isNotBlank() }?.let(::add)
+            }
+        }
+        onPrioritizeVisibleCovers(visibleUrls)
+    }
+
     // Quietly prefetch next page's 20 thumbnails when idle using matching cache key params.
     LaunchedEffect(displayPage, detailKey, totalGames) {
         val nextPageStart = GamesGridLayoutMath.pageStartIndex(displayPage + 1)
@@ -323,16 +350,22 @@ private fun LibraryDetailContent(
         delay(300L)
         val loader = context.imageLoader
         val end = (nextPageStart + GamesGridLayoutMath.ITEMS_PER_PAGE).coerceAtMost(totalGames)
-        for (i in nextPageStart until end) {
-            val url = uiState.gamesInConsole[i].boxArtUrl?.takeIf { it.isNotBlank() } ?: continue
-            loader.enqueue(
-                ImageRequest.Builder(context)
-                    .data(url)
-                    .size(GAME_THUMB_TARGET_WIDTH, GAME_THUMB_TARGET_HEIGHT)
-                    .precision(Precision.INEXACT)
-                    .allowRgb565(true)
-                    .build()
-            )
+        val disposables = mutableListOf<Disposable>()
+        try {
+            for (i in nextPageStart until end) {
+                val url = uiState.gamesInConsole[i].boxArtUrl?.takeIf { it.isNotBlank() } ?: continue
+                disposables += loader.enqueue(
+                    ImageRequest.Builder(context)
+                        .data(url)
+                        .size(GAME_THUMB_TARGET_WIDTH, GAME_THUMB_TARGET_HEIGHT)
+                        .precision(Precision.INEXACT)
+                        .allowRgb565(true)
+                        .build()
+                )
+            }
+            kotlinx.coroutines.awaitCancellation()
+        } finally {
+            disposables.forEach { it.dispose() }
         }
     }
 

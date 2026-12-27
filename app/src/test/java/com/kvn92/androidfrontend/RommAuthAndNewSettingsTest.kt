@@ -8,7 +8,10 @@ import com.kvn92.androidfrontend.data.model.AnimatedBackgroundStyle
 import com.kvn92.androidfrontend.data.model.ButtonGlyphStyle
 import com.kvn92.androidfrontend.data.model.RommAuthMode
 import com.kvn92.androidfrontend.data.remote.RommAuthHelper
+import com.kvn92.androidfrontend.ui.components.ControllerGlyphSpecResolver
 import com.kvn92.androidfrontend.ui.components.CoverFlowDeckMath
+import com.kvn92.androidfrontend.ui.components.GlyphVectorIcon
+import com.kvn92.androidfrontend.ui.components.PhysicalGlyphShape
 import com.kvn92.androidfrontend.viewmodel.RommLoginNavigator
 import com.kvn92.androidfrontend.viewmodel.RommLoginSlot
 import org.junit.Assert.assertEquals
@@ -176,18 +179,27 @@ class RommAuthAndNewSettingsTest {
         assertEquals(0f, CoverFlowDeckMath.rotationYDegrees(-2f, reduceMotion = true), 0.001f)
         assertEquals(0f, CoverFlowDeckMath.rotationYDegrees(2f, reduceMotion = true), 0.001f)
 
-        // Strong hero scale contrast across 4 visible wing cards per side: 1.24 -> 0.72 -> 0.58 -> 0.46 -> 0.36 -> 0.28
+        // Strong hero scale contrast across 4 visible wing cards per side: 1.24 -> 0.63 -> 0.50 -> 0.39 -> 0.30 -> 0.22
         assertEquals(1.24f, CoverFlowDeckMath.scale(0f), 0.001f)
-        assertEquals(0.72f, CoverFlowDeckMath.scale(1f), 0.001f)
-        assertEquals(0.58f, CoverFlowDeckMath.scale(2f), 0.001f)
-        assertEquals(0.46f, CoverFlowDeckMath.scale(3f), 0.001f)
-        assertEquals(0.36f, CoverFlowDeckMath.scale(4f), 0.001f)
-        assertEquals(0.28f, CoverFlowDeckMath.scale(5f), 0.001f)
+        assertEquals(0.63f, CoverFlowDeckMath.scale(1f), 0.001f)
+        assertEquals(0.50f, CoverFlowDeckMath.scale(2f), 0.001f)
+        assertEquals(0.39f, CoverFlowDeckMath.scale(3f), 0.001f)
+        assertEquals(0.30f, CoverFlowDeckMath.scale(4f), 0.001f)
+        assertEquals(0.22f, CoverFlowDeckMath.scale(5f), 0.001f)
         assertTrue(CoverFlowDeckMath.scale(0f) > CoverFlowDeckMath.scale(1f))
         assertTrue(CoverFlowDeckMath.scale(1f) > CoverFlowDeckMath.scale(2f))
         assertTrue(CoverFlowDeckMath.scale(2f) > CoverFlowDeckMath.scale(3f))
         assertTrue(CoverFlowDeckMath.scale(3f) > CoverFlowDeckMath.scale(4f))
         assertTrue(CoverFlowDeckMath.scale(4f) > CoverFlowDeckMath.scale(5f))
+
+        // Monochrome-to-color bloom curve (B&W wings -> full color at hero center)
+        assertEquals(1.0f, CoverFlowDeckMath.colorSaturation(0f), 0.001f)
+        assertEquals(0.5f, CoverFlowDeckMath.colorSaturation(0.5f), 0.001f)
+        assertEquals(0.5f, CoverFlowDeckMath.colorSaturation(-0.5f), 0.001f)
+        assertEquals(0.0f, CoverFlowDeckMath.colorSaturation(1f), 0.001f)
+        assertEquals(0.0f, CoverFlowDeckMath.colorSaturation(-1f), 0.001f)
+        assertEquals(0.0f, CoverFlowDeckMath.colorSaturation(3f), 0.001f)
+        assertEquals(0.0f, CoverFlowDeckMath.colorSaturation(-3f), 0.001f)
 
         // 9-card edge-to-edge spacing: -4..+4 fit inside [-400, +400], while ±5 wait off-screen
         val containerW = 800f
@@ -259,5 +271,60 @@ class RommAuthAndNewSettingsTest {
         assertEquals(-1f, CoverFlowDeckMath.zIndexFor(4, 5), 0.001f)
         assertEquals(-3f, CoverFlowDeckMath.zIndexFor(2, 5), 0.001f)
         assertEquals(CoverFlowDeckMath.zIndexFor(3, 5), CoverFlowDeckMath.zIndexFor(7, 5), 0.001f)
+    }
+
+    @Test
+    fun controllerGlyphSpecResolverMapsRealWorldShapesColorsAndPairedSplits() {
+        // Paired token splitting
+        assertEquals(listOf("LB", "RB"), ControllerGlyphSpecResolver.resolveTokens("LB/RB", swapFaceButtons = false))
+        assertEquals(listOf("LB", "RB"), ControllerGlyphSpecResolver.resolveTokens("L1/R1", swapFaceButtons = false))
+        assertEquals(listOf("LB", "RB"), ControllerGlyphSpecResolver.resolveTokens("L/R", swapFaceButtons = false))
+        assertEquals(listOf("LT", "RT"), ControllerGlyphSpecResolver.resolveTokens("LT/RT", swapFaceButtons = false))
+        assertEquals(listOf("LT", "RT"), ControllerGlyphSpecResolver.resolveTokens("ZL/ZR", swapFaceButtons = false))
+        assertEquals(listOf("L3", "R3"), ControllerGlyphSpecResolver.resolveTokens("L3/R3", swapFaceButtons = false))
+
+        // Face button swap
+        assertEquals(listOf("B"), ControllerGlyphSpecResolver.resolveTokens("A", swapFaceButtons = true))
+        assertEquals(listOf("A"), ControllerGlyphSpecResolver.resolveTokens("B", swapFaceButtons = true))
+        assertEquals(listOf("Y"), ControllerGlyphSpecResolver.resolveTokens("X", swapFaceButtons = true))
+        assertEquals(listOf("X"), ControllerGlyphSpecResolver.resolveTokens("Y", swapFaceButtons = true))
+
+        // AYN default graphite matte caps + asymmetric shoulders
+        val aynA = ControllerGlyphSpecResolver.resolveCap("A", ButtonGlyphStyle.AYN)
+        assertEquals(PhysicalGlyphShape.FACE_ROUND, aynA.shape)
+        assertEquals(0xFF2B313D, aynA.capTopColorHex)
+        assertEquals(PhysicalGlyphShape.BUMPER_LEFT, ControllerGlyphSpecResolver.resolveCap("LB", ButtonGlyphStyle.AYN).shape)
+        assertEquals(PhysicalGlyphShape.BUMPER_RIGHT, ControllerGlyphSpecResolver.resolveCap("RB", ButtonGlyphStyle.AYN).shape)
+        assertEquals(PhysicalGlyphShape.TRIGGER_LEFT, ControllerGlyphSpecResolver.resolveCap("LT", ButtonGlyphStyle.AYN).shape)
+        assertEquals(PhysicalGlyphShape.TRIGGER_RIGHT, ControllerGlyphSpecResolver.resolveCap("RT", ButtonGlyphStyle.AYN).shape)
+
+        // Nintendo authentic red/yellow/blue/green + molded +/- caps
+        assertEquals(0xFFEF233C, ControllerGlyphSpecResolver.resolveCap("A", ButtonGlyphStyle.NINTENDO).capTopColorHex)
+        assertEquals(0xFFEAB308, ControllerGlyphSpecResolver.resolveCap("B", ButtonGlyphStyle.NINTENDO).capTopColorHex)
+        assertEquals(0xFF2563EB, ControllerGlyphSpecResolver.resolveCap("X", ButtonGlyphStyle.NINTENDO).capTopColorHex)
+        assertEquals(0xFF16A34A, ControllerGlyphSpecResolver.resolveCap("Y", ButtonGlyphStyle.NINTENDO).capTopColorHex)
+        assertEquals(PhysicalGlyphShape.NINTENDO_PLUS, ControllerGlyphSpecResolver.resolveCap("START", ButtonGlyphStyle.NINTENDO).shape)
+        assertEquals(PhysicalGlyphShape.NINTENDO_MINUS, ControllerGlyphSpecResolver.resolveCap("SELECT", ButtonGlyphStyle.NINTENDO).shape)
+
+        // PlayStation icons + oval lozenges
+        assertEquals(GlyphVectorIcon.PS_CROSS, ControllerGlyphSpecResolver.resolveCap("A", ButtonGlyphStyle.PLAYSTATION).vectorIcon)
+        assertEquals(GlyphVectorIcon.PS_CIRCLE, ControllerGlyphSpecResolver.resolveCap("B", ButtonGlyphStyle.PLAYSTATION).vectorIcon)
+        assertEquals(GlyphVectorIcon.PS_SQUARE, ControllerGlyphSpecResolver.resolveCap("X", ButtonGlyphStyle.PLAYSTATION).vectorIcon)
+        assertEquals(GlyphVectorIcon.PS_TRIANGLE, ControllerGlyphSpecResolver.resolveCap("Y", ButtonGlyphStyle.PLAYSTATION).vectorIcon)
+        assertEquals(PhysicalGlyphShape.PS_LOZENGE, ControllerGlyphSpecResolver.resolveCap("START", ButtonGlyphStyle.PLAYSTATION).shape)
+        assertEquals(PhysicalGlyphShape.PS_LOZENGE, ControllerGlyphSpecResolver.resolveCap("SELECT", ButtonGlyphStyle.PLAYSTATION).shape)
+
+        // Xbox round View/Menu icon caps
+        assertEquals(PhysicalGlyphShape.XBOX_VIEW, ControllerGlyphSpecResolver.resolveCap("SELECT", ButtonGlyphStyle.XBOX).shape)
+        assertEquals(PhysicalGlyphShape.XBOX_MENU, ControllerGlyphSpecResolver.resolveCap("START", ButtonGlyphStyle.XBOX).shape)
+        assertEquals(GlyphVectorIcon.XBOX_VIEW_WINDOWS, ControllerGlyphSpecResolver.resolveCap("SELECT", ButtonGlyphStyle.XBOX).vectorIcon)
+        assertEquals(GlyphVectorIcon.XBOX_MENU_LINES, ControllerGlyphSpecResolver.resolveCap("START", ButtonGlyphStyle.XBOX).vectorIcon)
+
+        // Dreamcast bezel ring + rounded downward triangle START
+        assertNotNull(ControllerGlyphSpecResolver.resolveCap("A", ButtonGlyphStyle.DREAMCAST).outerRingColorHex)
+        assertNotNull(ControllerGlyphSpecResolver.resolveCap("B", ButtonGlyphStyle.DREAMCAST).outerRingColorHex)
+        assertNotNull(ControllerGlyphSpecResolver.resolveCap("X", ButtonGlyphStyle.DREAMCAST).outerRingColorHex)
+        assertNotNull(ControllerGlyphSpecResolver.resolveCap("Y", ButtonGlyphStyle.DREAMCAST).outerRingColorHex)
+        assertEquals(PhysicalGlyphShape.DREAMCAST_TRIANGLE, ControllerGlyphSpecResolver.resolveCap("START", ButtonGlyphStyle.DREAMCAST).shape)
     }
 }

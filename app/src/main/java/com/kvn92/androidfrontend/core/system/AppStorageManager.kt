@@ -32,6 +32,7 @@ object AppStorageLayout {
     const val SUBDIR_MUSIC = "music"
     const val SUBDIR_BACKUPS = "backups"
     const val SUBDIR_UPDATES = "updates"
+    const val SUBDIR_LOGS = "logs"
 
     // ES-DE per-system media folders (`downloaded_media/<system>/<media_type>/<rom_stem>.<ext>`)
     const val ESDE_MEDIA_COVERS = "covers"
@@ -54,7 +55,8 @@ object AppStorageLayout {
         SUBDIR_DOWNLOADED_MEDIA,
         SUBDIR_MUSIC,
         SUBDIR_BACKUPS,
-        SUBDIR_UPDATES
+        SUBDIR_UPDATES,
+        SUBDIR_LOGS
     )
 
     val esdePrecreatedSystemMediaDirs: List<String> = listOf(
@@ -592,6 +594,8 @@ class AppStorageManager(
 
     fun defaultUpdatesDir(): File? = defaultSubdir(AppStorageLayout.SUBDIR_UPDATES)
 
+    fun defaultLogsDir(): File? = defaultSubdir(AppStorageLayout.SUBDIR_LOGS)
+
     fun openAllFilesAccessSettings(): Boolean {
         val packageUri = Uri.parse("package:${context.packageName}")
         val intents = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -650,6 +654,7 @@ class AppStorageManager(
             defaultGameArtDisplayPath = "/${AppStorageLayout.ROOT_FOLDER_NAME}/${AppStorageLayout.SUBDIR_DOWNLOADED_MEDIA}",
             defaultMusicDisplayPath = "/${AppStorageLayout.ROOT_FOLDER_NAME}/${AppStorageLayout.SUBDIR_MUSIC}",
             defaultBackupsDisplayPath = "/${AppStorageLayout.ROOT_FOLDER_NAME}/${AppStorageLayout.SUBDIR_BACKUPS}",
+            defaultLogsDisplayPath = "/${AppStorageLayout.ROOT_FOLDER_NAME}/${AppStorageLayout.SUBDIR_LOGS}",
             hasRemovableSdCard = !sdUuid.isNullOrBlank(),
             primarySdCardVolumeUuid = sdUuid
         )

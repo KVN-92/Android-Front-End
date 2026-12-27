@@ -67,7 +67,7 @@ class UiPass2StageAndDrawersTest {
         assertEquals(1, ConsoleDecksLayoutMath.pageCount(0))
         assertEquals(1, ConsoleDecksLayoutMath.pageCount(8))
         assertEquals(2, ConsoleDecksLayoutMath.pageCount(9))
-        assertEquals(7, ConsoleDecksLayoutMath.pageCount(52))
+        assertEquals(7, ConsoleDecksLayoutMath.pageCount(55))
         assertEquals(0, ConsoleDecksLayoutMath.pageForIndex(0))
         assertEquals(0, ConsoleDecksLayoutMath.pageForIndex(7))
         assertEquals(1, ConsoleDecksLayoutMath.pageForIndex(8))
@@ -75,9 +75,9 @@ class UiPass2StageAndDrawersTest {
     }
 
     @Test
-    fun silhouettesAndMediaFormats_coverAllFiftyTwoPlatformsAndPrefixes() {
+    fun silhouettesAndMediaFormats_coverAllFiftyFivePlatformsAndPrefixes() {
         val specs = BuiltInConsoleCatalog().allSpecs()
-        assertEquals(52, specs.size)
+        assertEquals(55, specs.size)
 
         val silhouettes = specs.map { ConsoleHardwareSilhouette.forConsoleId(it.info.id) }.toSet()
         val mediaFormats = specs.map { ConsoleMediaFormat.forConsoleId(it.info.id) }.toSet()
@@ -322,12 +322,20 @@ class UiPass2StageAndDrawersTest {
             runCurrent()
             assertEquals(LauncherHub.LIBRARY, coordinator.activeHub.value)
 
-            // Switch to RomM via Left Blade selection; root BACK must stay on RomM (never jump to Library)
+            // Switch to RomM via Left Blade selection; root BACK must stay on RomM and open Pages blade
             coordinator.selectHub(LauncherHub.ROMM)
             assertEquals(LauncherHub.ROMM, coordinator.activeHub.value)
 
             inputRouter.emitVirtual(ControllerCommand.BACK)
             runCurrent()
+            assertEquals(LauncherHub.ROMM, coordinator.activeHub.value)
+            assertTrue(coordinator.isQuickPanelOpen.value)
+            assertEquals(com.kvn92.androidfrontend.data.model.LeftBladeTab.PAGES, coordinator.leftBladeTab.value)
+
+            // Pressing BACK again closes the Pages blade
+            inputRouter.emitVirtual(ControllerCommand.BACK)
+            runCurrent()
+            assertFalse(coordinator.isQuickPanelOpen.value)
             assertEquals(LauncherHub.ROMM, coordinator.activeHub.value)
 
             // SELECT on RomM also does not jump hubs
@@ -335,11 +343,13 @@ class UiPass2StageAndDrawersTest {
             runCurrent()
             assertEquals(LauncherHub.ROMM, coordinator.activeHub.value)
 
-            // Switch to Settings; root BACK stays on Settings
+            // Switch to Settings; root BACK stays on Settings and opens Pages blade
             coordinator.selectHub(LauncherHub.SETTINGS)
             inputRouter.emitVirtual(ControllerCommand.BACK)
             runCurrent()
             assertEquals(LauncherHub.SETTINGS, coordinator.activeHub.value)
+            assertTrue(coordinator.isQuickPanelOpen.value)
+            assertEquals(com.kvn92.androidfrontend.data.model.LeftBladeTab.PAGES, coordinator.leftBladeTab.value)
         } finally {
             coordinatorScope.cancel()
         }

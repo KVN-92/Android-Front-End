@@ -97,6 +97,9 @@ class PlaySessionTrackerTest {
             players: String?,
             rating: Float?
         ) = Unit
+        override suspend fun getByConsoleOnce(consoleId: String): List<GameEntity> = emptyList()
+        override suspend fun getAllCloudGameIds(): List<String> = emptyList()
+        override suspend fun deleteByIdsChunk(ids: List<String>) = Unit
         override suspend fun deleteAllCloudGames() = Unit
         override suspend fun deleteCloudGamesNotIn(keepIds: List<String>) = Unit
         override suspend fun deleteNotIn(keepIds: List<String>) = Unit

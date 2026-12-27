@@ -39,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -329,7 +330,16 @@ fun PrimaryLauncherSurface(
     onPickCustomWallpaper: () -> Unit = {},
     onClearCustomWallpaper: () -> Unit = {},
     onDismissWallpaperModal: () -> Unit = {},
+    onLibraryPrioritizeVisibleCovers: (Collection<String>) -> Unit = {},
+    onRommPrioritizeVisibleCovers: (Collection<String>) -> Unit = {},
+    onRommCheckHighResCached: (String?) -> Boolean = { false },
     onDismissCreditsModal: () -> Unit = {},
+    onCopyDeveloperLogEntry: (com.kvn92.androidfrontend.data.model.DeveloperLogEntry) -> Unit = {},
+    onCopyAllDeveloperLogs: () -> Unit = {},
+    onCopyPerformanceReport: () -> Unit = {},
+    onExportDeveloperLogs: () -> Unit = {},
+    onClearDeveloperLogs: () -> Unit = {},
+    onDismissDeveloperLogsModal: () -> Unit = {},
     onFocusEmulatorConsole: (Int, Boolean) -> Unit = { _, _ -> },
     onSelectEmulatorProfile: (String, String) -> Unit = { _, _ -> },
     onOptimizeEmulatorMode: (EmulatorOptimizationMode) -> Unit = {},
@@ -760,6 +770,7 @@ fun PrimaryLauncherSurface(
                             onBatchScrapeArt = onLibraryBatchScrapeArt,
                             onBatchAddToCollection = onLibraryBatchAddToCollection,
                             onOpenSupportedFiles = onLibraryOpenSupportedFiles,
+                            onPrioritizeVisibleCovers = onLibraryPrioritizeVisibleCovers,
                             showFloatingPrompts = settingsUiState.preferences.showFloatingPrompts
                         )
                         LauncherHub.APPS -> AppsScreen(
@@ -794,6 +805,8 @@ fun PrimaryLauncherSurface(
                             onConnectRomm = onSaveRommConfig,
                             onLoginFocusSlotChange = onRommLoginFocusSlotChange,
                             onAuthModeChange = onRommAuthModeChange,
+                            onPrioritizeVisibleCovers = onRommPrioritizeVisibleCovers,
+                            onCheckHighResCached = onRommCheckHighResCached,
                             showFloatingPrompts = settingsUiState.preferences.showFloatingPrompts
                         )
                         LauncherHub.RETRO_ACHIEVEMENTS -> RetroAchievementsScreen(
@@ -865,6 +878,12 @@ fun PrimaryLauncherSurface(
                             onClearCustomWallpaper = onClearCustomWallpaper,
                             onDismissWallpaperModal = onDismissWallpaperModal,
                             onDismissCreditsModal = onDismissCreditsModal,
+                            onCopyDeveloperLogEntry = onCopyDeveloperLogEntry,
+                            onCopyAllDeveloperLogs = onCopyAllDeveloperLogs,
+                            onCopyPerformanceReport = onCopyPerformanceReport,
+                            onExportDeveloperLogs = onExportDeveloperLogs,
+                            onClearDeveloperLogs = onClearDeveloperLogs,
+                            onDismissDeveloperLogsModal = onDismissDeveloperLogsModal,
                             onFocusEmulatorConsole = onFocusEmulatorConsole,
                             onSelectEmulatorProfile = onSelectEmulatorProfile,
                             onOptimizeEmulatorMode = onOptimizeEmulatorMode,
@@ -924,19 +943,30 @@ fun PrimaryLauncherSurface(
                         settingsUiState = settingsUiState
                     )
                     if (leftPrompts.isNotEmpty() || rightPrompts.isNotEmpty()) {
-                        ConsoleFloatingPromptBar(
-                            leftPrompts = leftPrompts,
-                            rightPrompts = rightPrompts,
-                            accentColor = activeStyle.primaryAccent,
-                            onPromptClick = onFloatingPromptAction,
+                        Box(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
-                                .padding(horizontal = 14.dp, vertical = 8.dp)
+                                .fillMaxWidth()
                                 .graphicsLayer {
                                     alpha = promptAlpha
                                     translationY = promptDriftPx
                                 }
-                        )
+                                .background(
+                                    Brush.verticalGradient(
+                                        0.0f to Color.Transparent,
+                                        0.44f to Color.Black.copy(alpha = 0.56f),
+                                        1.0f to Color.Black.copy(alpha = 0.88f)
+                                    )
+                                )
+                                .padding(start = 14.dp, end = 14.dp, top = 22.dp, bottom = 8.dp)
+                        ) {
+                            ConsoleFloatingPromptBar(
+                                leftPrompts = leftPrompts,
+                                rightPrompts = rightPrompts,
+                                accentColor = activeStyle.primaryAccent,
+                                onPromptClick = onFloatingPromptAction
+                            )
+                        }
                     }
                 }
 
@@ -1493,78 +1523,63 @@ private fun resolveActiveAtmosphere(
     downloadsUiState: DownloadsUiState,
     visualLibraryDeckIndex: Int? = null,
     visualRommDeckIndex: Int? = null
-): Pair<String?, PlatformVisualStyle> = when (activeHub) {
-    LauncherHub.LIBRARY -> {
-        val selected = libraryUiState.selectedConsole
-        when {
-            selected != null -> {
-                val game = libraryUiState.gamesInConsole.getOrNull(libraryUiState.focusedIndex)
-                val art = game?.heroArtUrl ?: game?.boxArtUrl ?: selected.photoUrl
-                art to ConsolePlatformPalette.forConsoleId(selected.id)
-            }
-            libraryUiState.isInDetailView -> {
-                val game = libraryUiState.gamesInConsole.getOrNull(libraryUiState.focusedIndex)
-                val art = game?.heroArtUrl ?: game?.boxArtUrl
-                art to ConsolePlatformPalette.forConsoleId(game?.consoleId)
-            }
-            else -> {
-                val activeIndex = visualLibraryDeckIndex ?: libraryUiState.focusedIndex
-                when (val item = libraryUiState.deckItems.getOrNull(activeIndex)) {
-                    is LibraryDeckItem.BuiltInFolder -> null to ConsolePlatformPalette.forConsoleId(item.kind.paletteKey)
-                    is LibraryDeckItem.CustomCollectionFolder -> null to ConsolePlatformPalette.forConsoleId("folder_collection")
-                    is LibraryDeckItem.ConsoleDeck -> item.console.photoUrl to ConsolePlatformPalette.forConsoleId(item.console.id)
-                    null -> null to ConsolePlatformPalette.forHub(LauncherHub.LIBRARY)
+): Pair<String?, PlatformVisualStyle> {
+    val hubStyle = ConsolePlatformPalette.forHub(activeHub)
+    val artUrl: String? = when (activeHub) {
+        LauncherHub.LIBRARY -> {
+            val selected = libraryUiState.selectedConsole
+            when {
+                selected != null -> {
+                    val game = libraryUiState.gamesInConsole.getOrNull(libraryUiState.focusedIndex)
+                    game?.heroArtUrl ?: game?.boxArtUrl ?: selected.photoUrl
+                }
+                libraryUiState.isInDetailView -> {
+                    val game = libraryUiState.gamesInConsole.getOrNull(libraryUiState.focusedIndex)
+                    game?.heroArtUrl ?: game?.boxArtUrl
+                }
+                else -> {
+                    val activeIndex = visualLibraryDeckIndex ?: libraryUiState.focusedIndex
+                    when (val item = libraryUiState.deckItems.getOrNull(activeIndex)) {
+                        is LibraryDeckItem.ConsoleDeck -> item.console.photoUrl
+                        else -> null
+                    }
                 }
             }
         }
-    }
-    LauncherHub.APPS -> null to ConsolePlatformPalette.forHub(LauncherHub.APPS)
-    LauncherHub.ROMM -> {
-        val selected = rommUiState.selectedConsole
-        when {
-            selected != null -> {
-                val game = rommUiState.cloudGames.getOrNull(rommUiState.focusedIndex)
-                val art = game?.heroArtUrl ?: game?.boxArtUrl ?: selected.photoUrl
-                art to ConsolePlatformPalette.forConsoleId(selected.id)
-            }
-            rommUiState.isInDetailView -> {
-                val game = rommUiState.cloudGames.getOrNull(rommUiState.focusedIndex)
-                val art = game?.heroArtUrl ?: game?.boxArtUrl
-                art to ConsolePlatformPalette.forConsoleId(game?.consoleId)
-            }
-            else -> {
-                val activeIndex = visualRommDeckIndex ?: rommUiState.deckFocusedIndex
-                when (val item = rommUiState.deckItems.getOrNull(activeIndex)) {
-                    is LibraryDeckItem.BuiltInFolder -> null to ConsolePlatformPalette.forConsoleId(item.kind.paletteKey)
-                    is LibraryDeckItem.CustomCollectionFolder -> null to ConsolePlatformPalette.forConsoleId("folder_collection")
-                    is LibraryDeckItem.ConsoleDeck -> item.console.photoUrl to ConsolePlatformPalette.forConsoleId(item.console.id)
-                    null -> null to ConsolePlatformPalette.forHub(LauncherHub.ROMM)
+        LauncherHub.APPS -> null
+        LauncherHub.ROMM -> {
+            val selected = rommUiState.selectedConsole
+            when {
+                selected != null -> {
+                    val game = rommUiState.cloudGames.getOrNull(rommUiState.focusedIndex)
+                    game?.heroArtUrl ?: game?.boxArtUrl ?: selected.photoUrl
+                }
+                rommUiState.isInDetailView -> {
+                    val game = rommUiState.cloudGames.getOrNull(rommUiState.focusedIndex)
+                    game?.heroArtUrl ?: game?.boxArtUrl
+                }
+                else -> {
+                    val activeIndex = visualRommDeckIndex ?: rommUiState.deckFocusedIndex
+                    when (val item = rommUiState.deckItems.getOrNull(activeIndex)) {
+                        is LibraryDeckItem.ConsoleDeck -> item.console.photoUrl
+                        else -> null
+                    }
                 }
             }
         }
-    }
-    LauncherHub.RETRO_ACHIEVEMENTS -> {
-        val raGame = raUiState.selectedGame
-            ?: raUiState.displayedGames.getOrNull(raUiState.focusedIndex)
-            ?: raUiState.profileFeed?.recentGames?.getOrNull(raUiState.focusedIndex)
-        val art = raGame?.let { raUiState.gameArtByRaId[it.gameId] }
-        val consoleId = raGame?.let { raUiState.gameConsoleIdByRaId[it.gameId] }
-        val style = if (consoleId != null) {
-            ConsolePlatformPalette.forConsoleId(consoleId)
-        } else {
-            ConsolePlatformPalette.forHub(LauncherHub.RETRO_ACHIEVEMENTS)
+        LauncherHub.RETRO_ACHIEVEMENTS -> {
+            val raGame = raUiState.selectedGame
+                ?: raUiState.displayedGames.getOrNull(raUiState.focusedIndex)
+                ?: raUiState.profileFeed?.recentGames?.getOrNull(raUiState.focusedIndex)
+            raGame?.let { raUiState.gameArtByRaId[it.gameId] }
         }
-        art to style
-    }
-    LauncherHub.DOWNLOADS -> {
-        val queueItem = downloadsUiState.queueItems.getOrNull(downloadsUiState.focusedIndex)
-        val art = queueItem?.let { downloadsUiState.gameArtByGameId[it.gameId] }
-        val style = if (queueItem != null) {
-            ConsolePlatformPalette.forConsoleId(queueItem.consoleId)
+        LauncherHub.DOWNLOADS -> if (downloadsUiState.selectedCategory == DownloadsCategory.QUEUE) {
+            val queueItem = downloadsUiState.queueItems.getOrNull(downloadsUiState.focusedIndex)
+            queueItem?.let { downloadsUiState.gameArtByGameId[it.gameId] }
         } else {
-            ConsolePlatformPalette.forHub(LauncherHub.DOWNLOADS)
+            null
         }
-        art to style
+        LauncherHub.SETTINGS -> null
     }
-    LauncherHub.SETTINGS -> null to ConsolePlatformPalette.forHub(LauncherHub.SETTINGS)
+    return artUrl to hubStyle
 }

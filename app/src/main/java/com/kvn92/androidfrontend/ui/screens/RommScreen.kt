@@ -42,6 +42,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -55,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.imageLoader
+import coil.request.Disposable
 import coil.request.ImageRequest
 import coil.size.Precision
 import com.kvn92.androidfrontend.data.model.DownloadQueueItem
@@ -67,6 +69,8 @@ import com.kvn92.androidfrontend.ui.components.ConsoleCoverFlowDeck
 import com.kvn92.androidfrontend.ui.components.ConsolePlateShapes
 import com.kvn92.androidfrontend.ui.components.ConsolePulsingLoader
 import com.kvn92.androidfrontend.ui.components.ConsoleSegmentedBar
+import com.kvn92.androidfrontend.ui.components.GAME_LOW_RES_HEIGHT
+import com.kvn92.androidfrontend.ui.components.GAME_LOW_RES_WIDTH
 import com.kvn92.androidfrontend.ui.components.GAME_THUMB_TARGET_HEIGHT
 import com.kvn92.androidfrontend.ui.components.GAME_THUMB_TARGET_WIDTH
 import com.kvn92.androidfrontend.ui.components.GameBoxArtCard
@@ -104,6 +108,8 @@ fun RommScreen(
     onConnectRomm: (String, String, String, String, RommAuthMode) -> Unit = { _, _, _, _, _ -> },
     onLoginFocusSlotChange: (RommLoginSlot) -> Unit = {},
     onAuthModeChange: (RommAuthMode) -> Unit = {},
+    onPrioritizeVisibleCovers: (Collection<String>) -> Unit = {},
+    onCheckHighResCached: (String?) -> Boolean = { false },
     modifier: Modifier = Modifier,
     showFloatingPrompts: Boolean = true
 ) {
@@ -139,20 +145,7 @@ fun RommScreen(
 
     val selectedConsole = uiState.selectedConsole
     val landingActiveIndex = visualDeckIndex ?: uiState.deckFocusedIndex
-    val activeStyle = when {
-        selectedConsole != null -> ConsolePlatformPalette.forConsoleId(selectedConsole.id)
-        uiState.isInDetailView -> {
-            val game = uiState.cloudGames.getOrNull(uiState.focusedIndex)
-            game?.let { ConsolePlatformPalette.forConsoleId(it.consoleId) }
-                ?: ConsolePlatformPalette.forConsoleId("folder_all")
-        }
-        else -> when (val focusedItem = uiState.deckItems.getOrNull(landingActiveIndex)) {
-            is LibraryDeckItem.BuiltInFolder -> ConsolePlatformPalette.forConsoleId(focusedItem.kind.paletteKey)
-            is LibraryDeckItem.CustomCollectionFolder -> ConsolePlatformPalette.forConsoleId("folder_collection")
-            is LibraryDeckItem.ConsoleDeck -> ConsolePlatformPalette.forConsoleId(focusedItem.console.id)
-            null -> ConsolePlatformPalette.forHub(LauncherHub.ROMM)
-        }
-    }
+    val activeStyle = ConsolePlatformPalette.forHub(LauncherHub.ROMM)
     val reduceMotion = LocalReduceMotion.current
     val showRightBar = uiState.isInDetailView && uiState.alphabetBar.visible
 
@@ -213,7 +206,9 @@ fun RommScreen(
                     onSyncClick = onSyncClick,
                     onOpenDownloads = onOpenDownloads,
                     onGameClick = onGameClick,
-                    onSelectAlphabetBucket = onSelectAlphabetBucket
+                    onSelectAlphabetBucket = onSelectAlphabetBucket,
+                    onPrioritizeVisibleCovers = onPrioritizeVisibleCovers,
+                    onCheckHighResCached = onCheckHighResCached
                 )
             }
         }
@@ -231,10 +226,37 @@ private fun RommLandingContent(
     onSyncClick: () -> Unit,
     onOpenDownloads: () -> Unit
 ) {
+    val context = LocalContext.current
     val theme = LocalConsoleTheme.current
     val totalDecks = uiState.deckItems.size
     val displayIndex = (visualDeckIndex ?: uiState.deckFocusedIndex)
         .coerceIn(0, (totalDecks - 1).coerceAtLeast(0))
+    val activeDeckId = uiState.deckItems.getOrNull(displayIndex)?.id
+
+    // Pre-warm Page 1's 20 ultra-lightweight low-res covers after hovering 120ms on a console folder.
+    LaunchedEffect(activeDeckId, uiState.previewCoverUrlsByDeckId) {
+        val urls = activeDeckId?.let { uiState.previewCoverUrlsByDeckId[it] }.orEmpty()
+        if (urls.isEmpty()) return@LaunchedEffect
+        delay(120L)
+        val loader = context.imageLoader
+        val disposables = mutableListOf<Disposable>()
+        try {
+            urls.forEach { url ->
+                disposables += loader.enqueue(
+                    ImageRequest.Builder(context)
+                        .data(url)
+                        .size(GAME_LOW_RES_WIDTH, GAME_LOW_RES_HEIGHT)
+                        .precision(Precision.INEXACT)
+                        .allowRgb565(true)
+                        .crossfade(false)
+                        .build()
+                )
+            }
+            kotlinx.coroutines.awaitCancellation()
+        } finally {
+            disposables.forEach { it.dispose() }
+        }
+    }
 
     Column(
         modifier = Modifier.fillMaxSize(),
@@ -401,7 +423,9 @@ private fun RommDetailContent(
     onSyncClick: () -> Unit,
     onOpenDownloads: () -> Unit,
     onGameClick: (Int) -> Unit,
-    onSelectAlphabetBucket: (Char) -> Unit
+    onSelectAlphabetBucket: (Char) -> Unit,
+    onPrioritizeVisibleCovers: (Collection<String>) -> Unit = {},
+    onCheckHighResCached: (String?) -> Boolean = { false }
 ) {
     val context = LocalContext.current
     val theme = LocalConsoleTheme.current
@@ -428,23 +452,43 @@ private fun RommDetailContent(
         }
     }
 
-    // Quietly prefetch next page's 20 lightweight thumbnails when idle.
+    LaunchedEffect(detailKey, displayPage, totalGames) {
+        val start = GamesGridLayoutMath.pageStartIndex(displayPage)
+        val end = (start + GamesGridLayoutMath.ITEMS_PER_PAGE).coerceAtMost(totalGames)
+        val visibleUrls = buildList {
+            for (i in start until end) {
+                val game = uiState.cloudGames[i]
+                game.boxArtUrl?.takeIf { it.isNotBlank() }?.let(::add)
+                game.heroArtUrl?.takeIf { it.isNotBlank() }?.let(::add)
+            }
+        }
+        onPrioritizeVisibleCovers(visibleUrls)
+    }
+
+    // Quietly prefetch next page's 20 ultra-low-res thumbnails when idle.
     LaunchedEffect(displayPage, detailKey, totalGames) {
         val nextPageStart = GamesGridLayoutMath.pageStartIndex(displayPage + 1)
         if (nextPageStart >= totalGames) return@LaunchedEffect
         delay(300L)
         val loader = context.imageLoader
         val end = (nextPageStart + GamesGridLayoutMath.ITEMS_PER_PAGE).coerceAtMost(totalGames)
-        for (i in nextPageStart until end) {
-            val url = uiState.cloudGames[i].boxArtUrl?.takeIf { it.isNotBlank() } ?: continue
-            loader.enqueue(
-                ImageRequest.Builder(context)
-                    .data(url)
-                    .size(GAME_THUMB_TARGET_WIDTH, GAME_THUMB_TARGET_HEIGHT)
-                    .precision(Precision.INEXACT)
-                    .allowRgb565(true)
-                    .build()
-            )
+        val disposables = mutableListOf<Disposable>()
+        try {
+            for (i in nextPageStart until end) {
+                val url = uiState.cloudGames[i].boxArtUrl?.takeIf { it.isNotBlank() } ?: continue
+                disposables += loader.enqueue(
+                    ImageRequest.Builder(context)
+                        .data(url)
+                        .size(GAME_LOW_RES_WIDTH, GAME_LOW_RES_HEIGHT)
+                        .precision(Precision.INEXACT)
+                        .allowRgb565(true)
+                        .crossfade(false)
+                        .build()
+                )
+            }
+            kotlinx.coroutines.awaitCancellation()
+        } finally {
+            disposables.forEach { it.dispose() }
         }
     }
 
@@ -525,15 +569,29 @@ private fun RommDetailContent(
 
         if (totalGames == 0) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(
-                    text = when (uiState.installFilter) {
-                        RommInstallFilter.ON_DEVICE -> "No cloud ROMs from this view are downloaded yet."
-                        RommInstallFilter.NOT_DOWNLOADED -> "Every ROM in this view is already on your device!"
-                        RommInstallFilter.ALL -> "No matching cloud ROMs in this view."
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = LauncherColors.TextMuted
-                )
+                if (uiState.isLoadingConsole || uiState.isSyncing) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        ConsolePulsingLoader(accentColor = activeAccent, compact = false)
+                        Text(
+                            text = "Loading ${selectedConsole?.name ?: "RomM games"}...",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = LauncherColors.TextSecondary
+                        )
+                    }
+                } else {
+                    Text(
+                        text = when (uiState.installFilter) {
+                            RommInstallFilter.ON_DEVICE -> "No cloud ROMs from this view are downloaded yet."
+                            RommInstallFilter.NOT_DOWNLOADED -> "Every ROM in this view is already on your device!"
+                            RommInstallFilter.ALL -> "No matching cloud ROMs in this view."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = LauncherColors.TextMuted
+                    )
+                }
             }
         } else {
             Row(
@@ -593,6 +651,33 @@ private fun RommDetailContent(
                         label = "rommPagedGridTransition"
                     ) { page ->
                         val startIndex = GamesGridLayoutMath.pageStartIndex(page)
+                        val visibleEnd = (startIndex + GamesGridLayoutMath.ITEMS_PER_PAGE).coerceAtMost(totalGames)
+                        val visibleNeedLowResCount = remember(detailKey, page, totalGames) {
+                            var count = 0
+                            for (i in startIndex until visibleEnd) {
+                                val g = uiState.cloudGames[i]
+                                if (!g.boxArtUrl.isNullOrBlank() &&
+                                    !g.heroArtUrl.isNullOrBlank() &&
+                                    !onCheckHighResCached(g.heroArtUrl)
+                                ) {
+                                    count++
+                                }
+                            }
+                            count
+                        }
+                        val lowResDoneIds = remember(detailKey, page) { mutableStateMapOf<String, Boolean>() }
+                        var allowHighResUpgrade by remember(detailKey, page) {
+                            mutableStateOf(visibleNeedLowResCount == 0)
+                        }
+                        LaunchedEffect(detailKey, page, visibleNeedLowResCount) {
+                            if (visibleNeedLowResCount == 0) {
+                                allowHighResUpgrade = true
+                            } else {
+                                delay(240L)
+                                allowHighResUpgrade = true
+                            }
+                        }
+
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -610,6 +695,9 @@ private fun RommDetailContent(
                                         val globalIndex = startIndex + row * columns + col
                                         if (globalIndex < totalGames) {
                                             val game = uiState.cloudGames[globalIndex]
+                                            val preCached = remember(game.heroArtUrl, page) {
+                                                onCheckHighResCached(game.heroArtUrl)
+                                            }
                                             GameBoxArtCard(
                                                 game = game,
                                                 focused = !uiState.alphabetBar.isFocused && globalIndex == uiState.focusedIndex,
@@ -626,6 +714,15 @@ private fun RommDetailContent(
                                                 },
                                                 downloadQueueItem = uiState.queueStatusesByGameId[game.id],
                                                 isInstalledLocally = game.id in uiState.locallyInstalledGameIds,
+                                                highResArtUrl = game.heroArtUrl,
+                                                allowHighResUpgrade = allowHighResUpgrade,
+                                                isHighResPreCached = preCached,
+                                                onLowResLoaded = {
+                                                    lowResDoneIds[game.id] = true
+                                                    if (lowResDoneIds.size >= visibleNeedLowResCount) {
+                                                        allowHighResUpgrade = true
+                                                    }
+                                                },
                                                 modifier = Modifier.weight(1f)
                                             )
                                         } else {

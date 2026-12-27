@@ -412,8 +412,8 @@ enum class ConsoleHardwareSilhouette {
                 "n64", "atari2600" -> SWEPT_ANALOG_DECK
                 "gc" -> COMPACT_CUBE_DECK
                 "psx", "saturn", "dreamcast", "segacd", "pcenginecd", "neogeocd", "3do" -> TOP_LID_DISC_DECK
-                "ps2", "ps3", "wii" -> MONOLITH_SLOT_DECK
-                "switch", "wiiu" -> HYBRID_TABLET_DOCK
+                "ps2", "ps3", "wii", "xbox", "xbox360" -> MONOLITH_SLOT_DECK
+                "switch", "switch2", "wiiu" -> HYBRID_TABLET_DOCK
                 "gb", "gbc", "pokemini", "pico8" -> VERTICAL_POCKET_HANDHELD
                 "gba", "gamegear", "ngp", "ngpc", "wonderswan", "wonderswancolor", "atarilynx" -> HORIZONTAL_POCKET_HANDHELD
                 "nds", "3ds" -> DUAL_SCREEN_CLAMSHELL
@@ -441,8 +441,9 @@ enum class ConsoleMediaFormat {
             val id = consoleId?.trim()?.lowercase()?.removePrefix("romm_").orEmpty()
             return when (id) {
                 "psx", "ps2", "ps3", "psp", "gc", "wii", "wiiu",
+                "xbox", "xbox360",
                 "saturn", "dreamcast", "segacd", "pcenginecd", "neogeocd", "3do" -> OPTICAL_DISC
-                "nds", "3ds", "switch", "psvita", "pcengine" -> GAME_CARD
+                "nds", "3ds", "switch", "switch2", "psvita", "pcengine" -> GAME_CARD
                 "arcade", "fds", "msx", "c64", "amiga", "pico8", "dos", "scummvm", "windows" -> ARCADE_OR_DISK
                 else -> if (id.contains("cd") || id.contains("disc")) OPTICAL_DISC else CARTRIDGE
             }

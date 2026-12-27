@@ -179,10 +179,10 @@ class FoundationPass1Test {
     }
 
     @Test
-    fun `every one of the 52 catalog consoles has at least one emulator preset`() {
+    fun `every one of the 55 catalog consoles has at least one emulator preset`() {
         val catalog = BuiltInConsoleCatalog()
         val consoleIds = catalog.allSpecs().map { it.info.id }.toSet()
-        assertEquals(52, consoleIds.size)
+        assertEquals(55, consoleIds.size)
 
         consoleIds.forEach { consoleId ->
             val presets = EmulatorPresetCatalog.presetsForConsole(consoleId)

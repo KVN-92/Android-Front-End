@@ -51,12 +51,17 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
@@ -86,6 +91,7 @@ import com.kvn92.androidfrontend.ui.theme.CollectorHudMonoFontFamily
 import com.kvn92.androidfrontend.ui.theme.ConsolePlatformPalette
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
 import com.kvn92.androidfrontend.ui.theme.LocalConsoleTheme
+import com.kvn92.androidfrontend.ui.theme.LocalPlatformStyle
 import com.kvn92.androidfrontend.ui.theme.PlatformVisualStyle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -94,19 +100,28 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.roundToInt
 
+private const val SATURATION_STEPS = 32
+private val SATURATION_PAINTS: Array<Paint> = Array(SATURATION_STEPS + 1) { idx ->
+    Paint().apply {
+        colorFilter = ColorFilter.colorMatrix(
+            ColorMatrix().apply { setToSaturation(idx.toFloat() / SATURATION_STEPS.toFloat()) }
+        )
+    }
+}
+
 /**
- * Pure-Kotlin geometry, parallax, zoom, 3D side-wall thickness, and scrim curves for the
+ * Pure-Kotlin geometry, parallax, zoom, 3D side-wall thickness, saturation, and scrim curves for the
  * neat 3D square console carousel. Zero Android/Compose dependencies for direct JVM testing.
  */
 object CoverFlowDeckMath {
     const val VISIBLE_HALF_WINDOW = 5
     const val CARD_ASPECT_RATIO = 1f
     const val HERO_SCALE = 1.24f
-    const val NEIGHBOR_SCALE = 0.72f
-    const val WING_2_SCALE = 0.58f
-    const val WING_3_SCALE = 0.46f
-    const val WING_4_SCALE = 0.36f
-    const val MIN_WING_SCALE = 0.28f
+    const val NEIGHBOR_SCALE = 0.63f
+    const val WING_2_SCALE = 0.50f
+    const val WING_3_SCALE = 0.39f
+    const val WING_4_SCALE = 0.30f
+    const val MIN_WING_SCALE = 0.22f
     const val HERO_MAX_WIDTH_FRACTION = 0.27f
     const val SIDE_ARTWORK_ZOOM = 1.55f
 
@@ -116,6 +131,15 @@ object CoverFlowDeckMath {
         val start = (safeCenter - VISIBLE_HALF_WINDOW).coerceAtLeast(0)
         val end = (safeCenter + VISIBLE_HALF_WINDOW).coerceAtMost(itemCount - 1)
         return start..end
+    }
+
+    /**
+     * Smooth monochrome-to-color bloom curve:
+     * `0.0` for all unfocused cards (`|delta| >= 1`), `0.5` at `±0.5`, `1.0` dead-center.
+     */
+    fun colorSaturation(delta: Float): Float {
+        val t = abs(delta).coerceIn(0f, 1f)
+        return ((1f + cos(t * PI.toFloat())) * 0.5f).coerceIn(0f, 1f)
     }
 
     /**
@@ -135,7 +159,7 @@ object CoverFlowDeckMath {
     }
 
     /**
-     * Edge-to-edge overlapped horizontal spacing so 4 visible wing boxes sit cleanly inside
+     * Edge-to-edge overlapped horizontal spacing so 4 smaller wing boxes sit cleanly inside
      * each half of the viewport (`9` total visible boxes) while slot `±5` waits just off-screen.
      */
     fun translationXPx(delta: Float, containerWidthPx: Float, cardWidthPx: Float): Float {
@@ -143,11 +167,11 @@ object CoverFlowDeckMath {
         if (a < 0.0001f) return 0f
         val sign = if (delta < 0f) -1f else 1f
         val halfWidth = (containerWidthPx * 0.5f).coerceAtLeast(cardWidthPx * 1.6f)
-        val s1 = minOf(halfWidth * 0.365f, cardWidthPx * 0.86f)
-        val s2 = minOf(halfWidth * 0.565f, s1 + cardWidthPx * 0.48f)
-        val s3 = minOf(halfWidth * 0.735f, s2 + cardWidthPx * 0.40f)
-        val s4 = minOf(halfWidth * 0.885f, s3 + cardWidthPx * 0.34f)
-        val s5 = maxOf(halfWidth * 1.12f, s4 + cardWidthPx * 0.52f)
+        val s1 = minOf(halfWidth * 0.345f, cardWidthPx * 0.80f)
+        val s2 = minOf(halfWidth * 0.535f, s1 + cardWidthPx * 0.43f)
+        val s3 = minOf(halfWidth * 0.700f, s2 + cardWidthPx * 0.35f)
+        val s4 = minOf(halfWidth * 0.845f, s3 + cardWidthPx * 0.29f)
+        val s5 = maxOf(halfWidth * 1.10f, s4 + cardWidthPx * 0.50f)
         val magnitude = when {
             a <= 1f -> a * s1
             a <= 2f -> s1 + (a - 1f) * (s2 - s1)
@@ -166,8 +190,8 @@ object CoverFlowDeckMath {
         translationXPx(1f, containerWidthPx, cardWidthPx).coerceAtLeast(1f)
 
     /**
-     * Strong hero contrast tapering smoothly across 4 visible wing cards on each side:
-     * `0 -> 1.24`, `±1 -> 0.72`, `±2 -> 0.58`, `±3 -> 0.46`, `±4 -> 0.36`, `±5+ -> 0.28`.
+     * Strong hero contrast keeping center at `1.24` while tapering smaller wing cards:
+     * `0 -> 1.24`, `±1 -> 0.63`, `±2 -> 0.50`, `±3 -> 0.39`, `±4 -> 0.30`, `±5+ -> 0.22`.
      */
     fun scale(delta: Float): Float {
         val a = abs(delta)
@@ -388,6 +412,7 @@ fun ConsoleCoverFlowDeck(
     val cardShape = remember { RoundedCornerShape(3.dp) }
     val cornerRadiusDp = 3.dp
 
+    val pageAccent = LocalPlatformStyle.current.primaryAccent
     Column(
         modifier = modifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -400,12 +425,13 @@ fun ConsoleCoverFlowDeck(
             contentAlignment = Alignment.Center
         ) {
             val containerWidthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
-            val cardSide = ((maxHeight - 26.dp) / CoverFlowDeckMath.HERO_SCALE)
+            val cardSide = ((maxHeight - 12.dp) / CoverFlowDeckMath.HERO_SCALE)
                 .coerceIn(72.dp, 240.dp)
                 .coerceAtMost((maxWidth * CoverFlowDeckMath.HERO_MAX_WIDTH_FRACTION) / CoverFlowDeckMath.HERO_SCALE)
             val cardWidth = cardSide
             val cardHeight = cardSide
             val cardWidthPx = with(density) { cardWidth.toPx() }.coerceAtLeast(1f)
+            val heroPx = cardWidthPx * CoverFlowDeckMath.HERO_SCALE
             val pixelsPerCard = CoverFlowDeckMath.dragPixelsPerCard(containerWidthPx, cardWidthPx)
             val visibleRange = CoverFlowDeckMath.visibleIndexRange(windowCenterIndex, items.size)
 
@@ -476,6 +502,86 @@ fun ConsoleCoverFlowDeck(
                     },
                 contentAlignment = Alignment.Center
             ) {
+                // Overhead stage spotlight beam + illuminated floor pool strictly behind the cards
+                val beamPath = remember { Path() }
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .zIndex(-10f)
+                ) {
+                    val w = size.width
+                    val h = size.height
+                    val cx = w * 0.5f
+                    val floorY = (h * 0.5f + heroPx * 0.5f + 10.dp.toPx()).coerceAtMost(h)
+                    val topHalfW = heroPx * 0.30f
+                    val botHalfW = heroPx * 0.88f
+
+                    // Outer soft conical stage beam
+                    beamPath.reset()
+                    beamPath.moveTo(cx - topHalfW * 1.15f, 0f)
+                    beamPath.lineTo(cx + topHalfW * 1.15f, 0f)
+                    beamPath.lineTo(cx + botHalfW * 1.10f, floorY + 12.dp.toPx())
+                    beamPath.lineTo(cx - botHalfW * 1.10f, floorY + 12.dp.toPx())
+                    beamPath.close()
+                    drawPath(
+                        path = beamPath,
+                        brush = Brush.verticalGradient(
+                            0.0f to Color.White.copy(alpha = 0.14f),
+                            0.35f to pageAccent.copy(alpha = 0.08f),
+                            0.78f to Color.White.copy(alpha = 0.06f),
+                            1.0f to Color.Transparent
+                        )
+                    )
+
+                    // Inner crisp spotlight core
+                    beamPath.reset()
+                    beamPath.moveTo(cx - topHalfW * 0.62f, 0f)
+                    beamPath.lineTo(cx + topHalfW * 0.62f, 0f)
+                    beamPath.lineTo(cx + botHalfW * 0.64f, floorY)
+                    beamPath.lineTo(cx - botHalfW * 0.64f, floorY)
+                    beamPath.close()
+                    drawPath(
+                        path = beamPath,
+                        brush = Brush.verticalGradient(
+                            0.0f to Color.White.copy(alpha = 0.13f),
+                            0.42f to Color.White.copy(alpha = 0.07f),
+                            1.0f to Color.Transparent
+                        )
+                    )
+
+                    // Illuminated radial halo directly behind the center hero card
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.11f),
+                                pageAccent.copy(alpha = 0.08f),
+                                Color.Transparent
+                            ),
+                            center = Offset(cx, h * 0.5f),
+                            radius = heroPx * 0.92f
+                        ),
+                        center = Offset(cx, h * 0.5f),
+                        radius = heroPx * 0.92f
+                    )
+
+                    // Bright elliptical floor spotlight pool beneath the center hero card
+                    val poolW = heroPx * 1.32f
+                    val poolH = 30.dp.toPx()
+                    drawOval(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.24f),
+                                pageAccent.copy(alpha = 0.10f),
+                                Color.Transparent
+                            ),
+                            center = Offset(cx, floorY),
+                            radius = poolW * 0.5f
+                        ),
+                        topLeft = Offset(cx - poolW * 0.5f, floorY - poolH * 0.5f),
+                        size = Size(poolW, poolH)
+                    )
+                }
+
                 for (index in visibleRange) {
                     val item = items[index]
                     key(item.id) {
@@ -485,6 +591,7 @@ fun ConsoleCoverFlowDeck(
                             deckPositionProvider = { deckPosition.value },
                             reduceMotion = reduceMotion,
                             content = content,
+                            pageAccent = pageAccent,
                             cardWidth = cardWidth,
                             cardHeight = cardHeight,
                             containerWidthPx = containerWidthPx,
@@ -505,7 +612,7 @@ fun ConsoleCoverFlowDeck(
             }
         }
 
-        // Focused Center Console Official Logo + Single Compact Metadata Line (debounced slow fade)
+        // Focused Center Console Official Logo (~1.7x larger) + Single Compact Metadata Line (debounced slow fade)
         val activeItem = items.getOrNull(windowCenterIndex) ?: items.getOrNull(targetIndex)
         var displayedMetaItem by remember { mutableStateOf(activeItem) }
         LaunchedEffect(activeItem?.id, reduceMotion, items.size) {
@@ -524,7 +631,7 @@ fun ConsoleCoverFlowDeck(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 14.dp),
+                .padding(start = 24.dp, end = 24.dp, top = 2.dp, bottom = 10.dp),
             contentAlignment = Alignment.Center
         ) {
             AnimatedContent(
@@ -554,7 +661,7 @@ fun ConsoleCoverFlowDeck(
                         customLogoUrl?.let { url ->
                             ImageRequest.Builder(context)
                                 .data(url)
-                                .size(480, 140)
+                                .size(820, 260)
                                 .precision(Precision.INEXACT)
                                 .crossfade(false)
                                 .build()
@@ -564,7 +671,7 @@ fun ConsoleCoverFlowDeck(
                         bundledLogoRes?.let { resId ->
                             ImageRequest.Builder(context)
                                 .data(resId)
-                                .size(512, 160)
+                                .size(820, 260)
                                 .precision(Precision.INEXACT)
                                 .crossfade(false)
                                 .build()
@@ -574,33 +681,40 @@ fun ConsoleCoverFlowDeck(
 
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        if (activeLogoReq != null) {
-                            AsyncImage(
-                                model = activeLogoReq,
-                                contentDescription = meta.title,
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier
-                                    .widthIn(max = 220.dp)
-                                    .height(30.dp)
-                            )
-                        } else {
-                            Text(
-                                text = meta.title,
-                                style = MaterialTheme.typography.headlineSmall.copy(
-                                    fontFamily = CollectorDisplayFontFamily,
-                                    fontSize = 22.sp,
-                                    lineHeight = 26.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    letterSpacing = (-0.2).sp
-                                ),
-                                color = LauncherColors.TextPrimary,
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (activeLogoReq != null) {
+                                AsyncImage(
+                                    model = activeLogoReq,
+                                    contentDescription = meta.title,
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier
+                                        .widthIn(max = 340.dp)
+                                        .height(50.dp)
+                                )
+                            } else {
+                                Text(
+                                    text = meta.title,
+                                    style = MaterialTheme.typography.headlineSmall.copy(
+                                        fontFamily = CollectorDisplayFontFamily,
+                                        fontSize = 30.sp,
+                                        lineHeight = 34.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        letterSpacing = (-0.2).sp
+                                    ),
+                                    color = LauncherColors.TextPrimary,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                         Text(
                             text = meta.compactMetaLine,
@@ -629,6 +743,7 @@ private fun CoverFlowDeckCard(
     deckPositionProvider: () -> Float,
     reduceMotion: Boolean,
     content: CoverFlowCardContent,
+    pageAccent: Color,
     cardWidth: Dp,
     cardHeight: Dp,
     containerWidthPx: Float,
@@ -671,11 +786,11 @@ private fun CoverFlowDeckCard(
         }
     }
 
-    val cardBrush = remember(style, theme.surfaceVariant, theme.backgroundElevated) {
+    val cardBrush = remember(style, opaqueBaseColor) {
         Brush.verticalGradient(
-            0.0f to style.primaryAccent.copy(alpha = 0.28f),
-            0.52f to theme.surfaceVariant.copy(alpha = 0.96f),
-            1.0f to theme.backgroundElevated
+            0.0f to style.primaryAccent.copy(alpha = 0.22f),
+            0.46f to opaqueBaseColor,
+            1.0f to opaqueBaseColor
         )
     }
     val photoScrim = remember {
@@ -685,22 +800,28 @@ private fun CoverFlowDeckCard(
             1.0f to Color.Black.copy(alpha = 0.42f)
         )
     }
-    val sideWallBrush = remember(style.primaryAccent) {
+    val sideWallBrush = remember {
         Brush.verticalGradient(
             0.0f to Color(0xFF141923),
-            0.48f to Color(0xFF19202D).copy(alpha = 1f),
-            0.54f to style.primaryAccent.copy(alpha = 0.22f),
+            0.48f to Color(0xFF19202D),
+            0.54f to Color(0xFF232B3A),
             1.0f to Color(0xFF0A0E16)
         )
     }
     val sideWallFillBase = remember { Color(0xFF121721) }
     val sideWallPath = remember { Path() }
     val sideWallStrokePath = remember { Path() }
-    val centerHairlineBrush = remember(style.primaryAccent) {
+    val centerHairlineBrush = remember(pageAccent) {
         Brush.verticalGradient(
-            0.0f to Color.White.copy(alpha = 0.78f),
-            0.50f to style.primaryAccent.copy(alpha = 0.56f),
-            1.0f to Color.White.copy(alpha = 0.36f)
+            0.0f to Color.White.copy(alpha = 0.82f),
+            0.50f to pageAccent.copy(alpha = 0.68f),
+            1.0f to Color.White.copy(alpha = 0.38f)
+        )
+    }
+    val bottomEdgeSealBrush = remember(opaqueBaseColor) {
+        Brush.verticalGradient(
+            0.84f to Color.Transparent,
+            1.0f to opaqueBaseColor.copy(alpha = 0.88f)
         )
     }
     val cardDescription = remember(content.title, content.compactMetaLine) {
@@ -709,7 +830,7 @@ private fun CoverFlowDeckCard(
             .joinToString(", ")
     }
 
-    // Outer layer keeps horizontal position, scale, and flat elliptical contact shadow grounded beneath every tilted box.
+    // Outer layer keeps horizontal position, scale, and neutral black elliptical contact shadow beneath every box.
     Box(
         modifier = Modifier
             .zIndex(zIndexValue)
@@ -734,7 +855,7 @@ private fun CoverFlowDeckCard(
                 val shadowW = size.width * (0.86f + 0.10f * centerProximity)
                 val shadowH = (12.dp + 5.dp * centerProximity).toPx()
 
-                // Soft elliptical contact shadow hovering underneath every visible 3D box
+                // Soft neutral black contact shadow hovering underneath every visible 3D box (zero color bleed)
                 drawOval(
                     brush = Brush.radialGradient(
                         colors = listOf(
@@ -747,25 +868,9 @@ private fun CoverFlowDeckCard(
                     topLeft = Offset(floorCenter.x - shadowW * 0.5f, floorCenter.y - shadowH * 0.5f),
                     size = Size(shadowW, shadowH)
                 )
-
-                // Subtle platform-colored ground glow beneath the focused center square
-                if (centerProximity > 0.02f) {
-                    drawOval(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                style.primaryAccent.copy(alpha = 0.18f * centerProximity),
-                                Color.Transparent
-                            ),
-                            center = Offset(size.width * 0.5f, size.height + 6.dp.toPx()),
-                            radius = size.width * 0.44f
-                        ),
-                        topLeft = Offset(size.width * 0.08f, size.height - 1.dp.toPx()),
-                        size = Size(size.width * 0.84f, 14.dp.toPx())
-                    )
-                }
             }
     ) {
-        // Inner 3D rotated neat square box with thick perspective side wall & crisp 1dp box outlines
+        // Unclipped 3D-rotated wrapper so the extruded side wall renders cleanly outside the front face.
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -803,7 +908,7 @@ private fun CoverFlowDeckCard(
                         sideWallPath.lineTo(frontX, size.height)
                         sideWallPath.close()
 
-                        // Solid opaque dark 3D side wall dimmed cohesively with the card face
+                        // Solid opaque neutral graphite 3D side wall dimmed cohesively with the card face
                         drawPath(path = sideWallPath, color = sideWallFillBase)
                         drawPath(path = sideWallPath, brush = sideWallBrush)
                         val dim = CoverFlowDeckMath.dimScrimAlpha(delta)
@@ -830,112 +935,144 @@ private fun CoverFlowDeckCard(
                     contentDescription = cardDescription
                 }
                 .consoleClickable(onClick = onClick)
-                .clip(cardShape)
-                // Solid 100% opaque base surface guarantees zero bleed-through from boxes stacked behind.
-                .background(opaqueBaseColor)
-                .background(cardBrush)
-                .drawWithContent {
-                    drawContent()
-
-                    val delta = index - deckPositionProvider()
-                    val absDelta = abs(delta)
-                    val centerFactor = (1f - absDelta).coerceIn(0f, 1f)
-                    val cr = cornerRadiusDp.toPx()
-
-                    // Progressive black overlay scrim dimming receding 3D boxes (NO glass sheen, NO transparency)
-                    val dim = CoverFlowDeckMath.dimScrimAlpha(delta)
-                    if (dim > 0.005f) {
-                        drawRoundRect(
-                            color = Color.Black.copy(alpha = dim),
-                            cornerRadius = CornerRadius(cr)
-                        )
-                    }
-
-                    // Crisp 1dp square perimeter box outline on every box
-                    val outlineAlpha = (0.46f - absDelta * 0.08f).coerceIn(0.12f, 0.46f)
-                    drawRoundRect(
-                        color = Color.White.copy(alpha = outlineAlpha),
-                        cornerRadius = CornerRadius(cr),
-                        style = Stroke(width = 1.dp.toPx())
-                    )
-
-                    // Crisp 1.15dp bright translucent white-to-platform-accent hairline on the focused center square
-                    if (centerFactor > 0.02f) {
-                        drawRoundRect(
-                            brush = centerHairlineBrush,
-                            alpha = centerFactor,
-                            cornerRadius = CornerRadius(cr),
-                            style = Stroke(width = 1.15.dp.toPx())
-                        )
-                    }
-                }
         ) {
-            // Inner parallax + macro zoom-in (wings: 1.55x) -> zoom-out (center: 1.0x) artwork layer
+            // Hardware-clipped inner face isolating art, monochrome B&W saturation, bottom seal, and scrim.
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        val delta = index - deckPositionProvider()
-                        val zoom = CoverFlowDeckMath.artworkZoomScale(delta, reduceMotion)
-                        scaleX = zoom
-                        scaleY = zoom
-                        translationX = CoverFlowDeckMath.artworkParallaxPx(delta, cardWidthPx, reduceMotion)
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                if (photoRequest != null) {
-                    AsyncImage(
-                        model = photoRequest,
-                        contentDescription = content.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(photoScrim)
-                    )
-                } else {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        drawRect(
-                            brush = Brush.radialGradient(
-                                colors = listOf(
-                                    style.primaryAccent.copy(alpha = 0.28f),
-                                    Color.Transparent
-                                ),
-                                center = Offset(size.width * 0.5f, size.height * 0.48f),
-                                radius = size.width * 0.78f
-                            )
-                        )
+                        shape = cardShape
+                        clip = true
                     }
-                    if (bundledArtRequest != null) {
+                    .background(opaqueBaseColor)
+                    .background(cardBrush)
+                    .drawWithContent {
+                        val delta = index - deckPositionProvider()
+                        val absDelta = abs(delta)
+                        val centerFactor = (1f - absDelta).coerceIn(0f, 1f)
+                        val sat = CoverFlowDeckMath.colorSaturation(delta)
+                        val cr = cornerRadiusDp.toPx()
+
+                        if (sat < 0.995f) {
+                            val bucket = (sat * SATURATION_STEPS.toFloat()).roundToInt().coerceIn(0, SATURATION_STEPS)
+                            drawIntoCanvas { canvas ->
+                                canvas.saveLayer(Rect(0f, 0f, size.width, size.height), SATURATION_PAINTS[bucket])
+                                this@drawWithContent.drawContent()
+                                canvas.restore()
+                            }
+                        } else {
+                            drawContent()
+                        }
+
+                        // Subtle bottom-edge seal eliminating stray glow bleed under 3D rotation
+                        drawRect(brush = bottomEdgeSealBrush)
+
+                        // Overhead spotlight kiss on the hero center card
+                        if (centerFactor > 0.02f) {
+                            drawRect(
+                                brush = Brush.verticalGradient(
+                                    0.0f to Color.White.copy(alpha = 0.09f * centerFactor),
+                                    0.36f to Color.Transparent
+                                )
+                            )
+                        }
+
+                        // Oversized unrounded dimming scrim inside hardware-clipped face (zero bottom 1px fringe)
+                        val dim = CoverFlowDeckMath.dimScrimAlpha(delta)
+                        if (dim > 0.005f) {
+                            drawRect(
+                                color = Color.Black.copy(alpha = dim),
+                                topLeft = Offset(-2f, -2f),
+                                size = Size(size.width + 4f, size.height + 4f)
+                            )
+                        }
+
+                        // Crisp 1dp square perimeter box outline on every box
+                        val outlineAlpha = (0.46f - absDelta * 0.08f).coerceIn(0.12f, 0.46f)
+                        drawRoundRect(
+                            color = Color.White.copy(alpha = outlineAlpha),
+                            cornerRadius = CornerRadius(cr),
+                            style = Stroke(width = 1.dp.toPx())
+                        )
+
+                        // Crisp 1.15dp bright translucent white-to-page-accent hairline on the focused center square
+                        if (centerFactor > 0.02f) {
+                            drawRoundRect(
+                                brush = centerHairlineBrush,
+                                alpha = centerFactor,
+                                cornerRadius = CornerRadius(cr),
+                                style = Stroke(width = 1.15.dp.toPx())
+                            )
+                        }
+                    }
+            ) {
+                // Inner parallax + macro zoom-in (wings: 1.55x) -> zoom-out (center: 1.0x) artwork layer
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val delta = index - deckPositionProvider()
+                            val zoom = CoverFlowDeckMath.artworkZoomScale(delta, reduceMotion)
+                            scaleX = zoom
+                            scaleY = zoom
+                            translationX = CoverFlowDeckMath.artworkParallaxPx(delta, cardWidthPx, reduceMotion)
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (photoRequest != null) {
                         AsyncImage(
-                            model = bundledArtRequest,
+                            model = photoRequest,
                             contentDescription = content.title,
-                            contentScale = ContentScale.Fit,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(horizontal = cardWidth * 0.08f, vertical = cardHeight * 0.08f)
+                                .background(photoScrim)
                         )
                     } else {
-                        val emblemModifier = Modifier
-                            .size(width = cardWidth * 0.72f, height = cardHeight * 0.52f)
-                        if (content.consoleId != null) {
-                            ConsoleHardwareEmblem(
-                                consoleId = content.consoleId,
-                                primaryAccent = style.primaryAccent,
-                                secondaryAccent = style.secondaryAccent,
-                                strokeAlpha = 0.94f,
-                                modifier = emblemModifier
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            drawRect(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        style.primaryAccent.copy(alpha = 0.28f),
+                                        Color.Transparent
+                                    ),
+                                    center = Offset(size.width * 0.5f, size.height * 0.48f),
+                                    radius = size.width * 0.50f
+                                )
                             )
-                        } else if (content.silhouette != null) {
-                            ConsoleSilhouetteEmblem(
-                                silhouette = content.silhouette,
-                                primaryAccent = style.primaryAccent,
-                                secondaryAccent = style.secondaryAccent,
-                                strokeAlpha = 0.94f,
-                                modifier = emblemModifier
+                        }
+                        if (bundledArtRequest != null) {
+                            AsyncImage(
+                                model = bundledArtRequest,
+                                contentDescription = content.title,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = cardWidth * 0.08f, vertical = cardHeight * 0.08f)
                             )
+                        } else {
+                            val emblemModifier = Modifier
+                                .size(width = cardWidth * 0.72f, height = cardHeight * 0.52f)
+                            if (content.consoleId != null) {
+                                ConsoleHardwareEmblem(
+                                    consoleId = content.consoleId,
+                                    primaryAccent = style.primaryAccent,
+                                    secondaryAccent = style.secondaryAccent,
+                                    strokeAlpha = 0.94f,
+                                    modifier = emblemModifier
+                                )
+                            } else if (content.silhouette != null) {
+                                ConsoleSilhouetteEmblem(
+                                    silhouette = content.silhouette,
+                                    primaryAccent = style.primaryAccent,
+                                    secondaryAccent = style.secondaryAccent,
+                                    strokeAlpha = 0.94f,
+                                    modifier = emblemModifier
+                                )
+                            }
                         }
                     }
                 }

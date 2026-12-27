@@ -561,6 +561,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         isActivityResumedInForeground = true
+        container.performanceTelemetryRecorder.attachWindow(window)
         container.emulatorLauncher.setHostResumedChecker { isActivityResumedInForeground }
         container.emulatorLauncher.setForegroundActivityStarter { intent -> startActivity(intent) }
         container.appUpdater.setForegroundActivityStarter { intent, options -> startActivity(intent, options) }
@@ -600,6 +601,7 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         super.onPause()
         isActivityResumedInForeground = false
+        container.performanceTelemetryRecorder.detachWindow(window)
         homeCompanionWatchdogJob?.cancel()
         homeCompanionWatchdogJob = null
         container.emulatorLauncher.notifyHostActivityPaused()

@@ -31,7 +31,7 @@ class FoundationPass4Test {
     fun builtInCatalogMapsAllPlatformsToPositiveScreenScraperIds() {
         val catalog = BuiltInConsoleCatalog()
         val specs = catalog.allSpecs()
-        assertEquals(52, specs.size)
+        assertEquals(55, specs.size)
         for (spec in specs) {
             val id = spec.screenScraperSystemId
             assertNotNull("Missing ScreenScraper ID for ${spec.info.id}", id)

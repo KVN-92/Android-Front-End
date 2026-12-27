@@ -287,6 +287,15 @@ fun BoundPrimarySurface(
             onClearCustomWallpaper = container.settingsViewModel::clearCustomWallpaper,
             onDismissWallpaperModal = container.settingsViewModel::dismissWallpaperModal,
             onDismissCreditsModal = container.settingsViewModel::dismissCreditsModal,
+            onLibraryPrioritizeVisibleCovers = container.libraryViewModel::prioritizeVisibleCovers,
+            onRommPrioritizeVisibleCovers = container.rommViewModel::prioritizeVisibleCovers,
+            onRommCheckHighResCached = container.rommViewModel::isHighResCoverCached,
+            onCopyDeveloperLogEntry = container.settingsViewModel::copyDeveloperLogEntry,
+            onCopyAllDeveloperLogs = container.settingsViewModel::copyAllDeveloperLogs,
+            onCopyPerformanceReport = container.settingsViewModel::copyPerformanceReport,
+            onExportDeveloperLogs = container.settingsViewModel::exportDeveloperLogs,
+            onClearDeveloperLogs = container.settingsViewModel::clearDeveloperLogs,
+            onDismissDeveloperLogsModal = container.settingsViewModel::dismissDeveloperLogsModal,
             onFocusEmulatorConsole = container.settingsViewModel::focusEmulatorConsole,
             onSelectEmulatorProfile = container.settingsViewModel::selectEmulatorForConsole,
             onOptimizeEmulatorMode = container.settingsViewModel::optimizeEmulatorsForMode,
@@ -318,8 +327,7 @@ fun BoundCompanionSurface(
     val keyboardState by container.consoleKeyboardController.state.collectAsStateWithLifecycle()
     val systemStatus by container.systemBridge.systemStatus.collectAsStateWithLifecycle()
     val isDualScreenMode = displayState.activeMode != ActiveScreenMode.SINGLE_LANDSCAPE
-    val kbAccent = companionState.syncedConsoleId?.let { ConsolePlatformPalette.forConsoleId(it).primaryAccent }
-        ?: ConsolePlatformPalette.forHub(companionState.activeHub).primaryAccent
+    val kbAccent = ConsolePlatformPalette.forHub(companionState.activeHub).primaryAccent
     val effectiveKbSoundPack = if (settingsState.preferences.uiSfxEnabled) {
         settingsState.preferences.uiSoundPack
     } else {

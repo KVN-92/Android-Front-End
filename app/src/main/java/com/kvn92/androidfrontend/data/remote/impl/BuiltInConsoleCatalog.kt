@@ -125,6 +125,20 @@ class BuiltInConsoleCatalog : ConsoleCatalog {
         ),
         ConsolePlatformSpec(
             info = ConsoleInfo(
+                id = "switch2",
+                name = "Nintendo Switch 2",
+                shortName = "NSW2",
+                releaseYear = 2025,
+                manufacturer = "Nintendo",
+                bio = "Next-generation hybrid console with larger 1080p HDR display, magnetic Joy-Con 2 controllers, and 4K docked output."
+            ),
+            folderAliases = setOf("switch2", "switch-2", "switch_2", "nintendoswitch2", "nintendo-switch-2", "nsw2", "nx2", "ounce"),
+            romExtensions = setOf("nsp", "xci", "nro", "nca"),
+            libretroSystemName = "Nintendo - Switch 2",
+            steamGridPlatformHint = "Nintendo Switch 2"
+        ),
+        ConsolePlatformSpec(
+            info = ConsoleInfo(
                 id = "gb",
                 name = "Game Boy",
                 shortName = "GB",
@@ -752,6 +766,34 @@ class BuiltInConsoleCatalog : ConsoleCatalog {
             romExtensions = setOf("pcgame", "winlator", "steam", "lnk", "desktop"),
             libretroSystemName = "PC",
             steamGridPlatformHint = "PC"
+        ),
+        ConsolePlatformSpec(
+            info = ConsoleInfo(
+                id = "xbox",
+                name = "Microsoft Xbox",
+                shortName = "XBOX",
+                releaseYear = 2001,
+                manufacturer = "Microsoft",
+                bio = "Microsoft's bold debut console that popularized built-in hard drives, Ethernet play, and iconic console shooters."
+            ),
+            folderAliases = setOf("xbox", "microsoftxbox", "microsoft-xbox", "ogxbox", "msxbox"),
+            romExtensions = setOf("iso", "xiso", "cci", "xbe", "chd"),
+            libretroSystemName = "Microsoft - Xbox",
+            steamGridPlatformHint = "Xbox"
+        ),
+        ConsolePlatformSpec(
+            info = ConsoleInfo(
+                id = "xbox360",
+                name = "Microsoft Xbox 360",
+                shortName = "X360",
+                releaseYear = 2005,
+                manufacturer = "Microsoft",
+                bio = "HD-era living-room powerhouse defined by Xbox Live, Achievements, and a landmark generation of action and RPG classics."
+            ),
+            folderAliases = setOf("xbox360", "xbox-360", "xbox_360", "microsoftxbox360", "microsoft-xbox-360", "x360"),
+            romExtensions = setOf("iso", "xex", "god", "zar"),
+            libretroSystemName = "Microsoft - Xbox 360",
+            steamGridPlatformHint = "Xbox 360"
         )
     )
 
@@ -797,6 +839,7 @@ class BuiltInConsoleCatalog : ConsoleCatalog {
             "wii" to 16,
             "wiiu" to 18,
             "switch" to 225,
+            "switch2" to 225,
             "gb" to 9,
             "gbc" to 10,
             "gba" to 12,
@@ -841,7 +884,9 @@ class BuiltInConsoleCatalog : ConsoleCatalog {
             "pico8" to 234,
             "dos" to 135,
             "scummvm" to 123,
-            "windows" to 138
+            "windows" to 138,
+            "xbox" to 32,
+            "xbox360" to 33
         )
 
         fun screenScraperSystemIdFor(consoleId: String): Int? =

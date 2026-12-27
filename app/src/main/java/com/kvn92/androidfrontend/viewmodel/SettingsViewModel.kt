@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kvn92.androidfrontend.BuildConfig
 import com.kvn92.androidfrontend.core.cache.ArtworkDiskCache
+import com.kvn92.androidfrontend.core.cache.GridThumbnailCache
 import com.kvn92.androidfrontend.core.di.RemoteServicesRegistry
 import com.kvn92.androidfrontend.core.display.DisplayEnvironmentState
 import com.kvn92.androidfrontend.core.display.DualScreenEngine
@@ -15,6 +16,8 @@ import com.kvn92.androidfrontend.core.system.AndroidSystemBridge
 import com.kvn92.androidfrontend.core.system.AppStorageManager
 import com.kvn92.androidfrontend.core.system.ChangelogParser
 import com.kvn92.androidfrontend.core.system.DetectedRetroArchBuild
+import com.kvn92.androidfrontend.core.system.DeveloperLogRecorder
+import com.kvn92.androidfrontend.core.system.PerformanceTelemetryRecorder
 import com.kvn92.androidfrontend.core.system.EmulatorCyclingPolicy
 import com.kvn92.androidfrontend.core.system.EmulatorLaunchMeta
 import com.kvn92.androidfrontend.core.system.EmulatorLauncher
@@ -46,7 +49,12 @@ import com.kvn92.androidfrontend.data.model.BulkScrapeQueueState
 import com.kvn92.androidfrontend.data.model.ButtonGlyphStyle
 import com.kvn92.androidfrontend.data.model.CompanionGameDimMode
 import com.kvn92.androidfrontend.data.model.ConsoleThemePack
+import com.kvn92.androidfrontend.data.model.DeveloperLogEntry
+import com.kvn92.androidfrontend.data.model.DeveloperLogFormatter
+import com.kvn92.androidfrontend.data.model.DeveloperLogSeverity
 import com.kvn92.androidfrontend.data.model.EmulatorProfile
+import com.kvn92.androidfrontend.data.model.PerformanceHealthStatus
+import com.kvn92.androidfrontend.data.model.PerformanceTelemetrySnapshot
 import com.kvn92.androidfrontend.data.model.FloatingPromptMode
 import com.kvn92.androidfrontend.data.model.FocusedItemPreview
 import com.kvn92.androidfrontend.data.model.LauncherHub
@@ -128,7 +136,12 @@ enum class SettingsRow(val title: String) {
     HAPTICS_INTENSITY("Vibration Strength"),
     SHOW_LIBRARY_ALL_FOLDER("Show 'All' Folder"),
     SHOW_LIBRARY_RECENT_FOLDER("Show 'Recent' Folder"),
-    SHOW_LIBRARY_FAVOURITES_FOLDER("Show 'Favourites' Folder")
+    SHOW_LIBRARY_FAVOURITES_FOLDER("Show 'Favourites' Folder"),
+    DEVELOPER_VIEW_LOGS("Crashes, Errors & Performance"),
+    DEVELOPER_COPY_PERFORMANCE("Copy Performance Report"),
+    DEVELOPER_COPY_LATEST("Copy Latest Issue"),
+    DEVELOPER_EXPORT_LOGS("Write Logs to Root Folder"),
+    DEVELOPER_CLEAR_LOGS("Clear Recorded Logs")
 }
 
 enum class SettingsSubSectionId {
@@ -143,7 +156,8 @@ enum class SettingsSubSectionId {
     ONLINE_SERVICES,
     LAUNCHER_CONFIG,
     SAVE_SNAPSHOTS,
-    SYSTEM_UPDATES
+    SYSTEM_UPDATES,
+    DEVELOPER
 }
 
 enum class EmulatorFilterTab(val label: String) {
@@ -325,6 +339,22 @@ enum class SettingsCategory(
                 )
             )
         )
+    ),
+    DEVELOPER(
+        label = "Developer",
+        sections = listOf(
+            SettingsSubSection(
+                id = SettingsSubSectionId.DEVELOPER,
+                title = "Developer Diagnostics",
+                rows = listOf(
+                    SettingsRow.DEVELOPER_VIEW_LOGS,
+                    SettingsRow.DEVELOPER_COPY_PERFORMANCE,
+                    SettingsRow.DEVELOPER_COPY_LATEST,
+                    SettingsRow.DEVELOPER_EXPORT_LOGS,
+                    SettingsRow.DEVELOPER_CLEAR_LOGS
+                )
+            )
+        )
     );
 
     val rows: List<SettingsRow>
@@ -453,6 +483,11 @@ data class SettingsUiState(
     val showSaveFoldersModal: Boolean = false,
     val showWallpaperModal: Boolean = false,
     val showCreditsModal: Boolean = false,
+    val showDeveloperLogsModal: Boolean = false,
+    val developerLogs: List<DeveloperLogEntry> = emptyList(),
+    val performanceSnapshot: PerformanceTelemetrySnapshot = PerformanceTelemetrySnapshot(),
+    val developerLogFolderDisplay: String = "/ConsoleFrontEnd/logs",
+    val developerLogStatus: String = "",
     val pendingFolderResetRow: SettingsRow? = null,
     val pendingFolderResetFocusedIndex: Int = 0
 ) {
@@ -480,7 +515,7 @@ data class SettingsUiState(
         get() = showEmulatorDialog || showCustomEmulatorDialog || appPickerConsoleId != null ||
             showScreenScraperDialog || showSteamGridKeyDialog || showRommDialog ||
             showRaDialog || showScraperQueueModal || showSaveFoldersModal || showWallpaperModal ||
-            showCreditsModal || pendingFolderResetRow != null
+            showCreditsModal || showDeveloperLogsModal || pendingFolderResetRow != null
 
     val hasAppUpdateAvailable: Boolean
         get() = updateState is UpdateFlowState.UpdateAvailable ||
@@ -510,6 +545,9 @@ class SettingsViewModel(
     private val backupManager: LauncherBackupManager,
     private val saveSnapshotManager: SaveSnapshotManager,
     private val obtainiumPackSyncService: ObtainiumPackSyncService? = null,
+    private val gridThumbnailCache: GridThumbnailCache? = null,
+    private val developerLogRecorder: DeveloperLogRecorder? = null,
+    private val performanceTelemetryRecorder: PerformanceTelemetryRecorder? = null,
     private val changelogProvider: () -> String
 ) : ViewModel(), HubInputHandler {
 
@@ -703,6 +741,27 @@ class SettingsViewModel(
             }
         }
 
+        developerLogRecorder?.let { recorder ->
+            viewModelScope.launch {
+                recorder.entries.collect { entries ->
+                    _uiState.update {
+                        it.copy(
+                            developerLogs = entries,
+                            developerLogFolderDisplay = recorder.preferredLogFolderDisplay()
+                        )
+                    }
+                }
+            }
+        }
+
+        performanceTelemetryRecorder?.let { perfRecorder ->
+            viewModelScope.launch {
+                perfRecorder.snapshot.collect { snap ->
+                    _uiState.update { it.copy(performanceSnapshot = snap) }
+                }
+            }
+        }
+
         refreshArtworkCacheStats()
     }
 
@@ -736,6 +795,10 @@ class SettingsViewModel(
         }
         if (state.showCreditsModal) {
             dismissCreditsModal()
+            return true
+        }
+        if (state.showDeveloperLogsModal) {
+            dismissDeveloperLogsModal()
             return true
         }
         if (state.appPickerConsoleId != null) {
@@ -787,7 +850,8 @@ class SettingsViewModel(
         }
         if (state.showCustomEmulatorDialog || state.showScreenScraperDialog || state.showSteamGridKeyDialog ||
             state.showRommDialog || state.showRaDialog || state.showScraperQueueModal ||
-            state.showSaveFoldersModal || state.showWallpaperModal || state.showCreditsModal
+            state.showSaveFoldersModal || state.showWallpaperModal || state.showCreditsModal ||
+            state.showDeveloperLogsModal
         ) {
             _subPageCommands.tryEmit(command)
             return
@@ -1004,11 +1068,16 @@ class SettingsViewModel(
         }
         if (state.showCustomEmulatorDialog || state.showScreenScraperDialog || state.showSteamGridKeyDialog ||
             state.showRommDialog || state.showRaDialog || state.showScraperQueueModal ||
-            state.showSaveFoldersModal || state.showWallpaperModal || state.showCreditsModal
+            state.showSaveFoldersModal || state.showWallpaperModal || state.showCreditsModal ||
+            state.showDeveloperLogsModal
         ) {
             when (command) {
                 ControllerCommand.PREV_HUB,
                 ControllerCommand.NEXT_HUB -> _subPageCommands.tryEmit(command)
+                ControllerCommand.ACTION_X,
+                ControllerCommand.ACTION_Y -> if (state.showDeveloperLogsModal) {
+                    _subPageCommands.tryEmit(command)
+                }
                 ControllerCommand.RIGHT_STICK_UP -> _subPageCommands.tryEmit(ControllerCommand.MOVE_UP)
                 ControllerCommand.RIGHT_STICK_DOWN -> _subPageCommands.tryEmit(ControllerCommand.MOVE_DOWN)
                 ControllerCommand.RIGHT_STICK_LEFT -> _subPageCommands.tryEmit(ControllerCommand.MOVE_LEFT)
@@ -1385,6 +1454,13 @@ class SettingsViewModel(
                 val next = !_uiState.value.preferences.showLibraryFavouritesFolder
                 viewModelScope.launch { preferencesDataSource.setShowLibraryFavouritesFolder(next) }
             }
+            SettingsRow.DEVELOPER_VIEW_LOGS -> _uiState.update {
+                it.copy(showDeveloperLogsModal = true, developerLogStatus = "")
+            }
+            SettingsRow.DEVELOPER_COPY_PERFORMANCE -> copyPerformanceReport()
+            SettingsRow.DEVELOPER_COPY_LATEST -> copyLatestDeveloperLog()
+            SettingsRow.DEVELOPER_EXPORT_LOGS -> exportDeveloperLogs()
+            SettingsRow.DEVELOPER_CLEAR_LOGS -> clearDeveloperLogs()
         }
         publishCurrentFocus()
     }
@@ -1711,6 +1787,7 @@ class SettingsViewModel(
                 }
                 .onFailure { err ->
                     val msg = err.message ?: "ROM scan failed."
+                    developerLogRecorder?.recordError("RomScanner", msg, err)
                     _uiState.update { it.copy(isScanningRoms = false, romScanSummary = msg) }
                     coordinator.postMessage(msg)
                 }
@@ -1789,6 +1866,7 @@ class SettingsViewModel(
                 }
                 .onFailure { err ->
                     val msg = err.message ?: "Could not reach RomM server."
+                    developerLogRecorder?.recordError("RomM", msg, err)
                     _uiState.update { it.copy(rommStatus = msg) }
                     coordinator.postMessage(msg)
                 }
@@ -1826,6 +1904,7 @@ class SettingsViewModel(
                 coordinator.postMessage("RomM synced: ${summary.romsSynced} ROMs.")
             }.onFailure { err ->
                 val msg = err.message ?: "RomM sync failed."
+                developerLogRecorder?.recordError("RomM", msg, err)
                 _uiState.update { it.copy(isSyncingRomm = false, rommStatus = msg) }
                 coordinator.postMessage(msg)
             }
@@ -1853,6 +1932,7 @@ class SettingsViewModel(
                 }
                 .onFailure { err ->
                     val msg = err.message ?: "RetroAchievements sync failed."
+                    developerLogRecorder?.recordError("RetroAchievements", msg, err)
                     _uiState.update { it.copy(raStatus = msg) }
                     coordinator.postMessage(msg)
                 }
@@ -1882,6 +1962,7 @@ class SettingsViewModel(
                 }
                 .onFailure { err ->
                     val msg = err.message ?: "Backup export failed."
+                    developerLogRecorder?.recordError("Backup", msg, err)
                     _uiState.update { it.copy(backupStatus = msg) }
                     coordinator.postMessage(msg)
                 }
@@ -1901,6 +1982,7 @@ class SettingsViewModel(
                 }
                 .onFailure { err ->
                     val msg = err.message ?: "Backup export failed."
+                    developerLogRecorder?.recordError("Backup", msg, err)
                     _uiState.update { it.copy(backupStatus = msg) }
                     coordinator.postMessage(msg)
                 }
@@ -1920,6 +2002,7 @@ class SettingsViewModel(
                 }
                 .onFailure { err ->
                     val msg = err.message ?: "Backup restore failed."
+                    developerLogRecorder?.recordError("Backup", msg, err)
                     _uiState.update { it.copy(backupStatus = msg) }
                     coordinator.postMessage(msg)
                 }
@@ -1978,6 +2061,7 @@ class SettingsViewModel(
     fun clearArtworkCache() {
         viewModelScope.launch {
             artworkScraper.clearOfflineCache()
+            gridThumbnailCache?.clearAll()
             val games = gameDao.getAllOnce()
             games.forEach { game ->
                 val clearedBox = if (ArtworkDiskCache.isLocalArtworkUri(game.boxArtUrl) &&
@@ -2188,6 +2272,102 @@ class SettingsViewModel(
 
     fun dismissCreditsModal() {
         _uiState.update { it.copy(showCreditsModal = false) }
+    }
+
+    fun dismissDeveloperLogsModal() {
+        if (!_uiState.value.showDeveloperLogsModal) return
+        _uiState.update { it.copy(showDeveloperLogsModal = false) }
+        haptics.back()
+    }
+
+    fun copyDeveloperLogEntry(entry: DeveloperLogEntry) {
+        val text = DeveloperLogFormatter.formatSingleForClipboard(entry)
+        val ok = systemBridge.copyToClipboard("Console Front-End Issue", text)
+        val msg = if (ok) "Copied ${entry.severity.label.lowercase()} log to clipboard." else "Clipboard unavailable."
+        _uiState.update { it.copy(developerLogStatus = msg) }
+        coordinator.postMessage(msg)
+        if (ok) haptics.confirm() else haptics.boundaryThud()
+    }
+
+    fun copyLatestDeveloperLog() {
+        val latest = _uiState.value.developerLogs.firstOrNull()
+        if (latest == null) {
+            val msg = "No crashes or errors recorded yet."
+            _uiState.update { it.copy(developerLogStatus = msg) }
+            coordinator.postMessage(msg)
+            haptics.boundaryThud()
+            return
+        }
+        copyDeveloperLogEntry(latest)
+    }
+
+    fun copyAllDeveloperLogs() {
+        val entries = _uiState.value.developerLogs
+        if (entries.isEmpty()) {
+            val msg = "No crashes or errors recorded yet."
+            _uiState.update { it.copy(developerLogStatus = msg) }
+            coordinator.postMessage(msg)
+            haptics.boundaryThud()
+            return
+        }
+        val text = DeveloperLogFormatter.formatAllForClipboard(
+            entries = entries,
+            logPathDisplay = _uiState.value.developerLogFolderDisplay
+        )
+        val ok = systemBridge.copyToClipboard("Console Front-End Logs", text)
+        val msg = if (ok) "Copied ${entries.size} log(s) to clipboard." else "Clipboard unavailable."
+        _uiState.update { it.copy(developerLogStatus = msg) }
+        coordinator.postMessage(msg)
+        if (ok) haptics.confirm() else haptics.boundaryThud()
+    }
+
+    fun copyPerformanceReport() {
+        val text = DeveloperLogFormatter.formatPerformanceReport(
+            snapshot = _uiState.value.performanceSnapshot,
+            logPathDisplay = _uiState.value.developerLogFolderDisplay
+        )
+        val ok = systemBridge.copyToClipboard("Console Front-End Performance", text)
+        val msg = if (ok) "Copied performance report to clipboard." else "Clipboard unavailable."
+        _uiState.update { it.copy(developerLogStatus = msg) }
+        coordinator.postMessage(msg)
+        if (ok) haptics.confirm() else haptics.boundaryThud()
+    }
+
+    fun exportDeveloperLogs() {
+        val issueRecorder = developerLogRecorder
+        val perfRecorder = performanceTelemetryRecorder
+        if (issueRecorder == null && perfRecorder == null) {
+            coordinator.postMessage("Log recorder is unavailable.")
+            return
+        }
+        viewModelScope.launch {
+            val issueResult = issueRecorder?.exportToPublicFolder()
+            val perfResult = perfRecorder?.exportPerformanceReportToFolder()
+            val savedPath = issueResult?.getOrNull() ?: perfResult?.getOrNull()
+            val err = issueResult?.exceptionOrNull() ?: perfResult?.exceptionOrNull()
+            if (savedPath != null && err == null) {
+                val msg = "Saved logs to ${_uiState.value.developerLogFolderDisplay}."
+                _uiState.update { it.copy(developerLogStatus = msg) }
+                coordinator.postMessage(msg)
+                haptics.confirm()
+            } else {
+                val msg = err?.message ?: "Could not write log files."
+                _uiState.update { it.copy(developerLogStatus = msg) }
+                coordinator.postMessage(msg)
+                haptics.boundaryThud()
+            }
+        }
+    }
+
+    fun clearDeveloperLogs() {
+        viewModelScope.launch {
+            developerLogRecorder?.clearAll()
+            performanceTelemetryRecorder?.resetSessionStats()
+            val msg = "Cleared recorded logs and session peaks."
+            _uiState.update { it.copy(developerLogStatus = msg) }
+            coordinator.postMessage(msg)
+            haptics.confirm()
+        }
     }
 
     fun setUiSoundPack(pack: UiSoundPack) {
@@ -2863,6 +3043,22 @@ class SettingsViewModel(
             SettingsRow.SHOW_LIBRARY_ALL_FOLDER -> "Show or hide the 'All' folder at the front of the Library grid."
             SettingsRow.SHOW_LIBRARY_RECENT_FOLDER -> "Show or hide the 'Recent' folder (last 15 played games) in the Library grid."
             SettingsRow.SHOW_LIBRARY_FAVOURITES_FOLDER -> "Show or hide the 'Favourites' folder (starred games) in the Library grid."
+            SettingsRow.DEVELOPER_VIEW_LOGS -> {
+                val issueCount = state.developerLogs.size
+                val perf = state.performanceSnapshot.latest
+                val perfSummary = if (perf != null) {
+                    "RAM ${perf.totalPssMb.roundToInt()} MB • GPU ${perf.graphicsMemoryMb.roundToInt()} MB • CPU ${perf.cpuCoreUsagePercent.roundToInt()}%"
+                } else {
+                    "Sampling performance..."
+                }
+                "$issueCount issue(s) logged • $perfSummary. Stored in ${state.developerLogFolderDisplay}."
+            }
+            SettingsRow.DEVELOPER_COPY_PERFORMANCE -> "Copy a Markdown report of RAM, CPU, GPU memory, frame time, and jank spikes to paste into chat."
+            SettingsRow.DEVELOPER_COPY_LATEST -> state.developerLogs.firstOrNull()?.let { latest ->
+                "Copy latest [${latest.severity.label}] from ${latest.source}: ${latest.summary}"
+            } ?: "No crashes or errors recorded yet."
+            SettingsRow.DEVELOPER_EXPORT_LOGS -> "Write console_frontend_issues.log and performance_metrics.log to ${state.developerLogFolderDisplay}."
+            SettingsRow.DEVELOPER_CLEAR_LOGS -> "Delete recorded crashes, errors, log files, and reset peak performance counters."
         }
 
         val category = resolveRowCategory(row)
@@ -2988,6 +3184,21 @@ class SettingsViewModel(
         SettingsRow.SHOW_LIBRARY_ALL_FOLDER -> if (state.preferences.showLibraryAllFolder) "On" else "Off"
         SettingsRow.SHOW_LIBRARY_RECENT_FOLDER -> if (state.preferences.showLibraryRecentFolder) "On" else "Off"
         SettingsRow.SHOW_LIBRARY_FAVOURITES_FOLDER -> if (state.preferences.showLibraryFavouritesFolder) "On" else "Off"
+        SettingsRow.DEVELOPER_VIEW_LOGS -> {
+            val perfHealth = state.performanceSnapshot.latest?.health ?: PerformanceHealthStatus.OPTIMAL
+            val count = state.developerLogs.size
+            when {
+                perfHealth != PerformanceHealthStatus.OPTIMAL -> perfHealth.label
+                count > 0 -> "$count Issue${if (count == 1) "" else "s"}"
+                else -> "Clean"
+            }
+        }
+        SettingsRow.DEVELOPER_COPY_PERFORMANCE -> state.performanceSnapshot.latest?.let {
+            "${it.totalPssMb.roundToInt()} MB"
+        } ?: "Copy"
+        SettingsRow.DEVELOPER_COPY_LATEST -> if (state.developerLogs.isNotEmpty()) "Copy" else "None"
+        SettingsRow.DEVELOPER_EXPORT_LOGS -> "Write"
+        SettingsRow.DEVELOPER_CLEAR_LOGS -> "Clear"
     }
 
     private fun resolveRowControlHint(

@@ -13,6 +13,7 @@ data class AppStorageState(
     val defaultGameArtDisplayPath: String = "/ConsoleFrontEnd/downloaded_media",
     val defaultMusicDisplayPath: String = "/ConsoleFrontEnd/music",
     val defaultBackupsDisplayPath: String = "/ConsoleFrontEnd/backups",
+    val defaultLogsDisplayPath: String = "/ConsoleFrontEnd/logs",
     val hasRemovableSdCard: Boolean = false,
     val primarySdCardVolumeUuid: String? = null
 )

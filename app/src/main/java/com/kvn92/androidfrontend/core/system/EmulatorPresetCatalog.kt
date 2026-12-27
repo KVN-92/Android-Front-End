@@ -69,7 +69,7 @@ object EmulatorPresetCatalog {
     val RETROARCH_PACKAGES: List<String> = listOf(PKG_RA64, PKG_RA, PKG_RA32)
 
     private val CONSOLES_WITHOUT_RA: Set<String> = setOf(
-        "3ds", "switch", "wiiu", "psvita", "ps3", "windows", "scummvm", "pico8"
+        "3ds", "switch", "switch2", "wiiu", "psvita", "ps3", "windows", "scummvm", "pico8", "xbox", "xbox360"
     )
 
     private data class CuratedPresetEntry(
@@ -343,6 +343,16 @@ object EmulatorPresetCatalog {
         add(standalone("windows_winlator_frost", "windows", "Winlator Frost", "com.winlator.frost", strategy = EmulatorLaunchMeta.STRATEGY_PC_SHORTCUT, supportsRa = false, raRank = 3, perfRank = 3))
         add(standalone("windows_gamehub", "windows", "GameHub", "com.xiaoji.egggame", strategy = EmulatorLaunchMeta.STRATEGY_PC_SHORTCUT, supportsRa = false, raRank = 4, perfRank = 4))
         add(standalone("windows_gamenative", "windows", "GameNative", "app.gamenative", strategy = EmulatorLaunchMeta.STRATEGY_PC_SHORTCUT, supportsRa = false, raRank = 5, perfRank = 5, downloadUrl = "https://github.com/utkarshdalal/GameNative"))
+
+        // Nintendo Switch 2
+        add(standalone("switch2_eden", "switch2", "Eden", "dev.eden.eden_emulator", strategy = EmulatorLaunchMeta.STRATEGY_SWITCH, supportsRa = false, raRank = 1, perfRank = 1))
+        add(standalone("switch2_citron", "switch2", "Citron", "org.citron.citron_emu", strategy = EmulatorLaunchMeta.STRATEGY_SWITCH, supportsRa = false, raRank = 2, perfRank = 2))
+
+        // Microsoft Xbox & Xbox 360
+        add(standalone("xbox_xemu", "xbox", "xemu", "app.xemu.android", strategy = EmulatorLaunchMeta.STRATEGY_GENERIC_VIEW, supportsRa = false, raRank = 1, perfRank = 1, downloadUrl = "https://xemu.app/"))
+        add(standalone("xbox_retro_xemu", "xbox", "Xemu (Android Port)", "com.xemu.android", strategy = EmulatorLaunchMeta.STRATEGY_GENERIC_VIEW, supportsRa = false, raRank = 2, perfRank = 2))
+        add(standalone("xbox360_xenia", "xbox360", "Xenia", "jp.xenia.emulator", strategy = EmulatorLaunchMeta.STRATEGY_GENERIC_VIEW, supportsRa = false, raRank = 1, perfRank = 1, downloadUrl = "https://xenia.jp/"))
+        add(standalone("xbox360_ax360e", "xbox360", "aX360e", "aenu.ax360e", strategy = EmulatorLaunchMeta.STRATEGY_GENERIC_VIEW, supportsRa = false, raRank = 2, perfRank = 2))
     }
 
     val allPresets: List<EmulatorProfile> = curatedEntries.map { it.profile }

@@ -1,21 +1,27 @@
 package com.kvn92.androidfrontend.core.di
 
 import android.content.Context
+import coil.imageLoader
 import com.kvn92.androidfrontend.BuildConfig
 import com.kvn92.androidfrontend.core.audio.AmbientBgmController
 import com.kvn92.androidfrontend.core.cache.ArtworkDiskCache
+import com.kvn92.androidfrontend.core.cache.CoverLoadPrioritizer
+import com.kvn92.androidfrontend.core.cache.GridThumbnailCache
+import com.kvn92.androidfrontend.core.cache.GridThumbnailCoilInterceptor
 import com.kvn92.androidfrontend.core.display.DualScreenEngine
 import com.kvn92.androidfrontend.core.input.ControllerInputRouter
 import com.kvn92.androidfrontend.core.input.HapticFeedbackController
 import com.kvn92.androidfrontend.core.system.AndroidSystemBridge
 import com.kvn92.androidfrontend.core.system.AppStorageManager
 import com.kvn92.androidfrontend.core.system.ChangelogParser
+import com.kvn92.androidfrontend.core.system.DeveloperLogRecorder
 import com.kvn92.androidfrontend.core.system.EmulatorLauncher
 import com.kvn92.androidfrontend.core.system.EmulatorPresetCatalog
 import com.kvn92.androidfrontend.core.system.GuideDocumentLoader
 import com.kvn92.androidfrontend.core.system.LauncherBackupManager
 import com.kvn92.androidfrontend.core.system.ObtainiumPackParser
 import com.kvn92.androidfrontend.core.system.ObtainiumPackSyncService
+import com.kvn92.androidfrontend.core.system.PerformanceTelemetryRecorder
 import com.kvn92.androidfrontend.core.system.PlaySessionTracker
 import com.kvn92.androidfrontend.core.system.RomDownloadQueueManager
 import com.kvn92.androidfrontend.core.system.RomHashCalculator
@@ -25,12 +31,14 @@ import com.kvn92.androidfrontend.core.system.TransferNotificationService
 import com.kvn92.androidfrontend.core.system.VideoSnapResolver
 import com.kvn92.androidfrontend.data.local.LauncherDatabase
 import com.kvn92.androidfrontend.data.local.LauncherPreferencesDataSource
+import com.kvn92.androidfrontend.data.local.entity.toModel
 import com.kvn92.androidfrontend.data.model.DownloadQueueStatus
 import com.kvn92.androidfrontend.data.remote.impl.BuiltInConsoleCatalog
 import com.kvn92.androidfrontend.data.remote.impl.GitHubAppUpdater
 import com.kvn92.androidfrontend.data.remote.impl.HttpRetroAchievementsClient
 import com.kvn92.androidfrontend.data.remote.impl.HttpRommClient
 import com.kvn92.androidfrontend.data.remote.impl.LayeredArtworkScraper
+import com.kvn92.androidfrontend.data.remote.impl.UpdateFlowState
 import com.kvn92.androidfrontend.viewmodel.AppsViewModel
 import com.kvn92.androidfrontend.viewmodel.CompanionViewModel
 import com.kvn92.androidfrontend.viewmodel.DownloadsViewModel
@@ -48,6 +56,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
@@ -68,6 +77,25 @@ class AppContainer(context: Context) {
 
     val consoleCatalog = BuiltInConsoleCatalog()
     val appStorageManager = AppStorageManager(appContext, consoleCatalog)
+    val developerLogRecorder = DeveloperLogRecorder(
+        context = appContext,
+        storageManager = appStorageManager,
+        contextSummaryProvider = {
+            runCatching { "hub=${sessionCoordinator.activeHub.value.name}" }.getOrDefault("")
+        }
+    )
+    val performanceTelemetryRecorder = PerformanceTelemetryRecorder(
+        context = appContext,
+        storageManager = appStorageManager,
+        developerLogRecorder = developerLogRecorder,
+        contextSummaryProvider = {
+            runCatching { "hub=${sessionCoordinator.activeHub.value.name}" }.getOrDefault("")
+        },
+        coilCacheStatsProvider = {
+            val mc = appContext.imageLoader.memoryCache
+            (mc?.size?.toLong() ?: 0L) to (mc?.maxSize?.toLong() ?: 0L)
+        }
+    )
     val artworkDiskCache = ArtworkDiskCache(
         context = appContext,
         storageManager = appStorageManager,
@@ -98,6 +126,12 @@ class AppContainer(context: Context) {
         preferencesDataSource = preferencesDataSource
     )
     val coilHttpClient: OkHttpClient = httpClient.newBuilder()
+        .dispatcher(
+            Dispatcher().apply {
+                maxRequests = 64
+                maxRequestsPerHost = 16
+            }
+        )
         .addInterceptor { chain ->
             val req = chain.request()
             val urlStr = req.url.toString()
@@ -118,6 +152,9 @@ class AppContainer(context: Context) {
             firstResponse
         }
         .build()
+    val gridThumbnailCache = GridThumbnailCache(appContext)
+    val gridThumbnailInterceptor = GridThumbnailCoilInterceptor(gridThumbnailCache, appScope)
+    val coverLoadPrioritizer = CoverLoadPrioritizer(coilHttpClient)
     val retroAchievementsClient = HttpRetroAchievementsClient(
         httpClient = httpClient,
         preferencesDataSource = preferencesDataSource,
@@ -233,7 +270,9 @@ class AppContainer(context: Context) {
             rommClient = rommClient,
             romDownloadQueueManager = romDownloadQueueManager,
             retroAchievementsClient = retroAchievementsClient,
-            consoleCatalog = consoleCatalog
+            consoleCatalog = consoleCatalog,
+            coverLoadPrioritizer = coverLoadPrioritizer,
+            developerLogRecorder = developerLogRecorder
         )
     }
 
@@ -247,7 +286,10 @@ class AppContainer(context: Context) {
             appStorageManager = appStorageManager,
             rommClient = rommClient,
             romDownloadQueueManager = romDownloadQueueManager,
-            consoleCatalog = consoleCatalog
+            consoleCatalog = consoleCatalog,
+            coverLoadPrioritizer = coverLoadPrioritizer,
+            gridThumbnailCache = gridThumbnailCache,
+            developerLogRecorder = developerLogRecorder
         )
     }
 
@@ -331,21 +373,28 @@ class AppContainer(context: Context) {
             backupManager = backupManager,
             saveSnapshotManager = saveSnapshotManager,
             obtainiumPackSyncService = obtainiumPackSyncService,
+            gridThumbnailCache = gridThumbnailCache,
+            developerLogRecorder = developerLogRecorder,
+            performanceTelemetryRecorder = performanceTelemetryRecorder,
             changelogProvider = { ChangelogParser.readBundledChangelog(appContext) }
         )
     }
 
     fun onLauncherResumed() {
         ambientBgmController.setLauncherResumed(true)
+        performanceTelemetryRecorder.setForegroundActive(true)
     }
 
     fun onLauncherPaused() {
         ambientBgmController.setLauncherResumed(false)
+        performanceTelemetryRecorder.setForegroundActive(false)
     }
 
     fun onStorageAccessRefreshed() {
         appScope.launch(Dispatchers.IO) {
             appStorageManager.ensureAppFoldersCreated()
+            developerLogRecorder.exportToPublicFolder()
+            performanceTelemetryRecorder.exportPerformanceReportToFolder()
             settingsViewModel.refreshArtworkCacheStats()
             runSilentStartupScan()
         }
@@ -360,7 +409,24 @@ class AppContainer(context: Context) {
             )
             if (roots.isNotEmpty()) {
                 safRomScanner.scanConfiguredFolder()
+                    .onFailure { err ->
+                        developerLogRecorder.recordError(
+                            source = "StartupScan",
+                            summary = err.message ?: "Startup ROM scan failed",
+                            throwable = err
+                        )
+                    }
             }
+            val allGames = database.gameDao().getAllOnce().map { it.toModel() }
+            if (allGames.isNotEmpty()) {
+                gridThumbnailCache.schedulePrebake(allGames, appScope)
+            }
+        }.onFailure { err ->
+            developerLogRecorder.recordError(
+                source = "StartupScan",
+                summary = err.message ?: "Startup ROM scan crashed",
+                throwable = err
+            )
         }
     }
 
@@ -441,6 +507,26 @@ class AppContainer(context: Context) {
         appScope.launch {
             playSessionTracker.activeSession.collect { session ->
                 ambientBgmController.setPlaySessionActive(session != null)
+            }
+        }
+
+        appScope.launch {
+            systemBridge.systemStatus
+                .map { it.isMediaMuted }
+                .distinctUntilChanged()
+                .collect { isMuted ->
+                    ambientBgmController.setSystemMuted(isMuted)
+                }
+        }
+
+        appScope.launch {
+            appUpdater.flowState.collect { state ->
+                if (state is UpdateFlowState.Error) {
+                    developerLogRecorder.recordError(
+                        source = "AppUpdater",
+                        summary = state.message
+                    )
+                }
             }
         }
 
@@ -526,6 +612,14 @@ class AppContainer(context: Context) {
                         }
                     } else if (wasScraping) {
                         TransferNotificationService.stop(appContext)
+                        launch(Dispatchers.IO) {
+                            runCatching {
+                                val allGames = database.gameDao().getAllOnce().map { it.toModel() }
+                                if (allGames.isNotEmpty()) {
+                                    gridThumbnailCache.schedulePrebake(allGames, appScope)
+                                }
+                            }
+                        }
                         if (!scrape.wasCancelled && scrape.completed > 0) {
                             TransferNotificationService.postCompletionSummary(
                                 appContext,

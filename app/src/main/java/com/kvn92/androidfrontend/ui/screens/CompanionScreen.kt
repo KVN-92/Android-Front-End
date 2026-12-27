@@ -49,8 +49,7 @@ fun CompanionScreen(
     modifier: Modifier = Modifier
 ) {
     val status = uiState.systemStatus
-    val platformStyle = uiState.syncedConsoleId?.let { ConsolePlatformPalette.forConsoleId(it) }
-        ?: ConsolePlatformPalette.forHub(uiState.activeHub)
+    val platformStyle = ConsolePlatformPalette.forHub(uiState.activeHub)
     val accent = platformStyle.primaryAccent
 
     if (uiState.isCompanionSleeping) {

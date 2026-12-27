@@ -50,13 +50,14 @@ class UiPass4HubsAndSettingsTest {
                 SettingsCategory.EMULATORS,
                 SettingsCategory.ONLINE_SERVICES,
                 SettingsCategory.BACKUPS_SAVES,
-                SettingsCategory.SYSTEM_UPDATES
+                SettingsCategory.SYSTEM_UPDATES,
+                SettingsCategory.DEVELOPER
             ),
             SettingsCategory.entries
         )
 
         val allSections = SettingsCategory.entries.flatMap { it.sections }
-        assertEquals(12, SettingsSubSectionId.entries.size)
+        assertEquals(13, SettingsSubSectionId.entries.size)
         assertEquals(SettingsSubSectionId.entries.size, allSections.size)
         assertTrue(allSections.all { it.rows.isNotEmpty() })
 
@@ -67,7 +68,7 @@ class UiPass4HubsAndSettingsTest {
         )
 
         val flattened = SettingsCategory.entries.flatMap { it.rows }
-        assertEquals(41, SettingsRow.entries.size)
+        assertEquals(46, SettingsRow.entries.size)
         assertEquals(SettingsRow.entries.size, flattened.size)
         assertEquals(flattened.size, flattened.toSet().size)
         assertEquals(SettingsRow.entries.toSet(), flattened.toSet())
@@ -118,6 +119,17 @@ class UiPass4HubsAndSettingsTest {
         assertEquals(SettingsCategory.SYSTEM_UPDATES, SettingsCategory.categoryForRow(SettingsRow.CHECK_UPDATES))
         assertEquals(SettingsCategory.SYSTEM_UPDATES, SettingsCategory.categoryForRow(SettingsRow.WHATS_NEW))
         assertEquals(SettingsCategory.SYSTEM_UPDATES, SettingsCategory.categoryForRow(SettingsRow.ARTWORK_CREDITS))
+        for (devRow in listOf(
+            SettingsRow.DEVELOPER_VIEW_LOGS,
+            SettingsRow.DEVELOPER_COPY_PERFORMANCE,
+            SettingsRow.DEVELOPER_COPY_LATEST,
+            SettingsRow.DEVELOPER_EXPORT_LOGS,
+            SettingsRow.DEVELOPER_CLEAR_LOGS
+        )) {
+            assertEquals(SettingsCategory.DEVELOPER, SettingsCategory.categoryForRow(devRow))
+            assertEquals(SettingsSubSectionId.DEVELOPER, SettingsCategory.subSectionForRow(devRow).id)
+        }
+        assertTrue(SettingsUiState(showDeveloperLogsModal = true).hasOpenModal)
         assertEquals(SettingsSubSectionId.SYSTEM_UPDATES, SettingsCategory.subSectionForRow(SettingsRow.ARTWORK_CREDITS).id)
     }
 

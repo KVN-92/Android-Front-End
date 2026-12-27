@@ -2,9 +2,12 @@ package com.kvn92.androidfrontend.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.kvn92.androidfrontend.core.cache.CoverLoadPrioritizer
+import com.kvn92.androidfrontend.core.cache.GridThumbnailCache
 import com.kvn92.androidfrontend.core.input.ControllerCommand
 import com.kvn92.androidfrontend.core.input.HapticFeedbackController
 import com.kvn92.androidfrontend.core.system.AppStorageManager
+import com.kvn92.androidfrontend.core.system.DeveloperLogRecorder
 import com.kvn92.androidfrontend.core.system.EsdeNaming
 import com.kvn92.androidfrontend.core.system.LibraryQueryEngine
 import com.kvn92.androidfrontend.core.system.RomDownloadQueueManager
@@ -31,6 +34,7 @@ import com.kvn92.androidfrontend.data.remote.impl.BuiltInConsoleCatalog
 import com.kvn92.androidfrontend.data.remote.impl.HttpRommClient
 import com.kvn92.androidfrontend.data.remote.impl.RommDownloadState
 import com.kvn92.androidfrontend.data.remote.impl.RommJsonParser
+import com.kvn92.androidfrontend.data.remote.impl.RommPlatformRecord
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -91,21 +95,33 @@ object RommDeckHelper {
     fun buildRommConsolesAndDecks(
         cloudGames: List<GameItem>,
         dbConsoles: List<ConsoleInfo>,
-        catalog: BuiltInConsoleCatalog
+        catalog: BuiltInConsoleCatalog,
+        serverPlatforms: List<ConsoleInfo> = emptyList()
     ): Pair<List<ConsoleInfo>, List<LibraryDeckItem>> {
-        if (cloudGames.isEmpty()) return emptyList<ConsoleInfo>() to emptyList()
+        val nonEmptyServerPlatforms = serverPlatforms.filter { it.gameCount > 0 }
+        if (cloudGames.isEmpty() && nonEmptyServerPlatforms.isEmpty()) {
+            return emptyList<ConsoleInfo>() to emptyList()
+        }
         val counts = cloudGames.groupingBy { it.consoleId }.eachCount()
         val dbById = dbConsoles.associateBy { it.id }
+        val serverById = nonEmptyServerPlatforms.associateBy { it.id }
+        val mergedIds = LinkedHashSet<String>().apply {
+            addAll(counts.keys)
+            addAll(serverById.keys)
+        }
 
-        val consoles = counts.entries
-            .filter { it.value > 0 }
-            .map { (consoleId, count) ->
+        val consoles = mergedIds
+            .mapNotNull { consoleId ->
+                val count = counts[consoleId]?.takeIf { it > 0 }
+                    ?: serverById[consoleId]?.gameCount
+                    ?: 0
+                if (count <= 0) return@mapNotNull null
                 val spec = catalog.getSpecById(consoleId)
                     ?: catalog.getSpecById(consoleId.removePrefix("romm_"))
                 if (spec != null) {
                     spec.info.copy(gameCount = count, logoUrl = null)
                 } else {
-                    val existing = dbById[consoleId]
+                    val existing = serverById[consoleId] ?: dbById[consoleId]
                     existing?.copy(gameCount = count) ?: ConsoleInfo(
                         id = consoleId,
                         name = consoleId.removePrefix("romm_").replace('_', ' ')
@@ -123,10 +139,16 @@ object RommDeckHelper {
                     .thenBy { it.name.lowercase() }
             )
 
+        val totalServerCount = nonEmptyServerPlatforms.sumOf { it.gameCount }
+        val allDeckCount = if (cloudGames.isNotEmpty()) {
+            maxOf(cloudGames.size, totalServerCount)
+        } else {
+            totalServerCount
+        }
         val decks = listOf(
             LibraryDeckItem.BuiltInFolder(
                 kind = BuiltInLibraryFolderKind.ALL,
-                gameCount = cloudGames.size
+                gameCount = allDeckCount
             )
         ) + consoles.map { LibraryDeckItem.ConsoleDeck(it) }
         return consoles to decks
@@ -256,6 +278,8 @@ data class RommUiState(
     val loginFocusSlot: ServiceLoginFocusSlot = ServiceLoginFocusSlot.PRIMARY_FIELD,
     val loginActivationPulse: Long = 0L,
     val loginActivatedSlot: ServiceLoginFocusSlot? = null,
+    val isLoadingConsole: Boolean = false,
+    val previewCoverUrlsByDeckId: Map<String, List<String>> = emptyMap(),
     val rommLoginAuthMode: RommAuthMode = RommAuthMode.ACCOUNT,
     val rommLoginSlot: RommLoginSlot = RommLoginSlot.SERVER_URL,
     val rommLoginActivationPulse: Long = 0L,
@@ -274,13 +298,21 @@ class RommViewModel(
     private val appStorageManager: AppStorageManager,
     private val rommClient: HttpRommClient,
     private val romDownloadQueueManager: RomDownloadQueueManager,
-    private val consoleCatalog: BuiltInConsoleCatalog = BuiltInConsoleCatalog()
+    private val consoleCatalog: BuiltInConsoleCatalog = BuiltInConsoleCatalog(),
+    private val coverLoadPrioritizer: CoverLoadPrioritizer? = null,
+    private val gridThumbnailCache: GridThumbnailCache? = null,
+    private val developerLogRecorder: DeveloperLogRecorder? = null
 ) : ViewModel(), HubInputHandler {
 
     private val _queryControls = MutableStateFlow(RommQueryControls())
     private val _uiState = MutableStateFlow(RommUiState())
     val uiState: StateFlow<RommUiState> = _uiState.asStateFlow()
     private var lastAppliedResetToken: Long = 0L
+    private var lastAutoFetchedServerUrl: String = ""
+    @Volatile
+    private var latestAllCloud: List<GameItem> = emptyList()
+    @Volatile
+    private var latestInstalledIds: Set<String> = emptySet()
 
     init {
         coordinator.registerHandler(LauncherHub.ROMM, this)
@@ -320,13 +352,20 @@ class RommViewModel(
             }
         }
 
+        val dbAndQueueFlow = combine(
+            consoleDao.observeAll(),
+            gameDao.observeAll(),
+            romDownloadQueueManager.queueItems,
+            rommClient.platformsState
+        ) { consoles, games, queueItems, platforms ->
+            DbAndQueueSnapshot(consoles.map { it.toModel() }, games.map { it.toModel() }.filter { !it.isHidden }, queueItems, platforms)
+        }
+
         val externalSnapshot = combine(
             preferencesDataSource.preferencesFlow,
             appStorageManager.storageState,
-            consoleDao.observeAll(),
-            gameDao.observeAll(),
-            romDownloadQueueManager.queueItems
-        ) { prefs, _, consoles, games, queueItems ->
+            dbAndQueueFlow
+        ) { prefs, _, dbSnap ->
             ExternalRommSnapshot(
                 serverUrl = prefs.rommBaseUrl,
                 username = prefs.rommUsername,
@@ -334,9 +373,10 @@ class RommViewModel(
                 apiToken = prefs.rommApiToken,
                 authMode = prefs.rommAuthMode,
                 effectiveRomFolder = appStorageManager.resolveEffectiveRomFolderUri(prefs.romRootFolderUri),
-                dbConsoles = consoles.map { it.toModel() },
-                games = games.map { it.toModel() }.filter { !it.isHidden },
-                queueItems = queueItems
+                dbConsoles = dbSnap.consoles,
+                games = dbSnap.games,
+                queueItems = dbSnap.queueItems,
+                serverPlatforms = dbSnap.serverPlatforms
             )
         }
 
@@ -351,7 +391,8 @@ class RommViewModel(
             val (rommConsoles, deckItems) = RommDeckHelper.buildRommConsolesAndDecks(
                 cloudGames = allCloud,
                 dbConsoles = ext.dbConsoles,
-                catalog = consoleCatalog
+                catalog = consoleCatalog,
+                serverPlatforms = ext.serverPlatforms.map { it.consoleInfo }
             )
             val installedIds = RommDeckHelper.computeLocallyInstalledCloudIds(
                 cloudGames = allCloud,
@@ -363,6 +404,29 @@ class RommViewModel(
             val queueByGame = ext.queueItems.associateBy { it.gameId }
             val activeQueueCount = ext.queueItems.count { it.status.isActive }
             val activeDownloadItem = ext.queueItems.firstOrNull { it.status == DownloadQueueStatus.DOWNLOADING }
+
+            val cloudByConsole = allCloud.groupBy { it.consoleId }
+            val previewCoverUrls = buildMap<String, List<String>> {
+                val allPreviews = allCloud.asSequence()
+                    .mapNotNull { it.boxArtUrl?.takeIf(String::isNotBlank) }
+                    .take(ROMM_ITEMS_PER_PAGE)
+                    .toList()
+                if (allPreviews.isNotEmpty()) {
+                    put("builtin:${BuiltInLibraryFolderKind.ALL.smartType.id}", allPreviews)
+                }
+                rommConsoles.forEach { console ->
+                    val previews = cloudByConsole[console.id].orEmpty().asSequence()
+                        .mapNotNull { it.boxArtUrl?.takeIf(String::isNotBlank) }
+                        .take(ROMM_ITEMS_PER_PAGE)
+                        .toList()
+                    if (previews.isNotEmpty()) {
+                        put("console:${console.id}", previews)
+                    }
+                }
+            }
+
+            latestAllCloud = allCloud
+            latestInstalledIds = installedIds
 
             RommBaseCatalog(
                 serverUrl = ext.serverUrl,
@@ -380,7 +444,8 @@ class RommViewModel(
                 filters = filters,
                 queueByGame = queueByGame,
                 activeQueueCount = activeQueueCount,
-                activeDownloadItem = activeDownloadItem
+                activeDownloadItem = activeDownloadItem,
+                previewCoverUrlsByDeckId = previewCoverUrls
             )
         }.flowOn(Dispatchers.Default)
 
@@ -530,8 +595,25 @@ class RommViewModel(
                     activeDownloadItem = catalog.activeDownloadItem,
                     downloadState = computed.downloadState,
                     focusedIndex = safeIndex,
-                    alphabetBar = updatedAlphabetBar
+                    alphabetBar = updatedAlphabetBar,
+                    previewCoverUrlsByDeckId = catalog.previewCoverUrlsByDeckId
                 )
+                val trimmedServer = catalog.serverUrl.trim()
+                if (trimmedServer.isNotEmpty() && !trimmedServer.equals(lastAutoFetchedServerUrl, ignoreCase = true)) {
+                    lastAutoFetchedServerUrl = trimmedServer
+                    launch {
+                        rommClient.refreshPlatformsOnly(consoleDao)
+                            .onFailure { err ->
+                                developerLogRecorder?.recordError(
+                                    source = "RomM",
+                                    summary = err.message ?: "Failed to load RomM platforms",
+                                    throwable = err
+                                )
+                            }
+                    }
+                } else if (trimmedServer.isEmpty()) {
+                    lastAutoFetchedServerUrl = ""
+                }
                 if (coordinator.activeHub.value == LauncherHub.ROMM) {
                     publishCurrentFocus()
                 }
@@ -740,6 +822,28 @@ class RommViewModel(
 
     fun openAllFolder() {
         haptics.confirm()
+        rommClient.setPriorityConsoleId(null)
+        val cached = RommDeckHelper.filterAndSortDetailGames(
+            cloudGames = latestAllCloud,
+            selectedConsoleId = null,
+            installFilter = _queryControls.value.installFilter,
+            sortOption = _queryControls.value.sortOption,
+            installedIds = latestInstalledIds
+        )
+        prioritizeVisibleCovers(
+            cached.take(ROMM_ITEMS_PER_PAGE).flatMap { listOfNotNull(it.boxArtUrl, it.heroArtUrl) }
+        )
+        _uiState.update { current ->
+            current.copy(
+                selectedConsole = null,
+                isViewingAllFolder = true,
+                cloudGames = cached,
+                focusedIndex = 0,
+                isLoadingConsole = cached.isEmpty(),
+                isBatchMode = false,
+                selectedGameIds = emptySet()
+            )
+        }
         _queryControls.update {
             it.copy(
                 selectedConsoleId = null,
@@ -754,11 +858,34 @@ class RommViewModel(
     }
 
     fun openConsole(consoleId: String) {
-        val consoleIdx = _uiState.value.deckItems.indexOfFirst { it.id == "console:$consoleId" }
-        if (consoleIdx >= 0) {
-            _uiState.update { it.copy(deckFocusedIndex = consoleIdx) }
-        }
+        val currentState = _uiState.value
+        val consoleIdx = currentState.deckItems.indexOfFirst { it.id == "console:$consoleId" }
+        val targetConsole = currentState.consoles.firstOrNull { it.id == consoleId }
+        rommClient.setPriorityConsoleId(consoleId)
+        val cached = RommDeckHelper.filterAndSortDetailGames(
+            cloudGames = latestAllCloud,
+            selectedConsoleId = consoleId,
+            installFilter = _queryControls.value.installFilter,
+            sortOption = _queryControls.value.sortOption,
+            installedIds = latestInstalledIds
+        )
+        prioritizeVisibleCovers(
+            cached.take(ROMM_ITEMS_PER_PAGE).flatMap { listOfNotNull(it.boxArtUrl, it.heroArtUrl) }
+        )
         haptics.confirm()
+        _uiState.update { current ->
+            current.copy(
+                deckFocusedIndex = if (consoleIdx >= 0) consoleIdx else current.deckFocusedIndex,
+                selectedConsole = targetConsole ?: current.selectedConsole,
+                selectedConsoleId = consoleId,
+                isViewingAllFolder = false,
+                cloudGames = cached,
+                focusedIndex = 0,
+                isLoadingConsole = cached.isEmpty(),
+                isBatchMode = false,
+                selectedGameIds = emptySet()
+            )
+        }
         _queryControls.update { current ->
             current.copy(
                 selectedConsoleId = consoleId,
@@ -770,7 +897,30 @@ class RommViewModel(
                 resetFocusToken = current.resetFocusToken + 1L
             )
         }
+        if (cached.isEmpty() && currentState.isConfigured) {
+            viewModelScope.launch {
+                try {
+                    rommClient.syncConsoleToRoom(consoleId, consoleDao, gameDao)
+                        .onFailure { err ->
+                            val msg = err.message ?: "Could not load ${targetConsole?.name ?: consoleId}."
+                            developerLogRecorder?.recordError("RomM", msg, err)
+                            coordinator.postMessage(msg)
+                        }
+                } finally {
+                    _uiState.update { it.copy(isLoadingConsole = false) }
+                }
+            }
+        }
     }
+
+    fun prioritizeVisibleCovers(urls: Collection<String>) {
+        coverLoadPrioritizer?.prioritizeActiveUrls(
+            urls.asSequence().filter { it.isNotBlank() }.toSet()
+        )
+    }
+
+    fun isHighResCoverCached(url: String?): Boolean =
+        !url.isNullOrBlank() && gridThumbnailCache?.getCachedFile(url) != null
 
     fun closeDetailView() {
         val state = _uiState.value
@@ -803,6 +953,7 @@ class RommViewModel(
             it.copy(
                 selectedConsole = null,
                 isViewingAllFolder = false,
+                isLoadingConsole = false,
                 isBatchMode = false,
                 selectedGameIds = emptySet(),
                 deckFocusedIndex = restoredIdx,
@@ -998,7 +1149,9 @@ class RommViewModel(
                     }
                 }
                 .onFailure { err ->
-                    coordinator.postMessage(err.message ?: "Could not queue downloads.")
+                    val msg = err.message ?: "Could not queue downloads."
+                    developerLogRecorder?.recordError("RomMDownload", msg, err)
+                    coordinator.postMessage(msg)
                     coordinator.selectHub(LauncherHub.SETTINGS)
                 }
         }
@@ -1046,6 +1199,7 @@ class RommViewModel(
                 coordinator.postMessage(text)
             }.onFailure { err ->
                 val msg = err.message ?: "RomM sync failed."
+                developerLogRecorder?.recordError("RomM", msg, err)
                 _uiState.update { it.copy(isSyncing = false, statusMessage = msg) }
                 coordinator.postMessage(msg)
             }
@@ -1087,7 +1241,9 @@ class RommViewModel(
                     coordinator.postMessage(msg)
                 }
                 .onFailure { err ->
-                    coordinator.postMessage(err.message ?: "Could not queue download.")
+                    val msg = err.message ?: "Could not queue download."
+                    developerLogRecorder?.recordError("RomMDownload", msg, err)
+                    coordinator.postMessage(msg)
                     coordinator.selectHub(LauncherHub.SETTINGS)
                 }
         }
@@ -1301,6 +1457,13 @@ class RommViewModel(
         coordinator.publishFocusedPreview(preview)
     }
 
+    private data class DbAndQueueSnapshot(
+        val consoles: List<ConsoleInfo>,
+        val games: List<GameItem>,
+        val queueItems: List<DownloadQueueItem>,
+        val serverPlatforms: List<RommPlatformRecord>
+    )
+
     private data class ExternalRommSnapshot(
         val serverUrl: String,
         val username: String,
@@ -1310,7 +1473,8 @@ class RommViewModel(
         val effectiveRomFolder: String?,
         val dbConsoles: List<ConsoleInfo>,
         val games: List<GameItem>,
-        val queueItems: List<DownloadQueueItem>
+        val queueItems: List<DownloadQueueItem>,
+        val serverPlatforms: List<RommPlatformRecord>
     )
 
     private data class RommBaseCatalog(
@@ -1329,7 +1493,8 @@ class RommViewModel(
         val filters: List<RommSystemFilterOption>,
         val queueByGame: Map<String, DownloadQueueItem>,
         val activeQueueCount: Int,
-        val activeDownloadItem: DownloadQueueItem?
+        val activeDownloadItem: DownloadQueueItem?,
+        val previewCoverUrlsByDeckId: Map<String, List<String>>
     )
 
     private data class ComputedRommState(

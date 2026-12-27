@@ -68,14 +68,12 @@ object QuickSettingsGridModel {
             QuickSettingControl.WIFI,
             QuickSettingControl.BLUETOOTH,
             QuickSettingControl.MUTE_AUDIO,
-            QuickSettingControl.AUTO_BRIGHTNESS,
             QuickSettingControl.HAPTICS,
             QuickSettingControl.MENU_SOUNDS
         )
         if (hasDualScreen) {
             tiles.add(QuickSettingControl.SWAP_SCREENS)
         }
-        tiles.add(QuickSettingControl.SEARCH_GAMES)
         if (activeHub == LauncherHub.APPS) {
             tiles.add(QuickSettingControl.APPS_FILTER)
         }
@@ -799,9 +797,8 @@ class LauncherSessionCoordinator(
                 val handledByHub = handlers[_activeHub.value]?.onBack() == true
                 if (handledByHub) {
                     haptics.back()
-                } else {
-                    // Stay on the current page at root; Left Blade (START) is the sole page switcher.
-                    haptics.boundaryThud()
+                } else if (!isRepeat) {
+                    setQuickPanelOpen(true)
                 }
             }
             ControllerCommand.MOVE_UP,

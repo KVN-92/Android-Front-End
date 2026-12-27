@@ -78,6 +78,13 @@ object ConsolePlatformPalette {
             eraLabel = "HYBRID HD • 2017",
             monogram = "NSW"
         ),
+        "switch2" to PlatformVisualStyle(
+            key = "switch2",
+            primaryAccent = Color(0xFFFF4D5A),
+            secondaryAccent = Color(0xFF38BDF8),
+            eraLabel = "HYBRID 4K • 2025",
+            monogram = "NSW2"
+        ),
         "gb" to PlatformVisualStyle(
             key = "gb",
             primaryAccent = Color(0xFF9BBC0F),
@@ -393,6 +400,20 @@ object ConsolePlatformPalette {
             eraLabel = "PC & PORTS • 1995",
             monogram = "WIN"
         ),
+        "xbox" to PlatformVisualStyle(
+            key = "xbox",
+            primaryAccent = Color(0xFF22C55E),
+            secondaryAccent = Color(0xFF15803D),
+            eraLabel = "128-BIT • 2001",
+            monogram = "XBOX"
+        ),
+        "xbox360" to PlatformVisualStyle(
+            key = "xbox360",
+            primaryAccent = Color(0xFF84CC16),
+            secondaryAccent = Color(0xFF22C55E),
+            eraLabel = "HD ERA • 2005",
+            monogram = "X360"
+        ),
         "folder_all" to PlatformVisualStyle(
             key = "folder_all",
             primaryAccent = Color(0xFF38BDF8),
@@ -453,43 +474,43 @@ object ConsolePlatformPalette {
     fun forHub(hub: LauncherHub): PlatformVisualStyle = when (hub) {
         LauncherHub.LIBRARY -> PlatformVisualStyle(
             key = "hub_library",
-            primaryAccent = Color(0xFF8B7AE6),
-            secondaryAccent = Color(0xFF38BDF8),
+            primaryAccent = Color(0xFFA855F7),
+            secondaryAccent = Color(0xFF7C3AED),
             eraLabel = "GAME LIBRARY",
             monogram = "LIB"
         )
         LauncherHub.APPS -> PlatformVisualStyle(
             key = "hub_apps",
-            primaryAccent = Color(0xFF2DD4BF),
-            secondaryAccent = Color(0xFF3B82F6),
+            primaryAccent = Color(0xFF22C55E),
+            secondaryAccent = Color(0xFF10B981),
             eraLabel = "ANDROID APPS",
             monogram = "APP"
         )
         LauncherHub.ROMM -> PlatformVisualStyle(
             key = "hub_romm",
             primaryAccent = Color(0xFF38BDF8),
-            secondaryAccent = Color(0xFF818CF8),
+            secondaryAccent = Color(0xFF06B6D4),
             eraLabel = "ROMM SERVER",
             monogram = "RMM"
         )
         LauncherHub.RETRO_ACHIEVEMENTS -> PlatformVisualStyle(
             key = "hub_ra",
             primaryAccent = Color(0xFFFACC15),
-            secondaryAccent = Color(0xFFF97316),
+            secondaryAccent = Color(0xFFEAB308),
             eraLabel = "TROPHIES",
             monogram = "RA"
         )
         LauncherHub.DOWNLOADS -> PlatformVisualStyle(
             key = "hub_downloads",
-            primaryAccent = Color(0xFF34D399),
-            secondaryAccent = Color(0xFF22D3EE),
+            primaryAccent = Color(0xFFF43F5E),
+            secondaryAccent = Color(0xFFFB7185),
             eraLabel = "TRANSFERS",
             monogram = "DL"
         )
         LauncherHub.SETTINGS -> PlatformVisualStyle(
             key = "hub_settings",
             primaryAccent = Color(0xFFF97316),
-            secondaryAccent = Color(0xFF38BDF8),
+            secondaryAccent = Color(0xFFFB923C),
             eraLabel = "SYSTEM",
             monogram = "SYS"
         )

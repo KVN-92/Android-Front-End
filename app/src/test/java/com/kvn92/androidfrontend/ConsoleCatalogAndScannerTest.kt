@@ -14,13 +14,14 @@ class ConsoleCatalogAndScannerTest {
     private val catalog = BuiltInConsoleCatalog()
 
     @Test
-    fun catalogContainsAllFiftyTwoPlatforms() {
+    fun catalogContainsAllFiftyFivePlatforms() {
         val specs = catalog.allSpecs()
-        assertEquals(52, specs.size)
+        assertEquals(55, specs.size)
         val expectedIds = setOf(
-            "nes", "snes", "n64", "gc", "wii", "wiiu", "switch",
+            "nes", "snes", "n64", "gc", "wii", "wiiu", "switch", "switch2",
             "gb", "gbc", "gba", "nds", "3ds",
             "psx", "ps2", "psp",
+            "xbox", "xbox360",
             "sms", "genesis", "saturn", "dreamcast", "arcade",
             "psvita", "ps3", "fds", "virtualboy", "pokemini",
             "gamegear", "segacd", "sega32x", "sg1000",
@@ -45,6 +46,13 @@ class ConsoleCatalogAndScannerTest {
         assertEquals("3ds", catalog.findByFolderName("3ds")?.info?.id)
         assertEquals("gba", catalog.findByFolderName("gba")?.info?.id)
         assertEquals("switch", catalog.findByFolderName("switch")?.info?.id)
+        assertEquals("switch2", catalog.findByFolderName("switch2")?.info?.id)
+        assertEquals("switch2", catalog.findByFolderName("nsw2")?.info?.id)
+        assertEquals("switch2", catalog.findByFolderName("nintendo switch 2")?.info?.id)
+        assertEquals("xbox", catalog.findByFolderName("xbox")?.info?.id)
+        assertEquals("xbox", catalog.findByFolderName("ogxbox")?.info?.id)
+        assertEquals("xbox360", catalog.findByFolderName("xbox360")?.info?.id)
+        assertEquals("xbox360", catalog.findByFolderName("x360")?.info?.id)
         assertEquals("genesis", catalog.findByFolderName("megadrive")?.info?.id)
         assertEquals("gc", catalog.findByFolderName("GameCube")?.info?.id)
         assertEquals("neogeo", catalog.findByFolderName("neogeo")?.info?.id)

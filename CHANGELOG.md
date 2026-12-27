@@ -2,6 +2,25 @@
 
 ## [Unreleased]
 
+## [v0.1.0-alpha.34] - 2026-12-27
+
+### Added
+- **Xbox, Xbox 360 & Nintendo Switch 2 console folders (`52 → 55` systems):** Added built-in catalog definitions, folder aliases, emulator presets, hardware art, pure-white vector console logos, monochrome badges, and creator credits (**Crisco 1492**, CC BY-SA 4.0) in **Artwork & Credits** and `NOTICE.md`.
+- **Settings → Developer crash & error logs:** Added an 11th **Developer** category (`46` total settings across `13` subsections) that captures uncaught crashes, caught errors, and warnings (with secrets redacted) in-app with one-press clipboard copy (`A` copy entry, `Y` copy all, `X` clear) and as plain-text files inside `/ConsoleFrontEnd/logs/` (falling back to app-private `filesDir/logs/`).
+- **Developer live performance & resource telemetry:** Added foreground-only RAM/PSS, Java/Native heap, GPU graphics memory, Coil RAM cache, system free RAM, app CPU %, thread count, and `FrameMetrics` frame/GPU/sync/jank tracking with automatic high-usage warnings both in the **Live Performance** tab and exported to `/ConsoleFrontEnd/logs/performance_metrics.log`.
+
+### Improved
+- **Unique locked color theme per hub:** Assigned distinct accents across all 6 pages (**Library** Purple, **RomM** Cyan, **Apps** Emerald, **RetroAchievements** Gold, **Downloads** Crimson Rose, **Settings** Sunset Orange) with matching dual-screen Companion styling.
+- **3D console carousel spotlight & monochrome wings:** Kept the center hero card at `1.24×`, shrunk outer wing boxes (`0.63× → 0.50× → 0.39× → 0.30× → 0.22×`), rendered unfocused cards in 100% black & white blooming smoothly to full color at center, added an overhead conical spotlight and floor pool, enlarged console logos (`50dp × 340dp`), and sealed card edges to eliminate bottom color bleed.
+- **Real-world physical controller button glyphs:** Redesigned on-screen prompts to match authentic colors and hardware shapes for **AYN** (matte graphite), **Nintendo** (red/yellow/blue/green + molded `+`/`−`), **PlayStation** (obsidian + colored `✕ ○ □ △` + oval `OPT`/`SHARE` lozenges), **Xbox** (gem ABXY + round `VIEW`/`MENU` icons), and **Dreamcast** (bezel-ringed ABXY + downward triangle `START`), plus asymmetric bumpers, flared triggers, thumbstick caps, and split paired tokens (`LB/RB`, `LT/RT`, `L3/R3`).
+- **Instant box art loading & hover zoom reveal:** Added an internal `280×360` WebP grid thumbnail cache (`cacheDir/grid_thumb_cache/`), raised Coil bitmap decoding to `8` parallel workers with `30%` RAM cache and `Dispatcher(64, 16)`, added unfocused zoom-fill that smoothly zooms out on hover/focus (`200ms`) to reveal full box art, and implemented two-stage progressive RomM covers (`104×136` small → `280×360` large, `180ms` blend).
+- **RomM console-first priority sync & hover pre-warming:** Auto-loads `/api/platforms` immediately, opens cached consoles in `0ms` while prioritizing the active console fetch first, commits progressive console-by-console sync updates, pre-warms covers after `120ms` carousel hover, and cancels stale image requests so the active page loads first.
+- **Bottom button glyph gradient scrim:** Added a smooth black-to-transparent vertical gradient behind floating bottom button glyphs for stronger contrast on bright artwork.
+- **Root `B` opens Pages blade:** Pressing `B` when fully backed out on any hub now opens the Left Blade menu directly onto **Pages** (pressing `B` again closes it).
+
+### Fixed
+- **Quick Settings cleanup & Mute BGM fix:** Removed `Auto-Bright` and `Search` from Quick Settings so controls stay focused, and wired the system **Mute** toggle to silence `AmbientBgmController` while playing.
+
 ## [v0.1.0-alpha.33] - 2026-12-26
 
 ### Improved

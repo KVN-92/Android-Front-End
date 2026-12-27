@@ -15,10 +15,10 @@ import kotlin.math.abs
 class Pass3ThemeAndAudioTest {
 
     @Test
-    fun `console palette covers all 52 built-in platforms custom romm ids and null`() {
+    fun `console palette covers all 55 built-in platforms custom romm ids and null`() {
         val catalog = BuiltInConsoleCatalog()
         val specs = catalog.allSpecs()
-        assertEquals(52, specs.size)
+        assertEquals(55, specs.size)
 
         specs.forEach { spec ->
             val style = ConsolePlatformPalette.forConsoleId(spec.info.id)
@@ -45,13 +45,15 @@ class Pass3ThemeAndAudioTest {
 
     @Test
     fun `palette covers all launcher hubs`() {
-        LauncherHub.entries.forEach { hub ->
+        val primaryAccents = LauncherHub.entries.map { hub ->
             val style = ConsolePlatformPalette.forHub(hub)
             assertTrue("Transparent primaryAccent for hub $hub", style.primaryAccent.alpha > 0f)
             assertTrue("Transparent secondaryAccent for hub $hub", style.secondaryAccent.alpha > 0f)
             assertTrue("Blank eraLabel for hub $hub", style.eraLabel.isNotBlank())
             assertTrue("Blank monogram for hub $hub", style.monogram.isNotBlank())
+            style.primaryAccent
         }
+        assertEquals("Each hub must have a unique primaryAccent", primaryAccents.size, primaryAccents.toSet().size)
     }
 
     @Test

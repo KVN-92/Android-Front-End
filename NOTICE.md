@@ -16,6 +16,10 @@ Console Front-End bundles curated, human-crafted open-source console artwork and
 - **Dan Patrick**
   - Usage: Redrawn vector console system logos adapted in ES-DE themes and bundled for system display.
   - License: Included under the **MIT License** in ES-DE Linear (console names, logos, and trademarks remain property of their respective owners).
+- **Crisco 1492** (Wikimedia Commons — *Nintendo Switch 2 in Handheld Mode*)
+  - Source: `commons.wikimedia.org/wiki/File:Nintendo_Switch_2_in_Handheld_Mode.png`
+  - Usage: Cropped, scaled WebP hardware image (`console_art_switch2.webp`) for the Nintendo Switch 2 folder card.
+  - License: **Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)** (`creativecommons.org/licenses/by-sa/4.0/`)
 
 ## Monochrome Hardware Badge Icons
 

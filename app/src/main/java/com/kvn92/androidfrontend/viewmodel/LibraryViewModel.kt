@@ -3,11 +3,13 @@ package com.kvn92.androidfrontend.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kvn92.androidfrontend.core.cache.ArtworkDiskCache
+import com.kvn92.androidfrontend.core.cache.CoverLoadPrioritizer
 import com.kvn92.androidfrontend.core.display.DualScreenEngine
 import com.kvn92.androidfrontend.core.input.ControllerCommand
 import com.kvn92.androidfrontend.core.input.HapticFeedbackController
 import com.kvn92.androidfrontend.core.system.AndroidSystemBridge
 import com.kvn92.androidfrontend.core.system.AppStorageManager
+import com.kvn92.androidfrontend.core.system.DeveloperLogRecorder
 import com.kvn92.androidfrontend.core.system.EmulatorLaunchResult
 import com.kvn92.androidfrontend.core.system.EmulatorLauncher
 import com.kvn92.androidfrontend.core.system.EmulatorOptimizationMode
@@ -139,7 +141,8 @@ data class LibraryUiState(
     val alphabetBar: AlphabetBarState = AlphabetBarState(),
     val launchError: GameLaunchErrorState? = null,
     val raVerificationByGameId: Map<String, RomRaVerificationResult> = emptyMap(),
-    val nonRaLaunchWarning: NonRaLaunchWarningState? = null
+    val nonRaLaunchWarning: NonRaLaunchWarningState? = null,
+    val previewCoverUrlsByDeckId: Map<String, List<String>> = emptyMap()
 ) {
     val isInDetailView: Boolean
         get() = selectedConsole != null || selectedSmartCollection != null || selectedCustomCollection != null
@@ -165,7 +168,9 @@ class LibraryViewModel(
     private val romDownloadQueueManager: RomDownloadQueueManager,
     private val retroAchievementsClient: HttpRetroAchievementsClient,
     private val consoleCatalog: com.kvn92.androidfrontend.data.remote.impl.BuiltInConsoleCatalog =
-        com.kvn92.androidfrontend.data.remote.impl.BuiltInConsoleCatalog()
+        com.kvn92.androidfrontend.data.remote.impl.BuiltInConsoleCatalog(),
+    private val coverLoadPrioritizer: CoverLoadPrioritizer? = null,
+    private val developerLogRecorder: DeveloperLogRecorder? = null
 ) : ViewModel(), HubInputHandler {
 
     private val catalogConsolesById: Map<String, ConsoleInfo> =
@@ -281,6 +286,30 @@ class LibraryViewModel(
                     showRecent = prefs.showLibraryRecentFolder,
                     showFavourites = prefs.showLibraryFavouritesFolder
                 )
+                val gamesByConsole = games.groupBy { it.consoleId }
+                val previewCoverUrls = buildMap<String, List<String>> {
+                    deckItems.forEach { deck ->
+                        val deckGames = when (deck) {
+                            is LibraryDeckItem.ConsoleDeck -> gamesByConsole[deck.console.id].orEmpty()
+                            is LibraryDeckItem.BuiltInFolder -> LibraryQueryEngine.resolveSmartCollection(deck.kind.smartType, games)
+                            is LibraryDeckItem.CustomCollectionFolder -> {
+                                val keySet = deck.collection.itemKeys.toHashSet()
+                                games.filter { "game:${it.id}" in keySet }
+                            }
+                        }
+                        val urls = deckGames.asSequence()
+                            .sortedWith(
+                                compareBy<GameItem> { AlphabetIndex.sortTitleKey(it.displayTitle) }
+                                    .thenBy { it.displayTitle.lowercase() }
+                            )
+                            .mapNotNull { it.boxArtUrl?.takeIf(String::isNotBlank) }
+                            .take(GamesGridLayoutMath.ITEMS_PER_PAGE)
+                            .toList()
+                        if (urls.isNotEmpty()) {
+                            put(deck.id, urls)
+                        }
+                    }
+                }
 
                 val current = _uiState.value
                 val normalizedFilter = if (current.filterOption in LibraryFilterOption.LOCAL_LIBRARY_OPTIONS) {
@@ -369,7 +398,8 @@ class LibraryViewModel(
                     actionMenuGame = menuGame,
                     availableEmulatorOptionsForMenu = menuEmuOptions,
                     availableRetroArchCoresForMenu = menuCores,
-                    alphabetBar = updatedAlphabetBar
+                    alphabetBar = updatedAlphabetBar,
+                    previewCoverUrlsByDeckId = previewCoverUrls
                 )
             }.collect { updated ->
                 _uiState.value = updated
@@ -2337,6 +2367,11 @@ class LibraryViewModel(
                     }
                     is EmulatorLaunchResult.NotInstalled -> {
                         haptics.boundaryThud()
+                        developerLogRecorder?.recordWarning(
+                            source = "Launcher",
+                            summary = "Emulator not installed for ${result.consoleName}",
+                            details = "Game: ${game.displayTitle}\nSuggested: ${result.suggestedEmulators.joinToString(", ")}"
+                        )
                         _uiState.update {
                             it.copy(
                                 launchError = GameLaunchErrorState(
@@ -2355,6 +2390,11 @@ class LibraryViewModel(
                     }
                     is EmulatorLaunchResult.Failed -> {
                         haptics.boundaryThud()
+                        developerLogRecorder?.recordError(
+                            source = "Launcher",
+                            summary = "Launch failed for ${game.displayTitle}: ${result.message}",
+                            extraDetails = "Emulator: ${result.emulatorName ?: "unknown"} (${result.packageName ?: "n/a"})\n${result.technicalDetail.orEmpty()}"
+                        )
                         _uiState.update {
                             it.copy(
                                 launchError = GameLaunchErrorState(
@@ -2376,6 +2416,12 @@ class LibraryViewModel(
                 coordinator.clearLaunchIgnition()
             }
         }
+    }
+
+    fun prioritizeVisibleCovers(urls: Collection<String>) {
+        coverLoadPrioritizer?.prioritizeActiveUrls(
+            urls.asSequence().filter { it.isNotBlank() }.toSet()
+        )
     }
 
     private fun handleLaunchErrorCommand(command: ControllerCommand, error: GameLaunchErrorState) {

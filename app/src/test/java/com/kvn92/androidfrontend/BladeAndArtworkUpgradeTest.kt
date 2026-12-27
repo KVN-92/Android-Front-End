@@ -69,10 +69,10 @@ class BladeAndArtworkUpgradeTest {
                 assertTrue(QuickSettingControl.WIFI in flat)
                 assertTrue(QuickSettingControl.BLUETOOTH in flat)
                 assertTrue(QuickSettingControl.MUTE_AUDIO in flat)
-                assertTrue(QuickSettingControl.AUTO_BRIGHTNESS in flat)
+                assertFalse(QuickSettingControl.AUTO_BRIGHTNESS in flat)
                 assertTrue(QuickSettingControl.HAPTICS in flat)
                 assertTrue(QuickSettingControl.MENU_SOUNDS in flat)
-                assertTrue(QuickSettingControl.SEARCH_GAMES in flat)
+                assertFalse(QuickSettingControl.SEARCH_GAMES in flat)
                 assertTrue(QuickSettingControl.ANDROID_SETTINGS in flat)
             }
         }
@@ -141,7 +141,7 @@ class BladeAndArtworkUpgradeTest {
         )
         assertEquals(2, clampedLeft)
 
-        // Dual-screen LIBRARY has 9 tiles so the bottom row is single-wide ANDROID_SETTINGS;
+        // Dual-screen LIBRARY has 7 tiles so the bottom row is single-wide ANDROID_SETTINGS;
         // moving down from right column clamps to col 0 and moving up restores col 1.
         val dualLibRows = QuickSettingsGridModel.buildRows(
             activeHub = LauncherHub.LIBRARY,
@@ -151,7 +151,7 @@ class BladeAndArtworkUpgradeTest {
         assertEquals(listOf(QuickSettingControl.ANDROID_SETTINGS), dualLibRows.last())
         val (downToSettings, keptCol) = QuickSettingsGridModel.moveFocus(
             rows = dualLibRows,
-            currentIndex = lastIdx - 1, // SEARCH_GAMES (col 1) above single-wide ANDROID_SETTINGS
+            currentIndex = lastIdx - 1, // SWAP_SCREENS (col 1) above single-wide ANDROID_SETTINGS
             direction = ControllerCommand.MOVE_DOWN,
             preferredColumn = 1
         )
@@ -257,14 +257,20 @@ class BladeAndArtworkUpgradeTest {
     }
 
     @Test
-    fun consoleBundledArtwork_coversAll52BuiltInConsolesAndNormalizesRommPrefixes() {
+    fun consoleBundledArtwork_coversAll55BuiltInConsolesAndNormalizesRommPrefixes() {
         val allConsoles = BuiltInConsoleCatalog().allSpecs().map { it.info }
-        assertEquals(52, allConsoles.size)
+        assertEquals(55, allConsoles.size)
 
         for (console in allConsoles) {
             assertNotNull("Missing hardware art for ${console.id}", ConsoleBundledArtwork.hardwareArtRes(console.id))
             assertNotNull("Missing logo for ${console.id}", ConsoleBundledArtwork.logoRes(console.id))
             assertNotNull("Missing monochrome badge for ${console.id}", ConsoleBundledArtwork.monochromeBadgeRes(console.id))
+        }
+
+        for (id in listOf("xbox", "xbox360", "switch2", "romm_xbox", "romm_switch2")) {
+            assertNotNull("Missing hardware art for $id", ConsoleBundledArtwork.hardwareArtRes(id))
+            assertNotNull("Missing logo for $id", ConsoleBundledArtwork.logoRes(id))
+            assertNotNull("Missing monochrome badge for $id", ConsoleBundledArtwork.monochromeBadgeRes(id))
         }
 
         assertEquals("snes", ConsoleBundledArtwork.normalizeConsoleId("romm_snes"))

@@ -1,8 +1,14 @@
 package com.kvn92.androidfrontend.ui.components
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,7 +35,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,11 +50,13 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -59,14 +71,19 @@ import com.kvn92.androidfrontend.ui.theme.CollectorHudMonoFontFamily
 import com.kvn92.androidfrontend.ui.theme.ConsolePlatformPalette
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
 import com.kvn92.androidfrontend.ui.theme.LocalConsoleTheme
+import com.kvn92.androidfrontend.ui.theme.LocalPlatformStyle
+import com.kvn92.androidfrontend.ui.theme.LocalReduceMotion
+import kotlin.math.max
 
 internal const val GAME_THUMB_TARGET_WIDTH = 280
 internal const val GAME_THUMB_TARGET_HEIGHT = 360
+internal const val GAME_LOW_RES_WIDTH = 104
+internal const val GAME_LOW_RES_HEIGHT = 136
 
 /**
  * Refined Physical Collector Case for the 5x4 Games Grid.
- * Performs a single downsampled RGB_565 uncropped Fit decode over a dark platform-tinted surface
- * with slimmer corner badges for 20-card density.
+ * Uses locked page-color focus accents, unfocused zoom-fill that smoothly zooms out to full
+ * uncropped box art on hover/focus, and seamless two-stage progressive loading for RomM covers.
  */
 @Composable
 fun GameBoxArtCard(
@@ -84,21 +101,48 @@ fun GameBoxArtCard(
     raVerificationStatus: RaHashVerificationStatus? = null,
     consoleBadgeText: String? = null,
     downloadQueueItem: DownloadQueueItem? = null,
-    isInstalledLocally: Boolean = false
+    isInstalledLocally: Boolean = false,
+    highResArtUrl: String? = null,
+    allowHighResUpgrade: Boolean = false,
+    isHighResPreCached: Boolean = false,
+    onLowResLoaded: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
-    val style = ConsolePlatformPalette.forConsoleId(game.consoleId)
+    val pageStyle = LocalPlatformStyle.current
+    val consoleStyle = ConsolePlatformPalette.forConsoleId(game.consoleId)
     val theme = LocalConsoleTheme.current
+    val reduceMotion = LocalReduceMotion.current
     val mediaFormat = ConsoleMediaFormat.forConsoleId(game.consoleId)
     val labelTitle = game.displayTitle
     val isCloud = game.romUri?.startsWith("romm://") == true
 
+    val hoverInteractionSource = remember { MutableInteractionSource() }
+    val isHovered by hoverInteractionSource.collectIsHoveredAsState()
+    val isHighlighted = focused || isHovered
+
+    var boxSize by remember { mutableStateOf(IntSize.Zero) }
+    var imageAspect by remember(game.id, game.boxArtUrl) { mutableFloatStateOf(0f) }
+    val fillZoomFactor = remember(boxSize, imageAspect) {
+        if (boxSize.width > 0 && boxSize.height > 0 && imageAspect > 0.05f) {
+            val boxAspect = boxSize.width.toFloat() / boxSize.height.toFloat()
+            val ratio = max(boxAspect / imageAspect, imageAspect / boxAspect)
+            (ratio * 1.02f).coerceIn(1.08f, 1.92f)
+        } else {
+            1.16f
+        }
+    }
+    val zoomFraction by animateFloatAsState(
+        targetValue = if (isHighlighted) 0f else 1f,
+        animationSpec = tween(durationMillis = if (reduceMotion) 0 else 200, easing = FastOutSlowInEasing),
+        label = "boxArtZoomFill"
+    )
+
     FocusFrame(
         focused = focused || isBatchSelected,
         onClick = onClick,
-        modifier = modifier,
+        modifier = modifier.hoverable(hoverInteractionSource),
         cornerRadius = 8.dp,
-        accentColor = if (isBatchSelected) LauncherColors.StatusGreen else style.primaryAccent,
+        accentColor = if (isBatchSelected) LauncherColors.StatusGreen else pageStyle.primaryAccent,
         surfaceColor = theme.surface
     ) {
         Box(
@@ -108,9 +152,9 @@ fun GameBoxArtCard(
                 .background(
                     Brush.linearGradient(
                         colors = listOf(
-                            style.primaryAccent.copy(alpha = 0.22f),
+                            pageStyle.primaryAccent.copy(alpha = 0.16f),
                             theme.backgroundElevated,
-                            style.secondaryAccent.copy(alpha = 0.14f)
+                            pageStyle.secondaryAccent.copy(alpha = 0.10f)
                         )
                     )
                 )
@@ -118,39 +162,128 @@ fun GameBoxArtCard(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .clip(RoundedCornerShape(7.dp))
+                    .onSizeChanged { boxSize = it }
                     .graphicsLayer { alpha = if (game.isStorageOffline) 0.48f else 1f }
             ) {
                 val boxArtUrl = game.boxArtUrl
                 if (!boxArtUrl.isNullOrBlank()) {
-                    val artRequest = remember(boxArtUrl, context) {
-                        ImageRequest.Builder(context)
-                            .data(boxArtUrl)
-                            .size(GAME_THUMB_TARGET_WIDTH, GAME_THUMB_TARGET_HEIGHT)
-                            .precision(Precision.INEXACT)
-                            .allowRgb565(true)
-                            .build()
+                    val useTwoStageProgressive = isCloud && !isHighResPreCached && !highResArtUrl.isNullOrBlank()
+                    val zoomPaddingModifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val s = 0.95f + (fillZoomFactor - 0.95f) * zoomFraction
+                            scaleX = s
+                            scaleY = s
+                        }
+                        .padding(
+                            start = if (mediaFormat == ConsoleMediaFormat.OPTICAL_DISC) 5.dp else 3.dp,
+                            top = if (mediaFormat == ConsoleMediaFormat.OPTICAL_DISC) 3.dp else 4.dp,
+                            end = 3.dp,
+                            bottom = 3.dp
+                        )
+
+                    if (!useTwoStageProgressive) {
+                        val targetUrl = if (isHighResPreCached && !highResArtUrl.isNullOrBlank()) {
+                            highResArtUrl
+                        } else {
+                            boxArtUrl
+                        }
+                        val artRequest = remember(targetUrl, context) {
+                            ImageRequest.Builder(context)
+                                .data(targetUrl)
+                                .size(GAME_THUMB_TARGET_WIDTH, GAME_THUMB_TARGET_HEIGHT)
+                                .precision(Precision.INEXACT)
+                                .allowRgb565(true)
+                                .crossfade(false)
+                                .build()
+                        }
+                        AsyncImage(
+                            model = artRequest,
+                            contentDescription = labelTitle,
+                            contentScale = ContentScale.Fit,
+                            onSuccess = { state ->
+                                val intrinsic = state.painter.intrinsicSize
+                                if (intrinsic.width > 0f && intrinsic.height > 0f) {
+                                    imageAspect = intrinsic.width / intrinsic.height
+                                }
+                            },
+                            modifier = zoomPaddingModifier
+                        )
+                    } else {
+                        var lowResLoaded by remember(game.id, boxArtUrl) { mutableStateOf(false) }
+                        var highResLoaded by remember(game.id, highResArtUrl) { mutableStateOf(false) }
+                        val highResAlpha by animateFloatAsState(
+                            targetValue = if (highResLoaded) 1f else 0f,
+                            animationSpec = tween(durationMillis = if (reduceMotion) 0 else 180, easing = FastOutSlowInEasing),
+                            label = "rommHighResBlend"
+                        )
+                        val lowResRequest = remember(boxArtUrl, context) {
+                            ImageRequest.Builder(context)
+                                .data(boxArtUrl)
+                                .size(GAME_LOW_RES_WIDTH, GAME_LOW_RES_HEIGHT)
+                                .precision(Precision.INEXACT)
+                                .allowRgb565(true)
+                                .crossfade(false)
+                                .build()
+                        }
+                        Box(modifier = zoomPaddingModifier) {
+                            if (highResAlpha < 0.995f) {
+                                AsyncImage(
+                                    model = lowResRequest,
+                                    contentDescription = labelTitle,
+                                    contentScale = ContentScale.Fit,
+                                    onSuccess = { state ->
+                                        if (!lowResLoaded) {
+                                            lowResLoaded = true
+                                            onLowResLoaded?.invoke()
+                                        }
+                                        if (imageAspect <= 0f) {
+                                            val intrinsic = state.painter.intrinsicSize
+                                            if (intrinsic.width > 0f && intrinsic.height > 0f) {
+                                                imageAspect = intrinsic.width / intrinsic.height
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                            if (allowHighResUpgrade && (lowResLoaded || highResLoaded)) {
+                                val highResRequest = remember(highResArtUrl, context) {
+                                    ImageRequest.Builder(context)
+                                        .data(highResArtUrl)
+                                        .size(GAME_THUMB_TARGET_WIDTH, GAME_THUMB_TARGET_HEIGHT)
+                                        .precision(Precision.INEXACT)
+                                        .allowRgb565(true)
+                                        .crossfade(false)
+                                        .build()
+                                }
+                                AsyncImage(
+                                    model = highResRequest,
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Fit,
+                                    onSuccess = { state ->
+                                        highResLoaded = true
+                                        val intrinsic = state.painter.intrinsicSize
+                                        if (intrinsic.width > 0f && intrinsic.height > 0f) {
+                                            imageAspect = intrinsic.width / intrinsic.height
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .graphicsLayer { alpha = highResAlpha }
+                                )
+                            }
+                        }
                     }
-                    AsyncImage(
-                        model = artRequest,
-                        contentDescription = labelTitle,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(
-                                start = if (mediaFormat == ConsoleMediaFormat.OPTICAL_DISC) 5.dp else 3.dp,
-                                top = if (mediaFormat == ConsoleMediaFormat.OPTICAL_DISC) 3.dp else 4.dp,
-                                end = 3.dp,
-                                bottom = 3.dp
-                            )
-                    )
                 } else {
                     PhysicalMediaFallbackFace(
                         title = labelTitle,
                         consoleId = game.consoleId,
-                        monogram = style.monogram,
+                        monogram = consoleStyle.monogram,
                         mediaFormat = mediaFormat,
-                        primaryAccent = style.primaryAccent,
-                        secondaryAccent = style.secondaryAccent
+                        primaryAccent = consoleStyle.primaryAccent,
+                        secondaryAccent = consoleStyle.secondaryAccent
                     )
                 }
             }
@@ -306,7 +439,7 @@ fun GameBoxArtCard(
                             modifier = Modifier
                                 .clip(ConsolePlateShapes.Badge)
                                 .background(Color.Black.copy(alpha = 0.80f))
-                                .border(0.75.dp, style.primaryAccent.copy(alpha = 0.72f), ConsolePlateShapes.Badge)
+                                .border(0.75.dp, consoleStyle.primaryAccent.copy(alpha = 0.72f), ConsolePlateShapes.Badge)
                                 .padding(horizontal = 3.5.dp, vertical = 1.dp)
                         ) {
                             Text(
@@ -316,7 +449,7 @@ fun GameBoxArtCard(
                                     fontWeight = FontWeight.ExtraBold,
                                     letterSpacing = 0.3.sp
                                 ),
-                                color = style.primaryAccent,
+                                color = consoleStyle.primaryAccent,
                                 maxLines = 1
                             )
                         }
@@ -326,7 +459,7 @@ fun GameBoxArtCard(
                             modifier = Modifier
                                 .clip(ConsolePlateShapes.Badge)
                                 .background(Color.Black.copy(alpha = 0.74f))
-                                .border(0.75.dp, style.primaryAccent.copy(alpha = 0.65f), ConsolePlateShapes.Badge)
+                                .border(0.75.dp, consoleStyle.primaryAccent.copy(alpha = 0.65f), ConsolePlateShapes.Badge)
                                 .padding(horizontal = 3.5.dp, vertical = 1.dp),
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -334,13 +467,13 @@ fun GameBoxArtCard(
                             Icon(
                                 imageVector = Icons.Rounded.Album,
                                 contentDescription = "Multi-disc",
-                                tint = style.primaryAccent,
+                                tint = consoleStyle.primaryAccent,
                                 modifier = Modifier.size(9.dp)
                             )
                             Text(
                                 text = "$discCount",
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 7.5.sp, fontWeight = FontWeight.Bold),
-                                color = style.primaryAccent,
+                                color = consoleStyle.primaryAccent,
                                 maxLines = 1
                             )
                         }

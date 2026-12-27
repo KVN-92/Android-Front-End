@@ -79,7 +79,7 @@ fun ArtworkCreditsDialog(
                 title = "Szymon Kulak — NSO-Inspired Hardware Art",
                 creators = "Szymon Kulak (es-de-moderntheme-nsoicons)",
                 license = "MIT License",
-                details = "Human-crafted studio hardware illustrations shown on all 52 console cards inside the 3D Cover-Flow deck.",
+                details = "Human-crafted studio hardware illustrations shown on console cards inside the 3D Cover-Flow deck.",
                 source = "github.com/szymon-kulak/es-de-moderntheme-nsoicons"
             ),
             CreditEntry(
@@ -97,6 +97,14 @@ fun ArtworkCreditsDialog(
                 license = "MIT (via ES-DE Linear)",
                 details = "Carefully redrawn vector console logos adapted for crisp white rendering beneath each system illustration.",
                 source = null
+            ),
+            CreditEntry(
+                section = "CONSOLE ARTWORK & VECTOR LOGOS",
+                title = "Nintendo Switch 2 Hardware Photo",
+                creators = "Crisco 1492 (Wikimedia Commons)",
+                license = "CC BY-SA 4.0",
+                details = "Cropped, downscaled handheld photograph bundled offline for the Nintendo Switch 2 folder card.",
+                source = "commons.wikimedia.org/wiki/File:Nintendo_Switch_2_in_Handheld_Mode.png"
             ),
             CreditEntry(
                 section = "MONOCHROME HARDWARE BADGES",

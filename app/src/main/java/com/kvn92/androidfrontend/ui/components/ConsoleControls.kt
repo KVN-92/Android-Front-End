@@ -506,7 +506,7 @@ private fun StandalonePromptGroup(
                     button = button,
                     actionLabel = label,
                     tint = accentColor,
-                    uniformThemeAccent = true,
+                    uniformThemeAccent = false,
                     dropShadow = true
                 )
             }

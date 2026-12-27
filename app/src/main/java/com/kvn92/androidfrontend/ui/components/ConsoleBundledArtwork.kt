@@ -10,8 +10,18 @@ import com.kvn92.androidfrontend.R
  */
 object ConsoleBundledArtwork {
 
-    fun normalizeConsoleId(consoleId: String?): String =
-        consoleId?.trim()?.lowercase()?.removePrefix("romm_").orEmpty()
+    fun normalizeConsoleId(consoleId: String?): String {
+        val raw = consoleId?.trim()?.lowercase()?.removePrefix("romm_").orEmpty()
+        val compact = raw.replace("-", "").replace("_", "").replace(" ", "")
+        return when (compact) {
+            "switch2", "nintendoswitch2", "nsw2", "nx2", "ounce" -> "switch2"
+            "xbox", "microsoftxbox", "ogxbox", "msxbox",
+            "xboxone", "microsoftxboxone", "xbone",
+            "xboxseries", "xboxseriesx", "xboxseriess", "xboxseriesxs" -> "xbox"
+            "xbox360", "microsoftxbox360", "x360" -> "xbox360"
+            else -> raw
+        }
+    }
 
     @DrawableRes
     fun hardwareArtRes(consoleId: String?): Int? = when (normalizeConsoleId(consoleId)) {
@@ -22,6 +32,7 @@ object ConsoleBundledArtwork {
         "wii" -> R.drawable.console_art_wii
         "wiiu" -> R.drawable.console_art_wiiu
         "switch" -> R.drawable.console_art_switch
+        "switch2" -> R.drawable.console_art_switch2
         "gb" -> R.drawable.console_art_gb
         "gbc" -> R.drawable.console_art_gbc
         "gba" -> R.drawable.console_art_gba
@@ -67,6 +78,8 @@ object ConsoleBundledArtwork {
         "dos" -> R.drawable.console_art_dos
         "scummvm" -> R.drawable.console_art_scummvm
         "windows" -> R.drawable.console_art_windows
+        "xbox" -> R.drawable.console_art_xbox
+        "xbox360" -> R.drawable.console_art_xbox360
         else -> null
     }
 
@@ -79,6 +92,7 @@ object ConsoleBundledArtwork {
         "wii" -> R.drawable.console_logo_wii
         "wiiu" -> R.drawable.console_logo_wiiu
         "switch" -> R.drawable.console_logo_switch
+        "switch2" -> R.drawable.console_logo_switch2
         "gb" -> R.drawable.console_logo_gb
         "gbc" -> R.drawable.console_logo_gbc
         "gba" -> R.drawable.console_logo_gba
@@ -124,6 +138,8 @@ object ConsoleBundledArtwork {
         "dos" -> R.drawable.console_logo_dos
         "scummvm" -> R.drawable.console_logo_scummvm
         "windows" -> R.drawable.console_logo_windows
+        "xbox" -> R.drawable.console_logo_xbox
+        "xbox360" -> R.drawable.console_logo_xbox360
         else -> null
     }
 
@@ -136,6 +152,7 @@ object ConsoleBundledArtwork {
         "wii" -> R.drawable.console_badge_wii
         "wiiu" -> R.drawable.console_badge_wiiu
         "switch" -> R.drawable.console_badge_switch
+        "switch2" -> R.drawable.console_badge_switch2
         "gb" -> R.drawable.console_badge_gb
         "gbc" -> R.drawable.console_badge_gbc
         "gba" -> R.drawable.console_badge_gba
@@ -181,6 +198,8 @@ object ConsoleBundledArtwork {
         "dos" -> R.drawable.console_badge_dos
         "scummvm" -> R.drawable.console_badge_scummvm
         "windows" -> R.drawable.console_badge_windows
+        "xbox" -> R.drawable.console_badge_xbox
+        "xbox360" -> R.drawable.console_badge_xbox360
         else -> null
     }
 }

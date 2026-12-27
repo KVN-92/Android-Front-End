@@ -73,6 +73,8 @@ class AndroidSystemBridge(
     private val refreshInFlight = AtomicBoolean(false)
     private val refreshPending = AtomicBoolean(false)
     private var lastNonZeroMediaVolumeStep: Int? = null
+    @Volatile
+    private var softMutedOverride: Boolean = false
 
     // Must be initialized BEFORE _systemStatus because readSnapshot() reads its value.
     private val _windowBrightnessOverride = MutableStateFlow<Float?>(null)
@@ -258,6 +260,7 @@ class AndroidSystemBridge(
         val clamped = fraction.coerceIn(0f, 1f)
         val max = manager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
         val targetStep = (clamped * max).roundToInt().coerceIn(0, max)
+        softMutedOverride = (targetStep == 0)
         if (targetStep > 0) {
             lastNonZeroMediaVolumeStep = targetStep
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && manager.isStreamMute(AudioManager.STREAM_MUSIC)) {
@@ -281,8 +284,9 @@ class AndroidSystemBridge(
     fun adjustMediaVolumeStep(delta: Int) {
         val manager = audioManager ?: return
         val max = manager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-        val current = manager.getStreamVolume(AudioManager.STREAM_MUSIC)
+        val current = if (softMutedOverride) 0 else manager.getStreamVolume(AudioManager.STREAM_MUSIC)
         val target = (current + delta).coerceIn(0, max)
+        softMutedOverride = (target == 0)
         if (target > 0) {
             lastNonZeroMediaVolumeStep = target
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && manager.isStreamMute(AudioManager.STREAM_MUSIC)) {
@@ -310,11 +314,12 @@ class AndroidSystemBridge(
         val manager = audioManager ?: return false
         val max = manager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
         val current = manager.getStreamVolume(AudioManager.STREAM_MUSIC).coerceIn(0, max)
-        val isCurrentlyMuted = current == 0 ||
+        val isCurrentlyMuted = softMutedOverride || current == 0 ||
             (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && runCatching {
                 manager.isStreamMute(AudioManager.STREAM_MUSIC)
             }.getOrDefault(false))
         return if (isCurrentlyMuted) {
+            softMutedOverride = false
             val restoreStep = (lastNonZeroMediaVolumeStep ?: (max / 2).coerceAtLeast(1)).coerceIn(1, max)
             runCatching {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -333,7 +338,15 @@ class AndroidSystemBridge(
             refreshStatus()
             false
         } else {
-            lastNonZeroMediaVolumeStep = current
+            softMutedOverride = true
+            if (current > 0) {
+                lastNonZeroMediaVolumeStep = current
+            }
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    manager.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, 0)
+                }
+            }
             runCatching {
                 manager.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
             }
@@ -622,14 +635,15 @@ class AndroidSystemBridge(
         }
 
         val maxVol = audioManager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC)?.coerceAtLeast(1) ?: 15
-        val curVol = audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC)?.coerceIn(0, maxVol) ?: 0
-        if (curVol > 0) {
-            lastNonZeroMediaVolumeStep = curVol
+        val rawVol = audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC)?.coerceIn(0, maxVol) ?: 0
+        if (rawVol > 0 && !softMutedOverride) {
+            lastNonZeroMediaVolumeStep = rawVol
         }
-        val isMediaMuted = curVol == 0 ||
+        val isMediaMuted = softMutedOverride || rawVol == 0 ||
             (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && runCatching {
                 audioManager?.isStreamMute(AudioManager.STREAM_MUSIC) == true
             }.getOrDefault(false))
+        val curVol = if (isMediaMuted) 0 else rawVol
         val isAutoBrightnessEnabled = runCatching {
             Settings.System.getInt(
                 context.contentResolver,
@@ -717,4 +731,11 @@ class AndroidSystemBridge(
         if (clip.itemCount <= 0) return@runCatching ""
         clip.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
     }.getOrDefault("")
+
+    fun copyToClipboard(label: String, text: String): Boolean = runCatching {
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+            ?: return@runCatching false
+        cm.setPrimaryClip(android.content.ClipData.newPlainText(label, text))
+        true
+    }.getOrDefault(false)
 }
