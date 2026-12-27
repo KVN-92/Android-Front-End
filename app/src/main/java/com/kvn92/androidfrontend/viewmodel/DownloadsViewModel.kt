@@ -94,28 +94,25 @@ class DownloadsViewModel(
     init {
         coordinator.registerHandler(LauncherHub.DOWNLOADS, this)
 
+        val countsFlow = combine(
+            gameDao.observeVisibleLocalCount(),
+            gameDao.observeVisibleCloudCount()
+        ) { localCount, cloudCount -> localCount to cloudCount }
+
         viewModelScope.launch {
             combine(
                 romDownloadQueueManager.queueItems,
                 rommClient.downloadState,
                 appUpdateFlow,
                 artworkScraper.queueState,
-                gameDao.observeAll()
-            ) { rawQueueItems, rommDl, update, artQueue, games ->
+                countsFlow
+            ) { rawQueueItems, rommDl, update, artQueue, (localCount, cloudCount) ->
                 val orderedQueue = DownloadsQueueOrderer.orderForDisplay(rawQueueItems)
-                val queueGameIds = orderedQueue.mapTo(HashSet()) { it.gameId }
-                var cloudCount = 0
-                var localCount = 0
+                val queueGameIds = orderedQueue.map { it.gameId }.distinct()
                 val artMap = LinkedHashMap<String, String>(queueGameIds.size)
-                for (game in games) {
-                    if (!game.isHidden) {
-                        if (game.romUri?.startsWith("romm://") == true) {
-                            cloudCount += 1
-                        } else {
-                            localCount += 1
-                        }
-                    }
-                    if (game.id in queueGameIds) {
+                if (queueGameIds.isNotEmpty()) {
+                    val queueGames = gameDao.getByIdsOnce(queueGameIds.take(200))
+                    for (game in queueGames) {
                         val art = game.boxArtUrl?.takeIf { it.isNotBlank() }
                             ?: game.heroArtUrl?.takeIf { it.isNotBlank() }
                         if (art != null) {

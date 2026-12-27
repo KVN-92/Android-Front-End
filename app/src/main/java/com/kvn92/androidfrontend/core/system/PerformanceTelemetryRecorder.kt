@@ -483,7 +483,7 @@ class PerformanceTelemetryRecorder(
         private const val PUBLIC_PERF_LOG_FILE_NAME = "performance_metrics.log"
         private const val FRAME_BUF_CAPACITY = 180
         private const val MAX_HISTORY_SAMPLES = 60
-        private const val INITIAL_SAMPLE_DELAY_MS = 1_000L
+        private const val INITIAL_SAMPLE_DELAY_MS = 3_000L
         private const val SAMPLE_INTERVAL_MS = 5_000L
         private const val ALERT_COOLDOWN_MS = 30_000L
         private const val MB_BYTES = 1024f * 1024f

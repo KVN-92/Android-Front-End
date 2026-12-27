@@ -561,7 +561,11 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         isActivityResumedInForeground = true
-        container.performanceTelemetryRecorder.attachWindow(window)
+        window.decorView.post {
+            if (isActivityResumedInForeground) {
+                container.performanceTelemetryRecorder.attachWindow(window)
+            }
+        }
         container.emulatorLauncher.setHostResumedChecker { isActivityResumedInForeground }
         container.emulatorLauncher.setForegroundActivityStarter { intent -> startActivity(intent) }
         container.appUpdater.setForegroundActivityStarter { intent, options -> startActivity(intent, options) }

@@ -51,7 +51,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -61,6 +63,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Lightweight manual dependency injection container for single-:app modular MVVM.
@@ -70,7 +73,10 @@ class AppContainer(context: Context) {
 
     @Volatile
     private var logRecorderForScope: DeveloperLogRecorder? = null
+    private var storageRefreshJob: Job? = null
+    private val didInitialStartupScan = AtomicBoolean(false)
     private val appExceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        if (throwable is VirtualMachineError) throw throwable
         if (throwable !is CancellationException) {
             runCatching {
                 logRecorderForScope?.recordError(
@@ -407,17 +413,23 @@ class AppContainer(context: Context) {
     }
 
     fun onStorageAccessRefreshed() {
-        appScope.launch(Dispatchers.IO) {
+        if (storageRefreshJob?.isActive == true) return
+        val isInitialRun = didInitialStartupScan.compareAndSet(false, true)
+        storageRefreshJob = appScope.launch(Dispatchers.IO) {
             runCatching { appStorageManager.ensureAppFoldersCreated() }
             runCatching { developerLogRecorder.exportToPublicFolder() }
             runCatching { performanceTelemetryRecorder.exportPerformanceReportToFolder(captureIfMissing = false) }
             runCatching { settingsViewModel.refreshArtworkCacheStats() }
+            if (isInitialRun) {
+                delay(600L)
+            }
             runSilentStartupScan()
         }
     }
 
     private suspend fun runSilentStartupScan() {
         runCatching {
+            delay(1_200L)
             val prefs = preferencesDataSource.preferencesFlow.first()
             val roots = appStorageManager.resolveAllScanRoots(
                 primaryRomUri = prefs.romRootFolderUri,
@@ -433,11 +445,12 @@ class AppContainer(context: Context) {
                         )
                     }
             }
-            val allGames = database.gameDao().getAllOnce().map { it.toModel() }
-            if (allGames.isNotEmpty()) {
-                gridThumbnailCache.schedulePrebake(allGames, appScope)
+            val localGames = database.gameDao().getLocalOnlyOnce().map { it.toModel() }
+            if (localGames.isNotEmpty()) {
+                gridThumbnailCache.schedulePrebake(localGames, appScope)
             }
         }.onFailure { err ->
+            if (err is VirtualMachineError) throw err
             developerLogRecorder.recordError(
                 source = "StartupScan",
                 summary = err.message ?: "Startup ROM scan crashed",
@@ -474,7 +487,6 @@ class AppContainer(context: Context) {
     init {
         appScope.launch(Dispatchers.IO) {
             runCatching { appStorageManager.ensureAppFoldersCreated() }
-            runSilentStartupScan()
         }
         romDownloadQueueManager.initialize()
 

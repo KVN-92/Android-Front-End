@@ -779,9 +779,10 @@ private fun CoverFlowDeckCard(
         Color(0xFF111622)
     }
 
+    val currentDeckPosition by rememberUpdatedState(deckPositionProvider)
     val satBucket by remember(index) {
         derivedStateOf {
-            (CoverFlowDeckMath.colorSaturation(index - deckPositionProvider()) * SATURATION_STEPS.toFloat())
+            (CoverFlowDeckMath.colorSaturation(index - currentDeckPosition()) * SATURATION_STEPS.toFloat())
                 .roundToInt()
                 .coerceIn(0, SATURATION_STEPS)
         }
@@ -869,7 +870,7 @@ private fun CoverFlowDeckCard(
             .zIndex(zIndexValue)
             .size(width = cardWidth, height = cardHeight)
             .graphicsLayer {
-                val delta = index - deckPositionProvider()
+                val delta = index - currentDeckPosition()
                 val s = CoverFlowDeckMath.scale(delta)
 
                 translationX = CoverFlowDeckMath.translationXPx(delta, containerWidthPx, cardWidthPx)
@@ -881,7 +882,7 @@ private fun CoverFlowDeckCard(
             }
             .drawBehind {
                 if (size.width <= 1f || size.height <= 1f) return@drawBehind
-                val delta = index - deckPositionProvider()
+                val delta = index - currentDeckPosition()
                 val absDelta = abs(delta)
                 val centerProximity = (1f - absDelta / 0.55f).coerceIn(0f, 1f)
                 val shadowAlpha = (0.24f + 0.26f * centerProximity).coerceIn(0.24f, 0.50f)
@@ -909,7 +910,7 @@ private fun CoverFlowDeckCard(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    val delta = index - deckPositionProvider()
+                    val delta = index - currentDeckPosition()
                     val absDelta = abs(delta)
                     val centerProximity = (1f - absDelta / 0.38f).coerceIn(0f, 1f)
 
@@ -923,7 +924,7 @@ private fun CoverFlowDeckCard(
                 }
                 .drawBehind {
                     if (size.width <= 1f || size.height <= 1f) return@drawBehind
-                    val delta = index - deckPositionProvider()
+                    val delta = index - currentDeckPosition()
                     val absDelta = abs(delta)
                     val edgeThickness = CoverFlowDeckMath.slabEdgeThicknessPx(
                         delta = delta,
@@ -986,7 +987,7 @@ private fun CoverFlowDeckCard(
                             drawContent()
                             return@drawWithContent
                         }
-                        val delta = index - deckPositionProvider()
+                        val delta = index - currentDeckPosition()
                         val absDelta = abs(delta)
                         val centerFactor = (1f - absDelta).coerceIn(0f, 1f)
                         val cr = cornerRadiusDp.toPx()
@@ -1040,7 +1041,7 @@ private fun CoverFlowDeckCard(
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            val delta = index - deckPositionProvider()
+                            val delta = index - currentDeckPosition()
                             val zoom = CoverFlowDeckMath.artworkZoomScale(delta, reduceMotion)
                             scaleX = zoom
                             scaleY = zoom

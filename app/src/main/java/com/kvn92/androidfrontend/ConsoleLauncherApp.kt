@@ -30,10 +30,10 @@ class ConsoleLauncherApp : Application(), ImageLoaderFactory {
 
     override fun newImageLoader(): ImageLoader {
         val builder = ImageLoader.Builder(this)
-            .bitmapFactoryMaxParallelism(8)
+            .bitmapFactoryMaxParallelism(4)
             .memoryCache {
                 MemoryCache.Builder(this)
-                    .maxSizePercent(0.30)
+                    .maxSizePercent(0.22)
                     .build()
             }
             .diskCache {

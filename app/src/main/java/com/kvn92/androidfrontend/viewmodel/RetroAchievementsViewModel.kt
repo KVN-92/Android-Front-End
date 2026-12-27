@@ -18,11 +18,13 @@ import com.kvn92.androidfrontend.data.model.RetroAchievementsProfileFeed
 import com.kvn92.androidfrontend.data.model.TrophyRoomMatcher
 import com.kvn92.androidfrontend.data.model.TrophyRoomTab
 import com.kvn92.androidfrontend.data.remote.impl.HttpRetroAchievementsClient
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -73,7 +75,7 @@ class RetroAchievementsViewModel(
     init {
         coordinator.registerHandler(LauncherHub.RETRO_ACHIEVEMENTS, this)
 
-        val localGamesFlow = gameDao?.observeAll() ?: flowOf(emptyList())
+        val localGamesFlow = gameDao?.observeLocalOnly() ?: flowOf(emptyList())
 
         viewModelScope.launch {
             combine(
@@ -88,7 +90,9 @@ class RetroAchievementsViewModel(
                         !it.isHidden && com.kvn92.androidfrontend.core.system.LibraryQueryEngine.isLocalGame(it)
                     }
                 )
-            }.collect { (prefs, feed, localGames) ->
+            }
+                .flowOn(Dispatchers.Default)
+                .collect { (prefs, feed, localGames) ->
                 val configured = prefs.raUsername.isNotBlank() && prefs.raApiKey.isNotBlank()
                 val allTracked = feed?.allTrackedGames.orEmpty()
                 val matched = TrophyRoomMatcher.matchLocalGames(allTracked, localGames)

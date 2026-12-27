@@ -21,6 +21,12 @@ class PlaySessionTrackerTest {
         val addedMinutes = mutableMapOf<String, Int>()
 
         override fun observeAll(): Flow<List<GameEntity>> = MutableStateFlow(emptyList())
+        override fun observeLocalOnly(): Flow<List<GameEntity>> = MutableStateFlow(emptyList())
+        override suspend fun getLocalOnlyOnce(): List<GameEntity> = emptyList()
+        override fun observeCloudForRomm(): Flow<List<GameEntity>> = MutableStateFlow(emptyList())
+        override fun observeVisibleLocalCount(): Flow<Int> = MutableStateFlow(0)
+        override fun observeVisibleCloudCount(): Flow<Int> = MutableStateFlow(0)
+        override suspend fun getByIdsOnce(ids: List<String>): List<GameEntity> = emptyList()
         override fun observeByConsole(consoleId: String): Flow<List<GameEntity>> = MutableStateFlow(emptyList())
         override suspend fun getAllOnce(): List<GameEntity> = emptyList()
         override suspend fun getById(gameId: String): GameEntity? = null

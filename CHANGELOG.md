@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [v0.1.0-alpha.36] - 2026-12-27
+
+### Fixed
+- **Startup black-screen ANR & heap starvation fix:** Enabled `android:largeHeap="true"`, tuned Coil startup memory/parallelism (`22%` RAM cache, `4` decode workers), split `GameDao` queries into SQL-level local-only (`observeLocalOnly` / `getLocalOnlyOnce`), slim cloud (`observeCloudForRomm`), and SQL count/ID projections, and stopped `SafRomScanner` from cloning or re-upserting cloud RomM rows on local scans.
+- **Off-Main ViewModels & lazy cold-boot loading:** Moved `LibraryViewModel` and `RetroAchievementsViewModel` catalog flows onto `Dispatchers.Default`, replaced per-deck cover sorting with single-pass `O(N log N)` `LibraryPreviewCoverHelper`, lazy-gated `RommViewModel` cloud catalog loading until RomM is opened or synced, made `CompanionViewModel` cross-library search lazy while the search overlay is open, switched `DownloadsViewModel` to lightweight SQL counts, and coalesced `AppsViewModel` app refreshes and cold-boot storage scans.
+- **Eliminated Main-thread disk/audio/Coil I/O & added ANR watchdog:** Removed `ensureAppFoldersCreated()` side effects from `defaultSubdir()`, made `DeveloperLogRecorder.preferredLogFolderDisplay()` non-blocking, serialized `AmbientBgmController` onto a background IO dispatcher, moved `GridThumbnailCoilInterceptor` cache lookups and bitmap scaling off `Dispatchers.Main`, rethrew fatal `VirtualMachineError`s instead of swallowing them, deferred `FrameMetrics` attach past Frame 1, and added a background Main-thread ANR watchdog writing `anr_main_thread.txt` to `/ConsoleFrontEnd/logs/`.
+
 ## [v0.1.0-alpha.35] - 2026-12-27
 
 ### Fixed

@@ -12,9 +12,11 @@ import coil.request.SuccessResult
 import coil.size.Dimension
 import com.kvn92.androidfrontend.core.system.StorageUriUtils
 import com.kvn92.androidfrontend.data.model.GameItem
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -95,6 +97,11 @@ class GridThumbnailCache(
     private var activePrebakeJob: Job? = null
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val prebakeDispatcher = Dispatchers.IO.limitedParallelism(2)
+    private val cacheWriteScope = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, throwable ->
+            if (throwable is VirtualMachineError) throw throwable
+        }
+    )
 
     private fun ensureIndexLoaded() {
         if (indexInitialized.compareAndSet(false, true)) {
@@ -195,34 +202,35 @@ class GridThumbnailCache(
 
     fun cacheDecodedBitmapAsync(sourceUri: String, bitmap: Bitmap, scope: CoroutineScope) {
         if (sourceUri.isBlank() || bitmap.isRecycled) return
-        if (getCachedFile(sourceUri) != null) return
-        val key = GridThumbnailKeyHelper.keyForUri(sourceUri)
-        val snapshot = runCatching {
-            val softwareSource = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-                bitmap.config == Bitmap.Config.HARDWARE
-            ) {
-                bitmap.copy(Bitmap.Config.ARGB_8888, false) ?: return@runCatching null
-            } else {
-                bitmap
-            }
-            val scaled = scaleDownIfNeeded(
-                source = softwareSource,
-                maxW = GridThumbnailKeyHelper.TARGET_WIDTH,
-                maxH = GridThumbnailKeyHelper.TARGET_HEIGHT
-            )
-            when {
-                scaled !== softwareSource -> {
-                    if (softwareSource !== bitmap && !softwareSource.isRecycled) {
-                        softwareSource.recycle()
-                    }
-                    scaled
+        cacheWriteScope.launch {
+            if (getCachedFile(sourceUri) != null) return@launch
+            val key = GridThumbnailKeyHelper.keyForUri(sourceUri)
+            val snapshot = runCatching {
+                if (bitmap.isRecycled) return@runCatching null
+                val softwareSource = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                    bitmap.config == Bitmap.Config.HARDWARE
+                ) {
+                    bitmap.copy(Bitmap.Config.ARGB_8888, false) ?: return@runCatching null
+                } else {
+                    bitmap
                 }
-                softwareSource !== bitmap -> softwareSource
-                else -> bitmap.copy(Bitmap.Config.ARGB_8888, false)
-            }
-        }.getOrNull() ?: return
+                val scaled = scaleDownIfNeeded(
+                    source = softwareSource,
+                    maxW = GridThumbnailKeyHelper.TARGET_WIDTH,
+                    maxH = GridThumbnailKeyHelper.TARGET_HEIGHT
+                )
+                when {
+                    scaled !== softwareSource -> {
+                        if (softwareSource !== bitmap && !softwareSource.isRecycled) {
+                            softwareSource.recycle()
+                        }
+                        scaled
+                    }
+                    softwareSource !== bitmap -> softwareSource
+                    else -> bitmap.copy(Bitmap.Config.ARGB_8888, false)
+                }
+            }.getOrNull() ?: return@launch
 
-        scope.launch(Dispatchers.IO) {
             try {
                 if (index[key]?.exists() != true) {
                     writeWebpAtomic(key, snapshot)
@@ -394,7 +402,10 @@ class GridThumbnailCoilInterceptor(
             return chain.proceed(chain.request)
         }
 
-        cache.getCachedFile(dataStr)?.let { webp ->
+        val cachedWebp = withContext(Dispatchers.IO) {
+            cache.getCachedFile(dataStr)
+        }
+        cachedWebp?.let { webp ->
             return chain.proceed(
                 chain.request.newBuilder()
                     .data(webp)

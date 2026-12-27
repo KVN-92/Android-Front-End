@@ -9,6 +9,7 @@ import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
@@ -169,7 +170,8 @@ class AmbientBgmController(
     private val defaultMusicDirProvider: () -> File? = { null }
 ) {
     private val appContext = context.applicationContext
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
     private val supportedExtensions = setOf("mp3", "ogg", "wav", "m4a", "flac", "aac")
 
     @Volatile
@@ -198,80 +200,81 @@ class AmbientBgmController(
     private var cachedSynthPcm: ShortArray? = null
     private var fadeJob: Job? = null
 
-    @Synchronized
     fun updateSettings(enabled: Boolean, volume: Float, folderUri: String?) {
         val cleanFolder = folderUri?.takeIf { it.isNotBlank() }
         val folderChanged = cleanFolder != this.folderUri
         this.enabled = enabled
         this.volume = volume.coerceIn(0f, 1f)
         this.folderUri = cleanFolder
-        if (folderChanged) {
-            playlist = emptyList()
-            trackIndex = 0
-            stopInternal()
+        scope.launch {
+            if (folderChanged) {
+                playlist = emptyList()
+                trackIndex = 0
+                stopInternal()
+            }
+            applyPlaybackState()
         }
-        applyPlaybackState()
     }
 
-    @Synchronized
     fun setSystemMuted(muted: Boolean) {
         if (this.systemMuted == muted) return
         this.systemMuted = muted
-        val effectiveVol = if (muted) 0f else volume
-        runCatching { audioTrack?.setVolume(effectiveVol) }
-        runCatching { mediaPlayer?.setVolume(effectiveVol, effectiveVol) }
+        scope.launch {
+            val effectiveVol = effectiveVolume()
+            runCatching { audioTrack?.setVolume(effectiveVol) }
+            runCatching { mediaPlayer?.setVolume(effectiveVol, effectiveVol) }
+        }
     }
 
-    @Synchronized
     fun setLauncherResumed(resumed: Boolean) {
         if (this.isLauncherResumed == resumed) return
         this.isLauncherResumed = resumed
-        applyPlaybackState()
+        scope.launch {
+            applyPlaybackState()
+        }
     }
 
-    @Synchronized
     fun setPlaySessionActive(active: Boolean) {
         if (this.isPlaySessionActive == active) return
         this.isPlaySessionActive = active
-        applyPlaybackState()
+        scope.launch {
+            applyPlaybackState()
+        }
     }
 
-    @Synchronized
     fun fadeOutAndPause(durationMs: Long = 320L) {
         fadeJob?.cancel()
-        val hasActiveAudio = audioTrack?.playState == AudioTrack.PLAYSTATE_PLAYING ||
-            mediaPlayer?.isPlaying == true
-        if (!hasActiveAudio) {
-            pauseOrStop()
-            return
-        }
-        val startVol = if (systemMuted) 0f else volume
-        val steps = 10
-        val stepDelay = (durationMs / steps).coerceAtLeast(16L)
         fadeJob = scope.launch {
+            val hasActiveAudio = audioTrack?.playState == AudioTrack.PLAYSTATE_PLAYING ||
+                mediaPlayer?.isPlaying == true
+            if (!hasActiveAudio) {
+                pauseOrStop()
+                fadeJob = null
+                return@launch
+            }
+            val startVol = effectiveVolume()
+            val steps = 10
+            val stepDelay = (durationMs / steps).coerceAtLeast(16L)
             for (step in steps - 1 downTo 0) {
                 val gain = startVol * (step.toFloat() / steps.toFloat())
-                synchronized(this@AmbientBgmController) {
-                    runCatching { audioTrack?.setVolume(gain) }
-                    runCatching { mediaPlayer?.setVolume(gain, gain) }
-                }
+                runCatching { audioTrack?.setVolume(gain) }
+                runCatching { mediaPlayer?.setVolume(gain, gain) }
                 if (step > 0) delay(stepDelay)
             }
-            synchronized(this@AmbientBgmController) {
-                pauseOrStop()
-                val restoredVol = if (systemMuted) 0f else volume
-                runCatching { audioTrack?.setVolume(restoredVol) }
-                runCatching { mediaPlayer?.setVolume(restoredVol, restoredVol) }
-                fadeJob = null
-            }
+            pauseOrStop()
+            val restoredVol = effectiveVolume()
+            runCatching { audioTrack?.setVolume(restoredVol) }
+            runCatching { mediaPlayer?.setVolume(restoredVol, restoredVol) }
+            fadeJob = null
         }
     }
 
-    @Synchronized
     fun release() {
         fadeJob?.cancel()
         fadeJob = null
-        stopInternal()
+        scope.launch {
+            stopInternal()
+        }
     }
 
     private fun shouldPlay(): Boolean =
@@ -298,18 +301,14 @@ class AmbientBgmController(
                 }
                 return
             }
-            scope.launch {
-                val tracks = loadAudioFiles(currentFolder)
-                synchronized(this@AmbientBgmController) {
-                    if (!shouldPlay() || folderUri != currentFolder) return@synchronized
-                    if (tracks.isNotEmpty()) {
-                        playlist = tracks
-                        trackIndex = trackIndex.coerceIn(0, tracks.lastIndex)
-                        startMediaPlayer(expectedKey, tracks[trackIndex])
-                    } else {
-                        startSynthLoop()
-                    }
-                }
+            val tracks = loadAudioFiles(currentFolder)
+            if (!shouldPlay() || folderUri != currentFolder) return
+            if (tracks.isNotEmpty()) {
+                playlist = tracks
+                trackIndex = trackIndex.coerceIn(0, tracks.lastIndex)
+                startMediaPlayer(expectedKey, tracks[trackIndex])
+            } else {
+                startSynthLoop()
             }
         } else {
             val defaultDir = runCatching { defaultMusicDirProvider() }.getOrNull()
@@ -323,27 +322,21 @@ class AmbientBgmController(
                     }
                     return
                 }
-                scope.launch {
-                    val tracks = loadAudioFilesFromDir(defaultDir)
-                    synchronized(this@AmbientBgmController) {
-                        if (!shouldPlay() || folderUri != null) return@synchronized
-                        if (tracks.isNotEmpty()) {
-                            playlist = tracks
-                            trackIndex = trackIndex.coerceIn(0, tracks.lastIndex)
-                            startMediaPlayer(expectedKey, tracks[trackIndex])
-                        } else {
-                            if (activeSourceKey == SYNTH_KEY && audioTrack != null) {
-                                runCatching {
-                                    audioTrack?.setVolume(effectiveVolume())
-                                    if (audioTrack?.playState != AudioTrack.PLAYSTATE_PLAYING) {
-                                        audioTrack?.play()
-                                    }
-                                }
-                            } else {
-                                startSynthLoop()
-                            }
+                val tracks = loadAudioFilesFromDir(defaultDir)
+                if (!shouldPlay() || folderUri != null) return
+                if (tracks.isNotEmpty()) {
+                    playlist = tracks
+                    trackIndex = trackIndex.coerceIn(0, tracks.lastIndex)
+                    startMediaPlayer(expectedKey, tracks[trackIndex])
+                } else if (activeSourceKey == SYNTH_KEY && audioTrack != null) {
+                    runCatching {
+                        audioTrack?.setVolume(effectiveVolume())
+                        if (audioTrack?.playState != AudioTrack.PLAYSTATE_PLAYING) {
+                            audioTrack?.play()
                         }
                     }
+                } else {
+                    startSynthLoop()
                 }
                 return
             }
@@ -410,14 +403,14 @@ class AmbientBgmController(
                 val v = effectiveVolume()
                 setVolume(v, v)
                 setOnCompletionListener {
-                    synchronized(this@AmbientBgmController) {
-                        if (!shouldPlay() || playlist.isEmpty()) return@synchronized
+                    scope.launch {
+                        if (!shouldPlay() || playlist.isEmpty()) return@launch
                         trackIndex = (trackIndex + 1) % playlist.size
                         startMediaPlayer(sourceKey, playlist[trackIndex])
                     }
                 }
                 setOnErrorListener { _, _, _ ->
-                    synchronized(this@AmbientBgmController) {
+                    scope.launch {
                         stopInternal()
                     }
                     true

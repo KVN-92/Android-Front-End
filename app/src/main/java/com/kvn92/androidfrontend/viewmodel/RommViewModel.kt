@@ -36,10 +36,13 @@ import com.kvn92.androidfrontend.data.remote.impl.RommDownloadState
 import com.kvn92.androidfrontend.data.remote.impl.RommJsonParser
 import com.kvn92.androidfrontend.data.remote.impl.RommPlatformRecord
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -305,6 +308,7 @@ class RommViewModel(
 ) : ViewModel(), HubInputHandler {
 
     private val _queryControls = MutableStateFlow(RommQueryControls())
+    private val _catalogActive = MutableStateFlow(false)
     private val _uiState = MutableStateFlow(RommUiState())
     val uiState: StateFlow<RommUiState> = _uiState.asStateFlow()
     private var lastAppliedResetToken: Long = 0L
@@ -316,6 +320,41 @@ class RommViewModel(
 
     init {
         coordinator.registerHandler(LauncherHub.ROMM, this)
+
+        viewModelScope.launch {
+            coordinator.activeHub.collect { hub ->
+                if (hub == LauncherHub.ROMM) {
+                    _catalogActive.value = true
+                }
+            }
+        }
+
+        viewModelScope.launch {
+            var initializedAuthModeFromPrefs = false
+            preferencesDataSource.preferencesFlow.collect { prefs ->
+                if (!_catalogActive.value) {
+                    val effectiveFolder = appStorageManager.resolveEffectiveRomFolderUri(prefs.romRootFolderUri)
+                    _uiState.update { current ->
+                        val nextAuthMode = if (!initializedAuthModeFromPrefs) {
+                            initializedAuthModeFromPrefs = true
+                            prefs.rommAuthMode
+                        } else {
+                            current.rommLoginAuthMode
+                        }
+                        current.copy(
+                            serverUrl = prefs.rommBaseUrl,
+                            username = prefs.rommUsername,
+                            password = prefs.rommPassword,
+                            apiToken = prefs.rommApiToken,
+                            rommLoginAuthMode = nextAuthMode,
+                            isConfigured = prefs.rommBaseUrl.isNotBlank(),
+                            hasRomFolder = !effectiveFolder.isNullOrBlank(),
+                            romRootFolderUri = effectiveFolder
+                        )
+                    }
+                }
+            }
+        }
 
         viewModelScope.launch {
             coordinator.launchFocusedEvents.collect { preview ->
@@ -335,6 +374,7 @@ class RommViewModel(
         viewModelScope.launch {
             coordinator.activateSearchResultEvents.collect { item ->
                 if (!item.isCloud || !item.targetKey.startsWith("game:")) return@collect
+                _catalogActive.value = true
                 val gameId = item.targetKey.removePrefix("game:")
                 val consoleId = item.consoleId
                 coordinator.selectHub(LauncherHub.ROMM)
@@ -354,11 +394,18 @@ class RommViewModel(
 
         val dbAndQueueFlow = combine(
             consoleDao.observeAll(),
-            gameDao.observeAll(),
+            gameDao.observeCloudForRomm(),
+            gameDao.observeLocalOnly(),
             romDownloadQueueManager.queueItems,
             rommClient.platformsState
-        ) { consoles, games, queueItems, platforms ->
-            DbAndQueueSnapshot(consoles.map { it.toModel() }, games.map { it.toModel() }.filter { !it.isHidden }, queueItems, platforms)
+        ) { consoles, cloudGames, localGames, queueItems, platforms ->
+            DbAndQueueSnapshot(
+                consoles = consoles.map { it.toModel() },
+                cloudGames = cloudGames.map { it.toModel() },
+                localGames = localGames.map { it.toModel() }.filter { !it.isHidden },
+                queueItems = queueItems,
+                serverPlatforms = platforms
+            )
         }
 
         val externalSnapshot = combine(
@@ -374,20 +421,20 @@ class RommViewModel(
                 authMode = prefs.rommAuthMode,
                 effectiveRomFolder = appStorageManager.resolveEffectiveRomFolderUri(prefs.romRootFolderUri),
                 dbConsoles = dbSnap.consoles,
-                games = dbSnap.games,
+                cloudGames = dbSnap.cloudGames,
+                localGames = dbSnap.localGames,
                 queueItems = dbSnap.queueItems,
                 serverPlatforms = dbSnap.serverPlatforms
             )
         }
 
         val baseCatalogFlow = externalSnapshot.map { ext ->
-            val allCloud = ext.games
-                .filter { LibraryQueryEngine.isCloudOnlyGame(it) }
+            val allCloud = ext.cloudGames
                 .sortedWith(
                     compareBy<GameItem> { AlphabetIndex.sortTitleKey(it.displayTitle) }
                         .thenBy { it.displayTitle.lowercase() }
                 )
-            val localGames = ext.games.filter { LibraryQueryEngine.isLocalGame(it) }
+            val localGames = ext.localGames
             val (rommConsoles, deckItems) = RommDeckHelper.buildRommConsolesAndDecks(
                 cloudGames = allCloud,
                 dbConsoles = ext.dbConsoles,
@@ -501,9 +548,18 @@ class RommViewModel(
             )
         }.flowOn(Dispatchers.Default)
 
+        observeActiveCatalog(detailFlow)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun observeActiveCatalog(detailFlow: kotlinx.coroutines.flow.Flow<ComputedRommState>) {
         viewModelScope.launch {
             var initializedAuthModeFromPrefs = false
-            detailFlow.collect { computed ->
+            _catalogActive
+                .flatMapLatest { active ->
+                    if (!active) emptyFlow() else detailFlow
+                }
+                .collect { computed ->
                 val catalog = computed.catalog
                 val controls = computed.controls
                 val current = _uiState.value
@@ -622,6 +678,7 @@ class RommViewModel(
     }
 
     override fun onHubActivated() {
+        _catalogActive.value = true
         publishCurrentFocus()
     }
 
@@ -1187,6 +1244,7 @@ class RommViewModel(
             coordinator.selectHub(LauncherHub.SETTINGS)
             return
         }
+        _catalogActive.value = true
         _uiState.update { it.copy(isSyncing = true, statusMessage = "Starting RomM sync...") }
         viewModelScope.launch {
             rommClient.syncLibraryToRoom(
@@ -1459,7 +1517,8 @@ class RommViewModel(
 
     private data class DbAndQueueSnapshot(
         val consoles: List<ConsoleInfo>,
-        val games: List<GameItem>,
+        val cloudGames: List<GameItem>,
+        val localGames: List<GameItem>,
         val queueItems: List<DownloadQueueItem>,
         val serverPlatforms: List<RommPlatformRecord>
     )
@@ -1472,7 +1531,8 @@ class RommViewModel(
         val authMode: RommAuthMode,
         val effectiveRomFolder: String?,
         val dbConsoles: List<ConsoleInfo>,
-        val games: List<GameItem>,
+        val cloudGames: List<GameItem>,
+        val localGames: List<GameItem>,
         val queueItems: List<DownloadQueueItem>,
         val serverPlatforms: List<RommPlatformRecord>
     )

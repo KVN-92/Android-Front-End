@@ -1088,7 +1088,11 @@ class HttpRommClient(
     }
 
     private suspend fun cleanupLegacyRommConsoleRows(consoleDao: ConsoleDao) {
-        consoleDao.deleteByIds(LEGACY_UNMAPPED_ROMM_CONSOLE_IDS)
+        val existingIds = consoleDao.getAllOnce().mapTo(HashSet()) { it.id }
+        val toDelete = LEGACY_UNMAPPED_ROMM_CONSOLE_IDS.filter { it in existingIds }
+        if (toDelete.isNotEmpty()) {
+            consoleDao.deleteByIds(toDelete)
+        }
     }
 
     private fun buildCloudGameEntity(

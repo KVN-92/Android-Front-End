@@ -3,6 +3,8 @@ package com.kvn92.androidfrontend.core.system
 import android.content.Context
 import android.os.Build
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import com.kvn92.androidfrontend.BuildConfig
 import com.kvn92.androidfrontend.core.json.SimpleJson
 import com.kvn92.androidfrontend.core.json.arr
@@ -53,8 +55,21 @@ class DeveloperLogRecorder(
     @OptIn(ExperimentalCoroutinesApi::class)
     private val ioDispatcher = Dispatchers.IO.limitedParallelism(1)
     private val writerScope = CoroutineScope(
-        SupervisorJob() + ioDispatcher + CoroutineExceptionHandler { _, _ -> }
+        SupervisorJob() + ioDispatcher + CoroutineExceptionHandler { _, throwable ->
+            if (throwable is VirtualMachineError) throw throwable
+        }
     )
+
+    @Volatile
+    private var cachedExternalLogsDisplayPath: String? = null
+
+    init {
+        writerScope.launch {
+            cachedExternalLogsDisplayPath = runCatching {
+                appContext.getExternalFilesDir(AppStorageLayout.SUBDIR_LOGS)?.absolutePath
+            }.getOrNull()
+        }
+    }
 
     private val _entries = MutableStateFlow<List<DeveloperLogEntry>>(loadEntriesFromDisk())
     val entries: StateFlow<List<DeveloperLogEntry>> = _entries.asStateFlow()
@@ -174,14 +189,10 @@ class DeveloperLogRecorder(
     }
 
     fun preferredLogFolderDisplay(): String {
-        val publicDir = runCatching { storageManager.defaultLogsDir() }.getOrNull()
-        if (publicDir != null) {
+        if (storageManager.storageState.value.hasAllFilesAccess || storageManager.hasAllFilesAccess()) {
             return "/${AppStorageLayout.ROOT_FOLDER_NAME}/${AppStorageLayout.SUBDIR_LOGS}"
         }
-        val externalAppDir = runCatching { appContext.getExternalFilesDir(AppStorageLayout.SUBDIR_LOGS) }.getOrNull()
-        if (externalAppDir != null) {
-            return externalAppDir.absolutePath
-        }
+        cachedExternalLogsDisplayPath?.let { return it }
         return "${privateLogsDir.absolutePath} (app-private)"
     }
 
@@ -324,6 +335,7 @@ class DeveloperLogRecorder(
         private val CRASH_FILE_FORMAT = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
 
         private val bootstrapInstalled = AtomicBoolean(false)
+        private val watchdogInstalled = AtomicBoolean(false)
 
         @Volatile
         private var systemUncaughtHandler: Thread.UncaughtExceptionHandler? = null
@@ -332,74 +344,170 @@ class DeveloperLogRecorder(
         private var activeRecorder: DeveloperLogRecorder? = null
 
         fun installBootstrapCrashHandler(context: Context) {
-            if (!bootstrapInstalled.compareAndSet(false, true)) return
             val appCtx = context.applicationContext ?: context
-            if (systemUncaughtHandler == null) {
-                systemUncaughtHandler = Thread.getDefaultUncaughtExceptionHandler()
-            }
             val deviceLabel =
                 "${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE}, SDK ${Build.VERSION.SDK_INT})"
             val appVersionLabel = "v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})"
 
-            Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
-                if (activeRecorder == null) {
-                    runCatching {
-                        val now = System.currentTimeMillis()
-                        val formattedTime = synchronized(DATE_FORMAT_LOCK) {
-                            DISPLAY_TIME_FORMAT.format(Date(now))
-                        }
-                        val stamp = synchronized(DATE_FORMAT_LOCK) {
-                            CRASH_FILE_FORMAT.format(Date(now))
-                        }
-                        val details = buildString {
-                            appendLine("Thread: ${thread.name}")
-                            appendLine("Phase: StartupBootstrap (before AppContainer ready)")
-                            appendLine()
-                            append(throwable.stackTraceToString())
-                        }
-                        val entry = DeveloperLogEntry(
-                            id = UUID.randomUUID().toString(),
-                            timestampEpochMs = now,
-                            formattedTime = formattedTime,
-                            severity = DeveloperLogSeverity.CRASH,
-                            source = "StartupBootstrap",
-                            summary = DeveloperLogSanitizer.redact(
-                                throwable.javaClass.simpleName +
-                                    (throwable.message?.takeIf { it.isNotBlank() }?.let { ": $it" } ?: "")
-                            ).take(240),
-                            details = DeveloperLogSanitizer.redact(details).take(MAX_DETAILS_CHARS),
-                            appVersion = appVersionLabel,
-                            deviceInfo = deviceLabel
-                        )
-                        val body = DeveloperLogFormatter.formatSingleForClipboard(entry)
-                        val fileName = "crash_$stamp.txt"
-                        val candidateDirs = listOfNotNull(
-                            runCatching {
-                                @Suppress("DEPRECATION")
-                                File(
-                                    Environment.getExternalStorageDirectory(),
-                                    "${AppStorageLayout.ROOT_FOLDER_NAME}/${AppStorageLayout.SUBDIR_LOGS}"
-                                )
-                            }.getOrNull(),
-                            runCatching {
-                                appCtx.getExternalFilesDir(AppStorageLayout.SUBDIR_LOGS)
-                            }.getOrNull(),
-                            runCatching {
-                                File(appCtx.filesDir, AppStorageLayout.SUBDIR_LOGS)
-                            }.getOrNull()
-                        )
-                        candidateDirs.forEach { dir ->
-                            runCatching {
-                                if (!dir.exists()) dir.mkdirs()
-                                File(dir, fileName).writeText(body, Charsets.UTF_8)
-                                val existing = readEntriesFromDir(dir)
-                                val updated = (listOf(entry) + existing).take(MAX_ENTRIES)
-                                writeEntriesJsonAtomic(dir, updated)
+            if (bootstrapInstalled.compareAndSet(false, true)) {
+                if (systemUncaughtHandler == null) {
+                    systemUncaughtHandler = Thread.getDefaultUncaughtExceptionHandler()
+                }
+
+                Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+                    if (activeRecorder == null) {
+                        runCatching {
+                            val now = System.currentTimeMillis()
+                            val formattedTime = synchronized(DATE_FORMAT_LOCK) {
+                                DISPLAY_TIME_FORMAT.format(Date(now))
                             }
+                            val stamp = synchronized(DATE_FORMAT_LOCK) {
+                                CRASH_FILE_FORMAT.format(Date(now))
+                            }
+                            val details = buildString {
+                                appendLine("Thread: ${thread.name}")
+                                appendLine("Phase: StartupBootstrap (before AppContainer ready)")
+                                appendLine()
+                                append(throwable.stackTraceToString())
+                            }
+                            val entry = DeveloperLogEntry(
+                                id = UUID.randomUUID().toString(),
+                                timestampEpochMs = now,
+                                formattedTime = formattedTime,
+                                severity = DeveloperLogSeverity.CRASH,
+                                source = "StartupBootstrap",
+                                summary = DeveloperLogSanitizer.redact(
+                                    throwable.javaClass.simpleName +
+                                        (throwable.message?.takeIf { it.isNotBlank() }?.let { ": $it" } ?: "")
+                                ).take(240),
+                                details = DeveloperLogSanitizer.redact(details).take(MAX_DETAILS_CHARS),
+                                appVersion = appVersionLabel,
+                                deviceInfo = deviceLabel
+                            )
+                            val body = DeveloperLogFormatter.formatSingleForClipboard(entry)
+                            val fileName = "crash_$stamp.txt"
+                            writeDiagnosticSync(appCtx, fileName, body, entry)
                         }
                     }
+                    systemUncaughtHandler?.uncaughtException(thread, throwable)
                 }
-                systemUncaughtHandler?.uncaughtException(thread, throwable)
+            }
+            startAnrWatchdog(appCtx, deviceLabel, appVersionLabel)
+        }
+
+        private fun startAnrWatchdog(
+            appCtx: Context,
+            deviceLabel: String,
+            appVersionLabel: String
+        ) {
+            val mainLooper = runCatching { Looper.getMainLooper() }.getOrNull() ?: return
+            if (!watchdogInstalled.compareAndSet(false, true)) return
+            val mainHandler = Handler(mainLooper)
+            val pong = AtomicBoolean(true)
+            val pongRunnable = Runnable { pong.set(true) }
+
+            val thread = Thread({
+                while (!Thread.currentThread().isInterrupted) {
+                    try {
+                        pong.set(false)
+                        mainHandler.post(pongRunnable)
+                        Thread.sleep(4_000L)
+                        if (!pong.get()) {
+                            val now = System.currentTimeMillis()
+                            val formattedTime = synchronized(DATE_FORMAT_LOCK) {
+                                DISPLAY_TIME_FORMAT.format(Date(now))
+                            }
+                            val mainThread = mainLooper.thread
+                            val details = buildString {
+                                appendLine("Phase: MainThreadANR (blocked >= 4000ms)")
+                                appendLine("Main Thread (${mainThread.name}, state=${mainThread.state}):")
+                                mainThread.stackTrace.forEach { frame ->
+                                    appendLine("    at $frame")
+                                }
+                                val otherAppThreads = runCatching {
+                                    Thread.getAllStackTraces().entries.filter { (t, frames) ->
+                                        t != mainThread && frames.any {
+                                            it.className.startsWith("com.kvn92.androidfrontend")
+                                        }
+                                    }
+                                }.getOrDefault(emptyList())
+                                if (otherAppThreads.isNotEmpty()) {
+                                    appendLine()
+                                    appendLine("Other active app threads:")
+                                    otherAppThreads.forEach { (t, frames) ->
+                                        appendLine("- ${t.name} (state=${t.state}):")
+                                        frames.take(24).forEach { frame ->
+                                            appendLine("    at $frame")
+                                        }
+                                    }
+                                }
+                            }
+                            val entry = DeveloperLogEntry(
+                                id = UUID.randomUUID().toString(),
+                                timestampEpochMs = now,
+                                formattedTime = formattedTime,
+                                severity = DeveloperLogSeverity.ERROR,
+                                source = "ANRWatchdog",
+                                summary = "Main thread blocked for >= 4s (state=${mainThread.state})",
+                                details = DeveloperLogSanitizer.redact(details).take(MAX_DETAILS_CHARS),
+                                appVersion = appVersionLabel,
+                                deviceInfo = deviceLabel
+                            )
+                            val body = DeveloperLogFormatter.formatSingleForClipboard(entry)
+                            writeDiagnosticSync(appCtx, "anr_main_thread.txt", body, entry)
+                            runCatching {
+                                activeRecorder?.recordError(
+                                    source = "ANRWatchdog",
+                                    summary = entry.summary,
+                                    extraDetails = entry.details
+                                )
+                            }
+                            while (!pong.get() && !Thread.currentThread().isInterrupted) {
+                                Thread.sleep(1_000L)
+                            }
+                        }
+                    } catch (_: InterruptedException) {
+                        break
+                    } catch (err: Throwable) {
+                        if (err is VirtualMachineError) throw err
+                    }
+                }
+            }, "cfe-anr-watchdog").apply {
+                isDaemon = true
+                priority = Thread.MIN_PRIORITY
+            }
+            runCatching { thread.start() }
+        }
+
+        private fun writeDiagnosticSync(
+            appCtx: Context,
+            fileName: String,
+            body: String,
+            entry: DeveloperLogEntry
+        ) {
+            val candidateDirs = listOfNotNull(
+                runCatching {
+                    @Suppress("DEPRECATION")
+                    File(
+                        Environment.getExternalStorageDirectory(),
+                        "${AppStorageLayout.ROOT_FOLDER_NAME}/${AppStorageLayout.SUBDIR_LOGS}"
+                    )
+                }.getOrNull(),
+                runCatching {
+                    appCtx.getExternalFilesDir(AppStorageLayout.SUBDIR_LOGS)
+                }.getOrNull(),
+                runCatching {
+                    File(appCtx.filesDir, AppStorageLayout.SUBDIR_LOGS)
+                }.getOrNull()
+            )
+            candidateDirs.forEach { dir ->
+                runCatching {
+                    if (!dir.exists()) dir.mkdirs()
+                    File(dir, fileName).writeText(body, Charsets.UTF_8)
+                    val existing = readEntriesFromDir(dir)
+                    val updated = (listOf(entry) + existing).take(MAX_ENTRIES)
+                    writeEntriesJsonAtomic(dir, updated)
+                }
             }
         }
 

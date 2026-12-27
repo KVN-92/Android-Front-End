@@ -23,10 +23,15 @@ import com.kvn92.androidfrontend.data.model.GameItem
 import com.kvn92.androidfrontend.data.model.LauncherHub
 import com.kvn92.androidfrontend.data.model.SearchResultItem
 import com.kvn92.androidfrontend.data.remote.impl.BuiltInConsoleCatalog
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -69,10 +74,6 @@ class CompanionViewModel(
     private val _awakeOverrideSessionStartMs = MutableStateFlow<Long?>(null)
     private val _manualSleepSessionStartMs = MutableStateFlow<Long?>(null)
     private val _searchResults = MutableStateFlow<List<SearchResultItem>>(emptyList())
-
-    private var cachedConsoles: List<ConsoleInfo> = emptyList()
-    private var cachedGames: List<GameItem> = emptyList()
-    private var cachedApps: List<InstalledAppInfo> = emptyList()
 
     private val coreFlow = combine(
         coordinator.activeHub,
@@ -137,6 +138,55 @@ class CompanionViewModel(
         initialValue = CompanionUiState()
     )
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun observeLazySearchResults() {
+        viewModelScope.launch {
+            coordinator.isSearchOverlayOpen
+                .flatMapLatest { isOpen ->
+                    if (!isOpen) {
+                        flowOf(emptyList())
+                    } else {
+                        combine(
+                            coordinator.searchQuery,
+                            consoleDao.observeAll(),
+                            gameDao.observeLocalOnly(),
+                            gameDao.observeCloudForRomm(),
+                            shortcutDao.observeAppShortcuts()
+                        ) { query, consoleRows, localRows, cloudRows, shortcutRows ->
+                            val consoles = consoleRows.map { it.toModel() }
+                            val localGames = localRows.map { it.toModel() }
+                            val cloudGames = cloudRows.map { it.toModel() }
+                            val allGames = localGames + cloudGames
+                            val apps = shortcutRows.map { shortcut ->
+                                InstalledAppInfo(
+                                    shortcut = shortcut.toModel(),
+                                    icon = null,
+                                    banner = null
+                                )
+                            }
+                            val (localConsoles, _) = LibraryQueryEngine.filterLocalLibrary(
+                                consoles = consoles,
+                                games = allGames,
+                                catalogConsolesById = catalogConsolesById
+                            )
+                            LibraryQueryEngine.searchAll(
+                                query = query,
+                                consoles = localConsoles,
+                                games = allGames,
+                                apps = apps
+                            )
+                        }.flowOn(Dispatchers.Default)
+                    }
+                }
+                .collect { results ->
+                    _searchResults.value = results
+                    if (coordinator.isSearchOverlayOpen.value) {
+                        coordinator.updateVisibleSearchResults(results)
+                    }
+                }
+        }
+    }
+
     init {
         viewModelScope.launch {
             preferencesDataSource.preferencesFlow.collect { prefs ->
@@ -144,35 +194,7 @@ class CompanionViewModel(
                 _reduceMotion.value = prefs.reduceMotion
             }
         }
-        viewModelScope.launch {
-            consoleDao.observeAll().collect { rows ->
-                cachedConsoles = rows.map { it.toModel() }
-                recomputeSearch(coordinator.searchQuery.value)
-            }
-        }
-        viewModelScope.launch {
-            gameDao.observeAll().collect { rows ->
-                cachedGames = rows.map { it.toModel() }
-                recomputeSearch(coordinator.searchQuery.value)
-            }
-        }
-        viewModelScope.launch {
-            shortcutDao.observeAppShortcuts().collect { shortcuts ->
-                cachedApps = shortcuts.map { shortcut ->
-                    InstalledAppInfo(
-                        shortcut = shortcut.toModel(),
-                        icon = null,
-                        banner = null
-                    )
-                }
-                recomputeSearch(coordinator.searchQuery.value)
-            }
-        }
-        viewModelScope.launch {
-            coordinator.searchQuery.collect { query ->
-                recomputeSearch(query)
-            }
-        }
+        observeLazySearchResults()
         viewModelScope.launch {
             coordinator.openSearchRequests.collect {
                 coordinator.openSearchOverlay()
@@ -205,22 +227,6 @@ class CompanionViewModel(
 
     fun openGuideForGameId(gameId: String) {
         coordinator.postMessage("Offline guide reader will return in the Companion revamp.")
-    }
-
-    private fun recomputeSearch(query: String) {
-        val (localConsoles, _) = LibraryQueryEngine.filterLocalLibrary(
-            consoles = cachedConsoles,
-            games = cachedGames,
-            catalogConsolesById = catalogConsolesById
-        )
-        val results = LibraryQueryEngine.searchAll(
-            query = query,
-            consoles = localConsoles,
-            games = cachedGames,
-            apps = cachedApps
-        )
-        _searchResults.value = results
-        coordinator.updateVisibleSearchResults(results)
     }
 
     private data class CoreSlice(

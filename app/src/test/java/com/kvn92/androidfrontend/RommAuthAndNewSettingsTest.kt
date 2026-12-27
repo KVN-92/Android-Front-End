@@ -6,8 +6,15 @@ import com.kvn92.androidfrontend.core.system.BackupPreferencesSnapshot
 import com.kvn92.androidfrontend.core.system.ChangelogParser
 import com.kvn92.androidfrontend.core.system.LauncherBackupCodec
 import com.kvn92.androidfrontend.core.system.LauncherBackupPayload
+import com.kvn92.androidfrontend.core.system.LibraryQueryEngine
 import com.kvn92.androidfrontend.data.model.AnimatedBackgroundStyle
+import com.kvn92.androidfrontend.data.model.BuiltInLibraryFolderKind
 import com.kvn92.androidfrontend.data.model.ButtonGlyphStyle
+import com.kvn92.androidfrontend.data.model.ConsoleInfo
+import com.kvn92.androidfrontend.data.model.GameCollection
+import com.kvn92.androidfrontend.data.model.GameItem
+import com.kvn92.androidfrontend.data.model.GameStorageSource
+import com.kvn92.androidfrontend.data.model.LibraryDeckItem
 import com.kvn92.androidfrontend.data.model.RommAuthMode
 import com.kvn92.androidfrontend.data.remote.RommAuthHelper
 import com.kvn92.androidfrontend.ui.components.ControllerGlyphSpecResolver
@@ -15,6 +22,7 @@ import com.kvn92.androidfrontend.ui.components.CoverFlowDeckMath
 import com.kvn92.androidfrontend.ui.components.GlyphVectorIcon
 import com.kvn92.androidfrontend.ui.components.PhysicalGlyphShape
 import com.kvn92.androidfrontend.ui.components.desaturateColor
+import com.kvn92.androidfrontend.viewmodel.LibraryPreviewCoverHelper
 import com.kvn92.androidfrontend.viewmodel.RommLoginNavigator
 import com.kvn92.androidfrontend.viewmodel.RommLoginSlot
 import org.junit.Assert.assertEquals
@@ -374,5 +382,157 @@ class RommAuthAndNewSettingsTest {
         assertEquals(source.green, full.green, 0.005f)
         assertEquals(source.blue, full.blue, 0.005f)
         assertEquals(source.alpha, full.alpha, 0.005f)
+    }
+
+    @Test
+    fun localOnlyFilterAndPreviewCoverOrderingExcludeCloudHiddenAndSortArticles() {
+        val snes = ConsoleInfo(
+            id = "snes",
+            name = "Super Nintendo",
+            shortName = "SNES",
+            releaseYear = 1990,
+            manufacturer = "Nintendo",
+            bio = "16-bit"
+        )
+        val gba = ConsoleInfo(
+            id = "gba",
+            name = "Game Boy Advance",
+            shortName = "GBA",
+            releaseYear = 2001,
+            manufacturer = "Nintendo",
+            bio = "Handheld"
+        )
+        val games = listOf(
+            GameItem(
+                id = "s1",
+                consoleId = "snes",
+                title = "The Legend of Zelda",
+                romUri = "file:///roms/snes/zelda.sfc",
+                boxArtUrl = "file:///art/zelda.png",
+                isFavorite = true,
+                lastPlayedEpochMs = 5000L,
+                storageSource = GameStorageSource.INTERNAL
+            ),
+            GameItem(
+                id = "s2",
+                consoleId = "snes",
+                title = "Chrono Trigger",
+                romUri = "file:///roms/snes/chrono.sfc",
+                boxArtUrl = "file:///art/chrono.png",
+                lastPlayedEpochMs = 3000L,
+                storageSource = GameStorageSource.INTERNAL
+            ),
+            GameItem(
+                id = "s_hidden",
+                consoleId = "snes",
+                title = "Aardvark Hidden",
+                romUri = "file:///roms/snes/hidden.sfc",
+                boxArtUrl = "file:///art/hidden.png",
+                isHidden = true,
+                storageSource = GameStorageSource.INTERNAL
+            ),
+            GameItem(
+                id = "s_noart",
+                consoleId = "snes",
+                title = "Alpha No Art",
+                romUri = "file:///roms/snes/alpha.sfc",
+                boxArtUrl = "  ",
+                storageSource = GameStorageSource.INTERNAL
+            ),
+            GameItem(
+                id = "g1",
+                consoleId = "gba",
+                title = "Advance Wars",
+                romUri = "file:///roms/gba/aw.gba",
+                boxArtUrl = "file:///art/aw.png",
+                isFavorite = true,
+                lastPlayedEpochMs = 4000L,
+                storageSource = GameStorageSource.SECONDARY
+            ),
+            GameItem(
+                id = "cloud_uri",
+                consoleId = "snes",
+                title = "Cloud Rom By Uri",
+                romUri = "romm://99/cloud.sfc",
+                boxArtUrl = "https://romm.local/cover.png",
+                storageSource = GameStorageSource.INTERNAL
+            ),
+            GameItem(
+                id = "cloud_src",
+                consoleId = "gba",
+                title = "Cloud Rom By Source",
+                romUri = null,
+                boxArtUrl = "https://romm.local/cover2.png",
+                storageSource = GameStorageSource.CLOUD
+            )
+        )
+
+        val (localConsoles, localGames) = LibraryQueryEngine.filterLocalLibrary(
+            consoles = listOf(snes, gba),
+            games = games,
+            catalogConsolesById = mapOf("snes" to snes, "gba" to gba)
+        )
+        assertEquals(2, localConsoles.size)
+        assertEquals(4, localConsoles.first { it.id == "snes" }.gameCount)
+        assertEquals(1, localConsoles.first { it.id == "gba" }.gameCount)
+        assertFalse(localGames.any { it.id == "cloud_uri" || it.id == "cloud_src" })
+
+        val collection = GameCollection(
+            id = "col_fav",
+            name = "My Picks",
+            isPinnedToHome = true,
+            createdAtEpochMs = 1L,
+            itemKeys = listOf("game:s1", "game:g1", "game:s_hidden")
+        )
+        val deckItems = listOf(
+            LibraryDeckItem.BuiltInFolder(BuiltInLibraryFolderKind.ALL, gameCount = localGames.size),
+            LibraryDeckItem.BuiltInFolder(BuiltInLibraryFolderKind.FAVOURITES, gameCount = 2),
+            LibraryDeckItem.BuiltInFolder(BuiltInLibraryFolderKind.RECENT, gameCount = 3),
+            LibraryDeckItem.CustomCollectionFolder(collection, gameCount = 2),
+            LibraryDeckItem.ConsoleDeck(snes),
+            LibraryDeckItem.ConsoleDeck(gba)
+        )
+
+        val previews = LibraryPreviewCoverHelper.buildPreviewCoverUrls(
+            deckItems = deckItems,
+            games = localGames,
+            limitPerDeck = 20
+        )
+
+        // Leading "The " is ignored by AlphabetIndex.sortTitleKey -> Advance Wars, Chrono Trigger, The Legend of Zelda
+        assertEquals(
+            listOf("file:///art/aw.png", "file:///art/chrono.png", "file:///art/zelda.png"),
+            previews["builtin:${BuiltInLibraryFolderKind.ALL.smartType.id}"]
+        )
+        assertEquals(
+            listOf("file:///art/aw.png", "file:///art/zelda.png"),
+            previews["builtin:${BuiltInLibraryFolderKind.FAVOURITES.smartType.id}"]
+        )
+        assertEquals(
+            listOf("file:///art/aw.png", "file:///art/chrono.png", "file:///art/zelda.png"),
+            previews["builtin:${BuiltInLibraryFolderKind.RECENT.smartType.id}"]
+        )
+        assertEquals(
+            listOf("file:///art/aw.png", "file:///art/zelda.png"),
+            previews["collection:col_fav"]
+        )
+        assertEquals(
+            listOf("file:///art/chrono.png", "file:///art/zelda.png"),
+            previews["console:snes"]
+        )
+        assertEquals(
+            listOf("file:///art/aw.png"),
+            previews["console:gba"]
+        )
+
+        val limited = LibraryPreviewCoverHelper.buildPreviewCoverUrls(
+            deckItems = listOf(LibraryDeckItem.BuiltInFolder(BuiltInLibraryFolderKind.ALL, gameCount = 3)),
+            games = localGames,
+            limitPerDeck = 2
+        )
+        assertEquals(
+            listOf("file:///art/aw.png", "file:///art/chrono.png"),
+            limited["builtin:${BuiltInLibraryFolderKind.ALL.smartType.id}"]
+        )
     }
 }

@@ -70,6 +70,7 @@ import com.kvn92.androidfrontend.ui.components.LaunchErrorAction
 import com.kvn92.androidfrontend.ui.components.NonRaLaunchGuardrail
 import com.kvn92.androidfrontend.ui.components.NonRaLaunchWarningState
 import com.kvn92.androidfrontend.ui.components.NonRaWarningAction
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -79,6 +80,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.InputStream
@@ -175,15 +177,24 @@ class LibraryViewModel(
 
     private val catalogConsolesById: Map<String, ConsoleInfo> =
         consoleCatalog.allSpecs().associate { it.info.id to it.info }
+    @Volatile
     private var allGames: List<GameItem> = emptyList()
+    @Volatile
     private var allProfiles: List<EmulatorProfile> = emptyList()
     private var allInstalledApps: List<InstalledAppInfo> = emptyList()
+    @Volatile
     private var latestDefaultAppLaunchScreen: AppLaunchScreen = AppLaunchScreen.TOP_PRIMARY
+    @Volatile
     private var latestReduceMotion: Boolean = false
+    @Volatile
     private var latestOptimizationMode: EmulatorOptimizationMode = EmulatorOptimizationMode.RETRO_ACHIEVEMENTS
+    @Volatile
     private var latestSkippedNonRaWarningGameIds: Set<String> = emptySet()
+    @Volatile
     private var latestObtainiumByPackage: Map<String, ObtainiumPackEntry> = emptyMap()
+    @Volatile
     private var latestRaTrackedGameIds: Set<String> = emptySet()
+    @Volatile
     private var latestMasteredGameIds: Set<String> = emptySet()
     private var latestVerificationResults: Map<String, RomRaVerificationResult> = emptyMap()
     private var didAutoSelectInitialLanding: Boolean = false
@@ -237,7 +248,7 @@ class LibraryViewModel(
         viewModelScope.launch {
             combine(
                 consoleDao.observeAll(),
-                gameDao.observeAll(),
+                gameDao.observeLocalOnly(),
                 preferencesDataSource.preferencesFlow,
                 emulatorProfileDao.observeAll(),
                 collectionsFlow,
@@ -248,19 +259,12 @@ class LibraryViewModel(
                 @Suppress("UNCHECKED_CAST")
                 val dbGames = values[1] as List<com.kvn92.androidfrontend.data.local.entity.GameEntity>
                 val prefs = values[2] as com.kvn92.androidfrontend.data.local.LauncherPreferences
-                latestDefaultAppLaunchScreen = prefs.defaultAppLaunchScreen
-                latestReduceMotion = prefs.reduceMotion
-                latestOptimizationMode = prefs.emulatorOptimizationMode
-                latestSkippedNonRaWarningGameIds = prefs.skippedNonRaWarningGameIds()
-                latestObtainiumByPackage = ObtainiumPackParser
-                    .parsePackJson(prefs.obtainiumPackSnapshotJson)
-                    .associateBy { it.packageId.lowercase() }
                 @Suppress("UNCHECKED_CAST")
                 val profiles = values[3] as List<com.kvn92.androidfrontend.data.local.entity.EmulatorProfileEntity>
                 @Suppress("UNCHECKED_CAST")
                 val collections = values[4] as List<GameCollection>
 
-                allProfiles = profiles.map { it.toModel() }
+                val mappedProfiles = profiles.map { it.toModel() }
                 val rawConsoles = dbConsoles.map { it.toModel() }
                 val rawGames = dbGames.map { it.toModel() }
                 val (consoles, games) = LibraryQueryEngine.filterLocalLibrary(
@@ -269,12 +273,9 @@ class LibraryViewModel(
                     catalogConsolesById = catalogConsolesById
                 )
                 val hasScanned = consoles.isNotEmpty() || games.isNotEmpty()
-
-                allGames = games
                 val continuePlaying = LibraryQueryEngine.resolveContinuePlaying(games, maxItems = 4)
                 val raTrackedIds = computeRaTrackedIds(games)
-                latestRaTrackedGameIds = raTrackedIds
-                latestMasteredGameIds = computeMasteredGameIds(games)
+                val masteredIds = computeMasteredGameIds(games)
                 val smartCounts = SmartCollectionType.entries.associateWith { type ->
                     LibraryQueryEngine.resolveSmartCollection(type, games).size
                 }
@@ -286,127 +287,146 @@ class LibraryViewModel(
                     showRecent = prefs.showLibraryRecentFolder,
                     showFavourites = prefs.showLibraryFavouritesFolder
                 )
-                val gamesByConsole = games.groupBy { it.consoleId }
-                val previewCoverUrls = buildMap<String, List<String>> {
-                    deckItems.forEach { deck ->
-                        val deckGames = when (deck) {
-                            is LibraryDeckItem.ConsoleDeck -> gamesByConsole[deck.console.id].orEmpty()
-                            is LibraryDeckItem.BuiltInFolder -> LibraryQueryEngine.resolveSmartCollection(deck.kind.smartType, games)
-                            is LibraryDeckItem.CustomCollectionFolder -> {
-                                val keySet = deck.collection.itemKeys.toHashSet()
-                                games.filter { "game:${it.id}" in keySet }
-                            }
-                        }
-                        val urls = deckGames.asSequence()
-                            .sortedWith(
-                                compareBy<GameItem> { AlphabetIndex.sortTitleKey(it.displayTitle) }
-                                    .thenBy { it.displayTitle.lowercase() }
-                            )
-                            .mapNotNull { it.boxArtUrl?.takeIf(String::isNotBlank) }
-                            .take(GamesGridLayoutMath.ITEMS_PER_PAGE)
-                            .toList()
-                        if (urls.isNotEmpty()) {
-                            put(deck.id, urls)
-                        }
+                val previewCoverUrls = LibraryPreviewCoverHelper.buildPreviewCoverUrls(deckItems, games)
+                val skippedNonRaIds = prefs.skippedNonRaWarningGameIds()
+                val obtainiumByPackage = ObtainiumPackParser
+                    .parsePackJson(prefs.obtainiumPackSnapshotJson)
+                    .associateBy { it.packageId.lowercase() }
+                val effectiveRomFolderUri = appStorageManager.resolveEffectiveRomFolderUri(prefs.romRootFolderUri)
+
+                LibraryCatalogSnapshot(
+                    consoles = consoles,
+                    games = games,
+                    profiles = mappedProfiles,
+                    collections = collections,
+                    prefs = prefs,
+                    hasScanned = hasScanned,
+                    continuePlaying = continuePlaying,
+                    raTrackedIds = raTrackedIds,
+                    masteredIds = masteredIds,
+                    smartCounts = smartCounts,
+                    deckItems = deckItems,
+                    previewCoverUrls = previewCoverUrls,
+                    obtainiumByPackage = obtainiumByPackage,
+                    skippedNonRaIds = skippedNonRaIds,
+                    effectiveRomFolderUri = effectiveRomFolderUri
+                )
+            }
+                .flowOn(Dispatchers.Default)
+                .collect { snap ->
+                    latestDefaultAppLaunchScreen = snap.prefs.defaultAppLaunchScreen
+                    latestReduceMotion = snap.prefs.reduceMotion
+                    latestOptimizationMode = snap.prefs.emulatorOptimizationMode
+                    latestSkippedNonRaWarningGameIds = snap.skippedNonRaIds
+                    latestObtainiumByPackage = snap.obtainiumByPackage
+                    allProfiles = snap.profiles
+                    allGames = snap.games
+                    latestRaTrackedGameIds = snap.raTrackedIds
+                    latestMasteredGameIds = snap.masteredIds
+
+                    val consoles = snap.consoles
+                    val games = snap.games
+                    val collections = snap.collections
+                    val deckItems = snap.deckItems
+
+                    val current = _uiState.value
+                    val normalizedFilter = if (current.filterOption in LibraryFilterOption.LOCAL_LIBRARY_OPTIONS) {
+                        current.filterOption
+                    } else {
+                        LibraryFilterOption.ALL
+                    }
+                    val selectedConsole = consoles.firstOrNull { it.id == current.selectedConsole?.id }
+                    val selectedCustom = collections.firstOrNull { it.id == current.selectedCustomCollection?.id }
+                    val managedTarget = current.manageCollectionTarget?.let { t ->
+                        collections.firstOrNull { it.id == t.id }
+                    }
+                    val menuGame = current.actionMenuGame?.let { g -> games.firstOrNull { it.id == g.id } ?: g }
+                    val (detailGames, detailApps) = if (current.isInDetailView) {
+                        computeDetailItems(
+                            selectedConsole = selectedConsole,
+                            selectedSmart = current.selectedSmartCollection,
+                            selectedCustom = selectedCustom,
+                            games = games,
+                            sort = current.sortOption,
+                            filter = normalizedFilter
+                        )
+                    } else {
+                        emptyList<GameItem>() to emptyList()
+                    }
+                    val totalDetail = detailGames.size + detailApps.size
+                    val topCount = if (current.isInDetailView) totalDetail else deckItems.size
+                    val safeIndex = if (topCount > 0) current.focusedIndex.coerceIn(0, topCount - 1) else 0
+                    val safeSavedDeckIdx = if (deckItems.isNotEmpty()) {
+                        current.savedConsoleDeckIndex.coerceIn(0, deckItems.lastIndex)
+                    } else {
+                        0
+                    }
+                    val safeContinueIdx = if (snap.continuePlaying.isNotEmpty()) {
+                        current.focusedContinueIndex.coerceIn(0, snap.continuePlaying.lastIndex)
+                    } else {
+                        0
+                    }
+                    val collectionsStripSize = 1 + SmartCollectionType.entries.size + collections.size + 1
+                    val safeColIdx = if (collectionsStripSize > 0) {
+                        current.focusedCollectionIndex.coerceIn(0, collectionsStripSize - 1)
+                    } else {
+                        0
+                    }
+                    if (!didAutoSelectInitialLanding && (deckItems.isNotEmpty() || games.isNotEmpty())) {
+                        didAutoSelectInitialLanding = true
+                    }
+                    val nextLandingSection = LibraryLandingSection.CONSOLE_DECKS
+                    val (menuEmuOptions, menuCores) = buildMenuEmulatorOptions(menuGame)
+                    val updatedAlphabetBar = if (current.isInDetailView) {
+                        buildDetailAlphabetBar(
+                            games = detailGames,
+                            apps = detailApps,
+                            focusedIndex = safeIndex,
+                            sort = current.sortOption,
+                            isBarFocused = current.alphabetBar.isFocused &&
+                                menuGame == null &&
+                                current.discPickerGame == null &&
+                                !current.showCreateCollectionDialog &&
+                                managedTarget == null,
+                            pulseToken = current.alphabetBar.jumpPulseToken
+                        )
+                    } else {
+                        AlphabetBarState()
+                    }
+
+                    _uiState.value = current.copy(
+                        consoles = consoles,
+                        deckItems = deckItems,
+                        continuePlayingGames = snap.continuePlaying,
+                        selectedConsole = selectedConsole,
+                        selectedCustomCollection = selectedCustom,
+                        manageCollectionTarget = managedTarget,
+                        collections = collections,
+                        smartCollectionCounts = snap.smartCounts,
+                        gamesInConsole = detailGames,
+                        collectionApps = detailApps,
+                        raTrackedGameIds = snap.raTrackedIds,
+                        filterOption = normalizedFilter,
+                        landingSection = nextLandingSection,
+                        focusedContinueIndex = safeContinueIdx,
+                        savedConsoleDeckIndex = safeSavedDeckIdx,
+                        topSectionRow = 1,
+                        focusedIndex = safeIndex,
+                        focusedCollectionIndex = safeColIdx,
+                        columns = ConsoleDecksLayoutMath.COLUMNS,
+                        layoutDensity = snap.prefs.layoutDensity,
+                        romRootFolderUri = snap.effectiveRomFolderUri,
+                        hasScannedLibrary = snap.hasScanned,
+                        actionMenuGame = menuGame,
+                        availableEmulatorOptionsForMenu = menuEmuOptions,
+                        availableRetroArchCoresForMenu = menuCores,
+                        alphabetBar = updatedAlphabetBar,
+                        previewCoverUrlsByDeckId = snap.previewCoverUrls
+                    )
+                    if (coordinator.activeHub.value == LauncherHub.LIBRARY) {
+                        publishCurrentFocus()
                     }
                 }
-
-                val current = _uiState.value
-                val normalizedFilter = if (current.filterOption in LibraryFilterOption.LOCAL_LIBRARY_OPTIONS) {
-                    current.filterOption
-                } else {
-                    LibraryFilterOption.ALL
-                }
-                val selectedConsole = consoles.firstOrNull { it.id == current.selectedConsole?.id }
-                val selectedCustom = collections.firstOrNull { it.id == current.selectedCustomCollection?.id }
-                val managedTarget = current.manageCollectionTarget?.let { t ->
-                    collections.firstOrNull { it.id == t.id }
-                }
-                val menuGame = current.actionMenuGame?.let { g -> games.firstOrNull { it.id == g.id } ?: g }
-                val (detailGames, detailApps) = computeDetailItems(
-                    selectedConsole = selectedConsole,
-                    selectedSmart = current.selectedSmartCollection,
-                    selectedCustom = selectedCustom,
-                    games = games,
-                    sort = current.sortOption,
-                    filter = normalizedFilter
-                )
-                val totalDetail = detailGames.size + detailApps.size
-                val topCount = if (current.isInDetailView) totalDetail else deckItems.size
-                val safeIndex = if (topCount > 0) current.focusedIndex.coerceIn(0, topCount - 1) else 0
-                val safeSavedDeckIdx = if (deckItems.isNotEmpty()) {
-                    current.savedConsoleDeckIndex.coerceIn(0, deckItems.lastIndex)
-                } else {
-                    0
-                }
-                val safeContinueIdx = if (continuePlaying.isNotEmpty()) {
-                    current.focusedContinueIndex.coerceIn(0, continuePlaying.lastIndex)
-                } else {
-                    0
-                }
-                val collectionsStripSize = 1 + SmartCollectionType.entries.size + collections.size + 1
-                val safeColIdx = if (collectionsStripSize > 0) {
-                    current.focusedCollectionIndex.coerceIn(0, collectionsStripSize - 1)
-                } else {
-                    0
-                }
-                if (!didAutoSelectInitialLanding && (deckItems.isNotEmpty() || games.isNotEmpty())) {
-                    didAutoSelectInitialLanding = true
-                }
-                val nextLandingSection = LibraryLandingSection.CONSOLE_DECKS
-                val (menuEmuOptions, menuCores) = buildMenuEmulatorOptions(menuGame)
-                val updatedAlphabetBar = if (current.isInDetailView) {
-                    buildDetailAlphabetBar(
-                        games = detailGames,
-                        apps = detailApps,
-                        focusedIndex = safeIndex,
-                        sort = current.sortOption,
-                        isBarFocused = current.alphabetBar.isFocused &&
-                            menuGame == null &&
-                            current.discPickerGame == null &&
-                            !current.showCreateCollectionDialog &&
-                            managedTarget == null,
-                        pulseToken = current.alphabetBar.jumpPulseToken
-                    )
-                } else {
-                    AlphabetBarState()
-                }
-
-                current.copy(
-                    consoles = consoles,
-                    deckItems = deckItems,
-                    continuePlayingGames = continuePlaying,
-                    selectedConsole = selectedConsole,
-                    selectedCustomCollection = selectedCustom,
-                    manageCollectionTarget = managedTarget,
-                    collections = collections,
-                    smartCollectionCounts = smartCounts,
-                    gamesInConsole = detailGames,
-                    collectionApps = detailApps,
-                    raTrackedGameIds = raTrackedIds,
-                    filterOption = normalizedFilter,
-                    landingSection = nextLandingSection,
-                    focusedContinueIndex = safeContinueIdx,
-                    savedConsoleDeckIndex = safeSavedDeckIdx,
-                    topSectionRow = 1,
-                    focusedIndex = safeIndex,
-                    focusedCollectionIndex = safeColIdx,
-                    columns = ConsoleDecksLayoutMath.COLUMNS,
-                    layoutDensity = prefs.layoutDensity,
-                    romRootFolderUri = appStorageManager.resolveEffectiveRomFolderUri(prefs.romRootFolderUri),
-                    hasScannedLibrary = hasScanned,
-                    actionMenuGame = menuGame,
-                    availableEmulatorOptionsForMenu = menuEmuOptions,
-                    availableRetroArchCoresForMenu = menuCores,
-                    alphabetBar = updatedAlphabetBar,
-                    previewCoverUrlsByDeckId = previewCoverUrls
-                )
-            }.collect { updated ->
-                _uiState.value = updated
-                if (coordinator.activeHub.value == LauncherHub.LIBRARY) {
-                    publishCurrentFocus()
-                }
-            }
         }
 
         viewModelScope.launch {
@@ -3033,3 +3053,99 @@ class LibraryViewModel(
             .toSet()
     }
 }
+
+private data class LibraryCatalogSnapshot(
+    val consoles: List<ConsoleInfo>,
+    val games: List<GameItem>,
+    val profiles: List<EmulatorProfile>,
+    val collections: List<GameCollection>,
+    val prefs: com.kvn92.androidfrontend.data.local.LauncherPreferences,
+    val hasScanned: Boolean,
+    val continuePlaying: List<GameItem>,
+    val raTrackedIds: Set<String>,
+    val masteredIds: Set<String>,
+    val smartCounts: Map<SmartCollectionType, Int>,
+    val deckItems: List<LibraryDeckItem>,
+    val previewCoverUrls: Map<String, List<String>>,
+    val obtainiumByPackage: Map<String, ObtainiumPackEntry>,
+    val skippedNonRaIds: Set<String>,
+    val effectiveRomFolderUri: String?
+)
+
+internal object LibraryPreviewCoverHelper {
+    fun buildPreviewCoverUrls(
+        deckItems: List<LibraryDeckItem>,
+        games: List<GameItem>,
+        limitPerDeck: Int = GamesGridLayoutMath.ITEMS_PER_PAGE
+    ): Map<String, List<String>> {
+        if (deckItems.isEmpty() || games.isEmpty() || limitPerDeck <= 0) return emptyMap()
+        // Pre-sort visible local games with artwork once in O(N log N) total instead of re-sorting per deck.
+        val sortedWithArt = games.asSequence()
+            .filter { !it.isHidden && !it.boxArtUrl.isNullOrBlank() }
+            .map { game ->
+                Triple(
+                    AlphabetIndex.sortTitleKey(game.displayTitle),
+                    game.displayTitle.lowercase(),
+                    game
+                )
+            }
+            .sortedWith(compareBy<Triple<String, String, GameItem>> { it.first }.thenBy { it.second })
+            .map { it.third }
+            .toList()
+        if (sortedWithArt.isEmpty()) return emptyMap()
+
+        val byConsole = sortedWithArt.groupBy { it.consoleId }
+        val recentIds by lazy {
+            LibraryQueryEngine.resolveSmartCollection(SmartCollectionType.RECENTLY_PLAYED, games)
+                .mapTo(HashSet()) { it.id }
+        }
+        return buildMap {
+            for (deck in deckItems) {
+                val urls = when (deck) {
+                    is LibraryDeckItem.ConsoleDeck -> byConsole[deck.console.id].orEmpty()
+                        .asSequence()
+                        .mapNotNull { it.boxArtUrl }
+                        .take(limitPerDeck)
+                        .toList()
+                    is LibraryDeckItem.BuiltInFolder -> when (deck.kind.smartType) {
+                        SmartCollectionType.ALL_GAMES -> sortedWithArt.asSequence()
+                            .mapNotNull { it.boxArtUrl }
+                            .take(limitPerDeck)
+                            .toList()
+                        SmartCollectionType.ALL_FAVORITES -> sortedWithArt.asSequence()
+                            .filter { it.isFavorite }
+                            .mapNotNull { it.boxArtUrl }
+                            .take(limitPerDeck)
+                            .toList()
+                        SmartCollectionType.RECENTLY_PLAYED -> sortedWithArt.asSequence()
+                            .filter { it.id in recentIds }
+                            .mapNotNull { it.boxArtUrl }
+                            .take(limitPerDeck)
+                            .toList()
+                        else -> {
+                            val ids = LibraryQueryEngine.resolveSmartCollection(deck.kind.smartType, games)
+                                .mapTo(HashSet()) { it.id }
+                            sortedWithArt.asSequence()
+                                .filter { it.id in ids }
+                                .mapNotNull { it.boxArtUrl }
+                                .take(limitPerDeck)
+                                .toList()
+                        }
+                    }
+                    is LibraryDeckItem.CustomCollectionFolder -> {
+                        val keySet = deck.collection.itemKeys.toHashSet()
+                        sortedWithArt.asSequence()
+                            .filter { "game:${it.id}" in keySet }
+                            .mapNotNull { it.boxArtUrl }
+                            .take(limitPerDeck)
+                            .toList()
+                    }
+                }
+                if (urls.isNotEmpty()) {
+                    put(deck.id, urls)
+                }
+            }
+        }
+    }
+}
+

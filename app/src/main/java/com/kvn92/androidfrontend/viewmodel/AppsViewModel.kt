@@ -28,6 +28,7 @@ import com.kvn92.androidfrontend.data.model.LauncherHub
 import com.kvn92.androidfrontend.data.model.LayoutDensityPreset
 import com.kvn92.androidfrontend.data.model.PreferredAppScreen
 import com.kvn92.androidfrontend.data.model.buildAppQuickDrawerRows
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -119,6 +120,7 @@ class AppsViewModel(
         .mapTo(HashSet()) { it.lowercase() }
     private val _uiState = MutableStateFlow(AppsUiState())
     val uiState: StateFlow<AppsUiState> = _uiState.asStateFlow()
+    private var refreshJob: Job? = null
 
     init {
         coordinator.registerHandler(LauncherHub.APPS, this)
@@ -234,7 +236,8 @@ class AppsViewModel(
     }
 
     fun refreshInstalledApps() {
-        viewModelScope.launch {
+        if (refreshJob?.isActive == true) return
+        refreshJob = viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
             val existingShortcuts = shortcutDao.observeAppShortcuts().first()
             val recentMap = existingShortcuts

@@ -619,9 +619,11 @@ class AppStorageManager(
     }
 
     private fun defaultSubdir(name: String): File? {
-        if (!hasAllFilesAccess() || !ensureAppFoldersCreated()) return null
+        if (!hasAllFilesAccess()) return null
         val dir = File(appRootDir(), name)
-        if (!dir.exists()) dir.mkdirs()
+        if (!dir.exists()) {
+            runCatching { dir.mkdirs() }
+        }
         return if (dir.exists() && dir.canWrite()) dir else null
     }
 

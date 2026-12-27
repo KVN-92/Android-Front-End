@@ -9,6 +9,7 @@ import com.kvn92.androidfrontend.core.json.str
 import com.kvn92.androidfrontend.data.local.LauncherPreferencesDataSource
 import com.kvn92.androidfrontend.data.local.dao.ConsoleDao
 import com.kvn92.androidfrontend.data.local.dao.GameDao
+import com.kvn92.androidfrontend.data.local.dao.deleteByIds
 import com.kvn92.androidfrontend.data.local.entity.ConsoleEntity
 import com.kvn92.androidfrontend.data.local.entity.GameEntity
 import com.kvn92.androidfrontend.data.model.DiscEntry
@@ -316,7 +317,7 @@ class SafRomScanner(
                 )
             }
 
-            val existingGames = gameDao.getAllOnce()
+            val existingGames = gameDao.getLocalOnlyOnce()
             val existingById = existingGames.associateBy { it.id }
             val existingByUri = existingGames.filter { !it.romUri.isNullOrBlank() }
                 .associateBy { it.romUri!! }
@@ -469,19 +470,11 @@ class SafRomScanner(
                 }
             }
 
-            // Keep cloud-only RomM entries so local rescans never wipe synced server titles,
-            // without adding built-in cloud-only consoles or counting cloud ROMs in Local Library counts.
-            for (existing in existingGames) {
-                if (existing.romUri?.startsWith("romm://") == true && existing.id !in discoveredGames) {
-                    discoveredGames[existing.id] = existing.copy(
-                        storageSource = GameStorageSource.CLOUD,
-                        isStorageOffline = false
-                    )
-                    if (existing.consoleId.startsWith("romm_") && existing.consoleId !in discoveredConsoles) {
-                        existingConsolesById[existing.consoleId]?.let { existingConsole ->
-                            discoveredConsoles[existing.consoleId] = existingConsole.copy(gameCount = 0)
-                        }
-                    }
+            // Preserve existing custom unmapped `romm_*` consoles (with gameCount = 0)
+            // without reading, cloning, or re-upserting any cloud ROM rows.
+            for (existingConsole in existingConsolesById.values) {
+                if (existingConsole.id.startsWith("romm_") && existingConsole.id !in discoveredConsoles) {
+                    discoveredConsoles[existingConsole.id] = existingConsole.copy(gameCount = 0)
                 }
             }
 
@@ -497,18 +490,22 @@ class SafRomScanner(
                 console.copy(gameCount = localCountsByConsole[id] ?: 0)
             }
 
-            if (discoveredGames.isEmpty()) {
-                gameDao.deleteAll()
-            } else {
-                gameDao.upsertAll(discoveredGames.values.toList())
-                gameDao.deleteNotIn(discoveredGames.keys.toList())
+            val changedOrNewGames = discoveredGames.values.filter { existingById[it.id] != it }
+            val staleLocalGameIds = existingById.keys.filter { it !in discoveredGames }
+            if (changedOrNewGames.isNotEmpty()) {
+                gameDao.upsertAll(changedOrNewGames)
+            }
+            if (staleLocalGameIds.isNotEmpty()) {
+                gameDao.deleteByIds(staleLocalGameIds)
             }
 
-            if (updatedConsoles.isEmpty()) {
-                consoleDao.deleteAll()
-            } else {
-                consoleDao.upsertAll(updatedConsoles.values.toList())
-                consoleDao.deleteNotIn(updatedConsoles.keys.toList())
+            val changedOrNewConsoles = updatedConsoles.values.filter { existingConsolesById[it.id] != it }
+            val staleConsoleIds = existingConsolesById.keys.filter { it !in updatedConsoles }
+            if (changedOrNewConsoles.isNotEmpty()) {
+                consoleDao.upsertAll(changedOrNewConsoles)
+            }
+            if (staleConsoleIds.isNotEmpty()) {
+                consoleDao.deleteByIds(staleConsoleIds)
             }
 
             preferencesDataSource.setLastRomScanEpochMs(System.currentTimeMillis())

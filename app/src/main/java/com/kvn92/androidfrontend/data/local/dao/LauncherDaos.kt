@@ -40,6 +40,49 @@ interface GameDao {
     @Query("SELECT * FROM games ORDER BY lastPlayedEpochMs DESC, title ASC")
     fun observeAll(): Flow<List<GameEntity>>
 
+    @Query(
+        "SELECT * FROM games " +
+            "WHERE (romUri IS NULL OR romUri NOT LIKE 'romm://%') " +
+            "AND storageSource != 'CLOUD' " +
+            "ORDER BY lastPlayedEpochMs DESC, title ASC"
+    )
+    fun observeLocalOnly(): Flow<List<GameEntity>>
+
+    @Query(
+        "SELECT * FROM games " +
+            "WHERE (romUri IS NULL OR romUri NOT LIKE 'romm://%') " +
+            "AND storageSource != 'CLOUD'"
+    )
+    suspend fun getLocalOnlyOnce(): List<GameEntity>
+
+    @Query(
+        "SELECT id, consoleId, title, romUri, boxArtUrl, heroArtUrl, " +
+            "SUBSTR(description, 1, 220) AS description, releaseYear, lastPlayedEpochMs, " +
+            "playTimeMinutes, isFavorite, customTitle, isHidden, overrideEmulatorProfileId, " +
+            "overrideRetroArchCore, discUrisJson, raGameIdOverride, guideUriOverride, " +
+            "guideBookmarkPage, '' AS notes, clearLogoUrl, screenshotUrl, videoUriOverride, " +
+            "storageSource, isStorageOffline, romMd5Hash, developer, publisher, genre, " +
+            "players, rating, playStatus " +
+            "FROM games " +
+            "WHERE (romUri LIKE 'romm://%' OR storageSource = 'CLOUD') AND isHidden = 0"
+    )
+    fun observeCloudForRomm(): Flow<List<GameEntity>>
+
+    @Query(
+        "SELECT COUNT(*) FROM games " +
+            "WHERE isHidden = 0 AND (romUri IS NULL OR romUri NOT LIKE 'romm://%') AND storageSource != 'CLOUD'"
+    )
+    fun observeVisibleLocalCount(): Flow<Int>
+
+    @Query(
+        "SELECT COUNT(*) FROM games " +
+            "WHERE isHidden = 0 AND (romUri LIKE 'romm://%' OR storageSource = 'CLOUD')"
+    )
+    fun observeVisibleCloudCount(): Flow<Int>
+
+    @Query("SELECT * FROM games WHERE id IN (:ids)")
+    suspend fun getByIdsOnce(ids: List<String>): List<GameEntity>
+
     @Query("SELECT * FROM games WHERE consoleId = :consoleId ORDER BY title ASC")
     fun observeByConsole(consoleId: String): Flow<List<GameEntity>>
 
