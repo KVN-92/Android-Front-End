@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [v0.1.0-alpha.37] - 2026-12-27
+
+### Fixed
+- **Root-cause fix for `alpha.34`–`alpha.36` launch crash / black screen (255-slot DEX overflow):** Refactored `PrimaryLauncherSurface` from `259` flat parameter slots (which overflowed Dalvik/DEX's 8-bit `invoke-static/range` argument limit `255` and silently truncated call-site register counts to `3` in release builds, causing Android ART to fail class verification on Frame 1) into remembered `@Immutable` state and action-holder groups (~`20` parameter slots total, cutting lambda constructor slots from `258`/`251` down below `75`).
+- **Permanent bytecode safety guard & startup hardening:** Added `MethodSignatureLimitTest` to inspect every compiled app `.class` method/constructor (including Compose `$default` overloads and restart lambdas) and fail builds if any method approaches the `255`-slot JVM/DEX limit; hardened `DeveloperLogSanitizer` regex redaction against strict ICU engines and guarded `CompanionActivity.resolveCurrentDisplayId()` against detached display contexts.
+
 ## [v0.1.0-alpha.36] - 2026-12-27
 
 ### Fixed

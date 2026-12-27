@@ -182,20 +182,22 @@ object DeveloperLogSanitizer {
     private val RMM_TOKEN_REGEX = Regex("\\brmm_[A-Za-z0-9_-]+")
     private val URL_CREDS_REGEX = Regex("(https?://)([^/@\\s:]+):([^/@\\s]+)@")
     private val KEY_VALUE_SECRET_REGEX = Regex(
-        "(?i)(\"?(?:password|devpassword|ssid|api_key|apiToken|access_token|refresh_token|authorization)\"?\\s*[:=]\\s*\"?)([^\"&\\s,}]+)(\"?)"
+        "(?i)(\"?(?:password|devpassword|ssid|api_key|apiToken|access_token|refresh_token|authorization)\"?\\s*[=:]\\s*\"?)([^\"&\\s,\\}]+)(\"?)"
     )
     private val RA_QUERY_KEY_REGEX = Regex("([?&]y=)[^&\\s]+", RegexOption.IGNORE_CASE)
 
     fun redact(raw: String): String {
         if (raw.isEmpty()) return raw
-        var out = raw
-        out = BEARER_REGEX.replace(out, "Bearer [REDACTED]")
-        out = BASIC_REGEX.replace(out, "Basic [REDACTED]")
-        out = RMM_TOKEN_REGEX.replace(out, "rmm_[REDACTED]")
-        out = URL_CREDS_REGEX.replace(out, "$1[REDACTED]:[REDACTED]@")
-        out = KEY_VALUE_SECRET_REGEX.replace(out, "$1[REDACTED]$3")
-        out = RA_QUERY_KEY_REGEX.replace(out, "$1[REDACTED]")
-        return out
+        return runCatching {
+            var out = raw
+            out = BEARER_REGEX.replace(out, "Bearer [REDACTED]")
+            out = BASIC_REGEX.replace(out, "Basic [REDACTED]")
+            out = RMM_TOKEN_REGEX.replace(out, "rmm_[REDACTED]")
+            out = URL_CREDS_REGEX.replace(out, "$1[REDACTED]:[REDACTED]@")
+            out = KEY_VALUE_SECRET_REGEX.replace(out, "$1[REDACTED]$3")
+            out = RA_QUERY_KEY_REGEX.replace(out, "$1[REDACTED]")
+            out
+        }.getOrDefault(raw)
     }
 }
 

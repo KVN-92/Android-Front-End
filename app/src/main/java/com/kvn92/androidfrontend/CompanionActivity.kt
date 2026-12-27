@@ -172,13 +172,14 @@ class CompanionActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    private fun resolveCurrentDisplayId(): Int =
+    private fun resolveCurrentDisplayId(): Int = runCatching {
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
             display?.displayId ?: Display.DEFAULT_DISPLAY
         } else {
             @Suppress("DEPRECATION")
             windowManager.defaultDisplay?.displayId ?: Display.DEFAULT_DISPLAY
         }
+    }.getOrDefault(Display.DEFAULT_DISPLAY)
 
     @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {

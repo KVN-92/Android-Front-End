@@ -28,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -58,6 +59,7 @@ import com.kvn92.androidfrontend.core.system.SystemStatusSnapshot
 import com.kvn92.androidfrontend.data.model.ActionDrawerTab
 import com.kvn92.androidfrontend.data.model.AppLaunchScreen
 import com.kvn92.androidfrontend.data.model.CompanionTrophyFilter
+import com.kvn92.androidfrontend.data.model.DeveloperLogEntry
 import com.kvn92.androidfrontend.data.model.DiscEntry
 import com.kvn92.androidfrontend.data.model.FloatingPromptMode
 import com.kvn92.androidfrontend.data.model.FloatingPromptOrder
@@ -72,6 +74,7 @@ import com.kvn92.androidfrontend.data.model.LibraryLandingSection
 import com.kvn92.androidfrontend.data.model.LocalArtSlot
 import com.kvn92.androidfrontend.data.model.PreferredAppScreen
 import com.kvn92.androidfrontend.data.model.LibraryDeckItem
+import com.kvn92.androidfrontend.data.model.RommAuthMode
 import com.kvn92.androidfrontend.data.model.ScrapeQueueMode
 import com.kvn92.androidfrontend.data.model.SearchResultItem
 import com.kvn92.androidfrontend.data.model.SettingsPaneFocus
@@ -116,247 +119,317 @@ import com.kvn92.androidfrontend.viewmodel.EmulatorFilterTab
 import com.kvn92.androidfrontend.viewmodel.EmulatorOptionUi
 import com.kvn92.androidfrontend.viewmodel.LibraryUiState
 import com.kvn92.androidfrontend.viewmodel.RetroAchievementsUiState
+import com.kvn92.androidfrontend.viewmodel.RommLoginSlot
 import com.kvn92.androidfrontend.viewmodel.RommUiState
 import com.kvn92.androidfrontend.viewmodel.ServiceLoginFocusSlot
 import com.kvn92.androidfrontend.viewmodel.SettingsCategory
 import com.kvn92.androidfrontend.viewmodel.SettingsRow
 import com.kvn92.androidfrontend.viewmodel.SettingsUiState
 
+@Immutable
+class PrimaryShellState(
+    val activeHub: LauncherHub,
+    val systemStatus: SystemStatusSnapshot,
+    val isQuickPanelOpen: Boolean,
+    val leftBladeTab: LeftBladeTab,
+    val leftBladePageFocusedIndex: Int,
+    val quickPanelFocusedIndex: Int,
+    val whatsNewDigest: ReleaseSummaryDigest?,
+    val whatsNewTab: WhatsNewTab = WhatsNewTab.SUMMARY,
+    val whatsNewHistoryIndex: Int = 0,
+    val whatsNewLightboxIndex: Int? = null,
+    val statusBanner: String?,
+    val controllerActivityPulse: Long = 0L,
+    val isSingleScreenMode: Boolean = true,
+    val isPermissionsChecklistOpen: Boolean = false,
+    val permissionsChecklistIsFirstRun: Boolean = false,
+    val permissionsChecklistFocusedIndex: Int = 0,
+    val launchIgnition: LaunchIgnitionState? = null,
+    val isSearchOverlayOpen: Boolean = false,
+    val searchQuery: String = "",
+    val searchResults: List<SearchResultItem> = emptyList(),
+    val searchOverlayFocusedIndex: Int = 0,
+    val searchKeyboardPulse: Long = 0L,
+    val keyboardState: ConsoleKeyboardState = ConsoleKeyboardState(),
+    val consoleKeyboardController: ConsoleKeyboardController? = null
+)
+
+@Immutable
+class PrimaryShellActions(
+    val onActivatePermission: (LauncherPermissionId) -> Unit = {},
+    val onDismissPermissionsChecklist: () -> Unit = {},
+    val onSearchQueryChange: (String) -> Unit = {},
+    val onSelectSearchResult: (SearchResultItem) -> Unit = {},
+    val onDismissSearchOverlay: () -> Unit = {},
+    val onOpenSearch: () -> Unit = {},
+    val onSelectHub: (LauncherHub) -> Unit,
+    val onSelectLeftBladeTab: (LeftBladeTab) -> Unit,
+    val onOpenQuickPanel: () -> Unit,
+    val onDismissQuickPanel: () -> Unit,
+    val onToggleAppsFilter: () -> Unit,
+    val onSelectWhatsNewTab: (WhatsNewTab) -> Unit = {},
+    val onSelectWhatsNewHistoryIndex: (Int) -> Unit = {},
+    val onOpenWhatsNewLightbox: (Int) -> Unit = {},
+    val onCloseWhatsNewLightbox: () -> Unit = {},
+    val onStepWhatsNewLightbox: (Int) -> Unit = {},
+    val onDismissWhatsNew: () -> Unit,
+    val onOpenWifi: () -> Unit,
+    val onOpenBluetooth: () -> Unit,
+    val onToggleMute: () -> Unit = {},
+    val onToggleAutoBrightness: () -> Unit = {},
+    val onToggleHaptics: () -> Unit = {},
+    val onToggleMenuSounds: () -> Unit = {},
+    val onToggleSwapScreens: () -> Unit = {},
+    val onBrightnessChange: (Float) -> Unit,
+    val onRequestBrightnessPermission: () -> Unit,
+    val onVolumeChange: (Float) -> Unit,
+    val onOpenSystemSettings: () -> Unit,
+    val onFloatingPromptAction: (String) -> Unit = {},
+    val whatsNewScrollEvents: SharedFlow<Int>? = null
+)
+
+@Immutable
+class PrimaryLibraryActions(
+    val onConsoleClick: (Int) -> Unit,
+    val onDeckItemClick: (Int) -> Unit = {},
+    val onContinueGameClick: (Int) -> Unit = {},
+    val onSurpriseMeClick: () -> Unit = {},
+    val onSmartCollectionClick: (SmartCollectionType) -> Unit = {},
+    val onCustomCollectionClick: (Int) -> Unit = {},
+    val onCreateCollectionClick: () -> Unit = {},
+    val onCreateCollection: (name: String, pinToHome: Boolean) -> Unit = { _, _ -> },
+    val onDismissCreateCollection: () -> Unit = {},
+    val onCreateCollectionDraftChange: (String) -> Unit = {},
+    val onCreateCollectionKeyboardDone: () -> Unit = {},
+    val onManageCollectionDraftChange: (String) -> Unit = {},
+    val onManageCollectionSave: (String, String) -> Unit = { _, _ -> },
+    val onManageCollectionDelete: (String) -> Unit = {},
+    val onManageCollectionDismiss: () -> Unit = {},
+    val onManageCollectionKeyboardDone: () -> Unit = {},
+    val onCreateCollectionCyclePreset: (Int) -> Unit = {},
+    val onCreateCollectionTogglePin: () -> Unit = {},
+    val onToggleCollectionPin: (String) -> Unit = {},
+    val onDeleteCollection: (String) -> Unit = {},
+    val onGameClick: (Int) -> Unit,
+    val onCollectionAppClick: (Int) -> Unit = {},
+    val onSelectAlphabetBucket: (Char) -> Unit = {},
+    val onBack: () -> Unit,
+    val onCycleSort: () -> Unit = {},
+    val onCycleFilter: () -> Unit = {},
+    val onToggleBatchMode: () -> Unit = {},
+    val onBatchHide: (Boolean) -> Unit = {},
+    val onBatchSetPlayStatus: (GamePlayStatus) -> Unit = {},
+    val onBatchScrapeArt: () -> Unit = {},
+    val onBatchAddToCollection: (String) -> Unit = {},
+    val onOpenSupportedFiles: (String) -> Unit = {},
+    val onPrioritizeVisibleCovers: (Collection<String>) -> Unit = {}
+)
+
+@Immutable
+class PrimaryGameModalActions(
+    val onLaunch: (GameItem) -> Unit = {},
+    val onChooseDisc: (GameItem) -> Unit = {},
+    val onToggleFavorite: (GameItem) -> Unit = {},
+    val onSetPlayStatus: (gameId: String, status: GamePlayStatus) -> Unit = { _, _ -> },
+    val onSetEmulatorOverride: (gameId: String, profileId: String?, core: String?) -> Unit = { _, _, _ -> },
+    val onToggleCollection: (collectionId: String, gameId: String) -> Unit = { _, _ -> },
+    val onScrapeArt: (GameItem) -> Unit = {},
+    val onAttachGuide: (String) -> Unit = {},
+    val onPickLocalArt: (String, LocalArtSlot) -> Unit = { _, _ -> },
+    val onPickVideoSnap: (String) -> Unit = {},
+    val onResetCustomMedia: (String) -> Unit = {},
+    val onSaveTitle: (gameId: String, title: String) -> Unit = { _, _ -> },
+    val onSaveRaId: (gameId: String, raId: String) -> Unit = { _, _ -> },
+    val onSaveNotes: (gameId: String, notes: String) -> Unit = { _, _ -> },
+    val onToggleHidden: (gameId: String, hidden: Boolean) -> Unit = { _, _ -> },
+    val onDismissMenu: () -> Unit = {},
+    val onDrawerSelectTab: (ActionDrawerTab) -> Unit = {},
+    val onOpenTextEdit: (GameTextEditField) -> Unit = {},
+    val onDismissTextEdit: () -> Unit = {},
+    val onTextEditDraftChange: (String) -> Unit = {},
+    val onTextEditKeyboardDone: () -> Unit = {},
+    val onDiscSelected: (GameItem, DiscEntry) -> Unit = { _, _ -> },
+    val onDiscPickerDismiss: () -> Unit = {},
+    val onLaunchErrorRetry: () -> Unit = {},
+    val onLaunchErrorOpenApp: () -> Unit = {},
+    val onLaunchErrorChangeEmulator: () -> Unit = {},
+    val onLaunchErrorDismiss: () -> Unit = {},
+    val onNonRaWarningSwitchAndPlay: () -> Unit = {},
+    val onNonRaWarningGetRecommended: () -> Unit = {},
+    val onNonRaWarningPlayAnyway: () -> Unit = {},
+    val onNonRaWarningToggleSkip: () -> Unit = {},
+    val onNonRaWarningCancel: () -> Unit = {}
+)
+
+@Immutable
+class PrimaryAppsActions(
+    val onItemClick: (Int) -> Unit,
+    val onSelectCategory: (AppsFilter, Boolean) -> Unit = { _, _ -> },
+    val onSelectAlphabetBucket: (Char) -> Unit = {},
+    val onLaunchFromMenu: (InstalledAppInfo) -> Unit = {},
+    val onLaunchOnScreen: (InstalledAppInfo, AppLaunchScreen) -> Unit = { app, _ -> onLaunchFromMenu(app) },
+    val onSetPreferredScreen: (InstalledAppInfo, PreferredAppScreen) -> Unit = { _, _ -> },
+    val onTogglePinToHome: (InstalledAppInfo) -> Unit = {},
+    val onToggleInCollection: (collectionId: String, packageName: String) -> Unit = { _, _ -> },
+    val onDismissMenu: () -> Unit = {},
+    val onDrawerSelectTab: (ActionDrawerTab) -> Unit = {},
+    val onRefresh: () -> Unit = {}
+)
+
+@Immutable
+class PrimaryRommActions(
+    val onSyncClick: () -> Unit = {},
+    val onGameClick: (Int) -> Unit = {},
+    val onDeckItemClick: (Int) -> Unit = {},
+    val onBack: () -> Unit = {},
+    val onCycleSort: () -> Unit = {},
+    val onCycleFilter: () -> Unit = {},
+    val onSelectSystemFilter: (String?) -> Unit = {},
+    val onToggleBatchMode: () -> Unit = {},
+    val onToggleSelectAll: () -> Unit = {},
+    val onDownloadSelectedBatch: () -> Unit = {},
+    val onSelectAlphabetBucket: (Char) -> Unit = {},
+    val onOpenSettings: () -> Unit = {},
+    val onOpenDownloads: () -> Unit = {},
+    val onLoginFocusSlotChange: (RommLoginSlot) -> Unit = {},
+    val onAuthModeChange: (RommAuthMode) -> Unit = {},
+    val onPrioritizeVisibleCovers: (Collection<String>) -> Unit = {},
+    val onCheckHighResCached: (String?) -> Boolean = { false }
+)
+
+@Immutable
+class PrimaryRaActions(
+    val onRefreshClick: () -> Unit = {},
+    val onOpenSettings: () -> Unit = {},
+    val onLoginFocusSlotChange: (ServiceLoginFocusSlot) -> Unit = {},
+    val onOpenGameChecklist: (Int) -> Unit = {},
+    val onCloseGameChecklist: () -> Unit = {},
+    val onSelectTab: (TrophyRoomTab) -> Unit = {},
+    val onSelectChecklistFilter: (CompanionTrophyFilter) -> Unit = {},
+    val onRefreshChecklist: () -> Unit = {},
+    val onTogglePinAchievement: (String, String) -> Unit = { _, _ -> },
+    val onPlayLocalGame: (String) -> Unit = {},
+    val onOpenGuideForGame: (String) -> Unit = {}
+)
+
+@Immutable
+class PrimaryDownloadsActions(
+    val onSelectCategory: (DownloadsCategory, Boolean) -> Unit = { _, _ -> },
+    val onToggleItem: (String) -> Unit = {},
+    val onCancelItem: (String) -> Unit = {},
+    val onPauseAll: () -> Unit = {},
+    val onResumeAll: () -> Unit = {},
+    val onClearFinished: () -> Unit = {},
+    val onOpenRomm: () -> Unit = {},
+    val onTriggerAppUpdate: () -> Unit = {},
+    val onOpenWhatsNew: () -> Unit = {},
+    val onStartArtworkScrape: (ScrapeQueueMode) -> Unit = {},
+    val onCancelArtworkQueue: () -> Unit = {},
+    val onOpenSettings: () -> Unit = {}
+)
+
+@Immutable
+class PrimarySettingsActions(
+    val onRowClick: (SettingsRow) -> Unit,
+    val onSelectCategory: (SettingsCategory, Boolean) -> Unit = { _, _ -> },
+    val onStepRow: (SettingsRow, Boolean) -> Unit = { _, _ -> },
+    val onResetCustomFolder: (SettingsRow) -> Unit = {},
+    val onConfirmFolderReset: () -> Unit = {},
+    val onDismissFolderReset: () -> Unit = {},
+    val onCycleEmulator: (String) -> Unit,
+    val onCycleEmulatorDirection: (String, Boolean) -> Unit = { consoleId, _ -> onCycleEmulator(consoleId) },
+    val onSelectEmulatorFilterTab: (EmulatorFilterTab) -> Unit = {},
+    val onDismissEmulatorDialog: () -> Unit,
+    val onOpenCustomEmulatorDialog: () -> Unit = {},
+    val onDismissCustomEmulatorDialog: () -> Unit = {},
+    val onSaveCustomEmulator: (String, String, String, String, String, String, Boolean) -> Unit = { _, _, _, _, _, _, _ -> },
+    val onDeleteCustomEmulator: (String) -> Unit = {},
+    val onSaveScreenScraperConfig: (String, String, String, String) -> Unit = { _, _, _, _ -> },
+    val onDismissScreenScraperDialog: () -> Unit = {},
+    val onSaveSteamGridKey: (String) -> Unit,
+    val onDismissSteamGridKeyDialog: () -> Unit,
+    val onSaveRommConfig: (String, String, String, String, RommAuthMode) -> Unit,
+    val onDismissRommDialog: () -> Unit,
+    val onSaveRaConfig: (String, String) -> Unit,
+    val onDismissRaDialog: () -> Unit,
+    val onStartScrapeQueue: (ScrapeQueueMode) -> Unit = {},
+    val onCancelScrapeQueue: () -> Unit = {},
+    val onDismissScrapeQueueModal: () -> Unit = {},
+    val onAddSaveFolder: () -> Unit = {},
+    val onRemoveSaveFolder: (String) -> Unit = {},
+    val onToggleBundleSavesWithBackup: () -> Unit = {},
+    val onExportSaveSnapshot: () -> Unit = {},
+    val onRestoreSaveSnapshot: () -> Unit = {},
+    val onDismissSaveFoldersModal: () -> Unit = {},
+    val onPickCustomWallpaper: () -> Unit = {},
+    val onClearCustomWallpaper: () -> Unit = {},
+    val onDismissWallpaperModal: () -> Unit = {},
+    val onDismissCreditsModal: () -> Unit = {},
+    val onCopyDeveloperLogEntry: (DeveloperLogEntry) -> Unit = {},
+    val onCopyAllDeveloperLogs: () -> Unit = {},
+    val onCopyPerformanceReport: () -> Unit = {},
+    val onExportDeveloperLogs: () -> Unit = {},
+    val onClearDeveloperLogs: () -> Unit = {},
+    val onDismissDeveloperLogsModal: () -> Unit = {},
+    val onFocusEmulatorConsole: (Int, Boolean) -> Unit = { _, _ -> },
+    val onSelectEmulatorProfile: (String, String) -> Unit = { _, _ -> },
+    val onOptimizeEmulatorMode: (EmulatorOptimizationMode) -> Unit = {},
+    val onRefreshObtainiumPack: () -> Unit = {},
+    val onGetEmulatorOption: (EmulatorOptionUi) -> Unit = {},
+    val onGetRetroArch: () -> Unit = {},
+    val onRemoveCustomEmulator: (String, String) -> Unit = { _, _ -> },
+    val onOpenAppPickerForConsole: (String) -> Unit = {},
+    val onDismissAppPicker: () -> Unit = {},
+    val onAssignInstalledAppAsEmulator: (String, InstalledAppInfo) -> Unit = { _, _ -> },
+    val subPageCommands: SharedFlow<ControllerCommand> = MutableSharedFlow(),
+    val onSubPageHapticTick: () -> Unit = {},
+    val onSubPageHapticConfirm: () -> Unit = {},
+    val onSubPageHapticBoundary: () -> Unit = {}
+)
+
 @Composable
 fun PrimaryLauncherSurface(
-    activeHub: LauncherHub,
-    systemStatus: SystemStatusSnapshot,
-    isQuickPanelOpen: Boolean,
-    leftBladeTab: LeftBladeTab,
-    leftBladePageFocusedIndex: Int,
-    quickPanelFocusedIndex: Int,
-    whatsNewDigest: ReleaseSummaryDigest?,
-    whatsNewTab: WhatsNewTab = WhatsNewTab.SUMMARY,
-    whatsNewHistoryIndex: Int = 0,
-    whatsNewLightboxIndex: Int? = null,
-    statusBanner: String?,
+    shellState: PrimaryShellState,
     libraryUiState: LibraryUiState,
     appsUiState: AppsUiState,
     rommUiState: RommUiState,
     raUiState: RetroAchievementsUiState,
     downloadsUiState: DownloadsUiState,
     settingsUiState: SettingsUiState,
-    controllerActivityPulse: Long = 0L,
-    isSingleScreenMode: Boolean = true,
-    isPermissionsChecklistOpen: Boolean = false,
-    permissionsChecklistIsFirstRun: Boolean = false,
-    permissionsChecklistFocusedIndex: Int = 0,
-    onActivatePermission: (LauncherPermissionId) -> Unit = {},
-    onDismissPermissionsChecklist: () -> Unit = {},
-    launchIgnition: LaunchIgnitionState? = null,
-    isSearchOverlayOpen: Boolean = false,
-    searchQuery: String = "",
-    searchResults: List<SearchResultItem> = emptyList(),
-    searchOverlayFocusedIndex: Int = 0,
-    searchKeyboardPulse: Long = 0L,
-    keyboardState: ConsoleKeyboardState = ConsoleKeyboardState(),
-    consoleKeyboardController: ConsoleKeyboardController? = null,
-    onSearchQueryChange: (String) -> Unit = {},
-    onSelectSearchResult: (SearchResultItem) -> Unit = {},
-    onDismissSearchOverlay: () -> Unit = {},
-    onOpenSearch: () -> Unit = {},
-    onSelectHub: (LauncherHub) -> Unit,
-    onSelectLeftBladeTab: (LeftBladeTab) -> Unit,
-    onOpenQuickPanel: () -> Unit,
-    onDismissQuickPanel: () -> Unit,
-    onToggleAppsFilter: () -> Unit,
-    onSelectWhatsNewTab: (WhatsNewTab) -> Unit = {},
-    onSelectWhatsNewHistoryIndex: (Int) -> Unit = {},
-    onOpenWhatsNewLightbox: (Int) -> Unit = {},
-    onCloseWhatsNewLightbox: () -> Unit = {},
-    onStepWhatsNewLightbox: (Int) -> Unit = {},
-    onDismissWhatsNew: () -> Unit,
-    onOpenWifi: () -> Unit,
-    onOpenBluetooth: () -> Unit,
-    onToggleMute: () -> Unit = {},
-    onToggleAutoBrightness: () -> Unit = {},
-    onToggleHaptics: () -> Unit = {},
-    onToggleMenuSounds: () -> Unit = {},
-    onToggleSwapScreens: () -> Unit = {},
-    onBrightnessChange: (Float) -> Unit,
-    onRequestBrightnessPermission: () -> Unit,
-    onVolumeChange: (Float) -> Unit,
-    onOpenSystemSettings: () -> Unit,
-    onLibraryConsoleClick: (Int) -> Unit,
-    onLibraryDeckItemClick: (Int) -> Unit = {},
-    onLibraryContinueGameClick: (Int) -> Unit = {},
-    onLibrarySurpriseMeClick: () -> Unit = {},
-    onLibrarySmartCollectionClick: (SmartCollectionType) -> Unit = {},
-    onLibraryCustomCollectionClick: (Int) -> Unit = {},
-    onLibraryCreateCollectionClick: () -> Unit = {},
-    onLibraryCreateCollection: (name: String, pinToHome: Boolean) -> Unit = { _, _ -> },
-    onLibraryDismissCreateCollection: () -> Unit = {},
-    onLibraryCreateCollectionDraftChange: (String) -> Unit = {},
-    onLibraryCreateCollectionKeyboardDone: () -> Unit = {},
-    onLibraryManageCollectionDraftChange: (String) -> Unit = {},
-    onLibraryManageCollectionSave: (String, String) -> Unit = { _, _ -> },
-    onLibraryManageCollectionDelete: (String) -> Unit = {},
-    onLibraryManageCollectionDismiss: () -> Unit = {},
-    onLibraryManageCollectionKeyboardDone: () -> Unit = {},
-    onGameCreateCollectionCyclePreset: (Int) -> Unit = {},
-    onGameCreateCollectionTogglePin: () -> Unit = {},
-    onLibraryToggleCollectionPin: (String) -> Unit = {},
-    onLibraryDeleteCollection: (String) -> Unit = {},
-    onLibraryGameClick: (Int) -> Unit,
-    onLibraryCollectionAppClick: (Int) -> Unit = {},
-    onLibrarySelectAlphabetBucket: (Char) -> Unit = {},
-    onLibraryBack: () -> Unit,
-    onLibraryCycleSort: () -> Unit = {},
-    onLibraryCycleFilter: () -> Unit = {},
-    onLibraryToggleBatchMode: () -> Unit = {},
-    onLibraryBatchHide: (Boolean) -> Unit = {},
-    onLibraryBatchSetPlayStatus: (GamePlayStatus) -> Unit = {},
-    onLibraryBatchScrapeArt: () -> Unit = {},
-    onLibraryBatchAddToCollection: (String) -> Unit = {},
-    onGameMenuLaunch: (GameItem) -> Unit = {},
-    onGameMenuChooseDisc: (GameItem) -> Unit = {},
-    onGameMenuToggleFavorite: (GameItem) -> Unit = {},
-    onGameMenuSetPlayStatus: (gameId: String, status: GamePlayStatus) -> Unit = { _, _ -> },
-    onGameMenuSetEmulatorOverride: (gameId: String, profileId: String?, core: String?) -> Unit = { _, _, _ -> },
-    onGameMenuToggleCollection: (collectionId: String, gameId: String) -> Unit = { _, _ -> },
-    onGameMenuScrapeArt: (GameItem) -> Unit = {},
-    onGameMenuAttachGuide: (String) -> Unit = {},
-    onGameMenuPickLocalArt: (String, LocalArtSlot) -> Unit = { _, _ -> },
-    onGameMenuPickVideoSnap: (String) -> Unit = {},
-    onGameMenuResetCustomMedia: (String) -> Unit = {},
-    onGameMenuSaveTitle: (gameId: String, title: String) -> Unit = { _, _ -> },
-    onGameMenuSaveRaId: (gameId: String, raId: String) -> Unit = { _, _ -> },
-    onGameMenuSaveNotes: (gameId: String, notes: String) -> Unit = { _, _ -> },
-    onGameMenuToggleHidden: (gameId: String, hidden: Boolean) -> Unit = { _, _ -> },
-    onGameMenuDismiss: () -> Unit = {},
-    onGameDrawerSelectTab: (ActionDrawerTab) -> Unit = {},
-    onGameOpenTextEdit: (GameTextEditField) -> Unit = {},
-    onGameDismissTextEdit: () -> Unit = {},
-    onGameTextEditDraftChange: (String) -> Unit = {},
-    onGameTextEditKeyboardDone: () -> Unit = {},
-    onDiscSelected: (GameItem, DiscEntry) -> Unit = { _, _ -> },
-    onDiscPickerDismiss: () -> Unit = {},
-    onLaunchErrorRetry: () -> Unit = {},
-    onLaunchErrorOpenApp: () -> Unit = {},
-    onLaunchErrorChangeEmulator: () -> Unit = {},
-    onLaunchErrorDismiss: () -> Unit = {},
-    onLibraryOpenSupportedFiles: (String) -> Unit = {},
-    onNonRaWarningSwitchAndPlay: () -> Unit = {},
-    onNonRaWarningGetRecommended: () -> Unit = {},
-    onNonRaWarningPlayAnyway: () -> Unit = {},
-    onNonRaWarningToggleSkip: () -> Unit = {},
-    onNonRaWarningCancel: () -> Unit = {},
-    onAppsItemClick: (Int) -> Unit,
-    onAppsSelectCategory: (AppsFilter, Boolean) -> Unit = { _, _ -> },
-    onAppsSelectAlphabetBucket: (Char) -> Unit = {},
-    onAppsLaunchFromMenu: (InstalledAppInfo) -> Unit = {},
-    onAppsLaunchOnScreen: (InstalledAppInfo, AppLaunchScreen) -> Unit = { app, _ -> onAppsLaunchFromMenu(app) },
-    onAppsSetPreferredScreen: (InstalledAppInfo, PreferredAppScreen) -> Unit = { _, _ -> },
-    onAppsTogglePinToHome: (InstalledAppInfo) -> Unit = {},
-    onAppsToggleInCollection: (collectionId: String, packageName: String) -> Unit = { _, _ -> },
-    onAppsDismissMenu: () -> Unit = {},
-    onAppsDrawerSelectTab: (ActionDrawerTab) -> Unit = {},
-    onAppsRefresh: () -> Unit = {},
-    onRommSyncClick: () -> Unit = {},
-    onRommGameClick: (Int) -> Unit = {},
-    onRommDeckItemClick: (Int) -> Unit = {},
-    onRommBack: () -> Unit = {},
-    onRommCycleSort: () -> Unit = {},
-    onRommCycleFilter: () -> Unit = {},
-    onRommSelectSystemFilter: (String?) -> Unit = {},
-    onRommToggleBatchMode: () -> Unit = {},
-    onRommToggleSelectAll: () -> Unit = {},
-    onRommDownloadSelectedBatch: () -> Unit = {},
-    onRommSelectAlphabetBucket: (Char) -> Unit = {},
-    onRommOpenSettings: () -> Unit = {},
-    onRommOpenDownloads: () -> Unit = {},
-    onRommLoginFocusSlotChange: (com.kvn92.androidfrontend.viewmodel.RommLoginSlot) -> Unit = {},
-    onRommAuthModeChange: (com.kvn92.androidfrontend.data.model.RommAuthMode) -> Unit = {},
-    onRaRefreshClick: () -> Unit = {},
-    onRaOpenSettings: () -> Unit = {},
-    onRaLoginFocusSlotChange: (ServiceLoginFocusSlot) -> Unit = {},
-    onRaOpenGameChecklist: (Int) -> Unit = {},
-    onRaCloseGameChecklist: () -> Unit = {},
-    onRaSelectTab: (TrophyRoomTab) -> Unit = {},
-    onRaSelectChecklistFilter: (CompanionTrophyFilter) -> Unit = {},
-    onRaRefreshChecklist: () -> Unit = {},
-    onRaTogglePinAchievement: (String, String) -> Unit = { _, _ -> },
-    onRaPlayLocalGame: (String) -> Unit = {},
-    onRaOpenGuideForGame: (String) -> Unit = {},
-    onDownloadsSelectCategory: (DownloadsCategory, Boolean) -> Unit = { _, _ -> },
-    onDownloadsToggleItem: (String) -> Unit = {},
-    onDownloadsCancelItem: (String) -> Unit = {},
-    onDownloadsPauseAll: () -> Unit = {},
-    onDownloadsResumeAll: () -> Unit = {},
-    onDownloadsClearFinished: () -> Unit = {},
-    onDownloadsOpenRomm: () -> Unit = {},
-    onDownloadsTriggerAppUpdate: () -> Unit = {},
-    onDownloadsOpenWhatsNew: () -> Unit = {},
-    onDownloadsStartArtworkScrape: (ScrapeQueueMode) -> Unit = {},
-    onDownloadsCancelArtworkQueue: () -> Unit = {},
-    onDownloadsOpenSettings: () -> Unit = {},
-    onFloatingPromptAction: (String) -> Unit = {},
-    onSettingsRowClick: (SettingsRow) -> Unit,
-    onSettingsSelectCategory: (SettingsCategory, Boolean) -> Unit = { _, _ -> },
-    onSettingsStepRow: (SettingsRow, Boolean) -> Unit = { _, _ -> },
-    onResetCustomFolder: (SettingsRow) -> Unit = {},
-    onConfirmFolderReset: () -> Unit = {},
-    onDismissFolderReset: () -> Unit = {},
-    onCycleEmulator: (String) -> Unit,
-    onCycleEmulatorDirection: (String, Boolean) -> Unit = { consoleId, _ -> onCycleEmulator(consoleId) },
-    onSelectEmulatorFilterTab: (EmulatorFilterTab) -> Unit = {},
-    onDismissEmulatorDialog: () -> Unit,
-    onOpenCustomEmulatorDialog: () -> Unit = {},
-    onDismissCustomEmulatorDialog: () -> Unit = {},
-    onSaveCustomEmulator: (String, String, String, String, String, String, Boolean) -> Unit = { _, _, _, _, _, _, _ -> },
-    onDeleteCustomEmulator: (String) -> Unit = {},
-    onSaveScreenScraperConfig: (String, String, String, String) -> Unit = { _, _, _, _ -> },
-    onDismissScreenScraperDialog: () -> Unit = {},
-    onSaveSteamGridKey: (String) -> Unit,
-    onDismissSteamGridKeyDialog: () -> Unit,
-    onSaveRommConfig: (String, String, String, String, com.kvn92.androidfrontend.data.model.RommAuthMode) -> Unit,
-    onDismissRommDialog: () -> Unit,
-    onSaveRaConfig: (String, String) -> Unit,
-    onDismissRaDialog: () -> Unit,
-    onStartScrapeQueue: (ScrapeQueueMode) -> Unit = {},
-    onCancelScrapeQueue: () -> Unit = {},
-    onDismissScrapeQueueModal: () -> Unit = {},
-    onAddSaveFolder: () -> Unit = {},
-    onRemoveSaveFolder: (String) -> Unit = {},
-    onToggleBundleSavesWithBackup: () -> Unit = {},
-    onExportSaveSnapshot: () -> Unit = {},
-    onRestoreSaveSnapshot: () -> Unit = {},
-    onDismissSaveFoldersModal: () -> Unit = {},
-    onPickCustomWallpaper: () -> Unit = {},
-    onClearCustomWallpaper: () -> Unit = {},
-    onDismissWallpaperModal: () -> Unit = {},
-    onLibraryPrioritizeVisibleCovers: (Collection<String>) -> Unit = {},
-    onRommPrioritizeVisibleCovers: (Collection<String>) -> Unit = {},
-    onRommCheckHighResCached: (String?) -> Boolean = { false },
-    onDismissCreditsModal: () -> Unit = {},
-    onCopyDeveloperLogEntry: (com.kvn92.androidfrontend.data.model.DeveloperLogEntry) -> Unit = {},
-    onCopyAllDeveloperLogs: () -> Unit = {},
-    onCopyPerformanceReport: () -> Unit = {},
-    onExportDeveloperLogs: () -> Unit = {},
-    onClearDeveloperLogs: () -> Unit = {},
-    onDismissDeveloperLogsModal: () -> Unit = {},
-    onFocusEmulatorConsole: (Int, Boolean) -> Unit = { _, _ -> },
-    onSelectEmulatorProfile: (String, String) -> Unit = { _, _ -> },
-    onOptimizeEmulatorMode: (EmulatorOptimizationMode) -> Unit = {},
-    onRefreshObtainiumPack: () -> Unit = {},
-    onGetEmulatorOption: (EmulatorOptionUi) -> Unit = {},
-    onGetRetroArch: () -> Unit = {},
-    onRemoveCustomEmulator: (String, String) -> Unit = { _, _ -> },
-    onOpenAppPickerForConsole: (String) -> Unit = {},
-    onDismissAppPicker: () -> Unit = {},
-    onAssignInstalledAppAsEmulator: (String, InstalledAppInfo) -> Unit = { _, _ -> },
-    settingsSubPageCommands: SharedFlow<ControllerCommand> = remember { MutableSharedFlow() },
-    whatsNewScrollEvents: SharedFlow<Int>? = null,
-    onSettingsSubPageHapticTick: () -> Unit = {},
-    onSettingsSubPageHapticConfirm: () -> Unit = {},
-    onSettingsSubPageHapticBoundary: () -> Unit = {},
+    shellActions: PrimaryShellActions,
+    libraryActions: PrimaryLibraryActions,
+    gameModalActions: PrimaryGameModalActions,
+    appsActions: PrimaryAppsActions,
+    rommActions: PrimaryRommActions,
+    raActions: PrimaryRaActions,
+    downloadsActions: PrimaryDownloadsActions,
+    settingsActions: PrimarySettingsActions,
     modifier: Modifier = Modifier
 ) {
+    val activeHub = shellState.activeHub
+    val systemStatus = shellState.systemStatus
+    val isQuickPanelOpen = shellState.isQuickPanelOpen
+    val leftBladeTab = shellState.leftBladeTab
+    val leftBladePageFocusedIndex = shellState.leftBladePageFocusedIndex
+    val quickPanelFocusedIndex = shellState.quickPanelFocusedIndex
+    val whatsNewDigest = shellState.whatsNewDigest
+    val whatsNewTab = shellState.whatsNewTab
+    val whatsNewHistoryIndex = shellState.whatsNewHistoryIndex
+    val whatsNewLightboxIndex = shellState.whatsNewLightboxIndex
+    val statusBanner = shellState.statusBanner
+    val controllerActivityPulse = shellState.controllerActivityPulse
+    val isSingleScreenMode = shellState.isSingleScreenMode
+    val isPermissionsChecklistOpen = shellState.isPermissionsChecklistOpen
+    val permissionsChecklistIsFirstRun = shellState.permissionsChecklistIsFirstRun
+    val permissionsChecklistFocusedIndex = shellState.permissionsChecklistFocusedIndex
+    val launchIgnition = shellState.launchIgnition
+    val isSearchOverlayOpen = shellState.isSearchOverlayOpen
+    val searchQuery = shellState.searchQuery
+    val searchResults = shellState.searchResults
+    val searchOverlayFocusedIndex = shellState.searchOverlayFocusedIndex
+    val searchKeyboardPulse = shellState.searchKeyboardPulse
+    val keyboardState = shellState.keyboardState
+    val consoleKeyboardController = shellState.consoleKeyboardController
     var visualLibraryDeckIndex by remember { mutableStateOf<Int?>(null) }
     var visualRommDeckIndex by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(activeHub, libraryUiState.focusedIndex, libraryUiState.isInDetailView) {
@@ -747,157 +820,157 @@ fun PrimaryLauncherSurface(
                     when (hub) {
                         LauncherHub.LIBRARY -> LibraryScreen(
                             uiState = libraryUiState,
-                            onConsoleClick = onLibraryConsoleClick,
-                            onDeckItemClick = onLibraryDeckItemClick,
+                            onConsoleClick = libraryActions.onConsoleClick,
+                            onDeckItemClick = libraryActions.onDeckItemClick,
                             onVisualDeckIndexChange = { visualLibraryDeckIndex = it },
-                            onContinueGameClick = onLibraryContinueGameClick,
-                            onSurpriseMeClick = onLibrarySurpriseMeClick,
-                            onSmartCollectionClick = onLibrarySmartCollectionClick,
-                            onCustomCollectionClick = onLibraryCustomCollectionClick,
-                            onCreateCollectionClick = onLibraryCreateCollectionClick,
-                            onToggleCollectionPin = onLibraryToggleCollectionPin,
-                            onDeleteCollection = onLibraryDeleteCollection,
-                            onOpenSearch = onOpenSearch,
-                            onGameClick = onLibraryGameClick,
-                            onCollectionAppClick = onLibraryCollectionAppClick,
-                            onSelectAlphabetBucket = onLibrarySelectAlphabetBucket,
-                            onBackToConsoles = onLibraryBack,
-                            onCycleSort = onLibraryCycleSort,
-                            onCycleFilter = onLibraryCycleFilter,
-                            onToggleBatchMode = onLibraryToggleBatchMode,
-                            onBatchHide = onLibraryBatchHide,
-                            onBatchSetPlayStatus = onLibraryBatchSetPlayStatus,
-                            onBatchScrapeArt = onLibraryBatchScrapeArt,
-                            onBatchAddToCollection = onLibraryBatchAddToCollection,
-                            onOpenSupportedFiles = onLibraryOpenSupportedFiles,
-                            onPrioritizeVisibleCovers = onLibraryPrioritizeVisibleCovers,
+                            onContinueGameClick = libraryActions.onContinueGameClick,
+                            onSurpriseMeClick = libraryActions.onSurpriseMeClick,
+                            onSmartCollectionClick = libraryActions.onSmartCollectionClick,
+                            onCustomCollectionClick = libraryActions.onCustomCollectionClick,
+                            onCreateCollectionClick = libraryActions.onCreateCollectionClick,
+                            onToggleCollectionPin = libraryActions.onToggleCollectionPin,
+                            onDeleteCollection = libraryActions.onDeleteCollection,
+                            onOpenSearch = shellActions.onOpenSearch,
+                            onGameClick = libraryActions.onGameClick,
+                            onCollectionAppClick = libraryActions.onCollectionAppClick,
+                            onSelectAlphabetBucket = libraryActions.onSelectAlphabetBucket,
+                            onBackToConsoles = libraryActions.onBack,
+                            onCycleSort = libraryActions.onCycleSort,
+                            onCycleFilter = libraryActions.onCycleFilter,
+                            onToggleBatchMode = libraryActions.onToggleBatchMode,
+                            onBatchHide = libraryActions.onBatchHide,
+                            onBatchSetPlayStatus = libraryActions.onBatchSetPlayStatus,
+                            onBatchScrapeArt = libraryActions.onBatchScrapeArt,
+                            onBatchAddToCollection = libraryActions.onBatchAddToCollection,
+                            onOpenSupportedFiles = libraryActions.onOpenSupportedFiles,
+                            onPrioritizeVisibleCovers = libraryActions.onPrioritizeVisibleCovers,
                             showFloatingPrompts = settingsUiState.preferences.showFloatingPrompts
                         )
                         LauncherHub.APPS -> AppsScreen(
                             uiState = appsUiState,
-                            onAppClick = onAppsItemClick,
-                            onSelectCategory = onAppsSelectCategory,
-                            onSelectAlphabetBucket = onAppsSelectAlphabetBucket,
-                            onAppLaunchFromMenu = onAppsLaunchFromMenu,
-                            onAppLaunchOnScreen = onAppsLaunchOnScreen,
-                            onSetAppPreferredScreen = onAppsSetPreferredScreen,
-                            onTogglePinToHome = onAppsTogglePinToHome,
-                            onToggleAppInCollection = onAppsToggleInCollection,
-                            onDismissAppMenu = onAppsDismissMenu,
+                            onAppClick = appsActions.onItemClick,
+                            onSelectCategory = appsActions.onSelectCategory,
+                            onSelectAlphabetBucket = appsActions.onSelectAlphabetBucket,
+                            onAppLaunchFromMenu = appsActions.onLaunchFromMenu,
+                            onAppLaunchOnScreen = appsActions.onLaunchOnScreen,
+                            onSetAppPreferredScreen = appsActions.onSetPreferredScreen,
+                            onTogglePinToHome = appsActions.onTogglePinToHome,
+                            onToggleAppInCollection = appsActions.onToggleInCollection,
+                            onDismissAppMenu = appsActions.onDismissMenu,
                             showFloatingPrompts = settingsUiState.preferences.showFloatingPrompts
                         )
                         LauncherHub.ROMM -> RommScreen(
                             uiState = rommUiState,
-                            onSyncClick = onRommSyncClick,
-                            onGameClick = onRommGameClick,
-                            onDeckItemClick = onRommDeckItemClick,
+                            onSyncClick = rommActions.onSyncClick,
+                            onGameClick = rommActions.onGameClick,
+                            onDeckItemClick = rommActions.onDeckItemClick,
                             onVisualDeckIndexChange = { visualRommDeckIndex = it },
-                            onBackToConsoles = onRommBack,
-                            onCycleSort = onRommCycleSort,
-                            onCycleFilter = onRommCycleFilter,
-                            onSelectSystemFilter = onRommSelectSystemFilter,
-                            onToggleBatchMode = onRommToggleBatchMode,
-                            onToggleSelectAll = onRommToggleSelectAll,
-                            onDownloadSelectedBatch = onRommDownloadSelectedBatch,
-                            onSelectAlphabetBucket = onRommSelectAlphabetBucket,
-                            onOpenSettings = onRommOpenSettings,
-                            onOpenDownloads = onRommOpenDownloads,
-                            onConnectRomm = onSaveRommConfig,
-                            onLoginFocusSlotChange = onRommLoginFocusSlotChange,
-                            onAuthModeChange = onRommAuthModeChange,
-                            onPrioritizeVisibleCovers = onRommPrioritizeVisibleCovers,
-                            onCheckHighResCached = onRommCheckHighResCached,
+                            onBackToConsoles = rommActions.onBack,
+                            onCycleSort = rommActions.onCycleSort,
+                            onCycleFilter = rommActions.onCycleFilter,
+                            onSelectSystemFilter = rommActions.onSelectSystemFilter,
+                            onToggleBatchMode = rommActions.onToggleBatchMode,
+                            onToggleSelectAll = rommActions.onToggleSelectAll,
+                            onDownloadSelectedBatch = rommActions.onDownloadSelectedBatch,
+                            onSelectAlphabetBucket = rommActions.onSelectAlphabetBucket,
+                            onOpenSettings = rommActions.onOpenSettings,
+                            onOpenDownloads = rommActions.onOpenDownloads,
+                            onConnectRomm = settingsActions.onSaveRommConfig,
+                            onLoginFocusSlotChange = rommActions.onLoginFocusSlotChange,
+                            onAuthModeChange = rommActions.onAuthModeChange,
+                            onPrioritizeVisibleCovers = rommActions.onPrioritizeVisibleCovers,
+                            onCheckHighResCached = rommActions.onCheckHighResCached,
                             showFloatingPrompts = settingsUiState.preferences.showFloatingPrompts
                         )
                         LauncherHub.RETRO_ACHIEVEMENTS -> RetroAchievementsScreen(
                             uiState = raUiState,
-                            onRefreshClick = onRaRefreshClick,
-                            onOpenSettings = onRaOpenSettings,
-                            onConnectRa = onSaveRaConfig,
-                            onLoginFocusSlotChange = onRaLoginFocusSlotChange,
-                            onSelectTab = onRaSelectTab,
-                            onOpenGameChecklist = onRaOpenGameChecklist,
-                            onCloseGameChecklist = onRaCloseGameChecklist,
-                            onSelectChecklistFilter = onRaSelectChecklistFilter,
-                            onRefreshChecklist = onRaRefreshChecklist,
-                            onTogglePinAchievement = onRaTogglePinAchievement,
-                            onPlayLocalGame = onRaPlayLocalGame,
-                            onOpenGuideForGame = onRaOpenGuideForGame,
+                            onRefreshClick = raActions.onRefreshClick,
+                            onOpenSettings = raActions.onOpenSettings,
+                            onConnectRa = settingsActions.onSaveRaConfig,
+                            onLoginFocusSlotChange = raActions.onLoginFocusSlotChange,
+                            onSelectTab = raActions.onSelectTab,
+                            onOpenGameChecklist = raActions.onOpenGameChecklist,
+                            onCloseGameChecklist = raActions.onCloseGameChecklist,
+                            onSelectChecklistFilter = raActions.onSelectChecklistFilter,
+                            onRefreshChecklist = raActions.onRefreshChecklist,
+                            onTogglePinAchievement = raActions.onTogglePinAchievement,
+                            onPlayLocalGame = raActions.onPlayLocalGame,
+                            onOpenGuideForGame = raActions.onOpenGuideForGame,
                             showFloatingPrompts = settingsUiState.preferences.showFloatingPrompts
                         )
                         LauncherHub.DOWNLOADS -> DownloadsScreen(
                             uiState = downloadsUiState,
-                            onSelectCategory = onDownloadsSelectCategory,
-                            onToggleItem = onDownloadsToggleItem,
-                            onCancelItem = onDownloadsCancelItem,
-                            onPauseAll = onDownloadsPauseAll,
-                            onResumeAll = onDownloadsResumeAll,
-                            onClearFinished = onDownloadsClearFinished,
-                            onOpenRomm = onDownloadsOpenRomm,
-                            onTriggerAppUpdate = onDownloadsTriggerAppUpdate,
-                            onOpenWhatsNew = onDownloadsOpenWhatsNew,
-                            onStartArtworkScrape = onDownloadsStartArtworkScrape,
-                            onCancelArtworkQueue = onDownloadsCancelArtworkQueue,
-                            onOpenSettings = onDownloadsOpenSettings,
+                            onSelectCategory = downloadsActions.onSelectCategory,
+                            onToggleItem = downloadsActions.onToggleItem,
+                            onCancelItem = downloadsActions.onCancelItem,
+                            onPauseAll = downloadsActions.onPauseAll,
+                            onResumeAll = downloadsActions.onResumeAll,
+                            onClearFinished = downloadsActions.onClearFinished,
+                            onOpenRomm = downloadsActions.onOpenRomm,
+                            onTriggerAppUpdate = downloadsActions.onTriggerAppUpdate,
+                            onOpenWhatsNew = downloadsActions.onOpenWhatsNew,
+                            onStartArtworkScrape = downloadsActions.onStartArtworkScrape,
+                            onCancelArtworkQueue = downloadsActions.onCancelArtworkQueue,
+                            onOpenSettings = downloadsActions.onOpenSettings,
                             showFloatingPrompts = settingsUiState.preferences.showFloatingPrompts
                         )
                         LauncherHub.SETTINGS -> SettingsScreen(
                             uiState = settingsUiState,
-                            onActivateRow = onSettingsRowClick,
-                            onSelectCategory = onSettingsSelectCategory,
-                            onStepRow = onSettingsStepRow,
-                            onResetCustomFolder = onResetCustomFolder,
-                            onConfirmFolderReset = onConfirmFolderReset,
-                            onDismissFolderReset = onDismissFolderReset,
-                            onCycleEmulator = onCycleEmulator,
-                            onCycleEmulatorDirection = onCycleEmulatorDirection,
-                            onSelectEmulatorFilterTab = onSelectEmulatorFilterTab,
-                            onDismissEmulatorDialog = onDismissEmulatorDialog,
-                            onOpenCustomEmulatorDialog = onOpenCustomEmulatorDialog,
-                            onDismissCustomEmulatorDialog = onDismissCustomEmulatorDialog,
-                            onSaveCustomEmulator = onSaveCustomEmulator,
-                            onDeleteCustomEmulator = onDeleteCustomEmulator,
-                            onSaveScreenScraperConfig = onSaveScreenScraperConfig,
-                            onDismissScreenScraperDialog = onDismissScreenScraperDialog,
-                            onSaveSteamGridKey = onSaveSteamGridKey,
-                            onDismissSteamGridKeyDialog = onDismissSteamGridKeyDialog,
-                            onSaveRommConfig = onSaveRommConfig,
-                            onDismissRommDialog = onDismissRommDialog,
-                            onSaveRaConfig = onSaveRaConfig,
-                            onDismissRaDialog = onDismissRaDialog,
-                            onStartScrapeQueue = onStartScrapeQueue,
-                            onCancelScrapeQueue = onCancelScrapeQueue,
-                            onDismissScrapeQueueModal = onDismissScrapeQueueModal,
-                            onAddSaveFolder = onAddSaveFolder,
-                            onRemoveSaveFolder = onRemoveSaveFolder,
-                            onToggleBundleSavesWithBackup = onToggleBundleSavesWithBackup,
-                            onExportSaveSnapshot = onExportSaveSnapshot,
-                            onRestoreSaveSnapshot = onRestoreSaveSnapshot,
-                            onDismissSaveFoldersModal = onDismissSaveFoldersModal,
-                            onPickCustomWallpaper = onPickCustomWallpaper,
-                            onClearCustomWallpaper = onClearCustomWallpaper,
-                            onDismissWallpaperModal = onDismissWallpaperModal,
-                            onDismissCreditsModal = onDismissCreditsModal,
-                            onCopyDeveloperLogEntry = onCopyDeveloperLogEntry,
-                            onCopyAllDeveloperLogs = onCopyAllDeveloperLogs,
-                            onCopyPerformanceReport = onCopyPerformanceReport,
-                            onExportDeveloperLogs = onExportDeveloperLogs,
-                            onClearDeveloperLogs = onClearDeveloperLogs,
-                            onDismissDeveloperLogsModal = onDismissDeveloperLogsModal,
-                            onFocusEmulatorConsole = onFocusEmulatorConsole,
-                            onSelectEmulatorProfile = onSelectEmulatorProfile,
-                            onOptimizeEmulatorMode = onOptimizeEmulatorMode,
-                            onRefreshObtainiumPack = onRefreshObtainiumPack,
-                            onGetEmulatorOption = onGetEmulatorOption,
-                            onGetRetroArch = onGetRetroArch,
-                            onRemoveCustomEmulator = onRemoveCustomEmulator,
-                            onOpenAppPickerForConsole = onOpenAppPickerForConsole,
-                            onDismissAppPicker = onDismissAppPicker,
-                            onAssignInstalledAppAsEmulator = onAssignInstalledAppAsEmulator,
-                            subPageCommands = settingsSubPageCommands,
-                            onSubPageHapticTick = onSettingsSubPageHapticTick,
-                            onSubPageHapticConfirm = onSettingsSubPageHapticConfirm,
-                            onSubPageHapticBoundary = onSettingsSubPageHapticBoundary,
+                            onActivateRow = settingsActions.onRowClick,
+                            onSelectCategory = settingsActions.onSelectCategory,
+                            onStepRow = settingsActions.onStepRow,
+                            onResetCustomFolder = settingsActions.onResetCustomFolder,
+                            onConfirmFolderReset = settingsActions.onConfirmFolderReset,
+                            onDismissFolderReset = settingsActions.onDismissFolderReset,
+                            onCycleEmulator = settingsActions.onCycleEmulator,
+                            onCycleEmulatorDirection = settingsActions.onCycleEmulatorDirection,
+                            onSelectEmulatorFilterTab = settingsActions.onSelectEmulatorFilterTab,
+                            onDismissEmulatorDialog = settingsActions.onDismissEmulatorDialog,
+                            onOpenCustomEmulatorDialog = settingsActions.onOpenCustomEmulatorDialog,
+                            onDismissCustomEmulatorDialog = settingsActions.onDismissCustomEmulatorDialog,
+                            onSaveCustomEmulator = settingsActions.onSaveCustomEmulator,
+                            onDeleteCustomEmulator = settingsActions.onDeleteCustomEmulator,
+                            onSaveScreenScraperConfig = settingsActions.onSaveScreenScraperConfig,
+                            onDismissScreenScraperDialog = settingsActions.onDismissScreenScraperDialog,
+                            onSaveSteamGridKey = settingsActions.onSaveSteamGridKey,
+                            onDismissSteamGridKeyDialog = settingsActions.onDismissSteamGridKeyDialog,
+                            onSaveRommConfig = settingsActions.onSaveRommConfig,
+                            onDismissRommDialog = settingsActions.onDismissRommDialog,
+                            onSaveRaConfig = settingsActions.onSaveRaConfig,
+                            onDismissRaDialog = settingsActions.onDismissRaDialog,
+                            onStartScrapeQueue = settingsActions.onStartScrapeQueue,
+                            onCancelScrapeQueue = settingsActions.onCancelScrapeQueue,
+                            onDismissScrapeQueueModal = settingsActions.onDismissScrapeQueueModal,
+                            onAddSaveFolder = settingsActions.onAddSaveFolder,
+                            onRemoveSaveFolder = settingsActions.onRemoveSaveFolder,
+                            onToggleBundleSavesWithBackup = settingsActions.onToggleBundleSavesWithBackup,
+                            onExportSaveSnapshot = settingsActions.onExportSaveSnapshot,
+                            onRestoreSaveSnapshot = settingsActions.onRestoreSaveSnapshot,
+                            onDismissSaveFoldersModal = settingsActions.onDismissSaveFoldersModal,
+                            onPickCustomWallpaper = settingsActions.onPickCustomWallpaper,
+                            onClearCustomWallpaper = settingsActions.onClearCustomWallpaper,
+                            onDismissWallpaperModal = settingsActions.onDismissWallpaperModal,
+                            onDismissCreditsModal = settingsActions.onDismissCreditsModal,
+                            onCopyDeveloperLogEntry = settingsActions.onCopyDeveloperLogEntry,
+                            onCopyAllDeveloperLogs = settingsActions.onCopyAllDeveloperLogs,
+                            onCopyPerformanceReport = settingsActions.onCopyPerformanceReport,
+                            onExportDeveloperLogs = settingsActions.onExportDeveloperLogs,
+                            onClearDeveloperLogs = settingsActions.onClearDeveloperLogs,
+                            onDismissDeveloperLogsModal = settingsActions.onDismissDeveloperLogsModal,
+                            onFocusEmulatorConsole = settingsActions.onFocusEmulatorConsole,
+                            onSelectEmulatorProfile = settingsActions.onSelectEmulatorProfile,
+                            onOptimizeEmulatorMode = settingsActions.onOptimizeEmulatorMode,
+                            onRefreshObtainiumPack = settingsActions.onRefreshObtainiumPack,
+                            onGetEmulatorOption = settingsActions.onGetEmulatorOption,
+                            onGetRetroArch = settingsActions.onGetRetroArch,
+                            onRemoveCustomEmulator = settingsActions.onRemoveCustomEmulator,
+                            onOpenAppPickerForConsole = settingsActions.onOpenAppPickerForConsole,
+                            onDismissAppPicker = settingsActions.onDismissAppPicker,
+                            onAssignInstalledAppAsEmulator = settingsActions.onAssignInstalledAppAsEmulator,
+                            subPageCommands = settingsActions.subPageCommands,
+                            onSubPageHapticTick = settingsActions.onSubPageHapticTick,
+                            onSubPageHapticConfirm = settingsActions.onSubPageHapticConfirm,
+                            onSubPageHapticBoundary = settingsActions.onSubPageHapticBoundary,
                             showFloatingPrompts = settingsUiState.preferences.showFloatingPrompts
                         )
                     }
@@ -964,7 +1037,7 @@ fun PrimaryLauncherSurface(
                                 leftPrompts = leftPrompts,
                                 rightPrompts = rightPrompts,
                                 accentColor = activeStyle.primaryAccent,
-                                onPromptClick = onFloatingPromptAction
+                                onPromptClick = shellActions.onFloatingPromptAction
                             )
                         }
                     }
@@ -1009,7 +1082,7 @@ fun PrimaryLauncherSurface(
                                 onHorizontalDrag = { _, dragAmount -> dragAccum += dragAmount },
                                 onDragEnd = {
                                     if (dragAccum > 40f) {
-                                        onOpenQuickPanel()
+                                        shellActions.onOpenQuickPanel()
                                     }
                                 }
                             )
@@ -1038,8 +1111,8 @@ fun PrimaryLauncherSurface(
                         .consoleClickable(
                             onClick = {
                                 when {
-                                    libraryUiState.actionMenuGame != null -> onGameMenuDismiss()
-                                    appsUiState.actionMenuApp != null -> onAppsDismissMenu()
+                                    libraryUiState.actionMenuGame != null -> gameModalActions.onDismissMenu()
+                                    appsUiState.actionMenuApp != null -> appsActions.onDismissMenu()
                                 }
                             }
                         )
@@ -1060,44 +1133,44 @@ fun PrimaryLauncherSurface(
                         emulatorOptions = libraryUiState.availableEmulatorOptionsForMenu,
                         retroArchCores = libraryUiState.availableRetroArchCoresForMenu,
                         collections = libraryUiState.collections,
-                        onLaunch = { onGameMenuLaunch(menuGame) },
-                        onChooseDisc = { onGameMenuChooseDisc(menuGame) },
-                        onToggleFavorite = { onGameMenuToggleFavorite(menuGame) },
-                        onSetPlayStatus = { status -> onGameMenuSetPlayStatus(menuGame.id, status) },
+                        onLaunch = { gameModalActions.onLaunch(menuGame) },
+                        onChooseDisc = { gameModalActions.onChooseDisc(menuGame) },
+                        onToggleFavorite = { gameModalActions.onToggleFavorite(menuGame) },
+                        onSetPlayStatus = { status -> gameModalActions.onSetPlayStatus(menuGame.id, status) },
                         onSurpriseMe = {
-                            onGameMenuDismiss()
-                            onLibrarySurpriseMeClick()
+                            gameModalActions.onDismissMenu()
+                            libraryActions.onSurpriseMeClick()
                         },
                         onSetEmulatorOverride = { profileId, core ->
-                            onGameMenuSetEmulatorOverride(menuGame.id, profileId, core)
+                            gameModalActions.onSetEmulatorOverride(menuGame.id, profileId, core)
                         },
                         onToggleInCollection = { colId ->
-                            onGameMenuToggleCollection(colId, menuGame.id)
+                            gameModalActions.onToggleCollection(colId, menuGame.id)
                         },
-                        onCreateCollectionClick = onLibraryCreateCollectionClick,
-                        onFetchCoverArt = { onGameMenuScrapeArt(menuGame) },
-                        onAttachLocalGuide = { onGameMenuAttachGuide(menuGame.id) },
-                        onPickLocalArt = { slot -> onGameMenuPickLocalArt(menuGame.id, slot) },
-                        onPickVideoSnap = { onGameMenuPickVideoSnap(menuGame.id) },
-                        onResetCustomMedia = { onGameMenuResetCustomMedia(menuGame.id) },
-                        onSaveCustomTitle = { title -> onGameMenuSaveTitle(menuGame.id, title) },
-                        onSaveRaGameId = { raId -> onGameMenuSaveRaId(menuGame.id, raId) },
-                        onSaveNotes = { notes -> onGameMenuSaveNotes(menuGame.id, notes) },
-                        onToggleHidden = { onGameMenuToggleHidden(menuGame.id, !menuGame.isHidden) },
-                        onDismiss = onGameMenuDismiss,
+                        onCreateCollectionClick = libraryActions.onCreateCollectionClick,
+                        onFetchCoverArt = { gameModalActions.onScrapeArt(menuGame) },
+                        onAttachLocalGuide = { gameModalActions.onAttachGuide(menuGame.id) },
+                        onPickLocalArt = { slot -> gameModalActions.onPickLocalArt(menuGame.id, slot) },
+                        onPickVideoSnap = { gameModalActions.onPickVideoSnap(menuGame.id) },
+                        onResetCustomMedia = { gameModalActions.onResetCustomMedia(menuGame.id) },
+                        onSaveCustomTitle = { title -> gameModalActions.onSaveTitle(menuGame.id, title) },
+                        onSaveRaGameId = { raId -> gameModalActions.onSaveRaId(menuGame.id, raId) },
+                        onSaveNotes = { notes -> gameModalActions.onSaveNotes(menuGame.id, notes) },
+                        onToggleHidden = { gameModalActions.onToggleHidden(menuGame.id, !menuGame.isHidden) },
+                        onDismiss = gameModalActions.onDismissMenu,
                         activeTab = libraryUiState.actionDrawerTab,
                         focusedRowIndex = libraryUiState.actionDrawerFocusedIndex,
                         activeTextEditField = libraryUiState.activeTextEditField,
                         textEditDraftValue = libraryUiState.textEditDraftValue,
-                        onTextEditDraftChange = onGameTextEditDraftChange,
+                        onTextEditDraftChange = gameModalActions.onTextEditDraftChange,
                         textEditFocusedSlot = libraryUiState.textEditFocusedSlot,
                         textEditKeyboardPulse = libraryUiState.textEditKeyboardPulse,
-                        onTextEditKeyboardDone = onGameTextEditKeyboardDone,
-                        onSelectTab = onGameDrawerSelectTab,
-                        onOpenTextEdit = onGameOpenTextEdit,
-                        onDismissTextEdit = onGameDismissTextEdit,
+                        onTextEditKeyboardDone = gameModalActions.onTextEditKeyboardDone,
+                        onSelectTab = gameModalActions.onDrawerSelectTab,
+                        onOpenTextEdit = gameModalActions.onOpenTextEdit,
+                        onDismissTextEdit = gameModalActions.onDismissTextEdit,
                         raVerification = libraryUiState.raVerificationByGameId[menuGame.id],
-                        onOpenSupportedFiles = onLibraryOpenSupportedFiles,
+                        onOpenSupportedFiles = libraryActions.onOpenSupportedFiles,
                         showScrim = false
                     )
                 }
@@ -1113,20 +1186,20 @@ fun PrimaryLauncherSurface(
                     AppActionMenuDialog(
                         app = menuApp,
                         collections = appsUiState.collections,
-                        onLaunch = { onAppsLaunchFromMenu(menuApp) },
-                        onTogglePinToHome = { onAppsTogglePinToHome(menuApp) },
+                        onLaunch = { appsActions.onLaunchFromMenu(menuApp) },
+                        onTogglePinToHome = { appsActions.onTogglePinToHome(menuApp) },
                         onToggleInCollection = { colId ->
-                            onAppsToggleInCollection(colId, menuApp.shortcut.packageName)
+                            appsActions.onToggleInCollection(colId, menuApp.shortcut.packageName)
                         },
-                        onDismiss = onAppsDismissMenu,
+                        onDismiss = appsActions.onDismissMenu,
                         defaultAppLaunchScreen = appsUiState.defaultAppLaunchScreen,
                         hasSecondaryDisplay = appsUiState.hasSecondaryDisplay,
                         focusedActionIndex = appsUiState.actionMenuFocusedIndex,
-                        onLaunchOnScreen = { screen -> onAppsLaunchOnScreen(menuApp, screen) },
-                        onSetPreferredScreen = { preferred -> onAppsSetPreferredScreen(menuApp, preferred) },
+                        onLaunchOnScreen = { screen -> appsActions.onLaunchOnScreen(menuApp, screen) },
+                        onSetPreferredScreen = { preferred -> appsActions.onSetPreferredScreen(menuApp, preferred) },
                         activeTab = appsUiState.actionDrawerTab,
-                        onSelectTab = onAppsDrawerSelectTab,
-                        onRefreshApps = onAppsRefresh,
+                        onSelectTab = appsActions.onDrawerSelectTab,
+                        onRefreshApps = appsActions.onRefresh,
                         showScrim = false
                     )
                 }
@@ -1136,25 +1209,25 @@ fun PrimaryLauncherSurface(
                 DiscPickerDialog(
                     game = game,
                     discs = libraryUiState.discPickerOptions,
-                    onSelectDisc = { disc -> onDiscSelected(game, disc) },
-                    onDismiss = onDiscPickerDismiss,
+                    onSelectDisc = { disc -> gameModalActions.onDiscSelected(game, disc) },
+                    onDismiss = gameModalActions.onDiscPickerDismiss,
                     focusedIndex = libraryUiState.discPickerFocusedIndex
                 )
             }
 
             if (libraryUiState.showCreateCollectionDialog) {
                 CreateCollectionDialog(
-                    onCreate = onLibraryCreateCollection,
-                    onDismiss = onLibraryDismissCreateCollection,
+                    onCreate = libraryActions.onCreateCollection,
+                    onDismiss = libraryActions.onDismissCreateCollection,
                     presetIndex = libraryUiState.createCollectionPresetIndex,
                     pinToHome = libraryUiState.createCollectionPinToFront,
                     focusedRow = libraryUiState.createCollectionFocusedRow,
                     draftName = libraryUiState.createCollectionDraftName,
                     openKeyboardPulse = libraryUiState.createCollectionKeyboardPulse,
-                    onDraftNameChange = onLibraryCreateCollectionDraftChange,
-                    onCyclePreset = onGameCreateCollectionCyclePreset,
-                    onTogglePin = onGameCreateCollectionTogglePin,
-                    onKeyboardDone = onLibraryCreateCollectionKeyboardDone
+                    onDraftNameChange = libraryActions.onCreateCollectionDraftChange,
+                    onCyclePreset = libraryActions.onCreateCollectionCyclePreset,
+                    onTogglePin = libraryActions.onCreateCollectionTogglePin,
+                    onKeyboardDone = libraryActions.onCreateCollectionKeyboardDone
                 )
             }
 
@@ -1164,35 +1237,35 @@ fun PrimaryLauncherSurface(
                     draftName = libraryUiState.manageCollectionDraftName,
                     focusedRow = libraryUiState.manageCollectionFocusedRow,
                     openKeyboardPulse = libraryUiState.manageCollectionKeyboardPulse,
-                    onDraftNameChange = onLibraryManageCollectionDraftChange,
-                    onSaveName = { newName -> onLibraryManageCollectionSave(col.id, newName) },
+                    onDraftNameChange = libraryActions.onManageCollectionDraftChange,
+                    onSaveName = { newName -> libraryActions.onManageCollectionSave(col.id, newName) },
                     onDelete = {
-                        onLibraryManageCollectionDelete(col.id)
-                        onLibraryManageCollectionDismiss()
+                        libraryActions.onManageCollectionDelete(col.id)
+                        libraryActions.onManageCollectionDismiss()
                     },
-                    onDismiss = onLibraryManageCollectionDismiss,
-                    onKeyboardDone = onLibraryManageCollectionKeyboardDone
+                    onDismiss = libraryActions.onManageCollectionDismiss,
+                    onKeyboardDone = libraryActions.onManageCollectionKeyboardDone
                 )
             }
 
             libraryUiState.launchError?.let { errorState ->
                 GameLaunchErrorDialog(
                     state = errorState,
-                    onRetry = onLaunchErrorRetry,
-                    onOpenEmulatorApp = onLaunchErrorOpenApp,
-                    onChangeEmulator = onLaunchErrorChangeEmulator,
-                    onDismiss = onLaunchErrorDismiss
+                    onRetry = gameModalActions.onLaunchErrorRetry,
+                    onOpenEmulatorApp = gameModalActions.onLaunchErrorOpenApp,
+                    onChangeEmulator = gameModalActions.onLaunchErrorChangeEmulator,
+                    onDismiss = gameModalActions.onLaunchErrorDismiss
                 )
             }
 
             libraryUiState.nonRaLaunchWarning?.let { warningState ->
                 NonRaLaunchWarningDialog(
                     state = warningState,
-                    onSwitchAndPlay = onNonRaWarningSwitchAndPlay,
-                    onGetRecommended = onNonRaWarningGetRecommended,
-                    onPlayAnyway = onNonRaWarningPlayAnyway,
-                    onToggleSkipForGame = onNonRaWarningToggleSkip,
-                    onCancel = onNonRaWarningCancel
+                    onSwitchAndPlay = gameModalActions.onNonRaWarningSwitchAndPlay,
+                    onGetRecommended = gameModalActions.onNonRaWarningGetRecommended,
+                    onPlayAnyway = gameModalActions.onNonRaWarningPlayAnyway,
+                    onToggleSkipForGame = gameModalActions.onNonRaWarningToggleSkip,
+                    onCancel = gameModalActions.onNonRaWarningCancel
                 )
             }
 
@@ -1200,9 +1273,9 @@ fun PrimaryLauncherSurface(
                 SearchOverlayDialog(
                     query = searchQuery,
                     results = searchResults,
-                    onQueryChange = onSearchQueryChange,
-                    onSelectResult = onSelectSearchResult,
-                    onDismiss = onDismissSearchOverlay,
+                    onQueryChange = shellActions.onSearchQueryChange,
+                    onSelectResult = shellActions.onSelectSearchResult,
+                    onDismiss = shellActions.onDismissSearchOverlay,
                     focusedResultIndex = searchOverlayFocusedIndex,
                     openKeyboardPulse = searchKeyboardPulse
                 )
@@ -1217,7 +1290,7 @@ fun PrimaryLauncherSurface(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(Color.Black.copy(alpha = backdropScrimAlpha))
-                        .consoleClickable(onClick = onDismissQuickPanel)
+                        .consoleClickable(onClick = shellActions.onDismissQuickPanel)
                 )
             }
 
@@ -1234,25 +1307,25 @@ fun PrimaryLauncherSurface(
                     quickFocusedIndex = quickPanelFocusedIndex,
                     appsFilter = appsUiState.activeFilter,
                     systemStatus = systemStatus,
-                    onSelectTab = onSelectLeftBladeTab,
-                    onSelectHub = onSelectHub,
-                    onDismiss = onDismissQuickPanel,
-                    onOpenWifi = onOpenWifi,
-                    onOpenBluetooth = onOpenBluetooth,
-                    onToggleMute = onToggleMute,
-                    onToggleAutoBrightness = onToggleAutoBrightness,
-                    onToggleHaptics = onToggleHaptics,
-                    onToggleMenuSounds = onToggleMenuSounds,
-                    onToggleSwapScreens = onToggleSwapScreens,
+                    onSelectTab = shellActions.onSelectLeftBladeTab,
+                    onSelectHub = shellActions.onSelectHub,
+                    onDismiss = shellActions.onDismissQuickPanel,
+                    onOpenWifi = shellActions.onOpenWifi,
+                    onOpenBluetooth = shellActions.onOpenBluetooth,
+                    onToggleMute = shellActions.onToggleMute,
+                    onToggleAutoBrightness = shellActions.onToggleAutoBrightness,
+                    onToggleHaptics = shellActions.onToggleHaptics,
+                    onToggleMenuSounds = shellActions.onToggleMenuSounds,
+                    onToggleSwapScreens = shellActions.onToggleSwapScreens,
                     onOpenSearch = {
-                        onDismissQuickPanel()
-                        onOpenSearch()
+                        shellActions.onDismissQuickPanel()
+                        shellActions.onOpenSearch()
                     },
-                    onBrightnessChange = onBrightnessChange,
-                    onRequestBrightnessPermission = onRequestBrightnessPermission,
-                    onVolumeChange = onVolumeChange,
-                    onOpenSystemSettings = onOpenSystemSettings,
-                    onToggleAppsFilter = onToggleAppsFilter,
+                    onBrightnessChange = shellActions.onBrightnessChange,
+                    onRequestBrightnessPermission = shellActions.onRequestBrightnessPermission,
+                    onVolumeChange = shellActions.onVolumeChange,
+                    onOpenSystemSettings = shellActions.onOpenSystemSettings,
+                    onToggleAppsFilter = shellActions.onToggleAppsFilter,
                     hapticsEnabled = settingsUiState.preferences.hapticsEnabled,
                     menuSoundsEnabled = settingsUiState.preferences.uiSfxEnabled &&
                         settingsUiState.preferences.uiSoundPack != com.kvn92.androidfrontend.data.model.UiSoundPack.MUTED,
@@ -1278,8 +1351,8 @@ fun PrimaryLauncherSurface(
                     snapshot = settingsUiState.permissionsReadiness,
                     isFirstRun = permissionsChecklistIsFirstRun,
                     focusedIndex = permissionsChecklistFocusedIndex,
-                    onActivatePermission = onActivatePermission,
-                    onDismiss = onDismissPermissionsChecklist
+                    onActivatePermission = shellActions.onActivatePermission,
+                    onDismiss = shellActions.onDismissPermissionsChecklist
                 )
             }
 
@@ -1293,14 +1366,14 @@ fun PrimaryLauncherSurface(
                         digest = digest,
                         activeTab = whatsNewTab,
                         selectedHistoryIndex = whatsNewHistoryIndex,
-                        onSelectTab = onSelectWhatsNewTab,
-                        onSelectHistoryIndex = onSelectWhatsNewHistoryIndex,
-                        onDismiss = onDismissWhatsNew,
+                        onSelectTab = shellActions.onSelectWhatsNewTab,
+                        onSelectHistoryIndex = shellActions.onSelectWhatsNewHistoryIndex,
+                        onDismiss = shellActions.onDismissWhatsNew,
                         lightboxIndex = whatsNewLightboxIndex,
-                        onOpenLightbox = onOpenWhatsNewLightbox,
-                        onCloseLightbox = onCloseWhatsNewLightbox,
-                        onStepLightbox = onStepWhatsNewLightbox,
-                        scrollEvents = whatsNewScrollEvents
+                        onOpenLightbox = shellActions.onOpenWhatsNewLightbox,
+                        onCloseLightbox = shellActions.onCloseWhatsNewLightbox,
+                        onStepLightbox = shellActions.onStepWhatsNewLightbox,
+                        scrollEvents = shellActions.whatsNewScrollEvents
                     )
                 }
             }

@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kvn92.androidfrontend.core.di.AppContainer
@@ -12,7 +13,16 @@ import com.kvn92.androidfrontend.data.model.ActiveScreenMode
 import com.kvn92.androidfrontend.ui.components.ConsoleControllerKeyboardPanel
 import com.kvn92.androidfrontend.ui.components.LocalConsoleKeyboard
 import com.kvn92.androidfrontend.ui.screens.CompanionScreen
+import com.kvn92.androidfrontend.ui.screens.PrimaryAppsActions
+import com.kvn92.androidfrontend.ui.screens.PrimaryDownloadsActions
+import com.kvn92.androidfrontend.ui.screens.PrimaryGameModalActions
 import com.kvn92.androidfrontend.ui.screens.PrimaryLauncherSurface
+import com.kvn92.androidfrontend.ui.screens.PrimaryLibraryActions
+import com.kvn92.androidfrontend.ui.screens.PrimaryRaActions
+import com.kvn92.androidfrontend.ui.screens.PrimaryRommActions
+import com.kvn92.androidfrontend.ui.screens.PrimarySettingsActions
+import com.kvn92.androidfrontend.ui.screens.PrimaryShellActions
+import com.kvn92.androidfrontend.ui.screens.PrimaryShellState
 import com.kvn92.androidfrontend.ui.theme.ConsolePlatformPalette
 
 /**
@@ -53,40 +63,10 @@ fun BoundPrimarySurface(
     val settingsState by container.settingsViewModel.uiState.collectAsStateWithLifecycle()
     val companionState by container.companionViewModel.uiState.collectAsStateWithLifecycle()
 
-    CompositionLocalProvider(LocalConsoleKeyboard provides container.consoleKeyboardController) {
-        PrimaryLauncherSurface(
-            activeHub = activeHub,
-            systemStatus = systemStatus,
-            isQuickPanelOpen = isQuickPanelOpen,
-            leftBladeTab = leftBladeTab,
-            leftBladePageFocusedIndex = leftBladePageFocus,
-            quickPanelFocusedIndex = quickPanelFocus,
-            whatsNewDigest = whatsNewDigest,
-            whatsNewTab = whatsNewTab,
-            whatsNewHistoryIndex = whatsNewHistoryIndex,
-            whatsNewLightboxIndex = whatsNewLightboxIndex,
-            isPermissionsChecklistOpen = isPermissionsChecklistOpen,
-            permissionsChecklistIsFirstRun = permissionsChecklistIsFirstRun,
-            permissionsChecklistFocusedIndex = permissionsChecklistFocus,
+    val shellActions = remember(container) {
+        PrimaryShellActions(
             onActivatePermission = container.sessionCoordinator::requestPermissionAction,
             onDismissPermissionsChecklist = container.sessionCoordinator::dismissPermissionsChecklist,
-            launchIgnition = launchIgnition,
-            statusBanner = statusBanner,
-            libraryUiState = libraryState,
-            appsUiState = appsState,
-            rommUiState = rommState,
-            raUiState = raState,
-            downloadsUiState = downloadsState,
-            settingsUiState = settingsState,
-            controllerActivityPulse = controllerActivityPulse,
-            isSingleScreenMode = settingsState.displayState.activeMode == ActiveScreenMode.SINGLE_LANDSCAPE,
-            isSearchOverlayOpen = companionState.isSearchOverlayOpen,
-            searchQuery = companionState.searchQuery,
-            searchResults = companionState.searchResults,
-            searchOverlayFocusedIndex = searchOverlayFocusedIndex,
-            searchKeyboardPulse = searchKeyboardPulse,
-            keyboardState = keyboardState,
-            consoleKeyboardController = container.consoleKeyboardController,
             onSearchQueryChange = container.companionViewModel::updateSearchQuery,
             onSelectSearchResult = container.companionViewModel::activateSearchResult,
             onDismissSearchOverlay = container.companionViewModel::closeSearchOverlay,
@@ -104,7 +84,7 @@ fun BoundPrimarySurface(
             onDismissWhatsNew = container::dismissWhatsNew,
             onOpenWifi = { container.systemBridge.openWifiPanel() },
             onOpenBluetooth = {
-                if (!systemStatus.hasBluetoothPermission) {
+                if (!container.systemBridge.systemStatus.value.hasBluetoothPermission) {
                     container.sessionCoordinator.requestPermissionAction(
                         com.kvn92.androidfrontend.data.model.LauncherPermissionId.BLUETOOTH_CONNECT
                     )
@@ -121,119 +101,6 @@ fun BoundPrimarySurface(
             onRequestBrightnessPermission = { container.systemBridge.openWriteSettingsPermission() },
             onVolumeChange = container.systemBridge::setMediaVolumeFraction,
             onOpenSystemSettings = { container.systemBridge.openSystemSettings() },
-            onLibraryConsoleClick = container.libraryViewModel::onConsoleTapped,
-            onLibraryDeckItemClick = container.libraryViewModel::onDeckItemTapped,
-            onLibraryContinueGameClick = container.libraryViewModel::onContinueGameTapped,
-            onLibrarySurpriseMeClick = container.libraryViewModel::surpriseMe,
-            onLibrarySmartCollectionClick = container.libraryViewModel::onSmartCollectionTapped,
-            onLibraryCustomCollectionClick = container.libraryViewModel::onCustomCollectionTapped,
-            onLibraryCreateCollectionClick = container.libraryViewModel::openCreateCollectionDialog,
-            onLibraryCreateCollection = container.libraryViewModel::createCollection,
-            onLibraryDismissCreateCollection = container.libraryViewModel::dismissCreateCollectionDialog,
-            onLibraryCreateCollectionDraftChange = container.libraryViewModel::setCreateCollectionDraftName,
-            onLibraryCreateCollectionKeyboardDone = container.libraryViewModel::onCreateCollectionKeyboardDone,
-            onLibraryManageCollectionDraftChange = container.libraryViewModel::setManageCollectionDraftName,
-            onLibraryManageCollectionSave = container.libraryViewModel::renameCustomCollection,
-            onLibraryManageCollectionDelete = container.libraryViewModel::deleteCustomCollection,
-            onLibraryManageCollectionDismiss = container.libraryViewModel::dismissManageCollectionDialog,
-            onLibraryManageCollectionKeyboardDone = container.libraryViewModel::onManageCollectionKeyboardDone,
-            onGameCreateCollectionCyclePreset = container.libraryViewModel::cycleCreateCollectionPreset,
-            onGameCreateCollectionTogglePin = container.libraryViewModel::toggleCreateCollectionPinToFront,
-            onLibraryToggleCollectionPin = container.libraryViewModel::toggleCollectionPinned,
-            onLibraryDeleteCollection = container.libraryViewModel::deleteCustomCollection,
-            onLibraryGameClick = container.libraryViewModel::onGameTapped,
-            onLibraryCollectionAppClick = container.libraryViewModel::onCollectionAppTapped,
-            onLibrarySelectAlphabetBucket = container.libraryViewModel::selectAlphabetBucket,
-            onLibraryBack = container.libraryViewModel::closeDetailView,
-            onLibraryCycleSort = container.libraryViewModel::cycleSort,
-            onLibraryCycleFilter = container.libraryViewModel::cycleFilter,
-            onLibraryToggleBatchMode = container.libraryViewModel::toggleBatchMode,
-            onLibraryBatchHide = container.libraryViewModel::batchSetHidden,
-            onLibraryBatchSetPlayStatus = container.libraryViewModel::batchSetPlayStatus,
-            onLibraryBatchScrapeArt = container.libraryViewModel::batchScrapeArtwork,
-            onLibraryBatchAddToCollection = container.libraryViewModel::batchAddToCollection,
-            onGameMenuLaunch = container.libraryViewModel::launchGameFromMenu,
-            onGameMenuChooseDisc = container.libraryViewModel::openDiscPicker,
-            onGameMenuToggleFavorite = container.libraryViewModel::toggleFavorite,
-            onGameMenuSetPlayStatus = container.libraryViewModel::setGamePlayStatus,
-            onGameMenuSetEmulatorOverride = container.libraryViewModel::setGameEmulatorOverride,
-            onGameMenuToggleCollection = container.libraryViewModel::toggleGameInCollection,
-            onGameMenuScrapeArt = container.libraryViewModel::scrapeArtworkForSingleGame,
-            onGameMenuAttachGuide = container.libraryViewModel::requestPickGuideForGame,
-            onGameMenuPickLocalArt = container.libraryViewModel::requestPickLocalArtwork,
-            onGameMenuPickVideoSnap = container.libraryViewModel::requestPickVideoSnap,
-            onGameMenuResetCustomMedia = container.libraryViewModel::resetCustomMedia,
-            onGameMenuSaveTitle = container.libraryViewModel::setGameCustomTitle,
-            onGameMenuSaveRaId = container.libraryViewModel::setGameRaIdOverride,
-            onGameMenuSaveNotes = container.libraryViewModel::setGameNotes,
-            onGameMenuToggleHidden = container.libraryViewModel::setGameHidden,
-            onGameMenuDismiss = container.libraryViewModel::dismissGameActionMenu,
-            onGameDrawerSelectTab = container.libraryViewModel::selectGameDrawerTab,
-            onGameOpenTextEdit = container.libraryViewModel::openGameTextEditSheet,
-            onGameDismissTextEdit = container.libraryViewModel::dismissGameTextEditSheet,
-            onGameTextEditDraftChange = container.libraryViewModel::setGameTextEditDraft,
-            onGameTextEditKeyboardDone = container.libraryViewModel::onTextEditKeyboardDone,
-            onDiscSelected = container.libraryViewModel::launchSpecificDisc,
-            onDiscPickerDismiss = container.libraryViewModel::dismissDiscPicker,
-            onLaunchErrorRetry = container.libraryViewModel::retryFailedLaunch,
-            onLaunchErrorOpenApp = container.libraryViewModel::openFailedEmulatorAppDirectly,
-            onLaunchErrorChangeEmulator = container.libraryViewModel::changeEmulatorForFailedLaunch,
-            onLaunchErrorDismiss = container.libraryViewModel::dismissLaunchError,
-            onLibraryOpenSupportedFiles = container.libraryViewModel::openSupportedGameFilesUrl,
-            onNonRaWarningSwitchAndPlay = container.libraryViewModel::confirmSwitchToRecommendedRaAndPlay,
-            onNonRaWarningGetRecommended = container.libraryViewModel::openGetRecommendedRaEmulator,
-            onNonRaWarningPlayAnyway = container.libraryViewModel::confirmPlayAnywayNonRa,
-            onNonRaWarningToggleSkip = container.libraryViewModel::toggleNonRaWarningSkipForGame,
-            onNonRaWarningCancel = container.libraryViewModel::dismissNonRaLaunchWarning,
-            onAppsItemClick = container.appsViewModel::onAppTapped,
-            onAppsSelectCategory = container.appsViewModel::selectCategory,
-            onAppsSelectAlphabetBucket = container.appsViewModel::selectAlphabetBucket,
-            onAppsLaunchFromMenu = container.appsViewModel::launchFromMenu,
-            onAppsLaunchOnScreen = container.appsViewModel::launchFromMenuOnScreen,
-            onAppsSetPreferredScreen = container.appsViewModel::setAppPreferredScreen,
-            onAppsTogglePinToHome = container.appsViewModel::togglePinnedToHome,
-            onAppsToggleInCollection = container.appsViewModel::toggleAppInCollection,
-            onAppsDismissMenu = container.appsViewModel::dismissAppActionMenu,
-            onAppsDrawerSelectTab = container.appsViewModel::selectAppDrawerTab,
-            onAppsRefresh = container.appsViewModel::refreshFromMenu,
-            onRommSyncClick = container.rommViewModel::syncLibrary,
-            onRommGameClick = container.rommViewModel::onGameTapped,
-            onRommDeckItemClick = container.rommViewModel::onDeckItemTapped,
-            onRommBack = container.rommViewModel::closeDetailView,
-            onRommCycleSort = container.rommViewModel::cycleSort,
-            onRommCycleFilter = container.rommViewModel::cycleInstallFilter,
-            onRommSelectSystemFilter = container.rommViewModel::selectSystemFilter,
-            onRommToggleBatchMode = container.rommViewModel::toggleBatchMode,
-            onRommToggleSelectAll = container.rommViewModel::toggleSelectAllVisible,
-            onRommDownloadSelectedBatch = container.rommViewModel::downloadSelectedBatch,
-            onRommSelectAlphabetBucket = container.rommViewModel::selectAlphabetBucket,
-            onRommOpenSettings = container.rommViewModel::openSettings,
-            onRommOpenDownloads = container.rommViewModel::openDownloads,
-            onRommLoginFocusSlotChange = container.rommViewModel::setRommLoginSlot,
-            onRommAuthModeChange = container.rommViewModel::setRommLoginAuthMode,
-            onRaRefreshClick = container.retroAchievementsViewModel::refreshProfile,
-            onRaOpenSettings = container.retroAchievementsViewModel::openSettings,
-            onRaLoginFocusSlotChange = container.retroAchievementsViewModel::setLoginFocusSlot,
-            onRaOpenGameChecklist = container.retroAchievementsViewModel::openGameChecklistAt,
-            onRaCloseGameChecklist = container.retroAchievementsViewModel::closeGameChecklist,
-            onRaSelectTab = container.retroAchievementsViewModel::selectTab,
-            onRaSelectChecklistFilter = container.retroAchievementsViewModel::setChecklistFilter,
-            onRaRefreshChecklist = container.retroAchievementsViewModel::refreshActiveChecklist,
-            onRaTogglePinAchievement = container.retroAchievementsViewModel::togglePinAchievement,
-            onRaPlayLocalGame = container.retroAchievementsViewModel::launchMatchedLocalGame,
-            onRaOpenGuideForGame = container.retroAchievementsViewModel::openGuideForRaGame,
-            onDownloadsSelectCategory = container.downloadsViewModel::selectCategory,
-            onDownloadsToggleItem = container.downloadsViewModel::togglePauseResumeOrRetry,
-            onDownloadsCancelItem = container.downloadsViewModel::cancelItem,
-            onDownloadsPauseAll = container.downloadsViewModel::pauseAll,
-            onDownloadsResumeAll = container.downloadsViewModel::resumeAll,
-            onDownloadsClearFinished = container.downloadsViewModel::clearFinished,
-            onDownloadsOpenRomm = container.downloadsViewModel::openRomm,
-            onDownloadsTriggerAppUpdate = container.downloadsViewModel::triggerAppUpdate,
-            onDownloadsOpenWhatsNew = container.downloadsViewModel::openWhatsNew,
-            onDownloadsStartArtworkScrape = container.downloadsViewModel::startArtworkScrape,
-            onDownloadsCancelArtworkQueue = container.downloadsViewModel::cancelArtworkQueue,
-            onDownloadsOpenSettings = container.downloadsViewModel::openSettings,
             onFloatingPromptAction = { button ->
                 val cmd = when (button.trim().uppercase()) {
                     "A" -> com.kvn92.androidfrontend.core.input.ControllerCommand.CONFIRM
@@ -250,9 +117,161 @@ fun BoundPrimarySurface(
                     container.sessionCoordinator.dispatchCommand(cmd)
                 }
             },
-            onSettingsRowClick = container.settingsViewModel::activateRow,
-            onSettingsSelectCategory = container.settingsViewModel::selectCategory,
-            onSettingsStepRow = container.settingsViewModel::stepRow,
+            whatsNewScrollEvents = container.sessionCoordinator.whatsNewScrollEvents
+        )
+    }
+
+    val libraryActions = remember(container) {
+        PrimaryLibraryActions(
+            onConsoleClick = container.libraryViewModel::onConsoleTapped,
+            onDeckItemClick = container.libraryViewModel::onDeckItemTapped,
+            onContinueGameClick = container.libraryViewModel::onContinueGameTapped,
+            onSurpriseMeClick = container.libraryViewModel::surpriseMe,
+            onSmartCollectionClick = container.libraryViewModel::onSmartCollectionTapped,
+            onCustomCollectionClick = container.libraryViewModel::onCustomCollectionTapped,
+            onCreateCollectionClick = container.libraryViewModel::openCreateCollectionDialog,
+            onCreateCollection = container.libraryViewModel::createCollection,
+            onDismissCreateCollection = container.libraryViewModel::dismissCreateCollectionDialog,
+            onCreateCollectionDraftChange = container.libraryViewModel::setCreateCollectionDraftName,
+            onCreateCollectionKeyboardDone = container.libraryViewModel::onCreateCollectionKeyboardDone,
+            onManageCollectionDraftChange = container.libraryViewModel::setManageCollectionDraftName,
+            onManageCollectionSave = container.libraryViewModel::renameCustomCollection,
+            onManageCollectionDelete = container.libraryViewModel::deleteCustomCollection,
+            onManageCollectionDismiss = container.libraryViewModel::dismissManageCollectionDialog,
+            onManageCollectionKeyboardDone = container.libraryViewModel::onManageCollectionKeyboardDone,
+            onCreateCollectionCyclePreset = container.libraryViewModel::cycleCreateCollectionPreset,
+            onCreateCollectionTogglePin = container.libraryViewModel::toggleCreateCollectionPinToFront,
+            onToggleCollectionPin = container.libraryViewModel::toggleCollectionPinned,
+            onDeleteCollection = container.libraryViewModel::deleteCustomCollection,
+            onGameClick = container.libraryViewModel::onGameTapped,
+            onCollectionAppClick = container.libraryViewModel::onCollectionAppTapped,
+            onSelectAlphabetBucket = container.libraryViewModel::selectAlphabetBucket,
+            onBack = container.libraryViewModel::closeDetailView,
+            onCycleSort = container.libraryViewModel::cycleSort,
+            onCycleFilter = container.libraryViewModel::cycleFilter,
+            onToggleBatchMode = container.libraryViewModel::toggleBatchMode,
+            onBatchHide = container.libraryViewModel::batchSetHidden,
+            onBatchSetPlayStatus = container.libraryViewModel::batchSetPlayStatus,
+            onBatchScrapeArt = container.libraryViewModel::batchScrapeArtwork,
+            onBatchAddToCollection = container.libraryViewModel::batchAddToCollection,
+            onOpenSupportedFiles = container.libraryViewModel::openSupportedGameFilesUrl,
+            onPrioritizeVisibleCovers = container.libraryViewModel::prioritizeVisibleCovers
+        )
+    }
+
+    val gameModalActions = remember(container) {
+        PrimaryGameModalActions(
+            onLaunch = container.libraryViewModel::launchGameFromMenu,
+            onChooseDisc = container.libraryViewModel::openDiscPicker,
+            onToggleFavorite = container.libraryViewModel::toggleFavorite,
+            onSetPlayStatus = container.libraryViewModel::setGamePlayStatus,
+            onSetEmulatorOverride = container.libraryViewModel::setGameEmulatorOverride,
+            onToggleCollection = container.libraryViewModel::toggleGameInCollection,
+            onScrapeArt = container.libraryViewModel::scrapeArtworkForSingleGame,
+            onAttachGuide = container.libraryViewModel::requestPickGuideForGame,
+            onPickLocalArt = container.libraryViewModel::requestPickLocalArtwork,
+            onPickVideoSnap = container.libraryViewModel::requestPickVideoSnap,
+            onResetCustomMedia = container.libraryViewModel::resetCustomMedia,
+            onSaveTitle = container.libraryViewModel::setGameCustomTitle,
+            onSaveRaId = container.libraryViewModel::setGameRaIdOverride,
+            onSaveNotes = container.libraryViewModel::setGameNotes,
+            onToggleHidden = container.libraryViewModel::setGameHidden,
+            onDismissMenu = container.libraryViewModel::dismissGameActionMenu,
+            onDrawerSelectTab = container.libraryViewModel::selectGameDrawerTab,
+            onOpenTextEdit = container.libraryViewModel::openGameTextEditSheet,
+            onDismissTextEdit = container.libraryViewModel::dismissGameTextEditSheet,
+            onTextEditDraftChange = container.libraryViewModel::setGameTextEditDraft,
+            onTextEditKeyboardDone = container.libraryViewModel::onTextEditKeyboardDone,
+            onDiscSelected = container.libraryViewModel::launchSpecificDisc,
+            onDiscPickerDismiss = container.libraryViewModel::dismissDiscPicker,
+            onLaunchErrorRetry = container.libraryViewModel::retryFailedLaunch,
+            onLaunchErrorOpenApp = container.libraryViewModel::openFailedEmulatorAppDirectly,
+            onLaunchErrorChangeEmulator = container.libraryViewModel::changeEmulatorForFailedLaunch,
+            onLaunchErrorDismiss = container.libraryViewModel::dismissLaunchError,
+            onNonRaWarningSwitchAndPlay = container.libraryViewModel::confirmSwitchToRecommendedRaAndPlay,
+            onNonRaWarningGetRecommended = container.libraryViewModel::openGetRecommendedRaEmulator,
+            onNonRaWarningPlayAnyway = container.libraryViewModel::confirmPlayAnywayNonRa,
+            onNonRaWarningToggleSkip = container.libraryViewModel::toggleNonRaWarningSkipForGame,
+            onNonRaWarningCancel = container.libraryViewModel::dismissNonRaLaunchWarning
+        )
+    }
+
+    val appsActions = remember(container) {
+        PrimaryAppsActions(
+            onItemClick = container.appsViewModel::onAppTapped,
+            onSelectCategory = container.appsViewModel::selectCategory,
+            onSelectAlphabetBucket = container.appsViewModel::selectAlphabetBucket,
+            onLaunchFromMenu = container.appsViewModel::launchFromMenu,
+            onLaunchOnScreen = container.appsViewModel::launchFromMenuOnScreen,
+            onSetPreferredScreen = container.appsViewModel::setAppPreferredScreen,
+            onTogglePinToHome = container.appsViewModel::togglePinnedToHome,
+            onToggleInCollection = container.appsViewModel::toggleAppInCollection,
+            onDismissMenu = container.appsViewModel::dismissAppActionMenu,
+            onDrawerSelectTab = container.appsViewModel::selectAppDrawerTab,
+            onRefresh = container.appsViewModel::refreshFromMenu
+        )
+    }
+
+    val rommActions = remember(container) {
+        PrimaryRommActions(
+            onSyncClick = container.rommViewModel::syncLibrary,
+            onGameClick = container.rommViewModel::onGameTapped,
+            onDeckItemClick = container.rommViewModel::onDeckItemTapped,
+            onBack = container.rommViewModel::closeDetailView,
+            onCycleSort = container.rommViewModel::cycleSort,
+            onCycleFilter = container.rommViewModel::cycleInstallFilter,
+            onSelectSystemFilter = container.rommViewModel::selectSystemFilter,
+            onToggleBatchMode = container.rommViewModel::toggleBatchMode,
+            onToggleSelectAll = container.rommViewModel::toggleSelectAllVisible,
+            onDownloadSelectedBatch = container.rommViewModel::downloadSelectedBatch,
+            onSelectAlphabetBucket = container.rommViewModel::selectAlphabetBucket,
+            onOpenSettings = container.rommViewModel::openSettings,
+            onOpenDownloads = container.rommViewModel::openDownloads,
+            onLoginFocusSlotChange = container.rommViewModel::setRommLoginSlot,
+            onAuthModeChange = container.rommViewModel::setRommLoginAuthMode,
+            onPrioritizeVisibleCovers = container.rommViewModel::prioritizeVisibleCovers,
+            onCheckHighResCached = container.rommViewModel::isHighResCoverCached
+        )
+    }
+
+    val raActions = remember(container) {
+        PrimaryRaActions(
+            onRefreshClick = container.retroAchievementsViewModel::refreshProfile,
+            onOpenSettings = container.retroAchievementsViewModel::openSettings,
+            onLoginFocusSlotChange = container.retroAchievementsViewModel::setLoginFocusSlot,
+            onOpenGameChecklist = container.retroAchievementsViewModel::openGameChecklistAt,
+            onCloseGameChecklist = container.retroAchievementsViewModel::closeGameChecklist,
+            onSelectTab = container.retroAchievementsViewModel::selectTab,
+            onSelectChecklistFilter = container.retroAchievementsViewModel::setChecklistFilter,
+            onRefreshChecklist = container.retroAchievementsViewModel::refreshActiveChecklist,
+            onTogglePinAchievement = container.retroAchievementsViewModel::togglePinAchievement,
+            onPlayLocalGame = container.retroAchievementsViewModel::launchMatchedLocalGame,
+            onOpenGuideForGame = container.retroAchievementsViewModel::openGuideForRaGame
+        )
+    }
+
+    val downloadsActions = remember(container) {
+        PrimaryDownloadsActions(
+            onSelectCategory = container.downloadsViewModel::selectCategory,
+            onToggleItem = container.downloadsViewModel::togglePauseResumeOrRetry,
+            onCancelItem = container.downloadsViewModel::cancelItem,
+            onPauseAll = container.downloadsViewModel::pauseAll,
+            onResumeAll = container.downloadsViewModel::resumeAll,
+            onClearFinished = container.downloadsViewModel::clearFinished,
+            onOpenRomm = container.downloadsViewModel::openRomm,
+            onTriggerAppUpdate = container.downloadsViewModel::triggerAppUpdate,
+            onOpenWhatsNew = container.downloadsViewModel::openWhatsNew,
+            onStartArtworkScrape = container.downloadsViewModel::startArtworkScrape,
+            onCancelArtworkQueue = container.downloadsViewModel::cancelArtworkQueue,
+            onOpenSettings = container.downloadsViewModel::openSettings
+        )
+    }
+
+    val settingsActions = remember(container) {
+        PrimarySettingsActions(
+            onRowClick = container.settingsViewModel::activateRow,
+            onSelectCategory = container.settingsViewModel::selectCategory,
+            onStepRow = container.settingsViewModel::stepRow,
             onResetCustomFolder = container.settingsViewModel::requestResetCustomFolder,
             onConfirmFolderReset = container.settingsViewModel::confirmResetCustomFolder,
             onDismissFolderReset = container.settingsViewModel::dismissFolderResetDialog,
@@ -287,9 +306,6 @@ fun BoundPrimarySurface(
             onClearCustomWallpaper = container.settingsViewModel::clearCustomWallpaper,
             onDismissWallpaperModal = container.settingsViewModel::dismissWallpaperModal,
             onDismissCreditsModal = container.settingsViewModel::dismissCreditsModal,
-            onLibraryPrioritizeVisibleCovers = container.libraryViewModel::prioritizeVisibleCovers,
-            onRommPrioritizeVisibleCovers = container.rommViewModel::prioritizeVisibleCovers,
-            onRommCheckHighResCached = container.rommViewModel::isHighResCoverCached,
             onCopyDeveloperLogEntry = container.settingsViewModel::copyDeveloperLogEntry,
             onCopyAllDeveloperLogs = container.settingsViewModel::copyAllDeveloperLogs,
             onCopyPerformanceReport = container.settingsViewModel::copyPerformanceReport,
@@ -306,11 +322,57 @@ fun BoundPrimarySurface(
             onOpenAppPickerForConsole = container.settingsViewModel::openAppPickerForConsole,
             onDismissAppPicker = container.settingsViewModel::dismissAppPicker,
             onAssignInstalledAppAsEmulator = container.settingsViewModel::assignInstalledAppAsEmulator,
-            settingsSubPageCommands = container.settingsViewModel.subPageCommands,
-            whatsNewScrollEvents = container.sessionCoordinator.whatsNewScrollEvents,
-            onSettingsSubPageHapticTick = container.settingsViewModel::triggerSubPageHapticTick,
-            onSettingsSubPageHapticConfirm = container.settingsViewModel::triggerSubPageHapticConfirm,
-            onSettingsSubPageHapticBoundary = container.settingsViewModel::triggerSubPageHapticBoundary,
+            subPageCommands = container.settingsViewModel.subPageCommands,
+            onSubPageHapticTick = container.settingsViewModel::triggerSubPageHapticTick,
+            onSubPageHapticConfirm = container.settingsViewModel::triggerSubPageHapticConfirm,
+            onSubPageHapticBoundary = container.settingsViewModel::triggerSubPageHapticBoundary
+        )
+    }
+
+    val shellState = PrimaryShellState(
+        activeHub = activeHub,
+        systemStatus = systemStatus,
+        isQuickPanelOpen = isQuickPanelOpen,
+        leftBladeTab = leftBladeTab,
+        leftBladePageFocusedIndex = leftBladePageFocus,
+        quickPanelFocusedIndex = quickPanelFocus,
+        whatsNewDigest = whatsNewDigest,
+        whatsNewTab = whatsNewTab,
+        whatsNewHistoryIndex = whatsNewHistoryIndex,
+        whatsNewLightboxIndex = whatsNewLightboxIndex,
+        statusBanner = statusBanner,
+        controllerActivityPulse = controllerActivityPulse,
+        isSingleScreenMode = settingsState.displayState.activeMode == ActiveScreenMode.SINGLE_LANDSCAPE,
+        isPermissionsChecklistOpen = isPermissionsChecklistOpen,
+        permissionsChecklistIsFirstRun = permissionsChecklistIsFirstRun,
+        permissionsChecklistFocusedIndex = permissionsChecklistFocus,
+        launchIgnition = launchIgnition,
+        isSearchOverlayOpen = companionState.isSearchOverlayOpen,
+        searchQuery = companionState.searchQuery,
+        searchResults = companionState.searchResults,
+        searchOverlayFocusedIndex = searchOverlayFocusedIndex,
+        searchKeyboardPulse = searchKeyboardPulse,
+        keyboardState = keyboardState,
+        consoleKeyboardController = container.consoleKeyboardController
+    )
+
+    CompositionLocalProvider(LocalConsoleKeyboard provides container.consoleKeyboardController) {
+        PrimaryLauncherSurface(
+            shellState = shellState,
+            libraryUiState = libraryState,
+            appsUiState = appsState,
+            rommUiState = rommState,
+            raUiState = raState,
+            downloadsUiState = downloadsState,
+            settingsUiState = settingsState,
+            shellActions = shellActions,
+            libraryActions = libraryActions,
+            gameModalActions = gameModalActions,
+            appsActions = appsActions,
+            rommActions = rommActions,
+            raActions = raActions,
+            downloadsActions = downloadsActions,
+            settingsActions = settingsActions,
             modifier = modifier
         )
     }
