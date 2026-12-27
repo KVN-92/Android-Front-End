@@ -269,16 +269,11 @@ class AppContainer(context: Context) {
             coordinator = sessionCoordinator,
             systemBridge = systemBridge,
             dualScreenEngine = dualScreenEngine,
-            retroAchievementsClient = retroAchievementsClient,
             playSessionTracker = playSessionTracker,
-            guideDocumentLoader = guideDocumentLoader,
             preferencesDataSource = preferencesDataSource,
-            appStorageManager = appStorageManager,
             consoleDao = database.consoleDao(),
             gameDao = database.gameDao(),
-            shortcutDao = database.shortcutDao(),
-            videoSnapResolver = videoSnapResolver,
-            haptics = haptics
+            shortcutDao = database.shortcutDao()
         )
     }
 
@@ -446,10 +441,10 @@ class AppContainer(context: Context) {
 
         appScope.launch {
             dualScreenEngine.state
-                .map { it.hasSecondaryDisplay }
+                .map { it.activeMode != com.kvn92.androidfrontend.data.model.ActiveScreenMode.SINGLE_LANDSCAPE }
                 .distinctUntilChanged()
-                .collect { hasSecondary ->
-                    sessionCoordinator.setHasDualScreen(hasSecondary)
+                .collect { hasDualOrSim ->
+                    sessionCoordinator.setHasDualScreen(hasDualOrSim)
                 }
         }
 
@@ -541,18 +536,16 @@ class AppContainer(context: Context) {
                     )
                 }
             }
-            if (prefs.autoCheckUpdatesEnabled) {
-                launch(Dispatchers.IO) {
-                    val release = appUpdater.checkForUpdateSilentlyIfDue(
-                        currentVersionCode = BuildConfig.VERSION_CODE,
-                        autoCheckEnabled = prefs.autoCheckUpdatesEnabled,
-                        lastCheckEpochMs = prefs.lastUpdateCheckEpochMs
+            launch(Dispatchers.IO) {
+                val release = appUpdater.checkForUpdateSilentlyIfDue(
+                    currentVersionCode = BuildConfig.VERSION_CODE,
+                    autoCheckEnabled = true,
+                    lastCheckEpochMs = prefs.lastUpdateCheckEpochMs
+                )
+                if (release != null) {
+                    sessionCoordinator.postMessage(
+                        "Update v${release.versionName} available — open Settings or Downloads to install."
                     )
-                    if (release != null) {
-                        sessionCoordinator.postMessage(
-                            "Update v${release.versionName} available — open Settings or Downloads to install."
-                        )
-                    }
                 }
             }
         }

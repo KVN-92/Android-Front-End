@@ -902,14 +902,4 @@ class LauncherSessionCoordinator(
             else -> Unit
         }
     }
-
-    companion object {
-        const val QUICK_ITEM_WIFI = 0
-        const val QUICK_ITEM_BLUETOOTH = 1
-        const val QUICK_ITEM_BRIGHTNESS = 2
-        const val QUICK_ITEM_VOLUME = 3
-        const val QUICK_ITEM_SETTINGS = 4
-        const val QUICK_ITEM_APPS_FILTER = 5
-        const val QUICK_PANEL_ITEM_COUNT = 6
-    }
 }

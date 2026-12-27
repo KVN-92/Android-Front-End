@@ -1073,7 +1073,7 @@ fun PrimaryLauncherSurface(
                     menuSoundsEnabled = settingsUiState.preferences.uiSfxEnabled &&
                         settingsUiState.preferences.uiSoundPack != com.kvn92.androidfrontend.data.model.UiSoundPack.MUTED,
                     swapDisplays = settingsUiState.preferences.swapDisplays,
-                    hasDualScreen = settingsUiState.displayState.hasSecondaryDisplay,
+                    hasDualScreen = settingsUiState.displayState.activeMode != com.kvn92.androidfrontend.data.model.ActiveScreenMode.SINGLE_LANDSCAPE,
                     activeDownloadsCount = downloadsUiState.activeCount +
                         (if (downloadsUiState.artworkQueueState.isRunning) 1 else 0),
                     permissionsMissingCount = (

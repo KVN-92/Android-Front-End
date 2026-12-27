@@ -2,6 +2,26 @@
 
 ## [Unreleased]
 
+## [v0.1.0-alpha.30] - 2026-12-26
+
+### Added
+- **Live Emulators summary card:** Selecting **Settings → Emulators** shows an installed/total count and detected RetroArch build right inside the pane, and pressing `A` or `Right` (or tapping the card) opens the fullscreen Emulator Profiles manager directly (`B` returns to the category list).
+- **Green Online Services status dot:** The **Online Services** category displays a live green dot when RomM or RetroAchievements is configured.
+
+### Improved
+- **3D physical console carousel redesign:** Made the hero center card taller and noticeably larger (`1.28×` vs `0.72×` neighbors down to `0.54×` outer wings) with a medium-sleek tilt (`±28° → ±40°`, `12.5f` camera depth) and deeper outer dimming (`0%` center → `32%` → `56%` → `73%` → `85%`) while keeping every card 100% opaque.
+- **Zoom reveal & 3D card depth:** Side cards now show zoomed-in macro art (`1.55×`) that smoothly zooms out to reveal the full picture (`1.0×`) at center, paired with a shaded physical slab side-edge (`0–8.5dp`), inner shadow-box parallax, dynamic glass sheen, grounded floor shadow + reflection, and a razor-thin `1dp` translucent gradient hairline replacing the thick white border.
+- **Console logo beneath the carousel card:** Moved the official white vector console logo below the hero card in place of the plain text title (folders/collections keep bold text titles), followed by a single compact dot-separated line (`Manufacturer  •  Year  •  Games`) with a debounced slow fade (`450ms` in / `350ms` out).
+- **Streamlined 10-category Settings overhaul (`53 → 41` settings):** Reorganized into `Appearance`, `Audio`, `Display`, `Controls`, `Library`, `Artwork & Scraping`, `Emulators`, `Online Services`, `Backups & Saves`, and `System & Updates`. Sub-section headers only appear on multi-section categories (`Library`, `Backups & Saves`), `LB`/`RB` switches categories from either pane without auto-opening dialogs, and the left rail auto-scrolls smoothly on shorter displays while staying vertically centered when all 10 fit.
+- **Relocated & folded Settings controls:** Moved **Floating Button Prompts** to **Controls**, moved **ScreenScraper** and **SteamGridDB** accounts to **Artwork & Scraping**, folded the **Haptics** toggle into **Vibration Strength** (`0%` = Off), and enabled **Swap Screens** in Quick Settings for both Real Dual Display and Simulated Dual Portrait.
+- **Automatic update checks:** Daily background update checks (including pre-releases) are now always enabled automatically, with **Check for App Updates** displaying your currently installed version inline.
+- **Smaller, leaner release APK (`53.6 MB → ~6.9 MB`):** Enabled R8 code minification and resource shrinking for release builds with clean keep rules for Room, DataStore, OkHttp, and Coil, and converted the 4 large login illustrations from JPG to WebP (`2.54 MB → 0.27 MB`).
+
+### Removed
+- **Minimal blank Companion canvas:** Replaced the heavy 6-tab Companion interface and background RA/PDF/video/notes polling with a clean blank canvas showing your matching theme, Animated Background (pure black on OLED), quiet top status strip (Wi-Fi, Bluetooth, battery, clock), and black sleep/dim curtain (tap to wake). Cross-Library Search indexing, Screen 2 controller keyboard, Home persistence, Bottom Screen During Games dim/sleep, and all existing Room database data remain intact.
+- **12 redundant or dead Settings rows:** Removed `Layout Density`, `Default Home`, `Overlay Permission`, `Brightness Permission`, `Storage Access`, `RomM Sync`, `Create Custom Collection`, `Current Version`, `Auto-Check Updates`, `Include Pre-Releases`, duplicate `Haptics` toggle, and duplicate `Swap Displays` row (keeping underlying preference and backup fields compatible).
+- **Unused UI & legacy vector code:** Deleted unused `ConsoleFolderCard`, `ContinuePlayingCard`, `CompanionVideoPreviewPlayer`, 14 legacy hand-drawn console vector routines in `ConsoleHardwareEmblem`, unused `KeepGridItemVisible`, and dead `QUICK_ITEM_*` constants.
+
 ## [v0.1.0-alpha.29] - 2026-12-26
 
 ### Added

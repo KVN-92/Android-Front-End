@@ -220,7 +220,7 @@ class GitHubAppUpdater(
         withContext(Dispatchers.IO) {
             _flowState.value = UpdateFlowState.Checking
             runCatching {
-                val includePrereleases = preferencesDataSource.preferencesFlow.first().includePrereleases
+                val includePrereleases = true
                 val request = Request.Builder()
                     .url(RELEASES_API_URL)
                     .header("Accept", "application/vnd.github+json")
@@ -286,7 +286,7 @@ class GitHubAppUpdater(
             return@withContext null
         }
         runCatching {
-            val includePrereleases = preferencesDataSource.preferencesFlow.first().includePrereleases
+            val includePrereleases = true
             val request = Request.Builder()
                 .url(RELEASES_API_URL)
                 .header("Accept", "application/vnd.github+json")

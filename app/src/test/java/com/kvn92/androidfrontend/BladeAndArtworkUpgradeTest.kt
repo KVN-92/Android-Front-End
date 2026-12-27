@@ -279,13 +279,13 @@ class BladeAndArtworkUpgradeTest {
     }
 
     @Test
-    fun settingsRow_artworkCreditsLivesInUpdatesAboutAndOpensModalState() {
+    fun settingsRow_artworkCreditsLivesInSystemUpdatesAndOpensModalState() {
         assertEquals(
             SettingsCategory.SYSTEM_UPDATES,
             SettingsCategory.categoryForRow(SettingsRow.ARTWORK_CREDITS)
         )
         assertEquals(
-            SettingsSubSectionId.UPDATES_ABOUT,
+            SettingsSubSectionId.SYSTEM_UPDATES,
             SettingsCategory.subSectionForRow(SettingsRow.ARTWORK_CREDITS).id
         )
         assertTrue(SettingsUiState(showCreditsModal = true).hasOpenModal)

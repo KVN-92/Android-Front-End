@@ -58,6 +58,7 @@ import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.Palette
@@ -77,8 +78,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -90,6 +93,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -238,9 +243,13 @@ fun SettingsScreen(
     val isRailExpanded = uiState.paneFocus == SettingsPaneFocus.RAIL
     val hasRemovableSdCard = uiState.storageState.hasRemovableSdCard
     val paneItems = remember(uiState.selectedCategory, hasRemovableSdCard) {
+        val visibleSections = uiState.selectedCategory.visibleSections(hasRemovableSdCard)
+        val showHeaders = visibleSections.size > 1
         buildList {
-            uiState.selectedCategory.visibleSections(hasRemovableSdCard).forEachIndexed { sectionIndex, section ->
-                add(SettingsPaneItem.SectionHeader(section = section, isFirst = sectionIndex == 0))
+            visibleSections.forEachIndexed { sectionIndex, section ->
+                if (showHeaders) {
+                    add(SettingsPaneItem.SectionHeader(section = section, isFirst = sectionIndex == 0))
+                }
                 section.rows.forEach { row ->
                     add(SettingsPaneItem.OptionRow(row = row))
                 }
@@ -250,7 +259,8 @@ fun SettingsScreen(
     val focusedItemIdx = paneItems.indexOfFirst { item ->
         item is SettingsPaneItem.OptionRow && item.row == uiState.focusedRow
     }.coerceAtLeast(0)
-    val scrollTargetIdx = if (focusedItemIdx == 1) 0 else focusedItemIdx
+    val hasSectionHeader = paneItems.firstOrNull() is SettingsPaneItem.SectionHeader
+    val scrollTargetIdx = if (hasSectionHeader && focusedItemIdx == 1) 0 else focusedItemIdx
     val contentListState = rememberLazyListState()
     KeepListItemVisible(
         state = contentListState,
@@ -261,6 +271,8 @@ fun SettingsScreen(
         .coerceAtLeast(0)
     val installedEmulatorsCount = uiState.consoleEmulatorRows.count { it.isInstalled }
     val totalEmulatorsCount = uiState.consoleEmulatorRows.size
+    val hasOnlineServiceConnected = uiState.preferences.rommBaseUrl.isNotBlank() ||
+        uiState.preferences.raUsername.isNotBlank()
     val animDurationMs = if (reduceMotion) 0 else 200
 
     val expandedContentAlpha by animateFloatAsState(
@@ -319,12 +331,27 @@ fun SettingsScreen(
                 }
 
                 val railScrollState = rememberScrollState()
+                val railItemBounds = remember { mutableStateMapOf<SettingsCategory, Pair<Float, Float>>() }
+                var railViewportHeightPx by remember { mutableIntStateOf(0) }
+                LaunchedEffect(uiState.selectedCategory, isRailExpanded, railViewportHeightPx) {
+                    val bounds = railItemBounds[uiState.selectedCategory] ?: return@LaunchedEffect
+                    if (railViewportHeightPx <= 0 || railScrollState.maxValue <= 0) return@LaunchedEffect
+                    val target = ((bounds.first + bounds.second) * 0.5f - railViewportHeightPx * 0.5f)
+                        .toInt()
+                        .coerceIn(0, railScrollState.maxValue)
+                    if (reduceMotion) {
+                        railScrollState.scrollTo(target)
+                    } else {
+                        railScrollState.animateScrollTo(target)
+                    }
+                }
                 Row(modifier = Modifier.fillMaxSize()) {
-                    // Left Categories Rail: vertically centered in both 30% expanded and 10% icon-only modes
+                    // Left Categories Rail: vertically centered when all 10 fit, auto-scrolls on shorter displays
                     Box(
                         modifier = Modifier
                             .width(railWidth)
                             .fillMaxHeight()
+                            .onGloballyPositioned { railViewportHeightPx = it.size.height }
                     ) {
                         Column(
                             modifier = Modifier
@@ -346,7 +373,7 @@ fun SettingsScreen(
                                 val selected = category == uiState.selectedCategory
                                 val highlighted = selected || isHovered
                                 val statusChip: Pair<String, Color>? = when (category) {
-                                    SettingsCategory.LIBRARY_EMULATORS -> "$installedEmulatorsCount/$totalEmulatorsCount" to
+                                    SettingsCategory.EMULATORS -> "$installedEmulatorsCount/$totalEmulatorsCount" to
                                         if (installedEmulatorsCount > 0) LauncherColors.StatusGreen else LauncherColors.AccentAmber
                                     SettingsCategory.SYSTEM_UPDATES -> when {
                                         uiState.hasAppUpdateAvailable -> "UPD" to LauncherColors.StatusGreen
@@ -356,7 +383,7 @@ fun SettingsScreen(
                                     }
                                     else -> null
                                 }
-                                val showConnectedDot = category == SettingsCategory.CLOUD_SERVICES && uiState.pass2ServicesConnected > 0
+                                val showConnectedDot = category == SettingsCategory.ONLINE_SERVICES && hasOnlineServiceConnected
 
                                 val popAnimMs = if (reduceMotion) 0 else 200
                                 val expandedPopProgress by animateFloatAsState(
@@ -388,7 +415,11 @@ fun SettingsScreen(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .heightIn(min = 36.dp)
+                                        .heightIn(min = 34.dp)
+                                        .onGloballyPositioned { coords ->
+                                            val top = coords.positionInParent().y
+                                            railItemBounds[category] = top to (top + coords.size.height)
+                                        }
                                         .background(
                                             if (highlightAlpha > 0.01f) {
                                                 Brush.horizontalGradient(
@@ -405,7 +436,7 @@ fun SettingsScreen(
                                         .hoverable(interactionSource)
                                         .consoleClickable(
                                             onClick = {
-                                                // In 30% expanded mode: tap selects & enters (collapses to 10%).
+                                                // In 30% expanded mode: tap selects & enters (or opens Emulators directly).
                                                 // In 10% collapsed mode: tap selects & expands menu back to 30%.
                                                 onSelectCategory(category, isRailExpanded)
                                             }
@@ -430,7 +461,7 @@ fun SettingsScreen(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .graphicsLayer { alpha = expandedContentAlpha }
-                                                .padding(start = 14.dp, end = 10.dp, top = 5.dp, bottom = 5.dp),
+                                                .padding(start = 14.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
                                             trailingGap = 6.dp,
                                             mainContent = {
                                                 Row(
@@ -487,7 +518,7 @@ fun SettingsScreen(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .graphicsLayer { alpha = collapsedIconAlpha }
-                                                .padding(vertical = 5.dp),
+                                                .padding(vertical = 4.dp),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Icon(
@@ -502,6 +533,15 @@ fun SettingsScreen(
                                                         .align(Alignment.TopEnd)
                                                         .padding(end = 10.dp)
                                                         .size(7.dp)
+                                                        .clip(CircleShape)
+                                                        .background(LauncherColors.StatusGreen)
+                                                )
+                                            } else if (category == SettingsCategory.ONLINE_SERVICES && hasOnlineServiceConnected) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .padding(end = 10.dp)
+                                                        .size(6.dp)
                                                         .clip(CircleShape)
                                                         .background(LauncherColors.StatusGreen)
                                                 )
@@ -570,6 +610,17 @@ fun SettingsScreen(
                                             onResetCustomFolder = { onResetCustomFolder(item.row) }
                                         )
                                     }
+                                }
+                            }
+                            if (uiState.selectedCategory == SettingsCategory.EMULATORS) {
+                                item(key = "emulators_live_summary_card") {
+                                    EmulatorsCategorySummaryCard(
+                                        installedCount = installedEmulatorsCount,
+                                        totalCount = totalEmulatorsCount,
+                                        retroArchLabel = uiState.detectedRetroArchBuild?.label,
+                                        accent = accent,
+                                        onOpenManager = { onActivateRow(SettingsRow.EMULATOR_PROFILES) }
+                                    )
                                 }
                             }
                         }
@@ -1070,13 +1121,9 @@ private fun SettingsOptionRow(
     val valueTint = if (okTint) LauncherColors.TextPrimary else LauncherColors.AccentAmber
 
     val switchChecked: Boolean? = when (row) {
-        SettingsRow.SWAP_DISPLAYS -> uiState.preferences.swapDisplays
         SettingsRow.IMMERSIVE_MODE -> uiState.preferences.immersiveModeEnabled
         SettingsRow.REDUCE_MOTION -> uiState.preferences.reduceMotion
         SettingsRow.AMBIENT_BGM -> uiState.preferences.ambientBgmEnabled
-        SettingsRow.AUTO_CHECK_UPDATES -> uiState.preferences.autoCheckUpdatesEnabled
-        SettingsRow.INCLUDE_PRERELEASES -> uiState.preferences.includePrereleases
-        SettingsRow.HAPTICS -> uiState.preferences.hapticsEnabled
         SettingsRow.SHOW_LIBRARY_ALL_FOLDER -> uiState.preferences.showLibraryAllFolder
         SettingsRow.SHOW_LIBRARY_RECENT_FOLDER -> uiState.preferences.showLibraryRecentFolder
         SettingsRow.SHOW_LIBRARY_FAVOURITES_FOLDER -> uiState.preferences.showLibraryFavouritesFolder
@@ -1092,7 +1139,6 @@ private fun SettingsOptionRow(
         SettingsRow.HAPTICS_INTENSITY,
         SettingsRow.THEME_PACK,
         SettingsRow.ANIMATED_BACKGROUND,
-        SettingsRow.LAYOUT_DENSITY,
         SettingsRow.FLOATING_PROMPTS,
         SettingsRow.UI_SOUND_PACK,
         SettingsRow.UI_SFX_VOLUME,
@@ -1104,7 +1150,11 @@ private fun SettingsOptionRow(
     val inlineProgress: Float? = when (row) {
         SettingsRow.UI_SFX_VOLUME -> uiState.preferences.uiSfxVolume.coerceIn(0f, 1f)
         SettingsRow.AMBIENT_BGM_VOLUME -> uiState.preferences.ambientBgmVolume.coerceIn(0f, 1f)
-        SettingsRow.HAPTICS_INTENSITY -> uiState.preferences.hapticsIntensity.coerceIn(0f, 1f)
+        SettingsRow.HAPTICS_INTENSITY -> if (uiState.preferences.hapticsEnabled) {
+            uiState.preferences.hapticsIntensity.coerceIn(0f, 1f)
+        } else {
+            0f
+        }
         else -> null
     }
 
@@ -1113,7 +1163,6 @@ private fun SettingsOptionRow(
         SettingsRow.CLEAR_ARTWORK_CACHE,
         SettingsRow.SAVE_FOLDERS,
         SettingsRow.PERMISSIONS_CHECKLIST,
-        SettingsRow.CURRENT_VERSION,
         SettingsRow.CHECK_UPDATES
     )
 
@@ -1307,20 +1356,15 @@ private fun SettingsOptionRow(
                     }
                 }
                 else -> {
-                    val isReadOnly = row == SettingsRow.CURRENT_VERSION
                     Box(
                         modifier = Modifier
                             .width(SETTINGS_CONTROL_BOX_WIDTH)
                             .height(30.dp)
                             .clip(boxShape)
-                            .background(if (isReadOnly) darkBoxFill.copy(alpha = 0.45f) else darkBoxFill)
+                            .background(darkBoxFill)
                             .border(
                                 width = boxBorderWidth,
-                                color = if (isReadOnly && !focused) {
-                                    LauncherColors.TextPrimary.copy(alpha = 0.14f)
-                                } else {
-                                    boxBorderColor
-                                },
+                                color = boxBorderColor,
                                 shape = boxShape
                             )
                             .padding(horizontal = 8.dp),
@@ -1331,13 +1375,9 @@ private fun SettingsOptionRow(
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontFamily = if (useMonoValue) CollectorHudMonoFontFamily else CollectorDisplayFontFamily,
                                 fontSize = 11.5.sp,
-                                fontWeight = if (focused || isReadOnly) FontWeight.Bold else FontWeight.SemiBold
+                                fontWeight = if (focused) FontWeight.Bold else FontWeight.SemiBold
                             ),
-                            color = when {
-                                isReadOnly -> accent
-                                focused -> valueTint
-                                else -> valueTint.copy(alpha = 0.86f)
-                            },
+                            color = if (focused) valueTint else valueTint.copy(alpha = 0.86f),
                             textAlign = TextAlign.Center,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -1349,16 +1389,86 @@ private fun SettingsOptionRow(
     }
 }
 
+@Composable
+private fun EmulatorsCategorySummaryCard(
+    installedCount: Int,
+    totalCount: Int,
+    retroArchLabel: String?,
+    accent: Color,
+    onOpenManager: () -> Unit
+) {
+    val theme = LocalConsoleTheme.current
+    val missingCount = (totalCount - installedCount).coerceAtLeast(0)
+    val isOled = theme.pack == ConsoleThemePack.OLED_PITCH_BLACK
+    val cardBg = if (isOled) Color(0xFF07090F) else theme.backgroundElevated.copy(alpha = 0.72f)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 18.dp, vertical = 10.dp)
+            .clip(ConsolePlateShapes.Control)
+            .background(cardBg)
+            .border(1.dp, theme.glassBorder, ConsolePlateShapes.Control)
+            .consoleClickable(onClick = onOpenManager)
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .testTag("settings_emulators_summary_card"),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "Installed Emulators",
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = CollectorHudMonoFontFamily),
+                    color = LauncherColors.TextMuted
+                )
+                Text(
+                    text = "$installedCount Ready",
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontFamily = CollectorDisplayFontFamily,
+                        fontWeight = FontWeight.ExtraBold
+                    ),
+                    color = if (installedCount > 0) LauncherColors.StatusGreen else LauncherColors.AccentAmber
+                )
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "Missing Platforms",
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = CollectorHudMonoFontFamily),
+                    color = LauncherColors.TextMuted
+                )
+                Text(
+                    text = "$missingCount Unassigned",
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontFamily = CollectorDisplayFontFamily,
+                        fontWeight = FontWeight.ExtraBold
+                    ),
+                    color = if (missingCount == 0) LauncherColors.StatusGreen else LauncherColors.TextPrimary
+                )
+            }
+        }
+        if (!retroArchLabel.isNullOrBlank()) {
+            Text(
+                text = "Detected RetroArch: $retroArchLabel",
+                style = MaterialTheme.typography.bodySmall,
+                color = accent
+            )
+        }
+        Text(
+            text = "Press A or ► to manage emulators and RetroArch cores across all 52 consoles.",
+            style = MaterialTheme.typography.bodySmall,
+            color = LauncherColors.TextSecondary
+        )
+    }
+}
+
 private fun describeSettingsRow(row: SettingsRow, uiState: SettingsUiState): Triple<String, String, Boolean> = when (row) {
     SettingsRow.SCREEN_MODE -> Triple(
         uiState.preferences.screenModePreference.label,
         "Choose between Single-Screen, automatic Dual-Screen, or Portrait Dual-Screen simulator. Active mode: ${uiState.displayState.activeMode.friendlyLabel} (${uiState.displayState.displayCount} display${if (uiState.displayState.displayCount == 1) "" else "s"} detected).",
         true
-    )
-    SettingsRow.SWAP_DISPLAYS -> Triple(
-        if (uiState.preferences.swapDisplays) "Swapped" else "Normal",
-        "Flip which physical screen displays the Primary console launcher and which hosts the bottom Companion desk on dual-screen handhelds.",
-        uiState.preferences.swapDisplays
     )
     SettingsRow.IMMERSIVE_MODE -> Triple(
         if (uiState.preferences.immersiveModeEnabled) "On" else "Off",
@@ -1375,30 +1485,6 @@ private fun describeSettingsRow(row: SettingsRow, uiState: SettingsUiState): Tri
         uiState.preferences.companionGameDimMode.subtitle,
         uiState.preferences.companionGameDimMode != CompanionGameDimMode.OFF
     )
-    SettingsRow.DEFAULT_HOME -> Triple(
-        if (uiState.systemStatus.isDefaultHomeLauncher) "Active" else "Set Home",
-        "Makes Console Front-End your Android Home launcher so pressing the Home button always returns straight to your game library.",
-        uiState.systemStatus.isDefaultHomeLauncher
-    )
-    SettingsRow.OVERLAY_PERMISSION -> Triple(
-        if (uiState.displayState.canDrawOverlays) "Granted" else "Optional",
-        "Allows the launcher to present the Companion desk on a secondary display if your device firmware restricts multi-display windows.",
-        uiState.displayState.canDrawOverlays
-    )
-    SettingsRow.BRIGHTNESS_PERMISSION -> Triple(
-        if (uiState.systemStatus.canWriteSystemSettings) "Granted" else "Window Only",
-        "Lets the Quick Settings slider control system-wide display brightness across Android instead of only dimming the launcher window.",
-        uiState.systemStatus.canWriteSystemSettings
-    )
-    SettingsRow.STORAGE_ACCESS -> Triple(
-        if (uiState.storageState.hasAllFilesAccess) "Ready" else "Grant Access",
-        if (uiState.storageState.hasAllFilesAccess) {
-            "All Files Access granted. Organizes ROMs, downloaded_media, music, backups, and updates automatically inside ${uiState.storageState.displayRootPath}/."
-        } else {
-            "Grants All Files Access so Console Front-End creates ${uiState.storageState.displayRootPath}/ for easy USB transfers and ES-DE media sharing."
-        },
-        uiState.storageState.hasAllFilesAccess
-    )
     SettingsRow.ROM_FOLDER -> Triple(
         when {
             !uiState.preferences.romRootFolderUri.isNullOrBlank() -> "Custom"
@@ -1411,7 +1497,7 @@ private fun describeSettingsRow(row: SettingsRow, uiState: SettingsUiState): Tri
             uiState.storageState.hasAllFilesAccess ->
                 "Using default ${uiState.storageState.defaultRomsDisplayPath} with per-console subfolders. Select to point to any custom storage folder."
             else ->
-                "Choose the folder containing your per-console ROM subfolders, or grant All Files Access above to use ${uiState.storageState.defaultRomsDisplayPath}."
+                "Choose the folder containing your per-console ROM subfolders, or grant All Files Access inside Permissions & Readiness."
         },
         !uiState.preferences.romRootFolderUri.isNullOrBlank() || uiState.storageState.hasAllFilesAccess
     )
@@ -1475,16 +1561,9 @@ private fun describeSettingsRow(row: SettingsRow, uiState: SettingsUiState): Tri
     SettingsRow.ROMM_SERVER -> Triple(
         if (uiState.preferences.rommBaseUrl.isNotBlank()) "Configured" else "Configure",
         uiState.preferences.rommBaseUrl.ifBlank {
-            "Connect your self-hosted RomM server using its base URL and a read-only Client API Token to browse and download cloud ROMs."
+            "Connect your self-hosted RomM server using username/password or an optional Client API Token to browse and download cloud ROMs."
         },
         uiState.preferences.rommBaseUrl.isNotBlank()
-    )
-    SettingsRow.ROMM_SYNC -> Triple(
-        if (uiState.isSyncingRomm) "Syncing..." else "Sync Now",
-        uiState.rommStatus.ifBlank {
-            "Fetches your latest platforms, cloud ROM catalog, metadata descriptions, and offline cover art from your connected RomM server."
-        },
-        uiState.preferences.rommBaseUrl.isNotBlank() && !uiState.isSyncingRomm
     )
     SettingsRow.RETRO_ACHIEVEMENTS -> Triple(
         if (uiState.preferences.raUsername.isNotBlank() && uiState.preferences.raApiKey.isNotBlank()) {
@@ -1586,11 +1665,6 @@ private fun describeSettingsRow(row: SettingsRow, uiState: SettingsUiState): Tri
         "${uiState.preferences.animatedBackground.description}. Syncs smoothly to the focused console color on both screens and pauses under Reduce Motion.",
         uiState.preferences.animatedBackground != com.kvn92.androidfrontend.data.model.AnimatedBackgroundStyle.OFF
     )
-    SettingsRow.LAYOUT_DENSITY -> Triple(
-        uiState.preferences.layoutDensity.displayName,
-        "Controls how many game covers and app tiles fit on screen at once, adjusting poster sizing and spacing across Library and Apps.",
-        true
-    )
     SettingsRow.REDUCE_MOTION -> Triple(
         if (uiState.preferences.reduceMotion) "On" else "Off",
         "Replaces sliding transitions, pop-out springs, and animated pulses with crisp instant snaps for faster, calmer navigation.",
@@ -1647,26 +1721,11 @@ private fun describeSettingsRow(row: SettingsRow, uiState: SettingsUiState): Tri
         if (uiState.permissionsReadiness.allGranted) {
             "All recommended Android permissions are granted so storage, dual-screen overlays, brightness, and Home integration work smoothly."
         } else {
-            "Opens the guided readiness checklist to grant remaining permissions for storage, Home launcher role, brightness, and overlays."
+            "Opens the guided checklist for all 8 permissions: storage access, Default Home role, overlays, brightness, notifications, and battery."
         },
         uiState.permissionsReadiness.allEssentialGranted
     )
-    SettingsRow.CURRENT_VERSION -> Triple(
-        "v${uiState.versionName}",
-        "Currently installed build of Console Front-End (v${uiState.versionName}, build ${uiState.versionCode}).",
-        true
-    )
-    SettingsRow.AUTO_CHECK_UPDATES -> Triple(
-        if (uiState.preferences.autoCheckUpdatesEnabled) "On" else "Off",
-        "Automatically checks GitHub Releases on launch (at most once every 24 hours) and alerts you with a toast and badge on Settings & Downloads.",
-        uiState.preferences.autoCheckUpdatesEnabled
-    )
-    SettingsRow.CHECK_UPDATES -> describeUpdateRow(uiState.updateState)
-    SettingsRow.INCLUDE_PRERELEASES -> Triple(
-        if (uiState.preferences.includePrereleases) "On" else "Off",
-        "Opt in to alpha pre-release builds from GitHub Releases so you receive the newest features and fixes ahead of stable releases.",
-        uiState.preferences.includePrereleases
-    )
+    SettingsRow.CHECK_UPDATES -> describeUpdateRow(uiState.updateState, uiState.versionName, uiState.versionCode)
     SettingsRow.WHATS_NEW -> Triple(
         "Changelog",
         "Opens the bundled offline release notes for v${uiState.versionName} detailing recent improvements, new features, and bug fixes.",
@@ -1687,16 +1746,19 @@ private fun describeSettingsRow(row: SettingsRow, uiState: SettingsUiState): Tri
         "Swaps A/B (Confirm/Back) and X/Y actions across physical gamepads, the portrait test deck, and on-screen controller glyphs.",
         uiState.preferences.swapFaceButtons
     )
-    SettingsRow.HAPTICS -> Triple(
-        if (uiState.preferences.hapticsEnabled) "On" else "Off",
-        "Enables crisp micro-detent vibrations on D-pad ticks, button confirms, and list boundaries on supported controllers and handhelds.",
-        uiState.preferences.hapticsEnabled
-    )
-    SettingsRow.HAPTICS_INTENSITY -> Triple(
-        "${(uiState.preferences.hapticsIntensity * 100).toInt()}%",
-        "Adjusts vibration strength for navigation, button presses, and the built-in keyboard. Fires a test tap each time you step it.",
-        uiState.preferences.hapticsEnabled && uiState.preferences.hapticsIntensity > 0.01f
-    )
+    SettingsRow.HAPTICS_INTENSITY -> {
+        val pct = (uiState.preferences.hapticsIntensity * 100).toInt()
+        val label = when {
+            pct <= 0 -> "Off"
+            !uiState.preferences.hapticsEnabled -> "Muted ($pct%)"
+            else -> "$pct%"
+        }
+        Triple(
+            label,
+            "Adjusts vibration strength for navigation, button presses, and keyboard (0% turns haptics off; Quick Settings can mute/restore). Fires a test tap as you step it.",
+            uiState.preferences.hapticsEnabled && pct > 0
+        )
+    }
     SettingsRow.SHOW_LIBRARY_ALL_FOLDER -> Triple(
         if (uiState.preferences.showLibraryAllFolder) "On" else "Off",
         "Shows the unified 'All' folder at the front of the Library grid so every game across all consoles can be browsed in one place.",
@@ -1712,47 +1774,59 @@ private fun describeSettingsRow(row: SettingsRow, uiState: SettingsUiState): Tri
         "Shows the 'Favourites' folder in the Library grid containing every game you have starred across all consoles.",
         uiState.preferences.showLibraryFavouritesFolder
     )
-    SettingsRow.CREATE_CUSTOM_COLLECTION -> Triple(
-        "Create",
-        "Opens the custom collection creator in Library so you can group games across consoles into your own folder.",
-        true
-    )
 }
 
 private fun settingsCategoryIcon(category: SettingsCategory): ImageVector = when (category) {
-    SettingsCategory.APPEARANCE_AUDIO -> Icons.Rounded.Palette
-    SettingsCategory.DISPLAY_CONTROLS -> Icons.Rounded.DisplaySettings
-    SettingsCategory.LIBRARY_EMULATORS -> Icons.Rounded.FolderSpecial
-    SettingsCategory.CLOUD_SERVICES -> Icons.Rounded.CloudSync
+    SettingsCategory.APPEARANCE -> Icons.Rounded.Palette
+    SettingsCategory.AUDIO -> Icons.AutoMirrored.Rounded.VolumeUp
+    SettingsCategory.DISPLAY -> Icons.Rounded.DisplaySettings
+    SettingsCategory.CONTROLS -> Icons.Rounded.SportsEsports
+    SettingsCategory.LIBRARY -> Icons.Rounded.FolderSpecial
+    SettingsCategory.ARTWORK_SCRAPING -> Icons.Rounded.PhotoLibrary
+    SettingsCategory.EMULATORS -> Icons.Rounded.Memory
+    SettingsCategory.ONLINE_SERVICES -> Icons.Rounded.CloudSync
     SettingsCategory.BACKUPS_SAVES -> Icons.Rounded.Backup
     SettingsCategory.SYSTEM_UPDATES -> Icons.Rounded.SystemUpdate
 }
 
 private fun settingsSubSectionIcon(sectionId: SettingsSubSectionId): ImageVector = when (sectionId) {
-    SettingsSubSectionId.VISUALS_LAYOUT -> Icons.Rounded.Palette
-    SettingsSubSectionId.AUDIO_MUSIC -> Icons.AutoMirrored.Rounded.VolumeUp
-    SettingsSubSectionId.SCREENS_LAYOUT -> Icons.Rounded.DisplaySettings
-    SettingsSubSectionId.CONTROLLER_HAPTICS -> Icons.Rounded.SportsEsports
+    SettingsSubSectionId.APPEARANCE -> Icons.Rounded.Palette
+    SettingsSubSectionId.AUDIO -> Icons.AutoMirrored.Rounded.VolumeUp
+    SettingsSubSectionId.DISPLAY -> Icons.Rounded.DisplaySettings
+    SettingsSubSectionId.CONTROLS -> Icons.Rounded.SportsEsports
     SettingsSubSectionId.LIBRARY_FOLDERS -> Icons.Rounded.FolderOpen
-    SettingsSubSectionId.ROM_FOLDERS_SCANNING -> Icons.Rounded.FolderOpen
-    SettingsSubSectionId.ARTWORK_MEDIA -> Icons.Rounded.PhotoLibrary
-    SettingsSubSectionId.EMULATORS -> Icons.Rounded.Tune
-    SettingsSubSectionId.ROMM_CLOUD -> Icons.Rounded.CloudSync
-    SettingsSubSectionId.RETRO_ACHIEVEMENTS -> Icons.Rounded.EmojiEvents
-    SettingsSubSectionId.ARTWORK_SCRAPERS -> Icons.Rounded.AutoAwesome
+    SettingsSubSectionId.ROM_FOLDERS_SCANNING -> Icons.Rounded.FolderSpecial
+    SettingsSubSectionId.ARTWORK_SCRAPING -> Icons.Rounded.PhotoLibrary
+    SettingsSubSectionId.EMULATORS -> Icons.Rounded.Memory
+    SettingsSubSectionId.ONLINE_SERVICES -> Icons.Rounded.CloudSync
     SettingsSubSectionId.LAUNCHER_CONFIG -> Icons.Rounded.Backup
     SettingsSubSectionId.SAVE_SNAPSHOTS -> Icons.Rounded.Save
-    SettingsSubSectionId.PERMISSIONS_LAUNCHER -> Icons.Rounded.CheckCircle
-    SettingsSubSectionId.UPDATES_ABOUT -> Icons.Rounded.SystemUpdate
+    SettingsSubSectionId.SYSTEM_UPDATES -> Icons.Rounded.SystemUpdate
 }
 
-private fun describeUpdateRow(state: UpdateFlowState): Triple<String, String, Boolean> = when (state) {
-    UpdateFlowState.Idle -> Triple("Check Now", "Contacts GitHub Releases to check whether a newer signed Console Front-End APK is available.", true)
-    UpdateFlowState.Checking -> Triple("Checking...", "Contacting GitHub Releases for the latest signed build...", true)
-    is UpdateFlowState.UpToDate -> Triple("Up to Date", "You are already running the latest release (v${state.checkedVersionName}).", true)
+private fun describeUpdateRow(
+    state: UpdateFlowState,
+    versionName: String,
+    versionCode: Int
+): Triple<String, String, Boolean> = when (state) {
+    UpdateFlowState.Idle -> Triple(
+        "v$versionName",
+        "Installed v$versionName (build $versionCode). Automatically checks GitHub pre-releases daily — select to check now.",
+        true
+    )
+    UpdateFlowState.Checking -> Triple(
+        "Checking...",
+        "Installed v$versionName. Contacting GitHub Releases for the latest signed pre-release build...",
+        true
+    )
+    is UpdateFlowState.UpToDate -> Triple(
+        "v$versionName • OK",
+        "You are running the latest release (v${state.checkedVersionName}, build $versionCode).",
+        true
+    )
     is UpdateFlowState.UpdateAvailable -> Triple(
-        "Download",
-        "New signed release v${state.info.versionName} is ready. Select to download and verify.",
+        "Get v${state.info.versionName}",
+        "Update ready: v${state.info.versionName} (currently v$versionName). Select to download and verify.",
         false
     )
     is UpdateFlowState.Downloading -> {
@@ -1770,7 +1844,8 @@ private fun describeUpdateRow(state: UpdateFlowState): Triple<String, String, Bo
         "Verified APK for v${state.versionName} is ready. Select to launch the Android installer.",
         true
     )
-    is UpdateFlowState.Error -> Triple("Retry", state.message, false)
+    is UpdateFlowState.Error -> Triple("Retry", "${state.message} (Installed: v$versionName)", false)
 }
+
 
 
