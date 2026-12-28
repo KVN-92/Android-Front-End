@@ -49,6 +49,7 @@ enum class AnimatedBackgroundStyle(val displayName: String, val description: Str
     AURORA_CURTAINS("Aurora Curtains", "Soft sweeping northern-lights waves across the sky"),
     HORIZON_GRID("Retro Horizon Grid", "Slow-scrolling perspective neon synthwave grid"),
     FLOATING_GEOMETRY("Floating Geometry", "Subtle translucent rings, diamonds, and squares drifting in depth"),
+    FLOATING_CONTROLLERS("Floating Controllers", "Detailed vector PlayStation, Xbox, Nintendo, and Sega controllers drifting in depth"),
     CIRCUIT_PULSE("Circuit Pulse", "Faint motherboard trace lines with soft glowing light pulses"),
     GENTLE_EMBERS("Gentle Embers", "Soft slow-falling light streaks and rising embers")
 }

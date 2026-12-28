@@ -140,7 +140,7 @@ object ConsoleThemeCatalog {
 }
 
 val LocalConsoleTheme = staticCompositionLocalOf {
-    ConsoleThemeCatalog.forPack(ConsoleThemePack.OBSIDIAN_GLASS)
+    ConsoleThemeCatalog.forPack(ConsoleThemePack.OLED_PITCH_BLACK)
 }
 
 val LocalSwapFaceButtons = staticCompositionLocalOf { false }
@@ -151,7 +151,7 @@ val LocalReduceMotion = staticCompositionLocalOf { false }
 
 @Composable
 fun ConsoleLauncherTheme(
-    themePack: ConsoleThemePack = ConsoleThemePack.OBSIDIAN_GLASS,
+    themePack: ConsoleThemePack = ConsoleThemePack.OLED_PITCH_BLACK,
     swapFaceButtons: Boolean = false,
     reduceMotion: Boolean = false,
     buttonGlyphStyle: ButtonGlyphStyle = ButtonGlyphStyle.AYN,

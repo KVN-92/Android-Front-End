@@ -156,8 +156,8 @@ fun LibraryScreen(
                         showRightBar -> 4.dp
                         else -> 10.dp
                     },
-                    top = if (uiState.isInDetailView) 6.dp else 8.dp,
-                    bottom = if (uiState.isInDetailView) 6.dp else bottomPadding
+                    top = if (uiState.isInDetailView) 6.dp else 0.dp,
+                    bottom = if (uiState.isInDetailView) 6.dp else 0.dp
                 ),
             label = "libraryFolderDepthZoom"
         ) { inDetail ->
@@ -237,35 +237,12 @@ private fun LibraryLandingContent(
         }
     }
 
-    Column(
-        modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        // Unified top-left page title matching SettingsScreen, with bare tabular index counter
-        Box(modifier = Modifier.padding(horizontal = 18.dp)) {
-            com.kvn92.androidfrontend.ui.components.StylizedPageTitle(
-                title = "Library",
-                accentColor = activeAccent,
-                trailing = {
-                    if (totalDecks > 1) {
-                        Text(
-                            text = String.format(Locale.US, "%02d / %02d", displayIndex + 1, totalDecks),
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontFamily = CollectorHudMonoFontFamily,
-                                fontFeatureSettings = "tnum"
-                            ),
-                            color = LauncherColors.TextSecondary
-                        )
-                    }
-                }
-            )
-        }
-
-        // 60fps 3D Fanned Cover-Flow Console Folder Deck
+    Box(modifier = Modifier.fillMaxSize()) {
+        // 60fps Full-bleed 3D Cover-Flow Console Folder Deck
         if (uiState.deckItems.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
-                    text = "No library folders yet. Drop ROMs into /ConsoleFrontEnd/ROMs, pick a custom folder, or enable folders in Settings.",
+                    text = "No library folders yet. Drop ROMs into /ConsoleFrontEnd/ROMs or pick a custom folder in Settings.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = LauncherColors.TextMuted
                 )
@@ -277,9 +254,7 @@ private fun LibraryLandingContent(
                 reduceMotion = reduceMotion,
                 onDeckItemClick = onDeckItemClick,
                 onVisualCenterIndexChange = onVisualDeckIndexChange,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
+                modifier = Modifier.fillMaxSize()
             )
         }
     }

@@ -491,6 +491,8 @@ fun ControllerGlyph(
                     } else {
                         MaterialTheme.typography.labelSmall.fontFamily
                     },
+                    fontSize = 12.5.sp,
+                    lineHeight = 15.sp,
                     fontWeight = if (dropShadow || uniformThemeAccent) {
                         FontWeight.Medium
                     } else {
@@ -525,67 +527,67 @@ private fun PhysicalButtonCap(
     val fontSizeSp: Float
     when (spec.shape) {
         PhysicalGlyphShape.FACE_ROUND -> {
-            capWidth = if (outerRingColor != null) 21.dp else 20.dp
-            capHeight = if (outerRingColor != null) 21.dp else 20.dp
+            capWidth = if (outerRingColor != null) 25.dp else 24.dp
+            capHeight = if (outerRingColor != null) 25.dp else 24.dp
             hPad = 0.dp
-            fontSizeSp = 10f
+            fontSizeSp = 11.5f
         }
         PhysicalGlyphShape.XBOX_VIEW,
         PhysicalGlyphShape.XBOX_MENU -> {
-            capWidth = 20.dp
-            capHeight = 20.dp
+            capWidth = 24.dp
+            capHeight = 24.dp
             hPad = 0.dp
-            fontSizeSp = 8f
+            fontSizeSp = 9.5f
         }
         PhysicalGlyphShape.STICK_CLICK -> {
-            capWidth = 21.dp
-            capHeight = 21.dp
+            capWidth = 25.dp
+            capHeight = 25.dp
             hPad = 0.dp
-            fontSizeSp = 7.5f
+            fontSizeSp = 8.8f
         }
         PhysicalGlyphShape.NINTENDO_PLUS -> {
-            capWidth = 19.dp
-            capHeight = 19.dp
+            capWidth = 22.dp
+            capHeight = 22.dp
             hPad = 0.dp
-            fontSizeSp = 9f
+            fontSizeSp = 10.5f
         }
         PhysicalGlyphShape.NINTENDO_MINUS -> {
-            capWidth = 19.dp
-            capHeight = 19.dp
+            capWidth = 22.dp
+            capHeight = 22.dp
             hPad = 0.dp
-            fontSizeSp = 9f
+            fontSizeSp = 10.5f
         }
         PhysicalGlyphShape.DREAMCAST_TRIANGLE -> {
-            capWidth = 29.dp
-            capHeight = 19.dp
-            hPad = 3.dp
-            fontSizeSp = 6.2f
+            capWidth = 34.dp
+            capHeight = 22.dp
+            hPad = 4.dp
+            fontSizeSp = 7.4f
         }
         PhysicalGlyphShape.PS_LOZENGE -> {
-            capWidth = if (spec.label.length >= 5) 34.dp else 26.dp
-            capHeight = 15.dp
-            hPad = 5.dp
-            fontSizeSp = 6.8f
+            capWidth = if (spec.label.length >= 5) 40.dp else 31.dp
+            capHeight = 18.dp
+            hPad = 6.dp
+            fontSizeSp = 8.0f
         }
         PhysicalGlyphShape.BUMPER_LEFT,
         PhysicalGlyphShape.BUMPER_RIGHT -> {
-            capWidth = 23.dp
-            capHeight = 17.dp
-            hPad = 4.dp
-            fontSizeSp = 7.8f
+            capWidth = 27.dp
+            capHeight = 20.dp
+            hPad = 5.dp
+            fontSizeSp = 9.2f
         }
         PhysicalGlyphShape.TRIGGER_LEFT,
         PhysicalGlyphShape.TRIGGER_RIGHT -> {
-            capWidth = 23.dp
-            capHeight = 19.dp
-            hPad = 4.dp
-            fontSizeSp = 7.8f
+            capWidth = 27.dp
+            capHeight = 22.dp
+            hPad = 5.dp
+            fontSizeSp = 9.2f
         }
         PhysicalGlyphShape.SYSTEM_RECT -> {
-            capWidth = 25.dp
-            capHeight = 18.dp
-            hPad = 5.dp
-            fontSizeSp = 7.5f
+            capWidth = 30.dp
+            capHeight = 21.dp
+            hPad = 6.dp
+            fontSizeSp = 8.8f
         }
     }
 

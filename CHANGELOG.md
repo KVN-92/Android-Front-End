@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+## [v0.1.0-alpha.40] - 2026-12-27
+
+### Added
+- **Floating Controllers animated background:** Added a new crisp vector line-art animated background featuring **8 iconic controllers** (**PlayStation DualShock & DualSense**, **Xbox Series & Original Duke**, **Nintendo SNES & N64**, **Sega Genesis 6-button & Dreamcast**) drifting across near/far depth layers with higher OLED contrast (`~30–36%` outline opacity + soft inner tint), synced to focused console/hub accents on both screens.
+
+### Changed
+- **Default theme switched to `OLED Pitch Black` + `Floating Controllers`:** Set `OLED Pitch Black` and `Floating Controllers` as the new default look (with a one-time migration on update; still freely changeable anytime in **Settings → Appearance**).
+- **3D console carousel & full-bleed Library / RomM:** Removed top-left titles (`LIBRARY`, `ROMM`), top-right `01 / 12` index numbers, and RomM `Sync`/`Queue` chips on landing pages (`Y`/`X` remain in tappable bottom prompts; active RomM downloads float at the top). Expanded the carousel to **6 cards per side** (`±6` gently bleeding off edges), enlarged the center hero card (`~280dp` on AYN Thor), added progressive opacity fade + dimming, locked icons flat 1:1 with their 3D card tilt (`15%` breathing-room padding), and centered Logo + metadata vertically between the hero bottom and bottom edge of the screen.
+- **Uniform optical logo sizing:** Trimmed transparent padding across all `58` console and folder logos (`xbox`/`xbox360` included) and added optical-area normalization (with `27dp` matching cap height across `ALL GAMES`, `FAVOURITES`, `RECENT`, and Custom Collections) inside a fixed `56dp` slot.
+- **Localized idle black gradients & larger text/glyphs:** Replaced full-width top/bottom idle scrim bars with tight 2D feathered gradients hugging only the top Game HUD (capped at `520dp`) and separate bottom-left / bottom-right button clusters. Enlarged the top Game HUD (`38dp` Clear Logo, `21sp` title, `13.5sp` metadata) and scaled physical button glyphs up `~1.18×` globally (`12.5sp` labels).
+- **OLED Glass Blades menu redesign:** Widened the blade to `48%` with a sweeping `24dp` curve and double-pass glowing neon rim, replaced the small app icon header with bold tracked blade titles (`PAGES` / `QUICK SETTINGS`) + vitals, enlarged the borderless Pages list (`21sp → 24sp` focused), refined Quick Settings to borderless soft-glow tiles with semantic colors and thicker `9dp` sliders, and added a smooth horizontal scrim gradient behind the open blade.
+
 ## [v0.1.0-alpha.39] - 2026-12-27
 
 ### Added

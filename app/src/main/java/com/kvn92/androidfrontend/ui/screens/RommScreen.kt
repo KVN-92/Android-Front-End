@@ -172,8 +172,8 @@ fun RommScreen(
                         showRightBar -> 4.dp
                         else -> 10.dp
                     },
-                    top = if (uiState.isInDetailView) 6.dp else 8.dp,
-                    bottom = if (uiState.isInDetailView) 6.dp else 8.dp
+                    top = if (uiState.isInDetailView) 6.dp else 0.dp,
+                    bottom = if (uiState.isInDetailView) 6.dp else 0.dp
                 ),
             label = "rommFolderDepthZoom"
         ) { inDetail ->
@@ -258,101 +258,7 @@ private fun RommLandingContent(
         }
     }
 
-    Column(
-        modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Box(modifier = Modifier.padding(horizontal = 18.dp)) {
-            StylizedPageTitle(
-                title = "RomM",
-                accentColor = activeAccent,
-                trailing = {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .clip(ConsolePlateShapes.Chip)
-                                .background(activeAccent.copy(alpha = 0.20f))
-                                .border(1.dp, activeAccent.copy(alpha = 0.70f), ConsolePlateShapes.Chip)
-                                .consoleClickable(onClick = onSyncClick)
-                                .padding(horizontal = 9.dp, vertical = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (uiState.isSyncing) {
-                                ConsolePulsingLoader(accentColor = activeAccent, compact = true)
-                            } else {
-                                Icon(Icons.Rounded.CloudSync, null, tint = activeAccent, modifier = Modifier.size(13.dp))
-                            }
-                            Text(
-                                text = if (uiState.isSyncing) "Syncing..." else "Sync",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = LauncherColors.TextPrimary
-                            )
-                        }
-                        val dlLabel = if (uiState.activeQueueCount > 0) {
-                            "Queue (${uiState.activeQueueCount})"
-                        } else {
-                            "Queue"
-                        }
-                        Row(
-                            modifier = Modifier
-                                .clip(ConsolePlateShapes.Chip)
-                                .background(
-                                    if (uiState.activeQueueCount > 0) LauncherColors.FocusCyan.copy(alpha = 0.18f)
-                                    else theme.surfaceVariant
-                                )
-                                .border(
-                                    1.dp,
-                                    if (uiState.activeQueueCount > 0) LauncherColors.FocusCyan.copy(alpha = 0.65f)
-                                    else theme.glassBorder,
-                                    ConsolePlateShapes.Chip
-                                )
-                                .consoleClickable(onClick = onOpenDownloads)
-                                .padding(horizontal = 9.dp, vertical = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                Icons.Rounded.Download,
-                                null,
-                                tint = if (uiState.activeQueueCount > 0) LauncherColors.FocusCyan else LauncherColors.TextSecondary,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Text(
-                                text = dlLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (uiState.activeQueueCount > 0) LauncherColors.TextPrimary else LauncherColors.TextSecondary
-                            )
-                        }
-                        if (totalDecks > 1) {
-                            Text(
-                                text = String.format(Locale.US, "%02d / %02d", displayIndex + 1, totalDecks),
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontFamily = CollectorHudMonoFontFamily,
-                                    fontFeatureSettings = "tnum"
-                                ),
-                                color = LauncherColors.TextSecondary
-                            )
-                        }
-                    }
-                }
-            )
-        }
-
-        uiState.activeDownloadItem?.let { activeItem ->
-            Box(modifier = Modifier.padding(horizontal = 18.dp)) {
-                ActiveRommDownloadBar(
-                    activeItem = activeItem,
-                    activeQueueCount = uiState.activeQueueCount,
-                    accent = activeAccent,
-                    onClick = onOpenDownloads
-                )
-            }
-        }
-
+    Box(modifier = Modifier.fillMaxSize()) {
         if (uiState.deckItems.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(
@@ -400,10 +306,24 @@ private fun RommLandingContent(
                 reduceMotion = reduceMotion,
                 onDeckItemClick = onDeckItemClick,
                 onVisualCenterIndexChange = onVisualDeckIndexChange,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
+                modifier = Modifier.fillMaxSize()
             )
+        }
+
+        uiState.activeDownloadItem?.let { activeItem ->
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 10.dp)
+            ) {
+                ActiveRommDownloadBar(
+                    activeItem = activeItem,
+                    activeQueueCount = uiState.activeQueueCount,
+                    accent = activeAccent,
+                    onClick = onOpenDownloads
+                )
+            }
         }
     }
 }

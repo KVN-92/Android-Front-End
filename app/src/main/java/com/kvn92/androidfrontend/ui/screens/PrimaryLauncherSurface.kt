@@ -1008,14 +1008,6 @@ fun PrimaryLauncherSurface(
                                     alpha = promptAlpha
                                     translationY = promptDriftPx
                                 }
-                                .background(
-                                    Brush.verticalGradient(
-                                        0.0f to Color.Transparent,
-                                        0.44f to Color.Black.copy(alpha = 0.56f),
-                                        1.0f to Color.Black.copy(alpha = 0.88f)
-                                    )
-                                )
-                                .padding(start = 14.dp, end = 14.dp, top = 22.dp, bottom = 8.dp)
                         ) {
                             ConsoleFloatingPromptBar(
                                 leftPrompts = leftPrompts,
@@ -1273,7 +1265,13 @@ fun PrimaryLauncherSurface(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color.Black.copy(alpha = backdropScrimAlpha))
+                        .background(
+                            Brush.horizontalGradient(
+                                0.0f to Color.Black.copy(alpha = 0.62f),
+                                0.48f to Color.Black.copy(alpha = 0.55f),
+                                1.0f to Color.Black.copy(alpha = 0.20f)
+                            )
+                        )
                         .consoleClickable(onClick = shellActions.onDismissQuickPanel)
                 )
             }

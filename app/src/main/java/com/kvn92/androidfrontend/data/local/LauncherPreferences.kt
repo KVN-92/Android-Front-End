@@ -66,8 +66,8 @@ data class LauncherPreferences(
     val raUsername: String = "",
     val raApiKey: String = "",
     val lastRaSyncEpochMs: Long = 0L,
-    val themePack: ConsoleThemePack = ConsoleThemePack.OBSIDIAN_GLASS,
-    val animatedBackground: AnimatedBackgroundStyle = AnimatedBackgroundStyle.THEME_DEFAULT,
+    val themePack: ConsoleThemePack = ConsoleThemePack.OLED_PITCH_BLACK,
+    val animatedBackground: AnimatedBackgroundStyle = AnimatedBackgroundStyle.FLOATING_CONTROLLERS,
     val uiSoundPack: UiSoundPack = UiSoundPack.OBSIDIAN_TACTILE,
     val uiSfxEnabled: Boolean = true,
     val uiSfxVolume: Float = 0.80f,
@@ -186,6 +186,7 @@ class LauncherPreferencesDataSource(context: Context) {
         val SHOW_LIBRARY_ALL_FOLDER = booleanPreferencesKey("show_library_all_folder")
         val SHOW_LIBRARY_RECENT_FOLDER = booleanPreferencesKey("show_library_recent_folder")
         val SHOW_LIBRARY_FAVOURITES_FOLDER = booleanPreferencesKey("show_library_favourites_folder")
+        val OLED_CONTROLLERS_DEFAULT_MIGRATED = booleanPreferencesKey("oled_controllers_default_migrated")
     }
 
     val preferencesFlow: Flow<LauncherPreferences> = dataStore.data
@@ -198,10 +199,10 @@ class LauncherPreferencesDataSource(context: Context) {
                 ?: ScreenModePreference.AUTO
             val themeName = prefs[Keys.THEME_PACK]
             val parsedTheme = ConsoleThemePack.entries.firstOrNull { it.name == themeName }
-                ?: ConsoleThemePack.OBSIDIAN_GLASS
+                ?: ConsoleThemePack.OLED_PITCH_BLACK
             val bgName = prefs[Keys.ANIMATED_BACKGROUND]
             val parsedBg = AnimatedBackgroundStyle.entries.firstOrNull { it.name == bgName }
-                ?: AnimatedBackgroundStyle.THEME_DEFAULT
+                ?: AnimatedBackgroundStyle.FLOATING_CONTROLLERS
             val soundName = prefs[Keys.UI_SOUND_PACK]
             val parsedSound = UiSoundPack.entries.firstOrNull { it.name == soundName }
                 ?: UiSoundPack.OBSIDIAN_TACTILE
@@ -639,5 +640,15 @@ class LauncherPreferencesDataSource(context: Context) {
 
     suspend fun setShowLibraryFavouritesFolder(enabled: Boolean) {
         dataStore.edit { it[Keys.SHOW_LIBRARY_FAVOURITES_FOLDER] = enabled }
+    }
+
+    suspend fun applyOledControllersDefaultIfNeeded() {
+        dataStore.edit { prefs ->
+            if (prefs[Keys.OLED_CONTROLLERS_DEFAULT_MIGRATED] != true) {
+                prefs[Keys.THEME_PACK] = ConsoleThemePack.OLED_PITCH_BLACK.name
+                prefs[Keys.ANIMATED_BACKGROUND] = AnimatedBackgroundStyle.FLOATING_CONTROLLERS.name
+                prefs[Keys.OLED_CONTROLLERS_DEFAULT_MIGRATED] = true
+            }
+        }
     }
 }

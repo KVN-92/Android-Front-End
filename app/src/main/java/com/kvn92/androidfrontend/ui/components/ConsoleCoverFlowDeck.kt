@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -96,6 +97,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 private const val SATURATION_STEPS = 32
 
@@ -116,16 +118,18 @@ internal fun desaturateColor(color: Color, saturation: Float): Color {
  * neat 3D square console carousel. Zero Android/Compose dependencies for direct JVM testing.
  */
 object CoverFlowDeckMath {
-    const val VISIBLE_HALF_WINDOW = 5
+    const val VISIBLE_HALF_WINDOW = 7
     const val CARD_ASPECT_RATIO = 1f
-    const val HERO_SCALE = 1.24f
-    const val NEIGHBOR_SCALE = 0.63f
-    const val WING_2_SCALE = 0.50f
-    const val WING_3_SCALE = 0.39f
-    const val WING_4_SCALE = 0.30f
-    const val MIN_WING_SCALE = 0.22f
-    const val HERO_MAX_WIDTH_FRACTION = 0.27f
-    const val SIDE_ARTWORK_ZOOM = 1.55f
+    const val HERO_SCALE = 1.30f
+    const val NEIGHBOR_SCALE = 0.68f
+    const val WING_2_SCALE = 0.56f
+    const val WING_3_SCALE = 0.46f
+    const val WING_4_SCALE = 0.38f
+    const val WING_5_SCALE = 0.31f
+    const val WING_6_SCALE = 0.25f
+    const val MIN_WING_SCALE = 0.20f
+    const val HERO_MAX_WIDTH_FRACTION = 0.31f
+    const val SIDE_ARTWORK_ZOOM = 1.0f
 
     fun visibleIndexRange(centerIndex: Int, itemCount: Int): IntRange {
         if (itemCount <= 0) return IntRange.EMPTY
@@ -161,26 +165,31 @@ object CoverFlowDeckMath {
     }
 
     /**
-     * Edge-to-edge overlapped horizontal spacing so 4 smaller wing boxes sit cleanly inside
-     * each half of the viewport (`9` total visible boxes) while slot `±5` waits just off-screen.
+     * Edge-to-edge overlapped horizontal spacing showing 6 wing cards per side:
+     * `±1..±5` sit cleanly inside the viewport while `±6` gently bleeds off the outer edges
+     * like an endless shelf and `±7` waits off-screen.
      */
     fun translationXPx(delta: Float, containerWidthPx: Float, cardWidthPx: Float): Float {
         val a = abs(delta)
         if (a < 0.0001f) return 0f
         val sign = if (delta < 0f) -1f else 1f
-        val halfWidth = (containerWidthPx * 0.5f).coerceAtLeast(cardWidthPx * 1.6f)
-        val s1 = minOf(halfWidth * 0.345f, cardWidthPx * 0.80f)
-        val s2 = minOf(halfWidth * 0.535f, s1 + cardWidthPx * 0.43f)
-        val s3 = minOf(halfWidth * 0.700f, s2 + cardWidthPx * 0.35f)
-        val s4 = minOf(halfWidth * 0.845f, s3 + cardWidthPx * 0.29f)
-        val s5 = maxOf(halfWidth * 1.10f, s4 + cardWidthPx * 0.50f)
+        val halfWidth = (containerWidthPx * 0.5f).coerceAtLeast(cardWidthPx * 1.8f)
+        val s1 = minOf(halfWidth * 0.355f, cardWidthPx * 0.88f)
+        val s2 = minOf(halfWidth * 0.520f, s1 + cardWidthPx * 0.41f)
+        val s3 = minOf(halfWidth * 0.670f, s2 + cardWidthPx * 0.35f)
+        val s4 = minOf(halfWidth * 0.805f, s3 + cardWidthPx * 0.31f)
+        val s5 = minOf(halfWidth * 0.925f, s4 + cardWidthPx * 0.27f)
+        val s6 = maxOf(halfWidth * 1.02f, s5 + cardWidthPx * 0.24f)
+        val s7 = maxOf(halfWidth * 1.18f, s6 + cardWidthPx * 0.35f)
         val magnitude = when {
             a <= 1f -> a * s1
             a <= 2f -> s1 + (a - 1f) * (s2 - s1)
             a <= 3f -> s2 + (a - 2f) * (s3 - s2)
             a <= 4f -> s3 + (a - 3f) * (s4 - s3)
             a <= 5f -> s4 + (a - 4f) * (s5 - s4)
-            else -> s5 + (a - 5f) * (s5 - s4)
+            a <= 6f -> s5 + (a - 5f) * (s6 - s5)
+            a <= 7f -> s6 + (a - 6f) * (s7 - s6)
+            else -> s7 + (a - 7f) * (s7 - s6)
         }
         return sign * magnitude
     }
@@ -192,8 +201,9 @@ object CoverFlowDeckMath {
         translationXPx(1f, containerWidthPx, cardWidthPx).coerceAtLeast(1f)
 
     /**
-     * Strong hero contrast keeping center at `1.24` while tapering smaller wing cards:
-     * `0 -> 1.24`, `±1 -> 0.63`, `±2 -> 0.50`, `±3 -> 0.39`, `±4 -> 0.30`, `±5+ -> 0.22`.
+     * Strong hero contrast keeping center at `1.30` while tapering 6 wing cards per side:
+     * `0 -> 1.30`, `±1 -> 0.68`, `±2 -> 0.56`, `±3 -> 0.46`, `±4 -> 0.38`, `±5 -> 0.31`,
+     * `±6 -> 0.25`, `±7+ -> 0.20`.
      */
     fun scale(delta: Float): Float {
         val a = abs(delta)
@@ -205,46 +215,57 @@ object CoverFlowDeckMath {
             a <= 2f -> NEIGHBOR_SCALE - (NEIGHBOR_SCALE - WING_2_SCALE) * (a - 1f)
             a <= 3f -> WING_2_SCALE - (WING_2_SCALE - WING_3_SCALE) * (a - 2f)
             a <= 4f -> WING_3_SCALE - (WING_3_SCALE - WING_4_SCALE) * (a - 3f)
-            else -> WING_4_SCALE - (WING_4_SCALE - MIN_WING_SCALE) * (a - 4f).coerceIn(0f, 1f)
+            a <= 5f -> WING_4_SCALE - (WING_4_SCALE - WING_5_SCALE) * (a - 4f)
+            a <= 6f -> WING_5_SCALE - (WING_5_SCALE - WING_6_SCALE) * (a - 5f)
+            else -> WING_6_SCALE - (WING_6_SCALE - MIN_WING_SCALE) * (a - 6f).coerceIn(0f, 1f)
         }
     }
 
     /**
-     * Every card stays 100% solid opaque so artwork never bleeds through to cards behind.
+     * Progressive opacity fade so receding cards dissolve gracefully into the OLED backdrop:
+     * `0 -> 1.00`, `±1 -> 0.86`, `±2 -> 0.68`, `±3 -> 0.52`, `±4 -> 0.37`, `±5 -> 0.24`,
+     * `±6 -> 0.14`, `±7+ -> 0.00`.
      */
-    fun layerAlpha(delta: Float): Float = 1f
+    fun layerAlpha(delta: Float): Float {
+        val a = abs(delta)
+        return when {
+            a <= 1f -> 1.00f - a * 0.14f
+            a <= 2f -> 0.86f - (a - 1f) * 0.18f
+            a <= 3f -> 0.68f - (a - 2f) * 0.16f
+            a <= 4f -> 0.52f - (a - 3f) * 0.15f
+            a <= 5f -> 0.37f - (a - 4f) * 0.13f
+            a <= 6f -> 0.24f - (a - 5f) * 0.10f
+            a <= 7f -> (0.14f - (a - 6f) * 0.14f).coerceAtLeast(0f)
+            else -> 0f
+        }
+    }
 
     /**
      * Progressive black overlay scrim dimming receding 3D wing boxes:
-     * `0 -> 0f`, `±1 -> 0.22f`, `±2 -> 0.42f`, `±3 -> 0.60f`, `±4 -> 0.76f`, ramping up to `0.86f`.
+     * `0 -> 0f`, `±1 -> 0.16f`, `±2 -> 0.30f`, `±3 -> 0.44f`, `±4 -> 0.56f`, `±5 -> 0.66f`,
+     * `±6+ -> 0.74f`.
      */
     fun dimScrimAlpha(delta: Float): Float {
         val a = abs(delta)
         return when {
-            a <= 1f -> a * 0.22f
-            a <= 2f -> 0.22f + (a - 1f) * 0.20f
-            a <= 3f -> 0.42f + (a - 2f) * 0.18f
-            a <= 4f -> 0.60f + (a - 3f) * 0.16f
-            else -> (0.76f + (a - 4f) * 0.10f).coerceAtMost(0.86f)
+            a <= 1f -> a * 0.16f
+            a <= 2f -> 0.16f + (a - 1f) * 0.14f
+            a <= 3f -> 0.30f + (a - 2f) * 0.14f
+            a <= 4f -> 0.44f + (a - 3f) * 0.12f
+            a <= 5f -> 0.56f + (a - 4f) * 0.10f
+            else -> (0.66f + (a - 5f) * 0.08f).coerceAtMost(0.74f)
         }
     }
 
     /**
-     * Side boxes show bold macro zoomed-in artwork (`1.55x`), smoothly zooming out
-     * to reveal the full picture (`1.0x`) as the box arrives in the center hero slot.
+     * Icons stay locked flat at 1.0x scale on their card plane so they angle 1:1 with the card.
      */
-    fun artworkZoomScale(delta: Float, reduceMotion: Boolean = false): Float {
-        if (reduceMotion) return 1f
-        val t = abs(delta).coerceIn(0f, 1f)
-        val eased = (1f - cos(t * PI.toFloat())) * 0.5f
-        return 1f + (SIDE_ARTWORK_ZOOM - 1f) * eased
-    }
+    fun artworkZoomScale(delta: Float, reduceMotion: Boolean = false): Float = 1f
 
     /**
-     * Subtle inner shadow-box parallax shifting hardware art relative to its backing square.
+     * Zero parallax drift so every console/folder icon tilts strictly in plane with its card.
      */
-    fun artworkParallaxPx(delta: Float, cardWidthPx: Float, reduceMotion: Boolean = false): Float =
-        if (reduceMotion) 0f else delta.coerceIn(-2f, 2f) * cardWidthPx * 0.085f
+    fun artworkParallaxPx(delta: Float, cardWidthPx: Float, reduceMotion: Boolean = false): Float = 0f
 
     /**
      * Thick 3D extruded side-wall width widening quickly as boxes rotate off center:
@@ -259,6 +280,39 @@ object CoverFlowDeckMath {
 
     fun zIndexFor(index: Int, windowCenterIndex: Int): Float =
         -abs(index - windowCenterIndex).toFloat()
+}
+
+/**
+ * Pure-Kotlin optical logo normalizer keeping all 55 console logos, custom/RomM logos, and
+ * folder wordmarks visually balanced in size inside a fixed-height carousel slot.
+ */
+object CoverFlowLogoSizing {
+    const val SLOT_HEIGHT_DP = 56f
+    const val TARGET_CONSOLE_AREA_DP2 = 6600f
+    const val CONSOLE_MIN_HEIGHT_DP = 26f
+    const val CONSOLE_MAX_HEIGHT_DP = 54f
+    const val CONSOLE_MAX_WIDTH_DP = 232f
+    const val FOLDER_WORDMARK_HEIGHT_DP = 27f
+    const val FOLDER_MAX_WIDTH_DP = 240f
+
+    fun computeBoxDp(aspectRatio: Float, isFolderWordmark: Boolean): Pair<Float, Float> {
+        val safeAr = aspectRatio.coerceIn(0.6f, 14f)
+        if (isFolderWordmark) {
+            val w = (FOLDER_WORDMARK_HEIGHT_DP * safeAr)
+            return if (w > FOLDER_MAX_WIDTH_DP) {
+                FOLDER_MAX_WIDTH_DP to (FOLDER_MAX_WIDTH_DP / safeAr).coerceAtLeast(18f)
+            } else {
+                w to FOLDER_WORDMARK_HEIGHT_DP
+            }
+        }
+        var h = sqrt(TARGET_CONSOLE_AREA_DP2 / safeAr).coerceIn(CONSOLE_MIN_HEIGHT_DP, CONSOLE_MAX_HEIGHT_DP)
+        var w = h * safeAr
+        if (w > CONSOLE_MAX_WIDTH_DP) {
+            w = CONSOLE_MAX_WIDTH_DP
+            h = (w / safeAr).coerceAtLeast(22f)
+        }
+        return w to h
+    }
 }
 
 private data class CoverFlowCardContent(
@@ -430,126 +484,132 @@ fun ConsoleCoverFlowDeck(
             }
         }
     }
-    Column(
-        modifier = modifier.fillMaxSize(),
-        horizontalAlignment = Alignment.CenterHorizontally
+    BoxWithConstraints(
+        modifier = modifier.fillMaxSize()
     ) {
-        // Full-width edge-to-edge 3D square carousel stage
-        BoxWithConstraints(
+        val totalWidth = maxWidth
+        val totalHeight = maxHeight
+        val containerWidthPx = with(density) { totalWidth.toPx() }.coerceAtLeast(1f)
+        // Larger hero (~22% bigger, ~280dp on AYN Thor 853x480) sitting slightly above screen center
+        val maxHeroByHeight = totalHeight * 0.62f
+        val maxHeroByWidth = totalWidth * CoverFlowDeckMath.HERO_MAX_WIDTH_FRACTION
+        val heroSide = minOf(maxHeroByHeight, maxHeroByWidth).coerceIn(96.dp, 290.dp)
+        val cardSide = heroSide / CoverFlowDeckMath.HERO_SCALE
+        val cardWidth = cardSide
+        val cardHeight = cardSide
+        val cardWidthPx = with(density) { cardWidth.toPx() }.coerceAtLeast(1f)
+        val pixelsPerCard = CoverFlowDeckMath.dragPixelsPerCard(containerWidthPx, cardWidthPx)
+        val visibleRange = CoverFlowDeckMath.visibleIndexRange(windowCenterIndex, items.size)
+
+        // Hero sits slightly above vertical center so the bottom zone comfortably balances logo + metadata
+        val stageCenterY = (totalHeight * 0.43f).coerceAtLeast(heroSide * 0.5f + 8.dp)
+        val stageCenterYPx = with(density) { stageCenterY.toPx() }
+        val totalHeightPx = with(density) { totalHeight.toPx() }
+        val heroBottomY = stageCenterY + heroSide * 0.5f
+        val metaMidY = (heroBottomY + totalHeight) * 0.5f
+        val metaMidYPx = with(density) { metaMidY.toPx() }
+
+        // Full-bleed edge-to-edge 3D square carousel stage
+        Box(
             modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-            contentAlignment = Alignment.Center
-        ) {
-            val containerWidthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
-            val cardSide = ((maxHeight - 12.dp) / CoverFlowDeckMath.HERO_SCALE)
-                .coerceIn(72.dp, 240.dp)
-                .coerceAtMost((maxWidth * CoverFlowDeckMath.HERO_MAX_WIDTH_FRACTION) / CoverFlowDeckMath.HERO_SCALE)
-            val cardWidth = cardSide
-            val cardHeight = cardSide
-            val cardWidthPx = with(density) { cardWidth.toPx() }.coerceAtLeast(1f)
-            val pixelsPerCard = CoverFlowDeckMath.dragPixelsPerCard(containerWidthPx, cardWidthPx)
-            val visibleRange = CoverFlowDeckMath.visibleIndexRange(windowCenterIndex, items.size)
+                .fillMaxSize()
+                .pointerInput(items.size, pixelsPerCard, reduceMotion) {
+                    val velocityTracker = VelocityTracker()
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        var initialOverSlop = 0f
+                        val dragStart = awaitHorizontalTouchSlopOrCancellation(down.id) { change, over ->
+                            change.consume()
+                            initialOverSlop = over
+                        } ?: return@awaitEachGesture
 
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .pointerInput(items.size, pixelsPerCard, reduceMotion) {
-                        val velocityTracker = VelocityTracker()
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            var initialOverSlop = 0f
-                            val dragStart = awaitHorizontalTouchSlopOrCancellation(down.id) { change, over ->
-                                change.consume()
-                                initialOverSlop = over
-                            } ?: return@awaitEachGesture
-
-                            var finishedDrag = false
-                            var dragPos = deckPosition.value
-                            try {
-                                isTouchDragging = true
-                                coroutineScope.launch { deckPosition.stop() }
-                                velocityTracker.resetTracking()
-                                velocityTracker.addPosition(dragStart.uptimeMillis, dragStart.position)
-                                if (initialOverSlop != 0f) {
-                                    dragPos = (dragPos - initialOverSlop / pixelsPerCard)
+                        var finishedDrag = false
+                        var dragPos = deckPosition.value
+                        try {
+                            isTouchDragging = true
+                            coroutineScope.launch { deckPosition.stop() }
+                            velocityTracker.resetTracking()
+                            velocityTracker.addPosition(dragStart.uptimeMillis, dragStart.position)
+                            if (initialOverSlop != 0f) {
+                                dragPos = (dragPos - initialOverSlop / pixelsPerCard)
+                                    .coerceIn(0f, items.lastIndex.toFloat())
+                                val snapPos = dragPos
+                                coroutineScope.launch { deckPosition.snapTo(snapPos) }
+                            }
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == dragStart.id } ?: break
+                                if (!change.pressed) {
+                                    change.consume()
+                                    finishedDrag = true
+                                    break
+                                }
+                                val dx = change.positionChange().x
+                                if (dx != 0f) {
+                                    change.consume()
+                                    velocityTracker.addPosition(change.uptimeMillis, change.position)
+                                    dragPos = (dragPos - dx / pixelsPerCard)
                                         .coerceIn(0f, items.lastIndex.toFloat())
                                     val snapPos = dragPos
                                     coroutineScope.launch { deckPosition.snapTo(snapPos) }
                                 }
-                                while (true) {
-                                    val event = awaitPointerEvent()
-                                    val change = event.changes.firstOrNull { it.id == dragStart.id } ?: break
-                                    if (!change.pressed) {
-                                        change.consume()
-                                        finishedDrag = true
-                                        break
-                                    }
-                                    val dx = change.positionChange().x
-                                    if (dx != 0f) {
-                                        change.consume()
-                                        velocityTracker.addPosition(change.uptimeMillis, change.position)
-                                        dragPos = (dragPos - dx / pixelsPerCard)
-                                            .coerceIn(0f, items.lastIndex.toFloat())
-                                        val snapPos = dragPos
-                                        coroutineScope.launch { deckPosition.snapTo(snapPos) }
-                                    }
-                                }
-                                if (finishedDrag) {
-                                    val vx = velocityTracker.calculateVelocity().x
-                                    val indexVelocity = (-vx / pixelsPerCard).coerceIn(-22f, 22f)
-                                    val landingIdx = decaySpec
-                                        .calculateTargetValue(dragPos, indexVelocity)
-                                        .roundToInt()
-                                        .coerceIn(0, items.lastIndex)
-                                    pendingFlingVelocity = indexVelocity
-                                    localTouchIndex = landingIdx
-                                    flingToken += 1L
-                                }
-                            } finally {
-                                if (!finishedDrag) {
-                                    pendingFlingVelocity = 0f
-                                    localTouchIndex = latestLocalTouchIndex ?: latestSafeFocused
-                                    flingToken += 1L
-                                }
-                                isTouchDragging = false
+                            }
+                            if (finishedDrag) {
+                                val vx = velocityTracker.calculateVelocity().x
+                                val indexVelocity = (-vx / pixelsPerCard).coerceIn(-22f, 22f)
+                                val landingIdx = decaySpec
+                                    .calculateTargetValue(dragPos, indexVelocity)
+                                    .roundToInt()
+                                    .coerceIn(0, items.lastIndex)
+                                pendingFlingVelocity = indexVelocity
+                                localTouchIndex = landingIdx
+                                flingToken += 1L
+                            }
+                        } finally {
+                            if (!finishedDrag) {
+                                pendingFlingVelocity = 0f
+                                localTouchIndex = latestLocalTouchIndex ?: latestSafeFocused
+                                flingToken += 1L
+                            }
+                            isTouchDragging = false
+                        }
+                    }
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            for (index in visibleRange) {
+                val item = items[index]
+                key(item.id) {
+                    val content = remember(item) { resolveCardContent(item) }
+                    CoverFlowDeckCard(
+                        index = index,
+                        deckPositionProvider = { deckPosition.value },
+                        reduceMotion = reduceMotion,
+                        content = content,
+                        pageAccent = pageAccent,
+                        saturationFilters = saturationFilters,
+                        cardWidth = cardWidth,
+                        cardHeight = cardHeight,
+                        containerWidthPx = containerWidthPx,
+                        cardWidthPx = cardWidthPx,
+                        verticalOffsetPx = stageCenterYPx - (totalHeightPx * 0.5f),
+                        cardShape = cardShape,
+                        cornerRadiusDp = cornerRadiusDp,
+                        zIndexValue = CoverFlowDeckMath.zIndexFor(index, windowCenterIndex),
+                        onClick = {
+                            if (index == targetIndex) {
+                                onDeckItemClick(index)
+                            } else {
+                                localTouchIndex = index
                             }
                         }
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                for (index in visibleRange) {
-                    val item = items[index]
-                    key(item.id) {
-                        val content = remember(item) { resolveCardContent(item) }
-                        CoverFlowDeckCard(
-                            index = index,
-                            deckPositionProvider = { deckPosition.value },
-                            reduceMotion = reduceMotion,
-                            content = content,
-                            pageAccent = pageAccent,
-                            saturationFilters = saturationFilters,
-                            cardWidth = cardWidth,
-                            cardHeight = cardHeight,
-                            containerWidthPx = containerWidthPx,
-                            cardWidthPx = cardWidthPx,
-                            cardShape = cardShape,
-                            cornerRadiusDp = cornerRadiusDp,
-                            zIndexValue = CoverFlowDeckMath.zIndexFor(index, windowCenterIndex),
-                            onClick = {
-                                if (index == targetIndex) {
-                                    onDeckItemClick(index)
-                                } else {
-                                    localTouchIndex = index
-                                }
-                            }
-                        )
-                    }
+                    )
                 }
             }
         }
 
-        // Focused Center Console Official Logo (~1.7x larger) + Single Compact Metadata Line (debounced slow fade)
+        // Focused Center Console Official Logo / Folder Wordmark (optically normalized) + Metadata
+        // Centered vertically at the exact midpoint between hero bottom edge and bottom screen edge.
         val activeItem = items.getOrNull(windowCenterIndex) ?: items.getOrNull(targetIndex)
         var displayedMetaItem by remember { mutableStateOf(activeItem) }
         LaunchedEffect(activeItem?.id, reduceMotion, items.size) {
@@ -567,8 +627,12 @@ fun ConsoleCoverFlowDeck(
         val activeMeta = remember(displayedMetaItem) { displayedMetaItem?.let { resolveCardContent(it) } }
         Box(
             modifier = Modifier
+                .align(Alignment.Center)
                 .fillMaxWidth()
-                .padding(start = 24.dp, end = 24.dp, top = 2.dp, bottom = 10.dp),
+                .graphicsLayer {
+                    translationY = metaMidYPx - (totalHeightPx * 0.5f)
+                }
+                .padding(horizontal = 24.dp),
             contentAlignment = Alignment.Center
         ) {
             AnimatedContent(
@@ -584,16 +648,23 @@ fun ConsoleCoverFlowDeck(
                 label = "coverFlowFocusedMetadata"
             ) { meta ->
                 if (meta != null) {
-                    val bundledLogoRes = remember(meta.consoleId, meta.folderArtKey) {
+                    val bundledConsoleLogoRes = remember(meta.consoleId) {
                         ConsoleBundledArtwork.logoRes(meta.consoleId)
-                            ?: ConsoleBundledArtwork.folderLogoRes(meta.folderArtKey)
                     }
+                    val bundledFolderLogoRes = remember(meta.folderArtKey) {
+                        ConsoleBundledArtwork.folderLogoRes(meta.folderArtKey)
+                    }
+                    val bundledLogoRes = bundledConsoleLogoRes ?: bundledFolderLogoRes
+                    val isFolderWordmark = bundledConsoleLogoRes == null && bundledFolderLogoRes != null
                     val customLogoUrl = meta.logoUrl?.takeIf { url ->
                         url.isNotBlank() && (
                             bundledLogoRes == null ||
                                 (!url.startsWith("http://", ignoreCase = true) &&
                                     !url.startsWith("https://", ignoreCase = true))
                             )
+                    }
+                    var loadedAspectRatio by remember(customLogoUrl, bundledLogoRes) {
+                        mutableStateOf<Float?>(null)
                     }
                     val customLogoReq = remember(customLogoUrl, context) {
                         customLogoUrl?.let { url ->
@@ -616,16 +687,21 @@ fun ConsoleCoverFlowDeck(
                         }
                     }
                     val activeLogoReq = customLogoReq ?: bundledLogoReq
+                    val defaultAr = if (isFolderWordmark) 7.5f else 4.2f
+                    val (normWidthDp, normHeightDp) = CoverFlowLogoSizing.computeBoxDp(
+                        aspectRatio = loadedAspectRatio ?: defaultAr,
+                        isFolderWordmark = isFolderWordmark
+                    )
 
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(50.dp),
+                                .height(CoverFlowLogoSizing.SLOT_HEIGHT_DP.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             if (activeLogoReq != null) {
@@ -633,19 +709,23 @@ fun ConsoleCoverFlowDeck(
                                     model = activeLogoReq,
                                     contentDescription = meta.title,
                                     contentScale = ContentScale.Fit,
-                                    modifier = Modifier
-                                        .widthIn(max = 340.dp)
-                                        .height(50.dp)
+                                    onSuccess = { state ->
+                                        val s = state.painter.intrinsicSize
+                                        if (s.width.isFinite() && s.height.isFinite() && s.width > 1f && s.height > 1f) {
+                                            loadedAspectRatio = s.width / s.height
+                                        }
+                                    },
+                                    modifier = Modifier.size(width = normWidthDp.dp, height = normHeightDp.dp)
                                 )
                             } else {
                                 Text(
                                     text = meta.title,
                                     style = MaterialTheme.typography.headlineSmall.copy(
                                         fontFamily = CollectorDisplayFontFamily,
-                                        fontSize = 30.sp,
-                                        lineHeight = 34.sp,
+                                        fontSize = 27.sp,
+                                        lineHeight = 29.sp,
                                         fontWeight = FontWeight.ExtraBold,
-                                        letterSpacing = (-0.2).sp
+                                        letterSpacing = 0.6.sp
                                     ),
                                     color = LauncherColors.TextPrimary,
                                     textAlign = TextAlign.Center,
@@ -687,6 +767,7 @@ private fun CoverFlowDeckCard(
     cardHeight: Dp,
     containerWidthPx: Float,
     cardWidthPx: Float,
+    verticalOffsetPx: Float = 0f,
     cardShape: RoundedCornerShape,
     cornerRadiusDp: Dp,
     zIndexValue: Float,
@@ -795,12 +876,14 @@ private fun CoverFlowDeckCard(
             .graphicsLayer {
                 val delta = index - currentDeckPosition()
                 val s = CoverFlowDeckMath.scale(delta)
+                val a = CoverFlowDeckMath.layerAlpha(delta)
 
                 translationX = CoverFlowDeckMath.translationXPx(delta, containerWidthPx, cardWidthPx)
-                translationY = 0f
+                translationY = verticalOffsetPx
                 scaleX = s
                 scaleY = s
-                alpha = CoverFlowDeckMath.layerAlpha(delta)
+                alpha = a
+                compositingStrategy = if (a < 0.995f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
                 clip = false
             }
             .drawBehind {
@@ -949,17 +1032,9 @@ private fun CoverFlowDeckCard(
                         }
                     }
             ) {
-                // Inner parallax + macro zoom-in (wings: 1.55x) -> zoom-out (center: 1.0x) artwork layer
+                // Icons sit locked flat on their card plane so they angle 1:1 with the 3D card.
                 Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            val delta = index - currentDeckPosition()
-                            val zoom = CoverFlowDeckMath.artworkZoomScale(delta, reduceMotion)
-                            scaleX = zoom
-                            scaleY = zoom
-                            translationX = CoverFlowDeckMath.artworkParallaxPx(delta, cardWidthPx, reduceMotion)
-                        },
+                    modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
                 ) {
                     if (photoRequest != null) {
@@ -997,11 +1072,11 @@ private fun CoverFlowDeckCard(
                                 colorFilter = activeColorFilter,
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .padding(horizontal = cardWidth * 0.08f, vertical = cardHeight * 0.08f)
+                                    .padding(horizontal = cardWidth * 0.15f, vertical = cardHeight * 0.15f)
                             )
                         } else {
                             val emblemModifier = Modifier
-                                .size(width = cardWidth * 0.72f, height = cardHeight * 0.52f)
+                                .size(width = cardWidth * 0.64f, height = cardHeight * 0.46f)
                             if (content.consoleId != null) {
                                 ConsoleHardwareEmblem(
                                     consoleId = content.consoleId,

@@ -500,6 +500,7 @@ class AppContainer(context: Context) {
         }
 
         appScope.launch {
+            preferencesDataSource.applyOledControllersDefaultIfNeeded()
             var didAttemptInitialRaSync = false
             preferencesDataSource.preferencesFlow.collect { prefs ->
                 haptics.enabled = prefs.hapticsEnabled

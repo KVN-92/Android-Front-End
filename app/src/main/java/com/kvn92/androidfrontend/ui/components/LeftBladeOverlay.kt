@@ -192,37 +192,47 @@ fun LeftBladeOverlay(
 
     val pagesSurfaceBrush = remember(theme.glassSurfaceStrong, isOled) {
         if (isOled) {
-            Brush.horizontalGradient(listOf(Color(0xFF000000), Color(0xFF06090F)))
+            Brush.horizontalGradient(
+                0.0f to Color(0xFA000000),
+                0.78f to Color(0xF504060B),
+                1.0f to Color(0xF20A101B)
+            )
         } else {
             Brush.horizontalGradient(
                 listOf(
-                    theme.glassSurfaceStrong.copy(alpha = 0.98f),
-                    theme.glassSurfaceStrong.copy(alpha = 0.92f)
+                    theme.glassSurfaceStrong.copy(alpha = 0.96f),
+                    theme.glassSurfaceStrong.copy(alpha = 0.88f)
                 )
             )
         }
     }
     val quickSurfaceBrush = remember(theme.glassSurfaceStrong, isOled) {
         if (isOled) {
-            Brush.horizontalGradient(listOf(Color(0xFF030509), Color(0xFF080C14)))
+            Brush.horizontalGradient(
+                0.0f to Color(0xFA020408),
+                0.78f to Color(0xF5060912),
+                1.0f to Color(0xF20B1220)
+            )
         } else {
             Brush.horizontalGradient(
                 listOf(
-                    theme.glassSurfaceStrong.copy(alpha = 0.97f),
-                    theme.glassSurfaceStrong.copy(alpha = 0.90f)
+                    theme.glassSurfaceStrong.copy(alpha = 0.96f),
+                    theme.glassSurfaceStrong.copy(alpha = 0.88f)
                 )
             )
         }
     }
 
-    val rightCurveShape = remember { XboxCurvedBladeShape(rightCurveDepthDp = 14.dp) }
-    val quickCurveShape = remember { XboxCurvedBladeShape(rightCurveDepthDp = 14.dp, leftCurveDepthDp = 10.dp) }
+    val rightCurveDepth = 24.dp
+    val leftCurveDepth = 16.dp
+    val rightCurveShape = remember { XboxCurvedBladeShape(rightCurveDepthDp = rightCurveDepth) }
+    val quickCurveShape = remember { XboxCurvedBladeShape(rightCurveDepthDp = rightCurveDepth, leftCurveDepthDp = leftCurveDepth) }
     val pagesEdgeAccent = ConsolePlatformPalette.forHub(activeHub).primaryAccent
     val quickEdgeAccent = LauncherColors.FocusCyan
 
     BoxWithConstraints(
         modifier = modifier
-            .fillMaxWidth(0.44f)
+            .fillMaxWidth(0.48f)
             .fillMaxHeight()
             .graphicsLayer { clip = true }
             .consoleClickable { /* trap clicks behind blade */ }
@@ -248,8 +258,8 @@ fun LeftBladeOverlay(
             }
             .testTag("left_blade_overlapping_stack")
     ) {
-        val spineWidth = 38.dp
-        val bladeWidth = (maxWidth - spineWidth).coerceAtLeast(220.dp)
+        val spineWidth = 44.dp
+        val bladeWidth = (maxWidth - spineWidth).coerceAtLeast(240.dp)
         val bladeWidthPx = with(density) { bladeWidth.toPx() }
 
         // QUICK SETTINGS BLADE (tucked right at progress=0, glides left over top of Pages at progress=1)
@@ -259,7 +269,6 @@ fun LeftBladeOverlay(
                 .width(bladeWidth + spineWidth)
                 .fillMaxHeight()
                 .graphicsLayer {
-                    // Only sweep while active on top; when tucked underneath sit flush so the right spine never clips.
                     translationX = if (activeTab == LeftBladeTab.QUICK_SETTINGS) {
                         (1f - slideProgress) * (bladeWidthPx * 0.24f)
                     } else {
@@ -267,19 +276,18 @@ fun LeftBladeOverlay(
                     }
                 }
         ) {
-            // Soft cast shadow along Quick Settings' left overlap edge when sweeping over Pages
             if (slideProgress > 0.04f) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.CenterStart)
-                        .padding(start = (spineWidth - 10.dp).coerceAtLeast(0.dp))
-                        .width(18.dp)
+                        .padding(start = (spineWidth - 14.dp).coerceAtLeast(0.dp))
+                        .width(24.dp)
                         .fillMaxHeight()
                         .background(
                             Brush.horizontalGradient(
                                 listOf(
                                     Color.Transparent,
-                                    Color.Black.copy(alpha = 0.56f * slideProgress)
+                                    Color.Black.copy(alpha = 0.68f * slideProgress)
                                 )
                             )
                         )
@@ -295,16 +303,29 @@ fun LeftBladeOverlay(
                     .background(quickSurfaceBrush)
                     .drawWithContent {
                         drawContent()
+                        val rcPx = rightCurveDepth.toPx()
+                        // Soft outer neon glow + crisp razor-sharp rim along the sweeping curve
                         drawRightCurvedHighlight(
-                            curveDepthPx = 14.dp.toPx(),
-                            color = quickEdgeAccent.copy(alpha = 0.45f + 0.45f * slideProgress),
-                            strokeWidthPx = (1.1.dp + 0.7.dp * slideProgress).toPx()
+                            curveDepthPx = rcPx,
+                            color = quickEdgeAccent.copy(alpha = 0.18f + 0.20f * slideProgress),
+                            strokeWidthPx = 6.dp.toPx()
+                        )
+                        drawRightCurvedHighlight(
+                            curveDepthPx = rcPx,
+                            color = quickEdgeAccent.copy(alpha = 0.52f + 0.44f * slideProgress),
+                            strokeWidthPx = (1.25.dp + 0.65.dp * slideProgress).toPx()
                         )
                         if (slideProgress > 0.06f) {
+                            val lcPx = leftCurveDepth.toPx()
                             drawLeftCurvedHighlight(
-                                curveDepthPx = 10.dp.toPx(),
-                                color = Color.White.copy(alpha = 0.30f * slideProgress),
-                                strokeWidthPx = 1.dp.toPx()
+                                curveDepthPx = lcPx,
+                                color = quickEdgeAccent.copy(alpha = 0.18f * slideProgress),
+                                strokeWidthPx = 4.dp.toPx()
+                            )
+                            drawLeftCurvedHighlight(
+                                curveDepthPx = lcPx,
+                                color = Color.White.copy(alpha = 0.42f * slideProgress),
+                                strokeWidthPx = 1.15.dp.toPx()
                             )
                         }
                     }
@@ -314,25 +335,34 @@ fun LeftBladeOverlay(
                         .fillMaxSize()
                         .drawWithContent {
                             drawContent()
-                            val tuckedDim = (1f - slideProgress) * 0.42f
+                            val tuckedDim = (1f - slideProgress) * 0.44f
                             if (tuckedDim > 0.01f) {
                                 drawRect(Color.Black.copy(alpha = tuckedDim))
                             }
                         }
-                        .padding(start = 18.dp, end = 22.dp, top = 12.dp, bottom = 10.dp)
+                        .padding(start = 24.dp, end = 28.dp, top = 16.dp, bottom = 14.dp)
                         .graphicsLayer { alpha = (0.12f + 0.88f * slideProgress).coerceIn(0f, 1f) },
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     BladeVitalsHeader(
+                        bladeTitle = "QUICK SETTINGS",
                         systemStatus = systemStatus,
-                        accent = accent,
+                        accent = quickEdgeAccent,
                         showClockAndBattery = showClockAndBattery
                     )
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(1.dp)
-                            .background(theme.glassBorder.copy(alpha = 0.60f))
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(
+                                        quickEdgeAccent.copy(alpha = 0.52f),
+                                        theme.glassBorder.copy(alpha = 0.32f),
+                                        Color.Transparent
+                                    )
+                                )
+                            )
                     )
                     QuickSettingsBladeContent(
                         activeHub = activeHub,
@@ -370,9 +400,9 @@ fun LeftBladeOverlay(
                         testTag = "left_blade_spine_quick",
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
-                            .width(spineWidth + 8.dp)
+                            .width(spineWidth + 10.dp)
                             .fillMaxHeight()
-                            .padding(end = 6.dp)
+                            .padding(end = 4.dp)
                     )
                 }
             }
@@ -382,10 +412,9 @@ fun LeftBladeOverlay(
         Box(
             modifier = Modifier
                 .zIndex(if (activeTab == LeftBladeTab.PAGES) 2f else 1f)
-                .width(bladeWidth + 14.dp)
+                .width(bladeWidth + 24.dp)
                 .fillMaxHeight()
                 .graphicsLayer {
-                    // Only sweep while active on top; when tucked underneath sit flush at x=0 so left spine stays crisp.
                     translationX = if (activeTab == LeftBladeTab.PAGES) {
                         -slideProgress * (bladeWidthPx * 0.24f)
                     } else {
@@ -393,17 +422,16 @@ fun LeftBladeOverlay(
                     }
                 }
         ) {
-            // Soft drop shadow cast onto the peeking Quick Settings blade behind Pages
             if (slideProgress < 0.96f) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
-                        .width(18.dp)
+                        .width(26.dp)
                         .fillMaxHeight()
                         .background(
                             Brush.horizontalGradient(
                                 listOf(
-                                    Color.Black.copy(alpha = 0.56f * (1f - slideProgress)),
+                                    Color.Black.copy(alpha = 0.68f * (1f - slideProgress)),
                                     Color.Transparent
                                 )
                             )
@@ -420,10 +448,17 @@ fun LeftBladeOverlay(
                     .background(pagesSurfaceBrush)
                     .drawWithContent {
                         drawContent()
+                        val rcPx = rightCurveDepth.toPx()
+                        // Soft outer neon glow + crisp razor-sharp rim along the sweeping curve
                         drawRightCurvedHighlight(
-                            curveDepthPx = 14.dp.toPx(),
-                            color = pagesEdgeAccent.copy(alpha = 0.45f + 0.48f * (1f - slideProgress)),
-                            strokeWidthPx = (1.1.dp + 0.75.dp * (1f - slideProgress)).toPx()
+                            curveDepthPx = rcPx,
+                            color = pagesEdgeAccent.copy(alpha = 0.18f + 0.22f * (1f - slideProgress)),
+                            strokeWidthPx = 6.dp.toPx()
+                        )
+                        drawRightCurvedHighlight(
+                            curveDepthPx = rcPx,
+                            color = pagesEdgeAccent.copy(alpha = 0.52f + 0.44f * (1f - slideProgress)),
+                            strokeWidthPx = (1.25.dp + 0.70.dp * (1f - slideProgress)).toPx()
                         )
                     }
             ) {
@@ -432,25 +467,34 @@ fun LeftBladeOverlay(
                         .fillMaxSize()
                         .drawWithContent {
                             drawContent()
-                            val tuckedDim = slideProgress * 0.44f
+                            val tuckedDim = slideProgress * 0.46f
                             if (tuckedDim > 0.01f) {
                                 drawRect(Color.Black.copy(alpha = tuckedDim))
                             }
                         }
-                        .padding(start = 16.dp, end = 22.dp, top = 12.dp, bottom = 10.dp)
+                        .padding(start = 20.dp, end = 28.dp, top = 16.dp, bottom = 14.dp)
                         .graphicsLayer { alpha = (0.12f + 0.88f * (1f - slideProgress)).coerceIn(0f, 1f) },
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     BladeVitalsHeader(
+                        bladeTitle = "PAGES",
                         systemStatus = systemStatus,
-                        accent = accent,
+                        accent = pagesEdgeAccent,
                         showClockAndBattery = showClockAndBattery
                     )
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(1.dp)
-                            .background(theme.glassBorder.copy(alpha = 0.60f))
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(
+                                        pagesEdgeAccent.copy(alpha = 0.52f),
+                                        theme.glassBorder.copy(alpha = 0.32f),
+                                        Color.Transparent
+                                    )
+                                )
+                            )
                     )
                     PagesBladeContent(
                         activeHub = activeHub,
@@ -473,7 +517,7 @@ fun LeftBladeOverlay(
                         testTag = "left_blade_spine_pages",
                         modifier = Modifier
                             .align(Alignment.CenterStart)
-                            .width(spineWidth + 4.dp)
+                            .width(spineWidth + 6.dp)
                             .fillMaxHeight()
                     )
                 }
@@ -577,11 +621,11 @@ private fun BladePeekingSpine(
 
 @Composable
 private fun BladeVitalsHeader(
+    bladeTitle: String,
     systemStatus: SystemStatusSnapshot,
     accent: Color,
     showClockAndBattery: Boolean = true
 ) {
-    val theme = LocalConsoleTheme.current
     val batteryColor = when {
         systemStatus.isCharging -> LauncherColors.StatusGreen
         systemStatus.batteryPercent <= 15 -> LauncherColors.StatusRed
@@ -593,48 +637,31 @@ private fun BladeVitalsHeader(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("left_blade_brand_header"),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Row(
             modifier = Modifier.weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            horizontalArrangement = Arrangement.spacedBy(9.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .size(22.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .border(0.8.dp, theme.glassBorder, RoundedCornerShape(6.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                Image(
-                    painter = painterResource(id = R.drawable.ic_launcher_background),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-                Image(
-                    painter = painterResource(id = R.drawable.ic_launcher_foreground),
-                    contentDescription = stringResource(id = R.string.app_name),
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            scaleX = 1.42f
-                            scaleY = 1.42f
-                        }
-                )
-            }
+                    .width(3.5.dp)
+                    .height(20.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(accent)
+            )
             Text(
-                text = stringResource(id = R.string.app_name),
-                style = MaterialTheme.typography.titleSmall.copy(
+                text = bladeTitle,
+                style = MaterialTheme.typography.titleMedium.copy(
                     fontFamily = CollectorDisplayFontFamily,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.2.sp
+                    fontSize = 19.sp,
+                    lineHeight = 22.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 1.6.sp
                 ),
-                color = LauncherColors.TextPrimary,
+                color = Color.White,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -762,24 +789,24 @@ private fun PagesBladeContent(
                     label = "bladePagePop_${hub.name}"
                 )
                 val iconSize by animateDpAsState(
-                    targetValue = (20f + 4f * popProgress).dp,
+                    targetValue = (22f + 4f * popProgress).dp,
                     animationSpec = tween(durationMillis = popAnimMs, easing = FastOutSlowInEasing),
                     label = "bladePageIconSize_${hub.name}"
                 )
-                val labelFontSize = (18f + 3f * popProgress).sp
-                val rowShape = RoundedCornerShape(8.dp)
+                val labelFontSize = (21f + 3f * popProgress).sp
+                val rowShape = RoundedCornerShape(6.dp)
 
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 44.dp)
+                        .heightIn(min = 50.dp)
                         .clip(rowShape)
                         .background(
                             if (popProgress > 0.01f) {
                                 Brush.horizontalGradient(
                                     colorStops = arrayOf(
-                                        0.0f to hubAccent.copy(alpha = 0.34f * popProgress),
-                                        0.55f to hubAccent.copy(alpha = 0.12f * popProgress),
+                                        0.0f to hubAccent.copy(alpha = 0.36f * popProgress),
+                                        0.52f to hubAccent.copy(alpha = 0.14f * popProgress),
                                         1.0f to Color.Transparent
                                     )
                                 )
@@ -796,10 +823,10 @@ private fun PagesBladeContent(
                         Box(
                             modifier = Modifier
                                 .align(Alignment.CenterStart)
-                                .width(3.5.dp)
-                                .height(26.dp)
+                                .width(4.dp)
+                                .height(30.dp)
                                 .clip(RoundedCornerShape(topEnd = 3.dp, bottomEnd = 3.dp))
-                                .background(hubAccent.copy(alpha = 0.95f * popProgress))
+                                .background(hubAccent.copy(alpha = 0.98f * popProgress))
                         )
                     }
 
@@ -1232,30 +1259,30 @@ private fun BladeQuickTileButton(
     )
     val shape = RoundedCornerShape(8.dp)
 
-    val offSurface = if (isOled) Color(0xFF090C12) else theme.backgroundElevated.copy(alpha = 0.56f)
+    val offSurface = if (isOled) Color(0xFF0A0D14).copy(alpha = 0.86f) else theme.backgroundElevated.copy(alpha = 0.56f)
     val bgBrush = Brush.verticalGradient(
         colors = listOf(
             if (active || litProgress > 0.02f) {
-                accentColor.copy(alpha = 0.30f * litProgress + if (highlighted) 0.08f else 0f)
+                accentColor.copy(alpha = 0.34f * litProgress + if (highlighted) 0.12f else 0f)
             } else {
-                offSurface.copy(alpha = if (highlighted) 0.85f else offSurface.alpha)
+                offSurface.copy(alpha = if (highlighted) 0.95f else offSurface.alpha)
             },
             if (active || litProgress > 0.02f) {
-                accentColor.copy(alpha = 0.14f * litProgress)
+                accentColor.copy(alpha = 0.16f * litProgress)
             } else {
                 offSurface
             }
         )
     )
     val borderColor = when {
-        highlighted -> Color.White.copy(alpha = 0.94f)
-        active -> accentColor.copy(alpha = 0.78f)
-        else -> theme.glassBorder.copy(alpha = 0.45f)
+        highlighted -> Color.White.copy(alpha = 0.96f)
+        active -> accentColor.copy(alpha = 0.62f)
+        else -> Color.White.copy(alpha = 0.06f)
     }
     val borderWidth = when {
-        highlighted -> 1.8.dp
-        active -> 1.25.dp
-        else -> 0.8.dp
+        highlighted -> 1.6.dp
+        active -> 1.0.dp
+        else -> 0.5.dp
     }
     val iconTint = when {
         active -> accentColor
@@ -1454,8 +1481,8 @@ private fun BladeQuickSliderRow(
                 onValueChange = onValueChange,
                 accentColor = accentColor,
                 segments = 16,
-                barHeight = 6.dp,
-                touchHeight = 16.dp
+                barHeight = 9.dp,
+                touchHeight = 20.dp
             )
         }
     }

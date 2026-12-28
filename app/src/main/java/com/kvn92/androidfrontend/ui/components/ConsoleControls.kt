@@ -49,9 +49,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.text.TextStyle
@@ -463,12 +465,13 @@ fun ConsoleFloatingPromptBar(
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = Alignment.Bottom
     ) {
         if (leftPrompts.isNotEmpty()) {
             StandalonePromptGroup(
                 prompts = leftPrompts,
                 accentColor = accentColor,
+                alignLeft = true,
                 onPromptClick = onPromptClick
             )
         } else {
@@ -478,6 +481,7 @@ fun ConsoleFloatingPromptBar(
             StandalonePromptGroup(
                 prompts = rightPrompts,
                 accentColor = accentColor,
+                alignLeft = false,
                 onPromptClick = onPromptClick
             )
         }
@@ -488,9 +492,52 @@ fun ConsoleFloatingPromptBar(
 private fun StandalonePromptGroup(
     prompts: List<Pair<String, String>>,
     accentColor: Color,
+    alignLeft: Boolean,
     onPromptClick: ((String) -> Unit)? = null
 ) {
     Row(
+        modifier = Modifier
+            .graphicsLayer {
+                compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+            }
+            .drawWithCache {
+                val w = size.width
+                val h = size.height
+                val featherX = 26.dp.toPx().coerceAtMost(w * 0.45f)
+                val innerStop = if (w > 1f) (featherX / w).coerceIn(0.05f, 0.45f) else 0.2f
+                val verticalMask = Brush.verticalGradient(
+                    0.0f to Color.Transparent,
+                    0.46f to Color.Black.copy(alpha = 0.72f),
+                    1.0f to Color.Black.copy(alpha = 0.88f)
+                )
+                val horizontalMask = if (alignLeft) {
+                    Brush.horizontalGradient(
+                        0.0f to Color.Black,
+                        (1f - innerStop) to Color.Black,
+                        1.0f to Color.Transparent
+                    )
+                } else {
+                    Brush.horizontalGradient(
+                        0.0f to Color.Transparent,
+                        innerStop to Color.Black,
+                        1.0f to Color.Black
+                    )
+                }
+                onDrawBehind {
+                    if (w <= 1f || h <= 1f) return@onDrawBehind
+                    drawRect(brush = verticalMask)
+                    drawRect(
+                        brush = horizontalMask,
+                        blendMode = androidx.compose.ui.graphics.BlendMode.DstIn
+                    )
+                }
+            }
+            .padding(
+                start = if (alignLeft) 14.dp else 28.dp,
+                end = if (alignLeft) 28.dp else 14.dp,
+                top = 20.dp,
+                bottom = 8.dp
+            ),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
