@@ -106,6 +106,7 @@ import com.kvn92.androidfrontend.ui.theme.CollectorDisplayFontFamily
 import com.kvn92.androidfrontend.ui.theme.CollectorHudMonoFontFamily
 import com.kvn92.androidfrontend.ui.theme.ConsolePlatformPalette
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
+import com.kvn92.androidfrontend.ui.theme.LauncherMenuTypography
 import com.kvn92.androidfrontend.ui.theme.LocalConsoleTheme
 import com.kvn92.androidfrontend.ui.theme.LocalPlatformStyle
 import com.kvn92.androidfrontend.ui.theme.LocalReduceMotion
@@ -197,7 +198,8 @@ fun SettingsScreen(
     onSubPageHapticConfirm: () -> Unit = {},
     onSubPageHapticBoundary: () -> Unit = {},
     showFloatingPrompts: Boolean = true,
-    screenRoutingActions: ScreenRoutingActions = ScreenRoutingActions()
+    screenRoutingActions: ScreenRoutingActions = ScreenRoutingActions(),
+    emulatorProfilesActions: EmulatorProfilesActions = EmulatorProfilesActions()
 ) {
     val theme = LocalConsoleTheme.current
     val accent = LocalPlatformStyle.current.primaryAccent
@@ -386,7 +388,7 @@ fun SettingsScreen(
                                     label = "settingsCategoryHighlight_${category.name}"
                                 )
                                 val targetIconSize = when {
-                                    isRailExpanded -> (16f + 3.5f * expandedPopProgress).dp
+                                    isRailExpanded -> LauncherMenuTypography.iconSizeDp(expandedPopProgress).dp
                                     highlighted -> 24.dp
                                     else -> 20.dp
                                 }
@@ -395,7 +397,6 @@ fun SettingsScreen(
                                     animationSpec = tween(durationMillis = popAnimMs, easing = FastOutSlowInEasing),
                                     label = "settingsCategoryIconSize_${category.name}"
                                 )
-                                val labelFontSize = (12.5f + 2f * expandedPopProgress).sp
 
                                 Box(
                                     modifier = Modifier
@@ -458,11 +459,7 @@ fun SettingsScreen(
                                                     )
                                                     Text(
                                                         text = category.label,
-                                                        style = MaterialTheme.typography.titleSmall.copy(
-                                                            fontFamily = CollectorDisplayFontFamily,
-                                                            fontSize = labelFontSize,
-                                                            fontWeight = if (highlighted) FontWeight.ExtraBold else FontWeight.Medium
-                                                        ),
+                                                        style = LauncherMenuTypography.labelStyle(focusProgress = expandedPopProgress, highlighted = highlighted),
                                                         color = if (highlighted) Color.White else LauncherColors.TextSecondary.copy(alpha = 0.70f),
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis,
@@ -474,11 +471,7 @@ fun SettingsScreen(
                                                 if (statusChip != null) {
                                                     Text(
                                                         text = statusChip.first,
-                                                        style = MaterialTheme.typography.labelSmall.copy(
-                                                            fontFamily = CollectorHudMonoFontFamily,
-                                                            fontSize = 9.5.sp,
-                                                            fontWeight = FontWeight.Bold
-                                                        ),
+                                                        style = LauncherMenuTypography.badgeStyle,
                                                         color = statusChip.second,
                                                         maxLines = 1
                                                     )
@@ -643,7 +636,13 @@ fun SettingsScreen(
                 onRemoveCustomEmulator = onRemoveCustomEmulator,
                 onOpenChooseOtherApp = onOpenAppPickerForConsole,
                 onDismiss = onDismissEmulatorDialog,
-                onCycleEmulatorScreen = screenRoutingActions.onCycleEmulatorPreferredScreen
+                onCycleEmulatorScreen = screenRoutingActions.onCycleEmulatorPreferredScreen,
+                expandedBrand = uiState.emulatorExpandedBrand,
+                railFocusedIndex = uiState.emulatorRailFocusedIndex,
+                cardSubActionIndex = uiState.emulatorCardSubActionIndex,
+                headerFocusedIndex = uiState.emulatorHeaderFocusedIndex,
+                headerReturnPane = uiState.emulatorHeaderReturnPane,
+                actions = emulatorProfilesActions
             )
         }
 

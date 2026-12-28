@@ -86,6 +86,7 @@ import com.kvn92.androidfrontend.ui.theme.CollectorDisplayFontFamily
 import com.kvn92.androidfrontend.ui.theme.CollectorHudMonoFontFamily
 import com.kvn92.androidfrontend.ui.theme.ConsolePlatformPalette
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
+import com.kvn92.androidfrontend.ui.theme.LauncherMenuTypography
 import com.kvn92.androidfrontend.ui.theme.LocalConsoleTheme
 import com.kvn92.androidfrontend.ui.theme.LocalPlatformStyle
 import com.kvn92.androidfrontend.ui.theme.LocalReduceMotion
@@ -250,14 +251,13 @@ fun DownloadsScreen(
                             )
                             val iconSize by animateDpAsState(
                                 targetValue = when {
-                                    isRailExpanded -> (16f + 3.5f * expandedPopProgress).dp
+                                    isRailExpanded -> LauncherMenuTypography.iconSizeDp(expandedPopProgress).dp
                                     highlighted -> 24.dp
                                     else -> 20.dp
                                 },
                                 animationSpec = tween(durationMillis = popAnimMs, easing = FastOutSlowInEasing),
                                 label = "downloadsCategoryIconSize_${category.name}"
                             )
-                            val labelFontSize = (12.5f + 2f * expandedPopProgress).sp
 
                             val statusBadge: Pair<String, Color>? = when (category) {
                                 DownloadsCategory.QUEUE -> when {
@@ -337,11 +337,7 @@ fun DownloadsScreen(
                                                 )
                                                 Text(
                                                     text = category.label,
-                                                    style = MaterialTheme.typography.titleSmall.copy(
-                                                        fontFamily = CollectorDisplayFontFamily,
-                                                        fontSize = labelFontSize,
-                                                        fontWeight = if (highlighted) FontWeight.ExtraBold else FontWeight.Medium
-                                                    ),
+                                                    style = LauncherMenuTypography.labelStyle(focusProgress = expandedPopProgress, highlighted = highlighted),
                                                     color = if (highlighted) Color.White else LauncherColors.TextSecondary.copy(alpha = 0.70f),
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
@@ -353,12 +349,7 @@ fun DownloadsScreen(
                                             if (statusBadge != null) {
                                                 Text(
                                                     text = statusBadge.first,
-                                                    style = MaterialTheme.typography.labelSmall.copy(
-                                                        fontFamily = CollectorHudMonoFontFamily,
-                                                        fontSize = 9.5.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        fontFeatureSettings = "tnum"
-                                                    ),
+                                                    style = LauncherMenuTypography.badgeStyle,
                                                     color = statusBadge.second,
                                                     maxLines = 1
                                                 )

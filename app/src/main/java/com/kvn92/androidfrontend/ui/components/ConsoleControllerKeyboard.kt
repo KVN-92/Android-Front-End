@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -27,9 +28,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.ContentCut
+import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Icon
@@ -85,6 +97,7 @@ import com.kvn92.androidfrontend.viewmodel.ConsoleKeyboardKey
 import com.kvn92.androidfrontend.viewmodel.ConsoleKeyboardKeySet
 import com.kvn92.androidfrontend.viewmodel.ConsoleKeyboardShiftMode
 import com.kvn92.androidfrontend.viewmodel.ConsoleKeyboardState
+import com.kvn92.androidfrontend.viewmodel.KeyboardClipboardItem
 import kotlin.math.roundToInt
 
 val LocalConsoleKeyboard = staticCompositionLocalOf<ConsoleKeyboardController?> { null }
@@ -382,9 +395,30 @@ fun ConsoleControllerKeyboardPanel(
                     )
                 }
 
+                val latestTextLayout by rememberUpdatedState(textLayout)
+                val selectionRange = state.selectionRange
+
                 Box(
                     modifier = Modifier
                         .weight(1f)
+                        .heightIn(min = 36.dp)
+                        .pointerInput(displayText, state.isPreviewMenuOpen) {
+                            detectTapGestures(
+                                onLongPress = {
+                                    controller.openPreviewMenu()
+                                },
+                                onTap = { offset ->
+                                    if (state.isPreviewMenuOpen) {
+                                        controller.dismissPreviewMenu()
+                                    } else if (displayText.isNotEmpty()) {
+                                        val layout = latestTextLayout ?: return@detectTapGestures
+                                        val scrollX = (offset.x + previewScroll.value).coerceAtLeast(0f)
+                                        val idx = layout.getOffsetForPosition(Offset(scrollX, offset.y))
+                                        controller.moveCursorTo(idx)
+                                    }
+                                }
+                            )
+                        }
                         .horizontalScroll(previewScroll),
                     contentAlignment = Alignment.CenterStart
                 ) {
@@ -419,17 +453,40 @@ fun ConsoleControllerKeyboardPanel(
                             color = LauncherColors.TextPrimary,
                             maxLines = 1,
                             onTextLayout = { textLayout = it },
-                            modifier = Modifier
-                                .pointerInput(displayText) {
-                                    detectTapGestures { offset ->
-                                        val layout = textLayout ?: return@detectTapGestures
-                                        val idx = layout.getOffsetForPosition(offset)
-                                        controller.moveCursorTo(idx)
+                            modifier = Modifier.drawWithContent {
+                                val layout = textLayout
+                                if (layout != null && selectionRange != null) {
+                                    val selStart = selectionRange.first.coerceIn(0, displayText.length)
+                                    val selEnd = (selectionRange.last + 1).coerceIn(selStart, displayText.length)
+                                    val startRect = runCatching { layout.getCursorRect(selStart) }.getOrNull()
+                                    val endRect = runCatching { layout.getCursorRect(selEnd) }.getOrNull()
+                                    if (startRect != null && endRect != null) {
+                                        val left = minOf(startRect.left, endRect.left)
+                                        val right = maxOf(startRect.right, endRect.right)
+                                        val top = minOf(startRect.top, endRect.top)
+                                        val height = (maxOf(startRect.bottom, endRect.bottom) - top)
+                                            .coerceAtLeast(18.dp.toPx())
+                                        val width = (right - left).coerceAtLeast(4.dp.toPx())
+                                        drawRect(
+                                            color = accentColor.copy(alpha = 0.28f),
+                                            topLeft = Offset(left, top),
+                                            size = Size(width, height)
+                                        )
+                                        val edgeH = 1.dp.toPx()
+                                        drawRect(
+                                            color = accentColor.copy(alpha = 0.78f),
+                                            topLeft = Offset(left, top),
+                                            size = Size(width, edgeH)
+                                        )
+                                        drawRect(
+                                            color = accentColor.copy(alpha = 0.78f),
+                                            topLeft = Offset(left, top + height - edgeH),
+                                            size = Size(width, edgeH)
+                                        )
                                     }
                                 }
-                                .drawWithContent {
-                                    drawContent()
-                                    val layout = textLayout ?: return@drawWithContent
+                                drawContent()
+                                if (layout != null && selectionRange == null) {
                                     val clamped = safeCursor.coerceIn(0, displayText.length)
                                     val rect = runCatching { layout.getCursorRect(clamped) }.getOrNull()
                                         ?: return@drawWithContent
@@ -440,6 +497,7 @@ fun ConsoleControllerKeyboardPanel(
                                         size = Size(caretW, (rect.bottom - rect.top - 2f).coerceAtLeast(18.dp.toPx()))
                                     )
                                 }
+                            }
                         )
                     }
                 }
@@ -466,6 +524,52 @@ fun ConsoleControllerKeyboardPanel(
                     ControllerGlyph(button = "RB", scale = 0.58f)
                 }
 
+                // Persistent Clipboard Tray toggle button with saved-clip count badge
+                Row(
+                    modifier = Modifier
+                        .clip(ConsolePlateShapes.Badge)
+                        .background(
+                            if (state.isClipboardOpen) accentColor.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.05f)
+                        )
+                        .border(
+                            width = if (state.isClipboardOpen) 1.25.dp else 0.75.dp,
+                            color = if (state.isClipboardOpen) accentColor else Color.White.copy(alpha = 0.16f),
+                            shape = ConsolePlateShapes.Badge
+                        )
+                        .consoleClickable { controller.toggleClipboardTray() }
+                        .padding(horizontal = 7.dp, vertical = 5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ContentPaste,
+                        contentDescription = "Clipboard history",
+                        tint = if (state.isClipboardOpen) Color.White else accentColor,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    if (state.clipboardItems.isNotEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(
+                                    if (state.isClipboardOpen) Color.White.copy(alpha = 0.18f) else accentColor.copy(alpha = 0.22f)
+                                )
+                                .padding(horizontal = 4.dp, vertical = 0.5.dp)
+                        ) {
+                            Text(
+                                text = "${state.clipboardItems.size}",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = CollectorHudMonoFontFamily,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                ),
+                                color = Color.White,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
                 if (state.isSecret) {
                     Box(
                         modifier = Modifier
@@ -486,13 +590,97 @@ fun ConsoleControllerKeyboardPanel(
                 }
             }
 
-            // Full-height weighted gapless key grid with outer-edge corner rounding and touch pop-out preview
-            val gridOuterShape = remember { RoundedCornerShape(8.dp) }
-            BoxWithConstraints(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-            ) {
+            // Floating OLED glass long-press preview shortcut bar
+            if (state.isPreviewMenuOpen) {
+                val hasText = state.text.isNotEmpty()
+                val canSelectAll = hasText && !state.isAllSelected
+                val canPaste = remember(state.isPreviewMenuOpen, state.clipboardItems) {
+                    controller.hasPasteableText()
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (isOled) Color(0xF505070C) else Color(0xF50B0F18))
+                        .border(1.25.dp, accentColor.copy(alpha = 0.72f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    KeyboardPreviewActionChip(
+                        label = "Select All",
+                        icon = Icons.Rounded.SelectAll,
+                        accent = accentColor,
+                        enabled = canSelectAll,
+                        onClick = { controller.selectAll() },
+                        modifier = Modifier.weight(1f)
+                    )
+                    KeyboardPreviewActionChip(
+                        label = "Copy",
+                        icon = Icons.Rounded.ContentCopy,
+                        accent = accentColor,
+                        enabled = hasText,
+                        onClick = { controller.copySelectionOrAll() },
+                        modifier = Modifier.weight(1f)
+                    )
+                    KeyboardPreviewActionChip(
+                        label = "Cut",
+                        icon = Icons.Rounded.ContentCut,
+                        accent = LauncherColors.AccentAmber,
+                        enabled = hasText,
+                        onClick = { controller.cutSelectionOrAll() },
+                        modifier = Modifier.weight(1f)
+                    )
+                    KeyboardPreviewActionChip(
+                        label = "Paste",
+                        icon = Icons.Rounded.ContentPaste,
+                        accent = LauncherColors.StatusGreen,
+                        enabled = canPaste,
+                        onClick = { controller.pasteFromClipboard() },
+                        modifier = Modifier.weight(1f)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color.White.copy(alpha = 0.06f))
+                            .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(6.dp))
+                            .consoleClickable { controller.dismissPreviewMenu() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Close shortcut bar",
+                            tint = LauncherColors.TextSecondary,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                }
+            }
+
+            if (state.isClipboardOpen) {
+                KeyboardClipboardTray(
+                    items = state.clipboardItems,
+                    focusedIndex = state.clipboardFocusedIndex,
+                    accentColor = accentColor,
+                    isOled = isOled,
+                    onPasteItem = { controller.pasteClipboardItem(it) },
+                    onTogglePin = { controller.togglePinClipboardItem(it) },
+                    onDeleteItem = { controller.deleteClipboardItem(it) },
+                    onClear = { controller.clearClipboardHistory() },
+                    onClose = { controller.closeClipboardTray() },
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                )
+            } else {
+                // Full-height weighted gapless key grid with outer-edge corner rounding and touch pop-out preview
+                val gridOuterShape = remember { RoundedCornerShape(8.dp) }
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) {
                 val gridWidthPx = with(density) { maxWidth.toPx() }
                 val rowFillerColor = if (isOled) Color(0xFF06090F) else Color(0xFF0C111A)
 
@@ -855,6 +1043,310 @@ fun ConsoleControllerKeyboardPanel(
                             color = Color.White,
                             maxLines = 1
                         )
+                    }
+                }
+            }
+            }
+        }
+    }
+}
+
+@Composable
+private fun KeyboardPreviewActionChip(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    accent: Color,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val contentAlpha = if (enabled) 1f else 0.36f
+    Row(
+        modifier = modifier
+            .heightIn(min = 32.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (enabled) accent.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.03f))
+            .border(
+                width = 1.dp,
+                color = if (enabled) accent.copy(alpha = 0.62f) else Color.White.copy(alpha = 0.10f),
+                shape = RoundedCornerShape(6.dp)
+            )
+            .consoleClickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 5.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = accent.copy(alpha = contentAlpha),
+            modifier = Modifier.size(14.dp)
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = CollectorHudMonoFontFamily,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Bold
+            ),
+            color = Color.White.copy(alpha = contentAlpha),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun KeyboardClipboardTray(
+    items: List<KeyboardClipboardItem>,
+    focusedIndex: Int,
+    accentColor: Color,
+    isOled: Boolean,
+    onPasteItem: (String) -> Unit,
+    onTogglePin: (String) -> Unit,
+    onDeleteItem: (String) -> Unit,
+    onClear: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val gridState = rememberLazyGridState()
+    val safeFocus = focusedIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0))
+    val hasUnpinned = items.any { !it.pinned }
+    val trayBg = if (isOled) Color(0xFF06090F) else Color(0xFF0C111A)
+    val cardBg = if (isOled) Color(0xFF0A0E16) else Color(0xFF141B27)
+
+    LaunchedEffect(safeFocus, items.size) {
+        if (items.isNotEmpty()) {
+            gridState.animateScrollToItem(safeFocus)
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(trayBg)
+            .border(1.dp, accentColor.copy(alpha = 0.36f), RoundedCornerShape(8.dp))
+            .padding(horizontal = 9.dp, vertical = 7.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp)
+    ) {
+        // Slim Clipboard Tray header
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.ContentPaste,
+                    contentDescription = null,
+                    tint = accentColor,
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    text = "CLIPBOARD (${items.size})",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = CollectorHudMonoFontFamily,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 0.7.sp
+                    ),
+                    color = accentColor,
+                    maxLines = 1
+                )
+            }
+
+            Row(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (items.isNotEmpty()) {
+                    ControllerGlyph(button = "A", actionLabel = "Paste", scale = 0.54f)
+                    ControllerGlyph(button = "Y", actionLabel = "Pin", scale = 0.54f)
+                    ControllerGlyph(button = "X", actionLabel = "Del", scale = 0.54f)
+                }
+            }
+
+            if (items.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .clip(ConsolePlateShapes.Badge)
+                        .background(LauncherColors.StatusRed.copy(alpha = 0.14f))
+                        .border(1.dp, LauncherColors.StatusRed.copy(alpha = 0.55f), ConsolePlateShapes.Badge)
+                        .consoleClickable(onClick = onClear)
+                        .padding(horizontal = 7.dp, vertical = 3.5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteSweep,
+                        contentDescription = if (hasUnpinned) "Clear unpinned clips" else "Clear all clips",
+                        tint = LauncherColors.StatusRed,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Text(
+                        text = if (hasUnpinned) "Clear Unpinned" else "Clear All",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = CollectorHudMonoFontFamily,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = LauncherColors.StatusRed,
+                        maxLines = 1
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .clip(ConsolePlateShapes.Badge)
+                    .background(Color.White.copy(alpha = 0.06f))
+                    .border(1.dp, Color.White.copy(alpha = 0.18f), ConsolePlateShapes.Badge)
+                    .consoleClickable(onClick = onClose)
+                    .padding(horizontal = 7.dp, vertical = 3.5.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ControllerGlyph(button = "B", scale = 0.54f)
+                Text(
+                    text = "Keys",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = CollectorHudMonoFontFamily,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = LauncherColors.TextPrimary,
+                    maxLines = 1
+                )
+            }
+        }
+
+        if (items.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ContentPaste,
+                        contentDescription = null,
+                        tint = LauncherColors.TextMuted,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Text(
+                        text = "No saved clips yet",
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = LauncherColors.TextSecondary
+                    )
+                    Text(
+                        text = "Copy or cut text from the preview bar, or copy anywhere on Android.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = LauncherColors.TextMuted,
+                        maxLines = 2
+                    )
+                }
+            }
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(2),
+                state = gridState,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentPadding = PaddingValues(bottom = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                itemsIndexed(items, key = { _, item -> item.id }) { idx, item ->
+                    val isFocused = idx == safeFocus
+                    val shape = RoundedCornerShape(7.dp)
+                    val displayClip = item.text.replace('\n', '↵').replace('\r', ' ')
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clip(shape)
+                            .background(
+                                if (isFocused) accentColor.copy(alpha = 0.20f) else cardBg
+                            )
+                            .border(
+                                width = if (isFocused) 1.75.dp else 1.dp,
+                                color = when {
+                                    isFocused -> accentColor
+                                    item.pinned -> LauncherColors.AccentAmber.copy(alpha = 0.45f)
+                                    else -> Color.White.copy(alpha = 0.12f)
+                                },
+                                shape = shape
+                            )
+                            .consoleClickable { onPasteItem(item.id) }
+                            .padding(start = 9.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (item.pinned) {
+                            Icon(
+                                imageVector = Icons.Rounded.PushPin,
+                                contentDescription = "Pinned",
+                                tint = LauncherColors.AccentAmber,
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
+                        Text(
+                            text = displayClip,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFamily = CollectorHudMonoFontFamily,
+                                fontSize = 11.sp,
+                                lineHeight = 14.sp,
+                                fontWeight = if (isFocused) FontWeight.Bold else FontWeight.Medium
+                            ),
+                            color = if (isFocused) Color.White else LauncherColors.TextPrimary.copy(alpha = 0.90f),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(26.dp)
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(
+                                    if (item.pinned) LauncherColors.AccentAmber.copy(alpha = 0.20f)
+                                    else Color.White.copy(alpha = 0.05f)
+                                )
+                                .consoleClickable { onTogglePin(item.id) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PushPin,
+                                contentDescription = if (item.pinned) "Unpin clip" else "Pin clip",
+                                tint = if (item.pinned) LauncherColors.AccentAmber else LauncherColors.TextMuted,
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(26.dp)
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(LauncherColors.StatusRed.copy(alpha = 0.12f))
+                                .consoleClickable { onDeleteItem(item.id) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Delete clip",
+                                tint = LauncherColors.StatusRed,
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
                     }
                 }
             }

@@ -1,11 +1,140 @@
 package com.kvn92.androidfrontend.viewmodel
 
 import com.kvn92.androidfrontend.core.input.ControllerCommand
+import com.kvn92.androidfrontend.core.json.SimpleJson
+import com.kvn92.androidfrontend.core.json.boolVal
+import com.kvn92.androidfrontend.core.json.longVal
+import com.kvn92.androidfrontend.core.json.str
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import java.util.UUID
 import kotlin.math.roundToInt
+
+data class KeyboardClipboardItem(
+    val id: String,
+    val text: String,
+    val pinned: Boolean = false,
+    val updatedAtEpochMs: Long = 0L
+)
+
+/**
+ * Pure-Kotlin persistent clipboard history helper supporting exact deduplication,
+ * pinned favourites sorted first, a 25-item unpinned cap, and JSON round-tripping.
+ */
+object KeyboardClipboardStore {
+    const val MAX_UNPINNED_ITEMS = 25
+    const val MAX_ITEM_LENGTH = 16_384
+
+    fun normalize(items: List<KeyboardClipboardItem>): List<KeyboardClipboardItem> {
+        val deduped = linkedMapOf<String, KeyboardClipboardItem>()
+        for (raw in items) {
+            if (raw.text.isBlank()) continue
+            val sanitizedText = if (raw.text.length > MAX_ITEM_LENGTH) raw.text.take(MAX_ITEM_LENGTH) else raw.text
+            val item = if (sanitizedText == raw.text) raw else raw.copy(text = sanitizedText)
+            val existing = deduped[sanitizedText]
+            if (existing == null) {
+                deduped[sanitizedText] = item
+            } else {
+                val keepPinned = existing.pinned || item.pinned
+                val newer = if (item.updatedAtEpochMs >= existing.updatedAtEpochMs) item else existing
+                deduped[sanitizedText] = newer.copy(
+                    id = existing.id,
+                    pinned = keepPinned
+                )
+            }
+        }
+        val pinned = deduped.values
+            .filter { it.pinned }
+            .sortedByDescending { it.updatedAtEpochMs }
+        val unpinned = deduped.values
+            .filter { !it.pinned }
+            .sortedByDescending { it.updatedAtEpochMs }
+            .take(MAX_UNPINNED_ITEMS)
+        return pinned + unpinned
+    }
+
+    fun upsert(
+        items: List<KeyboardClipboardItem>,
+        text: String,
+        nowEpochMs: Long
+    ): List<KeyboardClipboardItem> {
+        if (text.isBlank()) return normalize(items)
+        val clipped = if (text.length > MAX_ITEM_LENGTH) text.take(MAX_ITEM_LENGTH) else text
+        val existing = items.firstOrNull { it.text == clipped }
+        val updated = if (existing != null) {
+            items.map { if (it.id == existing.id) it.copy(updatedAtEpochMs = nowEpochMs) else it }
+        } else {
+            val fresh = KeyboardClipboardItem(
+                id = UUID.randomUUID().toString(),
+                text = clipped,
+                pinned = false,
+                updatedAtEpochMs = nowEpochMs
+            )
+            listOf(fresh) + items
+        }
+        return normalize(updated)
+    }
+
+    fun togglePin(
+        items: List<KeyboardClipboardItem>,
+        id: String,
+        nowEpochMs: Long
+    ): List<KeyboardClipboardItem> {
+        val next = items.map { item ->
+            if (item.id == id) {
+                item.copy(pinned = !item.pinned, updatedAtEpochMs = nowEpochMs)
+            } else {
+                item
+            }
+        }
+        return normalize(next)
+    }
+
+    fun remove(items: List<KeyboardClipboardItem>, id: String): List<KeyboardClipboardItem> =
+        items.filterNot { it.id == id }
+
+    fun clearUnpinnedOrAll(items: List<KeyboardClipboardItem>): List<KeyboardClipboardItem> =
+        if (items.any { !it.pinned }) {
+            items.filter { it.pinned }
+        } else {
+            emptyList()
+        }
+
+    fun encode(items: List<KeyboardClipboardItem>): String {
+        val normalized = normalize(items)
+        val payload = normalized.map { item ->
+            linkedMapOf<String, Any?>(
+                "id" to item.id,
+                "text" to item.text,
+                "pinned" to item.pinned,
+                "updatedAtEpochMs" to item.updatedAtEpochMs
+            )
+        }
+        return SimpleJson.stringify(payload, pretty = false)
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    fun decode(raw: String): List<KeyboardClipboardItem> {
+        if (raw.isBlank()) return emptyList()
+        return runCatching {
+            val list = SimpleJson.parse(raw) as? List<Any?> ?: return@runCatching emptyList()
+            val parsed = list.mapNotNull { entry ->
+                val map = entry as? Map<String, Any?> ?: return@mapNotNull null
+                val text = map.str("text")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val id = map.str("id")?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
+                KeyboardClipboardItem(
+                    id = id,
+                    text = text,
+                    pinned = map.boolVal("pinned") ?: false,
+                    updatedAtEpochMs = map.longVal("updatedAtEpochMs") ?: 0L
+                )
+            }
+            normalize(parsed)
+        }.getOrDefault(emptyList())
+    }
+}
 
 enum class ConsoleKeyboardShiftMode {
     LOWER,
@@ -77,6 +206,10 @@ sealed interface ConsoleKeyboardKey {
         override val label: String = "Paste"
     }
 
+    data object Clipboard : ConsoleKeyboardKey {
+        override val label: String = "Clips"
+    }
+
     data object Clear : ConsoleKeyboardKey {
         override val label: String = "Clear"
     }
@@ -94,6 +227,12 @@ data class ConsoleKeyboardState(
     val text: String = "",
     val initialText: String = "",
     val cursorIndex: Int = 0,
+    val selectionStart: Int? = null,
+    val selectionEnd: Int? = null,
+    val isPreviewMenuOpen: Boolean = false,
+    val isClipboardOpen: Boolean = false,
+    val clipboardItems: List<KeyboardClipboardItem> = emptyList(),
+    val clipboardFocusedIndex: Int = 0,
     val singleLine: Boolean = true,
     val isSecret: Boolean = false,
     val isSecretRevealed: Boolean = false,
@@ -110,12 +249,28 @@ data class ConsoleKeyboardState(
     val rightAnchorX: Float = 0.65f,
     val soundTickToken: Long = 0L,
     val soundConfirmToken: Long = 0L
-)
+) {
+    val selectionRange: IntRange?
+        get() {
+            val s = selectionStart ?: return null
+            val e = selectionEnd ?: return null
+            val lo = minOf(s, e).coerceIn(0, text.length)
+            val hi = maxOf(s, e).coerceIn(0, text.length)
+            return if (lo < hi) lo until hi else null
+        }
+
+    val hasSelection: Boolean
+        get() = selectionRange != null
+
+    val isAllSelected: Boolean
+        get() = text.isNotEmpty() && selectionStart == 0 && selectionEnd == text.length
+}
 
 /**
  * Pure-Kotlin controller-driven QWERTY keyboard engine with visual-column memory,
  * 4-edge wrap-around, Right Stick cursor sliding, L3/R3 home-row jumps, Dual-Thumb mode,
- * URL quick-keys, live caret editing, clipboard paste, revert, and chained Next/Done submit handling.
+ * URL quick-keys, live caret & selection editing, preview shortcut bar, persistent clipboard
+ * history tray, revert, and chained Next/Done submit handling.
  */
 class ConsoleKeyboardController(
     private val onTick: () -> Unit = {},
@@ -123,6 +278,9 @@ class ConsoleKeyboardController(
     private val onBack: () -> Unit = {},
     private val onBoundary: () -> Unit = {},
     private val readClipboardText: () -> String = { "" },
+    private val writeClipboardText: (String) -> Unit = {},
+    private val onClipboardHistoryChanged: (List<KeyboardClipboardItem>) -> Unit = {},
+    private val clockEpochMs: () -> Long = { System.currentTimeMillis() },
     private val onKeyboardOpened: () -> Unit = {},
     private val onKeyMove: () -> Unit = onTick,
     private val onKeyPress: () -> Unit = onConfirm,
@@ -136,6 +294,8 @@ class ConsoleKeyboardController(
     private var activeOnSubmit: ((String) -> Unit)? = null
     private var activeOnClosed: (() -> Unit)? = null
     private var lastAutoInsertedDot: Boolean = false
+    private var lastSecretSystemClip: String? = null
+    private var lastSyncedClipboardJson: String? = null
 
     fun setDualThumbMode(enabled: Boolean) {
         _state.update { current ->
@@ -168,6 +328,37 @@ class ConsoleKeyboardController(
         onKeyMove()
     }
 
+    fun syncStoredClipboardJson(json: String) {
+        if (json == lastSyncedClipboardJson) return
+        lastSyncedClipboardJson = json
+        val decoded = KeyboardClipboardStore.decode(json)
+        _state.update { current ->
+            val maxIdx = (decoded.size - 1).coerceAtLeast(0)
+            current.copy(
+                clipboardItems = decoded,
+                clipboardFocusedIndex = current.clipboardFocusedIndex.coerceIn(0, maxIdx)
+            )
+        }
+    }
+
+    private fun commitClipboardItems(items: List<KeyboardClipboardItem>) {
+        val normalized = KeyboardClipboardStore.normalize(items)
+        lastSyncedClipboardJson = KeyboardClipboardStore.encode(normalized)
+        _state.update { current ->
+            val maxIdx = (normalized.size - 1).coerceAtLeast(0)
+            current.copy(
+                clipboardItems = normalized,
+                clipboardFocusedIndex = current.clipboardFocusedIndex.coerceIn(0, maxIdx)
+            )
+        }
+        onClipboardHistoryChanged(normalized)
+    }
+
+    fun hasPasteableText(): Boolean {
+        if (_state.value.clipboardItems.isNotEmpty()) return true
+        return readClipboardText().isNotBlank()
+    }
+
     fun open(
         fieldId: String,
         title: String,
@@ -185,6 +376,18 @@ class ConsoleKeyboardController(
         activeOnSubmit = onSubmit
         activeOnClosed = onClosed
         lastAutoInsertedDot = false
+        val importedSystemClip = readClipboardText()
+        val prevClips = _state.value.clipboardItems
+        val shouldImportClip = importedSystemClip.isNotBlank() && importedSystemClip != lastSecretSystemClip
+        val updatedClips = if (shouldImportClip) {
+            KeyboardClipboardStore.upsert(prevClips, importedSystemClip, clockEpochMs())
+        } else {
+            prevClips
+        }
+        val clipsChanged = updatedClips != prevClips
+        if (clipsChanged) {
+            lastSyncedClipboardJson = KeyboardClipboardStore.encode(updatedClips)
+        }
         val isNumpad = inputMode == ConsoleKeyboardInputMode.NUMERIC_ID
         val startRow = when {
             isNumpad -> 2
@@ -205,6 +408,12 @@ class ConsoleKeyboardController(
                 text = initialText,
                 initialText = initialText,
                 cursorIndex = initialText.length,
+                selectionStart = null,
+                selectionEnd = null,
+                isPreviewMenuOpen = false,
+                isClipboardOpen = false,
+                clipboardItems = updatedClips,
+                clipboardFocusedIndex = 0,
                 singleLine = singleLine,
                 isSecret = isSecret,
                 isSecretRevealed = false,
@@ -235,6 +444,9 @@ class ConsoleKeyboardController(
                 rightAnchorX = keyCenterX(base, rightRow, rightCol)
             )
         }
+        if (clipsChanged) {
+            onClipboardHistoryChanged(updatedClips)
+        }
         onKeyAction()
         onKeyboardOpened()
     }
@@ -246,7 +458,9 @@ class ConsoleKeyboardController(
             } else {
                 current.copy(
                     text = externalText,
-                    cursorIndex = current.cursorIndex.coerceIn(0, externalText.length)
+                    cursorIndex = current.cursorIndex.coerceIn(0, externalText.length),
+                    selectionStart = null,
+                    selectionEnd = null
                 )
             }
         }
@@ -271,7 +485,15 @@ class ConsoleKeyboardController(
         activeOnSubmit = null
         activeOnClosed = null
         lastAutoInsertedDot = false
-        _state.update { it.copy(isOpen = false) }
+        _state.update {
+            it.copy(
+                isOpen = false,
+                selectionStart = null,
+                selectionEnd = null,
+                isPreviewMenuOpen = false,
+                isClipboardOpen = false
+            )
+        }
         onBack()
         closedCb?.invoke()
     }
@@ -290,6 +512,10 @@ class ConsoleKeyboardController(
         _state.update {
             it.copy(
                 isOpen = false,
+                selectionStart = null,
+                selectionEnd = null,
+                isPreviewMenuOpen = false,
+                isClipboardOpen = false,
                 soundConfirmToken = it.soundConfirmToken + 1L
             )
         }
@@ -307,11 +533,250 @@ class ConsoleKeyboardController(
             if (!current.isOpen) current
             else current.copy(
                 cursorIndex = index.coerceIn(0, current.text.length),
+                selectionStart = null,
+                selectionEnd = null,
+                isPreviewMenuOpen = false,
                 soundTickToken = current.soundTickToken + 1L
             )
         }
         onKeyMove()
     }
+
+    fun openPreviewMenu() {
+        val current = _state.value
+        if (!current.isOpen) return
+        _state.update {
+            it.copy(
+                isPreviewMenuOpen = true,
+                soundTickToken = it.soundTickToken + 1L
+            )
+        }
+        onKeyAction()
+    }
+
+    fun dismissPreviewMenu() {
+        val current = _state.value
+        if (!current.isPreviewMenuOpen) return
+        _state.update {
+            it.copy(
+                isPreviewMenuOpen = false,
+                soundTickToken = it.soundTickToken + 1L
+            )
+        }
+        onBack()
+    }
+
+    fun selectAll() {
+        val current = _state.value
+        if (!current.isOpen || current.text.isEmpty()) {
+            onBoundary()
+            return
+        }
+        lastAutoInsertedDot = false
+        _state.update {
+            it.copy(
+                selectionStart = 0,
+                selectionEnd = it.text.length,
+                cursorIndex = it.text.length,
+                isPreviewMenuOpen = true,
+                soundTickToken = it.soundTickToken + 1L
+            )
+        }
+        onKeyAction()
+    }
+
+    fun copySelectionOrAll() {
+        val current = _state.value
+        if (!current.isOpen || current.text.isEmpty()) {
+            onBoundary()
+            return
+        }
+        val range = current.selectionRange
+        val copied = if (range != null) {
+            current.text.substring(range.first, range.last + 1)
+        } else {
+            current.text
+        }
+        if (copied.isEmpty()) {
+            onBoundary()
+            return
+        }
+        writeClipboardText(copied)
+        if (current.isSecret) {
+            lastSecretSystemClip = copied
+        } else {
+            val nextClips = KeyboardClipboardStore.upsert(current.clipboardItems, copied, clockEpochMs())
+            commitClipboardItems(nextClips)
+        }
+        _state.update {
+            it.copy(
+                selectionStart = null,
+                selectionEnd = null,
+                isPreviewMenuOpen = false,
+                soundConfirmToken = it.soundConfirmToken + 1L
+            )
+        }
+        onKeyAction()
+    }
+
+    fun cutSelectionOrAll() {
+        val current = _state.value
+        if (!current.isOpen || current.text.isEmpty()) {
+            onBoundary()
+            return
+        }
+        val range = current.selectionRange
+        val cutStart = range?.first ?: 0
+        val cutEndExclusive = range?.let { it.last + 1 } ?: current.text.length
+        val cutText = current.text.substring(cutStart, cutEndExclusive)
+        if (cutText.isEmpty()) {
+            onBoundary()
+            return
+        }
+        writeClipboardText(cutText)
+        if (current.isSecret) {
+            lastSecretSystemClip = cutText
+        } else {
+            val nextClips = KeyboardClipboardStore.upsert(current.clipboardItems, cutText, clockEpochMs())
+            commitClipboardItems(nextClips)
+        }
+        lastAutoInsertedDot = false
+        val updatedText = current.text.removeRange(cutStart, cutEndExclusive)
+        _state.update {
+            it.copy(
+                text = updatedText,
+                cursorIndex = cutStart.coerceIn(0, updatedText.length),
+                selectionStart = null,
+                selectionEnd = null,
+                isPreviewMenuOpen = false,
+                soundConfirmToken = it.soundConfirmToken + 1L
+            )
+        }
+        onKeyAction()
+        activeOnTextChanged?.invoke(updatedText)
+    }
+
+    fun pasteFromClipboard() {
+        val current = _state.value
+        if (!current.isOpen) return
+        val systemClip = readClipboardText()
+        val clip = systemClip.ifEmpty { current.clipboardItems.firstOrNull()?.text.orEmpty() }
+        if (clip.isEmpty()) {
+            onBoundary()
+            return
+        }
+        if (systemClip.isNotBlank() && systemClip != lastSecretSystemClip) {
+            val nextClips = KeyboardClipboardStore.upsert(current.clipboardItems, systemClip, clockEpochMs())
+            if (nextClips != current.clipboardItems) {
+                commitClipboardItems(nextClips)
+            }
+        }
+        val sanitized = sanitizeForSingleLine(clip, current.singleLine)
+        insertText(sanitized)
+    }
+
+    fun toggleClipboardTray() {
+        val current = _state.value
+        if (!current.isOpen) return
+        if (current.isClipboardOpen) {
+            closeClipboardTray()
+        } else {
+            val systemClip = readClipboardText()
+            if (systemClip.isNotBlank() && systemClip != lastSecretSystemClip) {
+                val nextClips = KeyboardClipboardStore.upsert(current.clipboardItems, systemClip, clockEpochMs())
+                if (nextClips != current.clipboardItems) {
+                    commitClipboardItems(nextClips)
+                }
+            }
+            _state.update {
+                it.copy(
+                    isClipboardOpen = true,
+                    isPreviewMenuOpen = false,
+                    clipboardFocusedIndex = 0,
+                    soundTickToken = it.soundTickToken + 1L
+                )
+            }
+            onKeyAction()
+        }
+    }
+
+    fun closeClipboardTray() {
+        val current = _state.value
+        if (!current.isClipboardOpen) return
+        _state.update {
+            it.copy(
+                isClipboardOpen = false,
+                soundTickToken = it.soundTickToken + 1L
+            )
+        }
+        onBack()
+    }
+
+    fun pasteClipboardItem(id: String) {
+        val current = _state.value
+        if (!current.isOpen) return
+        val item = current.clipboardItems.firstOrNull { it.id == id } ?: run {
+            onBoundary()
+            return
+        }
+        val sanitized = sanitizeForSingleLine(item.text, current.singleLine)
+        _state.update {
+            it.copy(
+                isClipboardOpen = false,
+                isPreviewMenuOpen = false
+            )
+        }
+        insertText(sanitized)
+    }
+
+    fun togglePinClipboardItem(id: String) {
+        val current = _state.value
+        if (current.clipboardItems.none { it.id == id }) {
+            onBoundary()
+            return
+        }
+        val nextClips = KeyboardClipboardStore.togglePin(current.clipboardItems, id, clockEpochMs())
+        val trackedIndex = nextClips.indexOfFirst { it.id == id }.coerceAtLeast(0)
+        lastSyncedClipboardJson = KeyboardClipboardStore.encode(nextClips)
+        _state.update {
+            it.copy(
+                clipboardItems = nextClips,
+                clipboardFocusedIndex = trackedIndex,
+                soundTickToken = it.soundTickToken + 1L
+            )
+        }
+        onClipboardHistoryChanged(nextClips)
+        onKeyAction()
+    }
+
+    fun deleteClipboardItem(id: String) {
+        val current = _state.value
+        val nextClips = KeyboardClipboardStore.remove(current.clipboardItems, id)
+        if (nextClips.size == current.clipboardItems.size) {
+            onBoundary()
+            return
+        }
+        commitClipboardItems(nextClips)
+        onKeyAction()
+    }
+
+    fun clearClipboardHistory() {
+        val current = _state.value
+        if (current.clipboardItems.isEmpty()) {
+            onBoundary()
+            return
+        }
+        val nextClips = KeyboardClipboardStore.clearUnpinnedOrAll(current.clipboardItems)
+        commitClipboardItems(nextClips)
+        onKeyAction()
+    }
+
+    private fun sanitizeForSingleLine(text: String, singleLine: Boolean): String =
+        if (singleLine) {
+            text.replace("\r\n", " ").replace('\n', ' ').replace('\r', ' ')
+        } else {
+            text
+        }
 
     fun pressKeyAt(row: Int, col: Int) {
         val current = _state.value
@@ -343,6 +808,15 @@ class ConsoleKeyboardController(
         val current = _state.value
         if (!current.isOpen) return false
 
+        if (command == ControllerCommand.HOME) {
+            closeKeepingText()
+            return false
+        }
+
+        if (current.isClipboardOpen) {
+            return handleClipboardTrayCommand(current, command)
+        }
+
         val isNumpad = current.inputMode == ConsoleKeyboardInputMode.NUMERIC_ID
         val effectiveDualThumb = current.dualThumbMode && !isNumpad
         val rows = rowsForState(current)
@@ -355,7 +829,11 @@ class ConsoleKeyboardController(
         }
 
         if (command == ControllerCommand.BACK) {
-            closeKeepingText()
+            if (current.isPreviewMenuOpen) {
+                dismissPreviewMenu()
+            } else {
+                closeKeepingText()
+            }
             return true
         }
 
@@ -501,6 +979,85 @@ class ConsoleKeyboardController(
                 } else {
                     toggleKeySet()
                 }
+                true
+            }
+            ControllerCommand.TOGGLE_QUICK_PANEL -> {
+                saveAndClose()
+                true
+            }
+            else -> true
+        }
+    }
+
+    private fun handleClipboardTrayCommand(
+        current: ConsoleKeyboardState,
+        command: ControllerCommand
+    ): Boolean {
+        val items = current.clipboardItems
+        val maxIdx = (items.size - 1).coerceAtLeast(0)
+        val idx = current.clipboardFocusedIndex.coerceIn(0, maxIdx)
+        return when (command) {
+            ControllerCommand.MOVE_LEFT,
+            ControllerCommand.RIGHT_STICK_LEFT -> {
+                if (items.isEmpty()) {
+                    onBoundary()
+                } else {
+                    val next = (idx - 1).coerceAtLeast(0)
+                    if (next == idx) onBoundary() else onKeyMove()
+                    _state.update { it.copy(clipboardFocusedIndex = next, soundTickToken = it.soundTickToken + 1L) }
+                }
+                true
+            }
+            ControllerCommand.MOVE_RIGHT,
+            ControllerCommand.RIGHT_STICK_RIGHT -> {
+                if (items.isEmpty()) {
+                    onBoundary()
+                } else {
+                    val next = (idx + 1).coerceAtMost(maxIdx)
+                    if (next == idx) onBoundary() else onKeyMove()
+                    _state.update { it.copy(clipboardFocusedIndex = next, soundTickToken = it.soundTickToken + 1L) }
+                }
+                true
+            }
+            ControllerCommand.MOVE_UP,
+            ControllerCommand.RIGHT_STICK_UP -> {
+                if (items.isEmpty()) {
+                    onBoundary()
+                } else {
+                    val next = (idx - 2).coerceAtLeast(0)
+                    if (next == idx) onBoundary() else onKeyMove()
+                    _state.update { it.copy(clipboardFocusedIndex = next, soundTickToken = it.soundTickToken + 1L) }
+                }
+                true
+            }
+            ControllerCommand.MOVE_DOWN,
+            ControllerCommand.RIGHT_STICK_DOWN -> {
+                if (items.isEmpty()) {
+                    onBoundary()
+                } else {
+                    val next = (idx + 2).coerceAtMost(maxIdx)
+                    if (next == idx) onBoundary() else onKeyMove()
+                    _state.update { it.copy(clipboardFocusedIndex = next, soundTickToken = it.soundTickToken + 1L) }
+                }
+                true
+            }
+            ControllerCommand.CONFIRM -> {
+                val item = items.getOrNull(idx)
+                if (item != null) pasteClipboardItem(item.id) else onBoundary()
+                true
+            }
+            ControllerCommand.ACTION_Y -> {
+                val item = items.getOrNull(idx)
+                if (item != null) togglePinClipboardItem(item.id) else onBoundary()
+                true
+            }
+            ControllerCommand.ACTION_X -> {
+                val item = items.getOrNull(idx)
+                if (item != null) deleteClipboardItem(item.id) else onBoundary()
+                true
+            }
+            ControllerCommand.BACK -> {
+                closeClipboardTray()
                 true
             }
             ControllerCommand.TOGGLE_QUICK_PANEL -> {
@@ -737,19 +1294,8 @@ class ConsoleKeyboardController(
             ConsoleKeyboardKey.Newline -> if (!_state.value.singleLine) insertText("\n") else submit()
             ConsoleKeyboardKey.CursorRight -> moveCursorBy(1)
             ConsoleKeyboardKey.Submit -> submit()
-            ConsoleKeyboardKey.Paste -> {
-                val clip = readClipboardText()
-                if (clip.isNotEmpty()) {
-                    val sanitized = if (_state.value.singleLine) {
-                        clip.replace("\r\n", " ").replace('\n', ' ').replace('\r', ' ')
-                    } else {
-                        clip
-                    }
-                    insertText(sanitized)
-                } else {
-                    onBoundary()
-                }
-            }
+            ConsoleKeyboardKey.Paste -> pasteFromClipboard()
+            ConsoleKeyboardKey.Clipboard -> toggleClipboardTray()
             ConsoleKeyboardKey.Clear -> replaceAll("")
             ConsoleKeyboardKey.Revert -> replaceAll(_state.value.initialText)
         }
@@ -758,13 +1304,19 @@ class ConsoleKeyboardController(
     private fun insertText(snippet: String) {
         val current = _state.value
         if (!current.isOpen || snippet.isEmpty()) return
+        val selection = current.selectionRange
         val safeCursor = current.cursorIndex.coerceIn(0, current.text.length)
 
         var baseText = current.text
         var effectiveCursor = safeCursor
+        var effectiveEndExclusive = safeCursor
         var effectiveSnippet = snippet
 
-        if (current.inputMode == ConsoleKeyboardInputMode.SERVER_URL &&
+        if (selection != null) {
+            effectiveCursor = selection.first
+            effectiveEndExclusive = selection.last + 1
+            lastAutoInsertedDot = false
+        } else if (current.inputMode == ConsoleKeyboardInputMode.SERVER_URL &&
             safeCursor == current.text.length &&
             snippet.length == 1
         ) {
@@ -774,11 +1326,12 @@ class ConsoleKeyboardController(
                 lastAutoInsertedDot && current.text.endsWith(".") && (ch.isLetter() || ch == ':' || ch == '/') -> {
                     baseText = current.text.dropLast(1)
                     effectiveCursor = baseText.length
+                    effectiveEndExclusive = effectiveCursor
                     lastAutoInsertedDot = false
                 }
                 ch == '.' && current.text.endsWith(".") && isPureIpv4Prefix(host) -> {
                     lastAutoInsertedDot = false
-                    _state.update { it.copy(soundTickToken = it.soundTickToken + 1L) }
+                    _state.update { it.copy(soundTickToken = it.soundTickToken + 1L, isPreviewMenuOpen = false) }
                     onKeyPress()
                     return
                 }
@@ -816,7 +1369,9 @@ class ConsoleKeyboardController(
             lastAutoInsertedDot = false
         }
 
-        val updatedText = baseText.substring(0, effectiveCursor) + effectiveSnippet + baseText.substring(effectiveCursor)
+        val updatedText = baseText.substring(0, effectiveCursor) +
+            effectiveSnippet +
+            baseText.substring(effectiveEndExclusive.coerceAtMost(baseText.length))
         val nextCursor = effectiveCursor + effectiveSnippet.length
         val nextShift = if (
             current.keySet == ConsoleKeyboardKeySet.LETTERS &&
@@ -832,6 +1387,9 @@ class ConsoleKeyboardController(
             it.copy(
                 text = updatedText,
                 cursorIndex = nextCursor,
+                selectionStart = null,
+                selectionEnd = null,
+                isPreviewMenuOpen = false,
                 shiftMode = nextShift,
                 soundTickToken = it.soundTickToken + 1L
             )
@@ -848,6 +1406,9 @@ class ConsoleKeyboardController(
             it.copy(
                 text = newValue,
                 cursorIndex = newValue.length,
+                selectionStart = null,
+                selectionEnd = null,
+                isPreviewMenuOpen = false,
                 soundConfirmToken = it.soundConfirmToken + 1L
             )
         }
@@ -859,6 +1420,23 @@ class ConsoleKeyboardController(
         val current = _state.value
         if (!current.isOpen) return
         lastAutoInsertedDot = false
+        val selection = current.selectionRange
+        if (selection != null) {
+            val updatedText = current.text.removeRange(selection.first, selection.last + 1)
+            _state.update {
+                it.copy(
+                    text = updatedText,
+                    cursorIndex = selection.first.coerceIn(0, updatedText.length),
+                    selectionStart = null,
+                    selectionEnd = null,
+                    isPreviewMenuOpen = false,
+                    soundTickToken = it.soundTickToken + 1L
+                )
+            }
+            onKeyAction()
+            activeOnTextChanged?.invoke(updatedText)
+            return
+        }
         val safeCursor = current.cursorIndex.coerceIn(0, current.text.length)
         if (safeCursor <= 0) {
             onBoundary()
@@ -869,6 +1447,7 @@ class ConsoleKeyboardController(
             it.copy(
                 text = updatedText,
                 cursorIndex = safeCursor - 1,
+                isPreviewMenuOpen = false,
                 soundTickToken = it.soundTickToken + 1L
             )
         }
@@ -880,6 +1459,23 @@ class ConsoleKeyboardController(
         val current = _state.value
         if (!current.isOpen) return
         lastAutoInsertedDot = false
+        val selection = current.selectionRange
+        if (selection != null) {
+            val updatedText = current.text.removeRange(selection.first, selection.last + 1)
+            _state.update {
+                it.copy(
+                    text = updatedText,
+                    cursorIndex = selection.first.coerceIn(0, updatedText.length),
+                    selectionStart = null,
+                    selectionEnd = null,
+                    isPreviewMenuOpen = false,
+                    soundTickToken = it.soundTickToken + 1L
+                )
+            }
+            onKeyAction()
+            activeOnTextChanged?.invoke(updatedText)
+            return
+        }
         val safeCursor = current.cursorIndex.coerceIn(0, current.text.length)
         if (safeCursor >= current.text.length) {
             onBoundary()
@@ -890,6 +1486,7 @@ class ConsoleKeyboardController(
             it.copy(
                 text = updatedText,
                 cursorIndex = safeCursor,
+                isPreviewMenuOpen = false,
                 soundTickToken = it.soundTickToken + 1L
             )
         }
@@ -901,6 +1498,21 @@ class ConsoleKeyboardController(
         val current = _state.value
         if (!current.isOpen) return
         lastAutoInsertedDot = false
+        val selection = current.selectionRange
+        if (selection != null) {
+            val collapseTo = if (delta < 0) selection.first else selection.last + 1
+            _state.update {
+                it.copy(
+                    cursorIndex = collapseTo.coerceIn(0, it.text.length),
+                    selectionStart = null,
+                    selectionEnd = null,
+                    isPreviewMenuOpen = false,
+                    soundTickToken = it.soundTickToken + 1L
+                )
+            }
+            onKeyMove()
+            return
+        }
         val next = (current.cursorIndex + delta).coerceIn(0, current.text.length)
         if (next == current.cursorIndex) {
             onBoundary()
@@ -909,6 +1521,7 @@ class ConsoleKeyboardController(
         _state.update {
             it.copy(
                 cursorIndex = next,
+                isPreviewMenuOpen = false,
                 soundTickToken = it.soundTickToken + 1L
             )
         }
@@ -1097,7 +1710,7 @@ class ConsoleKeyboardController(
         fun rowsForState(state: ConsoleKeyboardState): List<List<ConsoleKeyboardKey>> {
             if (state.inputMode == ConsoleKeyboardInputMode.NUMERIC_ID) {
                 return listOf(
-                    listOf(ConsoleKeyboardKey.Paste, ConsoleKeyboardKey.Revert),
+                    listOf(ConsoleKeyboardKey.Paste, ConsoleKeyboardKey.Clipboard, ConsoleKeyboardKey.Revert),
                     listOf(ConsoleKeyboardKey.Text("7"), ConsoleKeyboardKey.Text("8"), ConsoleKeyboardKey.Text("9")),
                     listOf(ConsoleKeyboardKey.Text("4"), ConsoleKeyboardKey.Text("5"), ConsoleKeyboardKey.Text("6")),
                     listOf(ConsoleKeyboardKey.Text("1"), ConsoleKeyboardKey.Text("2"), ConsoleKeyboardKey.Text("3")),
@@ -1119,6 +1732,7 @@ class ConsoleKeyboardController(
                     ConsoleKeyboardKey.Text(".com"),
                     ConsoleKeyboardKey.Text(".local"),
                     ConsoleKeyboardKey.Paste,
+                    ConsoleKeyboardKey.Clipboard,
                     ConsoleKeyboardKey.Clear,
                     ConsoleKeyboardKey.Revert
                 )
@@ -1128,11 +1742,13 @@ class ConsoleKeyboardController(
                     ConsoleKeyboardKey.Text("."),
                     ConsoleKeyboardKey.Text("@"),
                     ConsoleKeyboardKey.Paste,
+                    ConsoleKeyboardKey.Clipboard,
                     ConsoleKeyboardKey.Clear,
                     ConsoleKeyboardKey.Revert
                 )
                 ConsoleKeyboardInputMode.SECRET_TOKEN -> listOf(
                     ConsoleKeyboardKey.Paste,
+                    ConsoleKeyboardKey.Clipboard,
                     ConsoleKeyboardKey.Text("-"),
                     ConsoleKeyboardKey.Text("_"),
                     ConsoleKeyboardKey.Text("!"),
@@ -1148,6 +1764,7 @@ class ConsoleKeyboardController(
                     ConsoleKeyboardKey.Text("/"),
                     ConsoleKeyboardKey.Text("#"),
                     ConsoleKeyboardKey.Paste,
+                    ConsoleKeyboardKey.Clipboard,
                     ConsoleKeyboardKey.Clear,
                     ConsoleKeyboardKey.Revert
                 )
@@ -1159,6 +1776,7 @@ class ConsoleKeyboardController(
                     ConsoleKeyboardKey.Text("!"),
                     ConsoleKeyboardKey.Text("?"),
                     ConsoleKeyboardKey.Paste,
+                    ConsoleKeyboardKey.Clipboard,
                     ConsoleKeyboardKey.Clear,
                     ConsoleKeyboardKey.Revert
                 )

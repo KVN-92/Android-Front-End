@@ -337,7 +337,8 @@ data class ConsoleEmulatorAssignment(
     val selectedProfileId: String,
     val selectedEmulatorName: String,
     val isInstalled: Boolean,
-    val availableOptions: List<EmulatorOptionUi>
+    val availableOptions: List<EmulatorOptionUi>,
+    val manufacturer: String = ""
 ) {
     val standaloneOptions: List<EmulatorOptionUi>
         get() = availableOptions.filter { !it.isRetroArchCore }
@@ -391,6 +392,11 @@ data class SettingsUiState(
     val emulatorDialogFocusedIndex: Int = 0,
     val emulatorPaneFocus: EmulatorProfilesPaneFocus = EmulatorProfilesPaneFocus.CONSOLES,
     val emulatorCoreFocusedIndex: Int = 0,
+    val emulatorExpandedBrand: EmulatorBrandGroup? = null,
+    val emulatorRailFocusedIndex: Int = 0,
+    val emulatorCardSubActionIndex: Int = 0,
+    val emulatorHeaderFocusedIndex: Int = 0,
+    val emulatorHeaderReturnPane: EmulatorProfilesPaneFocus = EmulatorProfilesPaneFocus.CONSOLES,
     val emulatorFilterTab: EmulatorFilterTab = EmulatorFilterTab.ALL,
     val showSteamGridKeyDialog: Boolean = false,
     val showRommDialog: Boolean = false,
@@ -720,11 +726,7 @@ class SettingsViewModel(
             return true
         }
         if (state.showEmulatorDialog) {
-            if (state.emulatorPaneFocus == EmulatorProfilesPaneFocus.CORES) {
-                _uiState.update { it.copy(emulatorPaneFocus = EmulatorProfilesPaneFocus.CONSOLES) }
-                return true
-            }
-            dismissEmulatorDialog()
+            handleEmulatorDialogCommand(ControllerCommand.BACK)
             return true
         }
         if (state.showSteamGridKeyDialog) {
@@ -788,11 +790,12 @@ class SettingsViewModel(
                 ControllerCommand.CONFIRM -> {
                     when (state.selectedCategory) {
                         SettingsCategory.EMULATORS -> {
-                            _uiState.update {
-                                it.copy(
-                                    showEmulatorDialog = true,
-                                    paneFocus = SettingsPaneFocus.RAIL,
-                                    focusedIndex = SettingsRow.EMULATOR_PROFILES.ordinal
+                            _uiState.update { current ->
+                                openEmulatorProfilesState(
+                                    current.copy(
+                                        paneFocus = SettingsPaneFocus.RAIL,
+                                        focusedIndex = SettingsRow.EMULATOR_PROFILES.ordinal
+                                    )
                                 )
                             }
                             haptics.confirm()
@@ -829,11 +832,12 @@ class SettingsViewModel(
                 ControllerCommand.MOVE_RIGHT -> {
                     when (state.selectedCategory) {
                         SettingsCategory.EMULATORS -> {
-                            _uiState.update {
-                                it.copy(
-                                    showEmulatorDialog = true,
-                                    paneFocus = SettingsPaneFocus.RAIL,
-                                    focusedIndex = SettingsRow.EMULATOR_PROFILES.ordinal
+                            _uiState.update { current ->
+                                openEmulatorProfilesState(
+                                    current.copy(
+                                        paneFocus = SettingsPaneFocus.RAIL,
+                                        focusedIndex = SettingsRow.EMULATOR_PROFILES.ordinal
+                                    )
                                 )
                             }
                             haptics.confirm()
@@ -899,11 +903,12 @@ class SettingsViewModel(
     fun selectCategory(category: SettingsCategory, focusContent: Boolean = false) {
         if (category == SettingsCategory.EMULATORS && focusContent) {
             _uiState.update { current ->
-                current.copy(
-                    selectedCategory = category,
-                    focusedIndex = SettingsRow.EMULATOR_PROFILES.ordinal,
-                    paneFocus = SettingsPaneFocus.RAIL,
-                    showEmulatorDialog = true
+                openEmulatorProfilesState(
+                    current.copy(
+                        selectedCategory = category,
+                        focusedIndex = SettingsRow.EMULATOR_PROFILES.ordinal,
+                        paneFocus = SettingsPaneFocus.RAIL
+                    )
                 )
             }
             haptics.confirm()
@@ -1057,6 +1062,14 @@ class SettingsViewModel(
         }
         if (state.showEmulatorDialog) {
             when (command) {
+                ControllerCommand.PREV_HUB -> optimizeEmulatorsForMode(EmulatorOptimizationMode.RETRO_ACHIEVEMENTS)
+                ControllerCommand.NEXT_HUB -> optimizeEmulatorsForMode(EmulatorOptimizationMode.PERFORMANCE)
+                ControllerCommand.TRIGGER_R2 -> if (!state.isRefreshingObtainiumPack) {
+                    refreshObtainiumEmulationPack()
+                } else {
+                    haptics.boundaryThud()
+                }
+                ControllerCommand.TRIGGER_L2 -> handleEmulatorRemoveShortcut()
                 ControllerCommand.ACTION_Y -> handleEmulatorSecondaryActionY()
                 ControllerCommand.ACTION_X -> handleEmulatorSecondaryActionX()
                 ControllerCommand.RIGHT_STICK_UP -> handleEmulatorDialogCommand(ControllerCommand.MOVE_UP)
@@ -1124,19 +1137,67 @@ class SettingsViewModel(
         selectEmulatorFilterTab(tabs[next])
     }
 
+    private fun defaultEmulatorOptionIndex(row: ConsoleEmulatorAssignment): Int =
+        row.availableOptions
+            .indexOfFirst { it.profileId == row.selectedProfileId }
+            .coerceAtLeast(0)
+
+    private fun firstConsoleIndexOfBrand(
+        rows: List<ConsoleEmulatorAssignment>,
+        brand: EmulatorBrandGroup
+    ): Int = rows
+        .indexOfFirst { EmulatorBrandGroup.forConsole(it.consoleId, it.manufacturer) == brand }
+        .coerceAtLeast(0)
+
+    private fun railIndexForConsole(
+        rows: List<ConsoleEmulatorAssignment>,
+        brand: EmulatorBrandGroup,
+        flatIndex: Int
+    ): Int = buildEmulatorRailEntries(rows, brand)
+        .indexOfFirst { it is EmulatorRailEntry.ConsoleItem && it.flatConsoleIndex == flatIndex }
+        .coerceAtLeast(0)
+
+    private fun railIndexForBrandHeader(
+        rows: List<ConsoleEmulatorAssignment>,
+        expandedBrand: EmulatorBrandGroup?,
+        brand: EmulatorBrandGroup
+    ): Int = buildEmulatorRailEntries(rows, expandedBrand)
+        .indexOfFirst { it is EmulatorRailEntry.BrandHeader && it.brand == brand }
+        .coerceAtLeast(0)
+
+    /** Fresh Emulator Profiles entry state: every brand folder collapsed, focus on the first brand header. */
+    private fun openEmulatorProfilesState(state: SettingsUiState): SettingsUiState {
+        val rows = state.consoleEmulatorRows
+        val firstHeader = buildEmulatorRailEntries(rows, null).firstOrNull() as? EmulatorRailEntry.BrandHeader
+        val firstIdx = firstHeader?.let { firstConsoleIndexOfBrand(rows, it.brand) } ?: 0
+        return state.copy(
+            showEmulatorDialog = true,
+            emulatorFilterTab = EmulatorFilterTab.ALL,
+            emulatorPaneFocus = EmulatorProfilesPaneFocus.CONSOLES,
+            emulatorExpandedBrand = null,
+            emulatorRailFocusedIndex = 0,
+            emulatorCardSubActionIndex = 0,
+            emulatorHeaderFocusedIndex = 0,
+            emulatorHeaderReturnPane = EmulatorProfilesPaneFocus.CONSOLES,
+            emulatorDialogFocusedIndex = firstIdx,
+            emulatorCoreFocusedIndex = rows.getOrNull(firstIdx)?.let(::defaultEmulatorOptionIndex) ?: 0
+        )
+    }
+
     fun focusEmulatorConsole(index: Int, enterCoresPane: Boolean = false) {
-        val rows = _uiState.value.filteredEmulatorRows
+        val rows = _uiState.value.consoleEmulatorRows
         if (rows.isEmpty()) return
         val safeIdx = index.coerceIn(0, rows.lastIndex)
         val selectedRow = rows[safeIdx]
-        val activeOptIdx = selectedRow.availableOptions
-            .indexOfFirst { it.profileId == selectedRow.selectedProfileId }
-            .coerceAtLeast(0)
+        val brand = EmulatorBrandGroup.forConsole(selectedRow.consoleId, selectedRow.manufacturer)
         _uiState.update {
             it.copy(
                 emulatorDialogFocusedIndex = safeIdx,
-                emulatorCoreFocusedIndex = activeOptIdx,
-                emulatorPaneFocus = if (enterCoresPane && selectedRow.availableOptions.isNotEmpty()) {
+                emulatorCoreFocusedIndex = defaultEmulatorOptionIndex(selectedRow),
+                emulatorExpandedBrand = brand,
+                emulatorRailFocusedIndex = railIndexForConsole(rows, brand, safeIdx),
+                emulatorCardSubActionIndex = 0,
+                emulatorPaneFocus = if (enterCoresPane) {
                     EmulatorProfilesPaneFocus.CORES
                 } else {
                     EmulatorProfilesPaneFocus.CONSOLES
@@ -1146,6 +1207,54 @@ class SettingsViewModel(
         haptics.tick()
     }
 
+    /** Touch: tap a brand folder header (single-accordion toggle). */
+    fun toggleEmulatorBrand(brand: EmulatorBrandGroup) {
+        val state = _uiState.value
+        val rows = state.consoleEmulatorRows
+        if (rows.isEmpty()) return
+        val nextExpanded = if (state.emulatorExpandedBrand == brand) null else brand
+        val firstIdx = firstConsoleIndexOfBrand(rows, brand)
+        _uiState.update {
+            it.copy(
+                emulatorPaneFocus = EmulatorProfilesPaneFocus.CONSOLES,
+                emulatorExpandedBrand = nextExpanded,
+                emulatorRailFocusedIndex = railIndexForBrandHeader(rows, nextExpanded, brand),
+                emulatorDialogFocusedIndex = firstIdx,
+                emulatorCoreFocusedIndex = rows.getOrNull(firstIdx)?.let(::defaultEmulatorOptionIndex) ?: 0,
+                emulatorCardSubActionIndex = 0
+            )
+        }
+        if (nextExpanded != null) haptics.confirm() else haptics.back()
+    }
+
+    /** Touch: tap the condensed left rail to return focus to the brand / console list. */
+    fun expandEmulatorRail() {
+        if (_uiState.value.emulatorPaneFocus == EmulatorProfilesPaneFocus.CORES) {
+            handleEmulatorDialogCommand(ControllerCommand.BACK)
+        }
+    }
+
+    /** Header presets: 0 = Optimize RA, 1 = Optimize Perf, 2 = Refresh Pack, 3 = Back. */
+    fun activateEmulatorHeaderItem(index: Int) {
+        _uiState.update { it.copy(emulatorHeaderFocusedIndex = index.coerceIn(0, EMULATOR_HEADER_LAST_INDEX)) }
+        when (index) {
+            0 -> optimizeEmulatorsForMode(EmulatorOptimizationMode.RETRO_ACHIEVEMENTS)
+            1 -> optimizeEmulatorsForMode(EmulatorOptimizationMode.PERFORMANCE)
+            2 -> if (!_uiState.value.isRefreshingObtainiumPack) {
+                refreshObtainiumEmulationPack()
+            } else {
+                haptics.boundaryThud()
+            }
+            else -> {
+                haptics.back()
+                dismissEmulatorDialog()
+            }
+        }
+    }
+
+    /** Android system Back mirrors the controller `B` hierarchy. */
+    fun navigateBackInEmulatorProfiles() = handleEmulatorDialogCommand(ControllerCommand.BACK)
+
     fun selectEmulatorForConsole(consoleId: String, profileId: String) {
         val row = _uiState.value.consoleEmulatorRows.firstOrNull { it.consoleId == consoleId } ?: return
         val optIdx = row.availableOptions.indexOfFirst { it.profileId == profileId }
@@ -1154,7 +1263,8 @@ class SettingsViewModel(
         _uiState.update {
             it.copy(
                 emulatorPaneFocus = EmulatorProfilesPaneFocus.CORES,
-                emulatorCoreFocusedIndex = optIdx
+                emulatorCoreFocusedIndex = optIdx,
+                emulatorCardSubActionIndex = 0
             )
         }
         if (row.selectedProfileId == profileId) {
@@ -1172,25 +1282,83 @@ class SettingsViewModel(
     fun triggerSubPageHapticConfirm() = haptics.confirm()
     fun triggerSubPageHapticBoundary() = haptics.boundaryThud()
 
+    private fun focusedEmulatorRowAndOption(state: SettingsUiState): Pair<ConsoleEmulatorAssignment, EmulatorOptionUi?>? {
+        val activeRow = state.consoleEmulatorRows.getOrNull(state.emulatorDialogFocusedIndex) ?: return null
+        return activeRow to activeRow.availableOptions.getOrNull(state.emulatorCoreFocusedIndex)
+    }
+
     private fun handleEmulatorSecondaryActionY() {
         val state = _uiState.value
-        val activeRow = state.consoleEmulatorRows.getOrNull(state.emulatorDialogFocusedIndex) ?: return
         if (state.emulatorPaneFocus == EmulatorProfilesPaneFocus.CORES) {
-            val focusedOpt = activeRow.availableOptions.getOrNull(state.emulatorCoreFocusedIndex)
-            if (focusedOpt != null && !focusedOpt.isInstalled && !focusedOpt.downloadUrl.isNullOrBlank()) {
-                openGetEmulatorLink(focusedOpt)
-                return
+            val focusedOpt = focusedEmulatorRowAndOption(state)?.second
+            if (focusedOpt != null && !focusedOpt.isInstalled) {
+                if (!focusedOpt.isRetroArchCore && !focusedOpt.downloadUrl.isNullOrBlank()) {
+                    openGetEmulatorLink(focusedOpt)
+                    return
+                }
+                if (focusedOpt.isRetroArchCore && state.detectedRetroArchBuild == null) {
+                    openGetRetroArchLink()
+                    return
+                }
             }
         }
-        refreshObtainiumEmulationPack()
+        if (!state.isRefreshingObtainiumPack) refreshObtainiumEmulationPack() else haptics.boundaryThud()
     }
 
     private fun handleEmulatorSecondaryActionX() {
         val state = _uiState.value
-        if (state.emulatorPaneFocus != EmulatorProfilesPaneFocus.CORES) return
-        val activeRow = state.consoleEmulatorRows.getOrNull(state.emulatorDialogFocusedIndex) ?: return
-        val focusedOpt = activeRow.availableOptions.getOrNull(state.emulatorCoreFocusedIndex) ?: return
+        if (state.emulatorPaneFocus != EmulatorProfilesPaneFocus.CORES) {
+            haptics.boundaryThud()
+            return
+        }
+        val focusedOpt = focusedEmulatorRowAndOption(state)?.second
+        if (focusedOpt == null) {
+            haptics.boundaryThud()
+            return
+        }
         cycleEmulatorProfilePreferredScreen(focusedOpt.profileId)
+    }
+
+    private fun handleEmulatorRemoveShortcut() {
+        val state = _uiState.value
+        val pair = focusedEmulatorRowAndOption(state)
+        val focusedOpt = pair?.second
+        if (state.emulatorPaneFocus != EmulatorProfilesPaneFocus.CORES || focusedOpt == null || !focusedOpt.isCustom) {
+            haptics.boundaryThud()
+            return
+        }
+        removeCustomEmulatorForConsole(pair.first.consoleId, focusedOpt.profileId)
+        _uiState.update {
+            it.copy(
+                emulatorCardSubActionIndex = 0,
+                emulatorCoreFocusedIndex = (it.emulatorCoreFocusedIndex - 1).coerceAtLeast(0)
+            )
+        }
+    }
+
+    private fun activateEmulatorCardSubAction(
+        action: EmulatorCardSubAction,
+        activeRow: ConsoleEmulatorAssignment,
+        option: EmulatorOptionUi
+    ) {
+        when (action) {
+            EmulatorCardSubAction.MAIN -> selectEmulatorForConsole(activeRow.consoleId, option.profileId)
+            EmulatorCardSubAction.SCREEN -> cycleEmulatorProfilePreferredScreen(option.profileId)
+            EmulatorCardSubAction.REMOVE -> handleEmulatorRemoveShortcut()
+            EmulatorCardSubAction.GET -> openGetEmulatorLink(option)
+            EmulatorCardSubAction.GET_RETROARCH -> openGetRetroArchLink()
+        }
+    }
+
+    private fun enterEmulatorHeader(returnPane: EmulatorProfilesPaneFocus) {
+        haptics.tick()
+        _uiState.update {
+            it.copy(
+                emulatorPaneFocus = EmulatorProfilesPaneFocus.HEADER,
+                emulatorHeaderReturnPane = returnPane,
+                emulatorHeaderFocusedIndex = it.emulatorHeaderFocusedIndex.coerceIn(0, EMULATOR_HEADER_LAST_INDEX)
+            )
+        }
     }
 
     private fun handleEmulatorDialogCommand(command: ControllerCommand) {
@@ -1216,86 +1384,158 @@ class SettingsViewModel(
         val pickAppIndex = options.size
 
         when (state.emulatorPaneFocus) {
-            EmulatorProfilesPaneFocus.CONSOLES -> when (command) {
-                ControllerCommand.MOVE_UP -> {
-                    val next = (consoleIdx - 1).coerceAtLeast(0)
-                    if (next == consoleIdx) {
-                        haptics.boundaryThud()
-                    } else {
-                        val nextRow = rows[next]
-                        val activeOptIdx = nextRow.availableOptions
-                            .indexOfFirst { it.profileId == nextRow.selectedProfileId }
-                            .coerceAtLeast(0)
-                        haptics.tick()
-                        _uiState.update {
-                            it.copy(
-                                emulatorDialogFocusedIndex = next,
-                                emulatorCoreFocusedIndex = activeOptIdx
-                            )
+            EmulatorProfilesPaneFocus.HEADER -> {
+                val headerIdx = state.emulatorHeaderFocusedIndex.coerceIn(0, EMULATOR_HEADER_LAST_INDEX)
+                when (command) {
+                    ControllerCommand.MOVE_LEFT -> {
+                        if (headerIdx <= 0) {
+                            haptics.boundaryThud()
+                        } else {
+                            haptics.tick()
+                            _uiState.update { it.copy(emulatorHeaderFocusedIndex = headerIdx - 1) }
                         }
                     }
-                }
-                ControllerCommand.MOVE_DOWN -> {
-                    val next = (consoleIdx + 1).coerceAtMost(rows.lastIndex)
-                    if (next == consoleIdx) {
-                        haptics.boundaryThud()
-                    } else {
-                        val nextRow = rows[next]
-                        val activeOptIdx = nextRow.availableOptions
-                            .indexOfFirst { it.profileId == nextRow.selectedProfileId }
-                            .coerceAtLeast(0)
-                        haptics.tick()
-                        _uiState.update {
-                            it.copy(
-                                emulatorDialogFocusedIndex = next,
-                                emulatorCoreFocusedIndex = activeOptIdx
-                            )
+                    ControllerCommand.MOVE_RIGHT -> {
+                        if (headerIdx >= EMULATOR_HEADER_LAST_INDEX) {
+                            haptics.boundaryThud()
+                        } else {
+                            haptics.tick()
+                            _uiState.update { it.copy(emulatorHeaderFocusedIndex = headerIdx + 1) }
                         }
                     }
+                    ControllerCommand.CONFIRM -> activateEmulatorHeaderItem(headerIdx)
+                    ControllerCommand.MOVE_DOWN,
+                    ControllerCommand.BACK -> {
+                        if (command == ControllerCommand.BACK) haptics.back() else haptics.tick()
+                        _uiState.update { it.copy(emulatorPaneFocus = it.emulatorHeaderReturnPane) }
+                    }
+                    ControllerCommand.MOVE_UP -> haptics.boundaryThud()
+                    else -> Unit
                 }
-                ControllerCommand.MOVE_RIGHT,
-                ControllerCommand.CONFIRM -> {
-                    val activeOptIdx = options
-                        .indexOfFirst { it.profileId == activeRow.selectedProfileId }
-                        .coerceAtLeast(0)
-                        .coerceAtMost(pickAppIndex)
+            }
+
+            EmulatorProfilesPaneFocus.CONSOLES -> {
+                val entries = buildEmulatorRailEntries(rows, state.emulatorExpandedBrand)
+                val railIdx = state.emulatorRailFocusedIndex.coerceIn(0, entries.lastIndex.coerceAtLeast(0))
+                fun focusRailEntry(target: Int) {
+                    val entry = entries[target]
+                    val flatIdx = when (entry) {
+                        is EmulatorRailEntry.ConsoleItem -> entry.flatConsoleIndex
+                        is EmulatorRailEntry.BrandHeader -> firstConsoleIndexOfBrand(rows, entry.brand)
+                    }
                     haptics.tick()
                     _uiState.update {
                         it.copy(
-                            emulatorPaneFocus = EmulatorProfilesPaneFocus.CORES,
-                            emulatorCoreFocusedIndex = activeOptIdx
+                            emulatorRailFocusedIndex = target,
+                            emulatorDialogFocusedIndex = flatIdx,
+                            emulatorCoreFocusedIndex = rows.getOrNull(flatIdx)?.let(::defaultEmulatorOptionIndex) ?: 0,
+                            emulatorCardSubActionIndex = 0
                         )
                     }
                 }
-                ControllerCommand.MOVE_LEFT -> haptics.boundaryThud()
-                ControllerCommand.BACK -> dismissEmulatorDialog()
-                else -> Unit
+                when (command) {
+                    ControllerCommand.MOVE_UP -> {
+                        if (railIdx <= 0) enterEmulatorHeader(EmulatorProfilesPaneFocus.CONSOLES) else focusRailEntry(railIdx - 1)
+                    }
+                    ControllerCommand.MOVE_DOWN -> {
+                        if (railIdx >= entries.lastIndex) haptics.boundaryThud() else focusRailEntry(railIdx + 1)
+                    }
+                    ControllerCommand.MOVE_LEFT,
+                    ControllerCommand.MOVE_RIGHT -> haptics.boundaryThud()
+                    ControllerCommand.CONFIRM -> when (val entry = entries.getOrNull(railIdx)) {
+                        is EmulatorRailEntry.BrandHeader -> toggleEmulatorBrand(entry.brand)
+                        is EmulatorRailEntry.ConsoleItem -> {
+                            val row = entry.assignment
+                            haptics.confirm()
+                            _uiState.update {
+                                it.copy(
+                                    emulatorPaneFocus = EmulatorProfilesPaneFocus.CORES,
+                                    emulatorDialogFocusedIndex = entry.flatConsoleIndex,
+                                    emulatorCoreFocusedIndex = defaultEmulatorOptionIndex(row).coerceAtMost(row.availableOptions.size),
+                                    emulatorCardSubActionIndex = 0
+                                )
+                            }
+                        }
+                        null -> haptics.boundaryThud()
+                    }
+                    ControllerCommand.BACK -> {
+                        val expanded = state.emulatorExpandedBrand
+                        if (expanded != null) {
+                            haptics.back()
+                            val firstIdx = firstConsoleIndexOfBrand(rows, expanded)
+                            _uiState.update {
+                                it.copy(
+                                    emulatorExpandedBrand = null,
+                                    emulatorRailFocusedIndex = railIndexForBrandHeader(rows, null, expanded),
+                                    emulatorDialogFocusedIndex = firstIdx,
+                                    emulatorCoreFocusedIndex = rows.getOrNull(firstIdx)?.let(::defaultEmulatorOptionIndex) ?: 0,
+                                    emulatorCardSubActionIndex = 0
+                                )
+                            }
+                        } else {
+                            haptics.back()
+                            dismissEmulatorDialog()
+                        }
+                    }
+                    else -> Unit
+                }
             }
 
             EmulatorProfilesPaneFocus.CORES -> {
                 val coreIdx = state.emulatorCoreFocusedIndex.coerceIn(0, pickAppIndex)
+                val focusedOpt = options.getOrNull(coreIdx)
+                val subActions = resolveEmulatorCardSubActions(focusedOpt, state.detectedRetroArchBuild != null)
+                val subIdx = state.emulatorCardSubActionIndex.coerceIn(0, subActions.lastIndex)
                 when (command) {
                     ControllerCommand.MOVE_UP -> {
-                        val next = (coreIdx - 1).coerceAtLeast(0)
-                        if (next == coreIdx) haptics.boundaryThud() else haptics.tick()
-                        _uiState.update { it.copy(emulatorCoreFocusedIndex = next) }
+                        if (coreIdx <= 0) {
+                            enterEmulatorHeader(EmulatorProfilesPaneFocus.CORES)
+                        } else {
+                            haptics.tick()
+                            _uiState.update { it.copy(emulatorCoreFocusedIndex = coreIdx - 1, emulatorCardSubActionIndex = 0) }
+                        }
                     }
                     ControllerCommand.MOVE_DOWN -> {
-                        val next = (coreIdx + 1).coerceAtMost(pickAppIndex)
-                        if (next == coreIdx) haptics.boundaryThud() else haptics.tick()
-                        _uiState.update { it.copy(emulatorCoreFocusedIndex = next) }
+                        if (coreIdx >= pickAppIndex) {
+                            haptics.boundaryThud()
+                        } else {
+                            haptics.tick()
+                            _uiState.update { it.copy(emulatorCoreFocusedIndex = coreIdx + 1, emulatorCardSubActionIndex = 0) }
+                        }
                     }
-                    ControllerCommand.MOVE_LEFT,
-                    ControllerCommand.BACK -> {
-                        haptics.back()
-                        _uiState.update { it.copy(emulatorPaneFocus = EmulatorProfilesPaneFocus.CONSOLES) }
+                    ControllerCommand.MOVE_LEFT -> {
+                        if (subIdx <= 0) {
+                            haptics.boundaryThud()
+                        } else {
+                            haptics.tick()
+                            _uiState.update { it.copy(emulatorCardSubActionIndex = subIdx - 1) }
+                        }
                     }
-                    ControllerCommand.MOVE_RIGHT -> haptics.boundaryThud()
+                    ControllerCommand.MOVE_RIGHT -> {
+                        if (subIdx >= subActions.lastIndex) {
+                            haptics.boundaryThud()
+                        } else {
+                            haptics.tick()
+                            _uiState.update { it.copy(emulatorCardSubActionIndex = subIdx + 1) }
+                        }
+                    }
                     ControllerCommand.CONFIRM -> {
-                        if (coreIdx == pickAppIndex) {
+                        if (coreIdx == pickAppIndex || focusedOpt == null) {
                             openAppPickerForConsole(activeRow.consoleId)
                         } else {
-                            selectEmulatorForConsole(activeRow.consoleId, options[coreIdx].profileId)
+                            activateEmulatorCardSubAction(subActions[subIdx], activeRow, focusedOpt)
+                        }
+                    }
+                    ControllerCommand.BACK -> {
+                        haptics.back()
+                        val brand = EmulatorBrandGroup.forConsole(activeRow.consoleId, activeRow.manufacturer)
+                        _uiState.update {
+                            it.copy(
+                                emulatorPaneFocus = EmulatorProfilesPaneFocus.CONSOLES,
+                                emulatorExpandedBrand = brand,
+                                emulatorRailFocusedIndex = railIndexForConsole(rows, brand, consoleIdx),
+                                emulatorCardSubActionIndex = 0
+                            )
                         }
                     }
                     else -> Unit
@@ -1357,7 +1597,7 @@ class SettingsViewModel(
             SettingsRow.ROM_DOWNLOAD_TARGET -> toggleRomDownloadTarget()
             SettingsRow.SCAN_ROMS -> scanRomFolder()
             SettingsRow.ARTWORK_FOLDER -> _effects.tryEmit(SettingsUiEffect.LaunchArtworkFolderPicker)
-            SettingsRow.EMULATOR_PROFILES -> _uiState.update { it.copy(showEmulatorDialog = true) }
+            SettingsRow.EMULATOR_PROFILES -> _uiState.update { openEmulatorProfilesState(it) }
             SettingsRow.ROMM_SERVER -> _uiState.update { it.copy(showRommDialog = true) }
             SettingsRow.RETRO_ACHIEVEMENTS -> _uiState.update { it.copy(showRaDialog = true) }
             SettingsRow.SCRAPE_ARTWORK -> _uiState.update { it.copy(showScraperQueueModal = true) }
@@ -2298,7 +2538,12 @@ class SettingsViewModel(
             it.copy(
                 showEmulatorDialog = false,
                 appPickerConsoleId = null,
-                emulatorPaneFocus = EmulatorProfilesPaneFocus.CONSOLES
+                emulatorPaneFocus = EmulatorProfilesPaneFocus.CONSOLES,
+                emulatorExpandedBrand = null,
+                emulatorRailFocusedIndex = 0,
+                emulatorCardSubActionIndex = 0,
+                emulatorHeaderFocusedIndex = 0,
+                emulatorHeaderReturnPane = EmulatorProfilesPaneFocus.CONSOLES
             )
         }
     }
@@ -2756,7 +3001,8 @@ class SettingsViewModel(
                 selectedProfileId = selectedOpt.profileId,
                 selectedEmulatorName = activeLabel,
                 isInstalled = selectedOpt.isInstalled,
-                availableOptions = orderedOptions
+                availableOptions = orderedOptions,
+                manufacturer = spec.info.manufacturer
             )
         }
     }

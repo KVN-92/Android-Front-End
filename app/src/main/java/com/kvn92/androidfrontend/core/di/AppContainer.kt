@@ -242,6 +242,11 @@ class AppContainer(context: Context) {
         onBack = haptics::back,
         onBoundary = haptics::boundaryThud,
         readClipboardText = systemBridge::readClipboardText,
+        writeClipboardText = { text -> systemBridge.copyToClipboard("Console Front-End", text) },
+        onClipboardHistoryChanged = { items ->
+            val encoded = com.kvn92.androidfrontend.viewmodel.KeyboardClipboardStore.encode(items)
+            appScope.launch { preferencesDataSource.setKeyboardClipboardJson(encoded) }
+        },
         onKeyboardOpened = { companionViewModel.wakeCompanionScreen() },
         onKeyMove = haptics::keyMove,
         onKeyPress = haptics::keyPress,
@@ -508,6 +513,7 @@ class AppContainer(context: Context) {
                 haptics.intensity = prefs.hapticsIntensity
                 inputRouter.swapFaceButtons = prefs.swapFaceButtons
                 consoleKeyboardController.setDualThumbMode(prefs.keyboardDualThumbMode)
+                consoleKeyboardController.syncStoredClipboardJson(prefs.keyboardClipboardJson)
                 dualScreenEngine.updatePreferences(prefs)
                 artworkDiskCache.setCustomArtworkFolderUri(prefs.artworkFolderUri)
                 ambientBgmController.updateSettings(

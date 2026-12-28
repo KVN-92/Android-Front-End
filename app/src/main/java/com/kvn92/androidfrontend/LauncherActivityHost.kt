@@ -326,6 +326,12 @@ fun BoundPrimarySurface(
                 onResetAppPreferredScreen = container.settingsViewModel::resetAppPreferredLaunchScreen,
                 onCycleEmulatorPreferredScreen = container.settingsViewModel::cycleEmulatorProfilePreferredScreen,
                 onResetEmulatorPreferredScreen = container.settingsViewModel::resetEmulatorProfilePreferredScreen
+            ),
+            emulatorProfilesActions = com.kvn92.androidfrontend.ui.screens.EmulatorProfilesActions(
+                onToggleBrand = container.settingsViewModel::toggleEmulatorBrand,
+                onExpandRail = container.settingsViewModel::expandEmulatorRail,
+                onActivateHeaderItem = container.settingsViewModel::activateEmulatorHeaderItem,
+                onNavigateBack = container.settingsViewModel::navigateBackInEmulatorProfiles
             )
         )
     }

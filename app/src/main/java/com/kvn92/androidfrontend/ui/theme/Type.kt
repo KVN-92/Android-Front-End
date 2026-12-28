@@ -112,3 +112,38 @@ val LauncherTypography = Typography(
         color = LauncherColors.TextMuted
     )
 )
+
+/**
+ * Shared typography for every left-hand menu rail (Blades menu, Downloads left pane, Settings left
+ * pane) so the same label looks identical wherever it appears. `focusProgress` is the 0..1 pop
+ * animation of the highlighted row.
+ */
+object LauncherMenuTypography {
+    const val LABEL_SIZE_SP = 17f
+    const val LABEL_FOCUS_GROWTH_SP = 2f
+    const val ICON_SIZE_DP = 20f
+    const val ICON_FOCUS_GROWTH_DP = 4f
+
+    fun iconSizeDp(focusProgress: Float): Float = ICON_SIZE_DP + ICON_FOCUS_GROWTH_DP * focusProgress
+
+    fun labelStyle(focusProgress: Float, highlighted: Boolean, current: Boolean = false): TextStyle = TextStyle(
+        fontFamily = CollectorDisplayFontFamily,
+        fontSize = (LABEL_SIZE_SP + LABEL_FOCUS_GROWTH_SP * focusProgress).sp,
+        lineHeight = 24.sp,
+        letterSpacing = 0.sp,
+        fontWeight = when {
+            highlighted -> FontWeight.ExtraBold
+            current -> FontWeight.Bold
+            else -> FontWeight.Medium
+        }
+    )
+
+    val badgeStyle = TextStyle(
+        fontFamily = CollectorHudMonoFontFamily,
+        fontSize = 10.sp,
+        lineHeight = 13.sp,
+        fontWeight = FontWeight.Bold,
+        fontFeatureSettings = "tnum",
+        letterSpacing = 0.45.sp
+    )
+}

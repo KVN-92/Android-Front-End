@@ -86,6 +86,7 @@ data class LauncherPreferences(
     val swapFaceButtons: Boolean = false,
     val reduceMotion: Boolean = false,
     val keyboardDualThumbMode: Boolean = false,
+    val keyboardClipboardJson: String = "",
     val showFloatingPrompts: Boolean = true,
     val floatingPromptMode: FloatingPromptMode = if (showFloatingPrompts) FloatingPromptMode.IDLE_500MS else FloatingPromptMode.OFF,
     val permissionsSetupCompleted: Boolean = false,
@@ -173,6 +174,7 @@ class LauncherPreferencesDataSource(context: Context) {
         val SWAP_FACE_BUTTONS = booleanPreferencesKey("swap_face_buttons")
         val REDUCE_MOTION = booleanPreferencesKey("reduce_motion")
         val KEYBOARD_DUAL_THUMB_MODE = booleanPreferencesKey("keyboard_dual_thumb_mode")
+        val KEYBOARD_CLIPBOARD_JSON = stringPreferencesKey("keyboard_clipboard_json")
         val SHOW_FLOATING_PROMPTS = booleanPreferencesKey("show_floating_prompts")
         val FLOATING_PROMPT_MODE = stringPreferencesKey("floating_prompt_mode")
         val PERMISSIONS_SETUP_COMPLETED = booleanPreferencesKey("permissions_setup_completed")
@@ -290,6 +292,7 @@ class LauncherPreferencesDataSource(context: Context) {
                 swapFaceButtons = prefs[Keys.SWAP_FACE_BUTTONS] ?: false,
                 reduceMotion = prefs[Keys.REDUCE_MOTION] ?: false,
                 keyboardDualThumbMode = prefs[Keys.KEYBOARD_DUAL_THUMB_MODE] ?: false,
+                keyboardClipboardJson = prefs[Keys.KEYBOARD_CLIPBOARD_JSON] ?: "",
                 showFloatingPrompts = parsedPromptMode.enabled,
                 floatingPromptMode = parsedPromptMode,
                 permissionsSetupCompleted = prefs[Keys.PERMISSIONS_SETUP_COMPLETED] ?: false,
@@ -385,6 +388,16 @@ class LauncherPreferencesDataSource(context: Context) {
 
     suspend fun setKeyboardDualThumbMode(enabled: Boolean) {
         dataStore.edit { it[Keys.KEYBOARD_DUAL_THUMB_MODE] = enabled }
+    }
+
+    suspend fun setKeyboardClipboardJson(json: String) {
+        dataStore.edit {
+            if (json.isBlank()) {
+                it.remove(Keys.KEYBOARD_CLIPBOARD_JSON)
+            } else {
+                it[Keys.KEYBOARD_CLIPBOARD_JSON] = json
+            }
+        }
     }
 
     suspend fun setRomRootFolderUri(uri: String?) {

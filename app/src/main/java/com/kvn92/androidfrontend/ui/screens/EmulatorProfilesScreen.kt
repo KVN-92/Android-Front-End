@@ -1,11 +1,16 @@
 package com.kvn92.androidfrontend.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -28,9 +33,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
@@ -41,6 +48,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -50,6 +58,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -69,13 +78,16 @@ import com.kvn92.androidfrontend.core.system.InstalledAppInfo
 import com.kvn92.androidfrontend.data.model.ConsoleThemePack
 import com.kvn92.androidfrontend.data.model.PreferredAppScreen
 import com.kvn92.androidfrontend.ui.components.ConsoleActionPillButton
-import com.kvn92.androidfrontend.ui.components.ConsolePlateShapes
 import com.kvn92.androidfrontend.ui.components.ConsoleDarkTextField
 import com.kvn92.androidfrontend.ui.components.ConsoleHardwareEmblem
 import com.kvn92.androidfrontend.ui.components.ConsoleLazyColumnScrollbar
+import com.kvn92.androidfrontend.ui.components.ConsolePlateShapes
+import com.kvn92.androidfrontend.ui.components.ControllerGlyph
 import com.kvn92.androidfrontend.ui.components.KeepListItemVisible
 import com.kvn92.androidfrontend.ui.components.StylizedPageTitle
+import com.kvn92.androidfrontend.ui.components.XboxCurvedBladeShape
 import com.kvn92.androidfrontend.ui.components.consoleClickable
+import com.kvn92.androidfrontend.ui.components.drawRightCurvedHighlight
 import com.kvn92.androidfrontend.ui.theme.CollectorDisplayFontFamily
 import com.kvn92.androidfrontend.ui.theme.CollectorHudMonoFontFamily
 import com.kvn92.androidfrontend.ui.theme.ConsolePlatformPalette
@@ -83,17 +95,34 @@ import com.kvn92.androidfrontend.ui.theme.LauncherColors
 import com.kvn92.androidfrontend.ui.theme.LocalConsoleTheme
 import com.kvn92.androidfrontend.ui.theme.LocalPlatformStyle
 import com.kvn92.androidfrontend.viewmodel.ConsoleEmulatorAssignment
+import com.kvn92.androidfrontend.viewmodel.EmulatorBrandGroup
+import com.kvn92.androidfrontend.viewmodel.EmulatorCardSubAction
 import com.kvn92.androidfrontend.viewmodel.EmulatorOptionUi
 import com.kvn92.androidfrontend.viewmodel.EmulatorProfilesPaneFocus
+import com.kvn92.androidfrontend.viewmodel.EmulatorRailEntry
+import com.kvn92.androidfrontend.viewmodel.buildEmulatorRailEntries
+import com.kvn92.androidfrontend.viewmodel.resolveEmulatorCardSubActions
 import kotlinx.coroutines.flow.SharedFlow
 
 /**
- * Simplified two-pane Emulator Profiles screen:
- * - Header: Optimize for RA | Optimize for Perf toggle pills, Refresh Obtainium Pack, Back.
- * - Left 36%: All consoles with hardware emblem, readiness dot, and currently active emulator.
- * - Right 64%: Two clean sections — EMULATORS (installed first) and RETROARCH CORES
- *   (deduplicated cores auto-bound to installed RetroArch) — plus bottom
- *   "Choose Another App on Device…" row for one-tap alternative assignment.
+ * Touch + system-back callbacks for the brand-accordion Emulator Profiles page, grouped into a
+ * single holder so [SettingsScreen] stays well under the JVM parameter-slot limit.
+ */
+@Immutable
+data class EmulatorProfilesActions(
+    val onToggleBrand: (EmulatorBrandGroup) -> Unit = {},
+    val onExpandRail: () -> Unit = {},
+    val onActivateHeaderItem: (Int) -> Unit = {},
+    val onNavigateBack: (() -> Unit)? = null
+)
+
+/**
+ * Settings-style Emulator Profiles workspace:
+ * - Header: `[LB] Optimize: RA`, `[RB] Optimize: Perf`, `[RT] Refresh Pack`, `[B] Back` (D-Pad Up to focus).
+ * - Left: curved blade rail with 9 brand folders (single accordion). `A` expands a brand / enters a console.
+ *   The rail condenses to a slim emblem strip while the right pane is active, exactly like Settings.
+ * - Right: EMULATORS + RETROARCH CORES cards with inline shortcut glyphs on every action chip,
+ *   plus a bottom "Choose Another App on Device…" row.
  */
 @Composable
 fun EmulatorProfilesFullScreenPage(
@@ -115,59 +144,57 @@ fun EmulatorProfilesFullScreenPage(
     onRemoveCustomEmulator: (consoleId: String, profileId: String) -> Unit,
     onOpenChooseOtherApp: (consoleId: String) -> Unit,
     onDismiss: () -> Unit,
-    onCycleEmulatorScreen: (profileId: String) -> Unit = {}
+    onCycleEmulatorScreen: (profileId: String) -> Unit = {},
+    expandedBrand: EmulatorBrandGroup? = null,
+    railFocusedIndex: Int = 0,
+    cardSubActionIndex: Int = 0,
+    headerFocusedIndex: Int = 0,
+    headerReturnPane: EmulatorProfilesPaneFocus = EmulatorProfilesPaneFocus.CONSOLES,
+    actions: EmulatorProfilesActions = EmulatorProfilesActions()
 ) {
-    BackHandler(onBack = onDismiss)
+    BackHandler { (actions.onNavigateBack ?: onDismiss)() }
 
     val theme = LocalConsoleTheme.current
     val accent = LocalPlatformStyle.current.primaryAccent
     val isOled = theme.pack == ConsoleThemePack.OLED_PITCH_BLACK
-    val consoleListState = rememberLazyListState()
+    val railListState = rememberLazyListState()
     val detailListState = rememberLazyListState()
 
     val safeConsoleIdx = focusedConsoleIndex.coerceIn(0, (rows.size - 1).coerceAtLeast(0))
     val selectedAssignment = rows.getOrNull(safeConsoleIdx)
+    val railEntries = remember(rows, expandedBrand) { buildEmulatorRailEntries(rows, expandedBrand) }
+    val safeRailIdx = railFocusedIndex.coerceIn(0, (railEntries.size - 1).coerceAtLeast(0))
+    val coresActive = paneFocus == EmulatorProfilesPaneFocus.CORES ||
+        (paneFocus == EmulatorProfilesPaneFocus.HEADER && headerReturnPane == EmulatorProfilesPaneFocus.CORES)
+    val headerFocused = paneFocus == EmulatorProfilesPaneFocus.HEADER
+    val retroArchInstalled = detectedRetroArchBuild != null
 
-    KeepListItemVisible(
-        state = consoleListState,
-        focusedIndex = safeConsoleIdx
-    )
+    KeepListItemVisible(state = railListState, focusedIndex = safeRailIdx)
 
-    // Compute the LazyColumn item index corresponding to focusedCoreIndex (accounting for section headers).
     if (paneFocus == EmulatorProfilesPaneFocus.CORES && selectedAssignment != null) {
-        val standaloneCount = selectedAssignment.standaloneOptions.size
-        val raCount = selectedAssignment.retroArchCoreOptions.size
         val lazyIdx = computeDetailLazyIndex(
             focusedCoreIndex = focusedCoreIndex,
-            standaloneCount = standaloneCount,
-            retroArchCount = raCount
+            standaloneCount = selectedAssignment.standaloneOptions.size,
+            retroArchCount = selectedAssignment.retroArchCoreOptions.size
         )
-        KeepListItemVisible(
-            state = detailListState,
-            focusedIndex = lazyIdx
-        )
+        KeepListItemVisible(state = detailListState, focusedIndex = lazyIdx)
     }
 
     val pageBackground = if (isOled) Color(0xFF000000) else theme.background.copy(alpha = 0.98f)
     val darkBoxFill = if (isOled) Color(0xFF080A0F) else theme.backgroundElevated.copy(alpha = 0.80f)
-    val dividerColor = if (isOled) {
-        LauncherColors.TextPrimary.copy(alpha = 0.48f)
-    } else {
-        LauncherColors.TextPrimary.copy(alpha = 0.36f)
-    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(pageBackground)
-            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .padding(start = 0.dp, end = 16.dp, top = 8.dp)
             .testTag("emulator_profiles_fullscreen_page"),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        // Unified Page Title + Dual Optimize Mode Toggle + Refresh Pack + Back
         StylizedPageTitle(
             title = "Emulator Profiles",
             accentColor = accent,
+            modifier = Modifier.padding(start = 16.dp),
             trailing = {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -175,8 +202,10 @@ fun EmulatorProfilesFullScreenPage(
                 ) {
                     OptimizePresetTogglePill(
                         label = "Optimize: RA",
+                        glyph = "LB",
                         icon = Icons.Rounded.EmojiEvents,
                         active = optimizationMode == EmulatorOptimizationMode.RETRO_ACHIEVEMENTS,
+                        focused = headerFocused && headerFocusedIndex == 0,
                         activeColor = LauncherColors.AccentAmber,
                         darkBoxFill = darkBoxFill,
                         onClick = { onOptimizeMode(EmulatorOptimizationMode.RETRO_ACHIEVEMENTS) },
@@ -184,119 +213,65 @@ fun EmulatorProfilesFullScreenPage(
                     )
                     OptimizePresetTogglePill(
                         label = "Optimize: Perf",
+                        glyph = "RB",
                         icon = Icons.Rounded.Bolt,
                         active = optimizationMode == EmulatorOptimizationMode.PERFORMANCE,
+                        focused = headerFocused && headerFocusedIndex == 1,
                         activeColor = LauncherColors.FocusCyan,
                         darkBoxFill = darkBoxFill,
                         onClick = { onOptimizeMode(EmulatorOptimizationMode.PERFORMANCE) },
                         modifier = Modifier.testTag("emulator_optimize_perf_button")
                     )
-                    Row(
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .heightIn(min = 38.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(darkBoxFill)
-                            .border(
-                                width = 1.dp,
-                                color = accent.copy(alpha = if (isRefreshingPack) 0.85f else 0.42f),
-                                shape = RoundedCornerShape(10.dp)
-                            )
-                            .consoleClickable(enabled = !isRefreshingPack, onClick = onRefreshPack)
-                            .padding(horizontal = 11.dp, vertical = 6.dp)
-                            .testTag("emulator_refresh_pack_button"),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (isRefreshingPack) {
-                            CircularProgressIndicator(
-                                strokeWidth = 2.dp,
-                                color = accent,
-                                modifier = Modifier.size(14.dp)
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Rounded.Refresh,
-                                contentDescription = "Refresh Obtainium Emulation Pack",
-                                tint = accent,
-                                modifier = Modifier.size(15.dp)
-                            )
-                        }
-                        Text(
-                            text = if (isRefreshingPack) "Refreshing…" else "Refresh Pack",
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontFamily = CollectorDisplayFontFamily,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = LauncherColors.TextPrimary,
-                            maxLines = 1
-                        )
-                    }
-                    ConsoleActionPillButton(
+                    EmulatorHeaderActionButton(
+                        label = if (isRefreshingPack) "Refreshing…" else "Refresh Pack",
+                        glyph = "RT",
+                        focused = headerFocused && headerFocusedIndex == 2,
+                        accent = accent,
+                        darkBoxFill = darkBoxFill,
+                        enabled = !isRefreshingPack,
+                        leading = {
+                            if (isRefreshingPack) {
+                                CircularProgressIndicator(strokeWidth = 2.dp, color = accent, modifier = Modifier.size(14.dp))
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = "Refresh Obtainium Emulation Pack",
+                                    tint = accent,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                        },
+                        onClick = onRefreshPack,
+                        modifier = Modifier.testTag("emulator_refresh_pack_button")
+                    )
+                    EmulatorHeaderActionButton(
                         label = "Back",
-                        accentColor = accent,
+                        glyph = "B",
+                        focused = headerFocused && headerFocusedIndex == 3,
+                        accent = accent,
+                        darkBoxFill = darkBoxFill,
                         onClick = onDismiss,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("emulator_profiles_back_button")
+                        modifier = Modifier.testTag("emulator_profiles_back_button")
                     )
                 }
             }
         )
 
-        // Subtle Pack Metadata + Controller Hint Strip
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 2.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = buildString {
-                    append(packStatusLabel)
-                    if (isObtainiumInstalled) append("  •  Obtainium Ready")
-                },
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontFamily = CollectorHudMonoFontFamily,
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.Bold
-                ),
-                color = LauncherColors.TextSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = if (paneFocus == EmulatorProfilesPaneFocus.CONSOLES) {
-                    "► / A Pick Emulator  •  Y Refresh Pack"
-                } else {
-                    "A Set Default  •  X Screen  •  Y Get / Refresh  •  ◄ / B Consoles"
-                },
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontFamily = CollectorHudMonoFontFamily,
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.Bold
-                ),
-                color = LauncherColors.TextMuted,
-                maxLines = 1
-            )
-        }
-
-        // Accent hairline divider
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .background(
-                    Brush.horizontalGradient(
-                        colors = listOf(
-                            accent.copy(alpha = 0.55f),
-                            LauncherColors.TextPrimary.copy(alpha = 0.14f),
-                            Color.Transparent
-                        )
-                    )
-                )
+        Text(
+            text = buildString {
+                append(packStatusLabel)
+                if (isObtainiumInstalled) append("  •  Obtainium Ready")
+                append("  •  ${rows.count { it.isInstalled }}/${rows.size} consoles ready")
+            },
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = CollectorHudMonoFontFamily,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Bold
+            ),
+            color = LauncherColors.TextSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 18.dp)
         )
 
         if (rows.isEmpty()) {
@@ -312,142 +287,113 @@ fun EmulatorProfilesFullScreenPage(
                     color = LauncherColors.TextSecondary
                 )
             }
-        } else {
-            // Master-Detail Split: Console List Left (36%) + Emulators & RetroArch Cores Right (64%)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(0.dp)
-            ) {
-                // LEFT PANE: Consoles Rail
+            return@Column
+        }
+
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+        ) {
+            val expandedRailWidth = maxWidth * 0.32f
+            val condensedRailWidth = maxOf(maxWidth * 0.10f, 54.dp)
+            val railWidth by animateDpAsState(
+                targetValue = if (coresActive) condensedRailWidth else expandedRailWidth,
+                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                label = "emulatorRailWidth"
+            )
+            val railEdgeFocus by animateFloatAsState(
+                targetValue = if (coresActive) 0f else 1f,
+                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                label = "emulatorRailEdgeFocus"
+            )
+            val rightPaneAlpha by animateFloatAsState(
+                targetValue = if (coresActive) 1f else 0.52f,
+                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                label = "emulatorRightPaneAlpha"
+            )
+            val railCurveShape = remember { XboxCurvedBladeShape(rightCurveDepthDp = 14.dp) }
+            val railSurfaceBrush = remember(theme.glassSurfaceStrong, isOled) {
+                if (isOled) {
+                    Brush.horizontalGradient(listOf(Color(0xFF000000).copy(alpha = 0.72f), Color(0xFF06090F).copy(alpha = 0.56f)))
+                } else {
+                    Brush.horizontalGradient(
+                        listOf(theme.glassSurfaceStrong.copy(alpha = 0.62f), theme.glassSurfaceStrong.copy(alpha = 0.34f))
+                    )
+                }
+            }
+
+            Row(modifier = Modifier.fillMaxSize()) {
+                // LEFT: curved blade brand rail
                 Box(
                     modifier = Modifier
-                        .weight(0.36f)
+                        .width(railWidth)
                         .fillMaxHeight()
-                        .graphicsLayer {
-                            alpha = if (paneFocus == EmulatorProfilesPaneFocus.CONSOLES) 1f else 0.78f
+                        .clip(railCurveShape)
+                        .background(railSurfaceBrush)
+                        .drawWithContent {
+                            drawContent()
+                            drawRightCurvedHighlight(
+                                curveDepthPx = 14.dp.toPx(),
+                                color = accent.copy(alpha = 0.42f + 0.46f * railEdgeFocus),
+                                strokeWidthPx = (1.1.dp + 0.75.dp * railEdgeFocus).toPx()
+                            )
                         }
-                        .padding(end = 6.dp)
                         .testTag("emulator_consoles_pane")
                 ) {
                     LazyColumn(
-                        state = consoleListState,
+                        state = railListState,
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(top = 2.dp, bottom = 28.dp, end = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        contentPadding = PaddingValues(top = 4.dp, bottom = 48.dp, end = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        itemsIndexed(rows, key = { _, assignment -> assignment.consoleId }) { idx, assignment ->
-                            val isSelectedConsole = idx == safeConsoleIdx
-                            val isConsoleFocused = isSelectedConsole && paneFocus == EmulatorProfilesPaneFocus.CONSOLES
-                            val statusTint = if (assignment.isInstalled) LauncherColors.StatusGreen else LauncherColors.AccentAmber
-                            val consoleAccent = ConsolePlatformPalette.forConsoleId(assignment.consoleId).primaryAccent
-                            val rowShape = RoundedCornerShape(10.dp)
-
-                            val bgBrush = when {
-                                isConsoleFocused -> Brush.horizontalGradient(
-                                    colors = listOf(
-                                        accent.copy(alpha = 0.28f),
-                                        accent.copy(alpha = 0.10f),
-                                        Color.Transparent
-                                    )
-                                )
-                                isSelectedConsole -> Brush.horizontalGradient(
-                                    colors = listOf(
-                                        accent.copy(alpha = 0.14f),
-                                        Color.Transparent
-                                    )
-                                )
-                                else -> Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
-                            }
-
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 50.dp)
-                                    .clip(rowShape)
-                                    .background(bgBrush)
-                                    .border(
-                                        width = if (isConsoleFocused) 1.5.dp else if (isSelectedConsole) 1.dp else 0.dp,
-                                        color = when {
-                                            isConsoleFocused -> accent
-                                            isSelectedConsole -> accent.copy(alpha = 0.42f)
-                                            else -> Color.Transparent
-                                        },
-                                        shape = rowShape
-                                    )
-                                    .consoleClickable { onFocusConsole(idx, true) }
-                                    .padding(horizontal = 10.dp, vertical = 7.dp)
-                                    .testTag("emulator_profile_row_${assignment.consoleId}"),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                ConsoleHardwareEmblem(
-                                    consoleId = assignment.consoleId,
-                                    primaryAccent = consoleAccent,
-                                    modifier = Modifier.size(28.dp)
-                                )
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                                ) {
-                                    Text(
-                                        text = assignment.consoleName,
-                                        style = MaterialTheme.typography.titleSmall.copy(
-                                            fontFamily = CollectorDisplayFontFamily,
-                                            fontSize = 13.5.sp,
-                                            fontWeight = if (isSelectedConsole) FontWeight.Bold else FontWeight.SemiBold
-                                        ),
-                                        color = if (isSelectedConsole) LauncherColors.TextPrimary else LauncherColors.TextPrimary.copy(alpha = 0.86f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(6.dp)
-                                                .clip(CircleShape)
-                                                .background(statusTint)
-                                        )
-                                        Text(
-                                            text = assignment.selectedEmulatorName,
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontFamily = CollectorHudMonoFontFamily,
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.SemiBold
-                                            ),
-                                            color = statusTint,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
+                        itemsIndexed(
+                            railEntries,
+                            key = { _, entry ->
+                                when (entry) {
+                                    is EmulatorRailEntry.BrandHeader -> "brand_${entry.brand.name}"
+                                    is EmulatorRailEntry.ConsoleItem -> "console_${entry.assignment.consoleId}"
                                 }
+                            }
+                        ) { idx, entry ->
+                            val focused = idx == safeRailIdx && paneFocus == EmulatorProfilesPaneFocus.CONSOLES
+                            when (entry) {
+                                is EmulatorRailEntry.BrandHeader -> EmulatorBrandRailRow(
+                                    entry = entry,
+                                    focused = focused,
+                                    condensed = coresActive,
+                                    containsSelection = selectedAssignment != null &&
+                                        EmulatorBrandGroup.forConsole(selectedAssignment.consoleId, selectedAssignment.manufacturer) == entry.brand,
+                                    accent = accent,
+                                    onClick = {
+                                        if (coresActive) actions.onExpandRail() else actions.onToggleBrand(entry.brand)
+                                    }
+                                )
+                                is EmulatorRailEntry.ConsoleItem -> EmulatorConsoleRailRow(
+                                    entry = entry,
+                                    focused = focused,
+                                    selected = entry.flatConsoleIndex == safeConsoleIdx,
+                                    condensed = coresActive,
+                                    accent = accent,
+                                    onClick = {
+                                        if (coresActive && entry.flatConsoleIndex == safeConsoleIdx) {
+                                            actions.onExpandRail()
+                                        } else {
+                                            onFocusConsole(entry.flatConsoleIndex, true)
+                                        }
+                                    }
+                                )
                             }
                         }
                     }
-                    ConsoleLazyColumnScrollbar(
-                        state = consoleListState,
-                        accentColor = accent,
-                        modifier = Modifier.align(Alignment.CenterEnd)
-                    )
                 }
 
-                // Crisp 2dp Solid Dividing Edge matching Settings
-                Box(
-                    modifier = Modifier
-                        .width(2.dp)
-                        .fillMaxHeight()
-                        .background(dividerColor)
-                )
-
-                // RIGHT PANE: Two Clear Sections (EMULATORS + RETROARCH CORES) + Choose Another App
+                // RIGHT: emulator + RetroArch core cards
                 Column(
                     modifier = Modifier
-                        .weight(0.64f)
+                        .weight(1f)
                         .fillMaxHeight()
+                        .graphicsLayer { alpha = rightPaneAlpha }
                         .padding(start = 14.dp)
                         .testTag("emulator_cores_pane"),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -457,6 +403,10 @@ fun EmulatorProfilesFullScreenPage(
                         val standalone = selectedAssignment.standaloneOptions
                         val retroArchCores = selectedAssignment.retroArchCoreOptions
                         val pickAppFlatIndex = selectedAssignment.availableOptions.size
+                        val focusedOption = selectedAssignment.availableOptions.getOrNull(focusedCoreIndex)
+                        val focusedSubActions = resolveEmulatorCardSubActions(focusedOption, retroArchInstalled)
+                        val focusedSubAction = focusedSubActions[cardSubActionIndex.coerceIn(0, focusedSubActions.lastIndex)]
+                        val coresFocused = paneFocus == EmulatorProfilesPaneFocus.CORES
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -501,10 +451,9 @@ fun EmulatorProfilesFullScreenPage(
                             LazyColumn(
                                 state = detailListState,
                                 modifier = Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(top = 2.dp, bottom = 28.dp, end = 14.dp),
+                                contentPadding = PaddingValues(top = 2.dp, bottom = 48.dp, end = 14.dp),
                                 verticalArrangement = Arrangement.spacedBy(7.dp)
                             ) {
-                                // Section 1: EMULATORS (Standalone + Picked Device Apps)
                                 if (standalone.isNotEmpty()) {
                                     item(key = "section_emulators") {
                                         EmulatorSectionHeader(
@@ -513,32 +462,25 @@ fun EmulatorProfilesFullScreenPage(
                                             accent = accent
                                         )
                                     }
-                                    itemsIndexed(
-                                        standalone,
-                                        key = { _, opt -> opt.profileId }
-                                    ) { localIdx, option ->
-                                        val isDefault = option.profileId == selectedAssignment.selectedProfileId
-                                        val isFocused = paneFocus == EmulatorProfilesPaneFocus.CORES && localIdx == focusedCoreIndex
+                                    itemsIndexed(standalone, key = { _, opt -> opt.profileId }) { localIdx, option ->
+                                        val isFocused = coresFocused && localIdx == focusedCoreIndex
                                         EmulatorOptionCard(
                                             option = option,
-                                            isDefault = isDefault,
+                                            isDefault = option.profileId == selectedAssignment.selectedProfileId,
                                             focused = isFocused,
+                                            focusedSubAction = if (isFocused) focusedSubAction else null,
+                                            retroArchInstalled = retroArchInstalled,
                                             accent = accent,
                                             isOled = isOled,
                                             isObtainiumInstalled = isObtainiumInstalled,
-                                            onSelect = {
-                                                onSelectEmulatorProfile(selectedAssignment.consoleId, option.profileId)
-                                            },
+                                            onSelect = { onSelectEmulatorProfile(selectedAssignment.consoleId, option.profileId) },
                                             onGet = { onGetEmulator(option) },
-                                            onRemove = {
-                                                onRemoveCustomEmulator(selectedAssignment.consoleId, option.profileId)
-                                            },
+                                            onRemove = { onRemoveCustomEmulator(selectedAssignment.consoleId, option.profileId) },
                                             onCycleScreen = { onCycleEmulatorScreen(option.profileId) }
                                         )
                                     }
                                 }
 
-                                // Section 2: RETROARCH CORES (Deduplicated single-entry cores)
                                 if (retroArchCores.isNotEmpty()) {
                                     item(key = "section_retroarch") {
                                         RetroArchSectionHeader(
@@ -546,26 +488,23 @@ fun EmulatorProfilesFullScreenPage(
                                             coreCount = retroArchCores.size,
                                             isObtainiumInstalled = isObtainiumInstalled,
                                             accent = accent,
+                                            showGlyph = coresFocused && focusedOption?.isRetroArchCore == true,
                                             onGetRetroArch = onGetRetroArch
                                         )
                                     }
-                                    itemsIndexed(
-                                        retroArchCores,
-                                        key = { _, opt -> opt.profileId }
-                                    ) { localIdx, option ->
+                                    itemsIndexed(retroArchCores, key = { _, opt -> opt.profileId }) { localIdx, option ->
                                         val flatIdx = standalone.size + localIdx
-                                        val isDefault = option.profileId == selectedAssignment.selectedProfileId
-                                        val isFocused = paneFocus == EmulatorProfilesPaneFocus.CORES && flatIdx == focusedCoreIndex
+                                        val isFocused = coresFocused && flatIdx == focusedCoreIndex
                                         EmulatorOptionCard(
                                             option = option,
-                                            isDefault = isDefault,
+                                            isDefault = option.profileId == selectedAssignment.selectedProfileId,
                                             focused = isFocused,
+                                            focusedSubAction = if (isFocused) focusedSubAction else null,
+                                            retroArchInstalled = retroArchInstalled,
                                             accent = accent,
                                             isOled = isOled,
                                             isObtainiumInstalled = isObtainiumInstalled,
-                                            onSelect = {
-                                                onSelectEmulatorProfile(selectedAssignment.consoleId, option.profileId)
-                                            },
+                                            onSelect = { onSelectEmulatorProfile(selectedAssignment.consoleId, option.profileId) },
                                             onGet = onGetRetroArch,
                                             onRemove = {},
                                             onCycleScreen = { onCycleEmulatorScreen(option.profileId) }
@@ -573,12 +512,9 @@ fun EmulatorProfilesFullScreenPage(
                                     }
                                 }
 
-                                // Bottom Alternative Row: Choose Another App on Device…
                                 item(key = "section_choose_other_app") {
-                                    val isFocused = paneFocus == EmulatorProfilesPaneFocus.CORES &&
-                                        focusedCoreIndex == pickAppFlatIndex
                                     ChooseOtherAppRow(
-                                        focused = isFocused,
+                                        focused = coresFocused && focusedCoreIndex == pickAppFlatIndex,
                                         accent = accent,
                                         isOled = isOled,
                                         onClick = { onOpenChooseOtherApp(selectedAssignment.consoleId) }
@@ -595,6 +531,272 @@ fun EmulatorProfilesFullScreenPage(
                 }
             }
         }
+    }
+}
+
+private fun emulatorRailFocusBrush(highlightAlpha: Float, accent: Color): Brush =
+    if (highlightAlpha > 0.01f) {
+        Brush.horizontalGradient(
+            colorStops = arrayOf(
+                0.0f to accent.copy(alpha = 0.30f * highlightAlpha),
+                0.55f to accent.copy(alpha = 0.10f * highlightAlpha),
+                1.0f to Color.Transparent
+            )
+        )
+    } else {
+        Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
+    }
+
+@Composable
+private fun EmulatorBrandRailRow(
+    entry: EmulatorRailEntry.BrandHeader,
+    focused: Boolean,
+    condensed: Boolean,
+    containsSelection: Boolean,
+    accent: Color,
+    onClick: () -> Unit
+) {
+    val highlightAlpha by animateFloatAsState(
+        targetValue = when {
+            focused -> 1f
+            condensed && containsSelection -> 0.72f
+            entry.isExpanded -> 0.38f
+            else -> 0f
+        },
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        label = "emulatorBrandHighlight_${entry.brand.name}"
+    )
+    val statusColor = if (entry.installedCount > 0) LauncherColors.StatusGreen else LauncherColors.AccentAmber
+    val brandAccent = ConsolePlatformPalette.forConsoleId(entry.representativeConsoleId).primaryAccent
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 44.dp)
+            .background(emulatorRailFocusBrush(highlightAlpha, accent))
+            .consoleClickable(onClick = onClick)
+            .testTag("emulator_brand_${entry.brand.name.lowercase()}"),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        if (highlightAlpha > 0.02f) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .width(3.dp)
+                    .height(22.dp)
+                    .clip(RoundedCornerShape(topEnd = 3.dp, bottomEnd = 3.dp))
+                    .background(accent.copy(alpha = 0.95f * highlightAlpha))
+            )
+        }
+        if (condensed) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = entry.brand.shortCode,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = CollectorHudMonoFontFamily,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 0.6.sp
+                    ),
+                    color = if (containsSelection) Color.White else LauncherColors.TextSecondary.copy(alpha = 0.7f),
+                    maxLines = 1
+                )
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 14.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = if (entry.isExpanded) Icons.Rounded.ExpandMore else Icons.Rounded.ChevronRight,
+                    contentDescription = if (entry.isExpanded) "Collapse ${entry.brand.label}" else "Expand ${entry.brand.label}",
+                    tint = if (focused) Color.White else LauncherColors.TextSecondary.copy(alpha = 0.72f),
+                    modifier = Modifier.size(18.dp)
+                )
+                ConsoleHardwareEmblem(
+                    consoleId = entry.representativeConsoleId,
+                    primaryAccent = brandAccent,
+                    modifier = Modifier.size(24.dp)
+                )
+                Text(
+                    text = entry.brand.label,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontFamily = CollectorDisplayFontFamily,
+                        fontSize = if (focused) 15.sp else 14.sp,
+                        fontWeight = if (focused || entry.isExpanded) FontWeight.ExtraBold else FontWeight.SemiBold
+                    ),
+                    color = if (focused || entry.isExpanded) Color.White else LauncherColors.TextPrimary.copy(alpha = 0.84f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (focused) {
+                    ControllerGlyph(button = "A", scale = 0.5f)
+                }
+                SmallTagBadge(text = "${entry.installedCount}/${entry.consoleCount}", color = statusColor)
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmulatorConsoleRailRow(
+    entry: EmulatorRailEntry.ConsoleItem,
+    focused: Boolean,
+    selected: Boolean,
+    condensed: Boolean,
+    accent: Color,
+    onClick: () -> Unit
+) {
+    val assignment = entry.assignment
+    val highlightAlpha by animateFloatAsState(
+        targetValue = when {
+            focused -> 1f
+            selected && condensed -> 0.9f
+            selected -> 0.42f
+            else -> 0f
+        },
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        label = "emulatorConsoleHighlight_${assignment.consoleId}"
+    )
+    val statusTint = if (assignment.isInstalled) LauncherColors.StatusGreen else LauncherColors.AccentAmber
+    val consoleAccent = ConsolePlatformPalette.forConsoleId(assignment.consoleId).primaryAccent
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = if (condensed) 40.dp else 46.dp)
+            .background(emulatorRailFocusBrush(highlightAlpha, accent))
+            .consoleClickable(onClick = onClick)
+            .testTag("emulator_profile_row_${assignment.consoleId}"),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        if (highlightAlpha > 0.02f) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .width(3.dp)
+                    .height(18.dp)
+                    .clip(RoundedCornerShape(topEnd = 3.dp, bottomEnd = 3.dp))
+                    .background(accent.copy(alpha = 0.95f * highlightAlpha))
+            )
+        }
+        if (condensed) {
+            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                ConsoleHardwareEmblem(
+                    consoleId = assignment.consoleId,
+                    primaryAccent = consoleAccent,
+                    modifier = Modifier
+                        .size(if (selected) 28.dp else 22.dp)
+                        .graphicsLayer { alpha = if (selected) 1f else 0.55f }
+                )
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 34.dp, end = 10.dp, top = 5.dp, bottom = 5.dp),
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ConsoleHardwareEmblem(
+                    consoleId = assignment.consoleId,
+                    primaryAccent = consoleAccent,
+                    modifier = Modifier.size(24.dp)
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(1.dp)
+                ) {
+                    Text(
+                        text = assignment.consoleName,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontFamily = CollectorDisplayFontFamily,
+                            fontSize = 13.sp,
+                            fontWeight = if (focused || selected) FontWeight.Bold else FontWeight.SemiBold
+                        ),
+                        color = if (focused || selected) Color.White else LauncherColors.TextPrimary.copy(alpha = 0.84f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(statusTint)
+                        )
+                        Text(
+                            text = assignment.selectedEmulatorName,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = CollectorHudMonoFontFamily,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = statusTint,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                if (focused) {
+                    ControllerGlyph(button = "A", scale = 0.5f)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmulatorHeaderActionButton(
+    label: String,
+    glyph: String,
+    focused: Boolean,
+    accent: Color,
+    darkBoxFill: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    leading: (@Composable () -> Unit)? = null
+) {
+    val shape = ConsolePlateShapes.Control
+    Row(
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .heightIn(min = 38.dp)
+            .clip(shape)
+            .background(if (focused) accent.copy(alpha = 0.22f) else darkBoxFill)
+            .border(
+                width = if (focused) 2.dp else 1.dp,
+                color = if (focused) Color.White else accent.copy(alpha = 0.42f),
+                shape = shape
+            )
+            .consoleClickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 9.dp, vertical = 5.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ControllerGlyph(button = glyph, scale = 0.52f)
+        leading?.invoke()
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontFamily = CollectorDisplayFontFamily,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold
+            ),
+            color = LauncherColors.TextPrimary,
+            maxLines = 1
+        )
     }
 }
 
@@ -622,8 +824,10 @@ private fun computeDetailLazyIndex(
 @Composable
 private fun OptimizePresetTogglePill(
     label: String,
+    glyph: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     active: Boolean,
+    focused: Boolean,
     activeColor: Color,
     darkBoxFill: Color,
     onClick: () -> Unit,
@@ -638,15 +842,20 @@ private fun OptimizePresetTogglePill(
             .clip(shape)
             .background(if (active) activeColor else darkBoxFill)
             .border(
-                width = if (active) 1.5.dp else 1.dp,
-                color = if (active) activeColor else LauncherColors.TextPrimary.copy(alpha = 0.22f),
+                width = if (focused) 2.dp else if (active) 1.5.dp else 1.dp,
+                color = when {
+                    focused -> Color.White
+                    active -> activeColor
+                    else -> LauncherColors.TextPrimary.copy(alpha = 0.22f)
+                },
                 shape = shape
             )
             .consoleClickable(onClick = onClick)
-            .padding(horizontal = 11.dp, vertical = 6.dp),
+            .padding(horizontal = 9.dp, vertical = 5.dp),
         horizontalArrangement = Arrangement.spacedBy(5.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        ControllerGlyph(button = glyph, scale = 0.52f)
         Icon(
             imageVector = icon,
             contentDescription = null,
@@ -706,6 +915,7 @@ private fun RetroArchSectionHeader(
     coreCount: Int,
     isObtainiumInstalled: Boolean,
     accent: Color,
+    showGlyph: Boolean = false,
     onGetRetroArch: () -> Unit
 ) {
     Row(
@@ -759,6 +969,7 @@ private fun RetroArchSectionHeader(
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                if (showGlyph) ControllerGlyph(button = "Y", scale = 0.48f)
                 Icon(
                     imageVector = Icons.Rounded.CloudDownload,
                     contentDescription = "Get RetroArch",
@@ -790,8 +1001,12 @@ private fun EmulatorOptionCard(
     onSelect: () -> Unit,
     onGet: () -> Unit,
     onRemove: () -> Unit,
-    onCycleScreen: () -> Unit = {}
+    onCycleScreen: () -> Unit = {},
+    focusedSubAction: EmulatorCardSubAction? = null,
+    retroArchInstalled: Boolean = true
 ) {
+    val mainFocused = focused && (focusedSubAction == null || focusedSubAction == EmulatorCardSubAction.MAIN)
+    fun ringWidth(action: EmulatorCardSubAction) = if (focused && focusedSubAction == action) 2.dp else 1.dp
     val theme = LocalConsoleTheme.current
     val cardShape = RoundedCornerShape(11.dp)
     val statusColor = if (option.isInstalled) LauncherColors.StatusGreen else LauncherColors.AccentAmber
@@ -811,7 +1026,8 @@ private fun EmulatorOptionCard(
         else -> if (isOled) Color(0xFF06080C) else theme.backgroundElevated.copy(alpha = 0.68f)
     }
     val borderColor = when {
-        focused -> accent
+        mainFocused -> accent
+        focused -> accent.copy(alpha = 0.55f)
         isDefault -> LauncherColors.AccentAmber.copy(alpha = 0.65f)
         else -> LauncherColors.TextPrimary.copy(alpha = 0.14f)
     }
@@ -841,6 +1057,9 @@ private fun EmulatorOptionCard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                if (mainFocused) {
+                    ControllerGlyph(button = "A", scale = 0.5f)
+                }
                 if (isDefault) {
                     Icon(
                         imageVector = Icons.Rounded.Star,
@@ -922,11 +1141,20 @@ private fun EmulatorOptionCard(
                 modifier = Modifier
                     .clip(RoundedCornerShape(6.dp))
                     .background(screenColor.copy(alpha = 0.14f))
-                    .border(1.dp, screenColor.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
+                    .border(
+                        ringWidth(EmulatorCardSubAction.SCREEN),
+                        if (focused && focusedSubAction == EmulatorCardSubAction.SCREEN) Color.White else screenColor.copy(alpha = 0.55f),
+                        RoundedCornerShape(6.dp)
+                    )
                     .consoleClickable(onClick = onCycleScreen)
-                    .padding(horizontal = 7.dp, vertical = 4.dp)
+                    .padding(horizontal = 6.dp, vertical = 3.dp)
                     .testTag("emulator_screen_badge_${option.profileId}")
             ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                if (focused) ControllerGlyph(button = "X", scale = 0.46f)
                 Text(
                     text = "SCR: $screenLabel",
                     style = MaterialTheme.typography.labelSmall.copy(
@@ -937,6 +1165,7 @@ private fun EmulatorOptionCard(
                     color = screenColor,
                     maxLines = 1
                 )
+                }
             }
 
             if (option.isCustom) {
@@ -946,8 +1175,8 @@ private fun EmulatorOptionCard(
                         .clip(RoundedCornerShape(8.dp))
                         .background(LauncherColors.StatusRed.copy(alpha = 0.14f))
                         .border(
-                            width = 1.dp,
-                            color = LauncherColors.StatusRed.copy(alpha = 0.72f),
+                            width = ringWidth(EmulatorCardSubAction.REMOVE),
+                            color = if (focused && focusedSubAction == EmulatorCardSubAction.REMOVE) Color.White else LauncherColors.StatusRed.copy(alpha = 0.72f),
                             shape = RoundedCornerShape(8.dp)
                         )
                         .consoleClickable(onClick = onRemove)
@@ -956,6 +1185,7 @@ private fun EmulatorOptionCard(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    if (focused) ControllerGlyph(button = "LT", scale = 0.46f)
                     Icon(
                         imageVector = Icons.Rounded.DeleteOutline,
                         contentDescription = "Remove ${option.displayName}",
@@ -979,8 +1209,8 @@ private fun EmulatorOptionCard(
                         .clip(RoundedCornerShape(8.dp))
                         .background(LauncherColors.FocusCyan.copy(alpha = 0.16f))
                         .border(
-                            width = 1.dp,
-                            color = LauncherColors.FocusCyan.copy(alpha = 0.72f),
+                            width = ringWidth(EmulatorCardSubAction.GET),
+                            color = if (focused && focusedSubAction == EmulatorCardSubAction.GET) Color.White else LauncherColors.FocusCyan.copy(alpha = 0.72f),
                             shape = RoundedCornerShape(8.dp)
                         )
                         .consoleClickable(onClick = onGet)
@@ -989,6 +1219,7 @@ private fun EmulatorOptionCard(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    if (focused) ControllerGlyph(button = "Y", scale = 0.46f)
                     Icon(
                         imageVector = if (isObtainiumInstalled) Icons.Rounded.CloudDownload else Icons.Rounded.OpenInNew,
                         contentDescription = "Get ${option.displayName}",
@@ -1003,6 +1234,35 @@ private fun EmulatorOptionCard(
                             fontWeight = FontWeight.ExtraBold
                         ),
                         color = LauncherColors.FocusCyan
+                    )
+                }
+            } else if (!option.isInstalled && option.isRetroArchCore && !retroArchInstalled) {
+                val raFocused = focused && focusedSubAction == EmulatorCardSubAction.GET_RETROARCH
+                Row(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(LauncherColors.AccentAmber.copy(alpha = 0.16f))
+                        .border(
+                            width = if (raFocused) 2.dp else 1.dp,
+                            color = if (raFocused) Color.White else LauncherColors.AccentAmber.copy(alpha = 0.72f),
+                            shape = RoundedCornerShape(8.dp)
+                        )
+                        .consoleClickable(onClick = onGet)
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .testTag("emulator_get_retroarch_${option.profileId}"),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (focused) ControllerGlyph(button = "Y", scale = 0.46f)
+                    Text(
+                        text = "Get RetroArch",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = CollectorDisplayFontFamily,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        ),
+                        color = LauncherColors.AccentAmber
                     )
                 }
             }
@@ -1128,14 +1388,20 @@ private fun ChooseOtherAppRow(
                 overflow = TextOverflow.Ellipsis
             )
         }
-        Text(
-            text = "Browse",
-            style = MaterialTheme.typography.labelMedium.copy(
-                fontFamily = CollectorDisplayFontFamily,
-                fontWeight = FontWeight.ExtraBold
-            ),
-            color = accent
-        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (focused) ControllerGlyph(button = "A", scale = 0.5f)
+            Text(
+                text = "Browse",
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontFamily = CollectorDisplayFontFamily,
+                    fontWeight = FontWeight.ExtraBold
+                ),
+                color = accent
+            )
+        }
     }
 }
 

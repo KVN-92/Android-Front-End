@@ -34,6 +34,29 @@ object RetroArchLaunchRetryPolicy {
         isHostResumedAfterSettle
 }
 
+/**
+ * Many standalone emulators (WatermelonDS/melonDS, Dolphin, PPSSPP, AetherSX2/NetherSX2, RetroArch…)
+ * keep a single native emulation core alive per process. When the user backs out to the launcher the
+ * emulator process stays cached, and the next ROM intent either lands in `onNewIntent` (ignored) or
+ * races the old activity's native teardown, so the new game never boots. The launcher therefore
+ * recycles the cached emulator process before handing it a *different* ROM.
+ */
+object EmulatorProcessRecyclePolicy {
+    /** Delay that lets ActivityManager finish tearing down the cached process before relaunching. */
+    const val SETTLE_DELAY_MS = 350L
+
+    fun shouldRecycle(
+        targetPackage: String,
+        hostPackage: String,
+        previousRomForPackage: String?,
+        nextRom: String
+    ): Boolean {
+        if (targetPackage.isBlank() || targetPackage == hostPackage) return false
+        // Re-launching the exact same ROM keeps the emulator alive so it can resume where supported.
+        return previousRomForPackage != nextRom
+    }
+}
+
 private const val ACTION_MAIN_INTENT = "android.intent.action.MAIN"
 private const val ACTION_VIEW_INTENT = "android.intent.action.VIEW"
 private const val ACTION_TECH_DISCOVERED = "android.nfc.action.TECH_DISCOVERED"
@@ -613,6 +636,26 @@ class EmulatorLauncher(
     private val packageManager = context.packageManager
     private val installedPackageCache = ConcurrentHashMap<String, Boolean>()
     private val hostPauseEpoch = AtomicInteger(0)
+    private val lastRomByPackage = ConcurrentHashMap<String, String>()
+
+    /**
+     * Kills the cached (backgrounded) process of [packageName] so the next ROM intent cold-starts the
+     * emulator instead of being swallowed by a stale activity / native core. Only works while the
+     * emulator is not in the foreground, which is always the case when launching from the launcher.
+     */
+    private suspend fun recycleEmulatorProcessIfNeeded(packageName: String, nextRom: String) {
+        val previous = lastRomByPackage[packageName]
+        if (!EmulatorProcessRecyclePolicy.shouldRecycle(packageName, context.packageName, previous, nextRom)) return
+        val killed = withContext(Dispatchers.IO) {
+            runCatching {
+                val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+                am?.killBackgroundProcesses(packageName)
+                am != null
+            }.onFailure { Log.w(TAG, "Unable to recycle $packageName before launch", it) }
+                .getOrDefault(false)
+        }
+        if (killed) delay(EmulatorProcessRecyclePolicy.SETTLE_DELAY_MS)
+    }
 
     @Volatile
     var isLaunchHandoffInFlight: Boolean = false
@@ -665,6 +708,7 @@ class EmulatorLauncher(
     }
 
     fun openEmulatorAppDirectly(packageName: String, targetDisplayId: Int? = null): Boolean {
+        lastRomByPackage.remove(packageName)
         val openAppIntent = runCatching {
             packageManager.getLaunchIntentForPackage(packageName)
         }.getOrNull()?.apply {
@@ -814,6 +858,7 @@ class EmulatorLauncher(
         val attemptDiagnostics = mutableListOf<String>()
         isLaunchHandoffInFlight = true
         try {
+            recycleEmulatorProcessIfNeeded(installedProfile.packageName, romUriString)
             for ((candidateLabel, intent) in candidates) {
                 val targetPackage = intent.component?.packageName
                     ?: intent.`package`
@@ -866,6 +911,10 @@ class EmulatorLauncher(
                                 }
                             }
                         }
+                    }
+                    lastRomByPackage[installedProfile.packageName] = romUriString
+                    if (targetPackage != installedProfile.packageName) {
+                        lastRomByPackage[targetPackage] = romUriString
                     }
                     return EmulatorLaunchResult.Launched(
                         emulatorName = launchLabel,

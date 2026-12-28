@@ -6,8 +6,154 @@ import com.kvn92.androidfrontend.core.input.ControllerCommand
  * Active pane on the master-detail Emulator Profiles full-screen page.
  */
 enum class EmulatorProfilesPaneFocus {
+    HEADER,
     CONSOLES,
     CORES
+}
+
+/** Last focusable index in the Emulator Profiles header (RA, Perf, Refresh Pack, Back). */
+const val EMULATOR_HEADER_LAST_INDEX = 3
+
+/**
+ * Focusable action slots on the highlighted right-pane card in Emulator Profiles.
+ */
+enum class EmulatorCardSubAction {
+    MAIN,
+    SCREEN,
+    REMOVE,
+    GET,
+    GET_RETROARCH
+}
+
+/**
+ * Clean 9-brand folder grouping for the Emulator Profiles single-accordion left rail.
+ */
+enum class EmulatorBrandGroup(
+    val label: String,
+    val shortCode: String
+) {
+    NINTENDO("Nintendo", "NIN"),
+    SONY("Sony", "SNY"),
+    MICROSOFT("Microsoft", "MS"),
+    SEGA("Sega", "SEG"),
+    ATARI("Atari", "ATR"),
+    SNK("SNK", "SNK"),
+    NEC_BANDAI("NEC & Bandai", "NEC"),
+    ARCADE_CLASSIC("Arcade & Classic", "ARC"),
+    PC_COMPUTERS("PC & Computers", "PC");
+
+    companion object {
+        fun forConsole(consoleId: String, manufacturer: String = ""): EmulatorBrandGroup {
+            val cid = consoleId.trim().lowercase().removePrefix("romm_")
+            when (cid) {
+                "nes", "snes", "n64", "gc", "wii", "wiiu", "switch", "switch2",
+                "gb", "gbc", "gba", "nds", "dsi", "3ds", "fds", "virtualboy", "pokemini" ->
+                    return NINTENDO
+                "psx", "ps1", "ps2", "psp", "psvita", "ps3" ->
+                    return SONY
+                "xbox", "xbox360" ->
+                    return MICROSOFT
+                "sms", "genesis", "saturn", "dreamcast", "gamegear", "segacd", "sega32x", "sg1000" ->
+                    return SEGA
+                "atari2600", "atari5200", "atari7800", "atarilynx", "atarijaguar" ->
+                    return ATARI
+                "neogeo", "neogeocd", "ngp", "ngpc" ->
+                    return SNK
+                "pcengine", "pcenginecd", "wonderswan", "wonderswancolor" ->
+                    return NEC_BANDAI
+                "msx", "c64", "amiga", "dos", "windows", "scummvm" ->
+                    return PC_COMPUTERS
+                "arcade", "colecovision", "intellivision", "3do", "pico8" ->
+                    return ARCADE_CLASSIC
+            }
+            val m = manufacturer.trim().lowercase()
+            return when {
+                "nintendo" in m -> NINTENDO
+                "sony" in m -> SONY
+                "ascii" in m || "commodore" in m || "scummvm" in m || m == "pc" -> PC_COMPUTERS
+                "microsoft" in m -> MICROSOFT
+                "sega" in m -> SEGA
+                "atari" in m -> ATARI
+                "snk" in m -> SNK
+                "nec" in m || "bandai" in m -> NEC_BANDAI
+                else -> ARCADE_CLASSIC
+            }
+        }
+    }
+}
+
+sealed interface EmulatorRailEntry {
+    data class BrandHeader(
+        val brand: EmulatorBrandGroup,
+        val consoleCount: Int,
+        val installedCount: Int,
+        val isExpanded: Boolean,
+        val representativeConsoleId: String
+    ) : EmulatorRailEntry
+
+    data class ConsoleItem(
+        val brand: EmulatorBrandGroup,
+        val flatConsoleIndex: Int,
+        val assignment: ConsoleEmulatorAssignment
+    ) : EmulatorRailEntry
+}
+
+fun buildEmulatorRailEntries(
+    rows: List<ConsoleEmulatorAssignment>,
+    expandedBrand: EmulatorBrandGroup?
+): List<EmulatorRailEntry> {
+    if (rows.isEmpty()) return emptyList()
+    val grouped = LinkedHashMap<EmulatorBrandGroup, MutableList<Pair<Int, ConsoleEmulatorAssignment>>>()
+    rows.forEachIndexed { idx, row ->
+        val brand = EmulatorBrandGroup.forConsole(row.consoleId, row.manufacturer)
+        grouped.getOrPut(brand) { mutableListOf() }.add(idx to row)
+    }
+    return buildList {
+        for (brand in EmulatorBrandGroup.entries) {
+            val items = grouped[brand] ?: continue
+            val isExpanded = brand == expandedBrand
+            add(
+                EmulatorRailEntry.BrandHeader(
+                    brand = brand,
+                    consoleCount = items.size,
+                    installedCount = items.count { it.second.isInstalled },
+                    isExpanded = isExpanded,
+                    representativeConsoleId = items.first().second.consoleId
+                )
+            )
+            if (isExpanded) {
+                items.forEach { (flatIdx, row) ->
+                    add(
+                        EmulatorRailEntry.ConsoleItem(
+                            brand = brand,
+                            flatConsoleIndex = flatIdx,
+                            assignment = row
+                        )
+                    )
+                }
+            }
+        }
+    }
+}
+
+fun resolveEmulatorCardSubActions(
+    option: EmulatorOptionUi?,
+    isRetroArchInstalled: Boolean
+): List<EmulatorCardSubAction> {
+    if (option == null) return listOf(EmulatorCardSubAction.MAIN)
+    return buildList {
+        add(EmulatorCardSubAction.MAIN)
+        add(EmulatorCardSubAction.SCREEN)
+        if (option.isCustom) {
+            add(EmulatorCardSubAction.REMOVE)
+        } else if (!option.isInstalled) {
+            if (option.isRetroArchCore && !isRetroArchInstalled) {
+                add(EmulatorCardSubAction.GET_RETROARCH)
+            } else if (!option.isRetroArchCore && !option.downloadUrl.isNullOrBlank()) {
+                add(EmulatorCardSubAction.GET)
+            }
+        }
+    }
 }
 
 /**

@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+## [v0.1.0-alpha.43] - 2026-12-28
+
+### Added
+- **Brand-accordion Emulator Profiles:** **Settings → Emulators** now mirrors the Settings layout. Consoles are grouped into 9 brands (Nintendo, Sony, Microsoft, Sega, …); `A` expands a brand, `A` on a console moves to the right-hand cores pane and condenses the curved left rail, and only `B` steps back up the hierarchy. D-pad Up reaches the header (**Optimize RetroArch** `LB`, **Optimize Performance** `RB`, **Refresh Pack** `RT`, **Back** `B`). Inside a core card, Left/Right moves between **Set Default**, **SCR** (`X`) and **Remove** (`LT`) / **Get** (`Y`). Every button shows its controller glyph inline, and the idle bottom glyph bar now appears on this page.
+  ![Brand-accordion Emulator Profiles with inline shortcut glyphs](docs/changelog/feature-emulator-brand-profiles.webp)
+- **Keyboard text shortcuts & Clipboard Tray:** Long-press the keyboard preview box to get **Select All / Copy / Cut / Paste**. A new **Clips** key (after **Paste**) and a badge button on the preview bar open a 2-column Clipboard Tray: D-pad to move, `A` pastes and returns to the keys, `Y` pins, `X` deletes, `B` goes back. Keeps the 25 most recent clips plus all pinned ones across restarts, and never saves text from password or other secret fields.
+  ![Keyboard long-press shortcuts and Clipboard Tray](docs/changelog/feature-keyboard-clipboard.webp)
+
+### Changed
+- **Unified menu typography:** The Blades menu, the Downloads left pane and the Settings left pane now share one text style: Space Grotesk at 17sp that grows to 19sp on the focused row, matching weights (Medium → Bold for the current page → ExtraBold when focused), 20 → 24dp icons and the same 10sp mono status badges.
+  ![Unified menu typography across Blades, Downloads and Settings](docs/changelog/design-unified-menu-typography.webp)
+
+### Fixed
+- **Switching ROMs in the same emulator:** Backing out of WatermelonDS/melonDS (or Dolphin, PPSSPP, RetroArch and other standalone emulators) and picking a different game now cold-restarts the cached emulator so the new ROM actually boots instead of staying stuck on the old one or a blank screen. Re-launching the same game still resumes normally.
+
 ## [v0.1.0-alpha.42] - 2026-12-27
 
 ### Added

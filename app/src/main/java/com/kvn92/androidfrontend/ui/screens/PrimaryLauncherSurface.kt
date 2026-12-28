@@ -135,6 +135,9 @@ import com.kvn92.androidfrontend.viewmodel.DownloadsPaneFocus
 import com.kvn92.androidfrontend.viewmodel.DownloadsUiState
 import com.kvn92.androidfrontend.viewmodel.EmulatorFilterTab
 import com.kvn92.androidfrontend.viewmodel.EmulatorOptionUi
+import com.kvn92.androidfrontend.viewmodel.EmulatorProfilesPaneFocus
+import com.kvn92.androidfrontend.viewmodel.EmulatorRailEntry
+import com.kvn92.androidfrontend.viewmodel.buildEmulatorRailEntries
 import com.kvn92.androidfrontend.viewmodel.LibraryUiState
 import com.kvn92.androidfrontend.viewmodel.RetroAchievementsUiState
 import com.kvn92.androidfrontend.viewmodel.RommLoginSlot
@@ -394,7 +397,8 @@ class PrimarySettingsActions(
     val onSubPageHapticTick: () -> Unit = {},
     val onSubPageHapticConfirm: () -> Unit = {},
     val onSubPageHapticBoundary: () -> Unit = {},
-    val screenRoutingActions: ScreenRoutingActions = ScreenRoutingActions()
+    val screenRoutingActions: ScreenRoutingActions = ScreenRoutingActions(),
+    val emulatorProfilesActions: EmulatorProfilesActions = EmulatorProfilesActions()
 )
 
 @Composable
@@ -659,6 +663,17 @@ fun PrimaryLauncherSurface(
         libraryUiState.nonRaLaunchWarning != null ||
         settingsUiState.hasOpenModal ||
         launchIgnition != null
+    // Emulator Profiles is a full-screen workspace (not a popup), so it keeps the idle bottom button glyphs.
+    val isEmulatorProfilesPageOpen = activeHub == LauncherHub.SETTINGS &&
+        settingsUiState.showEmulatorDialog &&
+        settingsUiState.appPickerConsoleId == null &&
+        !settingsUiState.showCustomEmulatorDialog
+    val promptsBlockedByModal = if (isEmulatorProfilesPageOpen) {
+        hasModalOpen && (isQuickPanelOpen || isPermissionsChecklistOpen || isSearchOverlayOpen ||
+            whatsNewDigest != null || (isSingleScreenMode && keyboardState.isOpen) || launchIgnition != null)
+    } else {
+        hasModalOpen
+    }
 
     val promptMode = settingsUiState.preferences.floatingPromptMode
     var isTouchMode by remember { mutableStateOf(false) }
@@ -692,9 +707,13 @@ fun PrimaryLauncherSurface(
         raUiState.selectedGame?.gameId,
         appsUiState.paneFocus,
         downloadsUiState.paneFocus,
-        downloadsUiState.selectedCategory
+        downloadsUiState.selectedCategory,
+        promptsBlockedByModal,
+        settingsUiState.emulatorPaneFocus,
+        settingsUiState.emulatorRailFocusedIndex,
+        settingsUiState.emulatorCoreFocusedIndex
     ) {
-        if (!promptMode.enabled || hasModalOpen || isTouchMode) {
+        if (!promptMode.enabled || promptsBlockedByModal || isTouchMode) {
             promptsIdleVisible = false
         } else if (promptMode == FloatingPromptMode.ALWAYS_ON) {
             promptsIdleVisible = true
@@ -987,7 +1006,8 @@ fun PrimaryLauncherSurface(
                             onSubPageHapticConfirm = settingsActions.onSubPageHapticConfirm,
                             onSubPageHapticBoundary = settingsActions.onSubPageHapticBoundary,
                             showFloatingPrompts = settingsUiState.preferences.showFloatingPrompts,
-                            screenRoutingActions = settingsActions.screenRoutingActions
+                            screenRoutingActions = settingsActions.screenRoutingActions,
+                            emulatorProfilesActions = settingsActions.emulatorProfilesActions
                         )
                     }
                 }
@@ -1678,7 +1698,9 @@ private fun resolveFloatingPrompts(
                 )
             }
         }
-        LauncherHub.SETTINGS -> if (settingsUiState.paneFocus == SettingsPaneFocus.RAIL) {
+        LauncherHub.SETTINGS -> if (settingsUiState.showEmulatorDialog) {
+            resolveEmulatorProfilesPrompts(settingsUiState)
+        } else if (settingsUiState.paneFocus == SettingsPaneFocus.RAIL) {
             mapOf(
                 "LB/RB" to "Category",
                 "START" to "Guide",
@@ -1696,6 +1718,49 @@ private fun resolveFloatingPrompts(
         }
     }
     return FloatingPromptOrder.orderPrompts(actions)
+}
+
+/** Context-aware idle bottom glyphs for the brand-accordion Emulator Profiles page. */
+private fun resolveEmulatorProfilesPrompts(state: SettingsUiState): Map<String, String> {
+    val rows = state.consoleEmulatorRows
+    return when (state.emulatorPaneFocus) {
+        EmulatorProfilesPaneFocus.HEADER -> mapOf(
+            "B" to "Return",
+            "A" to "Select"
+        )
+        EmulatorProfilesPaneFocus.CONSOLES -> {
+            val entry = buildEmulatorRailEntries(rows, state.emulatorExpandedBrand)
+                .getOrNull(state.emulatorRailFocusedIndex)
+            buildMap {
+                put("Y", "Refresh")
+                put("B", if (state.emulatorExpandedBrand != null) "Collapse" else "Settings")
+                put(
+                    "A",
+                    when (entry) {
+                        is EmulatorRailEntry.BrandHeader -> if (entry.isExpanded) "Collapse" else "Expand"
+                        is EmulatorRailEntry.ConsoleItem -> "Emulators"
+                        null -> "Select"
+                    }
+                )
+            }
+        }
+        EmulatorProfilesPaneFocus.CORES -> {
+            val row = rows.getOrNull(state.emulatorDialogFocusedIndex)
+            val option = row?.availableOptions?.getOrNull(state.emulatorCoreFocusedIndex)
+            buildMap {
+                if (option != null) {
+                    put("X", "Screen")
+                    val canGet = !option.isInstalled && (
+                        (!option.isRetroArchCore && !option.downloadUrl.isNullOrBlank()) ||
+                            (option.isRetroArchCore && state.detectedRetroArchBuild == null)
+                        )
+                    put("Y", if (canGet) "Get" else "Refresh")
+                }
+                put("B", "Consoles")
+                put("A", if (option == null) "Browse" else "Set Default")
+            }
+        }
+    }
 }
 
 private fun resolveActiveAtmosphere(

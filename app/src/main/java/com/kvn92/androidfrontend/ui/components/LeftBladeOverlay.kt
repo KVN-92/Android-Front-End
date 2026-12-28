@@ -93,6 +93,7 @@ import com.kvn92.androidfrontend.ui.theme.CollectorDisplayFontFamily
 import com.kvn92.androidfrontend.ui.theme.CollectorHudMonoFontFamily
 import com.kvn92.androidfrontend.ui.theme.ConsolePlatformPalette
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
+import com.kvn92.androidfrontend.ui.theme.LauncherMenuTypography
 import com.kvn92.androidfrontend.ui.theme.LocalConsoleTheme
 import com.kvn92.androidfrontend.ui.theme.LocalPlatformStyle
 import com.kvn92.androidfrontend.ui.theme.LocalReduceMotion
@@ -789,11 +790,10 @@ private fun PagesBladeContent(
                     label = "bladePagePop_${hub.name}"
                 )
                 val iconSize by animateDpAsState(
-                    targetValue = (22f + 4f * popProgress).dp,
+                    targetValue = LauncherMenuTypography.iconSizeDp(popProgress).dp,
                     animationSpec = tween(durationMillis = popAnimMs, easing = FastOutSlowInEasing),
                     label = "bladePageIconSize_${hub.name}"
                 )
-                val labelFontSize = (21f + 3f * popProgress).sp
                 val rowShape = RoundedCornerShape(6.dp)
 
                 Box(
@@ -853,14 +853,10 @@ private fun PagesBladeContent(
                                 )
                                 Text(
                                     text = hub.label,
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontFamily = CollectorDisplayFontFamily,
-                                        fontSize = labelFontSize,
-                                        fontWeight = when {
-                                            highlighted -> FontWeight.ExtraBold
-                                            isCurrent -> FontWeight.Bold
-                                            else -> FontWeight.SemiBold
-                                        }
+                                    style = LauncherMenuTypography.labelStyle(
+                                        focusProgress = popProgress,
+                                        highlighted = highlighted,
+                                        current = isCurrent
                                     ),
                                     color = when {
                                         highlighted -> Color.White
@@ -898,11 +894,7 @@ private fun PagesBladeContent(
                                         ) {
                                             Text(
                                                 text = badgeText,
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontFamily = CollectorHudMonoFontFamily,
-                                                    fontSize = 10.sp,
-                                                    fontWeight = FontWeight.Bold
-                                                ),
+                                                style = LauncherMenuTypography.badgeStyle,
                                                 color = badgeColor,
                                                 maxLines = 1
                                             )

@@ -152,11 +152,11 @@ class ConsoleKeyboardControllerTest {
             ConsoleKeyboardInputMode.GENERAL to listOf("-", ":", "'")
         )
         val expectedQuickLabels = mapOf(
-            ConsoleKeyboardInputMode.SERVER_URL to listOf("http://", "https://", "192.168.", ".com", ".local", "Paste", "Clear", "Revert"),
-            ConsoleKeyboardInputMode.USERNAME to listOf("_", "-", ".", "@", "Paste", "Clear", "Revert"),
-            ConsoleKeyboardInputMode.SECRET_TOKEN to listOf("Paste", "-", "_", "!", "@", "#", "Clear", "Revert"),
-            ConsoleKeyboardInputMode.NOTES to listOf(":", "?", "!", "/", "#", "Paste", "Clear", "Revert"),
-            ConsoleKeyboardInputMode.GENERAL to listOf("&", ".", "/", "!", "?", "Paste", "Clear", "Revert")
+            ConsoleKeyboardInputMode.SERVER_URL to listOf("http://", "https://", "192.168.", ".com", ".local", "Paste", "Clips", "Clear", "Revert"),
+            ConsoleKeyboardInputMode.USERNAME to listOf("_", "-", ".", "@", "Paste", "Clips", "Clear", "Revert"),
+            ConsoleKeyboardInputMode.SECRET_TOKEN to listOf("Paste", "Clips", "-", "_", "!", "@", "#", "Clear", "Revert"),
+            ConsoleKeyboardInputMode.NOTES to listOf(":", "?", "!", "/", "#", "Paste", "Clips", "Clear", "Revert"),
+            ConsoleKeyboardInputMode.GENERAL to listOf("&", ".", "/", "!", "?", "Paste", "Clips", "Clear", "Revert")
         )
 
         expectedBottomSymbols.forEach { (mode, symbols) ->
@@ -175,7 +175,7 @@ class ConsoleKeyboardControllerTest {
             ConsoleKeyboardState(isOpen = true, inputMode = ConsoleKeyboardInputMode.NUMERIC_ID)
         )
         assertEquals(5, numpadRows.size)
-        assertEquals(listOf("Paste", "Revert"), numpadRows[0].map { it.label })
+        assertEquals(listOf("Paste", "Clips", "Revert"), numpadRows[0].map { it.label })
         assertEquals(listOf("7", "8", "9"), numpadRows[1].map { it.label })
         assertEquals(listOf("4", "5", "6"), numpadRows[2].map { it.label })
         assertEquals(listOf("1", "2", "3"), numpadRows[3].map { it.label })
