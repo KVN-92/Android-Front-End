@@ -23,15 +23,20 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -208,8 +213,12 @@ fun SettingsScreen(
     val isOled = theme.pack == ConsoleThemePack.OLED_PITCH_BLACK
     val isRailExpanded = uiState.paneFocus == SettingsPaneFocus.RAIL
     val hasRemovableSdCard = uiState.storageState.hasRemovableSdCard
-    val paneItems = remember(uiState.selectedCategory, hasRemovableSdCard) {
-        val visibleSections = uiState.selectedCategory.visibleSections(hasRemovableSdCard)
+    val hasDualScreen = uiState.hasDualScreen
+    val paneItems = remember(uiState.selectedCategory, hasRemovableSdCard, hasDualScreen) {
+        val visibleSections = uiState.selectedCategory.visibleSections(
+            hasRemovableSdCard = hasRemovableSdCard,
+            hasDualScreen = hasDualScreen
+        )
         val showHeaders = visibleSections.size > 1
         buildList {
             visibleSections.forEachIndexed { sectionIndex, section ->
@@ -253,7 +262,11 @@ fun SettingsScreen(
         label = "settingsRightPaneAlpha"
     )
 
-    Box(modifier = modifier.fillMaxSize()) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+    ) {
         Column(
             modifier = Modifier.fillMaxSize()
         ) {
@@ -420,9 +433,8 @@ fun SettingsScreen(
                                         .hoverable(interactionSource)
                                         .consoleClickable(
                                             onClick = {
-                                                // In 30% expanded mode: tap selects & enters (or opens Emulators/Developer directly).
-                                                // In 10% collapsed mode: tap selects & expands menu back to 30%.
-                                                onSelectCategory(category, isRailExpanded)
+                                                // Tapping any category icon (collapsed or expanded) switches immediately in 1 tap.
+                                                onSelectCategory(category, true)
                                             }
                                         )
                                         .testTag("settings_category_${category.name.lowercase()}"),
@@ -643,6 +655,7 @@ fun SettingsScreen(
                 cardSubActionIndex = uiState.emulatorCardSubActionIndex,
                 headerFocusedIndex = uiState.emulatorHeaderFocusedIndex,
                 headerReturnPane = uiState.emulatorHeaderReturnPane,
+                hasDualScreen = hasDualScreen,
                 actions = emulatorProfilesActions
             )
         }
@@ -812,6 +825,7 @@ fun SettingsScreen(
                 isTestingConnection = uiState.isTestingShizuku,
                 buttonGlyphStyle = uiState.preferences.buttonGlyphStyle,
                 swapFaceButtons = uiState.preferences.swapFaceButtons,
+                hasDualScreen = hasDualScreen,
                 subPageCommands = subPageCommands,
                 actions = shizukuGuideActions,
                 onHapticTick = onSubPageHapticTick,
@@ -1034,6 +1048,7 @@ private fun SettingsOptionRow(
         SettingsRow.SCREEN_MODE,
         SettingsRow.APP_LAUNCH_SCREEN,
         SettingsRow.COMPANION_GAME_DIM,
+        SettingsRow.INPUT_MODE,
         SettingsRow.BUTTON_GLYPH_STYLE,
         SettingsRow.SWAP_FACE_BUTTONS,
         SettingsRow.HAPTICS_INTENSITY,
@@ -1486,7 +1501,7 @@ private fun describeSettingsRow(row: SettingsRow, uiState: SettingsUiState): Tri
     SettingsRow.COMPANION_GAME_DIM -> Triple(
         uiState.preferences.companionGameDimMode.label,
         uiState.preferences.companionGameDimMode.subtitle,
-        uiState.preferences.companionGameDimMode != CompanionGameDimMode.OFF
+        true
     )
     SettingsRow.ROM_FOLDER -> Triple(
         when {
@@ -1668,6 +1683,11 @@ private fun describeSettingsRow(row: SettingsRow, uiState: SettingsUiState): Tri
     SettingsRow.ARTWORK_CREDITS -> Triple(
         "View Credits",
         "Credits the open-source artists and projects behind the console hardware artwork, vector logos, and monochrome badges.",
+        true
+    )
+    SettingsRow.INPUT_MODE -> Triple(
+        uiState.preferences.inputModePreference.label,
+        "${uiState.preferences.inputModePreference.subtitle}  •  ${uiState.controllerPresence.settingsStatusSummary()}",
         true
     )
     SettingsRow.BUTTON_GLYPH_STYLE -> Triple(

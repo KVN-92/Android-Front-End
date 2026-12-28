@@ -102,7 +102,8 @@ data class ShizukuGuideActions(
 private data class ShizukuComparisonRow(
     val capability: String,
     val withoutShizuku: String,
-    val withShizuku: String
+    val withShizuku: String,
+    val dualScreenOnly: Boolean = false
 )
 
 private val SHIZUKU_COMPARISON_ROWS = listOf(
@@ -124,7 +125,8 @@ private val SHIZUKU_COMPARISON_ROWS = listOf(
     ShizukuComparisonRow(
         capability = "Dual-screen launch routing",
         withoutShizuku = "Uses standard Android display targeting for Screen 1 / Screen 2.",
-        withShizuku = "Optional force-launch fallback helps stubborn emulators open on the chosen display while never auto-closing an emulator active on the other screen."
+        withShizuku = "Optional force-launch fallback helps stubborn emulators open on the chosen display while never auto-closing an emulator active on the other screen.",
+        dualScreenOnly = true
     ),
     ShizukuComparisonRow(
         capability = "Android 12+ Game Mode",
@@ -158,6 +160,7 @@ fun ShizukuGuideFullScreenPage(
     isTestingConnection: Boolean,
     buttonGlyphStyle: ButtonGlyphStyle,
     swapFaceButtons: Boolean,
+    hasDualScreen: Boolean = true,
     subPageCommands: SharedFlow<ControllerCommand>,
     actions: ShizukuGuideActions,
     onHapticTick: () -> Unit = {},
@@ -176,16 +179,31 @@ fun ShizukuGuideFullScreenPage(
 
     var focusedItemIndex by remember(activeChapter) { mutableIntStateOf(0) }
 
-    val individualFeatures = remember {
-        ShizukuPowerFeature.entries.filter { it != ShizukuPowerFeature.MASTER_ENABLED }
+    val comparisonRows = remember(hasDualScreen) {
+        SHIZUKU_COMPARISON_ROWS
+            .filter { hasDualScreen || !it.dualScreenOnly }
+            .map { row ->
+                if (hasDualScreen) row else row.copy(
+                    withShizuku = row.withShizuku
+                        .replace(" (Screen 2 is never closed)", "")
+                        .replace(" and a two-tap Stop guard on the Companion bottom strip", "")
+                )
+            }
+    }
+
+    val individualFeatures = remember(hasDualScreen) {
+        ShizukuPowerFeature.entries.filter { feature ->
+            feature != ShizukuPowerFeature.MASTER_ENABLED &&
+                (hasDualScreen || feature != ShizukuPowerFeature.DUAL_SCREEN_FORCE_LAUNCH)
+        }
     }
 
     val itemCountForChapter = when (activeChapter) {
-        ShizukuGuideChapter.WITH_VS_WITHOUT -> 4 + SHIZUKU_COMPARISON_ROWS.size
+        ShizukuGuideChapter.WITH_VS_WITHOUT -> 4 + comparisonRows.size
         ShizukuGuideChapter.STATUS_CONTROLS -> 3 + individualFeatures.size
         ShizukuGuideChapter.SETUP_TUTORIAL -> 7
         ShizukuGuideChapter.EXCLUDED_EMULATORS -> (1 + excludedEmulators.size).coerceAtLeast(2)
-        ShizukuGuideChapter.TROUBLESHOOTING -> 4
+        ShizukuGuideChapter.TROUBLESHOOTING -> if (hasDualScreen) 4 else 3
     }
 
     LaunchedEffect(activeChapter) {
@@ -449,7 +467,7 @@ fun ShizukuGuideFullScreenPage(
                                 }
                             }
                             itemsIndexed(
-                                items = SHIZUKU_COMPARISON_ROWS,
+                                items = comparisonRows,
                                 key = { idx, _ -> "cmp_$idx" }
                             ) { idx, row ->
                                 ComparisonCard(
@@ -465,12 +483,14 @@ fun ShizukuGuideFullScreenPage(
                                     subtitle = "Exact actions this app can request — nothing else.",
                                     accentColor = LauncherColors.StatusGreen,
                                     cardFill = cardFill,
-                                    focused = focusedItemIndex == 1 + SHIZUKU_COMPARISON_ROWS.size,
+                                    focused = focusedItemIndex == 1 + comparisonRows.size,
                                     icon = Icons.Rounded.Shield
                                 ) {
                                     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                         BulletLine("Emulators only: Auto-close never stops native Android apps, streaming clients (Moonlight, GeForce NOW, Xbox), SystemUI, or Shizuku itself.")
-                                        BulletLine("Dual-screen isolation: Never auto-closes an emulator intentionally active on your opposite screen.")
+                                        if (hasDualScreen) {
+                                            BulletLine("Dual-screen isolation: Never auto-closes an emulator intentionally active on your opposite screen.")
+                                        }
                                         BulletLine("No save tampering: Never reads, edits, or deletes your game saves, ROMs, or personal files.")
                                         BulletLine("Revoke anytime: Toggle off any feature below or revoke access inside the Shizuku app.")
                                     }
@@ -482,7 +502,7 @@ fun ShizukuGuideFullScreenPage(
                                     subtitle = "Recommended emulator settings before enabling Auto-Close.",
                                     accentColor = LauncherColors.AccentAmber,
                                     cardFill = cardFill,
-                                    focused = focusedItemIndex == 2 + SHIZUKU_COMPARISON_ROWS.size,
+                                    focused = focusedItemIndex == 2 + comparisonRows.size,
                                     icon = Icons.Rounded.WarningAmber
                                 ) {
                                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -498,7 +518,7 @@ fun ShizukuGuideFullScreenPage(
                                     subtitle = "Planned for a dedicated Save Manager pass.",
                                     accentColor = LauncherColors.TextSecondary,
                                     cardFill = cardFill,
-                                    focused = focusedItemIndex == 3 + SHIZUKU_COMPARISON_ROWS.size,
+                                    focused = focusedItemIndex == 3 + comparisonRows.size,
                                     icon = Icons.Rounded.Security
                                 ) {
                                     Text(
@@ -695,7 +715,11 @@ fun ShizukuGuideFullScreenPage(
                                     icon = Icons.Rounded.WarningAmber
                                 ) {
                                     Text(
-                                        text = "Excluded emulators are ALWAYS skipped by the game-switch close prompt (just like emulators running on Screen 2). You can still close them manually from the Companion strip or X menu if needed.",
+                                        text = if (hasDualScreen) {
+                                            "Excluded emulators are ALWAYS skipped by the game-switch close prompt (just like emulators running on Screen 2). You can still close them manually from the Companion strip or X menu if needed."
+                                        } else {
+                                            "Excluded emulators are ALWAYS skipped by the game-switch close prompt. You can still close them manually from the Game Options menu if needed."
+                                        },
                                         style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
                                         color = LauncherColors.TextSecondary
                                     )
@@ -776,20 +800,22 @@ fun ShizukuGuideFullScreenPage(
                                     }
                                 }
                             }
-                            item(key = "faq_dual_screen") {
-                                ShizukuInfoCard(
-                                    title = "Dual-Screen Handheld Behavior",
-                                    subtitle = "Safe browsing while an emulator runs on the other display.",
-                                    accentColor = LauncherColors.StatusGreen,
-                                    cardFill = cardFill,
-                                    focused = focusedItemIndex == 2,
-                                    icon = Icons.Rounded.Shield
-                                ) {
-                                    Text(
-                                        text = "When an emulator is intentionally running on your opposite display (for example, top screen playing while you browse the bottom screen), Auto-Close on Return will NEVER close it. Only launching a new game or tapping manual Stop will close it.",
-                                        style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
-                                        color = LauncherColors.TextSecondary
-                                    )
+                            if (hasDualScreen) {
+                                item(key = "faq_dual_screen") {
+                                    ShizukuInfoCard(
+                                        title = "Dual-Screen Handheld Behavior",
+                                        subtitle = "Safe browsing while an emulator runs on the other display.",
+                                        accentColor = LauncherColors.StatusGreen,
+                                        cardFill = cardFill,
+                                        focused = focusedItemIndex == 2,
+                                        icon = Icons.Rounded.Shield
+                                    ) {
+                                        Text(
+                                            text = "When an emulator is intentionally running on your opposite display (for example, top screen playing while you browse the bottom screen), Auto-Close on Return will NEVER close it. Only launching a new game or tapping manual Stop will close it.",
+                                            style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
+                                            color = LauncherColors.TextSecondary
+                                        )
+                                    }
                                 }
                             }
                             item(key = "faq_fallback") {
@@ -798,7 +824,7 @@ fun ShizukuGuideFullScreenPage(
                                     subtitle = "Nothing breaks if Shizuku is uninstalled, stopped, or revoked.",
                                     accentColor = LauncherColors.TextSecondary,
                                     cardFill = cardFill,
-                                    focused = focusedItemIndex == 3,
+                                    focused = focusedItemIndex == if (hasDualScreen) 3 else 2,
                                     icon = Icons.Rounded.CheckCircle
                                 ) {
                                     Text(

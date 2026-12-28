@@ -11,6 +11,8 @@ import com.kvn92.androidfrontend.core.cache.GridThumbnailCache
 import com.kvn92.androidfrontend.core.cache.GridThumbnailCoilInterceptor
 import com.kvn92.androidfrontend.core.display.DualScreenEngine
 import com.kvn92.androidfrontend.core.input.ControllerInputRouter
+import com.kvn92.androidfrontend.core.input.ControllerPresenceMonitor
+import com.kvn92.androidfrontend.core.input.EffectiveInputMode
 import com.kvn92.androidfrontend.core.input.HapticFeedbackController
 import com.kvn92.androidfrontend.core.shizuku.ShizukuController
 import com.kvn92.androidfrontend.core.system.AndroidSystemBridge
@@ -208,6 +210,7 @@ class AppContainer(context: Context) {
 
     val haptics = HapticFeedbackController(appContext)
     val inputRouter = ControllerInputRouter()
+    val controllerPresenceMonitor = ControllerPresenceMonitor(appContext, appScope)
     val systemBridge: AndroidSystemBridge = AndroidSystemBridge(
         context = appContext,
         shizukuController = shizukuController
@@ -336,7 +339,11 @@ class AppContainer(context: Context) {
             consoleCatalog = consoleCatalog,
             coverLoadPrioritizer = coverLoadPrioritizer,
             gridThumbnailCache = gridThumbnailCache,
-            developerLogRecorder = developerLogRecorder
+            developerLogRecorder = developerLogRecorder,
+            dualScreenEngine = dualScreenEngine,
+            onLaunchDownloadedGame = { cloudGame, queueItem ->
+                libraryViewModel.launchOrIndexRommDownload(cloudGame, queueItem)
+            }
         )
     }
 
@@ -393,7 +400,9 @@ class AppContainer(context: Context) {
             gameDao = database.gameDao(),
             shortcutDao = database.shortcutDao(),
             consoleCatalog = consoleCatalog,
-            shizukuController = shizukuController
+            shizukuController = shizukuController,
+            retroAchievementsClient = retroAchievementsClient,
+            haptics = haptics
         )
     }
 
@@ -426,6 +435,7 @@ class AppContainer(context: Context) {
             performanceTelemetryRecorder = performanceTelemetryRecorder,
             shortcutDao = database.shortcutDao(),
             shizukuController = shizukuController,
+            controllerPresenceMonitor = controllerPresenceMonitor,
             changelogProvider = { ChangelogParser.readBundledChangelog(appContext) }
         )
     }
@@ -433,6 +443,7 @@ class AppContainer(context: Context) {
     fun onLauncherResumed() {
         ambientBgmController.setLauncherResumed(true)
         performanceTelemetryRecorder.setForegroundActive(true)
+        controllerPresenceMonitor.refreshNow()
         shizukuController.onLauncherResumed(dualScreenEngine.state.value.externalAppOnSecondaryPackage)
     }
 
@@ -564,6 +575,7 @@ class AppContainer(context: Context) {
                 haptics.enabled = prefs.hapticsEnabled
                 haptics.intensity = prefs.hapticsIntensity
                 inputRouter.swapFaceButtons = prefs.swapFaceButtons
+                controllerPresenceMonitor.updatePreference(prefs.inputModePreference)
                 consoleKeyboardController.setDualThumbMode(prefs.keyboardDualThumbMode)
                 consoleKeyboardController.syncStoredClipboardJson(prefs.keyboardClipboardJson)
                 dualScreenEngine.updatePreferences(prefs)
@@ -659,7 +671,40 @@ class AppContainer(context: Context) {
                 .distinctUntilChanged()
                 .collect { hasDualOrSim ->
                     sessionCoordinator.setHasDualScreen(hasDualOrSim)
+                    controllerPresenceMonitor.updateSingleScreenMode(!hasDualOrSim)
                 }
+        }
+
+        appScope.launch {
+            var initializedMode = false
+            var lastEffectiveMode: EffectiveInputMode? = null
+            var lastHadController = controllerPresenceMonitor.state.value.hasPhysicalController
+            controllerPresenceMonitor.state.collect { snap ->
+                if (!initializedMode) {
+                    initializedMode = true
+                    lastEffectiveMode = snap.effectiveMode
+                    lastHadController = snap.hasPhysicalController
+                    return@collect
+                }
+                val prevMode = lastEffectiveMode
+                val prevHadController = lastHadController
+                lastEffectiveMode = snap.effectiveMode
+                lastHadController = snap.hasPhysicalController
+
+                if (prevMode == EffectiveInputMode.TOUCH_ONLY && snap.effectiveMode == EffectiveInputMode.HYBRID) {
+                    val controllerName = snap.connectedControllerName?.takeIf { it.isNotBlank() }
+                    val msg = if (controllerName != null && snap.hasPhysicalController && !prevHadController) {
+                        "Controller connected ($controllerName) — Hybrid Mode"
+                    } else {
+                        "Controller + Touch Hybrid Mode"
+                    }
+                    sessionCoordinator.postMessage(msg)
+                } else if (prevMode == EffectiveInputMode.HYBRID && snap.effectiveMode == EffectiveInputMode.TOUCH_ONLY) {
+                    if (consoleKeyboardController.state.value.isOpen) {
+                        consoleKeyboardController.requestSwapToNativeImeKeepingText()
+                    }
+                }
+            }
         }
 
         appScope.launch {
@@ -671,12 +716,6 @@ class AppContainer(context: Context) {
         appScope.launch {
             sessionCoordinator.toggleMenuSoundsRequests.collect {
                 settingsViewModel.toggleMenuSoundsQuick()
-            }
-        }
-
-        appScope.launch {
-            sessionCoordinator.toggleSwapDisplaysRequests.collect {
-                settingsViewModel.toggleSwapDisplays()
             }
         }
 

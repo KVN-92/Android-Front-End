@@ -41,6 +41,7 @@ fun AppShortcutCard(
     focused: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
     tileHeight: Dp? = null,
     cleanConsoleTile: Boolean = false
 ) {
@@ -52,6 +53,7 @@ fun AppShortcutCard(
     FocusFrame(
         focused = focused,
         onClick = onClick,
+        onLongClick = onLongClick,
         modifier = modifier,
         cornerRadius = if (cleanConsoleTile) 6.dp else 12.dp,
         accentColor = accent,

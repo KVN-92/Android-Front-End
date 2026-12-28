@@ -90,6 +90,7 @@ fun SearchOverlayDialog(
             }
         }
     ) {
+        val isTouchOnlyMode = LocalIsTouchOnlyMode.current
         ConsoleDarkTextField(
             value = query,
             onValueChange = onQueryChange,
@@ -98,7 +99,9 @@ fun SearchOverlayDialog(
             accentColor = accent,
             singleLine = true,
             clearable = true,
-            leading = { ControllerGlyph(button = "Y", tint = accent, scale = 0.80f) },
+            leading = if (isTouchOnlyMode) null else {
+                { ControllerGlyph(button = "Y", tint = accent, scale = 0.80f) }
+            },
             controllerFocused = focusedResultIndex == -1,
             autoOpenOnMount = true,
             openKeyboardPulse = openKeyboardPulse,

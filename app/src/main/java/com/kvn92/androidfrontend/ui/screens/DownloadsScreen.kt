@@ -15,14 +15,19 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -134,7 +139,11 @@ fun DownloadsScreen(
         uiState.updateState is UpdateFlowState.ReadyToInstall
     val isArtworkRunning = uiState.artworkQueueState.isRunning
 
-    Column(modifier = modifier.fillMaxSize()) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -301,7 +310,7 @@ fun DownloadsScreen(
                                         }
                                     )
                                     .hoverable(interactionSource)
-                                    .consoleClickable { onSelectCategory(category, isRailExpanded) }
+                                    .consoleClickable { onSelectCategory(category, true) }
                                     .testTag("downloads_category_${category.name.lowercase()}"),
                                 contentAlignment = Alignment.CenterStart
                             ) {

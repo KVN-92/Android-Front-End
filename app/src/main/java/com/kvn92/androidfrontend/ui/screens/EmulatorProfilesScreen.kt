@@ -150,6 +150,7 @@ fun EmulatorProfilesFullScreenPage(
     cardSubActionIndex: Int = 0,
     headerFocusedIndex: Int = 0,
     headerReturnPane: EmulatorProfilesPaneFocus = EmulatorProfilesPaneFocus.CONSOLES,
+    hasDualScreen: Boolean = true,
     actions: EmulatorProfilesActions = EmulatorProfilesActions()
 ) {
     BackHandler { (actions.onNavigateBack ?: onDismiss)() }
@@ -404,7 +405,11 @@ fun EmulatorProfilesFullScreenPage(
                         val retroArchCores = selectedAssignment.retroArchCoreOptions
                         val pickAppFlatIndex = selectedAssignment.availableOptions.size
                         val focusedOption = selectedAssignment.availableOptions.getOrNull(focusedCoreIndex)
-                        val focusedSubActions = resolveEmulatorCardSubActions(focusedOption, retroArchInstalled)
+                        val focusedSubActions = resolveEmulatorCardSubActions(
+                            option = focusedOption,
+                            isRetroArchInstalled = retroArchInstalled,
+                            hasDualScreen = hasDualScreen
+                        )
                         val focusedSubAction = focusedSubActions[cardSubActionIndex.coerceIn(0, focusedSubActions.lastIndex)]
                         val coresFocused = paneFocus == EmulatorProfilesPaneFocus.CORES
 
@@ -476,7 +481,8 @@ fun EmulatorProfilesFullScreenPage(
                                             onSelect = { onSelectEmulatorProfile(selectedAssignment.consoleId, option.profileId) },
                                             onGet = { onGetEmulator(option) },
                                             onRemove = { onRemoveCustomEmulator(selectedAssignment.consoleId, option.profileId) },
-                                            onCycleScreen = { onCycleEmulatorScreen(option.profileId) }
+                                            onCycleScreen = { onCycleEmulatorScreen(option.profileId) },
+                                            hasDualScreen = hasDualScreen
                                         )
                                     }
                                 }
@@ -507,7 +513,8 @@ fun EmulatorProfilesFullScreenPage(
                                             onSelect = { onSelectEmulatorProfile(selectedAssignment.consoleId, option.profileId) },
                                             onGet = onGetRetroArch,
                                             onRemove = {},
-                                            onCycleScreen = { onCycleEmulatorScreen(option.profileId) }
+                                            onCycleScreen = { onCycleEmulatorScreen(option.profileId) },
+                                            hasDualScreen = hasDualScreen
                                         )
                                     }
                                 }
@@ -1003,7 +1010,8 @@ private fun EmulatorOptionCard(
     onRemove: () -> Unit,
     onCycleScreen: () -> Unit = {},
     focusedSubAction: EmulatorCardSubAction? = null,
-    retroArchInstalled: Boolean = true
+    retroArchInstalled: Boolean = true,
+    hasDualScreen: Boolean = true
 ) {
     val mainFocused = focused && (focusedSubAction == null || focusedSubAction == EmulatorCardSubAction.MAIN)
     fun ringWidth(action: EmulatorCardSubAction) = if (focused && focusedSubAction == action) 2.dp else 1.dp
@@ -1137,34 +1145,36 @@ private fun EmulatorOptionCard(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(screenColor.copy(alpha = 0.14f))
-                    .border(
-                        ringWidth(EmulatorCardSubAction.SCREEN),
-                        if (focused && focusedSubAction == EmulatorCardSubAction.SCREEN) Color.White else screenColor.copy(alpha = 0.55f),
-                        RoundedCornerShape(6.dp)
-                    )
-                    .consoleClickable(onClick = onCycleScreen)
-                    .padding(horizontal = 6.dp, vertical = 3.dp)
-                    .testTag("emulator_screen_badge_${option.profileId}")
-            ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically
+            if (hasDualScreen) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(screenColor.copy(alpha = 0.14f))
+                        .border(
+                            ringWidth(EmulatorCardSubAction.SCREEN),
+                            if (focused && focusedSubAction == EmulatorCardSubAction.SCREEN) Color.White else screenColor.copy(alpha = 0.55f),
+                            RoundedCornerShape(6.dp)
+                        )
+                        .consoleClickable(onClick = onCycleScreen)
+                        .padding(horizontal = 6.dp, vertical = 3.dp)
+                        .testTag("emulator_screen_badge_${option.profileId}")
                 ) {
-                if (focused) ControllerGlyph(button = "X", scale = 0.46f)
-                Text(
-                    text = "SCR: $screenLabel",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = CollectorHudMonoFontFamily,
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.ExtraBold
-                    ),
-                    color = screenColor,
-                    maxLines = 1
-                )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (focused) ControllerGlyph(button = "X", scale = 0.46f)
+                        Text(
+                            text = "SCR: $screenLabel",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = CollectorHudMonoFontFamily,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            ),
+                            color = screenColor,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
 

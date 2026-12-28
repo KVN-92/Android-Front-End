@@ -105,6 +105,8 @@ fun RetroAchievementsScreen(
     onPlayLocalGame: (raGameId: String) -> Unit = {},
     onOpenGuideForGame: (raGameId: String) -> Unit = {},
     onRefreshChecklist: () -> Unit = {},
+    isTouchOnlyMode: Boolean = false,
+    hasDualScreen: Boolean = false,
     showFloatingPrompts: Boolean = true
 ) {
     val reduceMotion = LocalReduceMotion.current
@@ -144,8 +146,10 @@ fun RetroAchievementsScreen(
         return
     }
 
+    val showChecklistOnTop = !hasDualScreen && uiState.selectedGame != null
+
     AnimatedContent(
-        targetState = uiState.selectedGame,
+        targetState = if (showChecklistOnTop) uiState.selectedGame else null,
         transitionSpec = {
             if (reduceMotion) {
                 fadeIn(tween(0)).togetherWith(fadeOut(tween(0)))
@@ -167,6 +171,7 @@ fun RetroAchievementsScreen(
             RetroAchievementsChecklistPage(
                 game = selectedGame,
                 uiState = uiState,
+                isTouchOnlyMode = isTouchOnlyMode,
                 showFloatingPrompts = showFloatingPrompts,
                 onBack = onCloseGameChecklist,
                 onSelectFilter = onSelectChecklistFilter,
@@ -178,12 +183,16 @@ fun RetroAchievementsScreen(
         } else {
             RetroAchievementsTrophyRoomPage(
                 uiState = uiState,
+                isTouchOnlyMode = isTouchOnlyMode,
+                hasDualScreen = hasDualScreen,
+                isBottomChecklistFocused = hasDualScreen && uiState.selectedGame != null,
                 showFloatingPrompts = showFloatingPrompts,
                 onRefreshClick = onRefreshClick,
                 onOpenSettings = onOpenSettings,
                 onSelectTab = onSelectTab,
                 onOpenGameChecklist = onOpenGameChecklist,
                 onOpenRecentUnlock = onOpenRecentUnlock,
+                onCloseBottomChecklist = onCloseGameChecklist,
                 onPlayLocalGame = onPlayLocalGame
             )
         }
@@ -193,12 +202,16 @@ fun RetroAchievementsScreen(
 @Composable
 private fun RetroAchievementsTrophyRoomPage(
     uiState: RetroAchievementsUiState,
+    isTouchOnlyMode: Boolean,
+    hasDualScreen: Boolean,
+    isBottomChecklistFocused: Boolean,
     showFloatingPrompts: Boolean,
     onRefreshClick: () -> Unit,
     onOpenSettings: () -> Unit,
     onSelectTab: (TrophyRoomTab) -> Unit,
     onOpenGameChecklist: (Int) -> Unit,
     onOpenRecentUnlock: (Int) -> Unit,
+    onCloseBottomChecklist: () -> Unit,
     onPlayLocalGame: (String) -> Unit
 ) {
     val accent = LocalPlatformStyle.current.primaryAccent
@@ -309,7 +322,30 @@ private fun RetroAchievementsTrophyRoomPage(
                 }
             }
 
-            if (uiState.isConfigured) {
+            if (isBottomChecklistFocused) {
+                Row(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(ConsolePlateShapes.Control)
+                        .background(LauncherColors.FocusCyan.copy(alpha = 0.22f))
+                        .border(1.dp, LauncherColors.FocusCyan.copy(alpha = 0.80f), ConsolePlateShapes.Control)
+                        .consoleClickable(onClick = onCloseBottomChecklist)
+                        .padding(horizontal = 11.dp, vertical = 6.dp)
+                        .testTag("ra_dual_bottom_focus_badge"),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (!isTouchOnlyMode) {
+                        ControllerGlyph(button = "B", tint = LauncherColors.FocusCyan, scale = 0.82f)
+                    }
+                    Text(
+                        text = "Bottom Checklist Active",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = LauncherColors.FocusCyan,
+                        maxLines = 1
+                    )
+                }
+            } else if (uiState.isConfigured && isTouchOnlyMode) {
                 Row(
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
@@ -338,7 +374,7 @@ private fun RetroAchievementsTrophyRoomPage(
                         color = LauncherColors.TextPrimary
                     )
                 }
-            } else {
+            } else if (!uiState.isConfigured) {
                 Row(
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
@@ -374,7 +410,9 @@ private fun RetroAchievementsTrophyRoomPage(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                ControllerGlyph(button = "LB", tint = accent)
+                if (!isTouchOnlyMode) {
+                    ControllerGlyph(button = "LB", tint = accent)
+                }
                 LazyRow(
                     modifier = Modifier.weight(1f),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -429,7 +467,9 @@ private fun RetroAchievementsTrophyRoomPage(
                         }
                     }
                 }
-                ControllerGlyph(button = "RB", tint = accent)
+                if (!isTouchOnlyMode) {
+                    ControllerGlyph(button = "RB", tint = accent)
+                }
             }
 
             Box(
@@ -791,6 +831,7 @@ private fun TrophyGameCard(
 private fun RetroAchievementsChecklistPage(
     game: RecentRaGame,
     uiState: RetroAchievementsUiState,
+    isTouchOnlyMode: Boolean,
     showFloatingPrompts: Boolean,
     onBack: () -> Unit,
     onSelectFilter: (CompanionTrophyFilter) -> Unit,
@@ -895,12 +936,14 @@ private fun RetroAchievementsChecklistPage(
                         .testTag("ra_checklist_open_guide_button")
                 )
             }
-            ConsoleActionPillButton(
-                label = if (uiState.isChecklistLoading) "Loading..." else "Refresh",
-                accentColor = accent,
-                onClick = onRefresh,
-                modifier = Modifier.minimumInteractiveComponentSize()
-            )
+            if (isTouchOnlyMode) {
+                ConsoleActionPillButton(
+                    label = if (uiState.isChecklistLoading) "Loading..." else "Refresh",
+                    accentColor = accent,
+                    onClick = onRefresh,
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                )
+            }
         }
 
         // Hardcore Progress bar
@@ -923,7 +966,9 @@ private fun RetroAchievementsChecklistPage(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            ControllerGlyph(button = "LB", tint = accent)
+            if (!isTouchOnlyMode) {
+                ControllerGlyph(button = "LB", tint = accent)
+            }
             LazyRow(
                 modifier = Modifier.weight(1f),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -983,7 +1028,9 @@ private fun RetroAchievementsChecklistPage(
                     }
                 }
             }
-            ControllerGlyph(button = "RB", tint = accent)
+            if (!isTouchOnlyMode) {
+                ControllerGlyph(button = "RB", tint = accent)
+            }
         }
 
         when {

@@ -15,6 +15,7 @@ import com.kvn92.androidfrontend.data.local.dao.EmulatorProfileDao
 import com.kvn92.androidfrontend.data.local.dao.ShortcutDao
 import com.kvn92.androidfrontend.data.local.entity.CollectionItemEntity
 import com.kvn92.androidfrontend.data.local.entity.toEntity
+import com.kvn92.androidfrontend.data.model.ActiveScreenMode
 import com.kvn92.androidfrontend.data.model.APP_DETAILS_DRAWER_ROW_COUNT
 import com.kvn92.androidfrontend.data.model.ActionDrawerTab
 import com.kvn92.androidfrontend.data.model.AlphabetBarState
@@ -28,6 +29,7 @@ import com.kvn92.androidfrontend.data.model.GameCollection
 import com.kvn92.androidfrontend.data.model.LauncherHub
 import com.kvn92.androidfrontend.data.model.LayoutDensityPreset
 import com.kvn92.androidfrontend.data.model.PreferredAppScreen
+import com.kvn92.androidfrontend.data.model.appDetailsDrawerRowCount
 import com.kvn92.androidfrontend.data.model.buildAppQuickDrawerRows
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -199,6 +201,7 @@ data class AppsUiState(
     val layoutDensity: LayoutDensityPreset = LayoutDensityPreset.BALANCED,
     val defaultAppLaunchScreen: AppLaunchScreen = AppLaunchScreen.TOP_PRIMARY,
     val hasSecondaryDisplay: Boolean = false,
+    val hasDualScreen: Boolean = false,
     val isLoading: Boolean = true,
     val collections: List<GameCollection> = emptyList(),
     val actionMenuApp: InstalledAppInfo? = null,
@@ -280,7 +283,12 @@ class AppsViewModel(
 
         viewModelScope.launch {
             dualScreenEngine.state.collect { display ->
-                _uiState.update { it.copy(hasSecondaryDisplay = display.hasSecondaryDisplay) }
+                _uiState.update {
+                    it.copy(
+                        hasSecondaryDisplay = display.hasSecondaryDisplay,
+                        hasDualScreen = display.activeMode != ActiveScreenMode.SINGLE_LANDSCAPE
+                    )
+                }
             }
         }
 
@@ -458,6 +466,22 @@ class AppsViewModel(
         }
         haptics.tick()
         publishCurrentFocus()
+    }
+
+    fun openAppActionMenuAt(index: Int) {
+        val state = _uiState.value
+        val app = state.filteredApps.getOrNull(index) ?: return
+        _uiState.update {
+            it.copy(
+                paneFocus = AppsPaneFocus.CONTENT,
+                focusedIndex = index,
+                actionMenuApp = app,
+                actionDrawerTab = ActionDrawerTab.QUICK,
+                actionMenuFocusedIndex = 0,
+                alphabetBar = it.alphabetBar.copy(isFocused = false)
+            )
+        }
+        haptics.panelSlide(opening = true)
     }
 
     fun openAppActionMenu(app: InstalledAppInfo) {
@@ -707,7 +731,10 @@ class AppsViewModel(
     ) {
         val currentIndex = state.actionMenuFocusedIndex
         if (state.actionDrawerTab == ActionDrawerTab.QUICK) {
-            val rows = buildAppQuickDrawerRows(state.collections.map { it.id })
+            val rows = buildAppQuickDrawerRows(
+                collectionIds = state.collections.map { it.id },
+                hasDualScreen = state.hasDualScreen
+            )
             val maxIdx = (rows.size - 1).coerceAtLeast(0)
             val safeIdx = currentIndex.coerceIn(0, maxIdx)
             when (command) {
@@ -749,6 +776,10 @@ class AppsViewModel(
                 }
                 ControllerCommand.CONFIRM -> {
                     when (val row = rows.getOrNull(safeIdx)) {
+                        AppQuickDrawerRow.LaunchSingle -> {
+                            haptics.confirm()
+                            launchFromMenu(app)
+                        }
                         AppQuickDrawerRow.LaunchTop -> {
                             haptics.confirm()
                             launchFromMenuOnScreen(app, AppLaunchScreen.TOP_PRIMARY)
@@ -779,7 +810,7 @@ class AppsViewModel(
                 else -> Unit
             }
         } else {
-            val maxIdx = APP_DETAILS_DRAWER_ROW_COUNT - 1
+            val maxIdx = (appDetailsDrawerRowCount(state.hasDualScreen) - 1).coerceAtLeast(0)
             val safeIdx = currentIndex.coerceIn(0, maxIdx)
             when (command) {
                 ControllerCommand.MOVE_UP -> {
@@ -793,12 +824,16 @@ class AppsViewModel(
                     _uiState.update { it.copy(actionMenuFocusedIndex = next) }
                 }
                 ControllerCommand.CONFIRM -> {
-                    when (safeIdx) {
-                        0 -> {
-                            haptics.confirm()
-                            setAppPreferredScreen(app, PreferredAppScreen.DEFAULT)
+                    if (state.hasDualScreen) {
+                        when (safeIdx) {
+                            0 -> {
+                                haptics.confirm()
+                                setAppPreferredScreen(app, PreferredAppScreen.DEFAULT)
+                            }
+                            1 -> refreshFromMenu()
                         }
-                        1 -> refreshFromMenu()
+                    } else {
+                        refreshFromMenu()
                     }
                 }
                 else -> Unit

@@ -499,6 +499,7 @@ fun buildGameQuickDrawerRows(
 const val GAME_DETAILS_DRAWER_ROW_COUNT = 11
 
 sealed interface AppQuickDrawerRow {
+    data object LaunchSingle : AppQuickDrawerRow
     data object LaunchTop : AppQuickDrawerRow
     data object LaunchBottom : AppQuickDrawerRow
     data object AlwaysOpenOn : AppQuickDrawerRow
@@ -507,13 +508,23 @@ sealed interface AppQuickDrawerRow {
     data class Collection(val collectionId: String) : AppQuickDrawerRow
 }
 
-fun buildAppQuickDrawerRows(collectionIds: List<String>): List<AppQuickDrawerRow> = buildList {
-    add(AppQuickDrawerRow.LaunchTop)
-    add(AppQuickDrawerRow.LaunchBottom)
-    add(AppQuickDrawerRow.AlwaysOpenOn)
+fun buildAppQuickDrawerRows(
+    collectionIds: List<String>,
+    hasDualScreen: Boolean = true
+): List<AppQuickDrawerRow> = buildList {
+    if (hasDualScreen) {
+        add(AppQuickDrawerRow.LaunchTop)
+        add(AppQuickDrawerRow.LaunchBottom)
+        add(AppQuickDrawerRow.AlwaysOpenOn)
+    } else {
+        add(AppQuickDrawerRow.LaunchSingle)
+    }
     add(AppQuickDrawerRow.Category)
     add(AppQuickDrawerRow.PinApp)
     collectionIds.forEach { add(AppQuickDrawerRow.Collection(it)) }
 }
 
 const val APP_DETAILS_DRAWER_ROW_COUNT = 2
+
+fun appDetailsDrawerRowCount(hasDualScreen: Boolean): Int =
+    if (hasDualScreen) APP_DETAILS_DRAWER_ROW_COUNT else 1

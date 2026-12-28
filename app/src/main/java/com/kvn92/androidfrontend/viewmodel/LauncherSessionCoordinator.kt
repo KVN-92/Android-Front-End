@@ -71,9 +71,6 @@ object QuickSettingsGridModel {
             QuickSettingControl.HAPTICS,
             QuickSettingControl.MENU_SOUNDS
         )
-        if (hasDualScreen) {
-            tiles.add(QuickSettingControl.SWAP_SCREENS)
-        }
         if (activeHub == LauncherHub.APPS) {
             tiles.add(QuickSettingControl.APPS_FILTER)
         }
@@ -280,8 +277,8 @@ class LauncherSessionCoordinator(
     private val _toggleMenuSoundsRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
     val toggleMenuSoundsRequests: SharedFlow<Unit> = _toggleMenuSoundsRequests.asSharedFlow()
 
-    private val _toggleSwapDisplaysRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
-    val toggleSwapDisplaysRequests: SharedFlow<Unit> = _toggleSwapDisplaysRequests.asSharedFlow()
+    private val _isLauncherInForeground = MutableStateFlow(true)
+    val isLauncherInForeground: StateFlow<Boolean> = _isLauncherInForeground.asStateFlow()
 
     @Volatile
     private var hasDualScreen: Boolean = false
@@ -336,6 +333,12 @@ class LauncherSessionCoordinator(
         if (_quickPanelFocusedIndex.value > maxIdx) {
             _quickPanelFocusedIndex.value = maxIdx
         }
+    }
+
+    fun isDualScreenActive(): Boolean = hasDualScreen
+
+    fun setLauncherInForeground(inForeground: Boolean) {
+        _isLauncherInForeground.value = inForeground
     }
 
     fun setQuickPanelOpen(open: Boolean) {
@@ -828,7 +831,11 @@ class LauncherSessionCoordinator(
 
     private fun handleQuickPanelCommand(command: ControllerCommand, isRepeat: Boolean = false) {
         if (command == ControllerCommand.BACK) {
-            setQuickPanelOpen(false)
+            if (hasDualScreen && _leftBladeTab.value == LeftBladeTab.QUICK_SETTINGS) {
+                setLeftBladeTab(LeftBladeTab.PAGES)
+            } else {
+                setQuickPanelOpen(false)
+            }
             return
         }
         if (command == ControllerCommand.TRIGGER_R2 || command == ControllerCommand.NEXT_HUB) {
@@ -892,9 +899,13 @@ class LauncherSessionCoordinator(
                             direction = command,
                             preferredColumn = quickPanelPreferredColumn
                         )
-                        quickPanelPreferredColumn = nextCol
-                        if (next == index) haptics.boundaryThud() else haptics.tick()
-                        _quickPanelFocusedIndex.value = next
+                        if (next == index && hasDualScreen) {
+                            setLeftBladeTab(LeftBladeTab.PAGES)
+                        } else {
+                            quickPanelPreferredColumn = nextCol
+                            if (next == index) haptics.boundaryThud() else haptics.tick()
+                            _quickPanelFocusedIndex.value = next
+                        }
                     }
                 }
             }
@@ -980,7 +991,7 @@ class LauncherSessionCoordinator(
                     QuickSettingControl.AUTO_BRIGHTNESS -> systemBridge.toggleAutoBrightness()
                     QuickSettingControl.HAPTICS -> _toggleHapticsRequests.tryEmit(Unit)
                     QuickSettingControl.MENU_SOUNDS -> _toggleMenuSoundsRequests.tryEmit(Unit)
-                    QuickSettingControl.SWAP_SCREENS -> _toggleSwapDisplaysRequests.tryEmit(Unit)
+                    QuickSettingControl.SWAP_SCREENS -> Unit
                     QuickSettingControl.SEARCH_GAMES -> {
                         setQuickPanelOpen(false)
                         requestOpenSearch()
@@ -1066,8 +1077,14 @@ class LauncherSessionCoordinator(
                 haptics.confirm()
                 selectHub(hub)
             }
-            ControllerCommand.MOVE_LEFT,
-            ControllerCommand.MOVE_RIGHT -> haptics.boundaryThud()
+            ControllerCommand.MOVE_RIGHT -> {
+                if (hasDualScreen) {
+                    setLeftBladeTab(LeftBladeTab.QUICK_SETTINGS)
+                } else {
+                    haptics.boundaryThud()
+                }
+            }
+            ControllerCommand.MOVE_LEFT -> haptics.boundaryThud()
             else -> Unit
         }
     }

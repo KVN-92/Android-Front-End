@@ -101,6 +101,8 @@ import com.kvn92.androidfrontend.viewmodel.KeyboardClipboardItem
 import kotlin.math.roundToInt
 
 val LocalConsoleKeyboard = staticCompositionLocalOf<ConsoleKeyboardController?> { null }
+val LocalIsTouchOnlyMode = staticCompositionLocalOf { false }
+val LocalIsDualScreenMode = staticCompositionLocalOf { false }
 
 private enum class KeycapTier {
     LETTER,

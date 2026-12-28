@@ -374,14 +374,14 @@ class AchievementHunterAndObtainiumTest {
     }
 
     @Test
-    fun companionRaTrackerActivatesOnlyOnSingleScreenConsolesInRaTrackerMode() {
-        // Active single-screen game (SNES) + RA_TRACKER -> active & NOT sleeping
+    fun companionViewActivatesOnlyOnSingleScreenConsolesInCompanionViewMode() {
+        // Active single-screen game (SNES) + COMPANION_VIEW -> active & NOT sleeping
         assertTrue(
-            CompanionDimPolicy.shouldShowCompanionRaTracker(
+            CompanionDimPolicy.shouldShowCompanionView(
                 hasActiveSession = true,
                 isAndroidAppSession = false,
                 consoleId = "snes",
-                dimMode = CompanionGameDimMode.RA_TRACKER
+                dimMode = CompanionGameDimMode.COMPANION_VIEW
             )
         )
         assertFalse(
@@ -389,32 +389,32 @@ class AchievementHunterAndObtainiumTest {
                 hasActiveSession = true,
                 isAndroidAppSession = false,
                 consoleId = "snes",
-                dimMode = CompanionGameDimMode.RA_TRACKER,
+                dimMode = CompanionGameDimMode.COMPANION_VIEW,
                 awakeOverrideForSession = false
             )
         )
 
-        // Dual-screen consoles (NDS / 3DS / Wii U) bypass Companion RA Tracker
+        // Dual-screen consoles (NDS / 3DS / Wii U) bypass Active-Game Companion View
         assertFalse(
-            CompanionDimPolicy.shouldShowCompanionRaTracker(
+            CompanionDimPolicy.shouldShowCompanionView(
                 hasActiveSession = true,
                 isAndroidAppSession = false,
                 consoleId = "nds",
-                dimMode = CompanionGameDimMode.RA_TRACKER
+                dimMode = CompanionGameDimMode.COMPANION_VIEW
             )
         )
         assertFalse(
-            CompanionDimPolicy.shouldShowCompanionRaTracker(
+            CompanionDimPolicy.shouldShowCompanionView(
                 hasActiveSession = true,
                 isAndroidAppSession = false,
                 consoleId = "3ds",
-                dimMode = CompanionGameDimMode.RA_TRACKER
+                dimMode = CompanionGameDimMode.COMPANION_VIEW
             )
         )
 
-        // BLACKOUT mode does not activate RA tracker
+        // BLACKOUT mode does not activate Companion View
         assertFalse(
-            CompanionDimPolicy.shouldShowCompanionRaTracker(
+            CompanionDimPolicy.shouldShowCompanionView(
                 hasActiveSession = true,
                 isAndroidAppSession = false,
                 consoleId = "snes",

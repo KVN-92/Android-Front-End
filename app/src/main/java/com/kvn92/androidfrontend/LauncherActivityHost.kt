@@ -82,6 +82,7 @@ fun BoundPrimarySurface(
     val downloadsState by container.downloadsViewModel.uiState.collectAsStateWithLifecycle()
     val settingsState by container.settingsViewModel.uiState.collectAsStateWithLifecycle()
     val companionState by container.companionViewModel.uiState.collectAsStateWithLifecycle()
+    val controllerPresence by container.controllerPresenceMonitor.state.collectAsStateWithLifecycle()
     val pendingShizukuReturnClose by container.shizukuController.pendingReturnClose.collectAsStateWithLifecycle()
     val shizukuRebootReminder by container.shizukuController.rebootReminder.collectAsStateWithLifecycle()
 
@@ -157,6 +158,7 @@ fun BoundPrimarySurface(
         PrimaryLibraryActions(
             onConsoleClick = container.libraryViewModel::onConsoleTapped,
             onDeckItemClick = container.libraryViewModel::onDeckItemTapped,
+            onDeckItemLongPress = container.libraryViewModel::onDeckItemLongPress,
             onContinueGameClick = container.libraryViewModel::onContinueGameTapped,
             onSurpriseMeClick = container.libraryViewModel::surpriseMe,
             onSmartCollectionClick = container.libraryViewModel::onSmartCollectionTapped,
@@ -187,7 +189,11 @@ fun BoundPrimarySurface(
             onBatchScrapeArt = container.libraryViewModel::batchScrapeArtwork,
             onBatchAddToCollection = container.libraryViewModel::batchAddToCollection,
             onOpenSupportedFiles = container.libraryViewModel::openSupportedGameFilesUrl,
-            onPrioritizeVisibleCovers = container.libraryViewModel::prioritizeVisibleCovers
+            onPrioritizeVisibleCovers = container.libraryViewModel::prioritizeVisibleCovers,
+            onSelectDetailIndex = container.libraryViewModel::selectDetailIndex,
+            onActivateDetailIndex = container.libraryViewModel::activateDetailIndex,
+            onDetailItemLongPress = container.libraryViewModel::onDetailItemLongPress,
+            onTouchScrollVisibleIndexChanged = container.libraryViewModel::reportTouchScrollVisibleIndex
         )
     }
 
@@ -235,6 +241,7 @@ fun BoundPrimarySurface(
     val appsActions = remember(container) {
         PrimaryAppsActions(
             onItemClick = container.appsViewModel::onAppTapped,
+            onItemLongPress = container.appsViewModel::openAppActionMenuAt,
             onSelectCategory = container.appsViewModel::selectCategory,
             onSelectAlphabetBucket = container.appsViewModel::selectAlphabetBucket,
             onLaunchFromMenu = container.appsViewModel::launchFromMenu,
@@ -267,7 +274,11 @@ fun BoundPrimarySurface(
             onLoginFocusSlotChange = container.rommViewModel::setRommLoginSlot,
             onAuthModeChange = container.rommViewModel::setRommLoginAuthMode,
             onPrioritizeVisibleCovers = container.rommViewModel::prioritizeVisibleCovers,
-            onCheckHighResCached = container.rommViewModel::isHighResCoverCached
+            onCheckHighResCached = container.rommViewModel::isHighResCoverCached,
+            onSelectDetailIndex = container.rommViewModel::selectDetailIndex,
+            onActivateDetailIndex = container.rommViewModel::activateDetailIndex,
+            onDetailItemLongPress = container.rommViewModel::onDetailItemLongPress,
+            onTouchScrollVisibleIndexChanged = container.rommViewModel::reportTouchScrollVisibleIndex
         )
     }
 
@@ -402,6 +413,8 @@ fun BoundPrimarySurface(
         statusBanner = statusBanner,
         controllerActivityPulse = controllerActivityPulse,
         isSingleScreenMode = settingsState.displayState.activeMode == ActiveScreenMode.SINGLE_LANDSCAPE,
+        hasDualScreen = settingsState.displayState.activeMode != ActiveScreenMode.SINGLE_LANDSCAPE,
+        isTouchOnlyMode = controllerPresence.isTouchOnlyMode,
         isPermissionsChecklistOpen = isPermissionsChecklistOpen,
         permissionsChecklistIsFirstRun = permissionsChecklistIsFirstRun,
         permissionsChecklistFocusedIndex = permissionsChecklistFocus,
@@ -445,6 +458,15 @@ fun BoundCompanionSurface(
     modifier: Modifier = Modifier
 ) {
     val companionState by container.companionViewModel.uiState.collectAsStateWithLifecycle()
+    val libraryState by container.libraryViewModel.uiState.collectAsStateWithLifecycle()
+    val rommState by container.rommViewModel.uiState.collectAsStateWithLifecycle()
+    val raState by container.retroAchievementsViewModel.uiState.collectAsStateWithLifecycle()
+    val downloadsState by container.downloadsViewModel.uiState.collectAsStateWithLifecycle()
+    val settingsState by container.settingsViewModel.uiState.collectAsStateWithLifecycle()
+    val appsState by container.appsViewModel.uiState.collectAsStateWithLifecycle()
+    val leftBladeTab by container.sessionCoordinator.leftBladeTab.collectAsStateWithLifecycle()
+    val quickPanelFocus by container.sessionCoordinator.quickPanelFocusedIndex.collectAsStateWithLifecycle()
+
     val audioPrefsFlow = remember(container) {
         container.preferencesDataSource.preferencesFlow
             .map { prefs ->
@@ -468,11 +490,96 @@ fun BoundCompanionSurface(
         UiSoundPack.MUTED
     }
 
-    CompositionLocalProvider(LocalConsoleKeyboard provides container.consoleKeyboardController) {
+    val browsingContext = com.kvn92.androidfrontend.ui.screens.CompanionBrowsingContext(
+        libraryState = libraryState,
+        rommState = rommState,
+        raState = raState,
+        downloadsState = downloadsState,
+        settingsState = settingsState,
+        appsState = appsState,
+        recentGamesByConsoleId = companionState.recentGamesByConsoleId,
+        focusedPreview = companionState.focusedPreview
+    )
+
+    val browsingActions = remember(container) {
+        com.kvn92.androidfrontend.ui.screens.CompanionBrowsingActions(
+            onLaunchRecentGame = container.libraryViewModel::launchGameFromMenu,
+            onSelectRaFilter = container.retroAchievementsViewModel::setChecklistFilter,
+            onTogglePinRaAchievement = container.retroAchievementsViewModel::togglePinAchievement,
+            onRefreshRaChecklist = container.retroAchievementsViewModel::refreshActiveChecklist,
+            onToggleDownloadItem = container.downloadsViewModel::togglePauseResumeOrRetry,
+            onCancelDownloadItem = container.downloadsViewModel::cancelItem
+        )
+    }
+
+    val activeGameActions = remember(container) {
+        com.kvn92.androidfrontend.ui.screens.CompanionActiveGameActions(
+            onSelectTab = container.companionViewModel::selectActiveGameTab,
+            onSelectRaFilter = container.companionViewModel::setActiveGameRaFilter,
+            onTogglePinRaAchievement = container.companionViewModel::togglePinActiveGameAchievement,
+            onRefreshRaChecklist = container.companionViewModel::refreshActiveGameChecklist,
+            onToggleStopwatchPause = container.companionViewModel::toggleStopwatchPause,
+            onResetStopwatch = container.companionViewModel::resetStopwatch,
+            onStartCountdownPreset = container.companionViewModel::startCountdownPreset,
+            onToggleCountdownPause = container.companionViewModel::toggleCountdownPause,
+            onResetCountdown = container.companionViewModel::resetCountdown,
+            onDismissCountdownAlarm = container.companionViewModel::dismissCountdownAlarm,
+            onCloseRunningEmulator = container.companionViewModel::closeRunningEmulatorViaShizuku,
+            onSleepCompanion = container.companionViewModel::sleepCompanionScreen
+        )
+    }
+
+    val quickSettingsState = com.kvn92.androidfrontend.ui.screens.CompanionQuickSettingsState(
+        leftBladeTab = leftBladeTab,
+        quickFocusedIndex = quickPanelFocus,
+        appsFilter = appsState.activeFilter,
+        hapticsEnabled = settingsState.preferences.hapticsEnabled,
+        menuSoundsEnabled = settingsState.preferences.uiSfxEnabled
+    )
+
+    val quickSettingsActions = remember(container) {
+        com.kvn92.androidfrontend.ui.screens.CompanionQuickSettingsActions(
+            onFocusPagesOnTop = {
+                container.sessionCoordinator.setLeftBladeTab(
+                    com.kvn92.androidfrontend.data.model.LeftBladeTab.PAGES
+                )
+            },
+            onOpenWifi = { container.systemBridge.openWifiPanel() },
+            onOpenBluetooth = {
+                if (!container.systemBridge.systemStatus.value.hasBluetoothPermission) {
+                    container.sessionCoordinator.requestPermissionAction(
+                        com.kvn92.androidfrontend.data.model.LauncherPermissionId.BLUETOOTH_CONNECT
+                    )
+                } else {
+                    container.systemBridge.openBluetoothSettings()
+                }
+            },
+            onToggleMute = { container.systemBridge.toggleMediaMute() },
+            onToggleAutoBrightness = { container.systemBridge.toggleAutoBrightness() },
+            onToggleHaptics = container.settingsViewModel::toggleHaptics,
+            onToggleMenuSounds = container.settingsViewModel::toggleMenuSoundsQuick,
+            onOpenSearch = container.sessionCoordinator::requestOpenSearch,
+            onBrightnessChange = container.systemBridge::setBrightnessFraction,
+            onRequestBrightnessPermission = { container.systemBridge.openWriteSettingsPermission() },
+            onVolumeChange = container.systemBridge::setMediaVolumeFraction,
+            onOpenSystemSettings = { container.systemBridge.openSystemSettings() },
+            onToggleAppsFilter = container.sessionCoordinator::requestToggleAppsFilter
+        )
+    }
+
+    CompositionLocalProvider(
+        LocalConsoleKeyboard provides container.consoleKeyboardController,
+        com.kvn92.androidfrontend.ui.components.LocalIsDualScreenMode provides isDualScreenMode
+    ) {
         Box(modifier = modifier.fillMaxSize()) {
             CompanionScreen(
                 uiState = companionState,
                 animatedBackground = AnimatedBackgroundStyle.OFF,
+                browsingContext = browsingContext,
+                browsingActions = browsingActions,
+                activeGameActions = activeGameActions,
+                quickSettingsState = quickSettingsState,
+                quickSettingsActions = quickSettingsActions,
                 onWakeCompanion = container.companionViewModel::wakeCompanionScreen,
                 onSleepCompanion = container.companionViewModel::sleepCompanionScreen,
                 onCloseRunningEmulator = container.companionViewModel::closeRunningEmulatorViaShizuku,

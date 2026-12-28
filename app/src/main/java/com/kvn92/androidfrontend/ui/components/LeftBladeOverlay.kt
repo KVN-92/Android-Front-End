@@ -17,14 +17,19 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -38,6 +43,7 @@ import androidx.compose.material.icons.rounded.BatteryStd
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.BrightnessMedium
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.EmojiEvents
@@ -50,6 +56,7 @@ import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -174,7 +181,8 @@ fun LeftBladeOverlay(
     activeDownloadsCount: Int = 0,
     permissionsMissingCount: Int = 0,
     hasAppUpdateAvailable: Boolean = false,
-    showClockAndBattery: Boolean = true
+    showClockAndBattery: Boolean = true,
+    showTouchCloseButton: Boolean = false
 ) {
     val accent = LocalPlatformStyle.current.primaryAccent
     val theme = LocalConsoleTheme.current
@@ -233,22 +241,22 @@ fun LeftBladeOverlay(
 
     BoxWithConstraints(
         modifier = modifier
-            .fillMaxWidth(0.48f)
+            .fillMaxWidth(if (hasDualScreen) 0.42f else 0.48f)
             .fillMaxHeight()
             .graphicsLayer { clip = true }
             .consoleClickable { /* trap clicks behind blade */ }
-            .pointerInput(activeTab) {
+            .pointerInput(activeTab, hasDualScreen) {
                 var dragAccum = 0f
                 detectHorizontalDragGestures(
                     onDragStart = { dragAccum = 0f },
                     onHorizontalDrag = { _, dragAmount -> dragAccum += dragAmount },
                     onDragEnd = {
-                        if (dragAccum > 52f) {
+                        if (dragAccum > 52f && !hasDualScreen) {
                             if (activeTab == LeftBladeTab.PAGES) {
                                 onSelectTab(LeftBladeTab.QUICK_SETTINGS)
                             }
                         } else if (dragAccum < -52f) {
-                            if (activeTab == LeftBladeTab.QUICK_SETTINGS) {
+                            if (!hasDualScreen && activeTab == LeftBladeTab.QUICK_SETTINGS) {
                                 onSelectTab(LeftBladeTab.PAGES)
                             } else {
                                 onDismiss()
@@ -259,6 +267,113 @@ fun LeftBladeOverlay(
             }
             .testTag("left_blade_overlapping_stack")
     ) {
+        if (hasDualScreen) {
+            // Dual Screen mode: Pages Blade owns Top Screen; Quick Settings expands full-width on Screen 2.
+            val topPagesFocused = activeTab == LeftBladeTab.PAGES
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(rightCurveShape)
+                    .background(pagesSurfaceBrush)
+                    .drawWithContent {
+                        drawContent()
+                        val rcPx = rightCurveDepth.toPx()
+                        drawRightCurvedHighlight(
+                            curveDepthPx = rcPx,
+                            color = pagesEdgeAccent.copy(alpha = if (topPagesFocused) 0.40f else 0.16f),
+                            strokeWidthPx = 6.dp.toPx()
+                        )
+                        drawRightCurvedHighlight(
+                            curveDepthPx = rcPx,
+                            color = pagesEdgeAccent.copy(alpha = if (topPagesFocused) 0.94f else 0.42f),
+                            strokeWidthPx = (if (topPagesFocused) 1.9.dp else 1.15.dp).toPx()
+                        )
+                    }
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Start))
+                        .padding(start = 20.dp, end = 28.dp, top = 16.dp, bottom = 14.dp)
+                        .graphicsLayer { alpha = if (topPagesFocused) 1f else 0.62f },
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    BladeVitalsHeader(
+                        bladeTitle = "PAGES",
+                        systemStatus = systemStatus,
+                        accent = pagesEdgeAccent,
+                        showClockAndBattery = showClockAndBattery,
+                        showTouchCloseButton = showTouchCloseButton,
+                        onDismiss = onDismiss
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(
+                                        pagesEdgeAccent.copy(alpha = 0.52f),
+                                        theme.glassBorder.copy(alpha = 0.32f),
+                                        Color.Transparent
+                                    )
+                                )
+                            )
+                    )
+                    PagesBladeContent(
+                        activeHub = activeHub,
+                        focusedIndex = if (topPagesFocused) pageFocusedIndex else -1,
+                        activeDownloadsCount = activeDownloadsCount,
+                        permissionsMissingCount = permissionsMissingCount,
+                        hasAppUpdateAvailable = hasAppUpdateAvailable,
+                        onSelectHub = onSelectHub,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(ConsolePlateShapes.Chip)
+                            .background(
+                                if (!topPagesFocused) quickEdgeAccent.copy(alpha = 0.22f)
+                                else Color.White.copy(alpha = 0.05f)
+                            )
+                            .border(
+                                1.dp,
+                                if (!topPagesFocused) quickEdgeAccent.copy(alpha = 0.72f)
+                                else theme.glassBorder.copy(alpha = 0.40f),
+                                ConsolePlateShapes.Chip
+                            )
+                            .consoleClickable {
+                                onSelectTab(
+                                    if (topPagesFocused) LeftBladeTab.QUICK_SETTINGS else LeftBladeTab.PAGES
+                                )
+                            }
+                            .padding(horizontal = 10.dp, vertical = 7.dp)
+                            .testTag("left_blade_dual_quick_hint"),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ControllerGlyph(
+                            button = if (topPagesFocused) "RT" else "LT",
+                            tint = quickEdgeAccent,
+                            scale = 0.82f
+                        )
+                        Text(
+                            text = if (topPagesFocused) "Quick Settings on Bottom (→)" else "Quick Settings Active on Bottom",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 10.5.sp
+                            ),
+                            color = if (!topPagesFocused) quickEdgeAccent else LauncherColors.TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+            return@BoxWithConstraints
+        }
+
         val spineWidth = 44.dp
         val bladeWidth = (maxWidth - spineWidth).coerceAtLeast(240.dp)
         val bladeWidthPx = with(density) { bladeWidth.toPx() }
@@ -341,6 +456,7 @@ fun LeftBladeOverlay(
                                 drawRect(Color.Black.copy(alpha = tuckedDim))
                             }
                         }
+                        .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Start))
                         .padding(start = 24.dp, end = 28.dp, top = 16.dp, bottom = 14.dp)
                         .graphicsLayer { alpha = (0.12f + 0.88f * slideProgress).coerceIn(0f, 1f) },
                     verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -349,7 +465,9 @@ fun LeftBladeOverlay(
                         bladeTitle = "QUICK SETTINGS",
                         systemStatus = systemStatus,
                         accent = quickEdgeAccent,
-                        showClockAndBattery = showClockAndBattery
+                        showClockAndBattery = showClockAndBattery,
+                        showTouchCloseButton = showTouchCloseButton,
+                        onDismiss = onDismiss
                     )
                     Box(
                         modifier = Modifier
@@ -473,6 +591,7 @@ fun LeftBladeOverlay(
                                 drawRect(Color.Black.copy(alpha = tuckedDim))
                             }
                         }
+                        .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Start))
                         .padding(start = 20.dp, end = 28.dp, top = 16.dp, bottom = 14.dp)
                         .graphicsLayer { alpha = (0.12f + 0.88f * (1f - slideProgress)).coerceIn(0f, 1f) },
                     verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -481,7 +600,9 @@ fun LeftBladeOverlay(
                         bladeTitle = "PAGES",
                         systemStatus = systemStatus,
                         accent = pagesEdgeAccent,
-                        showClockAndBattery = showClockAndBattery
+                        showClockAndBattery = showClockAndBattery,
+                        showTouchCloseButton = showTouchCloseButton,
+                        onDismiss = onDismiss
                     )
                     Box(
                         modifier = Modifier
@@ -625,7 +746,9 @@ private fun BladeVitalsHeader(
     bladeTitle: String,
     systemStatus: SystemStatusSnapshot,
     accent: Color,
-    showClockAndBattery: Boolean = true
+    showClockAndBattery: Boolean = true,
+    showTouchCloseButton: Boolean = false,
+    onDismiss: () -> Unit = {}
 ) {
     val batteryColor = when {
         systemStatus.isCharging -> LauncherColors.StatusGreen
@@ -726,6 +849,19 @@ private fun BladeVitalsHeader(
                     color = LauncherColors.TextPrimary,
                     maxLines = 1
                 )
+            }
+            if (showTouchCloseButton) {
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag("left_blade_close_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Close Menu",
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
         }
     }
@@ -917,7 +1053,7 @@ private fun PagesBladeContent(
 }
 
 @Composable
-private fun QuickSettingsBladeContent(
+fun QuickSettingsBladeContent(
     activeHub: LauncherHub,
     appsFilter: AppsFilter,
     systemStatus: SystemStatusSnapshot,
@@ -1166,19 +1302,7 @@ private fun RenderQuickTile(
                 modifier = modifier
             )
         }
-        QuickSettingControl.SWAP_SCREENS -> {
-            BladeQuickTileButton(
-                icon = Icons.Rounded.SwapVert,
-                title = "Swap Screens",
-                status = if (swapDisplays) "Swapped" else "Normal",
-                active = swapDisplays,
-                focused = focused,
-                accentColor = LauncherColors.FocusCyan,
-                onClick = onToggleSwapScreens,
-                testTag = "left_blade_quick_swap_screens",
-                modifier = modifier
-            )
-        }
+        QuickSettingControl.SWAP_SCREENS -> Unit
         QuickSettingControl.SEARCH_GAMES -> {
             BladeQuickTileButton(
                 icon = Icons.Rounded.Search,

@@ -98,7 +98,8 @@ fun GameActionMenuDialog(
     onOpenSupportedFiles: (String) -> Unit = {},
     runningEmulatorName: String? = null,
     onCloseRunningEmulator: () -> Unit = {},
-    showScrim: Boolean = true
+    showScrim: Boolean = true,
+    showTouchCloseButton: Boolean = false
 ) {
     val style = ConsolePlatformPalette.forConsoleId(game.consoleId)
     val theme = LocalConsoleTheme.current
@@ -132,7 +133,8 @@ fun GameActionMenuDialog(
             activeTab = activeTab,
             onSelectTab = onSelectTab,
             onDismiss = onDismiss,
-            showScrim = showScrim
+            showScrim = showScrim,
+            showTouchCloseButton = showTouchCloseButton
         ) {
             Box(
                 modifier = Modifier

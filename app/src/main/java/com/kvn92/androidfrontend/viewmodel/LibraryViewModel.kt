@@ -24,6 +24,7 @@ import com.kvn92.androidfrontend.core.system.ObtainiumPackEntry
 import com.kvn92.androidfrontend.core.system.ObtainiumPackParser
 import com.kvn92.androidfrontend.core.system.PlaySessionTracker
 import com.kvn92.androidfrontend.core.system.RomDownloadQueueManager
+import com.kvn92.androidfrontend.core.system.RomFilenameParser
 import com.kvn92.androidfrontend.data.local.LauncherPreferencesDataSource
 import com.kvn92.androidfrontend.data.local.dao.CollectionDao
 import com.kvn92.androidfrontend.data.local.dao.ConsoleDao
@@ -32,8 +33,10 @@ import com.kvn92.androidfrontend.data.local.dao.GameDao
 import com.kvn92.androidfrontend.data.local.dao.ShortcutDao
 import com.kvn92.androidfrontend.data.local.entity.CollectionEntity
 import com.kvn92.androidfrontend.data.local.entity.CollectionItemEntity
+import com.kvn92.androidfrontend.data.local.entity.GameEntity
 import com.kvn92.androidfrontend.data.local.entity.toModel
 import com.kvn92.androidfrontend.data.model.ActionDrawerTab
+import com.kvn92.androidfrontend.data.model.ActiveScreenMode
 import com.kvn92.androidfrontend.data.model.AlphabetBarState
 import com.kvn92.androidfrontend.data.model.AlphabetIndex
 import com.kvn92.androidfrontend.data.model.AppLaunchScreen
@@ -41,6 +44,7 @@ import com.kvn92.androidfrontend.data.model.CREATE_COLLECTION_PRESETS
 import com.kvn92.androidfrontend.data.model.ConsoleDecksLayoutMath
 import com.kvn92.androidfrontend.data.model.ConsoleInfo
 import com.kvn92.androidfrontend.data.model.DiscEntry
+import com.kvn92.androidfrontend.data.model.DownloadQueueItem
 import com.kvn92.androidfrontend.data.model.EmulatorProfile
 import com.kvn92.androidfrontend.data.model.FocusedItemPreview
 import com.kvn92.androidfrontend.data.model.GAME_DETAILS_DRAWER_ROW_COUNT
@@ -48,6 +52,7 @@ import com.kvn92.androidfrontend.data.model.GameCollection
 import com.kvn92.androidfrontend.data.model.GameItem
 import com.kvn92.androidfrontend.data.model.GamePlayStatus
 import com.kvn92.androidfrontend.data.model.GameQuickDrawerRow
+import com.kvn92.androidfrontend.data.model.GameStorageSource
 import com.kvn92.androidfrontend.data.model.GameTextEditField
 import com.kvn92.androidfrontend.data.model.GamesGridLayoutMath
 import com.kvn92.androidfrontend.data.model.LaunchIgnitionState
@@ -67,6 +72,7 @@ import com.kvn92.androidfrontend.data.remote.impl.HttpRetroAchievementsClient
 import com.kvn92.androidfrontend.data.remote.impl.HttpRommClient
 import com.kvn92.androidfrontend.data.remote.impl.LayeredArtworkScraper
 import com.kvn92.androidfrontend.data.remote.impl.RetroAchievementsJsonParser
+import com.kvn92.androidfrontend.data.remote.impl.RommJsonParser
 import com.kvn92.androidfrontend.data.remote.impl.mergeOnto
 import com.kvn92.androidfrontend.ui.components.GameLaunchErrorState
 import com.kvn92.androidfrontend.ui.components.LaunchErrorAction
@@ -75,6 +81,7 @@ import com.kvn92.androidfrontend.ui.components.NonRaLaunchWarningState
 import com.kvn92.androidfrontend.ui.components.NonRaWarningAction
 import com.kvn92.androidfrontend.ui.components.RunningEmulatorSwitchAction
 import com.kvn92.androidfrontend.ui.components.RunningEmulatorSwitchPromptState
+import com.kvn92.androidfrontend.ui.components.SingleScreenListLogic
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -212,6 +219,7 @@ class LibraryViewModel(
     private var returnLandingSection: LibraryLandingSection = LibraryLandingSection.CONSOLE_DECKS
     private var ignitionJob: Job? = null
     private var verifyRomJob: Job? = null
+    private var pendingTouchScrollVisibleIndex: Int? = null
 
     private val _uiState = MutableStateFlow(LibraryUiState())
     val uiState: StateFlow<LibraryUiState> = _uiState.asStateFlow()
@@ -677,8 +685,65 @@ class LibraryViewModel(
             return
         }
 
-        val cols = GamesGridLayoutMath.COLUMNS
+        val isSingleScreen = dualScreenEngine.state.value.activeMode == ActiveScreenMode.SINGLE_LANDSCAPE
         val idx = state.focusedIndex
+        if (isSingleScreen) {
+            val handoff = pendingTouchScrollVisibleIndex
+            val isMoveCmd = command == ControllerCommand.MOVE_UP ||
+                command == ControllerCommand.MOVE_DOWN ||
+                command == ControllerCommand.MOVE_LEFT ||
+                command == ControllerCommand.MOVE_RIGHT
+            if (isMoveCmd && handoff != null) {
+                pendingTouchScrollVisibleIndex = null
+                val target = SingleScreenListLogic.resolveFirstVisibleHandoffIndex(
+                    firstVisibleIndex = handoff,
+                    currentFocusedIndex = idx,
+                    totalCount = totalCount
+                )
+                moveTo(target, totalCount)
+                return
+            }
+            pendingTouchScrollVisibleIndex = null
+            when (command) {
+                ControllerCommand.MOVE_UP -> {
+                    val target = SingleScreenListLogic.stepSingleColumnFocus(idx, totalCount, -1)
+                    if (target == idx) haptics.boundaryThud() else moveTo(target, totalCount)
+                }
+                ControllerCommand.MOVE_DOWN -> {
+                    val target = SingleScreenListLogic.stepSingleColumnFocus(idx, totalCount, +1)
+                    if (target == idx) haptics.boundaryThud() else moveTo(target, totalCount)
+                }
+                ControllerCommand.MOVE_LEFT -> {
+                    val target = SingleScreenListLogic.stepSingleColumnFocus(
+                        idx,
+                        totalCount,
+                        -SingleScreenListLogic.PAGE_JUMP_COUNT
+                    )
+                    if (target == idx) haptics.boundaryThud() else moveTo(target, totalCount)
+                }
+                ControllerCommand.MOVE_RIGHT -> {
+                    val target = SingleScreenListLogic.stepSingleColumnFocus(
+                        idx,
+                        totalCount,
+                        +SingleScreenListLogic.PAGE_JUMP_COUNT
+                    )
+                    if (target == idx) haptics.boundaryThud() else moveTo(target, totalCount)
+                }
+                ControllerCommand.CONFIRM -> {
+                    if (idx < state.gamesInConsole.size) {
+                        val game = state.gamesInConsole[idx]
+                        if (state.isBatchMode) toggleBatchSelection(game.id) else activateGame(game)
+                    } else {
+                        val app = state.collectionApps.getOrNull(idx - state.gamesInConsole.size) ?: return
+                        launchAndroidApp(app.shortcut.packageName, app.shortcut.activityName)
+                    }
+                }
+                else -> Unit
+            }
+            return
+        }
+
+        val cols = GamesGridLayoutMath.COLUMNS
         when (command) {
             ControllerCommand.MOVE_LEFT -> moveTo(idx - 1, totalCount)
             ControllerCommand.MOVE_RIGHT -> {
@@ -1114,6 +1179,25 @@ class LibraryViewModel(
             )
         }
         activateDeckItem(index)
+    }
+
+    fun onDeckItemLongPress(index: Int) {
+        val item = _uiState.value.deckItems.getOrNull(index) ?: return
+        if (item is LibraryDeckItem.CustomCollectionFolder) {
+            _uiState.update {
+                it.copy(
+                    landingSection = LibraryLandingSection.CONSOLE_DECKS,
+                    topSectionRow = 1,
+                    focusedIndex = index,
+                    savedConsoleDeckIndex = index
+                )
+            }
+            openManageCollectionDialog(item.collection)
+        }
+    }
+
+    fun reportTouchScrollVisibleIndex(firstVisibleIndex: Int) {
+        pendingTouchScrollVisibleIndex = firstVisibleIndex.coerceAtLeast(0)
     }
 
     override fun onSecondaryAction(command: ControllerCommand) {
@@ -2102,7 +2186,55 @@ class LibraryViewModel(
         }
     }
 
+    fun selectDetailIndex(index: Int) {
+        val state = _uiState.value
+        val totalCount = state.gamesInConsole.size + state.collectionApps.size
+        if (index !in 0 until totalCount) return
+        pendingTouchScrollVisibleIndex = null
+        val focusedTitle = state.gamesInConsole.getOrNull(index)?.displayTitle
+            ?: state.collectionApps.getOrNull(index - state.gamesInConsole.size)?.shortcut?.label
+        _uiState.update { current ->
+            current.copy(
+                focusedIndex = index,
+                alphabetBar = AlphabetIndex.withUpdatedFocus(
+                    current = current.alphabetBar,
+                    focusedTitle = focusedTitle,
+                    focusedIndex = index,
+                    totalCount = totalCount,
+                    isBarFocused = false
+                )
+            )
+        }
+        haptics.tick()
+        publishCurrentFocus()
+    }
+
+    fun activateDetailIndex(index: Int) {
+        pendingTouchScrollVisibleIndex = null
+        val state = _uiState.value
+        if (index < state.gamesInConsole.size) {
+            onGameTapped(index)
+        } else {
+            onCollectionAppTapped(index - state.gamesInConsole.size)
+        }
+    }
+
+    fun onDetailItemLongPress(index: Int) {
+        pendingTouchScrollVisibleIndex = null
+        val state = _uiState.value
+        val game = state.gamesInConsole.getOrNull(index)
+        if (game != null) {
+            selectDetailIndex(index)
+            openGameActionMenu(game)
+            return
+        }
+        val app = state.collectionApps.getOrNull(index - state.gamesInConsole.size) ?: return
+        selectDetailIndex(index)
+        coordinator.postMessage("Manage ${app.shortcut.label} from the Apps hub.")
+    }
+
     fun onGameTapped(index: Int) {
+        pendingTouchScrollVisibleIndex = null
         val state = _uiState.value
         val game = state.gamesInConsole.getOrNull(index) ?: return
         _uiState.update { current ->
@@ -2127,6 +2259,7 @@ class LibraryViewModel(
     }
 
     fun onCollectionAppTapped(index: Int) {
+        pendingTouchScrollVisibleIndex = null
         val state = _uiState.value
         val app = state.collectionApps.getOrNull(index) ?: return
         val targetIdx = state.gamesInConsole.size + index
@@ -2145,6 +2278,84 @@ class LibraryViewModel(
         }
         publishCurrentFocus()
         launchAndroidApp(app.shortcut.packageName, app.shortcut.activityName)
+    }
+
+    /**
+     * Launches a downloaded RomM cloud game immediately; if the downloaded ROM is not yet
+     * present in the local Room game catalog, auto-indexes it on the spot and launches.
+     */
+    fun launchOrIndexRommDownload(cloudGame: GameItem, queueItem: DownloadQueueItem?) {
+        viewModelScope.launch {
+            val allLocal = gameDao.getAllOnce()
+                .map { it.toModel() }
+                .filter {
+                    !it.id.startsWith("romm_") &&
+                        it.romUri?.startsWith("romm://") != true &&
+                        it.storageSource != GameStorageSource.CLOUD
+                }
+
+            val rommRef = RommJsonParser.parseCloudRomUri(cloudGame.romUri)
+            val folderSlug = consoleCatalog.esdeFolderForConsoleId(cloudGame.consoleId)
+            val expectedLocalId = rommRef?.second?.let { fileName ->
+                RomFilenameParser.stableGameId(cloudGame.consoleId, "$folderSlug/$fileName")
+            }
+            val downloadedUri = queueItem?.downloadedUri?.takeIf { it.isNotBlank() }
+
+            val matchedLocal = allLocal.firstOrNull { local ->
+                (downloadedUri != null && local.romUri == downloadedUri) ||
+                    (expectedLocalId != null && local.id == expectedLocalId)
+            } ?: allLocal.firstOrNull { local ->
+                local.consoleId == cloudGame.consoleId &&
+                    local.displayTitle.equals(cloudGame.displayTitle, ignoreCase = true)
+            }
+
+            if (matchedLocal != null) {
+                activateOrPickDisc(matchedLocal)
+                return@launch
+            }
+
+            if (downloadedUri != null) {
+                val targetId = expectedLocalId ?: "local_${cloudGame.id.removePrefix("romm_")}"
+                val newEntity = GameEntity(
+                    id = targetId,
+                    consoleId = cloudGame.consoleId,
+                    title = cloudGame.title,
+                    romUri = downloadedUri,
+                    boxArtUrl = cloudGame.boxArtUrl,
+                    heroArtUrl = cloudGame.heroArtUrl,
+                    description = cloudGame.description.takeIf { !it.startsWith("Hosted on RomM") }.orEmpty(),
+                    releaseYear = cloudGame.releaseYear,
+                    lastPlayedEpochMs = null,
+                    playTimeMinutes = 0,
+                    isFavorite = false,
+                    customTitle = null,
+                    isHidden = false,
+                    overrideEmulatorProfileId = null,
+                    overrideRetroArchCore = null,
+                    discUrisJson = "[]",
+                    raGameIdOverride = null,
+                    guideUriOverride = null,
+                    guideBookmarkPage = 0,
+                    notes = "",
+                    clearLogoUrl = cloudGame.clearLogoUrl,
+                    screenshotUrl = cloudGame.screenshotUrl,
+                    videoUriOverride = null,
+                    storageSource = queueItem?.storageSource ?: GameStorageSource.INTERNAL,
+                    isStorageOffline = false,
+                    romMd5Hash = null,
+                    developer = cloudGame.developer,
+                    publisher = cloudGame.publisher,
+                    genre = cloudGame.genre,
+                    players = cloudGame.players,
+                    rating = cloudGame.rating,
+                    playStatus = GamePlayStatus.NONE.name
+                )
+                gameDao.upsertAll(listOf(newEntity))
+                activateOrPickDisc(newEntity.toModel())
+            } else {
+                coordinator.postMessage("Local file for ${cloudGame.displayTitle} not found yet. Try rescanning in Settings.")
+            }
+        }
     }
 
     fun onConsoleTapped(index: Int) {

@@ -26,15 +26,23 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -59,6 +67,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -114,6 +123,8 @@ import com.kvn92.androidfrontend.ui.components.IdleGameHudFormatter
 import com.kvn92.androidfrontend.ui.components.IdleGameSpotlightHud
 import com.kvn92.androidfrontend.ui.components.LaunchIgnitionOverlay
 import com.kvn92.androidfrontend.ui.components.LeftBladeOverlay
+import com.kvn92.androidfrontend.ui.components.LocalIsDualScreenMode
+import com.kvn92.androidfrontend.ui.components.LocalIsTouchOnlyMode
 import com.kvn92.androidfrontend.ui.components.ManageCollectionDialog
 import com.kvn92.androidfrontend.ui.components.NonRaLaunchWarningDialog
 import com.kvn92.androidfrontend.ui.components.PermissionsSetupOverlay
@@ -166,6 +177,8 @@ class PrimaryShellState(
     val statusBanner: String?,
     val controllerActivityPulse: Long = 0L,
     val isSingleScreenMode: Boolean = true,
+    val hasDualScreen: Boolean = false,
+    val isTouchOnlyMode: Boolean = false,
     val isPermissionsChecklistOpen: Boolean = false,
     val permissionsChecklistIsFirstRun: Boolean = false,
     val permissionsChecklistFocusedIndex: Int = 0,
@@ -224,6 +237,7 @@ class PrimaryShellActions(
 class PrimaryLibraryActions(
     val onConsoleClick: (Int) -> Unit,
     val onDeckItemClick: (Int) -> Unit = {},
+    val onDeckItemLongPress: (Int) -> Unit = {},
     val onContinueGameClick: (Int) -> Unit = {},
     val onSurpriseMeClick: () -> Unit = {},
     val onSmartCollectionClick: (SmartCollectionType) -> Unit = {},
@@ -254,7 +268,11 @@ class PrimaryLibraryActions(
     val onBatchScrapeArt: () -> Unit = {},
     val onBatchAddToCollection: (String) -> Unit = {},
     val onOpenSupportedFiles: (String) -> Unit = {},
-    val onPrioritizeVisibleCovers: (Collection<String>) -> Unit = {}
+    val onPrioritizeVisibleCovers: (Collection<String>) -> Unit = {},
+    val onSelectDetailIndex: (Int) -> Unit = {},
+    val onActivateDetailIndex: (Int) -> Unit = {},
+    val onDetailItemLongPress: (Int) -> Unit = {},
+    val onTouchScrollVisibleIndexChanged: (Int) -> Unit = {}
 )
 
 @Immutable
@@ -300,6 +318,7 @@ class PrimaryGameModalActions(
 @Immutable
 class PrimaryAppsActions(
     val onItemClick: (Int) -> Unit,
+    val onItemLongPress: (Int) -> Unit = {},
     val onSelectCategory: (AppsFilter, Boolean) -> Unit = { _, _ -> },
     val onSelectAlphabetBucket: (Char) -> Unit = {},
     val onLaunchFromMenu: (InstalledAppInfo) -> Unit = {},
@@ -331,7 +350,11 @@ class PrimaryRommActions(
     val onLoginFocusSlotChange: (RommLoginSlot) -> Unit = {},
     val onAuthModeChange: (RommAuthMode) -> Unit = {},
     val onPrioritizeVisibleCovers: (Collection<String>) -> Unit = {},
-    val onCheckHighResCached: (String?) -> Boolean = { false }
+    val onCheckHighResCached: (String?) -> Boolean = { false },
+    val onSelectDetailIndex: (Int) -> Unit = {},
+    val onActivateDetailIndex: (Int) -> Unit = {},
+    val onDetailItemLongPress: (Int) -> Unit = {},
+    val onTouchScrollVisibleIndexChanged: (Int) -> Unit = {}
 )
 
 @Immutable
@@ -449,6 +472,8 @@ fun PrimaryLauncherSurface(
     val statusBanner = shellState.statusBanner
     val controllerActivityPulse = shellState.controllerActivityPulse
     val isSingleScreenMode = shellState.isSingleScreenMode
+    val hasDualScreen = shellState.hasDualScreen
+    val isTouchOnlyMode = shellState.isTouchOnlyMode
     val isPermissionsChecklistOpen = shellState.isPermissionsChecklistOpen
     val permissionsChecklistIsFirstRun = shellState.permissionsChecklistIsFirstRun
     val permissionsChecklistFocusedIndex = shellState.permissionsChecklistFocusedIndex
@@ -691,28 +716,34 @@ fun PrimaryLauncherSurface(
     }
 
     val promptMode = settingsUiState.preferences.floatingPromptMode
-    var isTouchMode by remember { mutableStateOf(false) }
-    var lastHandledControllerPulse by remember { mutableLongStateOf(controllerActivityPulse) }
     var promptsIdleVisible by remember { mutableStateOf(false) }
     var topHudIdleVisible by remember { mutableStateOf(false) }
+    var coverFlowMenuAwake by remember { mutableStateOf(true) }
+    var coverFlowTouchWakePulse by remember { mutableLongStateOf(0L) }
 
     val isInGameGridFolder =
         (activeHub == LauncherHub.LIBRARY && libraryUiState.isInDetailView) ||
             (activeHub == LauncherHub.ROMM && rommUiState.isInDetailView)
 
-    LaunchedEffect(controllerActivityPulse) {
-        if (controllerActivityPulse != lastHandledControllerPulse) {
-            lastHandledControllerPulse = controllerActivityPulse
-            if (isTouchMode) {
-                isTouchMode = false
-            }
+    val isCoverFlowLanding = !hasModalOpen && (
+        (activeHub == LauncherHub.LIBRARY && !libraryUiState.isInDetailView) ||
+            (activeHub == LauncherHub.ROMM && rommUiState.isConfigured && !rommUiState.isInDetailView)
+        )
+
+    LaunchedEffect(isTouchOnlyMode, isCoverFlowLanding, coverFlowTouchWakePulse) {
+        if (!isTouchOnlyMode || !isCoverFlowLanding) {
+            coverFlowMenuAwake = false
+        } else {
+            coverFlowMenuAwake = true
+            delay(3000L)
+            coverFlowMenuAwake = false
         }
     }
 
     LaunchedEffect(
         promptMode,
         controllerActivityPulse,
-        isTouchMode,
+        isTouchOnlyMode,
         activeHub,
         hasModalOpen,
         settingsUiState.paneFocus,
@@ -728,7 +759,9 @@ fun PrimaryLauncherSurface(
         settingsUiState.emulatorRailFocusedIndex,
         settingsUiState.emulatorCoreFocusedIndex
     ) {
-        if (!promptMode.enabled || promptsBlockedByModal || isTouchMode) {
+        // Hybrid Mode keeps controller prompts active and tappable even after finger taps.
+        // Touch-Only Mode hides controller prompts completely.
+        if (!promptMode.enabled || promptsBlockedByModal || isTouchOnlyMode) {
             promptsIdleVisible = false
         } else if (promptMode == FloatingPromptMode.ALWAYS_ON) {
             promptsIdleVisible = true
@@ -742,7 +775,8 @@ fun PrimaryLauncherSurface(
     LaunchedEffect(
         promptMode,
         controllerActivityPulse,
-        isTouchMode,
+        isSingleScreenMode,
+        isTouchOnlyMode,
         activeHub,
         hasModalOpen,
         libraryUiState.isInDetailView,
@@ -754,15 +788,9 @@ fun PrimaryLauncherSurface(
         rommUiState.focusedIndex,
         rommUiState.selectedConsole?.id
     ) {
-        if (!isInGameGridFolder || hasModalOpen) {
-            topHudIdleVisible = false
-        } else if (promptMode == FloatingPromptMode.ALWAYS_ON && !isTouchMode) {
-            topHudIdleVisible = true
-        } else {
-            topHudIdleVisible = false
-            delay(promptMode.idleDelayMs ?: 500L)
-            topHudIdleVisible = true
-        }
+        // Both Single Screen (42% left pane) and Dual Screen (Bottom Screen art + metadata)
+        // already display Clear Logo + Title + metadata cleanly, so keep Top Screen grid unobstructed.
+        topHudIdleVisible = false
     }
 
     val promptAlpha by animateFloatAsState(
@@ -813,21 +841,34 @@ fun PrimaryLauncherSurface(
         ),
         label = "topHudDrift"
     )
+    // CoverFlow Touch-Only Menu button dims to a faint 30% ghost icon at rest (never 0% invisible).
+    val coverFlowMenuAlpha by animateFloatAsState(
+        targetValue = if (coverFlowMenuAwake) 1f else 0.30f,
+        animationSpec = tween(
+            durationMillis = if (reduceMotion) 0 else if (coverFlowMenuAwake) 180 else 600,
+            easing = FastOutSlowInEasing
+        ),
+        label = "coverFlowMenuGhostAlpha"
+    )
     val density = LocalDensity.current
     val promptDriftPx = with(density) { promptDriftDp.toPx() }
     val topHudDriftPx = with(density) { topHudDriftDp.toPx() }
-    val bottomPromptGuardPx = with(density) { 46.dp.toPx() }
 
-    CompositionLocalProvider(LocalPlatformStyle provides activeStyle) {
+    CompositionLocalProvider(
+        LocalPlatformStyle provides activeStyle,
+        LocalIsTouchOnlyMode provides isTouchOnlyMode,
+        LocalIsDualScreenMode provides hasDualScreen
+    ) {
         Box(
             modifier = modifier
                 .fillMaxSize()
-                .pointerInput(bottomPromptGuardPx) {
+                .pointerInput(isTouchOnlyMode, isCoverFlowLanding) {
+                    if (!isTouchOnlyMode || !isCoverFlowLanding) return@pointerInput
                     awaitPointerEventScope {
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Initial)
-                            if (event.changes.any { it.pressed && it.position.y < size.height - bottomPromptGuardPx }) {
-                                isTouchMode = true
+                            if (event.changes.any { it.pressed }) {
+                                coverFlowTouchWakePulse++
                             }
                         }
                     }
@@ -880,11 +921,13 @@ fun PrimaryLauncherSurface(
                     modifier = Modifier.fillMaxSize(),
                     label = "hubBladeTransition"
                 ) { hub ->
+                    val effectiveShowFloatingPrompts = settingsUiState.preferences.showFloatingPrompts && !isTouchOnlyMode
                     when (hub) {
                         LauncherHub.LIBRARY -> LibraryScreen(
                             uiState = libraryUiState,
                             onConsoleClick = libraryActions.onConsoleClick,
                             onDeckItemClick = libraryActions.onDeckItemClick,
+                            onDeckItemLongPress = libraryActions.onDeckItemLongPress,
                             onVisualDeckIndexChange = { visualLibraryDeckIndex = it },
                             onContinueGameClick = libraryActions.onContinueGameClick,
                             onSurpriseMeClick = libraryActions.onSurpriseMeClick,
@@ -907,11 +950,18 @@ fun PrimaryLauncherSurface(
                             onBatchAddToCollection = libraryActions.onBatchAddToCollection,
                             onOpenSupportedFiles = libraryActions.onOpenSupportedFiles,
                             onPrioritizeVisibleCovers = libraryActions.onPrioritizeVisibleCovers,
-                            showFloatingPrompts = settingsUiState.preferences.showFloatingPrompts
+                            onSelectDetailIndex = libraryActions.onSelectDetailIndex,
+                            onActivateDetailIndex = libraryActions.onActivateDetailIndex,
+                            onDetailItemLongPress = libraryActions.onDetailItemLongPress,
+                            onTouchScrollVisibleIndexChanged = libraryActions.onTouchScrollVisibleIndexChanged,
+                            isSingleScreenMode = isSingleScreenMode,
+                            isTouchOnlyMode = isTouchOnlyMode,
+                            showFloatingPrompts = effectiveShowFloatingPrompts
                         )
                         LauncherHub.APPS -> AppsScreen(
                             uiState = appsUiState,
                             onAppClick = appsActions.onItemClick,
+                            onAppLongPress = appsActions.onItemLongPress,
                             onSelectCategory = appsActions.onSelectCategory,
                             onSelectAlphabetBucket = appsActions.onSelectAlphabetBucket,
                             onAppLaunchFromMenu = appsActions.onLaunchFromMenu,
@@ -920,7 +970,9 @@ fun PrimaryLauncherSurface(
                             onTogglePinToHome = appsActions.onTogglePinToHome,
                             onToggleAppInCollection = appsActions.onToggleInCollection,
                             onDismissAppMenu = appsActions.onDismissMenu,
-                            showFloatingPrompts = settingsUiState.preferences.showFloatingPrompts
+                            onRefreshClick = appsActions.onRefresh,
+                            isTouchOnlyMode = isTouchOnlyMode,
+                            showFloatingPrompts = effectiveShowFloatingPrompts
                         )
                         LauncherHub.ROMM -> RommScreen(
                             uiState = rommUiState,
@@ -938,12 +990,19 @@ fun PrimaryLauncherSurface(
                             onSelectAlphabetBucket = rommActions.onSelectAlphabetBucket,
                             onOpenSettings = rommActions.onOpenSettings,
                             onOpenDownloads = rommActions.onOpenDownloads,
+                            onOpenSearch = shellActions.onOpenSearch,
                             onConnectRomm = settingsActions.onSaveRommConfig,
                             onLoginFocusSlotChange = rommActions.onLoginFocusSlotChange,
                             onAuthModeChange = rommActions.onAuthModeChange,
                             onPrioritizeVisibleCovers = rommActions.onPrioritizeVisibleCovers,
                             onCheckHighResCached = rommActions.onCheckHighResCached,
-                            showFloatingPrompts = settingsUiState.preferences.showFloatingPrompts
+                            isSingleScreenMode = isSingleScreenMode,
+                            isTouchOnlyMode = isTouchOnlyMode,
+                            onSelectDetailIndex = rommActions.onSelectDetailIndex,
+                            onActivateDetailIndex = rommActions.onActivateDetailIndex,
+                            onDetailItemLongPress = rommActions.onDetailItemLongPress,
+                            onTouchScrollVisibleIndexChanged = rommActions.onTouchScrollVisibleIndexChanged,
+                            showFloatingPrompts = effectiveShowFloatingPrompts
                         )
                         LauncherHub.RETRO_ACHIEVEMENTS -> RetroAchievementsScreen(
                             uiState = raUiState,
@@ -960,7 +1019,9 @@ fun PrimaryLauncherSurface(
                             onTogglePinAchievement = raActions.onTogglePinAchievement,
                             onPlayLocalGame = raActions.onPlayLocalGame,
                             onOpenGuideForGame = raActions.onOpenGuideForGame,
-                            showFloatingPrompts = settingsUiState.preferences.showFloatingPrompts
+                            isTouchOnlyMode = isTouchOnlyMode,
+                            hasDualScreen = hasDualScreen,
+                            showFloatingPrompts = effectiveShowFloatingPrompts
                         )
                         LauncherHub.DOWNLOADS -> DownloadsScreen(
                             uiState = downloadsUiState,
@@ -976,7 +1037,7 @@ fun PrimaryLauncherSurface(
                             onStartArtworkScrape = downloadsActions.onStartArtworkScrape,
                             onCancelArtworkQueue = downloadsActions.onCancelArtworkQueue,
                             onOpenSettings = downloadsActions.onOpenSettings,
-                            showFloatingPrompts = settingsUiState.preferences.showFloatingPrompts
+                            showFloatingPrompts = effectiveShowFloatingPrompts
                         )
                         LauncherHub.SETTINGS -> SettingsScreen(
                             uiState = settingsUiState,
@@ -1024,7 +1085,7 @@ fun PrimaryLauncherSurface(
                             onSubPageHapticTick = settingsActions.onSubPageHapticTick,
                             onSubPageHapticConfirm = settingsActions.onSubPageHapticConfirm,
                             onSubPageHapticBoundary = settingsActions.onSubPageHapticBoundary,
-                            showFloatingPrompts = settingsUiState.preferences.showFloatingPrompts,
+                            showFloatingPrompts = effectiveShowFloatingPrompts,
                             screenRoutingActions = settingsActions.screenRoutingActions,
                             emulatorProfilesActions = settingsActions.emulatorProfilesActions,
                             shizukuGuideActions = settingsActions.shizukuGuideActions
@@ -1061,6 +1122,36 @@ fun PrimaryLauncherSurface(
                     }
                 }
 
+                if (isTouchOnlyMode && isCoverFlowLanding) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                            .padding(start = 10.dp, top = 10.dp)
+                            .zIndex(12f)
+                            .graphicsLayer { alpha = coverFlowMenuAlpha }
+                    ) {
+                        IconButton(
+                            onClick = {
+                                coverFlowTouchWakePulse++
+                                shellActions.onOpenQuickPanel()
+                            },
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.44f))
+                                .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                                .testTag("coverflow_touch_menu_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Menu,
+                                contentDescription = "Open Menu",
+                                tint = Color.White,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                }
+
                 if (promptAlpha > 0.005f) {
                     val (leftPrompts, rightPrompts) = resolveFloatingPrompts(
                         activeHub = activeHub,
@@ -1076,6 +1167,7 @@ fun PrimaryLauncherSurface(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .fillMaxWidth()
+                                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
                                 .graphicsLayer {
                                     alpha = promptAlpha
                                     translationY = promptDriftPx
@@ -1097,7 +1189,7 @@ fun PrimaryLauncherSurface(
                     modifier = Modifier
                         .align(Alignment.CenterStart)
                         .fillMaxHeight()
-                        .width(28.dp)
+                        .width(36.dp)
                         .pointerInput(Unit) {
                             var dragAccum = 0f
                             detectHorizontalDragGestures(
@@ -1196,7 +1288,8 @@ fun PrimaryLauncherSurface(
                         onOpenSupportedFiles = libraryActions.onOpenSupportedFiles,
                         runningEmulatorName = libraryUiState.runningEmulatorForMenuName,
                         onCloseRunningEmulator = gameModalActions.onCloseRunningEmulator,
-                        showScrim = false
+                        showScrim = false,
+                        showTouchCloseButton = isTouchOnlyMode
                     )
                 }
             }
@@ -1219,6 +1312,7 @@ fun PrimaryLauncherSurface(
                         onDismiss = appsActions.onDismissMenu,
                         defaultAppLaunchScreen = appsUiState.defaultAppLaunchScreen,
                         hasSecondaryDisplay = appsUiState.hasSecondaryDisplay,
+                        hasDualScreen = hasDualScreen,
                         focusedActionIndex = appsUiState.actionMenuFocusedIndex,
                         onLaunchOnScreen = { screen -> appsActions.onLaunchOnScreen(menuApp, screen) },
                         onSetPreferredScreen = { preferred -> appsActions.onSetPreferredScreen(menuApp, preferred) },
@@ -1227,7 +1321,8 @@ fun PrimaryLauncherSurface(
                         activeTab = appsUiState.actionDrawerTab,
                         onSelectTab = appsActions.onDrawerSelectTab,
                         onRefreshApps = appsActions.onRefresh,
-                        showScrim = false
+                        showScrim = false,
+                        showTouchCloseButton = isTouchOnlyMode
                     )
                 }
             }
@@ -1372,7 +1467,7 @@ fun PrimaryLauncherSurface(
                     menuSoundsEnabled = settingsUiState.preferences.uiSfxEnabled &&
                         settingsUiState.preferences.uiSoundPack != com.kvn92.androidfrontend.data.model.UiSoundPack.MUTED,
                     swapDisplays = settingsUiState.preferences.swapDisplays,
-                    hasDualScreen = settingsUiState.displayState.activeMode != com.kvn92.androidfrontend.data.model.ActiveScreenMode.SINGLE_LANDSCAPE,
+                    hasDualScreen = hasDualScreen,
                     activeDownloadsCount = downloadsUiState.activeCount +
                         (if (downloadsUiState.artworkQueueState.isRunning) 1 else 0),
                     permissionsMissingCount = (
@@ -1380,7 +1475,8 @@ fun PrimaryLauncherSurface(
                             settingsUiState.permissionsReadiness.grantedCount
                         ).coerceAtLeast(0),
                     hasAppUpdateAvailable = settingsUiState.hasAppUpdateAvailable,
-                    showClockAndBattery = isSingleScreenMode
+                    showClockAndBattery = isSingleScreenMode,
+                    showTouchCloseButton = isTouchOnlyMode
                 )
             }
 
@@ -1798,9 +1894,12 @@ private fun resolveEmulatorProfilesPrompts(state: SettingsUiState): Map<String, 
         EmulatorProfilesPaneFocus.CORES -> {
             val row = rows.getOrNull(state.emulatorDialogFocusedIndex)
             val option = row?.availableOptions?.getOrNull(state.emulatorCoreFocusedIndex)
+            val hasDualScreen = state.displayState.activeMode != com.kvn92.androidfrontend.data.model.ActiveScreenMode.SINGLE_LANDSCAPE
             buildMap {
                 if (option != null) {
-                    put("X", "Screen")
+                    if (hasDualScreen) {
+                        put("X", "Screen")
+                    }
                     val canGet = !option.isInstalled && (
                         (!option.isRetroArchCore && !option.downloadUrl.isNullOrBlank()) ||
                             (option.isRetroArchCore && state.detectedRetroArchBuild == null)

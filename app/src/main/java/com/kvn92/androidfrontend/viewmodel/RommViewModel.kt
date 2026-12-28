@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kvn92.androidfrontend.core.cache.CoverLoadPrioritizer
 import com.kvn92.androidfrontend.core.cache.GridThumbnailCache
+import com.kvn92.androidfrontend.core.display.DualScreenEngine
 import com.kvn92.androidfrontend.core.input.ControllerCommand
 import com.kvn92.androidfrontend.core.input.HapticFeedbackController
 import com.kvn92.androidfrontend.core.system.AppStorageManager
@@ -16,6 +17,7 @@ import com.kvn92.androidfrontend.data.local.LauncherPreferencesDataSource
 import com.kvn92.androidfrontend.data.local.dao.ConsoleDao
 import com.kvn92.androidfrontend.data.local.dao.GameDao
 import com.kvn92.androidfrontend.data.local.entity.toModel
+import com.kvn92.androidfrontend.data.model.ActiveScreenMode
 import com.kvn92.androidfrontend.data.model.AlphabetBarState
 import com.kvn92.androidfrontend.data.model.AlphabetIndex
 import com.kvn92.androidfrontend.data.model.BuiltInLibraryFolderKind
@@ -35,6 +37,7 @@ import com.kvn92.androidfrontend.data.remote.impl.HttpRommClient
 import com.kvn92.androidfrontend.data.remote.impl.RommDownloadState
 import com.kvn92.androidfrontend.data.remote.impl.RommJsonParser
 import com.kvn92.androidfrontend.data.remote.impl.RommPlatformRecord
+import com.kvn92.androidfrontend.ui.components.SingleScreenListLogic
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -304,7 +307,9 @@ class RommViewModel(
     private val consoleCatalog: BuiltInConsoleCatalog = BuiltInConsoleCatalog(),
     private val coverLoadPrioritizer: CoverLoadPrioritizer? = null,
     private val gridThumbnailCache: GridThumbnailCache? = null,
-    private val developerLogRecorder: DeveloperLogRecorder? = null
+    private val developerLogRecorder: DeveloperLogRecorder? = null,
+    private val dualScreenEngine: DualScreenEngine? = null,
+    private val onLaunchDownloadedGame: ((GameItem, DownloadQueueItem?) -> Unit)? = null
 ) : ViewModel(), HubInputHandler {
 
     private val _queryControls = MutableStateFlow(RommQueryControls())
@@ -313,6 +318,7 @@ class RommViewModel(
     val uiState: StateFlow<RommUiState> = _uiState.asStateFlow()
     private var lastAppliedResetToken: Long = 0L
     private var lastAutoFetchedServerUrl: String = ""
+    private var pendingTouchScrollVisibleIndex: Int? = null
     @Volatile
     private var latestAllCloud: List<GameItem> = emptyList()
     @Volatile
@@ -764,8 +770,74 @@ class RommViewModel(
             return
         }
 
-        val cols = ROMM_COLUMNS
+        val isSingleScreen = dualScreenEngine?.state?.value?.activeMode == ActiveScreenMode.SINGLE_LANDSCAPE
         val idx = state.focusedIndex
+        if (isSingleScreen) {
+            val handoff = pendingTouchScrollVisibleIndex
+            val isMoveCmd = command == ControllerCommand.MOVE_UP ||
+                command == ControllerCommand.MOVE_DOWN ||
+                command == ControllerCommand.MOVE_LEFT ||
+                command == ControllerCommand.MOVE_RIGHT ||
+                command == ControllerCommand.RIGHT_STICK_UP ||
+                command == ControllerCommand.RIGHT_STICK_DOWN ||
+                command == ControllerCommand.RIGHT_STICK_LEFT ||
+                command == ControllerCommand.RIGHT_STICK_RIGHT
+            if (isMoveCmd && handoff != null && count > 0) {
+                pendingTouchScrollVisibleIndex = null
+                val target = SingleScreenListLogic.resolveFirstVisibleHandoffIndex(
+                    firstVisibleIndex = handoff,
+                    currentFocusedIndex = idx,
+                    totalCount = count
+                )
+                updateFocusIndex(target)
+                return
+            }
+            pendingTouchScrollVisibleIndex = null
+            when (command) {
+                ControllerCommand.MOVE_UP,
+                ControllerCommand.RIGHT_STICK_UP -> {
+                    val target = SingleScreenListLogic.stepSingleColumnFocus(idx, count, -1)
+                    if (count == 0 || target == idx) haptics.boundaryThud() else updateFocusIndex(target)
+                }
+                ControllerCommand.MOVE_DOWN,
+                ControllerCommand.RIGHT_STICK_DOWN -> {
+                    val target = SingleScreenListLogic.stepSingleColumnFocus(idx, count, +1)
+                    if (count == 0 || target == idx) haptics.boundaryThud() else updateFocusIndex(target)
+                }
+                ControllerCommand.MOVE_LEFT,
+                ControllerCommand.RIGHT_STICK_LEFT -> {
+                    val target = SingleScreenListLogic.stepSingleColumnFocus(
+                        idx,
+                        count,
+                        -SingleScreenListLogic.PAGE_JUMP_COUNT
+                    )
+                    if (count == 0 || target == idx) haptics.boundaryThud() else updateFocusIndex(target)
+                }
+                ControllerCommand.MOVE_RIGHT,
+                ControllerCommand.RIGHT_STICK_RIGHT -> {
+                    val target = SingleScreenListLogic.stepSingleColumnFocus(
+                        idx,
+                        count,
+                        +SingleScreenListLogic.PAGE_JUMP_COUNT
+                    )
+                    if (count == 0 || target == idx) haptics.boundaryThud() else updateFocusIndex(target)
+                }
+                ControllerCommand.CONFIRM -> {
+                    val game = state.cloudGames.getOrNull(state.focusedIndex)
+                    if (game != null) {
+                        activateCloudGame(state, game)
+                    } else if (state.isConfigured) {
+                        syncLibrary()
+                    } else {
+                        coordinator.selectHub(LauncherHub.SETTINGS)
+                    }
+                }
+                else -> Unit
+            }
+            return
+        }
+
+        val cols = ROMM_COLUMNS
         when (command) {
             ControllerCommand.MOVE_LEFT,
             ControllerCommand.RIGHT_STICK_LEFT -> {
@@ -816,11 +888,7 @@ class RommViewModel(
             ControllerCommand.CONFIRM -> {
                 val game = state.cloudGames.getOrNull(state.focusedIndex)
                 if (game != null) {
-                    if (state.isBatchMode) {
-                        toggleSelection(game.id)
-                    } else {
-                        downloadCloudGame(game)
-                    }
+                    activateCloudGame(state, game)
                 } else if (state.isConfigured) {
                     syncLibrary()
                 } else {
@@ -1264,8 +1332,34 @@ class RommViewModel(
         }
     }
 
-    fun onGameTapped(index: Int) {
-        val game = _uiState.value.cloudGames.getOrNull(index) ?: return
+    fun reportTouchScrollVisibleIndex(firstVisibleIndex: Int) {
+        pendingTouchScrollVisibleIndex = firstVisibleIndex.coerceAtLeast(0)
+    }
+
+    fun selectDetailIndex(index: Int) {
+        val state = _uiState.value
+        val game = state.cloudGames.getOrNull(index) ?: return
+        pendingTouchScrollVisibleIndex = null
+        _uiState.update { current ->
+            current.copy(
+                focusedIndex = index,
+                alphabetBar = AlphabetIndex.withUpdatedFocus(
+                    current = current.alphabetBar,
+                    focusedTitle = game.displayTitle,
+                    focusedIndex = index,
+                    totalCount = current.cloudGames.size,
+                    isBarFocused = false
+                )
+            )
+        }
+        haptics.tick()
+        publishCurrentFocus()
+    }
+
+    fun activateDetailIndex(index: Int) {
+        pendingTouchScrollVisibleIndex = null
+        val state = _uiState.value
+        val game = state.cloudGames.getOrNull(index) ?: return
         _uiState.update { current ->
             current.copy(
                 focusedIndex = index,
@@ -1279,11 +1373,64 @@ class RommViewModel(
             )
         }
         publishCurrentFocus()
-        if (_uiState.value.isBatchMode) {
-            toggleSelection(game.id)
+        activateCloudGame(_uiState.value, game)
+    }
+
+    fun onDetailItemLongPress(index: Int) {
+        pendingTouchScrollVisibleIndex = null
+        val state = _uiState.value
+        val game = state.cloudGames.getOrNull(index) ?: return
+        selectDetailIndex(index)
+        if (!state.isBatchMode) {
+            _queryControls.update { current ->
+                current.copy(
+                    isBatchMode = true,
+                    selectedGameIds = current.selectedGameIds + game.id
+                )
+            }
+            haptics.confirm()
+            coordinator.postMessage("Batch select active — tap rows to select games.")
         } else {
-            downloadCloudGame(game)
+            toggleSelection(game.id)
         }
+    }
+
+    private fun activateCloudGame(state: RommUiState, game: GameItem) {
+        if (state.isBatchMode) {
+            toggleSelection(game.id)
+            return
+        }
+        val queueItem = state.queueStatusesByGameId[game.id]
+        when {
+            queueItem != null && (queueItem.status == DownloadQueueStatus.DOWNLOADING || queueItem.status == DownloadQueueStatus.QUEUED) -> {
+                haptics.tick()
+                viewModelScope.launch {
+                    romDownloadQueueManager.pause(queueItem.id)
+                    coordinator.postMessage("Paused ${game.displayTitle}.")
+                }
+            }
+            queueItem != null && queueItem.status == DownloadQueueStatus.PAUSED -> {
+                haptics.confirm()
+                viewModelScope.launch {
+                    romDownloadQueueManager.resume(queueItem.id)
+                    coordinator.postMessage("Resumed ${game.displayTitle}.")
+                }
+            }
+            game.id in state.locallyInstalledGameIds || queueItem?.status == DownloadQueueStatus.COMPLETED -> {
+                haptics.confirm()
+                val launcher = onLaunchDownloadedGame
+                if (launcher != null) {
+                    launcher(game, queueItem)
+                } else {
+                    coordinator.postMessage("${game.displayTitle} is already downloaded in your Library.")
+                }
+            }
+            else -> downloadCloudGame(game)
+        }
+    }
+
+    fun onGameTapped(index: Int) {
+        activateDetailIndex(index)
     }
 
     fun downloadCloudGame(game: GameItem) {

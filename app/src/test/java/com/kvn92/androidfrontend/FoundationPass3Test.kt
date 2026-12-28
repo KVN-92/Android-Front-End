@@ -57,22 +57,23 @@ class FoundationPass3Test {
                 )
             )
             assertTrue(
-                "Expected dim sleep for $consoleId",
+                "Expected auto-sleep after idle timeout for $consoleId",
                 CompanionDimPolicy.shouldSleepCompanion(
                     hasActiveSession = true,
                     isAndroidAppSession = false,
                     consoleId = consoleId,
-                    dimMode = CompanionGameDimMode.DIM,
-                    awakeOverrideForSession = false
+                    dimMode = CompanionGameDimMode.AUTO_SLEEP_30S,
+                    awakeOverrideForSession = false,
+                    autoSleepTimedOut = true
                 )
             )
             assertFalse(
-                "Expected Always On mode to keep screen lit for $consoleId",
+                "Expected Companion View mode to keep screen lit for $consoleId",
                 CompanionDimPolicy.shouldSleepCompanion(
                     hasActiveSession = true,
                     isAndroidAppSession = false,
                     consoleId = consoleId,
-                    dimMode = CompanionGameDimMode.OFF,
+                    dimMode = CompanionGameDimMode.COMPANION_VIEW,
                     awakeOverrideForSession = false
                 )
             )
@@ -173,9 +174,9 @@ class FoundationPass3Test {
             )
         )
 
-        // Real dual display swapped
+        // Screen Swapping removed: Top is permanently locked to primary, Bottom to secondary even if legacy swapDisplays=true
         assertEquals(
-            2,
+            0,
             DualScreenEngine.resolveTargetDisplayId(
                 targetScreen = AppLaunchScreen.TOP_PRIMARY,
                 activeMode = ActiveScreenMode.REAL_DUAL_DISPLAY,
@@ -185,7 +186,7 @@ class FoundationPass3Test {
             )
         )
         assertEquals(
-            0,
+            2,
             DualScreenEngine.resolveTargetDisplayId(
                 targetScreen = AppLaunchScreen.BOTTOM_SECONDARY,
                 activeMode = ActiveScreenMode.REAL_DUAL_DISPLAY,
@@ -230,7 +231,7 @@ class FoundationPass3Test {
                 rommBaseUrl = "",
                 raUsername = "",
                 defaultAppLaunchScreen = AppLaunchScreen.BOTTOM_SECONDARY.name,
-                companionGameDimMode = CompanionGameDimMode.DIM.name,
+                companionGameDimMode = CompanionGameDimMode.AUTO_SLEEP_30S.name,
                 swapFaceButtons = true
             ),
             emulatorDefaults = emptyMap(),
@@ -252,18 +253,18 @@ class FoundationPass3Test {
         val encoded = LauncherBackupCodec.encode(payload)
         val decoded = LauncherBackupCodec.decode(encoded).getOrThrow()
         assertEquals(AppLaunchScreen.BOTTOM_SECONDARY.name, decoded.preferences.defaultAppLaunchScreen)
-        assertEquals(CompanionGameDimMode.DIM.name, decoded.preferences.companionGameDimMode)
+        assertEquals(CompanionGameDimMode.AUTO_SLEEP_30S.name, decoded.preferences.companionGameDimMode)
         assertTrue(decoded.preferences.swapFaceButtons)
         assertEquals(PreferredAppScreen.BOTTOM_SECONDARY.name, decoded.appShortcuts.single().preferredLaunchScreen)
 
         val legacyJson = encoded
             .replace(""""defaultAppLaunchScreen": "BOTTOM_SECONDARY",""", "")
-            .replace(""""companionGameDimMode": "DIM",""", "")
+            .replace(""""companionGameDimMode": "AUTO_SLEEP_30S",""", "")
             .replace(""",\s*"swapFaceButtons"\s*:\s*true""".toRegex(), "")
             .replace(""",\s*"preferredLaunchScreen"\s*:\s*"BOTTOM_SECONDARY"""".toRegex(), "")
         val decodedLegacy = LauncherBackupCodec.decode(legacyJson).getOrThrow()
         assertEquals(AppLaunchScreen.TOP_PRIMARY.name, decodedLegacy.preferences.defaultAppLaunchScreen)
-        assertEquals(CompanionGameDimMode.BLACKOUT.name, decodedLegacy.preferences.companionGameDimMode)
+        assertEquals(CompanionGameDimMode.COMPANION_VIEW.name, decodedLegacy.preferences.companionGameDimMode)
         assertFalse(decodedLegacy.preferences.swapFaceButtons)
         assertNull(decodedLegacy.appShortcuts.single().preferredLaunchScreen)
     }

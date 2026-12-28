@@ -11,56 +11,83 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.BatteryStd
-import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Bluetooth
-import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kvn92.androidfrontend.core.shizuku.TrackedEmulatorSession
 import com.kvn92.androidfrontend.data.model.AnimatedBackgroundStyle
+import com.kvn92.androidfrontend.data.model.CompanionSurfaceMode
+import com.kvn92.androidfrontend.data.model.LeftBladeTab
 import com.kvn92.androidfrontend.ui.components.AtmosphericBackdrop
 import com.kvn92.androidfrontend.ui.components.ConsolePlateShapes
+import com.kvn92.androidfrontend.ui.components.ControllerGlyph
+import com.kvn92.androidfrontend.ui.components.QuickSettingsBladeContent
 import com.kvn92.androidfrontend.ui.components.consoleClickable
+import com.kvn92.androidfrontend.ui.theme.CollectorDisplayFontFamily
 import com.kvn92.androidfrontend.ui.theme.CollectorHudMonoFontFamily
 import com.kvn92.androidfrontend.ui.theme.ConsolePlatformPalette
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
+import com.kvn92.androidfrontend.ui.theme.LocalConsoleTheme
+import com.kvn92.androidfrontend.viewmodel.AppsFilter
 import com.kvn92.androidfrontend.viewmodel.CompanionUiState
-import kotlinx.coroutines.delay
+
+data class CompanionQuickSettingsState(
+    val leftBladeTab: LeftBladeTab = LeftBladeTab.PAGES,
+    val quickFocusedIndex: Int = 0,
+    val appsFilter: AppsFilter = AppsFilter.ALL,
+    val hapticsEnabled: Boolean = true,
+    val menuSoundsEnabled: Boolean = true
+)
+
+data class CompanionQuickSettingsActions(
+    val onFocusPagesOnTop: () -> Unit = {},
+    val onOpenWifi: () -> Unit = {},
+    val onOpenBluetooth: () -> Unit = {},
+    val onToggleMute: () -> Unit = {},
+    val onToggleAutoBrightness: () -> Unit = {},
+    val onToggleHaptics: () -> Unit = {},
+    val onToggleMenuSounds: () -> Unit = {},
+    val onOpenSearch: () -> Unit = {},
+    val onBrightnessChange: (Float) -> Unit = {},
+    val onRequestBrightnessPermission: () -> Unit = {},
+    val onVolumeChange: (Float) -> Unit = {},
+    val onOpenSystemSettings: () -> Unit = {},
+    val onToggleAppsFilter: () -> Unit = {}
+)
 
 /**
- * Minimal Companion canvas shown on Screen 2 (and simulated portrait bottom screen):
- * - Matching theme + user-selected Animated Background (pure black on OLED Pitch Black).
- * - Quiet top status bar with Wi-Fi, Bluetooth, battery, and clock.
- * - Solid black sleep/dim curtain during games (tap anywhere to wake).
- * - Optional low-glare Live Emulator Strip at bottom ONLY when Shizuku is active and an emulator
- *   is genuinely running (two-tap confirm guard prevents accidental thumb taps).
+ * Screen 2 (Bottom / Companion display) root orchestrator:
+ * - Matching hub color theme with blank top-left and quiet top-right vitals (Wi-Fi, BT, Battery, Clock).
+ * - STEP_ASIDE: steps aside cleanly for dual-screen emulators (DS/3DS/Wii U) or Screen 2 Android apps.
+ * - SLEEP_CURTAIN: pure black OLED curtain (tap anywhere to wake; gentle glow pulse on Countdown 00:00).
+ * - ACTIVE_GAME_COMPANION: switchable Achievements, Clock & Timer (Stopwatch + 15/30/60m Countdown + Shizuku close), and Sleep.
+ * - QUICK_SETTINGS_SPLIT: full-width expanded Quick Settings when Left Blade is open on Top.
+ * - BROWSING_HUB: locked two-screen hub expansions sliding in lockstep with Top Screen.
  */
 @Composable
 fun CompanionScreen(
     uiState: CompanionUiState,
-    animatedBackground: AnimatedBackgroundStyle = AnimatedBackgroundStyle.THEME_DEFAULT,
+    animatedBackground: AnimatedBackgroundStyle = AnimatedBackgroundStyle.OFF,
+    browsingContext: CompanionBrowsingContext = CompanionBrowsingContext(),
+    browsingActions: CompanionBrowsingActions = CompanionBrowsingActions(),
+    activeGameActions: CompanionActiveGameActions = CompanionActiveGameActions(),
+    quickSettingsState: CompanionQuickSettingsState = CompanionQuickSettingsState(),
+    quickSettingsActions: CompanionQuickSettingsActions = CompanionQuickSettingsActions(),
     onWakeCompanion: () -> Unit = {},
     onSleepCompanion: () -> Unit = {},
     onCloseRunningEmulator: () -> Unit = {},
@@ -70,15 +97,25 @@ fun CompanionScreen(
     val platformStyle = ConsolePlatformPalette.forHub(uiState.activeHub)
     val accent = platformStyle.primaryAccent
 
-    if (uiState.isCompanionSleeping) {
-        Box(
-            modifier = modifier
-                .fillMaxSize()
-                .background(Color.Black)
-                .consoleClickable(onClick = onWakeCompanion)
-                .testTag("companion_sleep_curtain")
-        )
-        return
+    when (uiState.surfaceMode) {
+        CompanionSurfaceMode.STEP_ASIDE -> {
+            Box(
+                modifier = modifier
+                    .fillMaxSize()
+                    .background(Color.Black)
+                    .testTag("companion_step_aside_canvas")
+            )
+            return
+        }
+        CompanionSurfaceMode.SLEEP_CURTAIN -> {
+            CompanionSleepCurtain(
+                alarmPulseActive = uiState.countdownAlarmPulseActive,
+                onWake = onWakeCompanion,
+                modifier = modifier
+            )
+            return
+        }
+        else -> Unit
     }
 
     val batteryColor = when {
@@ -91,18 +128,55 @@ fun CompanionScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .testTag("companion_blank_canvas")
+            .testTag("companion_root_canvas")
     ) {
-        // Static theme canvas on Screen 2 (zero secondary animation loop on dual-screen handhelds).
+        // Static matching hub theme canvas on Screen 2 (zero extra background animation loop).
         AtmosphericBackdrop(
             artUrl = null,
             platformStyle = platformStyle,
             wallpaperUrl = null,
-            animatedBackground = AnimatedBackgroundStyle.OFF,
+            animatedBackground = animatedBackground,
             pauseAnimation = true,
             modifier = Modifier.fillMaxSize()
         )
 
+        when (uiState.surfaceMode) {
+            CompanionSurfaceMode.ACTIVE_GAME_COMPANION -> {
+                CompanionActiveGameSurface(
+                    uiState = uiState,
+                    accent = accent,
+                    actions = activeGameActions.copy(
+                        onCloseRunningEmulator = onCloseRunningEmulator,
+                        onSleepCompanion = onSleepCompanion
+                    ),
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            CompanionSurfaceMode.QUICK_SETTINGS_SPLIT -> {
+                CompanionQuickSettingsSplitPane(
+                    uiState = uiState,
+                    quickState = quickSettingsState,
+                    actions = quickSettingsActions,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            CompanionSurfaceMode.BROWSING_HUB,
+            CompanionSurfaceMode.SLEEP_CURTAIN,
+            CompanionSurfaceMode.STEP_ASIDE -> {
+                CompanionBrowsingSurface(
+                    activeHub = uiState.activeHub,
+                    context = browsingContext.copy(
+                        recentGamesByConsoleId = uiState.recentGamesByConsoleId,
+                        focusedPreview = uiState.focusedPreview
+                    ),
+                    actions = browsingActions,
+                    reduceMotion = uiState.reduceMotion,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
+
+        // Quiet top-right vitals bar (top-left intentionally kept blank so theme communicates locked pages)
         Row(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -172,141 +246,96 @@ fun CompanionScreen(
                 )
             }
         }
-
-        // Only appears when Shizuku is active AND an emulator is live (zero clutter for non-Shizuku users).
-        val runningSession = uiState.activeRunningEmulator
-        if (uiState.canManualCloseEmulator && runningSession != null) {
-            CompanionLiveEmulatorStrip(
-                session = runningSession,
-                accent = accent,
-                onConfirmClose = onCloseRunningEmulator,
-                onSleep = onSleepCompanion,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 14.dp)
-            )
-        }
     }
 }
 
 @Composable
-private fun CompanionLiveEmulatorStrip(
-    session: TrackedEmulatorSession,
-    accent: Color,
-    onConfirmClose: () -> Unit,
-    onSleep: () -> Unit,
+private fun CompanionQuickSettingsSplitPane(
+    uiState: CompanionUiState,
+    quickState: CompanionQuickSettingsState,
+    actions: CompanionQuickSettingsActions,
     modifier: Modifier = Modifier
 ) {
-    var armedClose by remember(session.packageName, session.launchedAtMs) { mutableStateOf(false) }
-    var armedSecondsLeft by remember(session.packageName, session.launchedAtMs) { mutableIntStateOf(0) }
+    val theme = LocalConsoleTheme.current
+    val isFocusedHere = quickState.leftBladeTab == LeftBladeTab.QUICK_SETTINGS
+    val borderColor = if (isFocusedHere) LauncherColors.FocusCyan else theme.glassBorder
 
-    LaunchedEffect(armedClose) {
-        if (!armedClose) return@LaunchedEffect
-        for (sec in 4 downTo 1) {
-            armedSecondsLeft = sec
-            delay(1_000L)
-        }
-        armedClose = false
-        armedSecondsLeft = 0
-    }
-
-    val closeTint = if (armedClose) LauncherColors.StatusRed else LauncherColors.AccentAmber
-    val closeBg = if (armedClose) LauncherColors.StatusRed.copy(alpha = 0.24f) else LauncherColors.Surface.copy(alpha = 0.92f)
-
-    Row(
+    Column(
         modifier = modifier
-            .clip(ConsolePlateShapes.Banner)
-            .background(LauncherColors.BackgroundElevated.copy(alpha = 0.92f))
-            .border(1.dp, accent.copy(alpha = 0.45f), ConsolePlateShapes.Banner)
-            .padding(horizontal = 12.dp, vertical = 10.dp)
-            .testTag("companion_live_emulator_strip"),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(start = 18.dp, end = 18.dp, top = 38.dp, bottom = 14.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(theme.glassSurfaceStrong.copy(alpha = 0.84f))
+            .border(width = if (isFocusedHere) 1.6.dp else 1.dp, color = borderColor, shape = RoundedCornerShape(16.dp))
+            .padding(16.dp)
+            .testTag("companion_quick_settings_split_pane"),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .size(8.dp)
-                .clip(CircleShape)
-                .background(LauncherColors.StatusGreen)
-        )
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(
-                text = session.gameTitle,
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                color = LauncherColors.TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = "${session.displayName} • LIVE",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontFamily = CollectorHudMonoFontFamily,
-                    fontSize = 10.5.sp
-                ),
-                color = LauncherColors.StatusGreen,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-
-        // Two-tap guard prevents accidental thumb bumps on the bottom touch screen.
         Row(
-            modifier = Modifier
-                .minimumInteractiveComponentSize()
-                .clip(ConsolePlateShapes.Chip)
-                .background(closeBg)
-                .border(1.2.dp, closeTint.copy(alpha = 0.85f), ConsolePlateShapes.Chip)
-                .consoleClickable {
-                    if (armedClose) {
-                        armedClose = false
-                        onConfirmClose()
-                    } else {
-                        armedClose = true
-                    }
-                }
-                .padding(horizontal = 12.dp, vertical = 10.dp)
-                .testTag("companion_close_emulator_button"),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                imageVector = Icons.Rounded.PowerSettingsNew,
-                contentDescription = "Close Emulator",
-                tint = closeTint,
-                modifier = Modifier.size(16.dp)
-            )
             Text(
-                text = if (armedClose) "Tap Again (${armedSecondsLeft}s)" else "Close Emulator",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontFamily = CollectorHudMonoFontFamily,
-                    fontWeight = FontWeight.Bold
+                text = "QUICK SETTINGS",
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontFamily = CollectorDisplayFontFamily,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.8.sp
                 ),
-                color = closeTint,
-                maxLines = 1
+                color = if (isFocusedHere) LauncherColors.FocusCyan else LauncherColors.TextPrimary
             )
+            Row(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clip(ConsolePlateShapes.Chip)
+                    .background(
+                        if (isFocusedHere) LauncherColors.FocusCyan.copy(alpha = 0.20f)
+                        else theme.glassSurface
+                    )
+                    .border(
+                        1.dp,
+                        if (isFocusedHere) LauncherColors.FocusCyan.copy(alpha = 0.75f) else theme.glassBorder,
+                        ConsolePlateShapes.Chip
+                    )
+                    .consoleClickable(onClick = actions.onFocusPagesOnTop)
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .testTag("companion_quick_return_top_button"),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ControllerGlyph(button = if (isFocusedHere) "LT" else "RT", tint = LauncherColors.FocusCyan, scale = 0.82f)
+                Text(
+                    text = if (isFocusedHere) "Back to Pages on Top" else "Press RT to Control Here",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = if (isFocusedHere) LauncherColors.FocusCyan else LauncherColors.TextSecondary,
+                    maxLines = 1
+                )
+            }
         }
 
-        Box(
-            modifier = Modifier
-                .minimumInteractiveComponentSize()
-                .clip(ConsolePlateShapes.Chip)
-                .background(LauncherColors.Surface.copy(alpha = 0.82f))
-                .border(1.dp, LauncherColors.TextMuted.copy(alpha = 0.35f), ConsolePlateShapes.Chip)
-                .consoleClickable(onClick = onSleep)
-                .padding(horizontal = 10.dp, vertical = 10.dp)
-                .testTag("companion_sleep_button"),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Bedtime,
-                contentDescription = "Sleep Companion Screen",
-                tint = LauncherColors.TextSecondary,
-                modifier = Modifier.size(16.dp)
-            )
-        }
+        QuickSettingsBladeContent(
+            activeHub = uiState.activeHub,
+            appsFilter = quickState.appsFilter,
+            systemStatus = uiState.systemStatus,
+            focusedIndex = if (isFocusedHere) quickState.quickFocusedIndex else -1,
+            hapticsEnabled = quickState.hapticsEnabled,
+            menuSoundsEnabled = quickState.menuSoundsEnabled,
+            swapDisplays = false,
+            hasDualScreen = true,
+            onOpenWifi = actions.onOpenWifi,
+            onOpenBluetooth = actions.onOpenBluetooth,
+            onToggleMute = actions.onToggleMute,
+            onToggleAutoBrightness = actions.onToggleAutoBrightness,
+            onToggleHaptics = actions.onToggleHaptics,
+            onToggleMenuSounds = actions.onToggleMenuSounds,
+            onToggleSwapScreens = {},
+            onOpenSearch = actions.onOpenSearch,
+            onBrightnessChange = actions.onBrightnessChange,
+            onRequestBrightnessPermission = actions.onRequestBrightnessPermission,
+            onVolumeChange = actions.onVolumeChange,
+            onOpenSystemSettings = actions.onOpenSystemSettings,
+            onToggleAppsFilter = actions.onToggleAppsFilter,
+            modifier = Modifier.weight(1f)
+        )
     }
 }

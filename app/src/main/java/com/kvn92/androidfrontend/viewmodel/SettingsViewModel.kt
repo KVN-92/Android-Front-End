@@ -10,7 +10,10 @@ import com.kvn92.androidfrontend.core.di.RemoteServicesRegistry
 import com.kvn92.androidfrontend.core.display.DisplayEnvironmentState
 import com.kvn92.androidfrontend.core.display.DualScreenEngine
 import com.kvn92.androidfrontend.core.input.ControllerCommand
+import com.kvn92.androidfrontend.core.input.ControllerPresenceMonitor
+import com.kvn92.androidfrontend.core.input.ControllerPresenceSnapshot
 import com.kvn92.androidfrontend.core.input.HapticFeedbackController
+import com.kvn92.androidfrontend.core.input.InputModePreference
 import com.kvn92.androidfrontend.core.shizuku.ShizukuController
 import com.kvn92.androidfrontend.core.shizuku.ShizukuPowerFeature
 import com.kvn92.androidfrontend.core.shizuku.ShizukuStatusSnapshot
@@ -123,6 +126,7 @@ enum class SettingsRow(val title: String) {
     CHECK_UPDATES("Check for App Updates"),
     WHATS_NEW("What's New (Changelog)"),
     ARTWORK_CREDITS("Artwork & Open-Source Credits"),
+    INPUT_MODE("Input Mode"),
     BUTTON_GLYPH_STYLE("Button Glyph Style"),
     SWAP_FACE_BUTTONS("Swap A/B & X/Y Buttons"),
     HAPTICS_INTENSITY("Vibration Strength"),
@@ -202,6 +206,7 @@ enum class SettingsCategory(
                 id = SettingsSubSectionId.CONTROLS,
                 title = "Controls",
                 rows = listOf(
+                    SettingsRow.INPUT_MODE,
                     SettingsRow.BUTTON_GLYPH_STYLE,
                     SettingsRow.SWAP_FACE_BUTTONS,
                     SettingsRow.FLOATING_PROMPTS,
@@ -292,23 +297,35 @@ enum class SettingsCategory(
     val rows: List<SettingsRow>
         get() = sections.flatMap { it.rows }
 
-    fun visibleSections(hasRemovableSdCard: Boolean): List<SettingsSubSection> =
-        if (hasRemovableSdCard) {
-            sections
-        } else {
-            sections.mapNotNull { section ->
-                val filtered = section.rows.filterNot { it in SD_CARD_ONLY_ROWS }
-                if (filtered.isEmpty()) null else section.copy(rows = filtered)
+    fun visibleSections(
+        hasRemovableSdCard: Boolean,
+        hasDualScreen: Boolean = true
+    ): List<SettingsSubSection> =
+        sections.mapNotNull { section ->
+            val filtered = section.rows.filterNot { row ->
+                (!hasRemovableSdCard && row in SD_CARD_ONLY_ROWS) ||
+                    (!hasDualScreen && row in DUAL_SCREEN_ONLY_ROWS)
             }
+            if (filtered.isEmpty()) null else section.copy(rows = filtered)
         }
 
-    fun visibleRows(hasRemovableSdCard: Boolean): List<SettingsRow> =
-        visibleSections(hasRemovableSdCard).flatMap { it.rows }
+    fun visibleRows(
+        hasRemovableSdCard: Boolean,
+        hasDualScreen: Boolean = true
+    ): List<SettingsRow> =
+        visibleSections(hasRemovableSdCard, hasDualScreen).flatMap { it.rows }
 
     companion object {
         val SD_CARD_ONLY_ROWS: Set<SettingsRow> = setOf(
             SettingsRow.SECONDARY_ROM_FOLDER,
             SettingsRow.ROM_DOWNLOAD_TARGET
+        )
+
+        val DUAL_SCREEN_ONLY_ROWS: Set<SettingsRow> = setOf(
+            SettingsRow.APP_LAUNCH_SCREEN,
+            SettingsRow.EMULATOR_LAUNCH_SCREEN,
+            SettingsRow.SCREEN_LAUNCH_ROUTING,
+            SettingsRow.COMPANION_GAME_DIM
         )
 
         fun categoryForRow(row: SettingsRow): SettingsCategory =
@@ -382,6 +399,7 @@ data class SettingsUiState(
     val preferences: LauncherPreferences = LauncherPreferences(),
     val storageState: AppStorageState = AppStorageState(),
     val displayState: DisplayEnvironmentState = DisplayEnvironmentState(),
+    val controllerPresence: ControllerPresenceSnapshot = ControllerPresenceSnapshot(),
     val systemStatus: SystemStatusSnapshot = SystemStatusSnapshot(),
     val permissionsReadiness: PermissionsReadinessSnapshot = PermissionsReadinessSnapshot(emptyList()),
     val focusedIndex: Int = SettingsRow.THEME_PACK.ordinal,
@@ -440,6 +458,9 @@ data class SettingsUiState(
     val shizukuTestResultMessage: String = "",
     val isTestingShizuku: Boolean = false
 ) {
+    val hasDualScreen: Boolean
+        get() = displayState.activeMode != ActiveScreenMode.SINGLE_LANDSCAPE
+
     val focusedRow: SettingsRow
         get() = SettingsRow.entries.getOrElse(focusedIndex) { SettingsRow.THEME_PACK }
 
@@ -498,6 +519,7 @@ class SettingsViewModel(
     private val performanceTelemetryRecorder: PerformanceTelemetryRecorder? = null,
     private val shortcutDao: ShortcutDao? = null,
     private val shizukuController: ShizukuController? = null,
+    private val controllerPresenceMonitor: ControllerPresenceMonitor? = null,
     private val changelogProvider: () -> String
 ) : ViewModel(), HubInputHandler {
 
@@ -546,10 +568,24 @@ class SettingsViewModel(
             }
         }
 
+        controllerPresenceMonitor?.let { monitor ->
+            viewModelScope.launch {
+                monitor.state.collect { presence ->
+                    _uiState.update { it.copy(controllerPresence = presence) }
+                    if (coordinator.activeHub.value == LauncherHub.SETTINGS) {
+                        publishCurrentFocus()
+                    }
+                }
+            }
+        }
+
         viewModelScope.launch {
             appStorageManager.storageState.collect { storage ->
                 _uiState.update { current ->
-                    val visibleRows = current.selectedCategory.visibleRows(storage.hasRemovableSdCard)
+                    val visibleRows = current.selectedCategory.visibleRows(
+                        hasRemovableSdCard = storage.hasRemovableSdCard,
+                        hasDualScreen = current.hasDualScreen
+                    )
                     val safeFocusedIndex = if (current.focusedRow in visibleRows || visibleRows.isEmpty()) {
                         current.focusedIndex
                     } else {
@@ -644,6 +680,7 @@ class SettingsViewModel(
                 CombinedSettingsData(prefs, display, status, updateState)
             }.collect { data ->
                 _uiState.update { current ->
+                    val hasDualScreen = data.display.activeMode != ActiveScreenMode.SINGLE_LANDSCAPE
                     val readiness = PermissionsReadinessResolver.resolve(
                         sdkInt = Build.VERSION.SDK_INT,
                         hasAllFilesAccess = current.storageState.hasAllFilesAccess,
@@ -656,14 +693,25 @@ class SettingsViewModel(
                         canDrawOverlays = data.display.canDrawOverlays,
                         showDualScreenOverlayOption = data.display.hasSecondaryDisplay ||
                             data.display.activeMode == ActiveScreenMode.REAL_DUAL_DISPLAY ||
-                            data.display.needsOverlayPermissionPrompt
+                            data.display.needsOverlayPermissionPrompt,
+                        isDualScreen = hasDualScreen
                     )
                     coordinator.updateVisiblePermissions(readiness.items.map { it.id })
+                    val visibleRows = current.selectedCategory.visibleRows(
+                        hasRemovableSdCard = current.storageState.hasRemovableSdCard,
+                        hasDualScreen = hasDualScreen
+                    )
+                    val safeFocusedIndex = if (current.focusedRow in visibleRows || visibleRows.isEmpty()) {
+                        current.focusedIndex
+                    } else {
+                        visibleRows.first().ordinal
+                    }
                     current.copy(
                         preferences = data.prefs,
                         displayState = data.display,
                         systemStatus = data.status,
                         permissionsReadiness = readiness,
+                        focusedIndex = safeFocusedIndex,
                         pass2ServicesConnected = remoteServices.connectedCount,
                         updateState = data.updateState
                     )
@@ -863,7 +911,10 @@ class SettingsViewModel(
                         }
                         else -> {
                             _uiState.update { current ->
-                                val catRows = current.selectedCategory.visibleRows(current.storageState.hasRemovableSdCard)
+                                val catRows = current.selectedCategory.visibleRows(
+                                    hasRemovableSdCard = current.storageState.hasRemovableSdCard,
+                                    hasDualScreen = current.hasDualScreen
+                                )
                                 val validIdx = if (current.focusedRow in catRows) {
                                     current.focusedIndex
                                 } else {
@@ -912,7 +963,10 @@ class SettingsViewModel(
             return
         }
 
-        val catRows = state.selectedCategory.visibleRows(state.storageState.hasRemovableSdCard)
+        val catRows = state.selectedCategory.visibleRows(
+            hasRemovableSdCard = state.storageState.hasRemovableSdCard,
+            hasDualScreen = state.hasDualScreen
+        )
         val currentRow = state.focusedRow
         val catRowIdx = catRows.indexOf(currentRow).takeIf { it >= 0 } ?: 0
         val activeRow = catRows.getOrElse(catRowIdx) { catRows.first() }
@@ -980,7 +1034,10 @@ class SettingsViewModel(
             return
         }
         _uiState.update { current ->
-            val visibleRows = category.visibleRows(current.storageState.hasRemovableSdCard)
+            val visibleRows = category.visibleRows(
+                hasRemovableSdCard = current.storageState.hasRemovableSdCard,
+                hasDualScreen = current.hasDualScreen
+            )
             val firstRow = visibleRows.firstOrNull() ?: category.rows.first()
             val keepCurrentRow = current.focusedRow in visibleRows
             current.copy(
@@ -1013,7 +1070,10 @@ class SettingsViewModel(
         val keepContentFocus = currentState.paneFocus == SettingsPaneFocus.CONTENT
         // Never auto-open the fullscreen Emulators workspace during LB/RB cycling; stay on preview instead.
         _uiState.update { current ->
-            val visibleRows = nextCategory.visibleRows(current.storageState.hasRemovableSdCard)
+            val visibleRows = nextCategory.visibleRows(
+                hasRemovableSdCard = current.storageState.hasRemovableSdCard,
+                hasDualScreen = current.hasDualScreen
+            )
             val firstRow = visibleRows.firstOrNull() ?: nextCategory.rows.first()
             val keepCurrentRow = current.focusedRow in visibleRows
             current.copy(
@@ -1040,6 +1100,7 @@ class SettingsViewModel(
             SettingsRow.UI_SFX_VOLUME -> setUiSfxVolume(_uiState.value.preferences.uiSfxVolume + delta)
             SettingsRow.AMBIENT_BGM_VOLUME -> setAmbientBgmVolume(_uiState.value.preferences.ambientBgmVolume + delta)
             SettingsRow.ROM_DOWNLOAD_TARGET -> toggleRomDownloadTarget()
+            SettingsRow.INPUT_MODE -> cycleInputMode(forward)
             SettingsRow.BUTTON_GLYPH_STYLE -> cycleButtonGlyphStyle(forward)
             SettingsRow.SWAP_FACE_BUTTONS -> toggleSwapFaceButtons()
             SettingsRow.HAPTICS_INTENSITY -> {
@@ -1132,7 +1193,10 @@ class SettingsViewModel(
         }
         if (state.hasOpenModal) return
 
-        val catRows = state.selectedCategory.visibleRows(state.storageState.hasRemovableSdCard)
+        val catRows = state.selectedCategory.visibleRows(
+            hasRemovableSdCard = state.storageState.hasRemovableSdCard,
+            hasDualScreen = state.hasDualScreen
+        )
         when (command) {
             ControllerCommand.RIGHT_STICK_UP -> onDirectionOrConfirm(ControllerCommand.MOVE_UP)
             ControllerCommand.RIGHT_STICK_DOWN -> onDirectionOrConfirm(ControllerCommand.MOVE_DOWN)
@@ -1357,7 +1421,7 @@ class SettingsViewModel(
 
     private fun handleEmulatorSecondaryActionX() {
         val state = _uiState.value
-        if (state.emulatorPaneFocus != EmulatorProfilesPaneFocus.CORES) {
+        if (!state.hasDualScreen || state.emulatorPaneFocus != EmulatorProfilesPaneFocus.CORES) {
             haptics.boundaryThud()
             return
         }
@@ -1534,7 +1598,11 @@ class SettingsViewModel(
             EmulatorProfilesPaneFocus.CORES -> {
                 val coreIdx = state.emulatorCoreFocusedIndex.coerceIn(0, pickAppIndex)
                 val focusedOpt = options.getOrNull(coreIdx)
-                val subActions = resolveEmulatorCardSubActions(focusedOpt, state.detectedRetroArchBuild != null)
+                val subActions = resolveEmulatorCardSubActions(
+                    option = focusedOpt,
+                    isRetroArchInstalled = state.detectedRetroArchBuild != null,
+                    hasDualScreen = state.hasDualScreen
+                )
                 val subIdx = state.emulatorCardSubActionIndex.coerceIn(0, subActions.lastIndex)
                 when (command) {
                     ControllerCommand.MOVE_UP -> {
@@ -1671,6 +1739,7 @@ class SettingsViewModel(
             SettingsRow.CHECK_UPDATES -> handleCheckOrInstallUpdate()
             SettingsRow.WHATS_NEW -> openWhatsNew()
             SettingsRow.ARTWORK_CREDITS -> _uiState.update { it.copy(showCreditsModal = true) }
+            SettingsRow.INPUT_MODE -> cycleInputMode(forward = true)
             SettingsRow.BUTTON_GLYPH_STYLE -> cycleButtonGlyphStyle(forward = true)
             SettingsRow.SWAP_FACE_BUTTONS -> toggleSwapFaceButtons()
             SettingsRow.HAPTICS_INTENSITY -> {
@@ -2152,6 +2221,19 @@ class SettingsViewModel(
         coordinator.postMessage(
             if (next) "Pre-release updates enabled." else "Switched to stable releases only."
         )
+    }
+
+    fun setInputModePreference(pref: InputModePreference) {
+        viewModelScope.launch { preferencesDataSource.setInputModePreference(pref) }
+        haptics.tick()
+        coordinator.postMessage("Input mode: ${pref.label}.")
+    }
+
+    private fun cycleInputMode(forward: Boolean) {
+        val values = InputModePreference.entries
+        val idx = values.indexOf(_uiState.value.preferences.inputModePreference).coerceAtLeast(0)
+        val next = if (forward) (idx + 1) % values.size else (idx - 1 + values.size) % values.size
+        setInputModePreference(values[next])
     }
 
     fun setButtonGlyphStyle(style: ButtonGlyphStyle) {
@@ -3352,6 +3434,7 @@ class SettingsViewModel(
             SettingsRow.CHECK_UPDATES -> "Installed v${state.versionName} (build ${state.versionCode}). Automatically checks GitHub pre-releases daily."
             SettingsRow.WHATS_NEW -> "Read release notes for v${state.versionName} offline anytime."
             SettingsRow.ARTWORK_CREDITS -> "View creators, artwork sources, and open-source licenses for bundled console illustrations and icons."
+            SettingsRow.INPUT_MODE -> "${state.preferences.inputModePreference.subtitle} • ${state.controllerPresence.settingsStatusSummary()}"
             SettingsRow.BUTTON_GLYPH_STYLE -> "${state.preferences.buttonGlyphStyle.displayName} button icons (${state.preferences.buttonGlyphStyle.tagline})."
             SettingsRow.SWAP_FACE_BUTTONS -> "Swap A/B (Confirm/Back) and X/Y actions across physical controllers, the portrait test deck, and on-screen button prompts."
             SettingsRow.HAPTICS_INTENSITY -> {
@@ -3414,6 +3497,7 @@ class SettingsViewModel(
         SettingsRow.UI_SOUND_PACK,
         SettingsRow.UI_SFX_VOLUME,
         SettingsRow.AMBIENT_BGM_VOLUME,
+        SettingsRow.INPUT_MODE,
         SettingsRow.BUTTON_GLYPH_STYLE,
         SettingsRow.SWAP_FACE_BUTTONS,
         SettingsRow.HAPTICS_INTENSITY -> true
@@ -3473,6 +3557,7 @@ class SettingsViewModel(
         }
         SettingsRow.WHATS_NEW -> "Changelog"
         SettingsRow.ARTWORK_CREDITS -> "Credits"
+        SettingsRow.INPUT_MODE -> state.preferences.inputModePreference.label
         SettingsRow.BUTTON_GLYPH_STYLE -> state.preferences.buttonGlyphStyle.displayName
         SettingsRow.SWAP_FACE_BUTTONS -> if (state.preferences.swapFaceButtons) "Swapped" else "Standard"
         SettingsRow.HAPTICS_INTENSITY -> {

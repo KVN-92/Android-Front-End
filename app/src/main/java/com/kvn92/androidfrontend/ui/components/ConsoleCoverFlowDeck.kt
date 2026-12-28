@@ -14,7 +14,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
@@ -22,6 +25,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,6 +34,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -339,6 +346,35 @@ object CoverFlowLogoSizing {
     }
 }
 
+/**
+ * Pure-Kotlin angle-locked vertical pull-down detector for CoverFlow Search.
+ * Prevents accidental Search triggers while swiping horizontally across consoles.
+ */
+object CoverFlowPullSearchMath {
+    const val MIN_VERTICAL_RATIO: Float = 1.8f
+    const val DEFAULT_THRESHOLD_PX: Float = 110f
+
+    fun isVerticalPullAngle(totalDragX: Float, totalDragY: Float): Boolean {
+        if (totalDragY <= 12f) return false
+        return totalDragY > abs(totalDragX) * MIN_VERTICAL_RATIO
+    }
+
+    fun pullProgress(
+        totalDragX: Float,
+        totalDragY: Float,
+        thresholdPx: Float = DEFAULT_THRESHOLD_PX
+    ): Float {
+        if (!isVerticalPullAngle(totalDragX, totalDragY)) return 0f
+        return (totalDragY / thresholdPx.coerceAtLeast(1f)).coerceIn(0f, 1.25f)
+    }
+
+    fun shouldTriggerPullSearch(
+        totalDragX: Float,
+        totalDragY: Float,
+        thresholdPx: Float = DEFAULT_THRESHOLD_PX
+    ): Boolean = isVerticalPullAngle(totalDragX, totalDragY) && totalDragY >= thresholdPx
+}
+
 private data class CoverFlowCardContent(
     val title: String,
     val compactMetaLine: String,
@@ -421,6 +457,8 @@ fun ConsoleCoverFlowDeck(
     focusedIndex: Int,
     reduceMotion: Boolean,
     onDeckItemClick: (Int) -> Unit,
+    onDeckItemLongPress: (Int) -> Unit = {},
+    onPullDownSearch: (() -> Unit)? = null,
     onVisualCenterIndexChange: (Int?) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -430,6 +468,8 @@ fun ConsoleCoverFlowDeck(
     val coroutineScope = rememberCoroutineScope()
     val density = LocalDensity.current
     val latestOnVisualCenterChange by rememberUpdatedState(onVisualCenterIndexChange)
+    val latestOnPullDownSearch by rememberUpdatedState(onPullDownSearch)
+    var pullSearchProgress by remember { mutableFloatStateOf(0f) }
     val safeFocused = focusedIndex.coerceIn(0, items.lastIndex)
     var localTouchIndex by remember { mutableStateOf<Int?>(null) }
     var isTouchDragging by remember { mutableStateOf(false) }
@@ -538,52 +578,80 @@ fun ConsoleCoverFlowDeck(
         val metaMidY = (heroBottomY + totalHeight) * 0.5f
         val metaMidYPx = with(density) { metaMidY.toPx() }
 
+        val pullThresholdPx = with(density) { 68.dp.toPx() }
         // Full-bleed edge-to-edge 3D square carousel stage
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(items.size, pixelsPerCard, reduceMotion) {
+                .pointerInput(items.size, pixelsPerCard, reduceMotion, pullThresholdPx) {
                     val velocityTracker = VelocityTracker()
+                    val touchSlopPx = viewConfiguration.touchSlop
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
-                        var initialOverSlop = 0f
-                        val dragStart = awaitHorizontalTouchSlopOrCancellation(down.id) { change, over ->
-                            change.consume()
-                            initialOverSlop = over
-                        } ?: return@awaitEachGesture
-
-                        var finishedDrag = false
+                        var totalDx = 0f
+                        var totalDy = 0f
+                        var mode = 0 // 0 = undecided, 1 = horizontal CoverFlow, 2 = vertical pull-down search
                         var dragPos = deckPosition.value
+                        var finishedHorizontal = false
+
                         try {
-                            isTouchDragging = true
-                            coroutineScope.launch { deckPosition.stop() }
-                            velocityTracker.resetTracking()
-                            velocityTracker.addPosition(dragStart.uptimeMillis, dragStart.position)
-                            if (initialOverSlop != 0f) {
-                                dragPos = (dragPos - initialOverSlop / pixelsPerCard)
-                                    .coerceIn(0f, items.lastIndex.toFloat())
-                                val snapPos = dragPos
-                                coroutineScope.launch { deckPosition.snapTo(snapPos) }
-                            }
                             while (true) {
                                 val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull { it.id == dragStart.id } ?: break
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
                                 if (!change.pressed) {
-                                    change.consume()
-                                    finishedDrag = true
+                                    if (mode == 1) {
+                                        change.consume()
+                                        finishedHorizontal = true
+                                    } else if (mode == 2) {
+                                        change.consume()
+                                        if (CoverFlowPullSearchMath.shouldTriggerPullSearch(totalDx, totalDy, pullThresholdPx)) {
+                                            latestOnPullDownSearch?.invoke()
+                                        }
+                                    }
                                     break
                                 }
-                                val dx = change.positionChange().x
-                                if (dx != 0f) {
+                                val delta = change.positionChange()
+                                totalDx += delta.x
+                                totalDy += delta.y
+
+                                if (mode == 0) {
+                                    val absX = abs(totalDx)
+                                    val absY = abs(totalDy)
+                                    if (absX > touchSlopPx && absX >= absY * 0.9f) {
+                                        mode = 1
+                                        isTouchDragging = true
+                                        coroutineScope.launch { deckPosition.stop() }
+                                        velocityTracker.resetTracking()
+                                        velocityTracker.addPosition(change.uptimeMillis, change.position)
+                                        dragPos = (dragPos - totalDx / pixelsPerCard)
+                                            .coerceIn(0f, items.lastIndex.toFloat())
+                                        val snapPos = dragPos
+                                        coroutineScope.launch { deckPosition.snapTo(snapPos) }
+                                        change.consume()
+                                    } else if (
+                                        latestOnPullDownSearch != null &&
+                                        totalDy > touchSlopPx * 1.4f &&
+                                        CoverFlowPullSearchMath.isVerticalPullAngle(totalDx, totalDy)
+                                    ) {
+                                        mode = 2
+                                        pullSearchProgress = CoverFlowPullSearchMath.pullProgress(totalDx, totalDy, pullThresholdPx)
+                                        change.consume()
+                                    }
+                                } else if (mode == 1) {
+                                    if (delta.x != 0f) {
+                                        change.consume()
+                                        velocityTracker.addPosition(change.uptimeMillis, change.position)
+                                        dragPos = (dragPos - delta.x / pixelsPerCard)
+                                            .coerceIn(0f, items.lastIndex.toFloat())
+                                        val snapPos = dragPos
+                                        coroutineScope.launch { deckPosition.snapTo(snapPos) }
+                                    }
+                                } else if (mode == 2) {
                                     change.consume()
-                                    velocityTracker.addPosition(change.uptimeMillis, change.position)
-                                    dragPos = (dragPos - dx / pixelsPerCard)
-                                        .coerceIn(0f, items.lastIndex.toFloat())
-                                    val snapPos = dragPos
-                                    coroutineScope.launch { deckPosition.snapTo(snapPos) }
+                                    pullSearchProgress = CoverFlowPullSearchMath.pullProgress(totalDx, totalDy, pullThresholdPx)
                                 }
                             }
-                            if (finishedDrag) {
+                            if (mode == 1 && finishedHorizontal) {
                                 val vx = velocityTracker.calculateVelocity().x
                                 val indexVelocity = (-vx / pixelsPerCard).coerceIn(-22f, 22f)
                                 val landingIdx = decaySpec
@@ -595,12 +663,13 @@ fun ConsoleCoverFlowDeck(
                                 flingToken += 1L
                             }
                         } finally {
-                            if (!finishedDrag) {
+                            if (mode == 1 && !finishedHorizontal) {
                                 pendingFlingVelocity = 0f
                                 localTouchIndex = latestLocalTouchIndex ?: latestSafeFocused
                                 flingToken += 1L
                             }
                             isTouchDragging = false
+                            pullSearchProgress = 0f
                         }
                     }
                 },
@@ -631,7 +700,43 @@ fun ConsoleCoverFlowDeck(
                             } else {
                                 localTouchIndex = index
                             }
-                        }
+                        },
+                        onLongClick = { onDeckItemLongPress(index) }
+                    )
+                }
+            }
+
+            // Subtle angle-locked pull-down Search hint pill before release
+            if (pullSearchProgress > 0.12f) {
+                val ready = pullSearchProgress >= 1f
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = (14.dp + (pullSearchProgress.coerceIn(0f, 1.2f) * 18f).dp))
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(
+                            if (ready) pageAccent.copy(alpha = 0.28f)
+                            else Color.Black.copy(alpha = 0.72f)
+                        )
+                        .border(
+                            width = 1.dp,
+                            color = if (ready) pageAccent else Color.White.copy(alpha = 0.22f),
+                            shape = RoundedCornerShape(999.dp)
+                        )
+                        .padding(horizontal = 14.dp, vertical = 7.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = if (ready) pageAccent else LauncherColors.TextSecondary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = if (ready) "Release to Search" else "Pull down to Search",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (ready) LauncherColors.TextPrimary else LauncherColors.TextSecondary
                     )
                 }
             }
@@ -784,6 +889,7 @@ fun ConsoleCoverFlowDeck(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun CoverFlowDeckCard(
     index: Int,
@@ -800,7 +906,8 @@ private fun CoverFlowDeckCard(
     cardShape: RoundedCornerShape,
     cornerRadiusDp: Dp,
     zIndexValue: Float,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onLongClick: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val theme = LocalConsoleTheme.current
@@ -1031,7 +1138,12 @@ private fun CoverFlowDeckCard(
                     role = Role.Button
                     contentDescription = cardDescription
                 }
-                .consoleClickable(onClick = onClick)
+                .combinedClickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null,
+                    onClick = onClick,
+                    onLongClick = onLongClick
+                )
         ) {
             // Hardware-clipped inner face isolating art, bottom seal, dimming scrim, seam bevel, and outlines.
             Box(

@@ -20,13 +20,13 @@ class ScreenModeResolverTest {
     }
 
     @Test
-    fun autoMode_selectsSimulatedPortraitWhenSingleDisplayPortrait() {
+    fun autoMode_selectsSingleLandscapeWhenSingleDisplayPortrait() {
         val result = ScreenModeResolver.resolveActiveMode(
             preference = ScreenModePreference.AUTO,
             hasSecondaryDisplay = false,
             isPortrait = true
         )
-        assertEquals(ActiveScreenMode.SIMULATED_DUAL_PORTRAIT, result)
+        assertEquals(ActiveScreenMode.SINGLE_LANDSCAPE, result)
     }
 
     @Test
@@ -65,13 +65,13 @@ class ScreenModeResolverTest {
     }
 
     @Test
-    fun autoOrientation_locksLandscapeWithSecondaryAndAllowsSensorOnSingle() {
+    fun autoOrientation_locksSensorLandscapeWithOrWithoutSecondaryDisplay() {
         assertEquals(
             LauncherOrientationPolicy.SENSOR_LANDSCAPE,
             ScreenModeResolver.resolveOrientationPolicy(ScreenModePreference.AUTO, hasSecondaryDisplay = true)
         )
         assertEquals(
-            LauncherOrientationPolicy.FREE_USER_SENSOR,
+            LauncherOrientationPolicy.SENSOR_LANDSCAPE,
             ScreenModeResolver.resolveOrientationPolicy(ScreenModePreference.AUTO, hasSecondaryDisplay = false)
         )
     }

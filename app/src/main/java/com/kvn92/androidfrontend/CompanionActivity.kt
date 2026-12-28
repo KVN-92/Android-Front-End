@@ -47,19 +47,36 @@ class CompanionActivity : ComponentActivity() {
         lifecycleScope.launch {
             combine(
                 container.companionViewModel.uiState,
-                container.dualScreenEngine.state,
                 container.systemBridge.windowBrightnessOverride
-            ) { companionState, displayState, override ->
-                if (!displayState.swapDisplays && companionState.isCompanionSleeping) {
-                    if (companionState.companionDimMode == CompanionGameDimMode.BLACKOUT) 0.01f else 0.04f
-                } else {
-                    override ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+            ) { companionState, override ->
+                when {
+                    companionState.countdownAlarmPulseActive ->
+                        override ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                    companionState.isCompanionSleeping -> 0.01f
+                    else -> override ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
                 }
             }.distinctUntilChanged().collect { brightness ->
                 val attrs = window.attributes
                 if (attrs.screenBrightness != brightness) {
                     attrs.screenBrightness = brightness
                     window.attributes = attrs
+                }
+            }
+        }
+
+        // Keep Screen 2 non-focusable during active single-screen gameplay so tapping Achievements,
+        // Clock/Timer, or Sleep never steals gamepad or Home focus away from Screen 1 emulators.
+        lifecycleScope.launch {
+            combine(
+                container.companionViewModel.uiState.map { it.shouldBeNonFocusableForGameplay },
+                container.consoleKeyboardController.state.map { it.isOpen }
+            ) { nonFocusableGameplay, keyboardOpen ->
+                nonFocusableGameplay && !keyboardOpen
+            }.distinctUntilChanged().collect { makeNonFocusable ->
+                if (makeNonFocusable) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
                 }
             }
         }
@@ -94,26 +111,14 @@ class CompanionActivity : ComponentActivity() {
                 buttonGlyphStyle = themePrefs.buttonGlyphStyle,
                 batterySaverMode = themePrefs.batterySaverMode
             ) {
-                val displayState by container.dualScreenEngine.state.collectAsStateWithLifecycle()
-                val rootModifier = Modifier.fillMaxSize()
-
                 BackHandler(enabled = true) {
                     container.inputRouter.emitSystemBack()
                 }
 
-                if (displayState.swapDisplays) {
-                    BoundPrimarySurface(
-                        container = container,
-                        compact = false,
-                        statusBanner = null,
-                        modifier = rootModifier
-                    )
-                } else {
-                    BoundCompanionSurface(
-                        container = container,
-                        modifier = rootModifier
-                    )
-                }
+                BoundCompanionSurface(
+                    container = container,
+                    modifier = Modifier.fillMaxSize()
+                )
             }
         }
     }
@@ -128,6 +133,13 @@ class CompanionActivity : ComponentActivity() {
         if (isHome) {
             container.sessionCoordinator.requestHomeRestore("Secondary Display Home Intent")
         }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        // If user tapped Screen 2 then hit Home, Android routes Home to Display 1 and tries to
+        // replace CompanionActivity with stock secondary Home. Immediately request reclaim.
+        container.dualScreenEngine.notifyCompanionHomeLeft(resolveCurrentDisplayId())
     }
 
     override fun onStart() {

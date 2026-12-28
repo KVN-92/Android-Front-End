@@ -72,9 +72,14 @@ fun CreateCollectionDialog(
     }
     val effectiveDraft = draftName ?: localDraft
 
+    val isTouchOnlyMode = LocalIsTouchOnlyMode.current
     ConsoleModalFrame(
         title = "New Collection",
-        subtitle = "◀/▶ cycle preset • Y type name • B Cancel • A Create",
+        subtitle = if (isTouchOnlyMode) {
+            "Pick a preset or type a custom collection name."
+        } else {
+            "◀/▶ cycle preset • Y type name • B Cancel • A Create"
+        },
         accentColor = accent,
         onDismiss = onDismiss,
         maxWidth = 460.dp,
@@ -121,7 +126,9 @@ fun CreateCollectionDialog(
             accentColor = accent,
             singleLine = true,
             clearable = true,
-            leading = { ControllerGlyph(button = "Y", tint = accent, scale = 0.80f) },
+            leading = if (isTouchOnlyMode) null else {
+                { ControllerGlyph(button = "Y", tint = accent, scale = 0.80f) }
+            },
             controllerFocused = focusedRow == 1,
             openKeyboardPulse = openKeyboardPulse,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
@@ -187,6 +194,7 @@ fun ManageCollectionDialog(
             }
         }
     ) {
+        val isTouchOnlyMode = LocalIsTouchOnlyMode.current
         ConsoleDarkTextField(
             value = draftName,
             onValueChange = onDraftNameChange,
@@ -195,7 +203,9 @@ fun ManageCollectionDialog(
             accentColor = accent,
             singleLine = true,
             clearable = true,
-            leading = { ControllerGlyph(button = "Y", tint = accent, scale = 0.80f) },
+            leading = if (isTouchOnlyMode) null else {
+                { ControllerGlyph(button = "Y", tint = accent, scale = 0.80f) }
+            },
             controllerFocused = focusedRow == 0,
             openKeyboardPulse = openKeyboardPulse,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
@@ -215,6 +225,7 @@ fun AppActionMenuDialog(
     onDismiss: () -> Unit,
     defaultAppLaunchScreen: AppLaunchScreen = AppLaunchScreen.TOP_PRIMARY,
     hasSecondaryDisplay: Boolean = false,
+    hasDualScreen: Boolean = true,
     focusedActionIndex: Int = 0,
     onLaunchOnScreen: (AppLaunchScreen) -> Unit = { onLaunch() },
     onSetPreferredScreen: (PreferredAppScreen) -> Unit = {},
@@ -223,7 +234,8 @@ fun AppActionMenuDialog(
     activeTab: ActionDrawerTab = ActionDrawerTab.QUICK,
     onSelectTab: (ActionDrawerTab) -> Unit = {},
     onRefreshApps: () -> Unit = {},
-    showScrim: Boolean = true
+    showScrim: Boolean = true,
+    showTouchCloseButton: Boolean = false
 ) {
     val theme = LocalConsoleTheme.current
     val accent = LocalPlatformStyle.current.primaryAccent
@@ -233,7 +245,9 @@ fun AppActionMenuDialog(
     val effectiveCategoryLabel = resolvedCategory?.label
         ?: if (app.shortcut.isGame) "Games" else "Utilities"
     val effectiveDefault = preferred.resolveEffective(defaultAppLaunchScreen)
-    val quickRows = remember(collections) { buildAppQuickDrawerRows(collections.map { it.id }) }
+    val quickRows = remember(collections, hasDualScreen) {
+        buildAppQuickDrawerRows(collections.map { it.id }, hasDualScreen = hasDualScreen)
+    }
     val collectionsById = remember(collections) { collections.associateBy { it.id } }
 
     val listState = rememberLazyListState()
@@ -251,7 +265,8 @@ fun AppActionMenuDialog(
         activeTab = activeTab,
         onSelectTab = onSelectTab,
         onDismiss = onDismiss,
-        showScrim = showScrim
+        showScrim = showScrim,
+        showTouchCloseButton = showTouchCloseButton
     ) {
         Box(
             modifier = Modifier
@@ -269,6 +284,14 @@ fun AppActionMenuDialog(
                     itemsIndexed(quickRows) { index, row ->
                         val focused = index == focusedActionIndex
                         when (row) {
+                            AppQuickDrawerRow.LaunchSingle -> DrawerActionRow(
+                                title = "Launch",
+                                valuePill = "Open",
+                                accentColor = accent,
+                                focused = focused,
+                                highlighted = true,
+                                onClick = onLaunch
+                            )
                             AppQuickDrawerRow.LaunchTop -> DrawerActionRow(
                                 title = "Open on Top Screen",
                                 valuePill = if (effectiveDefault == AppLaunchScreen.TOP_PRIMARY) "Default" else "Launch",
@@ -382,34 +405,39 @@ fun AppActionMenuDialog(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            val ruleLabel = when (preferred) {
-                                PreferredAppScreen.DEFAULT -> "Follows global default (${defaultAppLaunchScreen.label})"
-                                PreferredAppScreen.TOP_PRIMARY -> "Always opens on Top Screen"
-                                PreferredAppScreen.BOTTOM_SECONDARY -> "Always opens on Bottom Screen"
+                            if (hasDualScreen) {
+                                val ruleLabel = when (preferred) {
+                                    PreferredAppScreen.DEFAULT -> "Follows global default (${defaultAppLaunchScreen.label})"
+                                    PreferredAppScreen.TOP_PRIMARY -> "Always opens on Top Screen"
+                                    PreferredAppScreen.BOTTOM_SECONDARY -> "Always opens on Bottom Screen"
+                                }
+                                Text(
+                                    text = ruleLabel,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                                    color = LauncherColors.TextSecondary,
+                                    maxLines = 2
+                                )
                             }
-                            Text(
-                                text = ruleLabel,
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
-                                color = LauncherColors.TextSecondary,
-                                maxLines = 2
+                        }
+                    }
+                    if (hasDualScreen) {
+                        item(key = "app_detail_0") {
+                            DrawerActionRow(
+                                title = "Reset Display Rule to Default",
+                                valuePill = if (preferred == PreferredAppScreen.DEFAULT) "Default" else "Reset",
+                                accentColor = accent,
+                                focused = focusedActionIndex == 0,
+                                onClick = { onSetPreferredScreen(PreferredAppScreen.DEFAULT) }
                             )
                         }
                     }
-                    item(key = "app_detail_0") {
-                        DrawerActionRow(
-                            title = "Reset Display Rule to Default",
-                            valuePill = if (preferred == PreferredAppScreen.DEFAULT) "Default" else "Reset",
-                            accentColor = accent,
-                            focused = focusedActionIndex == 0,
-                            onClick = { onSetPreferredScreen(PreferredAppScreen.DEFAULT) }
-                        )
-                    }
+                    val refreshIdx = if (hasDualScreen) 1 else 0
                     item(key = "app_detail_1") {
                         DrawerActionRow(
                             title = "Refresh Installed Apps",
                             subtitle = "Rescan device shortcuts & banners",
                             accentColor = accent,
-                            focused = focusedActionIndex == 1,
+                            focused = focusedActionIndex == refreshIdx,
                             onClick = onRefreshApps
                         )
                     }

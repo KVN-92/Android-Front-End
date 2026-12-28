@@ -38,7 +38,6 @@ class DualScreenEngine(
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var currentPreference: ScreenModePreference = ScreenModePreference.AUTO
-    private var swapDisplays: Boolean = false
     private var overlayPromptDismissed: Boolean = false
     private var currentIsPortrait: Boolean =
         context.resources?.configuration?.orientation == Configuration.ORIENTATION_PORTRAIT
@@ -56,6 +55,9 @@ class DualScreenEngine(
 
     private val _companionStoppedEvents = MutableSharedFlow<Int>(extraBufferCapacity = 4)
     val companionStoppedEvents: SharedFlow<Int> = _companionStoppedEvents.asSharedFlow()
+
+    private val _companionReclaimRequests = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val companionReclaimRequests: SharedFlow<String> = _companionReclaimRequests.asSharedFlow()
 
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) = refreshDisplayState()
@@ -95,10 +97,8 @@ class DualScreenEngine(
 
     fun updatePreferences(preferences: LauncherPreferences) {
         val changed = currentPreference != preferences.screenModePreference ||
-            swapDisplays != preferences.swapDisplays ||
             overlayPromptDismissed != preferences.overlayPromptDismissed
         currentPreference = preferences.screenModePreference
-        swapDisplays = preferences.swapDisplays
         overlayPromptDismissed = preferences.overlayPromptDismissed
         if (changed) {
             refreshDisplayState()
@@ -128,8 +128,7 @@ class DualScreenEngine(
             targetScreen = targetScreen,
             activeMode = current.activeMode,
             primaryDisplayId = current.primaryDisplayId,
-            secondaryDisplayId = current.secondaryDisplayId,
-            swapDisplays = current.swapDisplays
+            secondaryDisplayId = current.secondaryDisplayId
         )
     }
 
@@ -140,8 +139,7 @@ class DualScreenEngine(
             targetScreen = AppLaunchScreen.TOP_PRIMARY,
             activeMode = current.activeMode,
             primaryDisplayId = current.primaryDisplayId,
-            secondaryDisplayId = current.secondaryDisplayId,
-            swapDisplays = current.swapDisplays
+            secondaryDisplayId = current.secondaryDisplayId
         ) ?: current.primaryDisplayId
     }
 
@@ -189,6 +187,21 @@ class DualScreenEngine(
         _companionStoppedEvents.tryEmit(displayId ?: -1)
     }
 
+    /**
+     * Called when CompanionActivity receives onUserLeaveHint (e.g., user tapped Screen 2
+     * then pressed Home, causing Android to route Home to Display 1 and surface stock Home).
+     */
+    fun notifyCompanionHomeLeft(displayId: Int) {
+        if (companionActivityResumedDisplayId == displayId) {
+            companionActivityResumedDisplayId = null
+        }
+        if (_state.value.activeMode == ActiveScreenMode.REAL_DUAL_DISPLAY &&
+            externalAppOnSecondaryPackage == null
+        ) {
+            _companionReclaimRequests.tryEmit("Secondary Display Home Reclaim")
+        }
+    }
+
     fun isCompanionResumedOn(displayId: Int?): Boolean =
         displayId != null && companionActivityResumedDisplayId == displayId
 
@@ -234,7 +247,7 @@ class DualScreenEngine(
                 secondaryDisplayId = activeSecondary?.displayId,
                 secondaryDisplayName = activeSecondary?.name,
                 isPortrait = currentIsPortrait,
-                swapDisplays = swapDisplays,
+                swapDisplays = false,
                 companionActivityActive = companionActivityDisplayId != null &&
                     companionActivityDisplayId == activeSecondary?.displayId,
                 presentationFallbackActive = activePresentation?.isShowing == true &&
@@ -389,21 +402,24 @@ class DualScreenEngine(
     }
 
     companion object {
+        /**
+         * Resolves target display ID for per-app / per-emulator launch routing.
+         * Screen swapping is permanently removed: TOP_PRIMARY always maps to primaryDisplayId
+         * and BOTTOM_SECONDARY always maps to secondaryDisplayId.
+         */
         fun resolveTargetDisplayId(
             targetScreen: AppLaunchScreen,
             activeMode: ActiveScreenMode,
             primaryDisplayId: Int,
             secondaryDisplayId: Int?,
-            swapDisplays: Boolean
+            @Suppress("UNUSED_PARAMETER") swapDisplays: Boolean = false
         ): Int? {
             if (activeMode != ActiveScreenMode.REAL_DUAL_DISPLAY || secondaryDisplayId == null) {
                 return null
             }
-            val topPrimaryId = if (swapDisplays) secondaryDisplayId else primaryDisplayId
-            val bottomCompanionId = if (swapDisplays) primaryDisplayId else secondaryDisplayId
             return when (targetScreen) {
-                AppLaunchScreen.TOP_PRIMARY -> topPrimaryId
-                AppLaunchScreen.BOTTOM_SECONDARY -> bottomCompanionId
+                AppLaunchScreen.TOP_PRIMARY -> primaryDisplayId
+                AppLaunchScreen.BOTTOM_SECONDARY -> secondaryDisplayId
             }
         }
     }

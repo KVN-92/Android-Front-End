@@ -6,7 +6,7 @@ package com.kvn92.androidfrontend.data.model
 enum class ScreenModePreference(val label: String, val subtitle: String) {
     AUTO(
         label = "Auto Detect",
-        subtitle = "Real dual on 2+ displays, simulated dual in portrait, single in landscape"
+        subtitle = "Uses Dual Screen when a second display is connected, otherwise Single Landscape"
     ),
     REAL_DUAL_DISPLAY(
         label = "Real Dual Display",
@@ -14,11 +14,11 @@ enum class ScreenModePreference(val label: String, val subtitle: String) {
     ),
     SINGLE_LANDSCAPE(
         label = "Single Landscape",
-        subtitle = "Standard single-screen landscape dashboard (e.g., phone landscape)"
+        subtitle = "Standard single-screen landscape dashboard for handhelds and phones"
     ),
     SIMULATED_DUAL_PORTRAIT(
         label = "Simulated Dual (Portrait)",
-        subtitle = "Stack Primary, Companion, and Virtual Controller for phone testing"
+        subtitle = "Portrait-only dual-screen simulator with virtual gamepad for testing"
     )
 }
 
@@ -74,30 +74,39 @@ enum class PreferredAppScreen(val label: String, val shortBadge: String?) {
  * Bottom / Companion screen behavior while playing a single-screen game.
  */
 enum class CompanionGameDimMode(val label: String, val subtitle: String) {
+    COMPANION_VIEW(
+        label = "Companion View",
+        subtitle = "Keep bottom screen active with live Achievements, Clock & Timers, and 1-tap Sleep"
+    ),
+    AUTO_SLEEP_30S(
+        label = "Auto-Sleep 30s",
+        subtitle = "Show Companion View while interacting, then fade to OLED Sleep after 30s idle"
+    ),
     BLACKOUT(
         label = "Blackout (OLED Off)",
-        subtitle = "Pitch-black bottom screen during single-screen games; touch screen to wake"
-    ),
-    DIM(
-        label = "Dim (Low Glow)",
-        subtitle = "Darken bottom screen during single-screen games; touch screen to wake"
-    ),
-    RA_TRACKER(
-        label = "RA Hunter Tracker",
-        subtitle = "Keep bottom screen awake as a live RetroAchievements Next-to-Hunt tracker during single-screen games"
-    ),
-    OFF(
-        label = "Always On",
-        subtitle = "Keep the Companion screen lit during all games"
-    )
+        subtitle = "Pitch-black bottom screen during single-screen games; tap anywhere to wake"
+    );
+
+    companion object {
+        /**
+         * Parses persisted preference strings, migrating legacy RA_TRACKER/OFF/DIM values seamlessly.
+         */
+        fun fromStored(raw: String?): CompanionGameDimMode = when (raw?.trim()?.uppercase()) {
+            "COMPANION_VIEW", "RA_TRACKER", "OFF" -> COMPANION_VIEW
+            "AUTO_SLEEP_30S", "DIM" -> AUTO_SLEEP_30S
+            "BLACKOUT" -> BLACKOUT
+            else -> COMPANION_VIEW
+        }
+    }
 }
 
 /**
- * Pure-Kotlin policy determining when the Companion screen should auto-dim, black out,
- * or switch into the live RetroAchievements Hunter Tracker for single-screen games.
+ * Pure-Kotlin policy determining when the Companion screen should auto-sleep, black out,
+ * or display the live Active-Game Companion View for single-screen games.
  */
 object CompanionDimPolicy {
     val DUAL_SCREEN_CONSOLE_IDS: Set<String> = setOf("nds", "dsi", "3ds", "wiiu")
+    const val AUTO_SLEEP_IDLE_MS: Long = 30_000L
 
     private val DUAL_SCREEN_EMULATOR_PREFIXES: List<String> = listOf(
         "dev.igawa6.edenduo",
@@ -128,7 +137,7 @@ object CompanionDimPolicy {
         return true
     }
 
-    fun shouldShowCompanionRaTracker(
+    fun shouldShowCompanionView(
         hasActiveSession: Boolean,
         isAndroidAppSession: Boolean,
         consoleId: String?,
@@ -136,7 +145,7 @@ object CompanionDimPolicy {
         hasExternalAppOnCompanion: Boolean = false,
         emulatorPackageName: String? = null
     ): Boolean {
-        if (dimMode != CompanionGameDimMode.RA_TRACKER) return false
+        if (dimMode == CompanionGameDimMode.BLACKOUT) return false
         return isEligibleSingleScreenGameSession(
             hasActiveSession = hasActiveSession,
             isAndroidAppSession = isAndroidAppSession,
@@ -153,11 +162,9 @@ object CompanionDimPolicy {
         dimMode: CompanionGameDimMode,
         awakeOverrideForSession: Boolean,
         hasExternalAppOnCompanion: Boolean = false,
-        emulatorPackageName: String? = null
+        emulatorPackageName: String? = null,
+        autoSleepTimedOut: Boolean = false
     ): Boolean {
-        if (dimMode == CompanionGameDimMode.OFF || dimMode == CompanionGameDimMode.RA_TRACKER) {
-            return false
-        }
         if (!isEligibleSingleScreenGameSession(
                 hasActiveSession = hasActiveSession,
                 isAndroidAppSession = isAndroidAppSession,
@@ -168,7 +175,11 @@ object CompanionDimPolicy {
         ) {
             return false
         }
-        return !awakeOverrideForSession
+        return when (dimMode) {
+            CompanionGameDimMode.COMPANION_VIEW -> false
+            CompanionGameDimMode.AUTO_SLEEP_30S -> autoSleepTimedOut && !awakeOverrideForSession
+            CompanionGameDimMode.BLACKOUT -> !awakeOverrideForSession
+        }
     }
 }
 

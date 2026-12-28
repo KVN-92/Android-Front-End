@@ -71,7 +71,7 @@ class MainActivity : ComponentActivity() {
     private var isMediaReceiverRegistered: Boolean = false
     private var homeCompanionWatchdogJob: Job? = null
     @Volatile
-    private var homeRestoreGuardUntilMs: Long = 0L
+    private var lastCompanionReclaimMs: Long = 0L
     @Volatile
     private var isActivityResumedInForeground: Boolean = false
 
@@ -191,26 +191,14 @@ class MainActivity : ComponentActivity() {
         applyOrientationPolicy()
 
         lifecycleScope.launch {
-            combine(
-                container.systemBridge.windowBrightnessOverride,
-                container.dualScreenEngine.state,
-                container.companionViewModel.uiState
-            ) { override, displayState, companionState ->
-                val dimThisWindow = displayState.activeMode == ActiveScreenMode.REAL_DUAL_DISPLAY &&
-                    displayState.swapDisplays &&
-                    companionState.isCompanionSleeping
-                if (dimThisWindow) {
-                    if (companionState.companionDimMode == CompanionGameDimMode.BLACKOUT) 0.01f else 0.04f
-                } else {
-                    override ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+            container.systemBridge.windowBrightnessOverride.collect { override ->
+                    val brightness = override ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                    val attrs = window.attributes
+                    if (attrs.screenBrightness != brightness) {
+                        attrs.screenBrightness = brightness
+                        window.attributes = attrs
+                    }
                 }
-            }.distinctUntilChanged().collect { brightness ->
-                val attrs = window.attributes
-                if (attrs.screenBrightness != brightness) {
-                    attrs.screenBrightness = brightness
-                    window.attributes = attrs
-                }
-            }
         }
 
         lifecycleScope.launch {
@@ -302,14 +290,13 @@ class MainActivity : ComponentActivity() {
 
         lifecycleScope.launch {
             container.dualScreenEngine.companionStoppedEvents.collect {
-                val state = container.dualScreenEngine.state.value
-                if (isActivityResumedInForeground &&
-                    System.currentTimeMillis() <= homeRestoreGuardUntilMs &&
-                    state.activeMode == ActiveScreenMode.REAL_DUAL_DISPLAY &&
-                    state.externalAppOnSecondaryPackage == null
-                ) {
-                    ensureCompanion("Post-Home Companion Reclaim", forceRestore = true)
-                }
+                reclaimCompanionIfLauncherForeground("Companion Stopped Reclaim")
+            }
+        }
+
+        lifecycleScope.launch {
+            container.dualScreenEngine.companionReclaimRequests.collect { reason ->
+                reclaimCompanionIfLauncherForeground(reason)
             }
         }
 
@@ -384,7 +371,6 @@ class MainActivity : ComponentActivity() {
 
                 LauncherRootScaffold(
                     activeMode = displayState.activeMode,
-                    swapDisplays = displayState.swapDisplays,
                     primaryContent = { compact, mod ->
                         BoundPrimarySurface(
                             container = container,
@@ -472,6 +458,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         isActivityResumedInForeground = true
+        container.sessionCoordinator.setLauncherInForeground(true)
         window.decorView.post {
             if (isActivityResumedInForeground) {
                 container.performanceTelemetryRecorder.attachWindow(window)
@@ -520,6 +507,7 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         super.onPause()
         isActivityResumedInForeground = false
+        container.sessionCoordinator.setLauncherInForeground(false)
         container.performanceTelemetryRecorder.detachWindow(window)
         homeCompanionWatchdogJob?.cancel()
         homeCompanionWatchdogJob = null
@@ -531,8 +519,22 @@ class MainActivity : ComponentActivity() {
         container.inputRouter.cancelAxisRepeat()
     }
 
+    private fun reclaimCompanionIfLauncherForeground(reason: String) {
+        val state = container.dualScreenEngine.state.value
+        if (!isActivityResumedInForeground ||
+            state.activeMode != ActiveScreenMode.REAL_DUAL_DISPLAY ||
+            state.externalAppOnSecondaryPackage != null
+        ) {
+            return
+        }
+        val now = System.currentTimeMillis()
+        if (now - lastCompanionReclaimMs < 350L) return
+        lastCompanionReclaimMs = now
+        ensureCompanion(reason, forceRestore = true)
+        schedulePostHomeCompanionVerify(reason)
+    }
+
     private fun schedulePostHomeCompanionVerify(reason: String) {
-        homeRestoreGuardUntilMs = System.currentTimeMillis() + 1_000L
         homeCompanionWatchdogJob?.cancel()
         homeCompanionWatchdogJob = lifecycleScope.launch {
             for (delayMs in longArrayOf(160L, 450L)) {
@@ -605,16 +607,7 @@ class MainActivity : ComponentActivity() {
                     buttonGlyphStyle = themePrefs.buttonGlyphStyle,
                     batterySaverMode = themePrefs.batterySaverMode
                 ) {
-                    val state by container.dualScreenEngine.state.collectAsStateWithLifecycle()
-                    if (state.swapDisplays) {
-                        BoundPrimarySurface(
-                            container = container,
-                            compact = false,
-                            statusBanner = null
-                        )
-                    } else {
-                        BoundCompanionSurface(container = container)
-                    }
+                    BoundCompanionSurface(container = container)
                 }
             }
         )

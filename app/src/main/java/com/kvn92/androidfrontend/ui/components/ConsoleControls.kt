@@ -26,12 +26,22 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.BatteryStd
@@ -42,6 +52,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -52,14 +63,21 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -628,14 +646,21 @@ fun ConsoleModalFrame(
         label = "modalScale"
     )
     val cardShape = RoundedCornerShape(12.dp)
+    val density = LocalDensity.current
+    val isImeVisible = WindowInsets.ime.getBottom(density) > 0
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(Color.Black.copy(alpha = 0.62f * entranceAlpha))
             .consoleClickable(onClick = onDismiss)
-            .padding(horizontal = 18.dp, vertical = 14.dp),
-        contentAlignment = Alignment.Center
+            .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+            .imePadding()
+            .padding(
+                horizontal = 18.dp,
+                vertical = if (isImeVisible) 6.dp else 14.dp
+            ),
+        contentAlignment = if (isImeVisible) Alignment.TopCenter else Alignment.Center
     ) {
         Column(
             modifier = Modifier
@@ -742,9 +767,10 @@ fun ConsoleModalActionButton(
     } else {
         LauncherColors.TextPrimary.copy(alpha = 0.16f)
     }
+    val isTouchOnlyMode = LocalIsTouchOnlyMode.current
     Row(
         modifier = modifier
-            .heightIn(min = 46.dp)
+            .heightIn(min = 48.dp)
             .clip(shape)
             .background(bgColor)
             .border(
@@ -757,11 +783,13 @@ fun ConsoleModalActionButton(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        ControllerGlyph(
-            button = glyphButton,
-            tint = accentColor,
-            scale = 0.88f
-        )
+        if (!isTouchOnlyMode) {
+            ControllerGlyph(
+                button = glyphButton,
+                tint = accentColor,
+                scale = 0.88f
+            )
+        }
         if (icon != null) {
             Icon(
                 imageVector = icon,
@@ -792,7 +820,15 @@ fun ConsoleModalActionButton(
 }
 
 /**
- * Custom sculpted dark-glass input backed by the built-in Console Controller Keyboard (zero system IME).
+ * Custom sculpted dark-glass input supporting both Android's native Gboard (with no fullscreen
+ * extract UI in landscape) and the built-in Console Controller Keyboard in Hybrid/Dual-Screen mode.
+ *
+ * - Tapping directly on the text box opens Android Gboard (even in Hybrid Mode, smoothly swapping
+ *   from Console Keyboard while keeping all typed text).
+ * - Controller activation (`openKeyboardPulse`) opens Console Keyboard in Hybrid Mode or Gboard in
+ *   Touch-Only Mode.
+ * - If a controller disconnects while editing on Console Keyboard, `nativeImeSwapRequest` swaps
+ *   this field smoothly to native Gboard preserving typed text.
  */
 @Composable
 fun ConsoleDarkTextField(
@@ -820,9 +856,27 @@ fun ConsoleDarkTextField(
 ) {
     val theme = LocalConsoleTheme.current
     val keyboardController = LocalConsoleKeyboard.current
+    val isTouchOnlyMode = LocalIsTouchOnlyMode.current
+    val isDualScreenMode = LocalIsDualScreenMode.current
+    val softwareKeyboard = LocalSoftwareKeyboardController.current
     val kbState = keyboardController?.state?.collectAsState()?.value
+    val swapRequest = keyboardController?.nativeImeSwapRequest?.collectAsState()?.value
     val fieldId = remember { "field_${java.util.UUID.randomUUID()}" }
-    val isEditingThisField = kbState?.isOpen == true && kbState.fieldId == fieldId
+    val internalFocusRequester = remember(focusRequester) { focusRequester ?: FocusRequester() }
+
+    var nativeImeActive by remember { mutableStateOf(false) }
+    var nativeHasFocus by remember { mutableStateOf(false) }
+    var nativeFocusPulse by remember { mutableLongStateOf(0L) }
+    var lastHandledSwapPulse by remember { mutableLongStateOf(0L) }
+    var textFieldValue by remember {
+        mutableStateOf(TextFieldValue(text = value, selection = TextRange(value.length)))
+    }
+    if (textFieldValue.text != value) {
+        textFieldValue = TextFieldValue(text = value, selection = TextRange(value.length))
+    }
+
+    val isEditingOnConsoleKb = kbState?.isOpen == true && kbState.fieldId == fieldId
+    val isEditingThisField = isEditingOnConsoleKb || (nativeImeActive && nativeHasFocus)
     val isHighlighted = isEditingThisField || controllerFocused
 
     val latestValue by rememberUpdatedState(value)
@@ -832,6 +886,8 @@ fun ConsoleDarkTextField(
     val latestImeAction by rememberUpdatedState(keyboardOptions.imeAction)
     val latestTitle by rememberUpdatedState(keyboardTitle ?: placeholder.ifBlank { "Text Input" })
     val latestKeyboardMode by rememberUpdatedState(keyboardMode)
+    val latestIsTouchOnly by rememberUpdatedState(isTouchOnlyMode)
+    val latestIsDualScreen by rememberUpdatedState(isDualScreenMode)
     val latestIsSecret by rememberUpdatedState(
         visualTransformation is androidx.compose.ui.text.input.PasswordVisualTransformation
     )
@@ -842,8 +898,23 @@ fun ConsoleDarkTextField(
         }
     }
 
-    fun openThisField() {
-        val kb = keyboardController ?: return
+    fun openNativeGboard() {
+        if (keyboardController?.state?.value?.isOpen == true) {
+            keyboardController.closeKeepingText()
+        }
+        textFieldValue = TextFieldValue(text = latestValue, selection = TextRange(latestValue.length))
+        nativeImeActive = true
+        nativeFocusPulse += 1L
+    }
+
+    fun openConsoleKeyboard() {
+        val kb = keyboardController
+        if (kb == null || (latestIsTouchOnly && !latestIsDualScreen)) {
+            openNativeGboard()
+            return
+        }
+        nativeImeActive = false
+        softwareKeyboard?.hide()
         val role = when (latestImeAction) {
             androidx.compose.ui.text.input.ImeAction.Next ->
                 com.kvn92.androidfrontend.viewmodel.ConsoleKeyboardSubmitRole.NEXT
@@ -877,18 +948,40 @@ fun ConsoleDarkTextField(
         )
     }
 
+    LaunchedEffect(nativeFocusPulse) {
+        if (nativeFocusPulse > 0L && nativeImeActive) {
+            try {
+                internalFocusRequester.requestFocus()
+                softwareKeyboard?.show()
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    LaunchedEffect(swapRequest?.pulse) {
+        val req = swapRequest ?: return@LaunchedEffect
+        if (req.fieldId == fieldId && req.pulse > lastHandledSwapPulse) {
+            lastHandledSwapPulse = req.pulse
+            openNativeGboard()
+        }
+    }
+
     LaunchedEffect(Unit) {
         if (autoOpenOnMount) {
-            openThisField()
+            if (isTouchOnlyMode) {
+                openNativeGboard()
+            } else {
+                openConsoleKeyboard()
+            }
         }
     }
     LaunchedEffect(openKeyboardPulse) {
         if (openKeyboardPulse > 0L) {
-            openThisField()
+            openConsoleKeyboard()
         }
     }
-    LaunchedEffect(value, isEditingThisField) {
-        if (isEditingThisField) {
+    LaunchedEffect(value, isEditingOnConsoleKb) {
+        if (isEditingOnConsoleKb) {
             keyboardController?.syncExternalValue(fieldId, value)
         }
     }
@@ -899,14 +992,42 @@ fun ConsoleDarkTextField(
         else -> theme.backgroundElevated.copy(alpha = 0.92f)
     }
 
-    val displayText = if (latestIsSecret && !(isEditingThisField && kbState?.isSecretRevealed == true)) {
+    val displayText = if (latestIsSecret && !(isEditingOnConsoleKb && kbState?.isSecretRevealed == true)) {
         "•".repeat(value.length)
     } else {
         value
     }
 
+    val wrappedNativeActions = remember(latestKeyboardActions, softwareKeyboard) {
+        KeyboardActions(
+            onDone = {
+                softwareKeyboard?.hide()
+                latestKeyboardActions.onDone?.invoke(this)
+            },
+            onGo = {
+                softwareKeyboard?.hide()
+                latestKeyboardActions.onGo?.invoke(this)
+            },
+            onNext = {
+                latestKeyboardActions.onNext?.invoke(this)
+            },
+            onPrevious = {
+                latestKeyboardActions.onPrevious?.invoke(this)
+            },
+            onSearch = {
+                softwareKeyboard?.hide()
+                latestKeyboardActions.onSearch?.invoke(this)
+            },
+            onSend = {
+                softwareKeyboard?.hide()
+                latestKeyboardActions.onSend?.invoke(this)
+            }
+        )
+    }
+
     Row(
         modifier = modifier
+            .heightIn(min = 48.dp)
             .clip(ConsolePlateShapes.Control)
             .background(wellBg)
             .border(
@@ -914,7 +1035,13 @@ fun ConsoleDarkTextField(
                 color = if (isHighlighted) accentColor else theme.glassBorder,
                 shape = ConsolePlateShapes.Control
             )
-            .consoleClickable { openThisField() }
+            .consoleClickable {
+                if (latestIsDualScreen && keyboardController != null) {
+                    openConsoleKeyboard()
+                } else {
+                    openNativeGboard()
+                }
+            }
             .padding(horizontal = 10.dp, vertical = if (singleLine) 7.dp else 9.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top
@@ -928,9 +1055,54 @@ fun ConsoleDarkTextField(
                 .then(if (!singleLine) Modifier.fillMaxHeight() else Modifier),
             contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart
         ) {
-            if (value.isEmpty()) {
+            if (nativeImeActive) {
+                BasicTextField(
+                    value = textFieldValue,
+                    onValueChange = { updated ->
+                        textFieldValue = updated
+                        if (updated.text != latestValue) {
+                            latestOnValueChange(updated.text)
+                        }
+                    },
+                    singleLine = singleLine,
+                    textStyle = textStyle,
+                    cursorBrush = SolidColor(accentColor),
+                    visualTransformation = visualTransformation,
+                    keyboardOptions = keyboardOptions,
+                    keyboardActions = wrappedNativeActions,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(internalFocusRequester)
+                        .onFocusChanged { focusState ->
+                            val focused = focusState.isFocused
+                            if (nativeHasFocus != focused) {
+                                nativeHasFocus = focused
+                                latestOnInputFocusChanged(focused)
+                            }
+                            if (!focused) {
+                                nativeImeActive = false
+                            }
+                        },
+                    decorationBox = { innerTextField ->
+                        Box(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart
+                        ) {
+                            if (value.isEmpty()) {
+                                Text(
+                                    text = placeholder,
+                                    style = textStyle.copy(color = LauncherColors.TextMuted),
+                                    maxLines = if (singleLine) 1 else 3,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            innerTextField()
+                        }
+                    }
+                )
+            } else if (value.isEmpty()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (isEditingThisField) {
+                    if (isEditingOnConsoleKb) {
                         Box(
                             modifier = Modifier
                                 .width(2.dp)
@@ -946,7 +1118,7 @@ fun ConsoleDarkTextField(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-            } else if (isEditingThisField) {
+            } else if (isEditingOnConsoleKb) {
                 val safeCursor = (kbState?.cursorIndex ?: value.length).coerceIn(0, displayText.length)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -977,7 +1149,7 @@ fun ConsoleDarkTextField(
                 )
             }
         }
-        if (isEditingThisField) {
+        if (isEditingOnConsoleKb) {
             Box(
                 modifier = Modifier
                     .clip(ConsolePlateShapes.Badge)

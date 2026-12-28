@@ -12,12 +12,19 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -341,14 +348,17 @@ fun IllustratedCredentialFullScreenPage(
                 }
             }
 
-            // Right 60%: Centered Scrollable Obsidian Credential Form Card
+            // Right 60%: Centered Scrollable Obsidian Credential Form Card (pins near top above Gboard on landscape phones)
             val formScrollState = rememberScrollState()
+            val isCredImeVisible = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
             Box(
                 modifier = Modifier
                     .weight(0.60f)
                     .fillMaxHeight()
+                    .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.End))
+                    .imePadding()
                     .padding(horizontal = 24.dp, vertical = 8.dp),
-                contentAlignment = Alignment.Center
+                contentAlignment = if (isCredImeVisible) Alignment.TopCenter else Alignment.Center
             ) {
                 Column(
                     modifier = Modifier
@@ -874,18 +884,21 @@ fun RommAuthSplitPage(
             }
 
             val formScrollState = rememberScrollState()
+            val isRommImeVisible = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
             Box(
                 modifier = Modifier
                     .weight(0.60f)
                     .fillMaxHeight()
                     .background(panelBg)
-                    .padding(horizontal = 24.dp, vertical = 16.dp)
+                    .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.End))
+                    .imePadding()
+                    .padding(horizontal = 24.dp, vertical = if (isRommImeVisible) 8.dp else 16.dp)
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .widthIn(max = 500.dp)
-                        .align(Alignment.Center)
+                        .align(if (isRommImeVisible) Alignment.TopCenter else Alignment.Center)
                         .verticalScroll(formScrollState)
                         .clip(RoundedCornerShape(14.dp))
                         .background(cardBg)

@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kvn92.androidfrontend.core.display.DisplayEnvironmentState
 import com.kvn92.androidfrontend.core.display.DualScreenEngine
+import com.kvn92.androidfrontend.core.input.HapticFeedbackController
 import com.kvn92.androidfrontend.core.shizuku.ShizukuClosePolicy
 import com.kvn92.androidfrontend.core.shizuku.ShizukuController
 import com.kvn92.androidfrontend.core.shizuku.ShizukuStatusSnapshot
@@ -14,6 +15,7 @@ import com.kvn92.androidfrontend.core.system.InstalledAppInfo
 import com.kvn92.androidfrontend.core.system.LibraryQueryEngine
 import com.kvn92.androidfrontend.core.system.PlaySessionTracker
 import com.kvn92.androidfrontend.core.system.SystemStatusSnapshot
+import com.kvn92.androidfrontend.data.local.LauncherPreferences
 import com.kvn92.androidfrontend.data.local.LauncherPreferencesDataSource
 import com.kvn92.androidfrontend.data.local.dao.ConsoleDao
 import com.kvn92.androidfrontend.data.local.dao.GameDao
@@ -21,14 +23,25 @@ import com.kvn92.androidfrontend.data.local.dao.ShortcutDao
 import com.kvn92.androidfrontend.data.local.entity.toModel
 import com.kvn92.androidfrontend.data.model.CompanionDimPolicy
 import com.kvn92.androidfrontend.data.model.CompanionGameDimMode
+import com.kvn92.androidfrontend.data.model.CompanionGameTab
+import com.kvn92.androidfrontend.data.model.CompanionSurfaceMode
+import com.kvn92.androidfrontend.data.model.CompanionSurfaceModeResolver
+import com.kvn92.androidfrontend.data.model.CompanionTimerEngine
+import com.kvn92.androidfrontend.data.model.CompanionTimerSnapshot
+import com.kvn92.androidfrontend.data.model.CompanionTrophyFilter
 import com.kvn92.androidfrontend.data.model.ConsoleInfo
 import com.kvn92.androidfrontend.data.model.FocusedItemPreview
 import com.kvn92.androidfrontend.data.model.GameItem
 import com.kvn92.androidfrontend.data.model.LauncherHub
+import com.kvn92.androidfrontend.data.model.RaGameChecklist
+import com.kvn92.androidfrontend.data.model.RaRefreshCooldownPolicy
 import com.kvn92.androidfrontend.data.model.SearchResultItem
 import com.kvn92.androidfrontend.data.remote.impl.BuiltInConsoleCatalog
+import com.kvn92.androidfrontend.data.remote.impl.HttpRetroAchievementsClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -37,29 +50,51 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class CompanionUiState(
     val activeHub: LauncherHub = LauncherHub.LIBRARY,
     val syncedConsoleId: String? = null,
+    val focusedPreview: FocusedItemPreview? = null,
+    val surfaceMode: CompanionSurfaceMode = CompanionSurfaceMode.BROWSING_HUB,
     val systemStatus: SystemStatusSnapshot = SystemStatusSnapshot(),
     val displayState: DisplayEnvironmentState = DisplayEnvironmentState(),
     val searchQuery: String = "",
     val searchResults: List<SearchResultItem> = emptyList(),
     val isSearchOverlayOpen: Boolean = false,
-    val companionDimMode: CompanionGameDimMode = CompanionGameDimMode.BLACKOUT,
+    val companionDimMode: CompanionGameDimMode = CompanionGameDimMode.COMPANION_VIEW,
     val isCompanionSleeping: Boolean = false,
+    val shouldBeNonFocusableForGameplay: Boolean = false,
+    val countdownAlarmPulseActive: Boolean = false,
     val reduceMotion: Boolean = false,
     val activeRunningEmulator: TrackedEmulatorSession? = null,
-    val canManualCloseEmulator: Boolean = false
+    val canManualCloseEmulator: Boolean = false,
+    // Active-game Companion View state
+    val activeGameTab: CompanionGameTab = CompanionGameTab.CLOCK_TIMER,
+    val activeGameTitle: String? = null,
+    val activeGameConsoleId: String? = null,
+    val activeGameEmulatorLabel: String? = null,
+    val activeGameArtUrl: String? = null,
+    val activeGameRaGameId: String? = null,
+    val activeGameRaChecklist: RaGameChecklist? = null,
+    val activeGameRaFilter: CompanionTrophyFilter = CompanionTrophyFilter.ALL,
+    val activeGameRaPinnedIds: Set<String> = emptySet(),
+    val activeGameRaLoading: Boolean = false,
+    val activeGameRaOffline: Boolean = false,
+    val activeGameRaRefreshCooldownSec: Int = 0,
+    val timerSnapshot: CompanionTimerSnapshot = CompanionTimerSnapshot(),
+    // Browsing helper: recent played games grouped by consoleId for CoverFlow shelf
+    val recentGamesByConsoleId: Map<String, List<GameItem>> = emptyMap()
 )
 
 /**
- * Lean state holder for the secondary display while the Companion UI is blanked pending revamp.
- * Preserves Cross-Library Search indexing, Bottom Screen During Games dim/sleep policy,
- * optional Shizuku live emulator stop strip (only when Shizuku is active),
- * and tap-to-wake (including when the Screen 2 controller keyboard opens).
- * Room database columns for guides, notes, and video snaps remain untouched for future use.
+ * State holder for Screen 2 (Bottom / Companion display):
+ * - Locked two-screen hub expansions (Library, RomM, RetroAchievements, Downloads, Settings, Apps).
+ * - Quick Settings Split when Left Blade opens on Top.
+ * - Active-Game Companion View (Achievements checklist, Session Stopwatch, 15/30/60m Countdown Timer,
+ *   1-tap OLED Sleep, Shizuku 2-tap Close Emulator inside Clock & Timer tab).
+ * - Cross-Library Search indexing.
  */
 class CompanionViewModel(
     private val coordinator: LauncherSessionCoordinator,
@@ -71,18 +106,32 @@ class CompanionViewModel(
     private val gameDao: GameDao,
     private val shortcutDao: ShortcutDao,
     private val consoleCatalog: BuiltInConsoleCatalog = BuiltInConsoleCatalog(),
-    private val shizukuController: ShizukuController? = null
+    private val shizukuController: ShizukuController? = null,
+    private val retroAchievementsClient: HttpRetroAchievementsClient? = null,
+    private val haptics: HapticFeedbackController? = null
 ) : ViewModel() {
 
     private val catalogConsolesById: Map<String, ConsoleInfo> =
         consoleCatalog.allSpecs().associate { it.info.id to it.info }
 
-    private val _companionDimMode = MutableStateFlow(CompanionGameDimMode.BLACKOUT)
+    private val timerEngine = CompanionTimerEngine()
+    private var tickerJob: Job? = null
+    private var activeRaFetchJob: Job? = null
+    private var lastObservedSessionStartMs: Long? = null
+
+    private val _companionDimMode = MutableStateFlow(CompanionGameDimMode.COMPANION_VIEW)
     private val _reduceMotion = MutableStateFlow(false)
     private val _awakeOverrideSessionStartMs = MutableStateFlow<Long?>(null)
     private val _manualSleepSessionStartMs = MutableStateFlow<Long?>(null)
+    private val _autoSleepTimedOut = MutableStateFlow(false)
+    private val _lastInteractionEpochMs = MutableStateFlow(System.currentTimeMillis())
     private val _searchResults = MutableStateFlow<List<SearchResultItem>>(emptyList())
-    private val _latestPrefs = MutableStateFlow(com.kvn92.androidfrontend.data.local.LauncherPreferences())
+    private val _latestPrefs = MutableStateFlow(LauncherPreferences())
+    private val _recentGamesByConsole = MutableStateFlow<Map<String, List<GameItem>>>(emptyMap())
+
+    private val _activeGameTab = MutableStateFlow(CompanionGameTab.CLOCK_TIMER)
+    private val _timerSnapshot = MutableStateFlow(CompanionTimerSnapshot())
+    private val _activeGameRaState = MutableStateFlow(ActiveGameRaSlice())
 
     private val coreFlow = combine(
         coordinator.activeHub,
@@ -92,6 +141,13 @@ class CompanionViewModel(
         playSessionTracker.activeSession
     ) { hub, preview, status, display, session ->
         CoreSlice(hub, preview, status, display, session)
+    }
+
+    private val foregroundFlow = combine(
+        coordinator.isLauncherInForeground,
+        coordinator.isQuickPanelOpen
+    ) { inForeground, quickOpen ->
+        inForeground to quickOpen
     }
 
     private val searchFlow = combine(
@@ -106,9 +162,10 @@ class CompanionViewModel(
         _companionDimMode,
         _reduceMotion,
         _awakeOverrideSessionStartMs,
-        _manualSleepSessionStartMs
-    ) { dimMode, reduceMotion, awakeOverride, manualSleep ->
-        SleepSlice(dimMode, reduceMotion, awakeOverride, manualSleep)
+        _manualSleepSessionStartMs,
+        _autoSleepTimedOut
+    ) { dimMode, reduceMotion, awakeOverride, manualSleep, autoSleepTimedOut ->
+        SleepSlice(dimMode, reduceMotion, awakeOverride, manualSleep, autoSleepTimedOut)
     }
 
     private val shizukuFlow = combine(
@@ -117,48 +174,292 @@ class CompanionViewModel(
         _latestPrefs
     ) { status, tracked, prefs ->
         val showClose = ShizukuClosePolicy.shouldShowManualCloseInUi(status, prefs, tracked)
-        tracked to showClose
+        Triple(tracked, showClose, prefs.pinnedAchievementsByGame())
+    }
+
+    private val companionInteractiveFlow = combine(
+        _activeGameTab,
+        _timerSnapshot,
+        _activeGameRaState,
+        _recentGamesByConsole,
+        foregroundFlow
+    ) { tab, timer, raSlice, recentByConsole, fgPair ->
+        InteractiveSlice(
+            tab = tab,
+            timer = timer,
+            ra = raSlice,
+            recentByConsole = recentByConsole,
+            isLauncherInForeground = fgPair.first,
+            isQuickPanelOpen = fgPair.second
+        )
     }
 
     val uiState: StateFlow<CompanionUiState> = combine(
         coreFlow,
         searchFlow,
         sleepFlow,
-        shizukuFlow
-    ) { core, search, sleep, shizukuPair ->
+        shizukuFlow,
+        companionInteractiveFlow
+    ) { core, search, sleep, shizukuTriple, interactive ->
         val session = core.session
         val hasExternalAppOnCompanion = core.display.externalAppOnSecondaryPackage != null ||
             session?.launchedOnBottomScreen == true
         val awakeOverride = session != null && sleep.awakeOverrideSessionStartMs == session.startedAtEpochMs
         val manualSleep = session != null && sleep.manualSleepSessionStartMs == session.startedAtEpochMs
-        val policySleep = CompanionDimPolicy.shouldSleepCompanion(
+
+        val surfaceMode = CompanionSurfaceModeResolver.resolveMode(
+            isLauncherInForeground = interactive.isLauncherInForeground,
+            isQuickPanelOpen = interactive.isQuickPanelOpen,
             hasActiveSession = session != null,
             isAndroidAppSession = session?.appPackageName != null,
             consoleId = session?.consoleId,
-            dimMode = sleep.dimMode,
-            awakeOverrideForSession = awakeOverride,
+            emulatorPackageName = session?.emulatorPackageName,
             hasExternalAppOnCompanion = hasExternalAppOnCompanion,
-            emulatorPackageName = session?.emulatorPackageName
+            dimMode = sleep.dimMode,
+            isManuallySleeping = manualSleep,
+            awakeOverrideForSession = awakeOverride,
+            autoSleepTimedOut = sleep.autoSleepTimedOut
         )
+
+        val resolvedRaGameId = interactive.ra.resolvedRaGameId ?: session?.raGameId
+        val pinnedIds = resolvedRaGameId?.let { shizukuTriple.third[it] }.orEmpty()
+        val isSleeping = surfaceMode == CompanionSurfaceMode.SLEEP_CURTAIN
+        val nonFocusable = surfaceMode == CompanionSurfaceMode.ACTIVE_GAME_COMPANION ||
+            surfaceMode == CompanionSurfaceMode.SLEEP_CURTAIN
+
         CompanionUiState(
             activeHub = core.hub,
             syncedConsoleId = core.preview?.consoleId,
+            focusedPreview = core.preview,
+            surfaceMode = surfaceMode,
             systemStatus = core.status,
             displayState = core.display,
             searchQuery = search.query,
             searchResults = search.results,
             isSearchOverlayOpen = search.isOpen,
             companionDimMode = sleep.dimMode,
-            isCompanionSleeping = policySleep || manualSleep,
+            isCompanionSleeping = isSleeping,
+            shouldBeNonFocusableForGameplay = nonFocusable,
+            countdownAlarmPulseActive = interactive.timer.countdownAlarmPulseActive,
             reduceMotion = sleep.reduceMotion,
-            activeRunningEmulator = shizukuPair.first,
-            canManualCloseEmulator = shizukuPair.second
+            activeRunningEmulator = shizukuTriple.first,
+            canManualCloseEmulator = shizukuTriple.second,
+            activeGameTab = interactive.tab,
+            activeGameTitle = session?.gameTitle,
+            activeGameConsoleId = session?.consoleId,
+            activeGameEmulatorLabel = session?.emulatorLabel,
+            activeGameArtUrl = session?.artUrl,
+            activeGameRaGameId = resolvedRaGameId,
+            activeGameRaChecklist = interactive.ra.checklist,
+            activeGameRaFilter = interactive.ra.filter,
+            activeGameRaPinnedIds = pinnedIds,
+            activeGameRaLoading = interactive.ra.isLoading,
+            activeGameRaOffline = interactive.ra.isOffline,
+            activeGameRaRefreshCooldownSec = interactive.ra.cooldownSeconds,
+            timerSnapshot = interactive.timer,
+            recentGamesByConsoleId = interactive.recentByConsole
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.Eagerly,
         initialValue = CompanionUiState()
     )
+
+    init {
+        viewModelScope.launch {
+            preferencesDataSource.preferencesFlow.collect { prefs ->
+                _latestPrefs.value = prefs
+                _companionDimMode.value = prefs.companionGameDimMode
+                _reduceMotion.value = prefs.reduceMotion
+                ensureTickerIfNeeded()
+            }
+        }
+        observeLazySearchResults()
+        observeRecentGamesByConsole()
+        observePlaySessionAndForeground()
+        viewModelScope.launch {
+            coordinator.openSearchRequests.collect {
+                coordinator.openSearchOverlay()
+            }
+        }
+    }
+
+    private fun observeRecentGamesByConsole() {
+        viewModelScope.launch {
+            gameDao.observeLocalOnly()
+                .flowOn(Dispatchers.IO)
+                .collect { entities ->
+                    val grouped = entities.asSequence()
+                        .map { it.toModel() }
+                        .filter {
+                            !it.isHidden &&
+                                !it.isStorageOffline &&
+                                (it.lastPlayedEpochMs != null || it.playTimeMinutes > 0) &&
+                                LibraryQueryEngine.isLocalGame(it)
+                        }
+                        .sortedByDescending { it.lastPlayedEpochMs ?: 0L }
+                        .groupBy { it.consoleId }
+                        .mapValues { (_, list) -> list.take(6) }
+                    _recentGamesByConsole.value = grouped
+                }
+        }
+    }
+
+    private fun observePlaySessionAndForeground() {
+        viewModelScope.launch {
+            coordinator.isLauncherInForeground.collect { inForeground ->
+                timerEngine.onLauncherForegroundChanged(inForeground)
+                _timerSnapshot.value = timerEngine.snapshot()
+                if (!inForeground) {
+                    _lastInteractionEpochMs.value = System.currentTimeMillis()
+                    _autoSleepTimedOut.value = false
+                }
+                ensureTickerIfNeeded()
+            }
+        }
+
+        viewModelScope.launch {
+            playSessionTracker.activeSession.collect { session ->
+                val startMs = session?.startedAtEpochMs
+                if (startMs != lastObservedSessionStartMs) {
+                    lastObservedSessionStartMs = startMs
+                    timerEngine.onSessionChanged(startMs)
+                    _timerSnapshot.value = timerEngine.snapshot()
+                    _autoSleepTimedOut.value = false
+                    _lastInteractionEpochMs.value = System.currentTimeMillis()
+                    _manualSleepSessionStartMs.value = null
+                    _awakeOverrideSessionStartMs.value = null
+                    if (session != null && session.appPackageName == null) {
+                        val matchedRaId = resolveRaGameIdForSession(session)
+                        val isRaConfigured = _latestPrefs.value.raUsername.isNotBlank() &&
+                            _latestPrefs.value.raApiKey.isNotBlank()
+                        val defaultTab = CompanionSurfaceModeResolver.resolveDefaultGameTab(
+                            hasRaGameId = isRaConfigured && !matchedRaId.isNullOrBlank()
+                        )
+                        _activeGameTab.value = defaultTab
+                        _activeGameRaState.value = ActiveGameRaSlice(
+                            resolvedRaGameId = matchedRaId,
+                            filter = CompanionTrophyFilter.ALL
+                        )
+                        if (isRaConfigured && !matchedRaId.isNullOrBlank()) {
+                            loadActiveGameChecklist(session, matchedRaId, forceNetwork = false)
+                        }
+                    } else {
+                        activeRaFetchJob?.cancel()
+                        _activeGameRaState.value = ActiveGameRaSlice()
+                    }
+                    ensureTickerIfNeeded()
+                }
+            }
+        }
+    }
+
+    private fun resolveRaGameIdForSession(session: ActivePlaySession): String? {
+        session.raGameId?.takeIf { it.isNotBlank() }?.let { return it }
+        val feed = retroAchievementsClient?.profileFeed?.value ?: return null
+        val normTitle = session.gameTitle.trim().lowercase()
+        return feed.allTrackedGames.firstOrNull { ra ->
+            ra.title.trim().lowercase() == normTitle
+        }?.gameId
+    }
+
+    private fun loadActiveGameChecklist(
+        session: ActivePlaySession,
+        raGameId: String?,
+        forceNetwork: Boolean
+    ) {
+        val client = retroAchievementsClient ?: return
+        activeRaFetchJob?.cancel()
+        val cachedMatches = client.activeChecklist.value?.takeIf {
+            !raGameId.isNullOrBlank() && it.gameId == raGameId
+        }
+        _activeGameRaState.update {
+            it.copy(
+                resolvedRaGameId = raGameId ?: it.resolvedRaGameId,
+                checklist = cachedMatches ?: it.checklist,
+                isLoading = cachedMatches == null || forceNetwork,
+                isOffline = false
+            )
+        }
+        activeRaFetchJob = viewModelScope.launch {
+            client.fetchChecklistForGame(
+                consoleId = session.consoleId.orEmpty(),
+                gameTitle = session.gameTitle,
+                raGameIdOverride = raGameId
+            ).onSuccess { checklist ->
+                _activeGameRaState.update {
+                    it.copy(
+                        resolvedRaGameId = checklist.gameId.ifBlank { it.resolvedRaGameId },
+                        checklist = checklist,
+                        isLoading = false,
+                        isOffline = checklist.isFromCache
+                    )
+                }
+            }.onFailure {
+                _activeGameRaState.update { current ->
+                    current.copy(
+                        isLoading = false,
+                        isOffline = true
+                    )
+                }
+            }
+        }
+    }
+
+    private fun ensureTickerIfNeeded() {
+        val snapshot = timerEngine.snapshot()
+        val hasSession = playSessionTracker.activeSession.value != null
+        val inGame = hasSession && !coordinator.isLauncherInForeground.value
+        val needsAutoSleepWatch = inGame &&
+            _companionDimMode.value == CompanionGameDimMode.AUTO_SLEEP_30S &&
+            !_autoSleepTimedOut.value
+        val needsCooldownTick = _activeGameRaState.value.cooldownSeconds > 0
+        if (!snapshot.needsTicker && !needsAutoSleepWatch && !needsCooldownTick) {
+            return
+        }
+        if (tickerJob?.isActive == true) return
+        tickerJob = viewModelScope.launch {
+            while (true) {
+                delay(1_000L)
+                val now = System.currentTimeMillis()
+                var alarmFired = false
+                val nextSnap = timerEngine.snapshot { alarmFired = true }
+                _timerSnapshot.value = nextSnap
+
+                if (alarmFired) {
+                    haptics?.confirm()
+                }
+
+                // Update RA 5s refresh cooldown countdown if active
+                val raState = _activeGameRaState.value
+                if (raState.lastRefreshEpochMs > 0L) {
+                    val left = RaRefreshCooldownPolicy.remainingCooldownSeconds(raState.lastRefreshEpochMs, now)
+                    if (left != raState.cooldownSeconds) {
+                        _activeGameRaState.update { it.copy(cooldownSeconds = left) }
+                    }
+                }
+
+                // Evaluate 30s auto-sleep timeout when playing a single-screen game
+                val activeSession = playSessionTracker.activeSession.value
+                val playingInBg = activeSession != null && !coordinator.isLauncherInForeground.value
+                if (playingInBg &&
+                    _companionDimMode.value == CompanionGameDimMode.AUTO_SLEEP_30S &&
+                    !_autoSleepTimedOut.value &&
+                    (now - _lastInteractionEpochMs.value) >= CompanionDimPolicy.AUTO_SLEEP_IDLE_MS
+                ) {
+                    _autoSleepTimedOut.value = true
+                }
+
+                val stillNeedsCooldown = _activeGameRaState.value.cooldownSeconds > 0
+                val stillNeedsAutoSleep = playingInBg &&
+                    _companionDimMode.value == CompanionGameDimMode.AUTO_SLEEP_30S &&
+                    !_autoSleepTimedOut.value
+                if (!nextSnap.needsTicker && !stillNeedsCooldown && !stillNeedsAutoSleep) {
+                    break
+                }
+            }
+        }
+    }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun observeLazySearchResults() {
@@ -209,23 +510,112 @@ class CompanionViewModel(
         }
     }
 
-    init {
-        viewModelScope.launch {
-            preferencesDataSource.preferencesFlow.collect { prefs ->
-                _latestPrefs.value = prefs
-                _companionDimMode.value = prefs.companionGameDimMode
-                _reduceMotion.value = prefs.reduceMotion
-            }
+    fun recordCompanionInteraction() {
+        _lastInteractionEpochMs.value = System.currentTimeMillis()
+        if (_autoSleepTimedOut.value) {
+            _autoSleepTimedOut.value = false
         }
-        observeLazySearchResults()
-        viewModelScope.launch {
-            coordinator.openSearchRequests.collect {
-                coordinator.openSearchOverlay()
+        ensureTickerIfNeeded()
+    }
+
+    fun selectActiveGameTab(tab: CompanionGameTab) {
+        recordCompanionInteraction()
+        if (tab == CompanionGameTab.SLEEP) {
+            sleepCompanionScreen()
+            return
+        }
+        _activeGameTab.value = tab
+        if (tab == CompanionGameTab.ACHIEVEMENTS) {
+            val session = playSessionTracker.activeSession.value
+            val raState = _activeGameRaState.value
+            if (session != null && raState.checklist == null && !raState.isLoading) {
+                loadActiveGameChecklist(session, raState.resolvedRaGameId, forceNetwork = false)
             }
         }
     }
 
+    fun setActiveGameRaFilter(filter: CompanionTrophyFilter) {
+        recordCompanionInteraction()
+        _activeGameRaState.update { it.copy(filter = filter) }
+    }
+
+    fun togglePinActiveGameAchievement(achievementId: String) {
+        recordCompanionInteraction()
+        val raGameId = _activeGameRaState.value.resolvedRaGameId
+            ?: _activeGameRaState.value.checklist?.gameId
+            ?: playSessionTracker.activeSession.value?.raGameId
+            ?: return
+        haptics?.confirm()
+        viewModelScope.launch {
+            preferencesDataSource.togglePinnedRaAchievement(raGameId, achievementId)
+        }
+    }
+
+    fun refreshActiveGameChecklist() {
+        recordCompanionInteraction()
+        val session = playSessionTracker.activeSession.value ?: return
+        val now = System.currentTimeMillis()
+        val raState = _activeGameRaState.value
+        if (raState.isLoading) return
+        val remaining = RaRefreshCooldownPolicy.remainingCooldownSeconds(raState.lastRefreshEpochMs, now)
+        if (remaining > 0) return
+        _activeGameRaState.update {
+            it.copy(
+                lastRefreshEpochMs = now,
+                cooldownSeconds = (RaRefreshCooldownPolicy.COOLDOWN_MS / 1000L).toInt()
+            )
+        }
+        haptics?.tick()
+        loadActiveGameChecklist(session, raState.resolvedRaGameId, forceNetwork = true)
+        ensureTickerIfNeeded()
+    }
+
+    fun toggleStopwatchPause() {
+        recordCompanionInteraction()
+        timerEngine.toggleStopwatchPause()
+        _timerSnapshot.value = timerEngine.snapshot()
+        ensureTickerIfNeeded()
+    }
+
+    fun resetStopwatch() {
+        recordCompanionInteraction()
+        timerEngine.resetStopwatch()
+        _timerSnapshot.value = timerEngine.snapshot()
+        ensureTickerIfNeeded()
+    }
+
+    fun startCountdownPreset(minutes: Int) {
+        recordCompanionInteraction()
+        haptics?.tick()
+        timerEngine.startCountdownPreset(minutes)
+        _timerSnapshot.value = timerEngine.snapshot()
+        ensureTickerIfNeeded()
+    }
+
+    fun toggleCountdownPause() {
+        recordCompanionInteraction()
+        timerEngine.toggleCountdownPause()
+        _timerSnapshot.value = timerEngine.snapshot()
+        ensureTickerIfNeeded()
+    }
+
+    fun resetCountdown() {
+        recordCompanionInteraction()
+        timerEngine.resetCountdown()
+        _timerSnapshot.value = timerEngine.snapshot()
+        ensureTickerIfNeeded()
+    }
+
+    fun dismissCountdownAlarm() {
+        recordCompanionInteraction()
+        timerEngine.dismissCountdownAlarm()
+        _timerSnapshot.value = timerEngine.snapshot()
+    }
+
     fun wakeCompanionScreen() {
+        recordCompanionInteraction()
+        timerEngine.dismissCountdownAlarm()
+        _timerSnapshot.value = timerEngine.snapshot()
         _manualSleepSessionStartMs.value = null
         _awakeOverrideSessionStartMs.value = playSessionTracker.activeSession.value?.startedAtEpochMs
         viewModelScope.launch {
@@ -262,7 +652,7 @@ class CompanionViewModel(
     }
 
     fun openGuideForGameId(gameId: String) {
-        coordinator.postMessage("Offline guide reader will return in the Companion revamp.")
+        coordinator.postMessage("Offline guide reader is coming in a future update.")
     }
 
     private data class CoreSlice(
@@ -283,6 +673,26 @@ class CompanionViewModel(
         val dimMode: CompanionGameDimMode,
         val reduceMotion: Boolean,
         val awakeOverrideSessionStartMs: Long?,
-        val manualSleepSessionStartMs: Long?
+        val manualSleepSessionStartMs: Long?,
+        val autoSleepTimedOut: Boolean
+    )
+
+    private data class ActiveGameRaSlice(
+        val resolvedRaGameId: String? = null,
+        val checklist: RaGameChecklist? = null,
+        val filter: CompanionTrophyFilter = CompanionTrophyFilter.ALL,
+        val isLoading: Boolean = false,
+        val isOffline: Boolean = false,
+        val lastRefreshEpochMs: Long = 0L,
+        val cooldownSeconds: Int = 0
+    )
+
+    private data class InteractiveSlice(
+        val tab: CompanionGameTab,
+        val timer: CompanionTimerSnapshot,
+        val ra: ActiveGameRaSlice,
+        val recentByConsole: Map<String, List<GameItem>>,
+        val isLauncherInForeground: Boolean,
+        val isQuickPanelOpen: Boolean
     )
 }

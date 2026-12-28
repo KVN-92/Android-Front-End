@@ -61,7 +61,7 @@ data class BackupPreferencesSnapshot(
     val romDownloadTarget: String = RomDownloadTarget.INTERNAL.name,
     val defaultAppLaunchScreen: String = AppLaunchScreen.TOP_PRIMARY.name,
     val defaultEmulatorLaunchScreen: String = AppLaunchScreen.TOP_PRIMARY.name,
-    val companionGameDimMode: String = CompanionGameDimMode.BLACKOUT.name,
+    val companionGameDimMode: String = CompanionGameDimMode.COMPANION_VIEW.name,
     val buttonGlyphStyle: String = ButtonGlyphStyle.AYN.name,
     val swapFaceButtons: Boolean = false,
     val screenScraperUsername: String = "",
@@ -306,7 +306,7 @@ object LauncherBackupCodec {
             romDownloadTarget = prefsObj.str("romDownloadTarget") ?: RomDownloadTarget.INTERNAL.name,
             defaultAppLaunchScreen = prefsObj.str("defaultAppLaunchScreen") ?: AppLaunchScreen.TOP_PRIMARY.name,
             defaultEmulatorLaunchScreen = prefsObj.str("defaultEmulatorLaunchScreen") ?: AppLaunchScreen.TOP_PRIMARY.name,
-            companionGameDimMode = prefsObj.str("companionGameDimMode") ?: CompanionGameDimMode.BLACKOUT.name,
+            companionGameDimMode = CompanionGameDimMode.fromStored(prefsObj.str("companionGameDimMode")).name,
             buttonGlyphStyle = ButtonGlyphStyle.entries.firstOrNull { it.name == prefsObj.str("buttonGlyphStyle") }?.name
                 ?: ButtonGlyphStyle.AYN.name,
             swapFaceButtons = prefsObj.boolVal("swapFaceButtons") ?: false,
@@ -524,9 +524,7 @@ class LauncherBackupManager(
                     it.name == payload.preferences.defaultEmulatorLaunchScreen
                 } ?: existingPrefs.defaultEmulatorLaunchScreen
                 preferencesDataSource.setDefaultEmulatorLaunchScreen(restoredEmuLaunchScreen)
-                val restoredDimMode = CompanionGameDimMode.entries.firstOrNull {
-                    it.name == payload.preferences.companionGameDimMode
-                } ?: existingPrefs.companionGameDimMode
+                val restoredDimMode = CompanionGameDimMode.fromStored(payload.preferences.companionGameDimMode)
                 preferencesDataSource.setCompanionGameDimMode(restoredDimMode)
                 val restoredGlyphStyle = ButtonGlyphStyle.entries.firstOrNull {
                     it.name == payload.preferences.buttonGlyphStyle

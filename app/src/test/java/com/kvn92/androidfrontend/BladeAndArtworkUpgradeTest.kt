@@ -64,7 +64,7 @@ class BladeAndArtworkUpgradeTest {
                     }
                 }
 
-                assertEquals(hasDual, QuickSettingControl.SWAP_SCREENS in flat)
+                assertFalse(QuickSettingControl.SWAP_SCREENS in flat)
                 assertEquals(hub == LauncherHub.APPS, QuickSettingControl.APPS_FILTER in flat)
                 assertTrue(QuickSettingControl.WIFI in flat)
                 assertTrue(QuickSettingControl.BLUETOOTH in flat)
@@ -141,24 +141,24 @@ class BladeAndArtworkUpgradeTest {
         )
         assertEquals(2, clampedLeft)
 
-        // Dual-screen LIBRARY has 7 tiles so the bottom row is single-wide ANDROID_SETTINGS;
+        // APPS hub has 7 tiles so the bottom row is single-wide ANDROID_SETTINGS;
         // moving down from right column clamps to col 0 and moving up restores col 1.
-        val dualLibRows = QuickSettingsGridModel.buildRows(
-            activeHub = LauncherHub.LIBRARY,
+        val appsRows = QuickSettingsGridModel.buildRows(
+            activeHub = LauncherHub.APPS,
             hasDualScreen = true
         )
-        val lastIdx = dualLibRows.flatten().lastIndex
-        assertEquals(listOf(QuickSettingControl.ANDROID_SETTINGS), dualLibRows.last())
+        val lastIdx = appsRows.flatten().lastIndex
+        assertEquals(listOf(QuickSettingControl.ANDROID_SETTINGS), appsRows.last())
         val (downToSettings, keptCol) = QuickSettingsGridModel.moveFocus(
-            rows = dualLibRows,
-            currentIndex = lastIdx - 1, // SWAP_SCREENS (col 1) above single-wide ANDROID_SETTINGS
+            rows = appsRows,
+            currentIndex = lastIdx - 1, // APPS_FILTER (col 1) above single-wide ANDROID_SETTINGS
             direction = ControllerCommand.MOVE_DOWN,
             preferredColumn = 1
         )
         assertEquals(lastIdx, downToSettings)
         assertEquals(1, keptCol)
         val (upBackRight, _) = QuickSettingsGridModel.moveFocus(
-            rows = dualLibRows,
+            rows = appsRows,
             currentIndex = downToSettings,
             direction = ControllerCommand.MOVE_UP,
             preferredColumn = keptCol

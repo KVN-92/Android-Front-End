@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.kvn92.androidfrontend.core.input.InputModePreference
 import com.kvn92.androidfrontend.core.json.SimpleJson
 import com.kvn92.androidfrontend.core.system.EmulatorOptimizationMode
 import com.kvn92.androidfrontend.data.model.AnimatedBackgroundStyle
@@ -81,8 +82,9 @@ data class LauncherPreferences(
     val immersiveModeEnabled: Boolean = true,
     val defaultAppLaunchScreen: AppLaunchScreen = AppLaunchScreen.TOP_PRIMARY,
     val defaultEmulatorLaunchScreen: AppLaunchScreen = AppLaunchScreen.TOP_PRIMARY,
-    val companionGameDimMode: CompanionGameDimMode = CompanionGameDimMode.BLACKOUT,
+    val companionGameDimMode: CompanionGameDimMode = CompanionGameDimMode.COMPANION_VIEW,
     val buttonGlyphStyle: ButtonGlyphStyle = ButtonGlyphStyle.AYN,
+    val inputModePreference: InputModePreference = InputModePreference.AUTO,
     val swapFaceButtons: Boolean = false,
     val reduceMotion: Boolean = false,
     val batterySaverMode: Boolean = false,
@@ -190,6 +192,7 @@ class LauncherPreferencesDataSource(context: Context) {
         val DEFAULT_EMULATOR_LAUNCH_SCREEN = stringPreferencesKey("default_emulator_launch_screen")
         val COMPANION_GAME_DIM_MODE = stringPreferencesKey("companion_game_dim_mode")
         val BUTTON_GLYPH_STYLE = stringPreferencesKey("button_glyph_style")
+        val INPUT_MODE_PREFERENCE = stringPreferencesKey("input_mode_preference")
         val SWAP_FACE_BUTTONS = booleanPreferencesKey("swap_face_buttons")
         val REDUCE_MOTION = booleanPreferencesKey("reduce_motion")
         val BATTERY_SAVER_MODE = booleanPreferencesKey("battery_saver_mode")
@@ -257,8 +260,7 @@ class LauncherPreferencesDataSource(context: Context) {
             val parsedEmuScreen = AppLaunchScreen.entries.firstOrNull { it.name == emuScreenName }
                 ?: AppLaunchScreen.TOP_PRIMARY
             val dimModeName = prefs[Keys.COMPANION_GAME_DIM_MODE]
-            val parsedDimMode = CompanionGameDimMode.entries.firstOrNull { it.name == dimModeName }
-                ?: CompanionGameDimMode.BLACKOUT
+            val parsedDimMode = CompanionGameDimMode.fromStored(dimModeName)
             val parsedPromptMode = FloatingPromptMode.fromStored(
                 name = prefs[Keys.FLOATING_PROMPT_MODE],
                 legacyEnabled = prefs[Keys.SHOW_FLOATING_PROMPTS]
@@ -320,6 +322,7 @@ class LauncherPreferencesDataSource(context: Context) {
                 defaultEmulatorLaunchScreen = parsedEmuScreen,
                 companionGameDimMode = parsedDimMode,
                 buttonGlyphStyle = parsedGlyph,
+                inputModePreference = InputModePreference.fromStored(prefs[Keys.INPUT_MODE_PREFERENCE]),
                 swapFaceButtons = prefs[Keys.SWAP_FACE_BUTTONS] ?: false,
                 reduceMotion = prefs[Keys.REDUCE_MOTION] ?: false,
                 batterySaverMode = prefs[Keys.BATTERY_SAVER_MODE] ?: false,
@@ -427,6 +430,10 @@ class LauncherPreferencesDataSource(context: Context) {
 
     suspend fun setButtonGlyphStyle(style: ButtonGlyphStyle) {
         dataStore.edit { it[Keys.BUTTON_GLYPH_STYLE] = style.name }
+    }
+
+    suspend fun setInputModePreference(mode: InputModePreference) {
+        dataStore.edit { it[Keys.INPUT_MODE_PREFERENCE] = mode.name }
     }
 
     suspend fun setAnimatedBackground(style: AnimatedBackgroundStyle) {

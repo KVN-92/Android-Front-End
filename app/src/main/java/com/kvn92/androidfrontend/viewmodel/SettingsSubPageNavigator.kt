@@ -138,12 +138,15 @@ fun buildEmulatorRailEntries(
 
 fun resolveEmulatorCardSubActions(
     option: EmulatorOptionUi?,
-    isRetroArchInstalled: Boolean
+    isRetroArchInstalled: Boolean,
+    hasDualScreen: Boolean = true
 ): List<EmulatorCardSubAction> {
     if (option == null) return listOf(EmulatorCardSubAction.MAIN)
     return buildList {
         add(EmulatorCardSubAction.MAIN)
-        add(EmulatorCardSubAction.SCREEN)
+        if (hasDualScreen) {
+            add(EmulatorCardSubAction.SCREEN)
+        }
         if (option.isCustom) {
             add(EmulatorCardSubAction.REMOVE)
         } else if (!option.isInstalled) {

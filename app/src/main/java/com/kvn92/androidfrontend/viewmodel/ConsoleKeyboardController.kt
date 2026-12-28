@@ -287,8 +287,13 @@ class ConsoleKeyboardController(
     private val onKeyAction: () -> Unit = onConfirm,
     private val onDualThumbModeChanged: (Boolean) -> Unit = {}
 ) {
+    data class NativeImeSwapRequest(val fieldId: String, val pulse: Long)
+
     private val _state = MutableStateFlow(ConsoleKeyboardState())
     val state: StateFlow<ConsoleKeyboardState> = _state.asStateFlow()
+
+    private val _nativeImeSwapRequest = MutableStateFlow<NativeImeSwapRequest?>(null)
+    val nativeImeSwapRequest: StateFlow<NativeImeSwapRequest?> = _nativeImeSwapRequest.asStateFlow()
 
     private var activeOnTextChanged: ((String) -> Unit)? = null
     private var activeOnSubmit: ((String) -> Unit)? = null
@@ -496,6 +501,24 @@ class ConsoleKeyboardController(
         }
         onBack()
         closedCb?.invoke()
+    }
+
+    /**
+     * Swaps cleanly from the on-screen Console Controller Keyboard to Android's native IME
+     * (e.g. Gboard) while preserving all typed text for the active field.
+     */
+    fun requestSwapToNativeImeKeepingText() {
+        val current = _state.value
+        if (!current.isOpen) return
+        val targetFieldId = current.fieldId
+        closeKeepingText()
+        if (targetFieldId.isNotBlank()) {
+            val nextPulse = (_nativeImeSwapRequest.value?.pulse ?: 0L) + 1L
+            _nativeImeSwapRequest.value = NativeImeSwapRequest(
+                fieldId = targetFieldId,
+                pulse = nextPulse
+            )
+        }
     }
 
     /**

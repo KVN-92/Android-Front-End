@@ -52,7 +52,8 @@ object PermissionsReadinessResolver {
         isIgnoringBatteryOptimizations: Boolean,
         hasNotificationsPermission: Boolean,
         canDrawOverlays: Boolean,
-        showDualScreenOverlayOption: Boolean
+        showDualScreenOverlayOption: Boolean,
+        isDualScreen: Boolean = showDualScreenOverlayOption
     ): PermissionsReadinessSnapshot {
         val items = buildList {
             add(
@@ -75,7 +76,11 @@ object PermissionsReadinessResolver {
                     id = LauncherPermissionId.DEFAULT_HOME,
                     tier = PermissionTier.ESSENTIAL,
                     title = "Default Home App",
-                    reason = "Makes the Home button always return to the launcher and restore the bottom screen.",
+                    reason = if (isDualScreen) {
+                        "Makes the Home button always return to the launcher and restore the bottom screen."
+                    } else {
+                        "Makes the Home button always return directly to Console Front-End."
+                    },
                     flipHint = "Select Console Front-End and choose 'Always' so Home brings you back here.",
                     granted = isDefaultHome,
                     usesInAppPopup = true
@@ -121,8 +126,16 @@ object PermissionsReadinessResolver {
                     id = LauncherPermissionId.UNRESTRICTED_BATTERY,
                     tier = PermissionTier.ENHANCED,
                     title = "Unrestricted Battery",
-                    reason = "Keeps long RomM downloads and the bottom Companion screen alive while gaming.",
-                    flipHint = "Choose 'Allow' to stop Android from pausing downloads or the bottom screen while gaming.",
+                    reason = if (isDualScreen) {
+                        "Keeps long RomM downloads and the bottom Companion screen alive while gaming."
+                    } else {
+                        "Keeps long RomM downloads and background artwork scrapes alive while gaming."
+                    },
+                    flipHint = if (isDualScreen) {
+                        "Choose 'Allow' to stop Android from pausing downloads or the bottom screen while gaming."
+                    } else {
+                        "Choose 'Allow' to stop Android from pausing background downloads while gaming."
+                    },
                     granted = isIgnoringBatteryOptimizations,
                     usesInAppPopup = true
                 )

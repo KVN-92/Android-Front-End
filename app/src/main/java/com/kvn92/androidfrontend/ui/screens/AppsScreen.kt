@@ -35,6 +35,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Build
@@ -43,8 +48,10 @@ import androidx.compose.material.icons.rounded.Gamepad
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -96,6 +103,7 @@ import com.kvn92.androidfrontend.viewmodel.AppsUiState
 fun AppsScreen(
     uiState: AppsUiState,
     onAppClick: (Int) -> Unit,
+    onAppLongPress: (Int) -> Unit = {},
     onSelectCategory: (AppsFilter, Boolean) -> Unit = { _, _ -> },
     onSelectAlphabetBucket: (Char) -> Unit = {},
     onAppLaunchFromMenu: (InstalledAppInfo) -> Unit = {},
@@ -104,6 +112,8 @@ fun AppsScreen(
     onTogglePinToHome: (InstalledAppInfo) -> Unit = {},
     onToggleAppInCollection: (collectionId: String, packageName: String) -> Unit = { _, _ -> },
     onDismissAppMenu: () -> Unit = {},
+    onRefreshClick: () -> Unit = {},
+    isTouchOnlyMode: Boolean = false,
     showFloatingPrompts: Boolean = true,
     modifier: Modifier = Modifier
 ) {
@@ -146,7 +156,11 @@ fun AppsScreen(
         }
     }
 
-    Column(modifier = modifier.fillMaxSize()) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -157,15 +171,33 @@ fun AppsScreen(
                 accentColor = accent,
                 trailing = if (!uiState.isLoading) {
                     {
-                        val count = uiState.filteredApps.size
-                        Text(
-                            text = "${uiState.activeFilter.label} • $count",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = CollectorHudMonoFontFamily,
-                                fontFeatureSettings = "tnum"
-                            ),
-                            color = LauncherColors.TextSecondary
-                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val count = uiState.filteredApps.size
+                            Text(
+                                text = "${uiState.activeFilter.label} • $count",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = CollectorHudMonoFontFamily,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = LauncherColors.TextSecondary
+                            )
+                            if (isTouchOnlyMode) {
+                                IconButton(
+                                    onClick = onRefreshClick,
+                                    modifier = Modifier.testTag("apps_touch_refresh_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Refresh,
+                                        contentDescription = "Refresh apps",
+                                        tint = accent,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
                 } else {
                     null
@@ -291,7 +323,7 @@ fun AppsScreen(
                                         }
                                     )
                                     .hoverable(interactionSource)
-                                    .consoleClickable { onSelectCategory(category, isRailExpanded) }
+                                    .consoleClickable { onSelectCategory(category, true) }
                                     .testTag("apps_category_${category.name.lowercase()}"),
                                 contentAlignment = Alignment.CenterStart
                             ) {
@@ -496,6 +528,7 @@ fun AppsScreen(
                                                                     !uiState.alphabetBar.isFocused &&
                                                                     globalIndex == uiState.focusedIndex,
                                                                 onClick = { onAppClick(globalIndex) },
+                                                                onLongClick = { onAppLongPress(globalIndex) },
                                                                 tileHeight = metrics.tileHeightDp.dp,
                                                                 cleanConsoleTile = true,
                                                                 modifier = Modifier.weight(1f)

@@ -2,18 +2,29 @@ package com.kvn92.androidfrontend.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -22,6 +33,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -44,6 +57,7 @@ fun ConsoleRightActionDrawer(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     showScrim: Boolean = true,
+    showTouchCloseButton: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val theme = LocalConsoleTheme.current
@@ -71,6 +85,19 @@ fun ConsoleRightActionDrawer(
                     )
                 )
                 .border(1.5.dp, accentColor.copy(alpha = 0.72f))
+                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.End))
+                .pointerInput(onDismiss) {
+                    var dragAccum = 0f
+                    detectHorizontalDragGestures(
+                        onDragStart = { dragAccum = 0f },
+                        onHorizontalDrag = { _, dragAmount -> dragAccum += dragAmount },
+                        onDragEnd = {
+                            if (dragAccum > 64f) {
+                                onDismiss()
+                            }
+                        }
+                    )
+                }
                 .consoleClickable(onClick = {})
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -102,7 +129,21 @@ fun ConsoleRightActionDrawer(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                ControllerGlyph(button = "B", actionLabel = "Close", tint = accentColor)
+                if (showTouchCloseButton) {
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.testTag("right_drawer_close_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Close drawer",
+                            tint = LauncherColors.TextPrimary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                } else {
+                    ControllerGlyph(button = "B", actionLabel = "Close", tint = accentColor)
+                }
             }
 
             // 2-Tab Bar (LB / RB)
@@ -116,7 +157,9 @@ fun ConsoleRightActionDrawer(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                ControllerGlyph(button = "LB", actionLabel = "", tint = accentColor)
+                if (!showTouchCloseButton) {
+                    ControllerGlyph(button = "LB", actionLabel = "", tint = accentColor)
+                }
                 ActionDrawerTab.entries.forEach { tab ->
                     val selected = tab == activeTab
                     Column(
@@ -144,7 +187,9 @@ fun ConsoleRightActionDrawer(
                         )
                     }
                 }
-                ControllerGlyph(button = "RB", actionLabel = "", tint = accentColor)
+                if (!showTouchCloseButton) {
+                    ControllerGlyph(button = "RB", actionLabel = "", tint = accentColor)
+                }
             }
 
             // Tab Body
@@ -156,19 +201,21 @@ fun ConsoleRightActionDrawer(
                 content = content
             )
 
-            // Bottom Hint Strip
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(0.8.dp, theme.glassBorder, ConsolePlateShapes.Control)
-                    .background(Color.Black.copy(alpha = 0.28f), ConsolePlateShapes.Control)
-                    .padding(horizontal = 8.dp, vertical = 5.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                ControllerGlyph(button = "A", actionLabel = "Select", tint = accentColor)
-                ControllerGlyph(button = "◀▶", actionLabel = "Change", tint = accentColor)
-                ControllerGlyph(button = "LB/RB", actionLabel = "Tab", tint = accentColor)
+            // Bottom Hint Strip (hidden in Touch-Only Mode)
+            if (!showTouchCloseButton) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(0.8.dp, theme.glassBorder, ConsolePlateShapes.Control)
+                        .background(Color.Black.copy(alpha = 0.28f), ConsolePlateShapes.Control)
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ControllerGlyph(button = "A", actionLabel = "Select", tint = accentColor)
+                    ControllerGlyph(button = "◀▶", actionLabel = "Change", tint = accentColor)
+                    ControllerGlyph(button = "LB/RB", actionLabel = "Tab", tint = accentColor)
+                }
             }
         }
     }

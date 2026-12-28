@@ -81,6 +81,13 @@ import com.kvn92.androidfrontend.ui.components.GAME_THUMB_TARGET_WIDTH
 import com.kvn92.androidfrontend.ui.components.GameBoxArtCard
 import com.kvn92.androidfrontend.ui.components.StylizedPageTitle
 import com.kvn92.androidfrontend.ui.components.consoleClickable
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.windowInsetsPadding
+import com.kvn92.androidfrontend.ui.components.SingleScreenSplitGameList
+import com.kvn92.androidfrontend.ui.components.TouchOnlyDetailTopBarOverlay
 import com.kvn92.androidfrontend.ui.theme.CollectorHudMonoFontFamily
 import com.kvn92.androidfrontend.ui.theme.ConsolePlatformPalette
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
@@ -110,11 +117,18 @@ fun RommScreen(
     onSelectAlphabetBucket: (Char) -> Unit = {},
     onOpenSettings: () -> Unit,
     onOpenDownloads: () -> Unit,
+    onOpenSearch: () -> Unit = {},
     onConnectRomm: (String, String, String, String, RommAuthMode) -> Unit = { _, _, _, _, _ -> },
     onLoginFocusSlotChange: (RommLoginSlot) -> Unit = {},
     onAuthModeChange: (RommAuthMode) -> Unit = {},
     onPrioritizeVisibleCovers: (Collection<String>) -> Unit = {},
     onCheckHighResCached: (String?) -> Boolean = { false },
+    isSingleScreenMode: Boolean = false,
+    isTouchOnlyMode: Boolean = false,
+    onSelectDetailIndex: (Int) -> Unit = {},
+    onActivateDetailIndex: (Int) -> Unit = {},
+    onDetailItemLongPress: (Int) -> Unit = {},
+    onTouchScrollVisibleIndexChanged: (Int) -> Unit = {},
     modifier: Modifier = Modifier,
     showFloatingPrompts: Boolean = true
 ) {
@@ -188,6 +202,7 @@ fun RommScreen(
                         onVisualDeckIndexChange(idx)
                     },
                     onDeckItemClick = onDeckItemClick,
+                    onPullDownSearch = onOpenSearch,
                     onSyncClick = onSyncClick,
                     onOpenDownloads = onOpenDownloads
                 )
@@ -197,6 +212,9 @@ fun RommScreen(
                     activeAccent = activeStyle.primaryAccent,
                     activeSecondaryAccent = activeStyle.secondaryAccent,
                     reduceMotion = reduceMotion,
+                    isSingleScreenMode = isSingleScreenMode,
+                    isTouchOnlyMode = isTouchOnlyMode,
+                    showFloatingPrompts = showFloatingPrompts,
                     onBackToConsoles = onBackToConsoles,
                     onCycleSort = onCycleSort,
                     onCycleFilter = onCycleFilter,
@@ -206,6 +224,10 @@ fun RommScreen(
                     onSyncClick = onSyncClick,
                     onOpenDownloads = onOpenDownloads,
                     onGameClick = onGameClick,
+                    onSelectDetailIndex = onSelectDetailIndex,
+                    onActivateDetailIndex = onActivateDetailIndex,
+                    onDetailItemLongPress = onDetailItemLongPress,
+                    onTouchScrollVisibleIndexChanged = onTouchScrollVisibleIndexChanged,
                     onSelectAlphabetBucket = onSelectAlphabetBucket,
                     onPrioritizeVisibleCovers = onPrioritizeVisibleCovers,
                     onCheckHighResCached = onCheckHighResCached
@@ -223,6 +245,7 @@ private fun RommLandingContent(
     visualDeckIndex: Int?,
     onVisualDeckIndexChange: (Int?) -> Unit,
     onDeckItemClick: (Int) -> Unit,
+    onPullDownSearch: () -> Unit,
     onSyncClick: () -> Unit,
     onOpenDownloads: () -> Unit
 ) {
@@ -305,6 +328,7 @@ private fun RommLandingContent(
                 focusedIndex = uiState.deckFocusedIndex,
                 reduceMotion = reduceMotion,
                 onDeckItemClick = onDeckItemClick,
+                onPullDownSearch = onPullDownSearch,
                 onVisualCenterIndexChange = onVisualDeckIndexChange,
                 modifier = Modifier.fillMaxSize()
             )
@@ -318,6 +342,9 @@ private fun RommDetailContent(
     activeAccent: Color,
     activeSecondaryAccent: Color,
     reduceMotion: Boolean,
+    isSingleScreenMode: Boolean,
+    isTouchOnlyMode: Boolean,
+    showFloatingPrompts: Boolean,
     onBackToConsoles: () -> Unit,
     onCycleSort: () -> Unit,
     onCycleFilter: () -> Unit,
@@ -327,6 +354,10 @@ private fun RommDetailContent(
     onSyncClick: () -> Unit,
     onOpenDownloads: () -> Unit,
     onGameClick: (Int) -> Unit,
+    onSelectDetailIndex: (Int) -> Unit,
+    onActivateDetailIndex: (Int) -> Unit,
+    onDetailItemLongPress: (Int) -> Unit,
+    onTouchScrollVisibleIndexChanged: (Int) -> Unit,
     onSelectAlphabetBucket: (Char) -> Unit,
     onPrioritizeVisibleCovers: (Collection<String>) -> Unit = {},
     onCheckHighResCached: (String?) -> Boolean = { false }
@@ -482,28 +513,122 @@ private fun RommDetailContent(
         }
 
         if (totalGames == 0) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                if (uiState.isLoadingConsole || uiState.isSyncing) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        ConsolePulsingLoader(accentColor = activeAccent, compact = false)
+            Box(modifier = Modifier.fillMaxSize()) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    if (uiState.isLoadingConsole || uiState.isSyncing) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            ConsolePulsingLoader(accentColor = activeAccent, compact = false)
+                            Text(
+                                text = "Loading ${selectedConsole?.name ?: "RomM games"}...",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = LauncherColors.TextSecondary
+                            )
+                        }
+                    } else {
                         Text(
-                            text = "Loading ${selectedConsole?.name ?: "RomM games"}...",
+                            text = when (uiState.installFilter) {
+                                RommInstallFilter.ON_DEVICE -> "No cloud ROMs from this view are downloaded yet."
+                                RommInstallFilter.NOT_DOWNLOADED -> "Every ROM in this view is already on your device!"
+                                RommInstallFilter.ALL -> "No matching cloud ROMs in this view."
+                            },
                             style = MaterialTheme.typography.bodyMedium,
-                            color = LauncherColors.TextSecondary
+                            color = LauncherColors.TextMuted
                         )
                     }
-                } else {
-                    Text(
-                        text = when (uiState.installFilter) {
-                            RommInstallFilter.ON_DEVICE -> "No cloud ROMs from this view are downloaded yet."
-                            RommInstallFilter.NOT_DOWNLOADED -> "Every ROM in this view is already on your device!"
-                            RommInstallFilter.ALL -> "No matching cloud ROMs in this view."
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = LauncherColors.TextMuted
+                }
+                if (isSingleScreenMode && isTouchOnlyMode) {
+                    TouchOnlyDetailTopBarOverlay(
+                        visible = true,
+                        title = selectedConsole?.name ?: "All RomM Games",
+                        subtitleBadge = "${uiState.sortOption.label} • ${uiState.installFilter.label}",
+                        accentColor = activeAccent,
+                        isBatchMode = uiState.isBatchMode,
+                        showSearchButton = false,
+                        showSyncButton = true,
+                        onBack = onBackToConsoles,
+                        onCycleSort = onCycleSort,
+                        onCycleFilter = onCycleFilter,
+                        onToggleSelect = onToggleBatchMode,
+                        onSearchOrSync = onSyncClick,
+                        onTopEdgeTap = {},
+                        onInteraction = {},
+                        modifier = Modifier.align(Alignment.TopCenter)
+                    )
+                }
+            }
+        } else if (isSingleScreenMode) {
+            var topBarVisible by remember(detailKey, isTouchOnlyMode) { mutableStateOf(isTouchOnlyMode) }
+            var topBarWakePulse by remember(detailKey) { mutableIntStateOf(0) }
+            LaunchedEffect(isTouchOnlyMode, topBarWakePulse, uiState.isBatchMode) {
+                if (!isTouchOnlyMode) {
+                    topBarVisible = false
+                    return@LaunchedEffect
+                }
+                topBarVisible = true
+                if (!uiState.isBatchMode) {
+                    delay(3500L)
+                    topBarVisible = false
+                }
+            }
+            val wakeTopBar: () -> Unit = {
+                if (isTouchOnlyMode) {
+                    topBarVisible = true
+                    topBarWakePulse += 1
+                }
+            }
+            val headerTitle = selectedConsole?.name ?: "All RomM Games"
+            val headerSub = "$totalGames ${if (totalGames == 1) "ROM" else "ROMs"} • ${uiState.sortOption.label} • ${uiState.installFilter.label}"
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+            ) {
+                SingleScreenSplitGameList(
+                    games = uiState.cloudGames,
+                    focusedIndex = uiState.focusedIndex,
+                    accentColor = activeAccent,
+                    isTouchOnlyMode = isTouchOnlyMode,
+                    isRommMode = true,
+                    isBatchMode = uiState.isBatchMode,
+                    selectedBatchGameIds = uiState.selectedGameIds,
+                    rommInstalledIds = uiState.locallyInstalledGameIds,
+                    rommQueueByGameId = uiState.queueStatusesByGameId,
+                    alphabetBar = uiState.alphabetBar,
+                    onSelectIndex = onSelectDetailIndex,
+                    onActivateIndex = onActivateDetailIndex,
+                    onLongPressIndex = onDetailItemLongPress,
+                    onSelectAlphabetBucket = onSelectAlphabetBucket,
+                    onTouchScrollVisibleIndexChanged = onTouchScrollVisibleIndexChanged,
+                    onListScrollActivity = wakeTopBar,
+                    onLeftPaneTap = wakeTopBar,
+                    onPrioritizeVisibleCovers = onPrioritizeVisibleCovers,
+                    topContentPaddingDp = if (isTouchOnlyMode && topBarVisible) 58 else 8,
+                    bottomContentPaddingDp = if (!isTouchOnlyMode && showFloatingPrompts) 44 else 14,
+                    modifier = Modifier.fillMaxSize()
+                )
+
+                if (isTouchOnlyMode) {
+                    TouchOnlyDetailTopBarOverlay(
+                        visible = topBarVisible,
+                        title = headerTitle,
+                        subtitleBadge = headerSub,
+                        accentColor = activeAccent,
+                        isBatchMode = uiState.isBatchMode,
+                        showSearchButton = false,
+                        showSyncButton = true,
+                        onBack = onBackToConsoles,
+                        onCycleSort = onCycleSort,
+                        onCycleFilter = onCycleFilter,
+                        onToggleSelect = onToggleBatchMode,
+                        onSearchOrSync = onSyncClick,
+                        onTopEdgeTap = wakeTopBar,
+                        onInteraction = wakeTopBar,
+                        modifier = Modifier.align(Alignment.TopCenter)
                     )
                 }
             }

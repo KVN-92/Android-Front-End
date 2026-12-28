@@ -19,6 +19,8 @@ import com.kvn92.androidfrontend.data.model.TrophyRoomMatcher
 import com.kvn92.androidfrontend.data.model.TrophyRoomTab
 import com.kvn92.androidfrontend.data.remote.impl.HttpRetroAchievementsClient
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,6 +29,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import com.kvn92.androidfrontend.data.model.RaRefreshCooldownPolicy
 
 data class RetroAchievementsUiState(
     val isConfigured: Boolean = false,
@@ -44,6 +47,9 @@ data class RetroAchievementsUiState(
     val checklistError: String? = null,
     val checklistFilter: CompanionTrophyFilter = CompanionTrophyFilter.NEXT_UP,
     val checklistFocusedIndex: Int = 0,
+    val previewChecklistGame: RecentRaGame? = null,
+    val previewChecklist: RaGameChecklist? = null,
+    val isPreviewChecklistLoading: Boolean = false,
     val pinnedIdsByGame: Map<String, Set<String>> = emptyMap(),
     val localPlayableRaGameIds: Set<String> = emptySet(),
     val guideAvailableRaGameIds: Set<String> = emptySet(),
@@ -55,6 +61,12 @@ data class RetroAchievementsUiState(
 ) {
     val pinnedIdsForSelectedGame: Set<String>
         get() = selectedGame?.let { pinnedIdsByGame[it.gameId] }.orEmpty()
+
+    val effectiveDualScreenGame: RecentRaGame?
+        get() = selectedGame ?: previewChecklistGame
+
+    val effectiveDualScreenChecklist: RaGameChecklist?
+        get() = if (selectedGame != null) activeChecklist else previewChecklist
 }
 
 class RetroAchievementsViewModel(
@@ -71,6 +83,8 @@ class RetroAchievementsViewModel(
     val uiState: StateFlow<RetroAchievementsUiState> = _uiState.asStateFlow()
 
     private var matchedLocalGamesByRaId: Map<String, GameItem> = emptyMap()
+    private var dualPreviewLoadJob: Job? = null
+    private var lastChecklistRefreshMs: Long = 0L
 
     init {
         coordinator.registerHandler(LauncherHub.RETRO_ACHIEVEMENTS, this)
@@ -456,8 +470,10 @@ class RetroAchievementsViewModel(
 
     fun openGameChecklist(game: RecentRaGame) {
         haptics.confirm()
-        val existingMatches = retroAchievementsClient.activeChecklist.value
+        val existingMatches = _uiState.value.previewChecklist
             ?.takeIf { it.gameId == game.gameId }
+            ?: retroAchievementsClient.activeChecklist.value
+                ?.takeIf { it.gameId == game.gameId }
         _uiState.update {
             it.copy(
                 selectedGame = game,
@@ -469,15 +485,19 @@ class RetroAchievementsViewModel(
             )
         }
         publishCurrentFocus()
-        loadChecklistFor(game)
+        if (existingMatches == null) {
+            loadChecklistFor(game)
+        }
     }
 
     fun closeGameChecklist() {
         haptics.back()
-        _uiState.update {
-            it.copy(
+        _uiState.update { current ->
+            current.copy(
                 selectedGame = null,
                 activeChecklist = null,
+                previewChecklistGame = current.selectedGame ?: current.previewChecklistGame,
+                previewChecklist = current.activeChecklist ?: current.previewChecklist,
                 isChecklistLoading = false,
                 checklistError = null,
                 checklistFilter = CompanionTrophyFilter.NEXT_UP,
@@ -537,14 +557,78 @@ class RetroAchievementsViewModel(
         }
         haptics.confirm()
         onOpenGuideForGame?.invoke(local.id)
-        coordinator.postMessage("Opened offline guide for ${local.displayTitle} on Companion screen.")
+        val suffix = if (coordinator.isDualScreenActive()) " on Companion screen" else ""
+        coordinator.postMessage("Opened offline guide for ${local.displayTitle}$suffix.")
     }
 
     fun refreshActiveChecklist() {
-        val game = _uiState.value.selectedGame ?: return
-        if (_uiState.value.isChecklistLoading) return
+        val state = _uiState.value
+        val game = state.selectedGame ?: state.previewChecklistGame ?: return
+        if (state.isChecklistLoading || state.isPreviewChecklistLoading) return
+        val now = System.currentTimeMillis()
+        val cooldownSec = RaRefreshCooldownPolicy.remainingCooldownSeconds(lastChecklistRefreshMs, now)
+        if (cooldownSec > 0) {
+            coordinator.postMessage("Please wait ${cooldownSec}s before refreshing achievements.")
+            return
+        }
+        lastChecklistRefreshMs = now
         haptics.confirm()
-        loadChecklistFor(game)
+        if (state.selectedGame != null) {
+            loadChecklistFor(game)
+        } else {
+            preloadChecklistForDualScreen(game, immediate = true)
+        }
+    }
+
+    private fun preloadChecklistForDualScreen(game: RecentRaGame, immediate: Boolean = false) {
+        if (!coordinator.isDualScreenActive() || !_uiState.value.isConfigured) return
+        val existing = _uiState.value.previewChecklist?.takeIf { it.gameId == game.gameId }
+            ?: retroAchievementsClient.activeChecklist.value?.takeIf { it.gameId == game.gameId }
+        if (existing != null && !immediate) {
+            _uiState.update {
+                it.copy(
+                    previewChecklistGame = game,
+                    previewChecklist = existing,
+                    isPreviewChecklistLoading = false
+                )
+            }
+            return
+        }
+        dualPreviewLoadJob?.cancel()
+        _uiState.update {
+            it.copy(
+                previewChecklistGame = game,
+                previewChecklist = existing,
+                isPreviewChecklistLoading = existing == null
+            )
+        }
+        dualPreviewLoadJob = viewModelScope.launch {
+            if (!immediate) {
+                delay(220L)
+            }
+            val matched = matchedLocalGamesByRaId[game.gameId]
+            val resolvedConsoleId = matched?.consoleId
+                ?: TrophyRoomMatcher.resolveConsoleIdForRaName(game.consoleName)
+                ?: ""
+            retroAchievementsClient.fetchChecklistForGame(
+                consoleId = resolvedConsoleId,
+                gameTitle = game.title,
+                raGameIdOverride = game.gameId
+            ).onSuccess { checklist ->
+                _uiState.update { current ->
+                    if (current.previewChecklistGame?.gameId != game.gameId) current
+                    else current.copy(
+                        previewChecklist = checklist,
+                        isPreviewChecklistLoading = false
+                    )
+                }
+            }.onFailure {
+                _uiState.update { current ->
+                    if (current.previewChecklistGame?.gameId != game.gameId) current
+                    else current.copy(isPreviewChecklistLoading = false)
+                }
+            }
+        }
     }
 
     private fun loadChecklistFor(game: RecentRaGame) {
@@ -708,6 +792,9 @@ class RetroAchievementsViewModel(
             }
         }
         val focusedGame = state.displayedGames.getOrNull(state.focusedIndex)
+        if (focusedGame != null && coordinator.isDualScreenActive() && state.selectedGame == null) {
+            preloadChecklistForDualScreen(focusedGame)
+        }
         coordinator.publishFocusedPreview(
             when {
                 focusedGame != null -> {

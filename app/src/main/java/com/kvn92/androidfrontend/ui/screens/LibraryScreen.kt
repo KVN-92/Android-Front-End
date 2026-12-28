@@ -83,6 +83,13 @@ import com.kvn92.androidfrontend.ui.components.GAME_THUMB_TARGET_WIDTH
 import com.kvn92.androidfrontend.ui.components.GameBoxArtCard
 import com.kvn92.androidfrontend.ui.components.KeepListItemVisible
 import com.kvn92.androidfrontend.ui.components.consoleClickable
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.windowInsetsPadding
+import com.kvn92.androidfrontend.ui.components.SingleScreenSplitGameList
+import com.kvn92.androidfrontend.ui.components.TouchOnlyDetailTopBarOverlay
 import com.kvn92.androidfrontend.ui.theme.CollectorHudMonoFontFamily
 import com.kvn92.androidfrontend.ui.theme.ConsolePlatformPalette
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
@@ -119,9 +126,16 @@ fun LibraryScreen(
     onBatchAddToCollection: (String) -> Unit,
     onOpenSupportedFiles: (String) -> Unit = {},
     showFloatingPrompts: Boolean = true,
+    isSingleScreenMode: Boolean = false,
+    isTouchOnlyMode: Boolean = false,
     onDeckItemClick: (Int) -> Unit = {},
+    onDeckItemLongPress: (Int) -> Unit = {},
     onVisualDeckIndexChange: (Int?) -> Unit = {},
     onPrioritizeVisibleCovers: (Collection<String>) -> Unit = {},
+    onSelectDetailIndex: (Int) -> Unit = {},
+    onActivateDetailIndex: (Int) -> Unit = {},
+    onDetailItemLongPress: (Int) -> Unit = {},
+    onTouchScrollVisibleIndexChanged: (Int) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var visualDeckIndex by remember { mutableStateOf<Int?>(null) }
@@ -171,7 +185,9 @@ fun LibraryScreen(
                         visualDeckIndex = idx
                         onVisualDeckIndexChange(idx)
                     },
-                    onDeckItemClick = onDeckItemClick
+                    onDeckItemClick = onDeckItemClick,
+                    onDeckItemLongPress = onDeckItemLongPress,
+                    onPullDownSearch = onOpenSearch
                 )
             } else {
                 LibraryDetailContent(
@@ -179,11 +195,20 @@ fun LibraryScreen(
                     activeAccent = activeStyle.primaryAccent,
                     activeSecondaryAccent = activeStyle.secondaryAccent,
                     reduceMotion = reduceMotion,
+                    isSingleScreenMode = isSingleScreenMode,
+                    isTouchOnlyMode = isTouchOnlyMode,
+                    showFloatingPrompts = showFloatingPrompts,
                     onBackToConsoles = onBackToConsoles,
                     onCycleSort = onCycleSort,
                     onCycleFilter = onCycleFilter,
+                    onToggleBatchMode = onToggleBatchMode,
+                    onOpenSearch = onOpenSearch,
                     onGameClick = onGameClick,
                     onCollectionAppClick = onCollectionAppClick,
+                    onSelectDetailIndex = onSelectDetailIndex,
+                    onActivateDetailIndex = onActivateDetailIndex,
+                    onDetailItemLongPress = onDetailItemLongPress,
+                    onTouchScrollVisibleIndexChanged = onTouchScrollVisibleIndexChanged,
                     onSelectAlphabetBucket = onSelectAlphabetBucket,
                     onBatchSetPlayStatus = onBatchSetPlayStatus,
                     onBatchScrapeArt = onBatchScrapeArt,
@@ -204,7 +229,9 @@ private fun LibraryLandingContent(
     reduceMotion: Boolean,
     visualDeckIndex: Int?,
     onVisualDeckIndexChange: (Int?) -> Unit,
-    onDeckItemClick: (Int) -> Unit
+    onDeckItemClick: (Int) -> Unit,
+    onDeckItemLongPress: (Int) -> Unit,
+    onPullDownSearch: () -> Unit
 ) {
     val context = LocalContext.current
     val totalDecks = uiState.deckItems.size
@@ -255,6 +282,8 @@ private fun LibraryLandingContent(
                 focusedIndex = uiState.focusedIndex,
                 reduceMotion = reduceMotion,
                 onDeckItemClick = onDeckItemClick,
+                onDeckItemLongPress = onDeckItemLongPress,
+                onPullDownSearch = onPullDownSearch,
                 onVisualCenterIndexChange = onVisualDeckIndexChange,
                 modifier = Modifier.fillMaxSize()
             )
@@ -268,11 +297,20 @@ private fun LibraryDetailContent(
     activeAccent: Color,
     activeSecondaryAccent: Color,
     reduceMotion: Boolean,
+    isSingleScreenMode: Boolean,
+    isTouchOnlyMode: Boolean,
+    showFloatingPrompts: Boolean,
     onBackToConsoles: () -> Unit,
     onCycleSort: () -> Unit,
     onCycleFilter: () -> Unit,
+    onToggleBatchMode: () -> Unit,
+    onOpenSearch: () -> Unit,
     onGameClick: (Int) -> Unit,
     onCollectionAppClick: (Int) -> Unit,
+    onSelectDetailIndex: (Int) -> Unit,
+    onActivateDetailIndex: (Int) -> Unit,
+    onDetailItemLongPress: (Int) -> Unit,
+    onTouchScrollVisibleIndexChanged: (Int) -> Unit,
     onSelectAlphabetBucket: (Char) -> Unit,
     onBatchSetPlayStatus: (GamePlayStatus) -> Unit,
     onBatchScrapeArt: () -> Unit,
@@ -421,16 +459,118 @@ private fun LibraryDetailContent(
         }
 
         if (totalItems == 0) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(
-                    text = if (uiState.filterOption == LibraryFilterOption.HIDDEN) {
-                        "No hidden games."
-                    } else {
-                        "No matching games in this view."
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = LauncherColors.TextMuted
+            Box(modifier = Modifier.fillMaxSize()) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = if (uiState.filterOption == LibraryFilterOption.HIDDEN) {
+                            "No hidden games."
+                        } else {
+                            "No matching games in this view."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = LauncherColors.TextMuted
+                    )
+                }
+                if (isSingleScreenMode && isTouchOnlyMode) {
+                    val headerTitle = selectedConsole?.name
+                        ?: uiState.selectedSmartCollection?.label
+                        ?: uiState.selectedCustomCollection?.name
+                        ?: "Library"
+                    TouchOnlyDetailTopBarOverlay(
+                        visible = true,
+                        title = headerTitle,
+                        subtitleBadge = "${uiState.sortOption.label} • ${uiState.filterOption.label}",
+                        accentColor = activeAccent,
+                        isBatchMode = uiState.isBatchMode,
+                        showSearchButton = true,
+                        showSyncButton = false,
+                        onBack = onBackToConsoles,
+                        onCycleSort = onCycleSort,
+                        onCycleFilter = onCycleFilter,
+                        onToggleSelect = onToggleBatchMode,
+                        onSearchOrSync = onOpenSearch,
+                        onTopEdgeTap = {},
+                        onInteraction = {},
+                        modifier = Modifier.align(Alignment.TopCenter)
+                    )
+                }
+            }
+        } else if (isSingleScreenMode) {
+            var topBarVisible by remember(detailKey, isTouchOnlyMode) { mutableStateOf(isTouchOnlyMode) }
+            var topBarWakePulse by remember(detailKey) { mutableIntStateOf(0) }
+            LaunchedEffect(isTouchOnlyMode, topBarWakePulse, uiState.isBatchMode) {
+                if (!isTouchOnlyMode) {
+                    topBarVisible = false
+                    return@LaunchedEffect
+                }
+                topBarVisible = true
+                if (!uiState.isBatchMode) {
+                    delay(3500L)
+                    topBarVisible = false
+                }
+            }
+            val wakeTopBar: () -> Unit = {
+                if (isTouchOnlyMode) {
+                    topBarVisible = true
+                    topBarWakePulse += 1
+                }
+            }
+            val headerTitle = selectedConsole?.name
+                ?: uiState.selectedSmartCollection?.label
+                ?: uiState.selectedCustomCollection?.name
+                ?: "Library"
+            val headerSub = "$totalItems ${if (totalItems == 1) "item" else "items"} • ${uiState.sortOption.label} • ${uiState.filterOption.label}"
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+            ) {
+                SingleScreenSplitGameList(
+                    games = uiState.gamesInConsole,
+                    collectionApps = uiState.collectionApps,
+                    focusedIndex = uiState.focusedIndex,
+                    accentColor = activeAccent,
+                    isTouchOnlyMode = isTouchOnlyMode,
+                    isRommMode = false,
+                    isBatchMode = uiState.isBatchMode,
+                    selectedBatchGameIds = uiState.selectedBatchGameIds,
+                    runningGameIds = uiState.runningGameIds,
+                    raTrackedGameIds = uiState.raTrackedGameIds,
+                    alphabetBar = uiState.alphabetBar,
+                    onSelectIndex = onSelectDetailIndex,
+                    onActivateIndex = onActivateDetailIndex,
+                    onLongPressIndex = onDetailItemLongPress,
+                    onSelectAlphabetBucket = onSelectAlphabetBucket,
+                    onTouchScrollVisibleIndexChanged = onTouchScrollVisibleIndexChanged,
+                    onListScrollActivity = wakeTopBar,
+                    onLeftPaneTap = wakeTopBar,
+                    onPrioritizeVisibleCovers = onPrioritizeVisibleCovers,
+                    topContentPaddingDp = if (isTouchOnlyMode && topBarVisible) 58 else 8,
+                    bottomContentPaddingDp = if (!isTouchOnlyMode && showFloatingPrompts) 44 else 14,
+                    modifier = Modifier.fillMaxSize()
                 )
+
+                if (isTouchOnlyMode) {
+                    TouchOnlyDetailTopBarOverlay(
+                        visible = topBarVisible,
+                        title = headerTitle,
+                        subtitleBadge = headerSub,
+                        accentColor = activeAccent,
+                        isBatchMode = uiState.isBatchMode,
+                        showSearchButton = true,
+                        showSyncButton = false,
+                        onBack = onBackToConsoles,
+                        onCycleSort = onCycleSort,
+                        onCycleFilter = onCycleFilter,
+                        onToggleSelect = onToggleBatchMode,
+                        onSearchOrSync = onOpenSearch,
+                        onTopEdgeTap = wakeTopBar,
+                        onInteraction = wakeTopBar,
+                        modifier = Modifier.align(Alignment.TopCenter)
+                    )
+                }
             }
         } else {
             val showFastScrollOverlay = uiState.alphabetBar.visible &&
