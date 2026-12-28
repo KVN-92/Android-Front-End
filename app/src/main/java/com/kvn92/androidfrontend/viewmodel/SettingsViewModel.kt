@@ -1815,12 +1815,8 @@ class SettingsViewModel(
                     preferencesDataSource.setShizukuEnabled(!prefs.shizukuEnabled)
                 ShizukuPowerFeature.CLOSE_ON_GAME_SWITCH ->
                     preferencesDataSource.setShizukuCloseOnGameSwitch(!prefs.shizukuCloseOnGameSwitch)
-                ShizukuPowerFeature.CLOSE_ON_LAUNCHER_RETURN ->
-                    preferencesDataSource.setShizukuCloseOnLauncherReturn(!prefs.shizukuCloseOnLauncherReturn)
                 ShizukuPowerFeature.LIVE_PROCESS_CHECK ->
                     preferencesDataSource.setShizukuLiveProcessCheck(!prefs.shizukuLiveProcessCheck)
-                ShizukuPowerFeature.HEAVY_3D_RAM_CLEAR ->
-                    preferencesDataSource.setShizukuHeavy3dRamClear(!prefs.shizukuHeavy3dRamClear)
                 ShizukuPowerFeature.DUAL_SCREEN_FORCE_LAUNCH ->
                     preferencesDataSource.setShizukuDualScreenForceLaunch(!prefs.shizukuDualScreenForceLaunch)
                 ShizukuPowerFeature.GAME_MODE_PERFORMANCE ->

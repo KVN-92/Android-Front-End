@@ -255,11 +255,11 @@ data class GamesGridMetrics(
 )
 
 /**
- * Pure Kotlin layout calculator for the Games 5x4 paged scaling grid (testable on JVM).
+ * Pure Kotlin layout calculator for the streamlined Games 4x3 paged scaling grid (testable on JVM).
  */
 object GamesGridLayoutMath {
-    const val COLUMNS = 5
-    const val VISIBLE_ROWS = 4
+    const val COLUMNS = 4
+    const val VISIBLE_ROWS = 3
     const val ITEMS_PER_PAGE = COLUMNS * VISIBLE_ROWS
 
     fun pageForIndex(index: Int): Int =

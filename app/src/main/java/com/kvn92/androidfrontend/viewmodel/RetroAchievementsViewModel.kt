@@ -125,12 +125,21 @@ class RetroAchievementsViewModel(
 
                 val pinnedMap = prefs.pinnedAchievementsByGame()
                 val counts = TrophyRoomTab.entries.associateWith { tab ->
-                    CompanionDeskResolver.filterTrophyRoomGames(feed, tab).size
+                    if (tab == TrophyRoomTab.RECENT_UNLOCKS) {
+                        feed?.recentAchievements?.size ?: 0
+                    } else {
+                        CompanionDeskResolver.filterTrophyRoomGames(feed, tab).size
+                    }
                 }
 
                 _uiState.update { current ->
                     val displayed = CompanionDeskResolver.filterTrophyRoomGames(feed, current.selectedTab)
-                    val maxIdx = (displayed.size - 1).coerceAtLeast(0)
+                    val activeSize = if (current.selectedTab == TrophyRoomTab.RECENT_UNLOCKS) {
+                        feed?.recentAchievements?.size ?: 0
+                    } else {
+                        displayed.size
+                    }
+                    val maxIdx = (activeSize - 1).coerceAtLeast(0)
                     current.copy(
                         isConfigured = configured,
                         username = prefs.raUsername,
@@ -234,6 +243,28 @@ class RetroAchievementsViewModel(
         }
         if (state.selectedGame != null) {
             handleChecklistCommand(command, state)
+            return
+        }
+
+        if (state.selectedTab == TrophyRoomTab.RECENT_UNLOCKS) {
+            val unlocks = state.profileFeed?.recentAchievements.orEmpty()
+            val idx = state.focusedIndex
+            when (command) {
+                ControllerCommand.MOVE_UP,
+                ControllerCommand.RIGHT_STICK_UP -> {
+                    if (unlocks.isEmpty() || idx <= 0) haptics.boundaryThud() else moveTrophyFocus(idx - 1)
+                }
+                ControllerCommand.MOVE_DOWN,
+                ControllerCommand.RIGHT_STICK_DOWN -> {
+                    if (unlocks.isEmpty() || idx >= unlocks.lastIndex) haptics.boundaryThud() else moveTrophyFocus(idx + 1)
+                }
+                ControllerCommand.MOVE_LEFT,
+                ControllerCommand.RIGHT_STICK_LEFT,
+                ControllerCommand.MOVE_RIGHT,
+                ControllerCommand.RIGHT_STICK_RIGHT -> haptics.boundaryThud()
+                ControllerCommand.CONFIRM -> openRecentUnlockAt(idx)
+                else -> Unit
+            }
             return
         }
 
@@ -407,6 +438,22 @@ class RetroAchievementsViewModel(
         openGameChecklist(game)
     }
 
+    fun openRecentUnlockAt(index: Int) {
+        val state = _uiState.value
+        val feed = state.profileFeed ?: return
+        val unlock = feed.recentAchievements.getOrNull(index) ?: return
+        _uiState.update { it.copy(focusedIndex = index) }
+        val matchedGame = feed.allTrackedGames.firstOrNull {
+            it.title.equals(unlock.gameTitle, ignoreCase = true)
+        }
+        if (matchedGame != null) {
+            openGameChecklist(matchedGame)
+        } else {
+            haptics.tick()
+            publishCurrentFocus()
+        }
+    }
+
     fun openGameChecklist(game: RecentRaGame) {
         haptics.confirm()
         val existingMatches = retroAchievementsClient.activeChecklist.value
@@ -454,7 +501,7 @@ class RetroAchievementsViewModel(
     }
 
     private fun cycleChecklistFilter(forward: Boolean) {
-        val filters = CompanionTrophyFilter.entries
+        val filters = CompanionTrophyFilter.TROPHY_ROOM_FILTERS
         val idx = filters.indexOf(_uiState.value.checklistFilter).coerceAtLeast(0)
         val next = if (forward) (idx + 1) % filters.size else (idx - 1 + filters.size) % filters.size
         setChecklistFilter(filters[next])
@@ -630,6 +677,36 @@ class RetroAchievementsViewModel(
         }
 
         val feed = state.profileFeed
+        if (state.selectedTab == TrophyRoomTab.RECENT_UNLOCKS) {
+            val focusedUnlock = feed?.recentAchievements?.getOrNull(state.focusedIndex)
+            if (focusedUnlock != null) {
+                val matched = feed.allTrackedGames.firstOrNull {
+                    it.title.equals(focusedUnlock.gameTitle, ignoreCase = true)
+                }
+                val local = matched?.let { matchedLocalGamesByRaId[it.gameId] }
+                coordinator.publishFocusedPreview(
+                    FocusedItemPreview(
+                        hub = LauncherHub.RETRO_ACHIEVEMENTS,
+                        title = focusedUnlock.title,
+                        subtitle = "${focusedUnlock.gameTitle} • +${focusedUnlock.points} pts" +
+                            if (focusedUnlock.isHardcore) " HC" else "",
+                        description = if (matched != null) {
+                            "Earned ${focusedUnlock.dateAwarded.ifBlank { "recently" }} • Press A to open game checklist."
+                        } else {
+                            "Earned ${focusedUnlock.dateAwarded.ifBlank { "recently" }}."
+                        },
+                        badgeText = if (focusedUnlock.isHardcore) "HARDCORE" else "UNLOCKED",
+                        artUrl = matched?.let { state.gameArtByRaId[it.gameId] },
+                        gameId = local?.id,
+                        consoleId = matched?.let { state.gameConsoleIdByRaId[it.gameId] },
+                        raGameId = matched?.gameId,
+                        guideUri = local?.guideUriOverride,
+                        hasGuide = !local?.guideUriOverride.isNullOrBlank()
+                    )
+                )
+                return
+            }
+        }
         val focusedGame = state.displayedGames.getOrNull(state.focusedIndex)
         coordinator.publishFocusedPreview(
             when {

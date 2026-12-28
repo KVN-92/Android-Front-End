@@ -21,7 +21,18 @@ enum class CompanionTrophyFilter(val label: String) {
     LOCKED("Locked"),
     HARDCORE("Hardcore"),
     UNLOCKED("Unlocked"),
-    ALL("All")
+    ALL("All");
+
+    companion object {
+        /** Trimmed key filters surfaced in the primary Trophy Room checklist. */
+        val TROPHY_ROOM_FILTERS: List<CompanionTrophyFilter> = listOf(
+            NEXT_UP,
+            PINNED,
+            MISSABLE,
+            UNLOCKED,
+            ALL
+        )
+    }
 }
 
 /**
@@ -199,6 +210,7 @@ object CompanionDeskResolver {
             TrophyRoomTab.MASTERED -> all
                 .filter { it.isMastered }
                 .sortedByDescending { it.totalCount }
+            TrophyRoomTab.RECENT_UNLOCKS -> emptyList()
         }
     }
 

@@ -67,11 +67,44 @@ data class TrackedEmulatorSession(
     val launchedDisplayId: Int?,
     val launchedOnBottomScreen: Boolean,
     val launchedAtMs: Long,
-    val verifiedAlive: Boolean = true
-)
+    val verifiedAlive: Boolean = true,
+    val gameId: String = ""
+) {
+    fun matchesGame(targetGameId: String, targetPackageName: String?, targetRomKey: String?): Boolean {
+        if (!verifiedAlive) return false
+        if (gameId.isNotBlank() && targetGameId.isNotBlank() && gameId == targetGameId) return true
+        if (!targetPackageName.isNullOrBlank() &&
+            !targetRomKey.isNullOrBlank() &&
+            packageName.equals(targetPackageName, ignoreCase = true) &&
+            romKey == targetRomKey
+        ) {
+            return true
+        }
+        return false
+    }
+}
 
 /**
- * Active 5-second grace countdown shown when returning to the launcher after playing an emulator.
+ * Pure decision outcome when the user clicks a game while one or more emulators
+ * may already be running in the background.
+ */
+sealed interface EmulatorSwitchDecision {
+    /** Exact same game is already running — resume immediately without prompting. */
+    data class ResumeSameGame(val session: TrackedEmulatorSession) : EmulatorSwitchDecision
+
+    /** Another game or emulator is running — ask the player whether to close/restart or keep running. */
+    data class PromptUser(
+        val sessionsToClose: List<TrackedEmulatorSession>,
+        val isSameEmulatorDifferentGame: Boolean,
+        val sameEmulatorName: String?
+    ) : EmulatorSwitchDecision
+
+    /** No conflict or Shizuku unavailable/disabled — launch directly. */
+    data object LaunchDirectly : EmulatorSwitchDecision
+}
+
+/**
+ * Legacy countdown model retained only for binary/test compatibility; return auto-close is removed.
  */
 data class PendingAutoCloseCountdown(
     val session: TrackedEmulatorSession,
@@ -106,20 +139,12 @@ enum class ShizukuPowerFeature(
         subtitle = "Master switch. Turn off anytime to fall back to standard Android behavior."
     ),
     CLOSE_ON_GAME_SWITCH(
-        title = "Auto-Close on Game Switch",
-        subtitle = "Cleanly stops a stale emulator before launching a different ROM so games cold-boot cleanly."
-    ),
-    CLOSE_ON_LAUNCHER_RETURN(
-        title = "Auto-Close on Return (5s Grace Timer)",
-        subtitle = "Shows a 5-second countdown with Cancel when returning home so accidental Home taps never lose progress."
+        title = "Prompt to Close Background Emulators",
+        subtitle = "Keeps emulators running when you return home, and asks whether to close them for more resources when launching another game (Screen 2 is never closed)."
     ),
     LIVE_PROCESS_CHECK(
         title = "Live Running-Emulator Check",
-        subtitle = "Verifies whether an emulator process is genuinely running so Close buttons stay accurate."
-    ),
-    HEAVY_3D_RAM_CLEAR(
-        title = "Heavy 3D RAM Cleaner",
-        subtitle = "Closes other lingering emulators before launching PS2, GameCube, Wii, Switch, 3DS, Vita, Dreamcast, Saturn, or PSP."
+        subtitle = "Verifies whether background emulators are genuinely alive so RUNNING badges and Stop buttons stay accurate."
     ),
     DUAL_SCREEN_FORCE_LAUNCH(
         title = "Dual-Screen Force-Launch Routing",
@@ -142,9 +167,12 @@ enum class ShizukuPowerFeature(
 /**
  * Pure, JVM-testable decision engine enforcing every user-confirmed safety guardrail:
  * - Zero-nag silent fallback when Shizuku is absent, stopped, or disabled.
+ * - Never auto-closes when backing out to the launcher — emulators stay alive in background.
+ * - Resumes the exact same running game immediately without asking.
+ * - Prompts on game switch (when Shizuku is active) to close other emulators or restart the same emulator, or continue running both.
  * - Strictly emulators only (never native Android apps or streaming clients).
- * - Never auto-closes an emulator intentionally running on the opposite display.
- * - Respects per-emulator exclusions for automatic closing (manual Stop always works).
+ * - Never closes an emulator running on Screen 2 / secondary display.
+ * - Respects per-emulator exclusions for switch-prompt closing (manual Stop always works).
  * - One-time post-reboot reminder fires ONLY if the user previously authorized Shizuku.
  */
 object ShizukuClosePolicy {
@@ -173,6 +201,72 @@ object ShizukuClosePolicy {
     fun isExcluded(packageName: String, prefs: LauncherPreferences): Boolean =
         packageName.trim().lowercase() in prefs.shizukuExcludedPackages()
 
+    fun isProtectedSecondaryScreenSession(
+        session: TrackedEmulatorSession,
+        externalAppOnSecondaryPackage: String?
+    ): Boolean {
+        if (session.launchedOnBottomScreen) return true
+        if (!externalAppOnSecondaryPackage.isNullOrBlank() &&
+            externalAppOnSecondaryPackage.equals(session.packageName, ignoreCase = true)
+        ) {
+            return true
+        }
+        return false
+    }
+
+    /**
+     * Evaluates what should happen when the player selects a game to launch while
+     * [activeSessions] may already be running in the background.
+     */
+    fun evaluateGameSwitch(
+        activeSessions: List<TrackedEmulatorSession>,
+        nextGameId: String,
+        nextPackageName: String,
+        nextRomKey: String,
+        externalAppOnSecondaryPackage: String?,
+        status: ShizukuStatusSnapshot,
+        prefs: LauncherPreferences
+    ): EmulatorSwitchDecision {
+        val aliveSessions = activeSessions.filter { it.verifiedAlive }
+        if (aliveSessions.isEmpty()) return EmulatorSwitchDecision.LaunchDirectly
+
+        // 1. Clicking the exact same already-running game -> resume immediately without prompting.
+        val exactRunningMatch = aliveSessions.firstOrNull { session ->
+            session.matchesGame(
+                targetGameId = nextGameId,
+                targetPackageName = nextPackageName,
+                targetRomKey = nextRomKey
+            )
+        }
+        if (exactRunningMatch != null) {
+            return EmulatorSwitchDecision.ResumeSameGame(exactRunningMatch)
+        }
+
+        // 2. Without Shizuku or with prompt toggle off -> launch directly, zero nags.
+        if (!isOperational(status, prefs) || !prefs.shizukuCloseOnGameSwitch) {
+            return EmulatorSwitchDecision.LaunchDirectly
+        }
+
+        // 3. Collect closeable background emulators (never close Screen 2 or excluded packages).
+        val closeable = aliveSessions.filter { session ->
+            !isProtectedSecondaryScreenSession(session, externalAppOnSecondaryPackage) &&
+                ShizukuEmulatorControlService.isSafeTargetPackage(session.packageName) &&
+                !isExcluded(session.packageName, prefs)
+        }
+        if (closeable.isEmpty()) {
+            return EmulatorSwitchDecision.LaunchDirectly
+        }
+
+        val sameEmulatorSession = closeable.firstOrNull {
+            it.packageName.equals(nextPackageName, ignoreCase = true)
+        }
+        return EmulatorSwitchDecision.PromptUser(
+            sessionsToClose = closeable,
+            isSameEmulatorDifferentGame = sameEmulatorSession != null,
+            sameEmulatorName = sameEmulatorSession?.displayName
+        )
+    }
+
     fun shouldAutoCloseOnGameSwitch(
         previousSession: TrackedEmulatorSession?,
         nextPackageName: String,
@@ -185,31 +279,21 @@ object ShizukuClosePolicy {
         val prev = previousSession ?: return false
         if (!ShizukuEmulatorControlService.isSafeTargetPackage(prev.packageName)) return false
         if (isExcluded(prev.packageName, prefs)) return false
-        // Never kill an emulator running intentionally on the opposite display.
-        if (prev.launchedOnBottomScreen != targetOnBottomScreen) return false
-        // Same emulator + same ROM doesn't need recycling; different ROM or different emulator does.
+        if (prev.launchedOnBottomScreen || prev.launchedOnBottomScreen != targetOnBottomScreen) return false
         return prev.packageName != nextPackageName || prev.romKey != nextRomKey
     }
 
+    /**
+     * Auto-close on launcher return has been removed — emulators stay running in background
+     * so returning home never loses progress.
+     */
+    @Suppress("UNUSED_PARAMETER")
     fun shouldScheduleReturnAutoClose(
         activeSession: TrackedEmulatorSession?,
         externalAppOnSecondaryPackage: String?,
         status: ShizukuStatusSnapshot,
         prefs: LauncherPreferences
-    ): Boolean {
-        if (!isOperational(status, prefs) || !prefs.shizukuCloseOnLauncherReturn) return false
-        val session = activeSession ?: return false
-        if (!ShizukuEmulatorControlService.isSafeTargetPackage(session.packageName)) return false
-        if (isExcluded(session.packageName, prefs)) return false
-        // Never auto-close an emulator intentionally running on the secondary/bottom screen.
-        if (session.launchedOnBottomScreen) return false
-        if (!externalAppOnSecondaryPackage.isNullOrBlank() &&
-            externalAppOnSecondaryPackage.equals(session.packageName, ignoreCase = true)
-        ) {
-            return false
-        }
-        return session.verifiedAlive
-    }
+    ): Boolean = false
 
     fun heavy3dCandidatesToClear(
         nextConsoleId: String,

@@ -64,9 +64,9 @@ class StartupSafetyTest {
             assertEquals(
                 listOf(
                     LauncherHub.LIBRARY,
-                    LauncherHub.APPS,
                     LauncherHub.ROMM,
                     LauncherHub.RETRO_ACHIEVEMENTS,
+                    LauncherHub.APPS,
                     LauncherHub.DOWNLOADS,
                     LauncherHub.SETTINGS
                 ),
@@ -120,11 +120,11 @@ class StartupSafetyTest {
             runCurrent()
             assertEquals(LeftBladeTab.PAGES, coordinator.leftBladeTab.value)
 
-            // MOVE_DOWN + CONFIRM selects Apps (2nd page) and closes the Left Blade
+            // MOVE_DOWN + CONFIRM selects RomM (2nd page) and closes the Left Blade
             inputRouter.emitVirtual(ControllerCommand.MOVE_DOWN)
             inputRouter.emitVirtual(ControllerCommand.CONFIRM)
             runCurrent()
-            assertEquals(LauncherHub.APPS, coordinator.activeHub.value)
+            assertEquals(LauncherHub.ROMM, coordinator.activeHub.value)
             assertFalse(coordinator.isQuickPanelOpen.value)
         } finally {
             coordinatorScope.cancel()

@@ -1,16 +1,23 @@
 package com.kvn92.androidfrontend.ui.components
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material3.Icon
@@ -22,19 +29,213 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import com.kvn92.androidfrontend.core.shizuku.PendingAutoCloseCountdown
 import com.kvn92.androidfrontend.core.shizuku.ShizukuRebootReminder
+import com.kvn92.androidfrontend.core.shizuku.TrackedEmulatorSession
+import com.kvn92.androidfrontend.data.model.GameItem
 import com.kvn92.androidfrontend.ui.theme.CollectorHudMonoFontFamily
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
 
+enum class RunningEmulatorSwitchAction {
+    CLOSE_AND_PLAY,
+    CONTINUE_KEEP_RUNNING,
+    CANCEL
+}
+
+data class RunningEmulatorSwitchPromptState(
+    val game: GameItem,
+    val overrideRomUri: String? = null,
+    val sessionsToClose: List<TrackedEmulatorSession>,
+    val isSameEmulatorDifferentGame: Boolean,
+    val sameEmulatorName: String? = null,
+    val focusedActionIndex: Int = 0
+) {
+    val availableActions: List<RunningEmulatorSwitchAction> = listOf(
+        RunningEmulatorSwitchAction.CLOSE_AND_PLAY,
+        RunningEmulatorSwitchAction.CONTINUE_KEEP_RUNNING,
+        RunningEmulatorSwitchAction.CANCEL
+    )
+}
+
 /**
- * Non-blocking 5-second grace timer banner shown on return to launcher when Shizuku
- * Auto-Close on Return is enabled. Lets players cancel an accidental Home tap immediately.
+ * Controller-first prompt shown when launching a different game while one or more emulators
+ * are still running in the background (with Shizuku active).
+ * Lets the player either close/restart background emulators for more RAM & GPU resources,
+ * or continue playing while keeping background emulators running.
+ */
+@Composable
+fun RunningEmulatorSwitchDialog(
+    state: RunningEmulatorSwitchPromptState,
+    onCloseAndPlay: () -> Unit,
+    onContinueKeepRunning: () -> Unit,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val actions = state.availableActions
+    val safeFocus = state.focusedActionIndex.coerceIn(0, actions.lastIndex)
+    val artUrl = state.game.boxArtUrl ?: state.game.heroArtUrl
+    val runningNames = state.sessionsToClose
+        .map { "${it.displayName} (${it.gameTitle})" }
+        .distinct()
+        .joinToString(", ")
+
+    val title = if (state.isSameEmulatorDifferentGame) {
+        "${state.sameEmulatorName ?: "Emulator"} Is Already Running"
+    } else if (state.sessionsToClose.size == 1) {
+        "Background Emulator Running"
+    } else {
+        "${state.sessionsToClose.size} Emulators Running"
+    }
+
+    val bodyText = if (state.isSameEmulatorDifferentGame) {
+        val emu = state.sameEmulatorName ?: "This emulator"
+        "$emu is currently running another game in the background. Restart it so ${state.game.displayTitle} boots cleanly with full resources, or continue anyway."
+    } else {
+        "Close background emulators to free RAM and GPU resources for ${state.game.displayTitle}, or keep them running while you play. Screen 2 emulators are never closed."
+    }
+
+    BackHandler(enabled = true) { onCancel() }
+
+    ConsoleModalFrame(
+        title = title,
+        subtitle = "Next: ${state.game.displayTitle}",
+        accentColor = LauncherColors.FocusCyan,
+        onDismiss = onCancel,
+        maxWidth = 540.dp,
+        maxHeight = 450.dp,
+        modifier = modifier.testTag("running_emulator_switch_dialog"),
+        headerThumbnail = {
+            Box(
+                modifier = Modifier
+                    .width(46.dp)
+                    .height(60.dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(LauncherColors.FocusCyan.copy(alpha = 0.14f))
+                    .border(1.dp, LauncherColors.FocusCyan.copy(alpha = 0.55f), RoundedCornerShape(7.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                if (!artUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = artUrl,
+                        contentDescription = state.game.displayTitle,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.matchParentSize()
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.Memory,
+                        contentDescription = "Running emulator",
+                        tint = LauncherColors.FocusCyan,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+        }
+    ) {
+        Text(
+            text = bodyText,
+            style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
+            color = LauncherColors.TextPrimary
+        )
+
+        if (runningNames.isNotBlank()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(LauncherColors.StatusGreen.copy(alpha = 0.10f))
+                    .border(1.dp, LauncherColors.StatusGreen.copy(alpha = 0.40f), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "RUNNING",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = CollectorHudMonoFontFamily,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 9.5.sp
+                    ),
+                    color = LauncherColors.StatusGreen
+                )
+                Text(
+                    text = runningNames,
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                    color = LauncherColors.TextPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            actions.forEachIndexed { idx, action ->
+                val focused = idx == safeFocus
+                when (action) {
+                    RunningEmulatorSwitchAction.CLOSE_AND_PLAY -> {
+                        val label = if (state.isSameEmulatorDifferentGame) {
+                            "Restart ${state.sameEmulatorName ?: "Emulator"} & Play"
+                        } else if (state.sessionsToClose.size == 1) {
+                            "Close ${state.sessionsToClose.first().displayName} & Play"
+                        } else {
+                            "Close Other Emulators & Play"
+                        }
+                        ConsoleModalActionButton(
+                            glyphButton = "A",
+                            label = label,
+                            icon = if (state.isSameEmulatorDifferentGame) Icons.Rounded.RestartAlt else Icons.Rounded.PowerSettingsNew,
+                            accentColor = LauncherColors.StatusGreen,
+                            focused = focused,
+                            onClick = onCloseAndPlay,
+                            modifier = Modifier.testTag("switch_prompt_close_and_play")
+                        )
+                    }
+                    RunningEmulatorSwitchAction.CONTINUE_KEEP_RUNNING -> {
+                        val label = if (state.isSameEmulatorDifferentGame) {
+                            "Continue Anyway"
+                        } else {
+                            "Continue & Keep Running"
+                        }
+                        ConsoleModalActionButton(
+                            glyphButton = "X",
+                            label = label,
+                            icon = Icons.Rounded.PlayArrow,
+                            accentColor = LauncherColors.FocusCyan,
+                            focused = focused,
+                            onClick = onContinueKeepRunning,
+                            modifier = Modifier.testTag("switch_prompt_keep_running")
+                        )
+                    }
+                    RunningEmulatorSwitchAction.CANCEL -> {
+                        ConsoleModalActionButton(
+                            glyphButton = "B",
+                            label = "Cancel",
+                            icon = null,
+                            accentColor = LauncherColors.TextSecondary,
+                            focused = focused,
+                            onClick = onCancel,
+                            modifier = Modifier.testTag("switch_prompt_cancel")
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Legacy banner retained for binary compatibility; return auto-close is disabled.
  */
 @Composable
 fun ShizukuReturnGraceBanner(

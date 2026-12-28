@@ -774,10 +774,52 @@ class EmulatorLauncher(
         }
     }
 
+    /**
+     * Brings an already-running emulator task straight back to the foreground without
+     * force-stopping it or re-sending a ROM intent that might reset unsaved progress.
+     */
+    suspend fun resumeRunningSession(
+        packageName: String,
+        displayName: String,
+        targetDisplayId: Int? = null
+    ): EmulatorLaunchResult {
+        val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName)?.apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+        } ?: return EmulatorLaunchResult.Failed(
+            message = "Couldn't resume $displayName.",
+            emulatorName = displayName,
+            packageName = packageName,
+            technicalDetail = "getLaunchIntentForPackage returned null for $packageName"
+        )
+        isLaunchHandoffInFlight = true
+        return try {
+            val result = withContext(Dispatchers.Main.immediate) {
+                runCatching { dispatchIntent(launchIntent, targetDisplayId) }
+            }
+            if (result.isSuccess) {
+                EmulatorLaunchResult.Launched(
+                    emulatorName = displayName,
+                    packageName = packageName,
+                    launchedDisplayId = result.getOrNull()
+                )
+            } else {
+                EmulatorLaunchResult.Failed(
+                    message = "Couldn't resume $displayName.",
+                    emulatorName = displayName,
+                    packageName = packageName,
+                    technicalDetail = result.exceptionOrNull()?.message
+                )
+            }
+        } finally {
+            isLaunchHandoffInFlight = false
+        }
+    }
+
     suspend fun launchGame(
         game: GameItem,
         overrideRomUri: String? = null,
-        targetDisplayId: Int? = null
+        targetDisplayId: Int? = null,
+        skipProcessRecycle: Boolean = false
     ): EmulatorLaunchResult {
         if (game.isStorageOffline) {
             return EmulatorLaunchResult.Failed(
@@ -876,51 +918,13 @@ class EmulatorLauncher(
         isLaunchHandoffInFlight = true
         try {
             shizukuController?.cancelPendingReturnAutoClose(notifyUser = false)
-            var stoppedViaShizuku = false
             val shizuku = shizukuController
             if (shizuku != null) {
-                val prevSession = shizuku.trackedEmulator.value
-                val shizukuStatus = shizuku.status.value
-                if (ShizukuClosePolicy.shouldAutoCloseOnGameSwitch(
-                        previousSession = prevSession,
-                        nextPackageName = installedProfile.packageName,
-                        nextRomKey = romUriString,
-                        targetOnBottomScreen = targetOnBottomScreen,
-                        status = shizukuStatus,
-                        prefs = prefs
-                    ) && prevSession != null
-                ) {
-                    val stopped = shizuku.forceStopPackage(
-                        packageName = prevSession.packageName,
-                        displayName = prevSession.displayName,
-                        reason = "game_switch"
-                    )
-                    if (stopped) {
-                        stoppedViaShizuku = prevSession.packageName.equals(installedProfile.packageName, ignoreCase = true)
-                        shizuku.clearTrackedEmulatorIfMatching(prevSession.packageName)
-                        delay(EmulatorProcessRecyclePolicy.SETTLE_DELAY_MS)
-                    }
-                }
-
-                // Heavy 3D RAM Cleaner: close other lingering non-excluded emulators before demanding 3D titles.
-                if (ShizukuClosePolicy.isOperational(shizukuStatus, prefs) &&
-                    prefs.shizukuHeavy3dRamClear &&
-                    ShizukuClosePolicy.isHeavy3dConsole(game.consoleId)
-                ) {
-                    val installedEmus = getInstalledPackages(EmulatorPresetCatalog.allPackageNames())
-                    shizuku.clearOtherEmulatorsBeforeHeavy3dIfEnabled(
-                        nextConsoleId = game.consoleId,
-                        nextPackageName = installedProfile.packageName,
-                        installedEmulatorPackages = installedEmus,
-                        externalAppOnSecondaryPackage = externalAppOnSecondaryProvider()
-                    )
-                }
-
                 // Android 12+ Game Mode Performance profile boost (no-op if disabled or API < 31).
                 shizuku.applyGameModePerformanceIfEnabled(installedProfile.packageName)
             }
 
-            if (!stoppedViaShizuku) {
+            if (!skipProcessRecycle) {
                 recycleEmulatorProcessIfNeeded(installedProfile.packageName, romUriString)
             }
 
@@ -1000,7 +1004,8 @@ class EmulatorLauncher(
                         consoleId = game.consoleId,
                         romKey = romUriString,
                         launchedDisplayId = dispatchedDisplayId,
-                        launchedOnBottomScreen = targetOnBottomScreen
+                        launchedOnBottomScreen = targetOnBottomScreen,
+                        gameId = game.id
                     )
                     return EmulatorLaunchResult.Launched(
                         emulatorName = launchLabel,

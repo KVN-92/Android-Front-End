@@ -1,5 +1,6 @@
 package com.kvn92.androidfrontend
 
+import com.kvn92.androidfrontend.core.shizuku.EmulatorSwitchDecision
 import com.kvn92.androidfrontend.core.shizuku.PendingAutoCloseCountdown
 import com.kvn92.androidfrontend.core.shizuku.ShizukuClosePolicy
 import com.kvn92.androidfrontend.core.shizuku.ShizukuEmulatorControlService
@@ -145,14 +146,14 @@ class ShizukuIntegrationTest {
     }
 
     @Test
-    fun returnAutoCloseProtectsSecondaryDisplayEmulatorsAndExcludedPackages() {
+    fun returnAutoCloseIsAlwaysDisabledSoBackgroundEmulatorsStayAlive() {
         val prefs = LauncherPreferences(
             shizukuEnabled = true,
             shizukuCloseOnLauncherReturn = true
         )
 
-        // Standard primary-display emulator -> schedule 5s countdown
-        assertTrue(
+        // Backing out to the launcher never auto-closes emulators anymore
+        assertFalse(
             ShizukuClosePolicy.shouldScheduleReturnAutoClose(
                 activeSession = sampleSession,
                 externalAppOnSecondaryPackage = null,
@@ -160,8 +161,6 @@ class ShizukuIntegrationTest {
                 prefs = prefs
             )
         )
-
-        // Emulator intentionally launched on bottom screen -> never auto-close
         assertFalse(
             ShizukuClosePolicy.shouldScheduleReturnAutoClose(
                 activeSession = sampleSession.copy(launchedOnBottomScreen = true),
@@ -170,8 +169,6 @@ class ShizukuIntegrationTest {
                 prefs = prefs
             )
         )
-
-        // Emulator reported active on secondary display -> never auto-close
         assertFalse(
             ShizukuClosePolicy.shouldScheduleReturnAutoClose(
                 activeSession = sampleSession,
@@ -180,8 +177,6 @@ class ShizukuIntegrationTest {
                 prefs = prefs
             )
         )
-
-        // Already dead process -> do not show pointless countdown
         assertFalse(
             ShizukuClosePolicy.shouldScheduleReturnAutoClose(
                 activeSession = sampleSession.copy(verifiedAlive = false),
@@ -190,6 +185,82 @@ class ShizukuIntegrationTest {
                 prefs = prefs
             )
         )
+    }
+
+    @Test
+    fun evaluateGameSwitchResumesSameGamePromptsOnSwitchAndProtectsScreen2() {
+        val prefs = LauncherPreferences(
+            shizukuEnabled = true,
+            shizukuCloseOnGameSwitch = true
+        )
+        val runningSnes = sampleSession.copy(gameId = "game_super_metroid")
+
+        // 1. Clicking the exact same running game resumes immediately without prompting
+        val sameGameDecision = ShizukuClosePolicy.evaluateGameSwitch(
+            activeSessions = listOf(runningSnes),
+            nextGameId = "game_super_metroid",
+            nextPackageName = runningSnes.packageName,
+            nextRomKey = runningSnes.romKey,
+            externalAppOnSecondaryPackage = null,
+            status = readyStatus,
+            prefs = prefs
+        )
+        assertTrue(sameGameDecision is EmulatorSwitchDecision.ResumeSameGame)
+
+        // 2. Switching to a different game on a different emulator prompts to close other emulators
+        val diffEmulatorDecision = ShizukuClosePolicy.evaluateGameSwitch(
+            activeSessions = listOf(runningSnes),
+            nextGameId = "game_wind_waker",
+            nextPackageName = "org.dolphinemu.dolphinemu",
+            nextRomKey = "/roms/gc/WindWaker.rvz",
+            externalAppOnSecondaryPackage = null,
+            status = readyStatus,
+            prefs = prefs
+        )
+        assertTrue(diffEmulatorDecision is EmulatorSwitchDecision.PromptUser)
+        val diffPrompt = diffEmulatorDecision as EmulatorSwitchDecision.PromptUser
+        assertFalse(diffPrompt.isSameEmulatorDifferentGame)
+        assertEquals(listOf(runningSnes), diffPrompt.sessionsToClose)
+
+        // 3. Switching to a different game on the SAME emulator prompts to restart emulator or continue anyway
+        val sameEmulatorDiffGame = ShizukuClosePolicy.evaluateGameSwitch(
+            activeSessions = listOf(runningSnes),
+            nextGameId = "game_chrono_trigger",
+            nextPackageName = runningSnes.packageName,
+            nextRomKey = "/roms/snes/ChronoTrigger.sfc",
+            externalAppOnSecondaryPackage = null,
+            status = readyStatus,
+            prefs = prefs
+        )
+        assertTrue(sameEmulatorDiffGame is EmulatorSwitchDecision.PromptUser)
+        val restartPrompt = sameEmulatorDiffGame as EmulatorSwitchDecision.PromptUser
+        assertTrue(restartPrompt.isSameEmulatorDifferentGame)
+        assertEquals(listOf(runningSnes), restartPrompt.sessionsToClose)
+
+        // 4. Emulators running on Screen 2 are NEVER included as closable targets
+        val screen2Session = runningSnes.copy(launchedOnBottomScreen = true)
+        val screen2Decision = ShizukuClosePolicy.evaluateGameSwitch(
+            activeSessions = listOf(screen2Session),
+            nextGameId = "game_wind_waker",
+            nextPackageName = "org.dolphinemu.dolphinemu",
+            nextRomKey = "/roms/gc/WindWaker.rvz",
+            externalAppOnSecondaryPackage = null,
+            status = readyStatus,
+            prefs = prefs
+        )
+        assertEquals(EmulatorSwitchDecision.LaunchDirectly, screen2Decision)
+
+        // 5. Without Shizuku active, different games launch directly with zero nagging
+        val noShizukuDecision = ShizukuClosePolicy.evaluateGameSwitch(
+            activeSessions = listOf(runningSnes),
+            nextGameId = "game_wind_waker",
+            nextPackageName = "org.dolphinemu.dolphinemu",
+            nextRomKey = "/roms/gc/WindWaker.rvz",
+            externalAppOnSecondaryPackage = null,
+            status = notInstalledStatus,
+            prefs = prefs
+        )
+        assertEquals(EmulatorSwitchDecision.LaunchDirectly, noShizukuDecision)
     }
 
     @Test

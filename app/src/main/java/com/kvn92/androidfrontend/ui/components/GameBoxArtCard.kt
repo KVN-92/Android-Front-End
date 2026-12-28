@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -99,9 +100,10 @@ internal object GameBoxArtZoomMath {
 }
 
 /**
- * Refined Physical Collector Case for the 5x4 Games Grid.
- * Uses locked page-color focus accents, unfocused edge-to-edge zoom-fill that smoothly zooms out
- * to full uncropped box art on hover/focus, and seamless two-stage progressive loading for RomM covers.
+ * Streamlined Box-Art Poster Card for the 4x3 Games Grid.
+ * Clean edge-to-edge cover art without case spines or excess corner clutter;
+ * always surfaces live states (RUNNING badge, active downloads, batch checkbox, SD offline),
+ * while revealing secondary metadata pips cleanly on focus.
  */
 @Composable
 fun GameBoxArtCard(
@@ -112,7 +114,7 @@ fun GameBoxArtCard(
     discCount: Int = 1,
     isBatchSelected: Boolean = false,
     showBatchCheckbox: Boolean = false,
-    artHeight: Dp = 118.dp,
+    artHeight: Dp = 148.dp,
     footerHeight: Dp = 44.dp,
     tileHeight: Dp = artHeight + footerHeight,
     hasRetroAchievements: Boolean = false,
@@ -120,6 +122,7 @@ fun GameBoxArtCard(
     consoleBadgeText: String? = null,
     downloadQueueItem: DownloadQueueItem? = null,
     isInstalledLocally: Boolean = false,
+    isRunning: Boolean = false,
     highResArtUrl: String? = null,
     allowHighResUpgrade: Boolean = false,
     isHighResPreCached: Boolean = false,
@@ -169,22 +172,16 @@ fun GameBoxArtCard(
             )
         )
     }
-    val topLipBrush = remember(theme.glassRimLight) {
-        Brush.horizontalGradient(
-            colors = listOf(
-                Color.Transparent,
-                theme.glassRimLight.copy(alpha = 0.60f),
-                Color.Transparent
-            )
-        )
-    }
-
     FocusFrame(
         focused = focused || isBatchSelected,
         onClick = onClick,
         modifier = modifier.hoverable(hoverInteractionSource),
-        cornerRadius = 8.dp,
-        accentColor = if (isBatchSelected) LauncherColors.StatusGreen else pageStyle.primaryAccent,
+        cornerRadius = 9.dp,
+        accentColor = when {
+            isBatchSelected -> LauncherColors.StatusGreen
+            isRunning -> LauncherColors.StatusGreen
+            else -> pageStyle.primaryAccent
+        },
         surfaceColor = theme.surface
     ) {
         Box(
@@ -323,54 +320,47 @@ fun GameBoxArtCard(
                 }
             }
 
-            // Physical case spine / top cartridge lip highlight (softened during edge-to-edge zoom)
-            if (mediaFormat == ConsoleMediaFormat.OPTICAL_DISC) {
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .fillMaxHeight()
-                        .graphicsLayer { alpha = 1f - zoomFractionState.value * 0.65f }
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .width(2.5.dp)
-                            .fillMaxHeight()
-                            .background(Color.White.copy(alpha = 0.14f))
-                    )
-                    Box(
-                        modifier = Modifier
-                            .width(1.dp)
-                            .fillMaxHeight()
-                            .background(Color.Black.copy(alpha = 0.48f))
-                    )
-                }
-            } else {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .height(1.5.dp)
-                        .graphicsLayer { alpha = 1f - zoomFractionState.value * 0.65f }
-                        .background(topLipBrush)
-                )
-            }
-
-            // Subtle inner collector case bevel
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .border(0.75.dp, theme.glassRimLight.copy(alpha = 0.38f), RoundedCornerShape(8.dp))
-            )
-
-            // Corner 1 — Top-Left: Download status, On Device check, SD Offline, or Cloud pip
+            // Top-Left — Live essential states only (RUNNING, active download, SD offline; secondary icons on focus)
             when {
+                isRunning -> {
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(5.dp)
+                            .clip(ConsolePlateShapes.Badge)
+                            .background(Color(0xE0071710))
+                            .border(1.dp, LauncherColors.StatusGreen.copy(alpha = 0.90f), ConsolePlateShapes.Badge)
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                            .testTag("game_running_badge_${game.id}"),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(LauncherColors.StatusGreen)
+                        )
+                        Text(
+                            text = "RUNNING",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = CollectorHudMonoFontFamily,
+                                fontSize = 8.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 0.5.sp
+                            ),
+                            color = LauncherColors.StatusGreen,
+                            maxLines = 1
+                        )
+                    }
+                }
                 downloadQueueItem?.status == DownloadQueueStatus.DOWNLOADING -> {
                     CornerTextBadge(
                         text = "${(downloadQueueItem.progressFraction * 100).toInt()}%",
                         tint = LauncherColors.FocusCyan,
                         modifier = Modifier
                             .align(Alignment.TopStart)
-                            .padding(3.5.dp)
+                            .padding(5.dp)
                     )
                 }
                 downloadQueueItem?.status == DownloadQueueStatus.QUEUED -> {
@@ -379,7 +369,7 @@ fun GameBoxArtCard(
                         tint = LauncherColors.FocusCyan,
                         modifier = Modifier
                             .align(Alignment.TopStart)
-                            .padding(3.5.dp)
+                            .padding(5.dp)
                     )
                 }
                 downloadQueueItem?.status == DownloadQueueStatus.PAUSED -> {
@@ -388,7 +378,7 @@ fun GameBoxArtCard(
                         tint = LauncherColors.AccentAmber,
                         modifier = Modifier
                             .align(Alignment.TopStart)
-                            .padding(3.5.dp)
+                            .padding(5.dp)
                     )
                 }
                 downloadQueueItem?.status == DownloadQueueStatus.FAILED -> {
@@ -397,38 +387,48 @@ fun GameBoxArtCard(
                         tint = LauncherColors.AccentAmber,
                         modifier = Modifier
                             .align(Alignment.TopStart)
-                            .padding(3.5.dp)
+                            .padding(5.dp)
                     )
                 }
-                isInstalledLocally || downloadQueueItem?.status == DownloadQueueStatus.COMPLETED -> {
+                game.isStorageOffline -> {
+                    CornerIconPip(
+                        icon = Icons.Rounded.Storage,
+                        contentDescription = "SD Offline",
+                        tint = LauncherColors.AccentAmber,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(5.dp)
+                    )
+                }
+                isHighlighted && (isInstalledLocally || downloadQueueItem?.status == DownloadQueueStatus.COMPLETED) -> {
                     CornerIconPip(
                         icon = Icons.Rounded.Check,
                         contentDescription = "On Device",
                         tint = LauncherColors.StatusGreen,
                         modifier = Modifier
                             .align(Alignment.TopStart)
-                            .padding(3.5.dp)
+                            .padding(5.dp)
                     )
                 }
-                game.isStorageOffline || isCloud -> {
+                isHighlighted && isCloud -> {
                     CornerIconPip(
-                        icon = if (game.isStorageOffline) Icons.Rounded.Storage else Icons.Rounded.CloudDownload,
-                        contentDescription = if (game.isStorageOffline) "SD Offline" else "Cloud ROM",
-                        tint = if (game.isStorageOffline) LauncherColors.AccentAmber else LauncherColors.FocusCyan,
+                        icon = Icons.Rounded.CloudDownload,
+                        contentDescription = "Cloud ROM",
+                        tint = LauncherColors.FocusCyan,
                         modifier = Modifier
                             .align(Alignment.TopStart)
-                            .padding(3.5.dp)
+                            .padding(5.dp)
                     )
                 }
             }
 
-            // Corner 2 — Top-Right: Favorite star or Batch checkbox
+            // Top-Right — Batch checkbox (always when in batch mode) or Favorite star (on focus)
             if (showBatchCheckbox) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(3.5.dp)
-                        .size(17.dp)
+                        .padding(5.dp)
+                        .size(18.dp)
                         .clip(ConsolePlateShapes.Badge)
                         .background(if (isBatchSelected) LauncherColors.StatusGreen else Color.Black.copy(alpha = 0.72f))
                         .border(1.dp, if (isBatchSelected) LauncherColors.StatusGreen else theme.glassBorder, ConsolePlateShapes.Badge),
@@ -443,23 +443,23 @@ fun GameBoxArtCard(
                         )
                     }
                 }
-            } else if (game.isFavorite) {
+            } else if (isHighlighted && game.isFavorite) {
                 CornerIconPip(
                     icon = Icons.Rounded.Star,
                     contentDescription = "Favorite",
                     tint = LauncherColors.AccentAmber,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(3.5.dp)
+                        .padding(5.dp)
                 )
             }
 
-            // Corner 3 — Bottom-Left: Multi-disc stack pip and optional multi-console tag
-            if (discCount >= 2 || !consoleBadgeText.isNullOrBlank()) {
+            // Bottom-Left — Console monogram (only on multi-console views when focused) & multi-disc pip (on focus)
+            if (isHighlighted && (discCount >= 2 || !consoleBadgeText.isNullOrBlank())) {
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
-                        .padding(3.5.dp),
+                        .padding(5.dp),
                     horizontalArrangement = Arrangement.spacedBy(3.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -469,12 +469,12 @@ fun GameBoxArtCard(
                                 .clip(ConsolePlateShapes.Badge)
                                 .background(Color.Black.copy(alpha = 0.80f))
                                 .border(0.75.dp, consoleStyle.primaryAccent.copy(alpha = 0.72f), ConsolePlateShapes.Badge)
-                                .padding(horizontal = 3.5.dp, vertical = 1.dp)
+                                .padding(horizontal = 4.dp, vertical = 1.5.dp)
                         ) {
                             Text(
                                 text = consoleBadgeText,
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 7.5.sp,
+                                    fontSize = 8.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     letterSpacing = 0.3.sp
                                 ),
@@ -489,7 +489,7 @@ fun GameBoxArtCard(
                                 .clip(ConsolePlateShapes.Badge)
                                 .background(Color.Black.copy(alpha = 0.74f))
                                 .border(0.75.dp, consoleStyle.primaryAccent.copy(alpha = 0.65f), ConsolePlateShapes.Badge)
-                                .padding(horizontal = 3.5.dp, vertical = 1.dp),
+                                .padding(horizontal = 4.dp, vertical = 1.5.dp),
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -501,7 +501,7 @@ fun GameBoxArtCard(
                             )
                             Text(
                                 text = "$discCount",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 7.5.sp, fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, fontWeight = FontWeight.Bold),
                                 color = consoleStyle.primaryAccent,
                                 maxLines = 1
                             )
@@ -510,37 +510,39 @@ fun GameBoxArtCard(
                 }
             }
 
-            // Corner 4 — Bottom-Right: Compact RA Verification / Trophy pip
-            when {
-                raVerificationStatus == RaHashVerificationStatus.VERIFIED -> {
-                    CornerIconPip(
-                        icon = Icons.Rounded.Verified,
-                        contentDescription = "RA Verified ROM",
-                        tint = LauncherColors.StatusGreen,
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(3.5.dp)
-                    )
-                }
-                raVerificationStatus == RaHashVerificationStatus.MISMATCH -> {
-                    CornerIconPip(
-                        icon = Icons.Rounded.WarningAmber,
-                        contentDescription = "ROM Hash Mismatch",
-                        tint = LauncherColors.AccentAmber,
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(3.5.dp)
-                    )
-                }
-                hasRetroAchievements || raVerificationStatus == RaHashVerificationStatus.SET_MATCHED_BY_TITLE -> {
-                    CornerIconPip(
-                        icon = Icons.Rounded.EmojiEvents,
-                        contentDescription = "RetroAchievements",
-                        tint = LauncherColors.AccentAmber,
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(3.5.dp)
-                    )
+            // Bottom-Right — Compact RA Verification / Trophy pip (revealed cleanly on focus)
+            if (isHighlighted) {
+                when {
+                    raVerificationStatus == RaHashVerificationStatus.VERIFIED -> {
+                        CornerIconPip(
+                            icon = Icons.Rounded.Verified,
+                            contentDescription = "RA Verified ROM",
+                            tint = LauncherColors.StatusGreen,
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(5.dp)
+                        )
+                    }
+                    raVerificationStatus == RaHashVerificationStatus.MISMATCH -> {
+                        CornerIconPip(
+                            icon = Icons.Rounded.WarningAmber,
+                            contentDescription = "ROM Hash Mismatch",
+                            tint = LauncherColors.AccentAmber,
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(5.dp)
+                        )
+                    }
+                    hasRetroAchievements || raVerificationStatus == RaHashVerificationStatus.SET_MATCHED_BY_TITLE -> {
+                        CornerIconPip(
+                            icon = Icons.Rounded.EmojiEvents,
+                            contentDescription = "RetroAchievements",
+                            tint = LauncherColors.AccentAmber,
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(5.dp)
+                        )
+                    }
                 }
             }
             if (downloadQueueItem?.status == DownloadQueueStatus.DOWNLOADING) {

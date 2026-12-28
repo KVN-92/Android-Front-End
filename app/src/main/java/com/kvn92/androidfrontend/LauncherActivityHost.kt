@@ -225,6 +225,9 @@ fun BoundPrimarySurface(
             onNonRaWarningPlayAnyway = container.libraryViewModel::confirmPlayAnywayNonRa,
             onNonRaWarningToggleSkip = container.libraryViewModel::toggleNonRaWarningSkipForGame,
             onNonRaWarningCancel = container.libraryViewModel::dismissNonRaLaunchWarning,
+            onRunningSwitchCloseAndPlay = container.libraryViewModel::confirmCloseAndPlayRunningSwitch,
+            onRunningSwitchKeepRunning = container.libraryViewModel::confirmKeepRunningAndPlaySwitch,
+            onRunningSwitchCancel = container.libraryViewModel::dismissRunningSwitchPrompt,
             onCloseRunningEmulator = container.libraryViewModel::closeRunningEmulatorFromMenu
         )
     }
@@ -274,6 +277,7 @@ fun BoundPrimarySurface(
             onOpenSettings = container.retroAchievementsViewModel::openSettings,
             onLoginFocusSlotChange = container.retroAchievementsViewModel::setLoginFocusSlot,
             onOpenGameChecklist = container.retroAchievementsViewModel::openGameChecklistAt,
+            onOpenRecentUnlock = container.retroAchievementsViewModel::openRecentUnlockAt,
             onCloseGameChecklist = container.retroAchievementsViewModel::closeGameChecklist,
             onSelectTab = container.retroAchievementsViewModel::selectTab,
             onSelectChecklistFilter = container.retroAchievementsViewModel::setChecklistFilter,

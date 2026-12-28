@@ -72,14 +72,14 @@ class UiPolishAndBladeTest {
     }
 
     @Test
-    fun gamesGridLayoutMath_fitsExactly5x4AndPaginatesByTwenty() {
-        val spacing = 6f
+    fun gamesGridLayoutMath_fitsExactly4x3AndPaginatesByTwelve() {
+        val spacing = 8f
         val padding = 4f
         val viewports = listOf(360f, 480f, 720f)
 
-        assertEquals(5, GamesGridLayoutMath.COLUMNS)
-        assertEquals(4, GamesGridLayoutMath.VISIBLE_ROWS)
-        assertEquals(20, GamesGridLayoutMath.ITEMS_PER_PAGE)
+        assertEquals(4, GamesGridLayoutMath.COLUMNS)
+        assertEquals(3, GamesGridLayoutMath.VISIBLE_ROWS)
+        assertEquals(12, GamesGridLayoutMath.ITEMS_PER_PAGE)
 
         for (height in viewports) {
             val metrics = GamesGridLayoutMath.computeMetrics(
@@ -87,8 +87,8 @@ class UiPolishAndBladeTest {
                 spacingDp = spacing,
                 innerPaddingDp = padding
             )
-            assertEquals(5, metrics.columns)
-            assertEquals(4, metrics.visibleRows)
+            assertEquals(4, metrics.columns)
+            assertEquals(3, metrics.visibleRows)
             val totalUsedHeight =
                 metrics.tileHeightDp * metrics.visibleRows +
                     spacing * (metrics.visibleRows - 1) +
@@ -98,11 +98,11 @@ class UiPolishAndBladeTest {
         }
 
         assertEquals(1, GamesGridLayoutMath.pageCount(0))
-        assertEquals(1, GamesGridLayoutMath.pageCount(20))
-        assertEquals(2, GamesGridLayoutMath.pageCount(21))
-        assertEquals(0, GamesGridLayoutMath.pageForIndex(19))
-        assertEquals(1, GamesGridLayoutMath.pageForIndex(20))
-        assertEquals(20, GamesGridLayoutMath.pageStartIndex(1))
+        assertEquals(1, GamesGridLayoutMath.pageCount(12))
+        assertEquals(2, GamesGridLayoutMath.pageCount(13))
+        assertEquals(0, GamesGridLayoutMath.pageForIndex(11))
+        assertEquals(1, GamesGridLayoutMath.pageForIndex(12))
+        assertEquals(12, GamesGridLayoutMath.pageStartIndex(1))
     }
 
     @Test

@@ -98,6 +98,7 @@ fun RetroAchievementsScreen(
     onLoginFocusSlotChange: (ServiceLoginFocusSlot) -> Unit = {},
     onSelectTab: (TrophyRoomTab) -> Unit = {},
     onOpenGameChecklist: (Int) -> Unit = {},
+    onOpenRecentUnlock: (Int) -> Unit = {},
     onCloseGameChecklist: () -> Unit = {},
     onSelectChecklistFilter: (CompanionTrophyFilter) -> Unit = {},
     onTogglePinAchievement: (raGameId: String, achievementId: String) -> Unit = { _, _ -> },
@@ -182,6 +183,7 @@ fun RetroAchievementsScreen(
                 onOpenSettings = onOpenSettings,
                 onSelectTab = onSelectTab,
                 onOpenGameChecklist = onOpenGameChecklist,
+                onOpenRecentUnlock = onOpenRecentUnlock,
                 onPlayLocalGame = onPlayLocalGame
             )
         }
@@ -196,13 +198,15 @@ private fun RetroAchievementsTrophyRoomPage(
     onOpenSettings: () -> Unit,
     onSelectTab: (TrophyRoomTab) -> Unit,
     onOpenGameChecklist: (Int) -> Unit,
+    onOpenRecentUnlock: (Int) -> Unit,
     onPlayLocalGame: (String) -> Unit
 ) {
     val accent = LocalPlatformStyle.current.primaryAccent
     val theme = LocalConsoleTheme.current
     val listState = rememberLazyListState()
     val feed = uiState.profileFeed
-    val focusedRowIndex = (uiState.focusedIndex / 2) + 1
+    val isRecentUnlocksTab = uiState.selectedTab == TrophyRoomTab.RECENT_UNLOCKS
+    val focusedRowIndex = if (isRecentUnlocksTab) uiState.focusedIndex else (uiState.focusedIndex / 2)
     KeepListItemVisible(state = listState, focusedIndex = focusedRowIndex)
 
     Column(
@@ -211,52 +215,146 @@ private fun RetroAchievementsTrophyRoomPage(
             .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        StylizedPageTitle(
-            title = "Trophy Room",
-            accentColor = accent,
-            trailing = {
-                if (uiState.isConfigured) {
-                    Row(
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .clip(ConsolePlateShapes.Control)
-                            .background(accent.copy(alpha = 0.20f))
-                            .border(1.dp, accent.copy(alpha = 0.7f), ConsolePlateShapes.Control)
-                            .consoleClickable(onClick = onRefreshClick)
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                            .testTag("ra_refresh_profile_button"),
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (uiState.isRefreshing) {
-                            ConsolePulsingLoader(accentColor = accent, compact = true)
-                        } else {
-                            Icon(Icons.Rounded.Refresh, contentDescription = "Refresh profile", tint = accent, modifier = Modifier.size(14.dp))
+        // Compact single-row Trophy Room header combining title, username, key stats & refresh
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(
+                    Brush.horizontalGradient(
+                        colors = listOf(
+                            LauncherColors.AccentAmber.copy(alpha = 0.14f),
+                            theme.glassSurfaceStrong
+                        )
+                    )
+                )
+                .border(1.dp, theme.glassBorder, RoundedCornerShape(12.dp))
+                .padding(horizontal = 12.dp, vertical = 7.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(LauncherColors.AccentAmber.copy(alpha = 0.20f))
+                    .border(1.dp, LauncherColors.AccentAmber.copy(alpha = 0.50f), RoundedCornerShape(9.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.EmojiEvents,
+                    contentDescription = null,
+                    tint = LauncherColors.AccentAmber,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(1.dp)
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = feed?.username?.takeIf { it.isNotBlank() } ?: "Trophy Room",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontFamily = CollectorDisplayFontFamily,
+                            fontWeight = FontWeight.ExtraBold
+                        ),
+                        color = LauncherColors.TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (feed != null) {
+                        RaSmallPill(text = "HC", color = LauncherColors.AccentAmber)
+                        if (feed.isFromCache) {
+                            RaSmallPill(text = "CACHED", color = LauncherColors.FocusCyan)
                         }
-                        Text(
-                            text = if (uiState.isRefreshing) "Refreshing..." else "Refresh",
-                            style = MaterialTheme.typography.labelSmall,
+                    }
+                }
+                val subtitle = feed?.motto?.takeIf { it.isNotBlank() } ?: "RetroAchievements Trophy Room"
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = LauncherColors.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            if (feed != null) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CompactStatPill(
+                        value = "${feed.totalPoints}",
+                        label = "HC PTS",
+                        color = LauncherColors.AccentAmber
+                    )
+                    feed.rank?.let { rank ->
+                        CompactStatPill(
+                            value = "#$rank",
+                            label = "RANK",
                             color = LauncherColors.TextPrimary
                         )
                     }
-                } else {
-                    Row(
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .clip(ConsolePlateShapes.Control)
-                            .background(accent.copy(alpha = 0.22f))
-                            .border(1.dp, accent, ConsolePlateShapes.Control)
-                            .consoleClickable(onClick = onOpenSettings)
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Rounded.Settings, contentDescription = "Sign In", tint = accent, modifier = Modifier.size(14.dp))
-                        Text("Sign In", style = MaterialTheme.typography.labelSmall, color = LauncherColors.TextPrimary)
-                    }
+                    CompactStatPill(
+                        value = "${feed.masteredGameCount}",
+                        label = "MASTERED",
+                        color = if (feed.masteredGameCount > 0) LauncherColors.AccentAmber else LauncherColors.TextSecondary
+                    )
                 }
             }
-        )
+
+            if (uiState.isConfigured) {
+                Row(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(ConsolePlateShapes.Control)
+                        .background(accent.copy(alpha = 0.20f))
+                        .border(1.dp, accent.copy(alpha = 0.70f), ConsolePlateShapes.Control)
+                        .consoleClickable(onClick = onRefreshClick)
+                        .padding(horizontal = 11.dp, vertical = 6.dp)
+                        .testTag("ra_refresh_profile_button"),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (uiState.isRefreshing) {
+                        ConsolePulsingLoader(accentColor = accent, compact = true)
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "Refresh profile",
+                            tint = accent,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                    Text(
+                        text = if (uiState.isRefreshing) "Syncing" else "Refresh",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = LauncherColors.TextPrimary
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(ConsolePlateShapes.Control)
+                        .background(accent.copy(alpha = 0.22f))
+                        .border(1.dp, accent, ConsolePlateShapes.Control)
+                        .consoleClickable(onClick = onOpenSettings)
+                        .padding(horizontal = 11.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Rounded.Settings, contentDescription = "Sign In", tint = accent, modifier = Modifier.size(14.dp))
+                    Text("Sign In", style = MaterialTheme.typography.labelSmall, color = LauncherColors.TextPrimary)
+                }
+            }
+        }
 
         if (feed == null) {
             Box(
@@ -270,107 +368,7 @@ private fun RetroAchievementsTrophyRoomPage(
                 )
             }
         } else {
-            // Hardcore-First Player Mastery Banner
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(13.dp))
-                    .background(
-                        Brush.horizontalGradient(
-                            colors = listOf(
-                                LauncherColors.AccentAmber.copy(alpha = 0.16f),
-                                theme.glassSurfaceStrong
-                            )
-                        )
-                    )
-                    .border(1.dp, LauncherColors.AccentAmber.copy(alpha = 0.45f), RoundedCornerShape(13.dp))
-                    .padding(horizontal = 14.dp, vertical = 9.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(LauncherColors.AccentAmber.copy(alpha = 0.22f))
-                            .border(1.dp, LauncherColors.AccentAmber.copy(alpha = 0.55f), RoundedCornerShape(10.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Icons.Rounded.EmojiEvents, contentDescription = null, tint = LauncherColors.AccentAmber, modifier = Modifier.size(21.dp))
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(feed.username, style = MaterialTheme.typography.titleMedium)
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(5.dp))
-                                    .background(LauncherColors.AccentAmber.copy(alpha = 0.18f))
-                                    .padding(horizontal = 5.dp, vertical = 1.dp)
-                            ) {
-                                Text(
-                                    text = "HARDCORE",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontFamily = CollectorHudMonoFontFamily,
-                                        fontSize = 8.5.sp,
-                                        fontWeight = FontWeight.ExtraBold
-                                    ),
-                                    color = LauncherColors.AccentAmber
-                                )
-                            }
-                            if (feed.isFromCache) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(5.dp))
-                                        .background(LauncherColors.FocusCyan.copy(alpha = 0.16f))
-                                        .padding(horizontal = 5.dp, vertical = 1.dp)
-                                ) {
-                                    Text(
-                                        text = "CACHED",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontFamily = CollectorHudMonoFontFamily,
-                                            fontSize = 8.5.sp
-                                        ),
-                                        color = LauncherColors.FocusCyan
-                                    )
-                                }
-                            }
-                        }
-                        if (feed.motto.isNotBlank()) {
-                            Text(
-                                text = feed.motto,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = LauncherColors.TextSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TrophyBannerStat(value = "${feed.totalPoints}", label = "HC PTS", color = LauncherColors.AccentAmber)
-                    feed.rank?.let { rank ->
-                        TrophyBannerStat(value = "#$rank", label = "RANK", color = LauncherColors.TextPrimary)
-                    }
-                    TrophyBannerStat(
-                        value = "${feed.masteredGameCount}",
-                        label = "MASTERED",
-                        color = if (feed.masteredGameCount > 0) LauncherColors.AccentAmber else LauncherColors.TextSecondary
-                    )
-                }
-            }
-
-            // Trophy Room Tabs: Recent | In Progress | Closest to Mastery | Mastered
+            // Trophy Room Tabs: Recent | In Progress | Closest to Mastery | Mastered | Recent Unlocks
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -385,16 +383,16 @@ private fun RetroAchievementsTrophyRoomPage(
                     items(TrophyRoomTab.entries, key = { it.name }) { tab ->
                         val active = tab == uiState.selectedTab
                         val count = uiState.tabCounts[tab] ?: 0
-                        val tabColor = if (tab == TrophyRoomTab.MASTERED || tab == TrophyRoomTab.CLOSEST_TO_MASTERY) {
-                            LauncherColors.AccentAmber
-                        } else {
-                            accent
+                        val tabColor = when (tab) {
+                            TrophyRoomTab.MASTERED,
+                            TrophyRoomTab.CLOSEST_TO_MASTERY -> LauncherColors.AccentAmber
+                            else -> accent
                         }
                         val activeText = if (tabColor.luminance() > 0.45f) Color(0xFF0A0D12) else Color.White
                         Row(
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
-                                .heightIn(min = 38.dp)
+                                .heightIn(min = 36.dp)
                                 .clip(RoundedCornerShape(9.dp))
                                 .background(if (active) tabColor else theme.glassSurface)
                                 .border(
@@ -403,19 +401,29 @@ private fun RetroAchievementsTrophyRoomPage(
                                     shape = RoundedCornerShape(9.dp)
                                 )
                                 .consoleClickable { onSelectTab(tab) }
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                                .padding(horizontal = 11.dp, vertical = 5.dp)
                                 .testTag("ra_tab_${tab.name.lowercase()}"),
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "${tab.label} ($count)",
+                                text = tab.label,
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontFamily = CollectorDisplayFontFamily,
-                                    fontSize = 12.sp,
+                                    fontSize = 11.5.sp,
                                     fontWeight = if (active) FontWeight.ExtraBold else FontWeight.SemiBold
                                 ),
                                 color = if (active) activeText else LauncherColors.TextSecondary,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = "$count",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = CollectorHudMonoFontFamily,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = if (active) activeText.copy(alpha = 0.85f) else LauncherColors.TextMuted,
                                 maxLines = 1
                             )
                         }
@@ -437,9 +445,107 @@ private fun RetroAchievementsTrophyRoomPage(
                         bottom = if (showFloatingPrompts) 52.dp else 28.dp,
                         end = 14.dp
                     ),
-                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (uiState.displayedGames.isEmpty()) {
+                    if (isRecentUnlocksTab) {
+                        if (feed.recentAchievements.isEmpty()) {
+                            item(key = "ra_empty_recent_unlocks") {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 32.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "No recent achievement unlocks yet.",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = LauncherColors.TextMuted
+                                    )
+                                }
+                            }
+                        } else {
+                            itemsIndexed(
+                                items = feed.recentAchievements,
+                                key = { idx, ach -> "ra_unlock_${idx}_${ach.title}_${ach.gameTitle}" }
+                            ) { idx, ach ->
+                                val unlockAccent = if (ach.isHardcore) LauncherColors.AccentAmber else accent
+                                FocusFrame(
+                                    focused = idx == uiState.focusedIndex,
+                                    onClick = { onOpenRecentUnlock(idx) },
+                                    cornerRadius = 11.dp,
+                                    accentColor = unlockAccent,
+                                    surfaceColor = theme.glassSurface,
+                                    focusedScale = 1.01f,
+                                    modifier = Modifier.testTag("ra_recent_unlock_$idx")
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(unlockAccent.copy(alpha = 0.16f))
+                                                .border(1.dp, unlockAccent.copy(alpha = 0.42f), RoundedCornerShape(8.dp)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.EmojiEvents,
+                                                contentDescription = null,
+                                                tint = unlockAccent,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
+                                            Text(
+                                                text = ach.title,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = LauncherColors.TextPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = buildString {
+                                                    append(ach.gameTitle)
+                                                    if (ach.dateAwarded.isNotBlank()) {
+                                                        append(" • ")
+                                                        append(ach.dateAwarded.take(10))
+                                                    }
+                                                },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = LauncherColors.TextSecondary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(ConsolePlateShapes.Chip)
+                                                .background(unlockAccent.copy(alpha = 0.16f))
+                                                .border(1.dp, unlockAccent.copy(alpha = 0.50f), ConsolePlateShapes.Chip)
+                                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                        ) {
+                                            Text(
+                                                text = "+${ach.points} pts" + if (ach.isHardcore) " HC" else "",
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontFamily = CollectorHudMonoFontFamily,
+                                                    fontWeight = FontWeight.Bold
+                                                ),
+                                                color = unlockAccent
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else if (uiState.displayedGames.isEmpty()) {
                         item(key = "ra_empty_tab") {
                             Box(
                                 modifier = Modifier
@@ -453,6 +559,7 @@ private fun RetroAchievementsTrophyRoomPage(
                                         TrophyRoomTab.MASTERED -> "No Hardcore Mastered games yet — you've got this!"
                                         TrophyRoomTab.IN_PROGRESS -> "No games currently in progress."
                                         TrophyRoomTab.RECENT -> "No recently played RetroAchievements games found."
+                                        TrophyRoomTab.RECENT_UNLOCKS -> "No recent achievement unlocks yet."
                                     },
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = LauncherColors.TextMuted
@@ -460,27 +567,11 @@ private fun RetroAchievementsTrophyRoomPage(
                             }
                         }
                     } else {
-                        item(key = "ra_games_hdr") {
-                            Text(
-                                text = when (uiState.selectedTab) {
-                                    TrophyRoomTab.CLOSEST_TO_MASTERY -> "CLOSEST TO MASTERY — HIGHEST HARDCORE % FIRST"
-                                    TrophyRoomTab.MASTERED -> "HARDCORE MASTERED BADGES"
-                                    TrophyRoomTab.IN_PROGRESS -> "IN PROGRESS — SELECT FOR NEXT UP CHECKLIST"
-                                    TrophyRoomTab.RECENT -> "RECENTLY PLAYED — SELECT FOR CHECKLIST  •  X PLAY"
-                                },
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = CollectorHudMonoFontFamily,
-                                    fontSize = 10.sp
-                                ),
-                                color = accent,
-                                modifier = Modifier.padding(start = 2.dp, top = 2.dp)
-                            )
-                        }
                         val gameRows = uiState.displayedGames.chunked(2)
                         itemsIndexed(gameRows, key = { rIdx, _ -> "ra_row_${uiState.selectedTab.name}_$rIdx" }) { rowIdx, pair ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(9.dp)
                             ) {
                                 pair.forEachIndexed { colIdx, game ->
                                     val absoluteIdx = rowIdx * 2 + colIdx
@@ -502,72 +593,6 @@ private fun RetroAchievementsTrophyRoomPage(
                             }
                         }
                     }
-
-                    if (uiState.selectedTab == TrophyRoomTab.RECENT && feed.recentAchievements.isNotEmpty()) {
-                        item(key = "ra_recent_ach_hdr") {
-                            Text(
-                                text = "RECENT UNLOCKS",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = CollectorHudMonoFontFamily,
-                                    fontSize = 10.sp
-                                ),
-                                color = accent,
-                                modifier = Modifier.padding(start = 2.dp, top = 6.dp)
-                            )
-                        }
-                        itemsIndexed(feed.recentAchievements) { _, ach ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(theme.glassSurface)
-                                    .border(1.dp, theme.glassBorder, RoundedCornerShape(10.dp))
-                                    .padding(horizontal = 11.dp, vertical = 7.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(28.dp)
-                                        .clip(RoundedCornerShape(7.dp))
-                                        .background(
-                                            (if (ach.isHardcore) LauncherColors.AccentAmber else accent).copy(alpha = 0.16f)
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.EmojiEvents,
-                                        contentDescription = null,
-                                        tint = if (ach.isHardcore) LauncherColors.AccentAmber else accent,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                                    Text(
-                                        text = ach.title,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = ach.gameTitle,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = LauncherColors.TextSecondary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                Text(
-                                    text = "+${ach.points} pts" + if (ach.isHardcore) " HC" else "",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontFamily = CollectorHudMonoFontFamily,
-                                        fontWeight = FontWeight.Bold
-                                    ),
-                                    color = if (ach.isHardcore) LauncherColors.AccentAmber else accent
-                                )
-                            }
-                        }
-                    }
                 }
                 ConsoleLazyColumnScrollbar(
                     state = listState,
@@ -581,23 +606,35 @@ private fun RetroAchievementsTrophyRoomPage(
 }
 
 @Composable
-private fun TrophyBannerStat(
+private fun CompactStatPill(
     value: String,
     label: String,
     color: Color
 ) {
-    Column(horizontalAlignment = Alignment.End) {
+    val theme = LocalConsoleTheme.current
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(theme.backgroundElevated.copy(alpha = 0.72f))
+            .border(1.dp, theme.glassBorder, RoundedCornerShape(8.dp))
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         Text(
             text = value,
-            style = MaterialTheme.typography.titleMedium.copy(
+            style = MaterialTheme.typography.labelMedium.copy(
                 fontFamily = CollectorHudMonoFontFamily,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.ExtraBold
             ),
             color = color
         )
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp),
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = CollectorHudMonoFontFamily,
+                fontSize = 8.5.sp
+            ),
             color = LauncherColors.TextMuted
         )
     }
@@ -880,7 +917,7 @@ private fun RetroAchievementsChecklistPage(
             modifier = Modifier.fillMaxWidth()
         )
 
-        // Scrollable Hunter Filter Chips (Next Up, Pinned, Missable, Progression, Win, Locked, Hardcore, Unlocked, All)
+        // Trimmed Hunter Filter Chips (Next Up, Pinned, Missable, Unlocked, All) with counts
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -889,20 +926,24 @@ private fun RetroAchievementsChecklistPage(
             ControllerGlyph(button = "LB", tint = accent)
             LazyRow(
                 modifier = Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                items(CompanionTrophyFilter.entries, key = { it.name }) { filter ->
+                items(CompanionTrophyFilter.TROPHY_ROOM_FILTERS, key = { it.name }) { filter ->
                     val selected = filter == uiState.checklistFilter
                     val pillAccent = when (filter) {
                         CompanionTrophyFilter.MISSABLE -> LauncherColors.StatusRed
-                        CompanionTrophyFilter.PROGRESSION -> LauncherColors.FocusCyan
-                        CompanionTrophyFilter.WIN_CONDITION,
-                        CompanionTrophyFilter.HARDCORE,
                         CompanionTrophyFilter.PINNED -> LauncherColors.AccentAmber
                         else -> accent
                     }
-                    Box(
+                    val filterCount = checklist?.let {
+                        CompanionDeskResolver.filterAchievements(
+                            items = it.achievements,
+                            filter = filter,
+                            pinnedIds = pinnedIds
+                        ).size
+                    }
+                    Row(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .heightIn(min = 36.dp)
@@ -914,9 +955,10 @@ private fun RetroAchievementsChecklistPage(
                                 ConsolePlateShapes.Chip
                             )
                             .consoleClickable { onSelectFilter(filter) }
-                            .padding(horizontal = 11.dp, vertical = 6.dp)
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
                             .testTag("ra_filter_${filter.name.lowercase()}"),
-                        contentAlignment = Alignment.Center
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             text = filter.label,
@@ -926,6 +968,18 @@ private fun RetroAchievementsChecklistPage(
                             color = if (selected) LauncherColors.TextPrimary else LauncherColors.TextSecondary,
                             maxLines = 1
                         )
+                        if (filterCount != null) {
+                            Text(
+                                text = "$filterCount",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = CollectorHudMonoFontFamily,
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = if (selected) pillAccent else LauncherColors.TextMuted,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
             }
@@ -1018,7 +1072,13 @@ private fun ChecklistAchievementRow(
         else -> LauncherColors.TextMuted
     }
     val badgeUrl = CompanionDeskResolver.buildRaBadgeUrl(ach.badgeName, ach.isUnlocked)
-    val showGuideShortcut = hasGuide && (!ach.isHardcore || ach.type == RaAchievementType.MISSABLE)
+    val showGuideShortcut = hasGuide && focused && (!ach.isHardcore || ach.type == RaAchievementType.MISSABLE)
+    val primaryTag: Pair<String, Color>? = when {
+        ach.type == RaAchievementType.MISSABLE -> "MISSABLE" to LauncherColors.StatusRed
+        isPinned -> "PINNED" to LauncherColors.AccentAmber
+        ach.isSoftcoreOnly -> "SOFTCORE" to LauncherColors.FocusCyan
+        else -> null
+    }
 
     FocusFrame(
         focused = focused,
@@ -1031,13 +1091,13 @@ private fun ChecklistAchievementRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+                .padding(horizontal = 11.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(42.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(theme.backgroundElevated)
                     .border(1.dp, badgeAccent.copy(alpha = 0.55f), RoundedCornerShape(8.dp)),
@@ -1055,13 +1115,13 @@ private fun ChecklistAchievementRow(
                         imageVector = if (ach.isUnlocked) Icons.Rounded.EmojiEvents else Icons.Rounded.Lock,
                         contentDescription = null,
                         tint = badgeAccent,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(19.dp)
                     )
                 }
             }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
@@ -1072,17 +1132,8 @@ private fun ChecklistAchievementRow(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
-                    if (isPinned) {
-                        RaSmallPill(text = "PINNED", color = LauncherColors.AccentAmber)
-                    }
-                    when (ach.type) {
-                        RaAchievementType.MISSABLE -> RaSmallPill(text = "MISSABLE", color = LauncherColors.StatusRed)
-                        RaAchievementType.PROGRESSION -> RaSmallPill(text = "PROGRESSION", color = LauncherColors.FocusCyan)
-                        RaAchievementType.WIN_CONDITION -> RaSmallPill(text = "WIN", color = LauncherColors.AccentAmber)
-                        RaAchievementType.STANDARD -> Unit
-                    }
-                    if (ach.isSoftcoreOnly) {
-                        RaSmallPill(text = "SOFTCORE", color = LauncherColors.FocusCyan)
+                    if (primaryTag != null) {
+                        RaSmallPill(text = primaryTag.first, color = primaryTag.second)
                     }
                 }
                 Text(
@@ -1095,32 +1146,22 @@ private fun ChecklistAchievementRow(
             }
 
             if (showGuideShortcut) {
-                Row(
+                Box(
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .clip(RoundedCornerShape(8.dp))
                         .background(LauncherColors.FocusCyan.copy(alpha = 0.14f))
                         .border(1.dp, LauncherColors.FocusCyan.copy(alpha = 0.60f), RoundedCornerShape(8.dp))
                         .consoleClickable(onClick = onOpenGuide)
-                        .padding(horizontal = 8.dp, vertical = 5.dp)
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
                         .testTag("ra_open_guide_${ach.id}"),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.MenuBook,
                         contentDescription = "Open Guide",
                         tint = LauncherColors.FocusCyan,
-                        modifier = Modifier.size(13.dp)
-                    )
-                    Text(
-                        text = "Guide",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = CollectorDisplayFontFamily,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = LauncherColors.FocusCyan
+                        modifier = Modifier.size(15.dp)
                     )
                 }
             }
@@ -1131,7 +1172,7 @@ private fun ChecklistAchievementRow(
                     .minimumInteractiveComponentSize()
                     .clip(RoundedCornerShape(8.dp))
                     .background(
-                        if (isPinned) LauncherColors.AccentAmber.copy(alpha = 0.18f) else theme.surfaceVariant.copy(alpha = 0.65f)
+                        if (isPinned) LauncherColors.AccentAmber.copy(alpha = 0.18f) else theme.surfaceVariant.copy(alpha = 0.55f)
                     )
                     .border(
                         1.dp,
@@ -1151,7 +1192,7 @@ private fun ChecklistAchievementRow(
                 )
             }
 
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(
                     text = "${ach.points} pts",
                     style = MaterialTheme.typography.labelSmall.copy(
@@ -1162,15 +1203,15 @@ private fun ChecklistAchievementRow(
                 )
                 Text(
                     text = when {
-                        ach.isHardcore -> "HARDCORE"
-                        ach.isSoftcoreOnly -> "RE-EARN HC"
+                        ach.isHardcore -> "HC"
+                        ach.isSoftcoreOnly -> "RE-EARN"
                         else -> "LOCKED"
                     },
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = CollectorHudMonoFontFamily,
                         fontSize = 8.5.sp
                     ),
-                    color = badgeAccent.copy(alpha = 0.9f)
+                    color = badgeAccent.copy(alpha = 0.85f)
                 )
             }
         }

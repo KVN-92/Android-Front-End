@@ -302,9 +302,20 @@ class UiPass4HubsAndSettingsTest {
     }
 
     @Test
-    fun rommGridConstantsMatch5x4Storefront() {
-        assertEquals(5, RommViewModel.ROMM_COLUMNS)
-        assertEquals(20, RommViewModel.ROMM_ITEMS_PER_PAGE)
+    fun rommGridConstantsMatch4x3Storefront() {
+        assertEquals(4, RommViewModel.ROMM_COLUMNS)
+        assertEquals(12, RommViewModel.ROMM_ITEMS_PER_PAGE)
+        assertTrue(com.kvn92.androidfrontend.data.model.TrophyRoomTab.RECENT_UNLOCKS in com.kvn92.androidfrontend.data.model.TrophyRoomTab.entries)
+        assertEquals(
+            listOf(
+                com.kvn92.androidfrontend.data.model.CompanionTrophyFilter.NEXT_UP,
+                com.kvn92.androidfrontend.data.model.CompanionTrophyFilter.PINNED,
+                com.kvn92.androidfrontend.data.model.CompanionTrophyFilter.MISSABLE,
+                com.kvn92.androidfrontend.data.model.CompanionTrophyFilter.UNLOCKED,
+                com.kvn92.androidfrontend.data.model.CompanionTrophyFilter.ALL
+            ),
+            com.kvn92.androidfrontend.data.model.CompanionTrophyFilter.TROPHY_ROOM_FILTERS
+        )
     }
 
     @Test

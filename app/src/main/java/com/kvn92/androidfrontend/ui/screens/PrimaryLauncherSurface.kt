@@ -117,9 +117,9 @@ import com.kvn92.androidfrontend.ui.components.LeftBladeOverlay
 import com.kvn92.androidfrontend.ui.components.ManageCollectionDialog
 import com.kvn92.androidfrontend.ui.components.NonRaLaunchWarningDialog
 import com.kvn92.androidfrontend.ui.components.PermissionsSetupOverlay
+import com.kvn92.androidfrontend.ui.components.RunningEmulatorSwitchDialog
 import com.kvn92.androidfrontend.ui.components.SearchOverlayDialog
 import com.kvn92.androidfrontend.ui.components.ShizukuRebootReminderBanner
-import com.kvn92.androidfrontend.ui.components.ShizukuReturnGraceBanner
 import com.kvn92.androidfrontend.ui.components.WhatsNewDialog
 import com.kvn92.androidfrontend.ui.components.consoleClickable
 import kotlinx.coroutines.delay
@@ -291,6 +291,9 @@ class PrimaryGameModalActions(
     val onNonRaWarningPlayAnyway: () -> Unit = {},
     val onNonRaWarningToggleSkip: () -> Unit = {},
     val onNonRaWarningCancel: () -> Unit = {},
+    val onRunningSwitchCloseAndPlay: () -> Unit = {},
+    val onRunningSwitchKeepRunning: () -> Unit = {},
+    val onRunningSwitchCancel: () -> Unit = {},
     val onCloseRunningEmulator: () -> Unit = {}
 )
 
@@ -337,6 +340,7 @@ class PrimaryRaActions(
     val onOpenSettings: () -> Unit = {},
     val onLoginFocusSlotChange: (ServiceLoginFocusSlot) -> Unit = {},
     val onOpenGameChecklist: (Int) -> Unit = {},
+    val onOpenRecentUnlock: (Int) -> Unit = {},
     val onCloseGameChecklist: () -> Unit = {},
     val onSelectTab: (TrophyRoomTab) -> Unit = {},
     val onSelectChecklistFilter: (CompanionTrophyFilter) -> Unit = {},
@@ -529,6 +533,7 @@ fun PrimaryLauncherSurface(
         libraryUiState.showCreateCollectionDialog -> "newcol:${libraryUiState.createCollectionFocusedRow}:${libraryUiState.createCollectionPresetIndex}"
         libraryUiState.discPickerGame != null -> "disc:${libraryUiState.discPickerFocusedIndex}"
         libraryUiState.actionMenuGame != null -> "gdrawer:${libraryUiState.actionDrawerTab.name}:${libraryUiState.actionDrawerFocusedIndex}"
+        libraryUiState.runningEmulatorSwitchPrompt != null -> "switchprompt:${libraryUiState.runningEmulatorSwitchPrompt.focusedActionIndex}"
         libraryUiState.nonRaLaunchWarning != null -> "nonra:${libraryUiState.nonRaLaunchWarning.focusedActionIndex}"
         appsUiState.actionMenuApp != null -> "adrawer:${appsUiState.actionDrawerTab.name}:${appsUiState.actionMenuFocusedIndex}"
         isQuickPanelOpen -> "blade:${leftBladeTab.name}:${if (leftBladeTab == LeftBladeTab.PAGES) leftBladePageFocusedIndex else quickPanelFocusedIndex}"
@@ -648,7 +653,8 @@ fun PrimaryLauncherSurface(
     val theme = LocalConsoleTheme.current
     val reduceMotion = LocalReduceMotion.current
     val isRightDrawerOpen = libraryUiState.actionMenuGame != null || appsUiState.actionMenuApp != null
-    val isCenteredPopupOpen = libraryUiState.nonRaLaunchWarning != null ||
+    val isCenteredPopupOpen = libraryUiState.runningEmulatorSwitchPrompt != null ||
+        libraryUiState.nonRaLaunchWarning != null ||
         libraryUiState.launchError != null ||
         libraryUiState.discPickerGame != null ||
         libraryUiState.showCreateCollectionDialog ||
@@ -669,6 +675,7 @@ fun PrimaryLauncherSurface(
         (isSingleScreenMode && keyboardState.isOpen) ||
         libraryUiState.launchError != null ||
         libraryUiState.nonRaLaunchWarning != null ||
+        libraryUiState.runningEmulatorSwitchPrompt != null ||
         settingsUiState.hasOpenModal ||
         launchIgnition != null
     // Emulator Profiles is a full-screen workspace (not a popup), so it keeps the idle bottom button glyphs.
@@ -946,6 +953,7 @@ fun PrimaryLauncherSurface(
                             onLoginFocusSlotChange = raActions.onLoginFocusSlotChange,
                             onSelectTab = raActions.onSelectTab,
                             onOpenGameChecklist = raActions.onOpenGameChecklist,
+                            onOpenRecentUnlock = raActions.onOpenRecentUnlock,
                             onCloseGameChecklist = raActions.onCloseGameChecklist,
                             onSelectChecklistFilter = raActions.onSelectChecklistFilter,
                             onRefreshChecklist = raActions.onRefreshChecklist,
@@ -1288,6 +1296,15 @@ fun PrimaryLauncherSurface(
                 )
             }
 
+            libraryUiState.runningEmulatorSwitchPrompt?.let { switchState ->
+                RunningEmulatorSwitchDialog(
+                    state = switchState,
+                    onCloseAndPlay = gameModalActions.onRunningSwitchCloseAndPlay,
+                    onContinueKeepRunning = gameModalActions.onRunningSwitchKeepRunning,
+                    onCancel = gameModalActions.onRunningSwitchCancel
+                )
+            }
+
             if (isSearchOverlayOpen) {
                 SearchOverlayDialog(
                     query = searchQuery,
@@ -1443,24 +1460,7 @@ fun PrimaryLauncherSurface(
             }
 
             AnimatedVisibility(
-                visible = shellState.pendingShizukuReturnClose != null,
-                enter = if (reduceMotion) fadeIn(tween(0)) else slideInVertically(tween(200)) { -it } + fadeIn(tween(180)),
-                exit = if (reduceMotion) fadeOut(tween(0)) else slideOutVertically(tween(160)) { -it } + fadeOut(tween(140)),
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .zIndex(27f)
-                    .padding(top = 14.dp, start = 24.dp, end = 24.dp)
-            ) {
-                shellState.pendingShizukuReturnClose?.let { countdown ->
-                    ShizukuReturnGraceBanner(
-                        countdown = countdown,
-                        onCancel = shellActions.onCancelShizukuReturnClose
-                    )
-                }
-            }
-
-            AnimatedVisibility(
-                visible = shellState.pendingShizukuReturnClose == null && shellState.shizukuRebootReminder != null,
+                visible = shellState.shizukuRebootReminder != null,
                 enter = if (reduceMotion) fadeIn(tween(0)) else slideInVertically(tween(200)) { -it } + fadeIn(tween(180)),
                 exit = if (reduceMotion) fadeOut(tween(0)) else slideOutVertically(tween(160)) { -it } + fadeOut(tween(140)),
                 modifier = Modifier

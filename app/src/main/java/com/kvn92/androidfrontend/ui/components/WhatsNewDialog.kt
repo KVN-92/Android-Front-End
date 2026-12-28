@@ -5,27 +5,23 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyGridState
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -44,7 +40,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -66,7 +61,6 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -86,7 +80,6 @@ import com.kvn92.androidfrontend.ui.theme.LocalConsoleTheme
 import com.kvn92.androidfrontend.ui.theme.LocalPlatformStyle
 import com.kvn92.androidfrontend.viewmodel.WhatsNewTab
 import kotlinx.coroutines.flow.SharedFlow
-import kotlin.math.roundToInt
 
 private const val GITHUB_RAW_BASE_URL = "https://raw.githubusercontent.com/KVN-92/Android-Front-End/main/"
 
@@ -94,6 +87,46 @@ private data class VersionChip(
     val label: String,
     val index: Int
 )
+
+private sealed interface WhatsNewListItem {
+    val stableKey: String
+
+    data class SectionHeader(
+        val category: ChangelogCategory,
+        val label: String,
+        val count: Int,
+        override val stableKey: String
+    ) : WhatsNewListItem
+
+    data class EntryRow(
+        val focusIndex: Int,
+        val entry: ChangelogEntry,
+        val isFullMode: Boolean,
+        override val stableKey: String
+    ) : WhatsNewListItem
+
+    data class ExpandFullRow(
+        val focusIndex: Int,
+        val remainingCount: Int,
+        override val stableKey: String = "whats_new_expand_full_footer"
+    ) : WhatsNewListItem
+}
+
+private val CHANGELOG_GROUP_ORDER = listOf(
+    ChangelogCategory.ADDED,
+    ChangelogCategory.IMPROVED,
+    ChangelogCategory.FIXED,
+    ChangelogCategory.REMOVED,
+    ChangelogCategory.OTHER
+)
+
+private fun categoryGroupLabel(category: ChangelogCategory): String = when (category) {
+    ChangelogCategory.ADDED -> "New"
+    ChangelogCategory.IMPROVED -> "Improved"
+    ChangelogCategory.FIXED -> "Fixed"
+    ChangelogCategory.REMOVED -> "Cleaned Up"
+    ChangelogCategory.OTHER -> "Highlights"
+}
 
 private fun resolveChangelogScreenshotModel(
     path: String,
@@ -115,10 +148,10 @@ private fun resolveChangelogScreenshotModel(
 }
 
 /**
- * Full-screen zoomed-out console release notes & post-update overview.
- * Uses a slim 1-row header with `LT`/`RT` version browsing on both tabs, a 3-column
- * [WhatsNewTab.SUMMARY] card grid, a 2-column [WhatsNewTab.FULL] card grid, 2D D-pad
- * focus navigation, inline `16:9` feature illustrations, and `A`/`X` lightbox zoom.
+ * Full-screen console release notes & post-update overview.
+ * Organizes updates into a tight, dead-space-free category-grouped list (New, Improved,
+ * Fixed, Cleaned Up) with compact inline `16:9` thumbnails when present, `LT`/`RT`
+ * version browsing, `LB`/`RB` Summary vs Full Notes switching, and `A`/`X` lightbox zoom.
  */
 @Composable
 fun WhatsNewDialog(
@@ -150,7 +183,7 @@ fun WhatsNewDialog(
     val isOled = theme.pack == ConsoleThemePack.OLED_PITCH_BLACK
     val pageBg = if (isOled) Color(0xFF000000) else theme.background.copy(alpha = 0.98f)
     val cardBg = if (isOled) Color(0xFF080B10) else theme.backgroundElevated.copy(alpha = 0.92f)
-    val gridState = rememberLazyGridState()
+    val listState = rememberLazyListState()
     var focusedIndex by remember { mutableIntStateOf(0) }
 
     val hasAllNewRollupChip = digest.isPostUpdate && digest.includedVersionCount > 1
@@ -210,15 +243,49 @@ fun WhatsNewDialog(
     val removedCount = remember(displayedEntries) { displayedEntries.count { it.category == ChangelogCategory.REMOVED } }
     val remainingHiddenCount = (displayedEntries.size - displayedHighlights.size).coerceAtLeast(0)
 
-    val summaryItemCount = displayedHighlights.size + if (remainingHiddenCount > 0) 1 else 0
-    val totalItems = when (activeTab) {
-        WhatsNewTab.SUMMARY -> summaryItemCount
-        WhatsNewTab.FULL -> displayedEntries.size
+    // Group visible entries cleanly by category (New -> Improved -> Fixed -> Cleaned Up -> Highlights)
+    val groupedListItems = remember(activeTab, displayedVersionTag, displayedHighlights, displayedEntries, remainingHiddenCount) {
+        val source = if (activeTab == WhatsNewTab.SUMMARY) displayedHighlights else displayedEntries
+        val isFullMode = activeTab == WhatsNewTab.FULL
+        val byCategory = source.groupBy { it.category }
+        val result = mutableListOf<WhatsNewListItem>()
+        var nextFocusIdx = 0
+        for (category in CHANGELOG_GROUP_ORDER) {
+            val groupEntries = byCategory[category].orEmpty()
+            if (groupEntries.isEmpty()) continue
+            result += WhatsNewListItem.SectionHeader(
+                category = category,
+                label = categoryGroupLabel(category),
+                count = groupEntries.size,
+                stableKey = "hdr_${activeTab.name}_${displayedVersionTag}_${category.name}"
+            )
+            groupEntries.forEachIndexed { localIdx, entry ->
+                val fIdx = nextFocusIdx++
+                result += WhatsNewListItem.EntryRow(
+                    focusIndex = fIdx,
+                    entry = entry,
+                    isFullMode = isFullMode,
+                    stableKey = "row_${activeTab.name}_${displayedVersionTag}_${category.name}_${localIdx}_${entry.headline}"
+                )
+            }
+        }
+        if (activeTab == WhatsNewTab.SUMMARY && remainingHiddenCount > 0) {
+            result += WhatsNewListItem.ExpandFullRow(
+                focusIndex = nextFocusIdx,
+                remainingCount = remainingHiddenCount
+            )
+        }
+        result
     }
+
+    val focusableRows = remember(groupedListItems) {
+        groupedListItems.filter { it is WhatsNewListItem.EntryRow || it is WhatsNewListItem.ExpandFullRow }
+    }
+    val totalItems = focusableRows.size
 
     LaunchedEffect(activeTab, safeChipIndex) {
         focusedIndex = 0
-        gridState.scrollToItem(0)
+        listState.scrollToItem(0)
     }
 
     LaunchedEffect(totalItems) {
@@ -226,75 +293,58 @@ fun WhatsNewDialog(
         if (focusedIndex > maxIdx) focusedIndex = maxIdx
     }
 
-    LaunchedEffect(focusedIndex, totalItems) {
+    LaunchedEffect(focusedIndex, groupedListItems) {
         if (totalItems > 0) {
-            gridState.animateScrollToItem(focusedIndex.coerceIn(0, totalItems - 1))
+            val clamped = focusedIndex.coerceIn(0, totalItems - 1)
+            val lazyIdx = groupedListItems.indexOfFirst { item ->
+                (item as? WhatsNewListItem.EntryRow)?.focusIndex == clamped ||
+                    (item as? WhatsNewListItem.ExpandFullRow)?.focusIndex == clamped
+            }
+            if (lazyIdx >= 0) {
+                // If focused on the first item right below a section header, keep its header in view too
+                val scrollTarget = if (lazyIdx > 0 && groupedListItems[lazyIdx - 1] is WhatsNewListItem.SectionHeader && clamped == 0) {
+                    0
+                } else {
+                    lazyIdx
+                }
+                listState.animateScrollToItem(scrollTarget)
+            }
         }
     }
 
     LaunchedEffect(scrollEvents, totalItems) {
         scrollEvents?.collect { delta ->
             val maxIdx = (totalItems - 1).coerceAtLeast(0)
-            val target = (focusedIndex + delta).coerceIn(0, maxIdx)
-            focusedIndex = target
+            focusedIndex = (focusedIndex + delta).coerceIn(0, maxIdx)
         }
     }
 
     val eyebrowPrefix = if (digest.isPostUpdate && safeChipIndex == 0) "UPDATED" else "CHANGELOG"
 
-    BoxWithConstraints(
-        modifier = modifier
-            .fillMaxSize()
-            .background(pageBg)
-            .testTag("whats_new_fullscreen_page")
-    ) {
-        val summaryCols = when {
-            maxWidth >= 600.dp -> 3
-            maxWidth >= 420.dp -> 2
-            else -> 1
-        }
-        val fullCols = if (maxWidth >= 560.dp) 2 else 1
-        val activeCols = if (activeTab == WhatsNewTab.SUMMARY) summaryCols else fullCols
+    val currentTotal by rememberUpdatedState(totalItems)
+    val currentFocusableRows by rememberUpdatedState(focusableRows)
+    val currentShots by rememberUpdatedState(viewScreenshots)
+    val currentOpenLightbox by rememberUpdatedState(onOpenLightbox)
+    val currentSelectTab by rememberUpdatedState(onSelectTab)
 
-        val currentCols by rememberUpdatedState(activeCols)
-        val currentTotal by rememberUpdatedState(totalItems)
-        val currentTab by rememberUpdatedState(activeTab)
-        val currentHighlights by rememberUpdatedState(displayedHighlights)
-        val currentEntries by rememberUpdatedState(displayedEntries)
-        val currentShots by rememberUpdatedState(viewScreenshots)
-        val currentHiddenCount by rememberUpdatedState(remainingHiddenCount)
-        val currentOpenLightbox by rememberUpdatedState(onOpenLightbox)
-        val currentSelectTab by rememberUpdatedState(onSelectTab)
-
-        LaunchedEffect(commandEvents) {
-            commandEvents?.collect { cmd ->
-                val maxIdx = (currentTotal - 1).coerceAtLeast(0)
-                when (cmd) {
-                    ControllerCommand.MOVE_LEFT -> if (currentTotal > 0) {
-                        focusedIndex = (focusedIndex - 1).coerceAtLeast(0)
-                    }
-                    ControllerCommand.MOVE_RIGHT -> if (currentTotal > 0) {
-                        focusedIndex = (focusedIndex + 1).coerceAtMost(maxIdx)
-                    }
-                    ControllerCommand.MOVE_UP -> if (currentTotal > 0) {
-                        focusedIndex = (focusedIndex - currentCols).coerceAtLeast(0)
-                    }
-                    ControllerCommand.MOVE_DOWN -> if (currentTotal > 0) {
-                        focusedIndex = (focusedIndex + currentCols).coerceAtMost(maxIdx)
-                    }
-                    ControllerCommand.CONFIRM,
-                    ControllerCommand.ACTION_X -> {
-                        if (currentTab == WhatsNewTab.SUMMARY &&
-                            currentHiddenCount > 0 &&
-                            focusedIndex == currentHighlights.size
-                        ) {
-                            currentSelectTab(WhatsNewTab.FULL)
-                        } else {
-                            val focusedEntry = when (currentTab) {
-                                WhatsNewTab.SUMMARY -> currentHighlights.getOrNull(focusedIndex)
-                                WhatsNewTab.FULL -> currentEntries.getOrNull(focusedIndex)
-                            }
-                            val shotPath = focusedEntry?.screenshot?.path
+    LaunchedEffect(commandEvents) {
+        commandEvents?.collect { cmd ->
+            val maxIdx = (currentTotal - 1).coerceAtLeast(0)
+            when (cmd) {
+                ControllerCommand.MOVE_UP,
+                ControllerCommand.MOVE_LEFT -> if (currentTotal > 0) {
+                    focusedIndex = (focusedIndex - 1).coerceAtLeast(0)
+                }
+                ControllerCommand.MOVE_DOWN,
+                ControllerCommand.MOVE_RIGHT -> if (currentTotal > 0) {
+                    focusedIndex = (focusedIndex + 1).coerceAtMost(maxIdx)
+                }
+                ControllerCommand.CONFIRM,
+                ControllerCommand.ACTION_X -> {
+                    when (val focusedRow = currentFocusableRows.getOrNull(focusedIndex)) {
+                        is WhatsNewListItem.ExpandFullRow -> currentSelectTab(WhatsNewTab.FULL)
+                        is WhatsNewListItem.EntryRow -> {
+                            val shotPath = focusedRow.entry.screenshot?.path
                             val shotIdx = shotPath?.let { path ->
                                 currentShots.indexOfFirst { it.path == path }
                             }?.takeIf { it >= 0 }
@@ -303,12 +353,22 @@ fun WhatsNewDialog(
                                 cmd == ControllerCommand.ACTION_X && currentShots.isNotEmpty() -> currentOpenLightbox(0)
                             }
                         }
+                        else -> if (cmd == ControllerCommand.ACTION_X && currentShots.isNotEmpty()) {
+                            currentOpenLightbox(0)
+                        }
                     }
-                    else -> Unit
                 }
+                else -> Unit
             }
         }
+    }
 
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(pageBg)
+            .testTag("whats_new_fullscreen_page")
+    ) {
         if (!isOled) {
             Box(
                 modifier = Modifier
@@ -326,16 +386,16 @@ fun WhatsNewDialog(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Slim 1-row top header bar
+            // Tight 1-row top header bar without awkward dead space
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(10.dp))
                     .background(cardBg)
-                    .border(1.dp, theme.glassBorder, RoundedCornerShape(8.dp))
+                    .border(1.dp, theme.glassBorder, RoundedCornerShape(10.dp))
                     .height(IntrinsicSize.Min)
             ) {
                 Box(
@@ -347,14 +407,11 @@ fun WhatsNewDialog(
                 Row(
                     modifier = Modifier
                         .weight(1f)
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Compact title & eyebrow
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(0.dp)
-                    ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -398,7 +455,6 @@ fun WhatsNewDialog(
                         )
                     }
 
-                    // Version stepper on BOTH tabs
                     if (versionChips.size > 1) {
                         CompactVersionStepper(
                             label = versionChips[safeChipIndex].label,
@@ -411,9 +467,7 @@ fun WhatsNewDialog(
                         )
                     }
 
-                    // Compact stat badges
                     Row(
-                        modifier = Modifier.weight(1f),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -447,7 +501,8 @@ fun WhatsNewDialog(
                         }
                     }
 
-                    // LB/RB tab switcher
+                    Spacer(modifier = Modifier.weight(1f))
+
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -472,7 +527,6 @@ fun WhatsNewDialog(
                         ControllerGlyph(button = "RB", tint = accent, scale = 0.8f)
                     }
 
-                    // Compact [B] Close trigger
                     Row(
                         modifier = Modifier
                             .clip(ConsolePlateShapes.Control)
@@ -498,145 +552,120 @@ fun WhatsNewDialog(
                 }
             }
 
-            // Zoomed-out Multi-Column Grid Content
+            // Dead-space-free Category-Grouped Vertical List
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
             ) {
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(activeCols),
-                    state = gridState,
+                LazyColumn(
+                    state = listState,
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(end = 9.dp),
-                    contentPadding = PaddingValues(top = 1.dp, bottom = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                        .padding(end = 12.dp),
+                    contentPadding = PaddingValues(top = 2.dp, bottom = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    when (activeTab) {
-                        WhatsNewTab.SUMMARY -> {
-                            itemsIndexed(
-                                items = displayedHighlights,
-                                key = { idx, entry -> "sum_${displayedVersionTag}_${idx}_${entry.headline}" }
-                            ) { idx, entry ->
-                                val shotIdx = entry.screenshot?.let { shot ->
-                                    viewScreenshots.indexOfFirst { it.path == shot.path }
-                                }?.takeIf { it >= 0 }
-                                SummaryGridCard(
-                                    entry = entry,
-                                    color = categoryAccentColor(entry.category, accent),
-                                    accent = accent,
-                                    cardBg = cardBg,
-                                    borderColor = theme.glassBorder,
-                                    focused = idx == focusedIndex,
-                                    bundledFiles = bundledFiles,
-                                    onClick = {
-                                        focusedIndex = idx
-                                        if (shotIdx != null) onOpenLightbox(shotIdx)
-                                    }
+                    items(
+                        items = groupedListItems,
+                        key = { it.stableKey }
+                    ) { item ->
+                        when (item) {
+                            is WhatsNewListItem.SectionHeader -> {
+                                CategorySectionHeader(
+                                    category = item.category,
+                                    label = item.label,
+                                    count = item.count,
+                                    color = categoryAccentColor(item.category, accent)
                                 )
                             }
-                            if (remainingHiddenCount > 0) {
-                                item(
-                                    key = "whats_new_expand_full_footer",
-                                    span = { GridItemSpan(maxLineSpan) }
-                                ) {
-                                    val expandIdx = displayedHighlights.size
-                                    val isFocused = focusedIndex == expandIdx
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(
-                                                if (isFocused) accent.copy(alpha = 0.22f) else accent.copy(alpha = 0.09f)
-                                            )
-                                            .border(
-                                                width = if (isFocused) 1.75.dp else 1.dp,
-                                                color = if (isFocused) accent else accent.copy(alpha = 0.42f),
-                                                shape = RoundedCornerShape(8.dp)
-                                            )
-                                            .consoleClickable {
-                                                focusedIndex = expandIdx
-                                                onSelectTab(WhatsNewTab.FULL)
-                                            }
-                                            .padding(horizontal = 12.dp, vertical = 7.dp)
-                                            .testTag("whats_new_expand_full_card"),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = "+$remainingHiddenCount more ${if (remainingHiddenCount == 1) "detail" else "details"} in Full Notes",
-                                            style = MaterialTheme.typography.labelMedium.copy(
-                                                fontWeight = FontWeight.SemiBold,
-                                                fontSize = 11.5.sp
-                                            ),
-                                            color = Color.White
-                                        )
-                                        Row(
-                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            if (isFocused) {
-                                                ControllerGlyph(button = "A", scale = 0.78f)
-                                                Text(
-                                                    text = "Full Notes",
-                                                    style = MaterialTheme.typography.labelSmall.copy(
-                                                        fontFamily = CollectorHudMonoFontFamily,
-                                                        fontSize = 9.5.sp,
-                                                        fontWeight = FontWeight.Bold
-                                                    ),
-                                                    color = accent
-                                                )
-                                            } else {
-                                                ControllerGlyph(button = "RB", tint = accent, scale = 0.76f)
-                                            }
-                                            Icon(
-                                                imageVector = Icons.Rounded.ChevronRight,
-                                                contentDescription = "Open Full Notes",
-                                                tint = accent,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        WhatsNewTab.FULL -> {
-                            itemsIndexed(
-                                items = displayedEntries,
-                                key = { idx, entry -> "full_${displayedVersionTag}_${idx}_${entry.headline}" }
-                            ) { idx, entry ->
-                                val shotIdx = entry.screenshot?.let { shot ->
+                            is WhatsNewListItem.EntryRow -> {
+                                val shotIdx = item.entry.screenshot?.let { shot ->
                                     viewScreenshots.indexOfFirst { it.path == shot.path }
                                 }?.takeIf { it >= 0 }
-                                FullNotesGridCard(
-                                    entry = entry,
-                                    categoryColor = categoryAccentColor(entry.category, accent),
+                                ChangelogEntryListCard(
+                                    entry = item.entry,
+                                    categoryColor = categoryAccentColor(item.entry.category, accent),
                                     accent = accent,
                                     cardBg = cardBg,
                                     borderColor = theme.glassBorder,
-                                    focused = idx == focusedIndex,
+                                    focused = item.focusIndex == focusedIndex,
+                                    isFullMode = item.isFullMode,
                                     showVersionTag = hasAllNewRollupChip && safeChipIndex == 0,
                                     bundledFiles = bundledFiles,
                                     onClick = {
-                                        focusedIndex = idx
+                                        focusedIndex = item.focusIndex
                                         if (shotIdx != null) onOpenLightbox(shotIdx)
                                     }
                                 )
+                            }
+                            is WhatsNewListItem.ExpandFullRow -> {
+                                val isFocused = focusedIndex == item.focusIndex
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .background(
+                                            if (isFocused) accent.copy(alpha = 0.22f) else accent.copy(alpha = 0.09f)
+                                        )
+                                        .border(
+                                            width = if (isFocused) 1.75.dp else 1.dp,
+                                            color = if (isFocused) accent else accent.copy(alpha = 0.42f),
+                                            shape = RoundedCornerShape(9.dp)
+                                        )
+                                        .consoleClickable {
+                                            focusedIndex = item.focusIndex
+                                            onSelectTab(WhatsNewTab.FULL)
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                                        .testTag("whats_new_expand_full_card"),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "+${item.remainingCount} more ${if (item.remainingCount == 1) "detail" else "details"} in Full Notes",
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 11.5.sp
+                                        ),
+                                        color = Color.White
+                                    )
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        if (isFocused) {
+                                            ControllerGlyph(button = "A", scale = 0.78f)
+                                            Text(
+                                                text = "Full Notes",
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontFamily = CollectorHudMonoFontFamily,
+                                                    fontSize = 9.5.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                ),
+                                                color = accent
+                                            )
+                                        } else {
+                                            ControllerGlyph(button = "RB", tint = accent, scale = 0.76f)
+                                        }
+                                        Icon(
+                                            imageVector = Icons.Rounded.ChevronRight,
+                                            contentDescription = "Open Full Notes",
+                                            tint = accent,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                 }
 
-                ConsoleGridScrollbar(
-                    state = gridState,
+                ConsoleLazyColumnScrollbar(
+                    state = listState,
                     accentColor = accent,
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .fillMaxHeight()
-                        .padding(vertical = 2.dp)
+                    bottomPadding = 4.dp,
+                    modifier = Modifier.align(Alignment.CenterEnd)
                 )
             }
 
@@ -687,6 +716,247 @@ fun WhatsNewDialog(
                 onNext = { onStepLightbox(1) },
                 onClose = onCloseLightbox
             )
+        }
+    }
+}
+
+@Composable
+private fun CategorySectionHeader(
+    category: ChangelogCategory,
+    label: String,
+    count: Int,
+    color: Color
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp, bottom = 1.dp, start = 2.dp, end = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = categoryIcon(category),
+            contentDescription = null,
+            tint = color,
+            modifier = Modifier.size(13.dp)
+        )
+        Text(
+            text = label.uppercase(),
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = CollectorHudMonoFontFamily,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 0.85.sp
+            ),
+            color = color
+        )
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(4.dp))
+                .background(color.copy(alpha = 0.16f))
+                .padding(horizontal = 5.dp, vertical = 1.dp)
+        ) {
+            Text(
+                text = "$count",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = CollectorHudMonoFontFamily,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold
+                ),
+                color = color
+            )
+        }
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .height(1.dp)
+                .background(color.copy(alpha = 0.24f))
+        )
+    }
+}
+
+@Composable
+private fun ChangelogEntryListCard(
+    entry: ChangelogEntry,
+    categoryColor: Color,
+    accent: Color,
+    cardBg: Color,
+    borderColor: Color,
+    focused: Boolean,
+    isFullMode: Boolean,
+    showVersionTag: Boolean,
+    bundledFiles: Set<String>,
+    onClick: () -> Unit
+) {
+    val context = LocalContext.current
+    val shot = entry.screenshot
+    val formattedDetail = remember(entry.detail, accent) {
+        formatChangelogInlineMarkdown(entry.detail, accent)
+    }
+    val shape = RoundedCornerShape(9.dp)
+    val bgBrush = if (focused) {
+        Brush.horizontalGradient(listOf(accent.copy(alpha = 0.16f), cardBg))
+    } else {
+        Brush.horizontalGradient(listOf(cardBg, cardBg))
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min)
+            .clip(shape)
+            .background(bgBrush)
+            .border(
+                width = if (focused) 1.75.dp else 1.dp,
+                color = if (focused) accent else borderColor,
+                shape = shape
+            )
+            .consoleClickable(onClick = onClick)
+    ) {
+        Box(
+            modifier = Modifier
+                .width(2.5.dp)
+                .fillMaxHeight()
+                .background(if (focused) accent else categoryColor.copy(alpha = 0.85f))
+        )
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 11.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.5.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = entry.headline,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontFamily = CollectorDisplayFontFamily,
+                            fontSize = 12.2.sp,
+                            lineHeight = 15.5.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = Color.White,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (showVersionTag && !entry.versionTag.isNullOrBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(categoryColor.copy(alpha = 0.14f))
+                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                        ) {
+                            Text(
+                                text = entry.versionTag,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = CollectorHudMonoFontFamily,
+                                    fontSize = 8.5.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                color = LauncherColors.TextSecondary,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    if (focused && shot != null) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            ControllerGlyph(button = "A", scale = 0.68f)
+                            Text(
+                                text = "Zoom",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = CollectorHudMonoFontFamily,
+                                    fontSize = 8.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = accent
+                            )
+                        }
+                    }
+                }
+
+                if (isFullMode) {
+                    if (formattedDetail.text.isNotBlank() && formattedDetail.text != entry.headline) {
+                        Text(
+                            text = formattedDetail,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = 10.8.sp,
+                                lineHeight = 14.5.sp
+                            ),
+                            color = LauncherColors.TextSecondary
+                        )
+                    }
+                } else if (entry.summary.isNotBlank() && entry.summary != entry.headline) {
+                    Text(
+                        text = entry.summary,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = 10.8.sp,
+                            lineHeight = 14.5.sp
+                        ),
+                        color = LauncherColors.TextSecondary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            if (shot != null) {
+                val model = remember(shot.path, bundledFiles) {
+                    resolveChangelogScreenshotModel(shot.path, bundledFiles)
+                }
+                val req = remember(model, context) {
+                    ImageRequest.Builder(context)
+                        .data(model)
+                        .size(480, 270)
+                        .precision(Precision.INEXACT)
+                        .crossfade(true)
+                        .build()
+                }
+                Box(
+                    modifier = Modifier
+                        .width(114.dp)
+                        .aspectRatio(16f / 9f)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color(0xFF04060A))
+                        .border(1.dp, if (focused) accent.copy(alpha = 0.72f) else borderColor, RoundedCornerShape(6.dp))
+                        .testTag(if (isFullMode) "whats_new_full_screenshot" else "whats_new_summary_screenshot")
+                ) {
+                    AsyncImage(
+                        model = req,
+                        contentDescription = shot.caption,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(3.dp)
+                            .size(16.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(Color(0xD2070A10))
+                            .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(3.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Fullscreen,
+                            contentDescription = "Zoom screenshot",
+                            tint = Color.White,
+                            modifier = Modifier.size(10.dp)
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -828,401 +1098,6 @@ private fun WhatsNewTabButton(
         )
     }
 }
-
-@Composable
-private fun SummaryGridCard(
-    entry: ChangelogEntry,
-    color: Color,
-    accent: Color,
-    cardBg: Color,
-    borderColor: Color,
-    focused: Boolean,
-    bundledFiles: Set<String>,
-    onClick: () -> Unit
-) {
-    val context = LocalContext.current
-    val shot = entry.screenshot
-    val shape = RoundedCornerShape(8.dp)
-    val bgColor = if (focused) {
-        Brush.verticalGradient(listOf(accent.copy(alpha = 0.16f), cardBg))
-    } else {
-        Brush.verticalGradient(listOf(cardBg, cardBg))
-    }
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(IntrinsicSize.Min)
-            .clip(shape)
-            .background(bgColor)
-            .border(
-                width = if (focused) 1.75.dp else 1.dp,
-                color = if (focused) accent else borderColor,
-                shape = shape
-            )
-            .consoleClickable(onClick = onClick)
-    ) {
-        Box(
-            modifier = Modifier
-                .width(2.5.dp)
-                .fillMaxHeight()
-                .background(if (focused) accent else color)
-        )
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(9.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = categoryIcon(entry.category),
-                        contentDescription = null,
-                        tint = color,
-                        modifier = Modifier.size(10.dp)
-                    )
-                    Text(
-                        text = entry.category.label.uppercase(),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = CollectorHudMonoFontFamily,
-                            fontSize = 8.5.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 0.75.sp
-                        ),
-                        color = color,
-                        maxLines = 1
-                    )
-                }
-                if (focused && shot != null) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        ControllerGlyph(button = "A", scale = 0.7f)
-                        Text(
-                            text = "Zoom",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = CollectorHudMonoFontFamily,
-                                fontSize = 8.5.sp,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = accent
-                        )
-                    }
-                }
-            }
-
-            if (shot != null) {
-                val model = remember(shot.path, bundledFiles) {
-                    resolveChangelogScreenshotModel(shot.path, bundledFiles)
-                }
-                val req = remember(model, context) {
-                    ImageRequest.Builder(context)
-                        .data(model)
-                        .size(480, 270)
-                        .precision(Precision.INEXACT)
-                        .crossfade(true)
-                        .build()
-                }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(94.dp)
-                        .clip(RoundedCornerShape(5.dp))
-                        .background(Color(0xFF04060A))
-                        .border(1.dp, if (focused) accent.copy(alpha = 0.7f) else borderColor, RoundedCornerShape(5.dp))
-                        .testTag("whats_new_summary_screenshot")
-                ) {
-                    AsyncImage(
-                        model = req,
-                        contentDescription = shot.caption,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(3.dp)
-                            .size(16.dp)
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(Color(0xD2070A10))
-                            .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(3.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Fullscreen,
-                            contentDescription = "Zoom screenshot",
-                            tint = Color.White,
-                            modifier = Modifier.size(10.dp)
-                        )
-                    }
-                }
-            }
-
-            Text(
-                text = entry.headline,
-                style = MaterialTheme.typography.titleSmall.copy(
-                    fontFamily = CollectorDisplayFontFamily,
-                    fontSize = 12.sp,
-                    lineHeight = 15.sp,
-                    fontWeight = FontWeight.Bold
-                ),
-                color = Color.White,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-
-            if (entry.summary.isNotBlank()) {
-                Text(
-                    text = entry.summary,
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontSize = 10.5.sp,
-                        lineHeight = 14.sp
-                    ),
-                    color = LauncherColors.TextSecondary,
-                    maxLines = if (shot != null) 2 else 4,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun FullNotesGridCard(
-    entry: ChangelogEntry,
-    categoryColor: Color,
-    accent: Color,
-    cardBg: Color,
-    borderColor: Color,
-    focused: Boolean,
-    showVersionTag: Boolean,
-    bundledFiles: Set<String>,
-    onClick: () -> Unit
-) {
-    val context = LocalContext.current
-    val formattedBody = remember(entry.detail, accent) {
-        formatChangelogInlineMarkdown(entry.detail, accent)
-    }
-    val shot = entry.screenshot
-    val shape = RoundedCornerShape(8.dp)
-    val bgBrush = if (focused) {
-        Brush.horizontalGradient(listOf(accent.copy(alpha = 0.16f), cardBg))
-    } else {
-        Brush.horizontalGradient(listOf(cardBg, cardBg))
-    }
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(IntrinsicSize.Min)
-            .clip(shape)
-            .background(bgBrush)
-            .border(
-                width = if (focused) 1.75.dp else 1.dp,
-                color = if (focused) accent else borderColor,
-                shape = shape
-            )
-            .consoleClickable(onClick = onClick)
-    ) {
-        Box(
-            modifier = Modifier
-                .width(2.5.dp)
-                .fillMaxHeight()
-                .background(if (focused) accent else categoryColor.copy(alpha = 0.85f))
-        )
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .padding(horizontal = 9.dp, vertical = 7.dp),
-            horizontalArrangement = Arrangement.spacedBy(9.dp),
-            verticalAlignment = Alignment.Top
-        ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.5.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(categoryColor.copy(alpha = 0.16f))
-                            .border(1.dp, categoryColor.copy(alpha = 0.42f), RoundedCornerShape(4.dp))
-                            .padding(horizontal = 4.5.dp, vertical = 1.dp)
-                    ) {
-                        Text(
-                            text = if (entry.category == ChangelogCategory.IMPROVED) {
-                                "CHANGED"
-                            } else {
-                                entry.category.label.uppercase()
-                            },
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = CollectorHudMonoFontFamily,
-                                fontSize = 8.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = 0.6.sp
-                            ),
-                            color = categoryColor,
-                            maxLines = 1
-                        )
-                    }
-                    if (showVersionTag && !entry.versionTag.isNullOrBlank()) {
-                        Text(
-                            text = entry.versionTag,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = CollectorHudMonoFontFamily,
-                                fontSize = 8.5.sp,
-                                fontWeight = FontWeight.SemiBold
-                            ),
-                            color = LauncherColors.TextSecondary,
-                            maxLines = 1
-                        )
-                    }
-                    if (focused && shot != null) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            ControllerGlyph(button = "A", scale = 0.68f)
-                            Text(
-                                text = "Zoom",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = CollectorHudMonoFontFamily,
-                                    fontSize = 8.sp,
-                                    fontWeight = FontWeight.Bold
-                                ),
-                                color = accent
-                            )
-                        }
-                    }
-                }
-                Text(
-                    text = entry.headline,
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontSize = 11.8.sp,
-                        lineHeight = 14.8.sp,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = Color.White,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (formattedBody.text.isNotBlank() && formattedBody.text != entry.headline) {
-                    Text(
-                        text = formattedBody,
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontSize = 10.6.sp,
-                            lineHeight = 14.2.sp
-                        ),
-                        color = LauncherColors.TextSecondary
-                    )
-                }
-            }
-
-            if (shot != null) {
-                val model = remember(shot.path, bundledFiles) {
-                    resolveChangelogScreenshotModel(shot.path, bundledFiles)
-                }
-                val req = remember(model, context) {
-                    ImageRequest.Builder(context)
-                        .data(model)
-                        .size(480, 270)
-                        .precision(Precision.INEXACT)
-                        .crossfade(true)
-                        .build()
-                }
-                Box(
-                    modifier = Modifier
-                        .width(128.dp)
-                        .aspectRatio(16f / 9f)
-                        .clip(RoundedCornerShape(5.dp))
-                        .background(Color(0xFF04060A))
-                        .border(1.dp, if (focused) accent.copy(alpha = 0.7f) else borderColor, RoundedCornerShape(5.dp))
-                        .testTag("whats_new_full_screenshot")
-                ) {
-                    AsyncImage(
-                        model = req,
-                        contentDescription = shot.caption,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(3.dp)
-                            .size(16.dp)
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(Color(0xD2070A10))
-                            .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(3.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Fullscreen,
-                            contentDescription = "Zoom screenshot",
-                            tint = Color.White,
-                            modifier = Modifier.size(10.dp)
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ConsoleGridScrollbar(
-    state: LazyGridState,
-    accentColor: Color,
-    modifier: Modifier = Modifier
-) {
-    val metrics by remember(state) {
-        derivedStateOf {
-            val info = state.layoutInfo
-            val total = info.totalItemsCount
-            val visible = info.visibleItemsInfo.size
-            if (total <= 0 || visible <= 0 || visible >= total) {
-                null
-            } else {
-                val first = state.firstVisibleItemIndex.toFloat()
-                val thumbFraction = (visible.toFloat() / total.toFloat()).coerceIn(0.14f, 1f)
-                val scrollFraction = (first / (total - visible).coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
-                thumbFraction to scrollFraction
-            }
-        }
-    }
-    val active = metrics ?: return
-    BoxWithConstraints(
-        modifier = modifier
-            .width(4.dp)
-            .clip(RoundedCornerShape(2.dp))
-            .background(Color.White.copy(alpha = 0.08f))
-    ) {
-        val totalPx = constraints.maxHeight.toFloat()
-        val thumbPx = (totalPx * active.first).coerceAtLeast(24f)
-        val offsetPx = (totalPx - thumbPx) * active.second
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height((thumbPx / (LocalContext.current.resources.displayMetrics.density.coerceAtLeast(1f))).dp)
-                .offset { IntOffset(0, offsetPx.roundToInt()) }
-                .clip(RoundedCornerShape(2.dp))
-                .background(accentColor.copy(alpha = 0.78f))
-        )
-    }
-}
-
 
 @Composable
 private fun ScreenshotLightboxOverlay(

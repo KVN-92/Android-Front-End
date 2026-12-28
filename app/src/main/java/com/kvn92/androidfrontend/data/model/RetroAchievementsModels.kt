@@ -55,7 +55,8 @@ enum class TrophyRoomTab(val label: String) {
     RECENT("Recent"),
     IN_PROGRESS("In Progress"),
     CLOSEST_TO_MASTERY("Closest to Mastery"),
-    MASTERED("Mastered")
+    MASTERED("Mastered"),
+    RECENT_UNLOCKS("Recent Unlocks")
 }
 
 /**

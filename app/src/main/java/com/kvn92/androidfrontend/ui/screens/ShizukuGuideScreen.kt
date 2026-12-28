@@ -108,8 +108,8 @@ private data class ShizukuComparisonRow(
 private val SHIZUKU_COMPARISON_ROWS = listOf(
     ShizukuComparisonRow(
         capability = "Launching & switching games",
-        withoutShizuku = "Works normally. Previous emulators stay suspended in Android's background until you close them manually.",
-        withShizuku = "Optional auto-close frees RAM on game switch, clears old emulators before heavy 3D systems, or closes after a cancellable 5s return grace timer."
+        withoutShizuku = "Works normally. Emulators stay suspended in Android's background until you close them manually; clicking the same running game resumes it.",
+        withShizuku = "Keeps your game alive when returning home, shows a RUNNING badge on active cards, and asks whether to close/restart background emulators for more resources when launching another game (Screen 2 is never closed)."
     ),
     ShizukuComparisonRow(
         capability = "Stopping a running emulator",
@@ -119,7 +119,7 @@ private val SHIZUKU_COMPARISON_ROWS = listOf(
     ShizukuComparisonRow(
         capability = "Live running status",
         withoutShizuku = "Tracks the last game launched by this frontend.",
-        withShizuku = "Verifies live emulator process state so Stop controls only appear when an emulator is genuinely running."
+        withShizuku = "Verifies live emulator process state so RUNNING badges and Stop controls only appear when an emulator is genuinely running."
     ),
     ShizukuComparisonRow(
         capability = "Dual-screen launch routing",
@@ -695,7 +695,7 @@ fun ShizukuGuideFullScreenPage(
                                     icon = Icons.Rounded.WarningAmber
                                 ) {
                                     Text(
-                                        text = "Excluded emulators are ALWAYS skipped by Auto-Close on Game Switch, Auto-Close on Return, and Heavy 3D RAM Cleaner. You can still close them manually from the Companion strip or X menu if needed.",
+                                        text = "Excluded emulators are ALWAYS skipped by the game-switch close prompt (just like emulators running on Screen 2). You can still close them manually from the Companion strip or X menu if needed.",
                                         style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
                                         color = LauncherColors.TextSecondary
                                     )
@@ -855,9 +855,7 @@ private fun triggerPrimaryStatusAction(
 private fun isFeatureEnabled(prefs: LauncherPreferences, feature: ShizukuPowerFeature): Boolean = when (feature) {
     ShizukuPowerFeature.MASTER_ENABLED -> prefs.shizukuEnabled
     ShizukuPowerFeature.CLOSE_ON_GAME_SWITCH -> prefs.shizukuCloseOnGameSwitch
-    ShizukuPowerFeature.CLOSE_ON_LAUNCHER_RETURN -> prefs.shizukuCloseOnLauncherReturn
     ShizukuPowerFeature.LIVE_PROCESS_CHECK -> prefs.shizukuLiveProcessCheck
-    ShizukuPowerFeature.HEAVY_3D_RAM_CLEAR -> prefs.shizukuHeavy3dRamClear
     ShizukuPowerFeature.DUAL_SCREEN_FORCE_LAUNCH -> prefs.shizukuDualScreenForceLaunch
     ShizukuPowerFeature.GAME_MODE_PERFORMANCE -> prefs.shizukuGameModePerformance
     ShizukuPowerFeature.SILENT_SELF_UPDATE -> prefs.shizukuSilentSelfUpdate

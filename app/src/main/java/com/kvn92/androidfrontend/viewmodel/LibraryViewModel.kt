@@ -7,6 +7,7 @@ import com.kvn92.androidfrontend.core.cache.CoverLoadPrioritizer
 import com.kvn92.androidfrontend.core.display.DualScreenEngine
 import com.kvn92.androidfrontend.core.input.ControllerCommand
 import com.kvn92.androidfrontend.core.input.HapticFeedbackController
+import com.kvn92.androidfrontend.core.shizuku.EmulatorSwitchDecision
 import com.kvn92.androidfrontend.core.shizuku.ShizukuClosePolicy
 import com.kvn92.androidfrontend.core.shizuku.ShizukuController
 import com.kvn92.androidfrontend.core.system.AndroidSystemBridge
@@ -72,6 +73,8 @@ import com.kvn92.androidfrontend.ui.components.LaunchErrorAction
 import com.kvn92.androidfrontend.ui.components.NonRaLaunchGuardrail
 import com.kvn92.androidfrontend.ui.components.NonRaLaunchWarningState
 import com.kvn92.androidfrontend.ui.components.NonRaWarningAction
+import com.kvn92.androidfrontend.ui.components.RunningEmulatorSwitchAction
+import com.kvn92.androidfrontend.ui.components.RunningEmulatorSwitchPromptState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -146,6 +149,8 @@ data class LibraryUiState(
     val launchError: GameLaunchErrorState? = null,
     val raVerificationByGameId: Map<String, RomRaVerificationResult> = emptyMap(),
     val nonRaLaunchWarning: NonRaLaunchWarningState? = null,
+    val runningEmulatorSwitchPrompt: RunningEmulatorSwitchPromptState? = null,
+    val runningGameIds: Set<String> = emptySet(),
     val previewCoverUrlsByDeckId: Map<String, List<String>> = emptyMap(),
     val runningEmulatorForMenuName: String? = null
 ) {
@@ -237,6 +242,20 @@ class LibraryViewModel(
                     }
                 }.collect { emuName ->
                     _uiState.update { it.copy(runningEmulatorForMenuName = emuName) }
+                }
+            }
+            viewModelScope.launch {
+                controller.activeSessions.collect { sessions ->
+                    val alive = sessions.filter { it.verifiedAlive }
+                    val ids = buildSet {
+                        alive.forEach { s ->
+                            if (s.gameId.isNotBlank()) add(s.gameId)
+                            if (s.romKey.isNotBlank()) {
+                                allGames.firstOrNull { it.romUri == s.romKey }?.let { add(it.id) }
+                            }
+                        }
+                    }
+                    _uiState.update { it.copy(runningGameIds = ids) }
                 }
             }
         }
@@ -544,6 +563,10 @@ class LibraryViewModel(
 
     override fun onBack(): Boolean {
         val state = _uiState.value
+        if (state.runningEmulatorSwitchPrompt != null) {
+            dismissRunningSwitchPrompt()
+            return true
+        }
         if (state.nonRaLaunchWarning != null) {
             dismissNonRaLaunchWarning()
             return true
@@ -590,6 +613,11 @@ class LibraryViewModel(
 
     override fun onDirectionOrConfirm(command: ControllerCommand) {
         val state = _uiState.value
+        val activeSwitchPrompt = state.runningEmulatorSwitchPrompt
+        if (activeSwitchPrompt != null) {
+            handleRunningSwitchPromptCommand(command, activeSwitchPrompt)
+            return
+        }
         val activeWarning = state.nonRaLaunchWarning
         if (activeWarning != null) {
             handleNonRaWarningCommand(command, activeWarning)
@@ -1090,6 +1118,16 @@ class LibraryViewModel(
 
     override fun onSecondaryAction(command: ControllerCommand) {
         val state = _uiState.value
+        val switchPrompt = state.runningEmulatorSwitchPrompt
+        if (switchPrompt != null) {
+            when (command) {
+                ControllerCommand.ACTION_X -> confirmKeepRunningAndPlaySwitch()
+                ControllerCommand.RIGHT_STICK_UP -> handleRunningSwitchPromptCommand(ControllerCommand.MOVE_UP, switchPrompt)
+                ControllerCommand.RIGHT_STICK_DOWN -> handleRunningSwitchPromptCommand(ControllerCommand.MOVE_DOWN, switchPrompt)
+                else -> Unit
+            }
+            return
+        }
         val nonRaWarning = state.nonRaLaunchWarning
         if (nonRaWarning != null) {
             when (command) {
@@ -2362,6 +2400,79 @@ class LibraryViewModel(
         }
     }
 
+    fun dismissRunningSwitchPrompt() {
+        if (_uiState.value.runningEmulatorSwitchPrompt != null) {
+            haptics.tick()
+            _uiState.update { it.copy(runningEmulatorSwitchPrompt = null) }
+        }
+    }
+
+    fun confirmCloseAndPlayRunningSwitch() {
+        val prompt = _uiState.value.runningEmulatorSwitchPrompt ?: return
+        haptics.confirm()
+        _uiState.update { it.copy(runningEmulatorSwitchPrompt = null) }
+        viewModelScope.launch {
+            val closed = shizukuController?.closeSessionsForGameSwitch(
+                sessions = prompt.sessionsToClose,
+                externalAppOnSecondaryPackage = dualScreenEngine.state.value.externalAppOnSecondaryPackage,
+                reason = if (prompt.isSameEmulatorDifferentGame) "user_restart_same_emulator" else "user_close_other_emulators"
+            ) ?: 0
+            if (closed > 0) {
+                delay(220L)
+            }
+            executeLaunchGameNow(
+                game = prompt.game,
+                overrideRomUri = prompt.overrideRomUri,
+                skipProcessRecycle = closed > 0
+            )
+        }
+    }
+
+    fun confirmKeepRunningAndPlaySwitch() {
+        val prompt = _uiState.value.runningEmulatorSwitchPrompt ?: return
+        haptics.confirm()
+        _uiState.update { it.copy(runningEmulatorSwitchPrompt = null) }
+        executeLaunchGameNow(
+            game = prompt.game,
+            overrideRomUri = prompt.overrideRomUri,
+            skipProcessRecycle = true
+        )
+    }
+
+    private fun handleRunningSwitchPromptCommand(
+        command: ControllerCommand,
+        prompt: RunningEmulatorSwitchPromptState
+    ) {
+        if (command == ControllerCommand.BACK) {
+            dismissRunningSwitchPrompt()
+            return
+        }
+        val actions = prompt.availableActions
+        val current = prompt.focusedActionIndex.coerceIn(0, actions.lastIndex)
+        when (command) {
+            ControllerCommand.MOVE_UP,
+            ControllerCommand.MOVE_LEFT -> {
+                val next = (current - 1).coerceAtLeast(0)
+                if (next == current) haptics.boundaryThud() else haptics.tick()
+                _uiState.update { it.copy(runningEmulatorSwitchPrompt = prompt.copy(focusedActionIndex = next)) }
+            }
+            ControllerCommand.MOVE_DOWN,
+            ControllerCommand.MOVE_RIGHT -> {
+                val next = (current + 1).coerceAtMost(actions.lastIndex)
+                if (next == current) haptics.boundaryThud() else haptics.tick()
+                _uiState.update { it.copy(runningEmulatorSwitchPrompt = prompt.copy(focusedActionIndex = next)) }
+            }
+            ControllerCommand.CONFIRM -> {
+                when (actions[current]) {
+                    RunningEmulatorSwitchAction.CLOSE_AND_PLAY -> confirmCloseAndPlayRunningSwitch()
+                    RunningEmulatorSwitchAction.CONTINUE_KEEP_RUNNING -> confirmKeepRunningAndPlaySwitch()
+                    RunningEmulatorSwitchAction.CANCEL -> dismissRunningSwitchPrompt()
+                }
+            }
+            else -> Unit
+        }
+    }
+
     private fun launchGame(
         game: GameItem,
         overrideRomUri: String? = null,
@@ -2461,6 +2572,68 @@ class LibraryViewModel(
     }
 
     private fun proceedLaunchGameNow(game: GameItem, overrideRomUri: String? = null) {
+        val shizuku = shizukuController
+        if (shizuku == null || shizuku.activeSessions.value.isEmpty()) {
+            executeLaunchGameNow(game, overrideRomUri)
+            return
+        }
+
+        viewModelScope.launch {
+            val liveSessions = shizuku.refreshActiveSessionsAliveState()
+            val (effectiveProfile, _) = emulatorLauncher.resolveEffectiveProfileForGame(game)
+            val nextPkg = effectiveProfile?.packageName.orEmpty()
+            val nextRomKey = overrideRomUri?.takeIf { it.isNotBlank() } ?: game.romUri.orEmpty()
+            val decision = ShizukuClosePolicy.evaluateGameSwitch(
+                activeSessions = liveSessions,
+                nextGameId = game.id,
+                nextPackageName = nextPkg,
+                nextRomKey = nextRomKey,
+                externalAppOnSecondaryPackage = dualScreenEngine.state.value.externalAppOnSecondaryPackage,
+                status = shizuku.status.value,
+                prefs = shizuku.currentPreferences()
+            )
+            when (decision) {
+                is EmulatorSwitchDecision.ResumeSameGame -> {
+                    haptics.confirm()
+                    val session = decision.session
+                    val result = emulatorLauncher.resumeRunningSession(
+                        packageName = session.packageName,
+                        displayName = session.displayName,
+                        targetDisplayId = session.launchedDisplayId
+                    )
+                    if (result is EmulatorLaunchResult.Launched) {
+                        coordinator.postMessage("Resuming ${game.displayTitle} in ${session.displayName}...")
+                    } else {
+                        executeLaunchGameNow(game, overrideRomUri)
+                    }
+                }
+                is EmulatorSwitchDecision.PromptUser -> {
+                    haptics.tick()
+                    _uiState.update {
+                        it.copy(
+                            runningEmulatorSwitchPrompt = RunningEmulatorSwitchPromptState(
+                                game = game,
+                                overrideRomUri = overrideRomUri,
+                                sessionsToClose = decision.sessionsToClose,
+                                isSameEmulatorDifferentGame = decision.isSameEmulatorDifferentGame,
+                                sameEmulatorName = decision.sameEmulatorName,
+                                focusedActionIndex = 0
+                            )
+                        )
+                    }
+                }
+                EmulatorSwitchDecision.LaunchDirectly -> {
+                    executeLaunchGameNow(game, overrideRomUri)
+                }
+            }
+        }
+    }
+
+    private fun executeLaunchGameNow(
+        game: GameItem,
+        overrideRomUri: String? = null,
+        skipProcessRecycle: Boolean = false
+    ) {
         val consoleLabel = _uiState.value.consoles
             .firstOrNull { it.id == game.consoleId }
             ?.shortName
@@ -2485,7 +2658,12 @@ class LibraryViewModel(
                 val effectiveScreen = (effectiveProfile?.preferredScreen ?: PreferredAppScreen.DEFAULT)
                     .resolveEffective(latestDefaultEmulatorLaunchScreen)
                 val targetDisplayId = dualScreenEngine.resolveAppLaunchDisplayId(effectiveScreen)
-                when (val result = emulatorLauncher.launchGame(game, overrideRomUri, targetDisplayId = targetDisplayId)) {
+                when (val result = emulatorLauncher.launchGame(
+                    game = game,
+                    overrideRomUri = overrideRomUri,
+                    targetDisplayId = targetDisplayId,
+                    skipProcessRecycle = skipProcessRecycle
+                )) {
                     is EmulatorLaunchResult.Launched -> {
                         val launchedOnSecondary = result.launchedDisplayId != null &&
                             result.launchedDisplayId == dualScreenEngine.state.value.secondaryDisplayId

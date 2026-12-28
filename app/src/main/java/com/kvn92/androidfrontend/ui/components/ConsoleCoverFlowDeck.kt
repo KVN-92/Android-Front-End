@@ -158,13 +158,17 @@ object CoverFlowDeckMath {
         return start..end
     }
 
+    const val WING_COLOR_SATURATION = 0.58f
+
     /**
-     * Smooth monochrome-to-color bloom curve:
-     * `0.0` for all unfocused cards (`|delta| >= 1`), `0.5` at `±0.5`, `1.0` dead-center.
+     * Soft-color wing to full-color center bloom curve:
+     * Keeps neighboring side wings at soft color (`0.58`) instead of grayscale while
+     * blooming smoothly to full `1.0` vibrancy dead-center.
      */
     fun colorSaturation(delta: Float): Float {
         val t = abs(delta).coerceIn(0f, 1f)
-        return ((1f + cos(t * PI.toFloat())) * 0.5f).coerceIn(0f, 1f)
+        val centerWeight = ((1f + cos(t * PI.toFloat())) * 0.5f).coerceIn(0f, 1f)
+        return (WING_COLOR_SATURATION + (1f - WING_COLOR_SATURATION) * centerWeight).coerceIn(0f, 1f)
     }
 
     /**
@@ -252,19 +256,20 @@ object CoverFlowDeckMath {
     fun layerAlpha(delta: Float): Float = 1f
 
     /**
-     * Progressive black overlay scrim dimming receding solid 3D wing boxes into the backdrop:
-     * `0 -> 0f`, `±1 -> 0.22f`, `±2 -> 0.38f`, `±3 -> 0.52f`, `±4 -> 0.64f`, `±5 -> 0.74f`,
-     * `±6+ -> 0.82f`.
+     * Lighter progressive dimming scrim so side wing cards stay colorful and legible
+     * while receding cleanly behind the bright centered hero card:
+     * `0 -> 0f`, `±1 -> 0.12f`, `±2 -> 0.22f`, `±3 -> 0.32f`, `±4 -> 0.40f`, `±5 -> 0.46f`,
+     * `±6+ -> 0.52f`.
      */
     fun dimScrimAlpha(delta: Float): Float {
         val a = abs(delta)
         return when {
-            a <= 1f -> a * 0.22f
-            a <= 2f -> 0.22f + (a - 1f) * 0.16f
-            a <= 3f -> 0.38f + (a - 2f) * 0.14f
-            a <= 4f -> 0.52f + (a - 3f) * 0.12f
-            a <= 5f -> 0.64f + (a - 4f) * 0.10f
-            else -> (0.74f + (a - 5f) * 0.08f).coerceAtMost(0.82f)
+            a <= 1f -> a * 0.12f
+            a <= 2f -> 0.12f + (a - 1f) * 0.10f
+            a <= 3f -> 0.22f + (a - 2f) * 0.10f
+            a <= 4f -> 0.32f + (a - 3f) * 0.08f
+            a <= 5f -> 0.40f + (a - 4f) * 0.06f
+            else -> (0.46f + (a - 5f) * 0.06f).coerceAtMost(0.52f)
         }
     }
 
@@ -801,9 +806,9 @@ private fun CoverFlowDeckCard(
     val theme = LocalConsoleTheme.current
     val style = content.style
     val opaqueBaseColor = if (theme.pack == ConsoleThemePack.OLED_PITCH_BLACK) {
-        Color(0xFF0A0D14)
+        Color(0xFF0E131F)
     } else {
-        Color(0xFF111622)
+        Color(0xFF161E30)
     }
 
     val currentDeckPosition by rememberUpdatedState(deckPositionProvider)
@@ -849,51 +854,50 @@ private fun CoverFlowDeckCard(
         }
     }
 
-    val cardBrush = remember(displayPrimaryAccent, opaqueBaseColor) {
-        Brush.verticalGradient(
-            0.0f to displayPrimaryAccent.copy(alpha = 0.22f),
-            0.46f to opaqueBaseColor,
-            1.0f to opaqueBaseColor
+    val cardBrush = remember(displayPrimaryAccent, displaySecondaryAccent, opaqueBaseColor) {
+        Brush.linearGradient(
+            0.0f to displayPrimaryAccent.copy(alpha = 0.54f),
+            0.52f to displaySecondaryAccent.copy(alpha = 0.30f),
+            1.0f to opaqueBaseColor.copy(alpha = 0.92f)
         )
     }
     val photoScrim = remember {
         Brush.verticalGradient(
-            0.0f to Color.Black.copy(alpha = 0.14f),
-            0.60f to Color.Black.copy(alpha = 0.08f),
-            1.0f to Color.Black.copy(alpha = 0.42f)
+            0.0f to Color.Black.copy(alpha = 0.08f),
+            0.60f to Color.Black.copy(alpha = 0.04f),
+            1.0f to Color.Black.copy(alpha = 0.34f)
         )
     }
-    val sideWallBrush = remember {
+    val sideWallBrush = remember(displayPrimaryAccent) {
         Brush.verticalGradient(
-            0.0f to Color(0xFF0E131D),
-            0.42f to Color(0xFF141B27),
-            0.62f to Color(0xFF101621),
-            1.0f to Color(0xFF06080E)
+            0.0f to displayPrimaryAccent.copy(alpha = 0.30f),
+            0.48f to Color(0xFF1A2233),
+            1.0f to Color(0xFF0A0E18)
         )
     }
-    val sideWallFillBase = remember { Color(0xFF090C13) }
-    val seamBevelBrush = remember {
+    val sideWallFillBase = remember { Color(0xFF0E1422) }
+    val seamBevelBrush = remember(displayPrimaryAccent) {
         Brush.verticalGradient(
-            0.0f to Color.White.copy(alpha = 0.08f),
-            0.14f to Color.White.copy(alpha = 0.56f),
-            0.50f to Color.White.copy(alpha = 0.36f),
-            0.86f to Color.White.copy(alpha = 0.22f),
-            1.0f to Color.White.copy(alpha = 0.05f)
+            0.0f to Color.White.copy(alpha = 0.16f),
+            0.16f to displayPrimaryAccent.copy(alpha = 0.72f),
+            0.50f to Color.White.copy(alpha = 0.44f),
+            0.86f to displayPrimaryAccent.copy(alpha = 0.32f),
+            1.0f to Color.White.copy(alpha = 0.08f)
         )
     }
     val sideWallPath = remember { Path() }
     val sideWallStrokePath = remember { Path() }
-    val centerHairlineBrush = remember(pageAccent) {
-        Brush.verticalGradient(
-            0.0f to Color.White.copy(alpha = 0.82f),
-            0.50f to pageAccent.copy(alpha = 0.68f),
-            1.0f to Color.White.copy(alpha = 0.38f)
+    val centerHairlineBrush = remember(displayPrimaryAccent, displaySecondaryAccent) {
+        Brush.linearGradient(
+            0.0f to Color.White.copy(alpha = 0.94f),
+            0.45f to displayPrimaryAccent.copy(alpha = 0.95f),
+            1.0f to displaySecondaryAccent.copy(alpha = 0.82f)
         )
     }
     val bottomEdgeSealBrush = remember(opaqueBaseColor) {
         Brush.verticalGradient(
-            0.84f to Color.Transparent,
-            1.0f to opaqueBaseColor.copy(alpha = 0.88f)
+            0.86f to Color.Transparent,
+            1.0f to opaqueBaseColor.copy(alpha = 0.65f)
         )
     }
     val cardDescription = remember(content.title, content.compactMetaLine) {
@@ -927,11 +931,31 @@ private fun CoverFlowDeckCard(
                     center = floorCenter,
                     radius = baseRadius
                 )
+                val haloCenter = Offset(size.width * 0.5f, size.height * 0.5f)
+                val haloRadius = (size.width * 0.86f).coerceAtLeast(1f)
+                val heroOuterHaloBrush = Brush.radialGradient(
+                    0.0f to displayPrimaryAccent.copy(alpha = 0.55f),
+                    0.52f to displaySecondaryAccent.copy(alpha = 0.22f),
+                    1.0f to Color.Transparent,
+                    center = haloCenter,
+                    radius = haloRadius
+                )
                 onDrawBehind {
                     if (size.width <= 1f || size.height <= 1f) return@onDrawBehind
                     val delta = index - currentDeckPosition()
                     val absDelta = abs(delta)
-                    val centerProximity = (1f - absDelta / 0.55f).coerceIn(0f, 1f)
+                    val centerProximity = (1f - absDelta / 0.65f).coerceIn(0f, 1f)
+
+                    // Bright console-colored ambient glow behind the centered hero card
+                    if (centerProximity > 0.02f) {
+                        drawCircle(
+                            brush = heroOuterHaloBrush,
+                            alpha = centerProximity * 0.85f,
+                            radius = haloRadius,
+                            center = haloCenter
+                        )
+                    }
+
                     val shadowAlpha = (0.24f + 0.26f * centerProximity).coerceIn(0.24f, 0.50f)
                     val shadowW = size.width * (0.86f + 0.10f * centerProximity)
                     val shadowH = (12.dp + 5.dp * centerProximity).toPx()
@@ -1063,21 +1087,21 @@ private fun CoverFlowDeckCard(
                             )
                         }
 
-                        // Crisp 1dp square perimeter box outline fading smoothly into the dark outer wings
-                        val outlineAlpha = (0.44f - absDelta * 0.068f).coerceIn(0.06f, 0.44f)
+                        // Crisp 1dp square perimeter box outline with subtle console-color warmth
+                        val outlineAlpha = (0.50f - absDelta * 0.055f).coerceIn(0.14f, 0.50f)
                         drawRoundRect(
                             color = Color.White.copy(alpha = outlineAlpha),
                             cornerRadius = CornerRadius(cr),
                             style = Stroke(width = 1.dp.toPx())
                         )
 
-                        // Crisp 1.15dp bright translucent white-to-page-accent hairline on the focused center square
+                        // Luminous 1.75dp bright console-accent hairline on the focused center square
                         if (centerFactor > 0.02f) {
                             drawRoundRect(
                                 brush = centerHairlineBrush,
                                 alpha = centerFactor,
                                 cornerRadius = CornerRadius(cr),
-                                style = Stroke(width = 1.15.dp.toPx())
+                                style = Stroke(width = 1.75.dp.toPx())
                             )
                         }
                     }
@@ -1106,12 +1130,11 @@ private fun CoverFlowDeckCard(
                                 .fillMaxSize()
                                 .drawWithCache {
                                     val accentGlow = Brush.radialGradient(
-                                        colors = listOf(
-                                            displayPrimaryAccent.copy(alpha = 0.28f),
-                                            Color.Transparent
-                                        ),
-                                        center = Offset(size.width * 0.5f, size.height * 0.48f),
-                                        radius = (size.width * 0.50f).coerceAtLeast(1f)
+                                        0.0f to displayPrimaryAccent.copy(alpha = 0.54f),
+                                        0.55f to displaySecondaryAccent.copy(alpha = 0.24f),
+                                        1.0f to Color.Transparent,
+                                        center = Offset(size.width * 0.5f, size.height * 0.46f),
+                                        radius = (size.width * 0.68f).coerceAtLeast(1f)
                                     )
                                     onDrawBehind {
                                         if (size.width > 1f && size.height > 1f) {

@@ -209,14 +209,14 @@ class RommAuthAndNewSettingsTest {
         assertTrue(CoverFlowDeckMath.scale(5f) > CoverFlowDeckMath.scale(6f))
         assertTrue(CoverFlowDeckMath.scale(6f) > CoverFlowDeckMath.scale(7f))
 
-        // Monochrome-to-color bloom curve (B&W wings -> full color at hero center)
+        // Soft-color wings (~58% saturation) blooming to 100% full color at hero center
         assertEquals(1.0f, CoverFlowDeckMath.colorSaturation(0f), 0.001f)
-        assertEquals(0.5f, CoverFlowDeckMath.colorSaturation(0.5f), 0.001f)
-        assertEquals(0.5f, CoverFlowDeckMath.colorSaturation(-0.5f), 0.001f)
-        assertEquals(0.0f, CoverFlowDeckMath.colorSaturation(1f), 0.001f)
-        assertEquals(0.0f, CoverFlowDeckMath.colorSaturation(-1f), 0.001f)
-        assertEquals(0.0f, CoverFlowDeckMath.colorSaturation(3f), 0.001f)
-        assertEquals(0.0f, CoverFlowDeckMath.colorSaturation(-3f), 0.001f)
+        assertEquals(0.79f, CoverFlowDeckMath.colorSaturation(0.5f), 0.001f)
+        assertEquals(0.79f, CoverFlowDeckMath.colorSaturation(-0.5f), 0.001f)
+        assertEquals(0.58f, CoverFlowDeckMath.colorSaturation(1f), 0.001f)
+        assertEquals(0.58f, CoverFlowDeckMath.colorSaturation(-1f), 0.001f)
+        assertEquals(0.58f, CoverFlowDeckMath.colorSaturation(3f), 0.001f)
+        assertEquals(0.58f, CoverFlowDeckMath.colorSaturation(-3f), 0.001f)
 
         // 13-card edge-to-edge spacing: -5..+5 fit inside [-400, +400], ±6 gently bleeds off edge, ±7 waits off-screen
         val containerW = 800f
@@ -256,12 +256,12 @@ class RommAuthAndNewSettingsTest {
         }
 
         assertEquals(0f, CoverFlowDeckMath.dimScrimAlpha(0f), 0.001f)
-        assertEquals(0.22f, CoverFlowDeckMath.dimScrimAlpha(1f), 0.001f)
-        assertEquals(0.38f, CoverFlowDeckMath.dimScrimAlpha(2f), 0.001f)
-        assertEquals(0.52f, CoverFlowDeckMath.dimScrimAlpha(3f), 0.001f)
-        assertEquals(0.64f, CoverFlowDeckMath.dimScrimAlpha(4f), 0.001f)
-        assertEquals(0.74f, CoverFlowDeckMath.dimScrimAlpha(5f), 0.001f)
-        assertEquals(0.82f, CoverFlowDeckMath.dimScrimAlpha(6f), 0.001f)
+        assertEquals(0.12f, CoverFlowDeckMath.dimScrimAlpha(1f), 0.001f)
+        assertEquals(0.22f, CoverFlowDeckMath.dimScrimAlpha(2f), 0.001f)
+        assertEquals(0.32f, CoverFlowDeckMath.dimScrimAlpha(3f), 0.001f)
+        assertEquals(0.40f, CoverFlowDeckMath.dimScrimAlpha(4f), 0.001f)
+        assertEquals(0.46f, CoverFlowDeckMath.dimScrimAlpha(5f), 0.001f)
+        assertEquals(0.52f, CoverFlowDeckMath.dimScrimAlpha(6f), 0.001f)
 
         // Icons stay flat 1:1 with card (no unfocused zoom or parallax drift)
         assertEquals(1.0f, CoverFlowDeckMath.artworkZoomScale(0f), 0.001f)

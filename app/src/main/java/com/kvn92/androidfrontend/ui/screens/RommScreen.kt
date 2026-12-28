@@ -2,6 +2,7 @@ package com.kvn92.androidfrontend.ui.screens
 
 import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -10,11 +11,14 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,6 +32,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudDownload
@@ -147,7 +152,6 @@ fun RommScreen(
     val landingActiveIndex = visualDeckIndex ?: uiState.deckFocusedIndex
     val activeStyle = ConsolePlatformPalette.forHub(LauncherHub.ROMM)
     val reduceMotion = LocalReduceMotion.current
-    val showRightBar = uiState.isInDetailView && uiState.alphabetBar.visible
 
     CompositionLocalProvider(LocalPlatformStyle provides activeStyle) {
         AnimatedContent(
@@ -167,11 +171,7 @@ fun RommScreen(
                 .fillMaxSize()
                 .padding(
                     start = if (uiState.isInDetailView) 10.dp else 0.dp,
-                    end = when {
-                        !uiState.isInDetailView -> 0.dp
-                        showRightBar -> 4.dp
-                        else -> 10.dp
-                    },
+                    end = if (uiState.isInDetailView) 10.dp else 0.dp,
                     top = if (uiState.isInDetailView) 6.dp else 0.dp,
                     bottom = if (uiState.isInDetailView) 6.dp else 0.dp
                 ),
@@ -346,6 +346,9 @@ private fun RommDetailContent(
     }
     var lastPageChangeMs by remember { mutableLongStateOf(0L) }
     var skipPageAnimation by remember { mutableStateOf(false) }
+    var isFastScrollActive by remember(detailKey) { mutableStateOf(false) }
+    var fastScrollPulse by remember(detailKey) { mutableIntStateOf(0) }
+    var pageInitialized by remember(detailKey) { mutableStateOf(false) }
 
     LaunchedEffect(focusedPage) {
         if (focusedPage != displayPage) {
@@ -353,6 +356,22 @@ private fun RommDetailContent(
             skipPageAnimation = reduceMotion || uiState.alphabetBar.isFocused || (lastPageChangeMs > 0L && now - lastPageChangeMs < 220L)
             lastPageChangeMs = now
             displayPage = focusedPage
+        }
+    }
+
+    LaunchedEffect(displayPage, detailKey) {
+        if (pageInitialized) {
+            isFastScrollActive = true
+            fastScrollPulse += 1
+        } else {
+            pageInitialized = true
+        }
+    }
+
+    LaunchedEffect(fastScrollPulse, isFastScrollActive, uiState.alphabetBar.isFocused) {
+        if (isFastScrollActive && !uiState.alphabetBar.isFocused) {
+            delay(1800L)
+            isFastScrollActive = false
         }
     }
 
@@ -489,16 +508,17 @@ private fun RommDetailContent(
                 }
             }
         } else {
-            Row(
+            val showFastScrollOverlay = uiState.alphabetBar.visible &&
+                (uiState.alphabetBar.isFocused || isFastScrollActive)
+
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    .weight(1f)
             ) {
                 BoxWithConstraints(
                     modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
+                        .fillMaxSize()
                         .pointerInput(totalPages, displayPage) {
                             var dragAccum = 0f
                             detectVerticalDragGestures(
@@ -518,7 +538,7 @@ private fun RommDetailContent(
                             )
                         }
                 ) {
-                    val spacingDp = 6f
+                    val spacingDp = 8f
                     val innerPaddingDp = 4f
                     val metrics = GamesGridLayoutMath.computeMetrics(
                         viewportHeightDp = maxHeight.value,
@@ -630,13 +650,51 @@ private fun RommDetailContent(
                     }
                 }
 
-                if (uiState.alphabetBar.visible) {
-                    AlphabetFastScrollBar(
-                        state = uiState.alphabetBar,
-                        accentColor = activeAccent,
-                        onSelectBucket = onSelectAlphabetBucket,
-                        modifier = Modifier.fillMaxHeight()
+                if (uiState.alphabetBar.visible && !showFastScrollOverlay) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .fillMaxHeight()
+                            .width(22.dp)
+                            .pointerInput(detailKey) {
+                                detectTapGestures(
+                                    onTap = {
+                                        isFastScrollActive = true
+                                        fastScrollPulse += 1
+                                    }
+                                )
+                            }
                     )
+                }
+
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = showFastScrollOverlay,
+                    enter = fadeIn(tween(140)) + slideInHorizontally(tween(160)) { it / 2 },
+                    exit = fadeOut(tween(220)) + slideOutHorizontally(tween(200)) { it / 2 },
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .fillMaxHeight()
+                        .padding(vertical = 4.dp, horizontal = 2.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(LauncherColors.Surface.copy(alpha = 0.88f))
+                            .border(1.dp, activeAccent.copy(alpha = 0.34f), RoundedCornerShape(12.dp))
+                            .padding(horizontal = 2.dp, vertical = 2.dp)
+                    ) {
+                        AlphabetFastScrollBar(
+                            state = uiState.alphabetBar,
+                            accentColor = activeAccent,
+                            onSelectBucket = { bucket ->
+                                isFastScrollActive = true
+                                fastScrollPulse += 1
+                                onSelectAlphabetBucket(bucket)
+                            },
+                            modifier = Modifier.fillMaxHeight()
+                        )
+                    }
                 }
             }
         }

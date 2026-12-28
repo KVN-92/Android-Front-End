@@ -58,6 +58,9 @@ class ShizukuController(
     private val _status = MutableStateFlow(ShizukuStatusSnapshot())
     val status: StateFlow<ShizukuStatusSnapshot> = _status.asStateFlow()
 
+    private val _activeSessions = MutableStateFlow<List<TrackedEmulatorSession>>(emptyList())
+    val activeSessions: StateFlow<List<TrackedEmulatorSession>> = _activeSessions.asStateFlow()
+
     private val _trackedEmulator = MutableStateFlow<TrackedEmulatorSession?>(null)
     val trackedEmulator: StateFlow<TrackedEmulatorSession?> = _trackedEmulator.asStateFlow()
 
@@ -263,6 +266,8 @@ class ShizukuController(
     fun isOperational(prefs: LauncherPreferences = latestPreferences): Boolean =
         ShizukuClosePolicy.isOperational(_status.value, prefs)
 
+    fun currentPreferences(): LauncherPreferences = latestPreferences
+
     fun recordTrackedEmulatorLaunch(
         packageName: String,
         displayName: String,
@@ -270,10 +275,11 @@ class ShizukuController(
         consoleId: String,
         romKey: String,
         launchedDisplayId: Int?,
-        launchedOnBottomScreen: Boolean
+        launchedOnBottomScreen: Boolean,
+        gameId: String = ""
     ) {
         cancelPendingReturnAutoClose()
-        _trackedEmulator.value = TrackedEmulatorSession(
+        val session = TrackedEmulatorSession(
             packageName = packageName,
             displayName = displayName,
             gameTitle = gameTitle,
@@ -282,15 +288,26 @@ class ShizukuController(
             launchedDisplayId = launchedDisplayId,
             launchedOnBottomScreen = launchedOnBottomScreen,
             launchedAtMs = System.currentTimeMillis(),
-            verifiedAlive = true
+            verifiedAlive = true,
+            gameId = gameId
         )
+        val updated = _activeSessions.value
+            .filterNot { it.packageName.equals(packageName, ignoreCase = true) } + session
+        _activeSessions.value = updated
+        _trackedEmulator.value = session
     }
 
     fun clearTrackedEmulatorIfMatching(packageName: String? = null) {
-        val current = _trackedEmulator.value ?: return
-        if (packageName == null || current.packageName.equals(packageName, ignoreCase = true)) {
+        if (packageName == null) {
+            _activeSessions.value = emptyList()
             _trackedEmulator.value = null
+            return
         }
+        val remaining = _activeSessions.value.filterNot {
+            it.packageName.equals(packageName, ignoreCase = true)
+        }
+        _activeSessions.value = remaining
+        _trackedEmulator.value = remaining.lastOrNull()
     }
 
     fun cancelPendingReturnAutoClose(notifyUser: Boolean = false) {
@@ -310,10 +327,11 @@ class ShizukuController(
     /**
      * Called from MainActivity.onResume when no launch handoff is in flight.
      * - Checks one-time post-reboot reminder ONLY if user previously authorized Shizuku.
-     * - Verifies live process state via `pidof` (if enabled) and starts the 5-second grace timer
-     *   when returning from a non-excluded, same-display emulator session.
+     * - Keeps emulators running in the background (never auto-closes on return).
+     * - Verifies live process state via `pidof` (if enabled) so RUNNING badges and Stop actions
+     *   reflect only genuinely active emulators.
      */
-    fun onLauncherResumed(externalAppOnSecondaryPackage: String?) {
+    fun onLauncherResumed(@Suppress("UNUSED_PARAMETER") externalAppOnSecondaryPackage: String?) {
         scope.launch {
             val prefs = runCatching { preferencesDataSource.preferencesFlow.first() }
                 .getOrDefault(latestPreferences)
@@ -332,64 +350,66 @@ class ShizukuController(
                 return@launch
             }
 
-            val session = _trackedEmulator.value ?: return@launch
-            if (!ShizukuClosePolicy.isOperational(currentStatus, prefs)) return@launch
-
-            val alive = if (prefs.shizukuLiveProcessCheck) {
-                isPackageRunning(session.packageName) ?: session.verifiedAlive
-            } else {
-                true
-            }
-            val updatedSession = session.copy(verifiedAlive = alive)
-            _trackedEmulator.value = if (alive) updatedSession else null
-            if (!alive) {
-                cancelPendingReturnAutoClose()
-                return@launch
-            }
-
-            if (ShizukuClosePolicy.shouldScheduleReturnAutoClose(
-                    activeSession = updatedSession,
-                    externalAppOnSecondaryPackage = externalAppOnSecondaryPackage,
-                    status = currentStatus,
-                    prefs = prefs
-                )
-            ) {
-                scheduleReturnGraceCountdown(updatedSession)
-            }
+            refreshActiveSessionsAliveState()
         }
     }
 
-    /**
-     * Called when leaving the launcher again (e.g., user jumps back into their paused game before
-     * the 5-second grace timer finishes).
-     */
     fun onLauncherPaused() {
         cancelPendingReturnAutoClose(notifyUser = false)
     }
 
-    private fun scheduleReturnGraceCountdown(session: TrackedEmulatorSession) {
-        returnCountdownJob?.cancel()
-        returnCountdownJob = scope.launch {
-            val total = PendingAutoCloseCountdown.DEFAULT_RETURN_GRACE_SECONDS
-            for (remaining in total downTo 1) {
-                _pendingReturnClose.value = PendingAutoCloseCountdown(
-                    session = session,
-                    secondsRemaining = remaining,
-                    totalSeconds = total
-                )
-                delay(1_000L)
+    /**
+     * Refreshes which tracked background emulator sessions are still genuinely alive.
+     * Returns the current live session list.
+     */
+    suspend fun refreshActiveSessionsAliveState(): List<TrackedEmulatorSession> = withContext(Dispatchers.IO) {
+        val currentList = _activeSessions.value
+        if (currentList.isEmpty()) {
+            _trackedEmulator.value = null
+            return@withContext emptyList()
+        }
+        val prefs = latestPreferences
+        if (!ShizukuClosePolicy.isOperational(_status.value, prefs) || !prefs.shizukuLiveProcessCheck) {
+            return@withContext currentList
+        }
+        val stillAlive = mutableListOf<TrackedEmulatorSession>()
+        for (session in currentList) {
+            val alive = isPackageRunning(session.packageName) ?: session.verifiedAlive
+            if (alive) {
+                stillAlive.add(session.copy(verifiedAlive = true))
             }
-            _pendingReturnClose.value = null
+        }
+        _activeSessions.value = stillAlive
+        _trackedEmulator.value = stillAlive.lastOrNull()
+        stillAlive
+    }
+
+    /**
+     * Stops the specified background emulator sessions when the player explicitly chooses
+     * "Close Other Emulators & Play" or "Restart & Play" in the switch prompt.
+     * Always skips any Screen 2 session.
+     */
+    suspend fun closeSessionsForGameSwitch(
+        sessions: List<TrackedEmulatorSession>,
+        externalAppOnSecondaryPackage: String?,
+        reason: String = "user_confirmed_game_switch"
+    ): Int = withContext(Dispatchers.IO) {
+        var closed = 0
+        for (session in sessions) {
+            if (ShizukuClosePolicy.isProtectedSecondaryScreenSession(session, externalAppOnSecondaryPackage)) {
+                continue
+            }
             val stopped = forceStopPackage(
                 packageName = session.packageName,
                 displayName = session.displayName,
-                reason = "return_grace_elapsed"
+                reason = reason
             )
             if (stopped) {
                 clearTrackedEmulatorIfMatching(session.packageName)
-                onStatusMessage("Closed ${session.displayName} via Shizuku.")
+                closed += 1
             }
         }
+        closed
     }
 
     /**
@@ -401,6 +421,7 @@ class ShizukuController(
         val tracked = _trackedEmulator.value
         val pkg = targetPackage?.takeIf { it.isNotBlank() } ?: tracked?.packageName ?: return false
         val label = displayNameOverride?.takeIf { it.isNotBlank() }
+            ?: _activeSessions.value.firstOrNull { it.packageName.equals(pkg, ignoreCase = true) }?.displayName
             ?: tracked?.takeIf { it.packageName.equals(pkg, ignoreCase = true) }?.displayName
             ?: pkg
         val stopped = forceStopPackage(pkg, label, reason = "manual_stop")
@@ -445,13 +466,8 @@ class ShizukuController(
 
     suspend fun refreshTrackedEmulatorAliveState(): Boolean? = withContext(Dispatchers.IO) {
         val current = _trackedEmulator.value ?: return@withContext null
-        val prefs = latestPreferences
-        if (!ShizukuClosePolicy.isOperational(_status.value, prefs) || !prefs.shizukuLiveProcessCheck) {
-            return@withContext current.verifiedAlive
-        }
-        val alive = isPackageRunning(current.packageName) ?: return@withContext current.verifiedAlive
-        _trackedEmulator.value = if (alive) current.copy(verifiedAlive = true) else null
-        alive
+        val live = refreshActiveSessionsAliveState()
+        live.any { it.packageName.equals(current.packageName, ignoreCase = true) }
     }
 
     suspend fun applyGameModePerformanceIfEnabled(packageName: String): Boolean = withContext(Dispatchers.IO) {
