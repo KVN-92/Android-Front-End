@@ -303,10 +303,12 @@ class Alpha42FeaturesTest {
         assertEquals(4, summaryCurrentShots.size)
 
         // Switching to an older release on the Summary tab should switch screenshots to that release
+        val olderChipIndex = digest.historySections
+            .indexOfFirst { it.versionTag == "v0.1.0-alpha.42" } + 1
         val summaryOlderShots = ChangelogParser.screenshotsForView(
             digest = digest,
             isFullTab = false,
-            historyChipIndex = 1
+            historyChipIndex = olderChipIndex
         )
         assertTrue(
             "Expected Summary tab history chip 1 to not reuse alpha.42 screenshots",
