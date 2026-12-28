@@ -285,13 +285,26 @@ class BladeAndArtworkUpgradeTest {
     }
 
     @Test
-    fun settingsRow_artworkCreditsLivesInSystemUpdatesAndOpensModalState() {
+    fun consoleBundledArtwork_coversFolderIllustrationsAndWordmarks() {
+        for (key in listOf("folder_all", "folder_favourites", "folder_recent", "folder_collection")) {
+            assertNotNull("Missing folder art for $key", ConsoleBundledArtwork.folderArtRes(key))
+        }
+        for (key in listOf("folder_all", "folder_favourites", "folder_recent")) {
+            assertNotNull("Missing folder logo for $key", ConsoleBundledArtwork.folderLogoRes(key))
+        }
+        assertNull(ConsoleBundledArtwork.folderLogoRes("folder_collection"))
+        assertNull(ConsoleBundledArtwork.folderArtRes("unknown_folder"))
+        assertNull(ConsoleBundledArtwork.folderLogoRes("unknown_folder"))
+    }
+
+    @Test
+    fun settingsRow_artworkCreditsLivesInSystemAndOpensModalState() {
         assertEquals(
-            SettingsCategory.SYSTEM_UPDATES,
+            SettingsCategory.SYSTEM,
             SettingsCategory.categoryForRow(SettingsRow.ARTWORK_CREDITS)
         )
         assertEquals(
-            SettingsSubSectionId.SYSTEM_UPDATES,
+            SettingsSubSectionId.SYSTEM,
             SettingsCategory.subSectionForRow(SettingsRow.ARTWORK_CREDITS).id
         )
         assertTrue(SettingsUiState(showCreditsModal = true).hasOpenModal)

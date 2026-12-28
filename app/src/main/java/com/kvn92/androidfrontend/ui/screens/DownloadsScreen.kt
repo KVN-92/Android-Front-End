@@ -868,7 +868,7 @@ private fun DownloadsArtworkPane(
             FlushActionRow(
                 icon = Icons.Rounded.Settings,
                 title = "Artwork & Scraping Settings",
-                detail = "Configure ScreenScraper, SteamGridDB, and custom media folders.",
+                detail = "Configure SteamGridDB, Libretro Thumbnails, and custom media folders.",
                 valueLabel = "Open",
                 focused = isFocusedPane && uiState.focusedIndex == 2,
                 accent = LauncherColors.TextSecondary,

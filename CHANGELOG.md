@@ -2,6 +2,26 @@
 
 ## [Unreleased]
 
+## [v0.1.0-alpha.39] - 2026-12-27
+
+### Added
+- **Illustrated folder cards & console-style wordmarks:** Added transparent 2.5D studio cutout icons for **All** (console cartridge, iridescent CD/DVD disc, and handheld cartridges), **Favourites** (glossy ruby heart), **Recent** (silver numeral-free clock with teal rewind arrow), and **Custom Collections** (2-tier walnut game shelf), plus pure-white wordmarks (`ALL GAMES`, `FAVOURITES`, `RECENT`), while keeping monochrome icons for small headers and badges.
+- **Ruby-rose `Favourites` accent:** Shifted `folder_favourites` palette colors to `#F43F5E` / `#FB7185` so the Favourites deck matches its heart illustration.
+- **Developer Diagnostics summary card:** Added a live summary card under **Settings → Developer** displaying health status, crash/issue counts, RAM/CPU/jank/FPS telemetry, and log folder path, opening the diagnostics modal directly on press to mirror **Emulators**.
+
+### Changed
+- **Condensed zero-scroll Settings (`11 → 7` categories, `46 → 30` rows):** Reorganized Settings into **Appearance**, **Audio & Controls**, **Library & Media**, **Emulators**, **Services**, **System**, and **Developer** across `10` subsections with no left-rail scrolling or scrollbar; moved SteamGridDB under **Services** and updated the Emulators summary label to `55` consoles.
+- **Removed console carousel spotlight overlay:** Removed the conical beam, white halo, glowing floor oval, and top-edge card glare from `ConsoleCoverFlowDeck` so the full-color focused 3D console card stands out cleanly against the monochrome B&W wings and `AtmosphericBackdrop` without extra GPU overdraw.
+
+### Removed
+- **Streamlined `16` settings for a cleaner layout:**
+  - Removed ScreenScraper account UI and live ScreenScraper scraping (scraping now uses **Libretro Thumbnails** + optional **SteamGridDB**).
+  - Removed the **Backups & Save Snapshots** rows (`5` rows).
+  - Removed `4` duplicate **Developer** shortcut rows (kept inside the **Developer Diagnostics** modal).
+  - Removed the `3` built-in **All / Recent / Favourites** folder visibility toggles (always shown).
+  - Removed the **Immersive Full-Screen Mode** toggle (app is now always edge-to-edge).
+  - Removed the **Custom Fallback Wallpaper** picker and **Custom Ambient Music Folder** picker (continues using `/ConsoleFrontEnd/music` with the built-in synth pad fallback).
+
 ## [v0.1.0-alpha.38] - 2026-12-27
 
 ### Improved

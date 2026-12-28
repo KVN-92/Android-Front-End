@@ -145,22 +145,6 @@ class MainActivity : ComponentActivity() {
         )
     }
 
-    private val backupExportLauncher = registerForActivityResult(
-        ActivityResultContracts.CreateDocument("application/json")
-    ) { uri ->
-        if (uri != null) {
-            container.settingsViewModel.onExportBackupUriSelected(uri.toString())
-        }
-    }
-
-    private val backupImportLauncher = registerForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            container.settingsViewModel.onRestoreBackupUriSelected(uri.toString())
-        }
-    }
-
     private val guideFilePickerLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -194,72 +178,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private val saveFolderPickerLauncher = registerForActivityResult(
-        ActivityResultContracts.OpenDocumentTree()
-    ) { uri ->
-        if (uri != null) {
-            container.systemBridge.persistSafFolderPermission(uri)
-            container.settingsViewModel.onSaveFolderSelected(uri.toString())
-        }
-    }
-
-    private val saveSnapshotExportLauncher = registerForActivityResult(
-        ActivityResultContracts.CreateDocument("application/zip")
-    ) { uri ->
-        if (uri != null) {
-            container.settingsViewModel.onExportSaveSnapshotUriSelected(uri.toString())
-        }
-    }
-
-    private val saveSnapshotRestoreLauncher = registerForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            container.settingsViewModel.onRestoreSaveSnapshotUriSelected(uri.toString())
-        }
-    }
-
-    private val customWallpaperPickerLauncher = registerForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            val stream = runCatching { contentResolver.openInputStream(uri) }.getOrNull()
-            container.settingsViewModel.importCustomWallpaper(stream)
-        }
-    }
-
-    private val ambientBgmFolderPickerLauncher = registerForActivityResult(
-        ActivityResultContracts.OpenDocumentTree()
-    ) { uri ->
-        if (uri != null) {
-            container.systemBridge.persistSafFolderPermission(uri)
-            container.settingsViewModel.onAmbientBgmFolderSelected(uri.toString())
-        }
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (redirectToPrimaryDisplayIfNeeded()) return
 
-        immersiveModeEnabled = container.settingsViewModel.uiState.value.preferences.immersiveModeEnabled
-        ImmersiveModeController.apply(window, immersiveModeEnabled)
-        lastAppliedImmersiveMode = immersiveModeEnabled
+        immersiveModeEnabled = true
+        ImmersiveModeController.apply(window, true)
+        lastAppliedImmersiveMode = true
 
         container.dualScreenEngine.updateConfiguration(resources.configuration)
         applyOrientationPolicy()
-
-        lifecycleScope.launch {
-            container.settingsViewModel.uiState
-                .map { it.preferences.immersiveModeEnabled }
-                .distinctUntilChanged()
-                .collect { enabled ->
-                    immersiveModeEnabled = enabled
-                    if (lastAppliedImmersiveMode != enabled) {
-                        lastAppliedImmersiveMode = enabled
-                        ImmersiveModeController.apply(window, enabled)
-                    }
-                }
-        }
 
         lifecycleScope.launch {
             combine(
@@ -359,34 +287,6 @@ class MainActivity : ComponentActivity() {
                     }
                     SettingsUiEffect.OpenUnknownSourcesSettings -> {
                         container.appUpdater.openUnknownAppSourcesSettings()
-                    }
-                    is SettingsUiEffect.LaunchBackupExport -> {
-                        runCatching { backupExportLauncher.launch(effect.suggestedFileName) }
-                            .onFailure { container.sessionCoordinator.postMessage("Backup file picker unavailable.") }
-                    }
-                    SettingsUiEffect.LaunchBackupImport -> {
-                        runCatching { backupImportLauncher.launch(arrayOf("application/json", "*/*")) }
-                            .onFailure { container.sessionCoordinator.postMessage("Backup file picker unavailable.") }
-                    }
-                    SettingsUiEffect.LaunchSaveFolderPicker -> {
-                        runCatching { saveFolderPickerLauncher.launch(null) }
-                            .onFailure { container.sessionCoordinator.postMessage("Folder picker unavailable on this device.") }
-                    }
-                    is SettingsUiEffect.LaunchSaveSnapshotExport -> {
-                        runCatching { saveSnapshotExportLauncher.launch(effect.suggestedFileName) }
-                            .onFailure { container.sessionCoordinator.postMessage("Snapshot file picker unavailable.") }
-                    }
-                    SettingsUiEffect.LaunchSaveSnapshotRestore -> {
-                        runCatching { saveSnapshotRestoreLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }
-                            .onFailure { container.sessionCoordinator.postMessage("Snapshot file picker unavailable.") }
-                    }
-                    SettingsUiEffect.LaunchCustomWallpaperPicker -> {
-                        runCatching { customWallpaperPickerLauncher.launch(arrayOf("image/*")) }
-                            .onFailure { container.sessionCoordinator.postMessage("Image picker unavailable on this device.") }
-                    }
-                    SettingsUiEffect.LaunchAmbientBgmFolderPicker -> {
-                        runCatching { ambientBgmFolderPickerLauncher.launch(null) }
-                            .onFailure { container.sessionCoordinator.postMessage("Folder picker unavailable on this device.") }
                     }
                 }
             }
@@ -501,10 +401,6 @@ class MainActivity : ComponentActivity() {
                     },
                     swapFaceButtons = settingsState.preferences.swapFaceButtons,
                     modifier = when {
-                        !settingsState.preferences.immersiveModeEnabled ->
-                            Modifier
-                                .fillMaxSize()
-                                .safeDrawingPadding()
                         displayState.activeMode == ActiveScreenMode.SIMULATED_DUAL_PORTRAIT ->
                             Modifier
                                 .fillMaxSize()

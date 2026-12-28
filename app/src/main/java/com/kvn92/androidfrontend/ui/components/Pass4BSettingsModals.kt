@@ -335,7 +335,7 @@ fun ScraperQueueModal(
                     )
                     SettingsSubPageActionCard(
                         title = "Refresh All Metadata & Art",
-                        description = "Re-queries ScreenScraper, SteamGridDB, and Libretro for every game while keeping custom overrides intact.",
+                        description = "Re-queries Libretro Thumbnails and SteamGridDB for every game while keeping custom overrides intact.",
                         icon = Icons.Rounded.Refresh,
                         focused = focusedActionIndex == 1,
                         accent = accent,

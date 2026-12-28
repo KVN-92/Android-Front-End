@@ -430,8 +430,8 @@ object ConsolePlatformPalette {
         ),
         "folder_favourites" to PlatformVisualStyle(
             key = "folder_favourites",
-            primaryAccent = Color(0xFFF59E0B),
-            secondaryAccent = Color(0xFFF43F5E),
+            primaryAccent = Color(0xFFF43F5E),
+            secondaryAccent = Color(0xFFFB7185),
             eraLabel = "STARRED GAMES",
             monogram = "FAV"
         ),

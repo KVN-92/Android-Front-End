@@ -330,13 +330,12 @@ object ScreenScraperJsonParser {
 }
 
 /**
- * Layered offline-first artwork and rich metadata pipeline:
+ * Layered offline-first artwork and metadata pipeline:
  * 1) User-picked custom local artwork (`custom_*.img` — never overwritten by bulk scrape)
  * 2) Local offline disk cache (`ArtworkDiskCache`)
  * 3) Existing HTTP artwork URL (e.g., RomM sync)
- * 4) Optional ScreenScraper API v2 (MD5 hash / filename / title search — pulls rich metadata + media)
- * 5) Libretro Thumbnails public CDN (box art, titles, snaps; zero API key required)
- * 6) Optional SteamGridDB v2 API (grids, heroes, clear logos) when user supplies a key in Settings
+ * 4) Libretro Thumbnails public CDN (box art, titles, snaps; zero API key required)
+ * 5) Optional SteamGridDB v2 API (grids, heroes, clear logos) when user supplies a key in Settings
  */
 class LayeredArtworkScraper(
     private val httpClient: OkHttpClient,
@@ -479,36 +478,7 @@ class LayeredArtworkScraper(
             romStem
         )
 
-        val prefs = preferencesDataSource.preferencesFlow.first()
-        val hasScreenScraper = ScreenScraperJsonParser.isConfigured(
-            username = prefs.screenScraperUsername,
-            password = prefs.screenScraperPassword,
-            devId = prefs.screenScraperDevId,
-            devPassword = prefs.screenScraperDevPassword
-        )
-        val needsMetadata = game.developer.isNullOrBlank() ||
-            game.publisher.isNullOrBlank() ||
-            game.genre.isNullOrBlank() ||
-            game.players.isNullOrBlank() ||
-            game.rating == null ||
-            game.releaseYear == null ||
-            EsdeGamelistParser.isFallbackAutoDescription(game.description)
-        val needsAnyArt = game.boxArtUrl.isNullOrBlank() ||
-            game.heroArtUrl.isNullOrBlank() ||
-            game.clearLogoUrl.isNullOrBlank() ||
-            game.screenshotUrl.isNullOrBlank()
-
-        val ssMeta = if (hasScreenScraper && (forceRefresh || needsMetadata || needsAnyArt)) {
-            fetchScreenScraperMetadata(
-                game = game,
-                username = prefs.screenScraperUsername,
-                password = prefs.screenScraperPassword,
-                devId = prefs.screenScraperDevId,
-                devPassword = prefs.screenScraperDevPassword
-            )
-        } else {
-            null
-        }
+        val ssMeta: ScrapedGameMetadata? = null
 
         suspend fun resolveSlot(
             currentUrl: String?,
@@ -666,13 +636,6 @@ class LayeredArtworkScraper(
 
         activeQueueJob = scope.launch(Dispatchers.IO) {
             try {
-                val prefs = preferencesDataSource.preferencesFlow.first()
-                val hasScreenScraper = ScreenScraperJsonParser.isConfigured(
-                    username = prefs.screenScraperUsername,
-                    password = prefs.screenScraperPassword,
-                    devId = prefs.screenScraperDevId,
-                    devPassword = prefs.screenScraperDevPassword
-                )
                 val targets = if (mode == ScrapeQueueMode.REFRESH_ALL) {
                     games
                 } else {
@@ -680,8 +643,7 @@ class LayeredArtworkScraper(
                         game.boxArtUrl.isNullOrBlank() ||
                             game.heroArtUrl.isNullOrBlank() ||
                             game.screenshotUrl.isNullOrBlank() ||
-                            game.clearLogoUrl.isNullOrBlank() ||
-                            (hasScreenScraper && game.developer.isNullOrBlank() && game.genre.isNullOrBlank())
+                            game.clearLogoUrl.isNullOrBlank()
                     }
                 }
                 if (targets.isEmpty()) {
@@ -742,70 +704,6 @@ class LayeredArtworkScraper(
     fun cancelBulkQueue() {
         activeQueueJob?.cancel()
     }
-
-    private suspend fun fetchScreenScraperMetadata(
-        game: GameItem,
-        username: String,
-        password: String,
-        devId: String,
-        devPassword: String
-    ): ScrapedGameMetadata? = withContext(Dispatchers.IO) {
-        runCatching {
-            val systemId = consoleCatalog.getSpecById(game.consoleId)?.screenScraperSystemId
-                ?: BuiltInConsoleCatalog.screenScraperSystemIdFor(game.consoleId)
-            val romUri = game.romUri
-            val romFileName = romUri?.let {
-                runCatching {
-                    java.net.URLDecoder.decode(it.substringAfterLast('/'), "UTF-8")
-                }.getOrDefault(it.substringAfterLast('/'))
-            }?.takeIf { it.isNotBlank() && !it.startsWith("romm:") }
-
-            val md5Hash = game.romMd5Hash?.takeIf { it.isNotBlank() }
-                ?: if (romHashCalculator != null && !romUri.isNullOrBlank() && !romUri.startsWith("romm://") && !game.isStorageOffline) {
-                    romHashCalculator.computeHashForUri(game.consoleId, romUri)?.also { computed ->
-                        onRomHashComputed?.invoke(game.id, computed)
-                    }
-                } else {
-                    null
-                }
-
-            if (!md5Hash.isNullOrBlank() || !romFileName.isNullOrBlank()) {
-                val infoUrl = ScreenScraperJsonParser.buildJeuInfosUrl(
-                    username = username,
-                    password = password,
-                    devId = devId,
-                    devPassword = devPassword,
-                    systemId = systemId,
-                    md5Hash = md5Hash,
-                    romFileName = romFileName
-                )
-                executeScreenScraperJson(infoUrl)?.let { return@runCatching it }
-            }
-
-            val searchUrl = ScreenScraperJsonParser.buildJeuRechercheUrl(
-                username = username,
-                password = password,
-                devId = devId,
-                devPassword = devPassword,
-                systemId = systemId,
-                queryTitle = game.title
-            )
-            executeScreenScraperJson(searchUrl)
-        }.getOrNull()
-    }
-
-    private fun executeScreenScraperJson(url: String): ScrapedGameMetadata? = runCatching {
-        val request = Request.Builder()
-            .url(url)
-            .header("User-Agent", USER_AGENT)
-            .header("Accept", "application/json")
-            .get()
-            .build()
-        httpClient.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) return@use null
-            ScreenScraperJsonParser.parseGameInfo(response.body?.string().orEmpty())
-        }
-    }.getOrNull()
 
     private fun isLocalUriAvailable(currentUrl: String?, cacheKey: String): Boolean {
         if (ArtworkDiskCache.isLocalArtworkUri(currentUrl)) {

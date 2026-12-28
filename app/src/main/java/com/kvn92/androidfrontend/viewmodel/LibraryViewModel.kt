@@ -283,9 +283,9 @@ class LibraryViewModel(
                     consoles = consoles,
                     games = games,
                     collections = collections,
-                    showAll = prefs.showLibraryAllFolder,
-                    showRecent = prefs.showLibraryRecentFolder,
-                    showFavourites = prefs.showLibraryFavouritesFolder
+                    showAll = true,
+                    showRecent = true,
+                    showFavourites = true
                 )
                 val previewCoverUrls = LibraryPreviewCoverHelper.buildPreviewCoverUrls(deckItems, games)
                 val skippedNonRaIds = prefs.skippedNonRaWarningGameIds()

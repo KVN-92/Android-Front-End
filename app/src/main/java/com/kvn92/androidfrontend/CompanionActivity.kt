@@ -30,15 +30,11 @@ import kotlinx.coroutines.launch
  */
 class CompanionActivity : ComponentActivity() {
     private val container get() = (application as ConsoleLauncherApp).container
-    private var immersiveModeEnabled: Boolean = true
-    private var lastAppliedImmersiveMode: Boolean? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        immersiveModeEnabled = container.settingsViewModel.uiState.value.preferences.immersiveModeEnabled
-        ImmersiveModeController.apply(window, immersiveModeEnabled)
-        lastAppliedImmersiveMode = immersiveModeEnabled
+        ImmersiveModeController.apply(window, true)
 
         val currentDisplayId = resolveCurrentDisplayId()
         if (currentDisplayId == Display.DEFAULT_DISPLAY) {
@@ -46,19 +42,6 @@ class CompanionActivity : ComponentActivity() {
             return
         }
         container.dualScreenEngine.onCompanionActivityStarted(currentDisplayId)
-
-        lifecycleScope.launch {
-            container.settingsViewModel.uiState
-                .map { it.preferences.immersiveModeEnabled }
-                .distinctUntilChanged()
-                .collect { enabled ->
-                    immersiveModeEnabled = enabled
-                    if (lastAppliedImmersiveMode != enabled) {
-                        lastAppliedImmersiveMode = enabled
-                        ImmersiveModeController.apply(window, enabled)
-                    }
-                }
-        }
 
         lifecycleScope.launch {
             combine(
@@ -97,13 +80,7 @@ class CompanionActivity : ComponentActivity() {
                 buttonGlyphStyle = settingsState.preferences.buttonGlyphStyle
             ) {
                 val displayState by container.dualScreenEngine.state.collectAsStateWithLifecycle()
-                val rootModifier = if (settingsState.preferences.immersiveModeEnabled) {
-                    Modifier.fillMaxSize()
-                } else {
-                    Modifier
-                        .fillMaxSize()
-                        .safeDrawingPadding()
-                }
+                val rootModifier = Modifier.fillMaxSize()
 
                 BackHandler(enabled = true) {
                     container.inputRouter.emitSystemBack()
@@ -129,7 +106,7 @@ class CompanionActivity : ComponentActivity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        ImmersiveModeController.reapplySystemBarsIfNeeded(window, immersiveModeEnabled)
+        ImmersiveModeController.reapplySystemBarsIfNeeded(window, true)
         container.dualScreenEngine.onCompanionActivityResumed(resolveCurrentDisplayId())
         val isHome = intent.hasCategory(android.content.Intent.CATEGORY_SECONDARY_HOME) ||
             intent.hasCategory(android.content.Intent.CATEGORY_HOME)
@@ -145,7 +122,7 @@ class CompanionActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        ImmersiveModeController.reapplySystemBarsIfNeeded(window, immersiveModeEnabled)
+        ImmersiveModeController.reapplySystemBarsIfNeeded(window, true)
         container.dualScreenEngine.onCompanionActivityResumed(resolveCurrentDisplayId())
     }
 
@@ -162,7 +139,7 @@ class CompanionActivity : ComponentActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
-            ImmersiveModeController.reapplySystemBarsIfNeeded(window, immersiveModeEnabled)
+            ImmersiveModeController.reapplySystemBarsIfNeeded(window, true)
         }
     }
 

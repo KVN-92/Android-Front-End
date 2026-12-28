@@ -34,56 +34,29 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Backup
-import androidx.compose.material.icons.rounded.BrightnessMedium
 import androidx.compose.material.icons.rounded.BugReport
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudSync
-import androidx.compose.material.icons.rounded.Collections
-import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.DisplaySettings
-import androidx.compose.material.icons.rounded.EmojiEvents
-import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.FolderSpecial
-import androidx.compose.material.icons.rounded.Fullscreen
-import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Key
-import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Memory
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Restore
-import androidx.compose.material.icons.rounded.Save
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SportsEsports
-import androidx.compose.material.icons.rounded.Storage
-import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.SystemUpdate
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.Vibration
-import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -95,11 +68,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -111,32 +81,21 @@ import com.kvn92.androidfrontend.data.model.CompanionGameDimMode
 import com.kvn92.androidfrontend.data.model.ConsoleThemePack
 import com.kvn92.androidfrontend.data.model.DeveloperLogEntry
 import com.kvn92.androidfrontend.data.model.DeveloperLogSeverity
-import com.kvn92.androidfrontend.data.model.EmulatorProfile
 import com.kvn92.androidfrontend.data.model.PerformanceHealthStatus
 import com.kvn92.androidfrontend.data.model.RomDownloadTarget
 import com.kvn92.androidfrontend.data.model.ScrapeQueueMode
 import com.kvn92.androidfrontend.data.model.SettingsPaneFocus
 import com.kvn92.androidfrontend.data.model.UiSoundPack
-import com.kvn92.androidfrontend.data.remote.impl.ScreenScraperJsonParser
 import com.kvn92.androidfrontend.data.remote.impl.UpdateFlowState
-import com.kvn92.androidfrontend.ui.components.ConsoleActionPillButton
 import com.kvn92.androidfrontend.ui.components.ConsolePlateShapes
-import com.kvn92.androidfrontend.ui.components.ConsoleDarkTextField
-import com.kvn92.androidfrontend.ui.components.ConsoleHardwareEmblem
 import com.kvn92.androidfrontend.ui.components.ConsoleLazyColumnScrollbar
-import com.kvn92.androidfrontend.ui.components.ConsoleMechanicalSwitch
-import com.kvn92.androidfrontend.ui.components.ConsoleModalFrame
-import com.kvn92.androidfrontend.ui.components.ConsoleScrollStateScrollbar
 import com.kvn92.androidfrontend.ui.components.ConsoleSegmentedBar
-import com.kvn92.androidfrontend.ui.components.ConsoleValueStepper
 import com.kvn92.androidfrontend.ui.components.ControllerGlyph
 import com.kvn92.androidfrontend.ui.components.ControllerLegendBar
 import com.kvn92.androidfrontend.ui.components.ArtworkCreditsDialog
-import com.kvn92.androidfrontend.ui.components.CustomWallpaperModal
 import com.kvn92.androidfrontend.ui.components.DeveloperLogsDialog
 import com.kvn92.androidfrontend.ui.components.FocusFrame
 import com.kvn92.androidfrontend.ui.components.KeepListItemVisible
-import com.kvn92.androidfrontend.ui.components.SaveFoldersModal
 import com.kvn92.androidfrontend.ui.components.ScraperQueueModal
 import com.kvn92.androidfrontend.ui.components.SlidingCenterRailRowLayout
 import com.kvn92.androidfrontend.ui.components.StylizedPageTitle
@@ -202,8 +161,6 @@ fun SettingsScreen(
         setAsDefault: Boolean
     ) -> Unit = { _, _, _, _, _, _, _ -> },
     onDeleteCustomEmulator: (String) -> Unit = {},
-    onSaveScreenScraperConfig: (String, String, String, String) -> Unit = { _, _, _, _ -> },
-    onDismissScreenScraperDialog: () -> Unit = {},
     onSaveSteamGridKey: (String) -> Unit,
     onDismissSteamGridKeyDialog: () -> Unit,
     onSaveRommConfig: (String, String, String, String, com.kvn92.androidfrontend.data.model.RommAuthMode) -> Unit,
@@ -213,15 +170,6 @@ fun SettingsScreen(
     onStartScrapeQueue: (ScrapeQueueMode) -> Unit = {},
     onCancelScrapeQueue: () -> Unit = {},
     onDismissScrapeQueueModal: () -> Unit = {},
-    onAddSaveFolder: () -> Unit = {},
-    onRemoveSaveFolder: (String) -> Unit = {},
-    onToggleBundleSavesWithBackup: () -> Unit = {},
-    onExportSaveSnapshot: () -> Unit = {},
-    onRestoreSaveSnapshot: () -> Unit = {},
-    onDismissSaveFoldersModal: () -> Unit = {},
-    onPickCustomWallpaper: () -> Unit = {},
-    onClearCustomWallpaper: () -> Unit = {},
-    onDismissWallpaperModal: () -> Unit = {},
     onDismissCreditsModal: () -> Unit = {},
     onCopyDeveloperLogEntry: (DeveloperLogEntry) -> Unit = {},
     onCopyAllDeveloperLogs: () -> Unit = {},
@@ -286,7 +234,8 @@ fun SettingsScreen(
     val installedEmulatorsCount = uiState.consoleEmulatorRows.count { it.isInstalled }
     val totalEmulatorsCount = uiState.consoleEmulatorRows.size
     val hasOnlineServiceConnected = uiState.preferences.rommBaseUrl.isNotBlank() ||
-        uiState.preferences.raUsername.isNotBlank()
+        uiState.preferences.raUsername.isNotBlank() ||
+        uiState.preferences.steamGridDbApiKey.isNotBlank()
     val animDurationMs = if (reduceMotion) 0 else 200
 
     val expandedContentAlpha by animateFloatAsState(
@@ -362,23 +311,11 @@ fun SettingsScreen(
                     }
                 }
 
-                val railScrollState = rememberScrollState()
-                val railItemBounds = remember { mutableStateMapOf<SettingsCategory, Pair<Float, Float>>() }
-                var railViewportHeightPx by remember { mutableIntStateOf(0) }
-                LaunchedEffect(uiState.selectedCategory, isRailExpanded, railViewportHeightPx) {
-                    val bounds = railItemBounds[uiState.selectedCategory] ?: return@LaunchedEffect
-                    if (railViewportHeightPx <= 0 || railScrollState.maxValue <= 0) return@LaunchedEffect
-                    val target = ((bounds.first + bounds.second) * 0.5f - railViewportHeightPx * 0.5f)
-                        .toInt()
-                        .coerceIn(0, railScrollState.maxValue)
-                    if (reduceMotion) {
-                        railScrollState.scrollTo(target)
-                    } else {
-                        railScrollState.animateScrollTo(target)
-                    }
-                }
+                val crashCount = uiState.developerLogs.count { it.severity == DeveloperLogSeverity.CRASH }
+                val highPerfAlert = uiState.performanceSnapshot.latest?.health == PerformanceHealthStatus.HIGH
+
                 Row(modifier = Modifier.fillMaxSize()) {
-                    // Left Categories Rail: blade-style slight curved border, vertically centered when all 10 fit
+                    // Left Categories Rail: 7 compact non-scrolling items centered vertically inside the curved blade border
                     Box(
                         modifier = Modifier
                             .width(railWidth)
@@ -393,13 +330,11 @@ fun SettingsScreen(
                                     strokeWidthPx = (1.1.dp + 0.75.dp * railEdgeFocus).toPx()
                                 )
                             }
-                            .onGloballyPositioned { railViewportHeightPx = it.size.height }
                             .testTag("settings_rail_divider")
                     ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .verticalScroll(railScrollState)
                                 .padding(
                                     top = 4.dp,
                                     bottom = if (showFloatingPrompts) 36.dp else 12.dp
@@ -418,25 +353,21 @@ fun SettingsScreen(
                                 val statusChip: Pair<String, Color>? = when (category) {
                                     SettingsCategory.EMULATORS -> "$installedEmulatorsCount/$totalEmulatorsCount" to
                                         if (installedEmulatorsCount > 0) LauncherColors.StatusGreen else LauncherColors.AccentAmber
-                                    SettingsCategory.SYSTEM_UPDATES -> when {
+                                    SettingsCategory.SYSTEM -> when {
                                         uiState.hasAppUpdateAvailable -> "UPD" to LauncherColors.StatusGreen
                                         !uiState.permissionsReadiness.allEssentialGranted && missingPermsCount > 0 ->
                                             "${missingPermsCount}!" to LauncherColors.AccentAmber
                                         else -> null
                                     }
-                                    SettingsCategory.DEVELOPER -> {
-                                        val crashCount = uiState.developerLogs.count { it.severity == DeveloperLogSeverity.CRASH }
-                                        val highPerf = uiState.performanceSnapshot.latest?.health == PerformanceHealthStatus.HIGH
-                                        when {
-                                            crashCount > 0 -> "${crashCount}!" to LauncherColors.StatusRed
-                                            highPerf -> "HI" to LauncherColors.StatusRed
-                                            uiState.developerLogs.isNotEmpty() -> "${uiState.developerLogs.size}" to LauncherColors.AccentAmber
-                                            else -> null
-                                        }
+                                    SettingsCategory.DEVELOPER -> when {
+                                        crashCount > 0 -> "${crashCount}!" to LauncherColors.StatusRed
+                                        highPerfAlert -> "HI" to LauncherColors.StatusRed
+                                        uiState.developerLogs.isNotEmpty() -> "${uiState.developerLogs.size}" to LauncherColors.AccentAmber
+                                        else -> null
                                     }
                                     else -> null
                                 }
-                                val showConnectedDot = category == SettingsCategory.ONLINE_SERVICES && hasOnlineServiceConnected
+                                val showConnectedDot = category == SettingsCategory.SERVICES && hasOnlineServiceConnected
 
                                 val popAnimMs = if (reduceMotion) 0 else 200
                                 val expandedPopProgress by animateFloatAsState(
@@ -467,12 +398,9 @@ fun SettingsScreen(
 
                                 Box(
                                     modifier = Modifier
+                                        .weight(1f, fill = false)
                                         .fillMaxWidth()
-                                        .heightIn(min = 34.dp)
-                                        .onGloballyPositioned { coords ->
-                                            val top = coords.positionInParent().y
-                                            railItemBounds[category] = top to (top + coords.size.height)
-                                        }
+                                        .heightIn(min = 30.dp, max = 38.dp)
                                         .background(
                                             if (highlightAlpha > 0.01f) {
                                                 Brush.horizontalGradient(
@@ -489,7 +417,7 @@ fun SettingsScreen(
                                         .hoverable(interactionSource)
                                         .consoleClickable(
                                             onClick = {
-                                                // In 30% expanded mode: tap selects & enters (or opens Emulators directly).
+                                                // In 30% expanded mode: tap selects & enters (or opens Emulators/Developer directly).
                                                 // In 10% collapsed mode: tap selects & expands menu back to 30%.
                                                 onSelectCategory(category, isRailExpanded)
                                             }
@@ -580,7 +508,7 @@ fun SettingsScreen(
                                                 tint = if (highlighted) accent else LauncherColors.TextSecondary.copy(alpha = 0.56f),
                                                 modifier = Modifier.size(iconSize)
                                             )
-                                            if (category == SettingsCategory.SYSTEM_UPDATES && uiState.hasAppUpdateAvailable) {
+                                            if (category == SettingsCategory.SYSTEM && uiState.hasAppUpdateAvailable) {
                                                 Box(
                                                     modifier = Modifier
                                                         .align(Alignment.TopEnd)
@@ -589,7 +517,7 @@ fun SettingsScreen(
                                                         .clip(CircleShape)
                                                         .background(LauncherColors.StatusGreen)
                                                 )
-                                            } else if (category == SettingsCategory.ONLINE_SERVICES && hasOnlineServiceConnected) {
+                                            } else if (category == SettingsCategory.SERVICES && hasOnlineServiceConnected) {
                                                 Box(
                                                     modifier = Modifier
                                                         .align(Alignment.TopEnd)
@@ -598,21 +526,20 @@ fun SettingsScreen(
                                                         .clip(CircleShape)
                                                         .background(LauncherColors.StatusGreen)
                                                 )
+                                            } else if (category == SettingsCategory.DEVELOPER && (crashCount > 0 || highPerfAlert)) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .padding(end = 10.dp)
+                                                        .size(6.dp)
+                                                        .clip(CircleShape)
+                                                        .background(LauncherColors.StatusRed)
+                                                )
                                             }
                                         }
                                     }
                                 }
                             }
-                        }
-
-                        if (isRailExpanded) {
-                            ConsoleScrollStateScrollbar(
-                                state = railScrollState,
-                                accentColor = accent,
-                                modifier = Modifier
-                                    .align(Alignment.CenterEnd)
-                                    .padding(end = 14.dp)
-                            )
                         }
                     }
 
@@ -666,6 +593,15 @@ fun SettingsScreen(
                                         retroArchLabel = uiState.detectedRetroArchBuild?.label,
                                         accent = accent,
                                         onOpenManager = { onActivateRow(SettingsRow.EMULATOR_PROFILES) }
+                                    )
+                                }
+                            }
+                            if (uiState.selectedCategory == SettingsCategory.DEVELOPER) {
+                                item(key = "developer_live_summary_card") {
+                                    DeveloperCategorySummaryCard(
+                                        uiState = uiState,
+                                        accent = accent,
+                                        onOpenDiagnostics = { onActivateRow(SettingsRow.DEVELOPER_VIEW_LOGS) }
                                     )
                                 }
                             }
@@ -786,25 +722,6 @@ fun SettingsScreen(
         }
 
         AnimatedVisibility(
-            visible = uiState.showScreenScraperDialog,
-            enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(150)),
-            exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(120))
-        ) {
-            ScreenScraperFullScreenPage(
-                initialUsername = uiState.preferences.screenScraperUsername,
-                initialPassword = uiState.preferences.screenScraperPassword,
-                initialDevId = uiState.preferences.screenScraperDevId,
-                initialDevPassword = uiState.preferences.screenScraperDevPassword,
-                subPageCommands = subPageCommands,
-                onSave = onSaveScreenScraperConfig,
-                onDismiss = onDismissScreenScraperDialog,
-                onHapticTick = onSubPageHapticTick,
-                onHapticConfirm = onSubPageHapticConfirm,
-                onHapticBoundary = onSubPageHapticBoundary
-            )
-        }
-
-        AnimatedVisibility(
             visible = uiState.showScraperQueueModal,
             enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(150)),
             exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(120))
@@ -815,45 +732,6 @@ fun SettingsScreen(
                 onStartQueue = onStartScrapeQueue,
                 onCancelQueue = onCancelScrapeQueue,
                 onDismiss = onDismissScrapeQueueModal,
-                subPageCommands = subPageCommands,
-                onHapticTick = onSubPageHapticTick,
-                onHapticConfirm = onSubPageHapticConfirm,
-                onHapticBoundary = onSubPageHapticBoundary
-            )
-        }
-
-        AnimatedVisibility(
-            visible = uiState.showSaveFoldersModal,
-            enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(150)),
-            exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(120))
-        ) {
-            SaveFoldersModal(
-                folders = uiState.saveFolders,
-                bundleWithBackup = uiState.preferences.bundleSavesWithBackup,
-                statusText = uiState.saveSnapshotStatus,
-                onAddFolder = onAddSaveFolder,
-                onRemoveFolder = onRemoveSaveFolder,
-                onToggleBundleBackup = onToggleBundleSavesWithBackup,
-                onExportSnapshot = onExportSaveSnapshot,
-                onRestoreSnapshot = onRestoreSaveSnapshot,
-                onDismiss = onDismissSaveFoldersModal,
-                subPageCommands = subPageCommands,
-                onHapticTick = onSubPageHapticTick,
-                onHapticConfirm = onSubPageHapticConfirm,
-                onHapticBoundary = onSubPageHapticBoundary
-            )
-        }
-
-        AnimatedVisibility(
-            visible = uiState.showWallpaperModal,
-            enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(150)),
-            exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(120))
-        ) {
-            CustomWallpaperModal(
-                currentWallpaperUri = uiState.preferences.customWallpaperUri,
-                onPickImage = onPickCustomWallpaper,
-                onClearWallpaper = onClearCustomWallpaper,
-                onDismiss = onDismissWallpaperModal,
                 subPageCommands = subPageCommands,
                 onHapticTick = onSubPageHapticTick,
                 onHapticConfirm = onSubPageHapticConfirm,
@@ -942,11 +820,6 @@ private fun ConfirmFolderResetDialog(
         SettingsRow.ARTWORK_FOLDER -> Triple(
             "Reset Game Art Folder?",
             "Stop using the custom artwork folder and return to ${uiState.storageState.defaultGameArtDisplayPath}. Existing images will not be deleted.",
-            "Reset"
-        )
-        SettingsRow.AMBIENT_BGM_FOLDER -> Triple(
-            "Reset Music Folder?",
-            "Stop using the custom music folder and return to ${uiState.storageState.defaultMusicDisplayPath}. Your audio files will not be deleted.",
             "Reset"
         )
         else -> Triple(
@@ -1182,7 +1055,6 @@ private fun SettingsOptionRow(
         SettingsRow.ROM_FOLDER -> !uiState.preferences.romRootFolderUri.isNullOrBlank()
         SettingsRow.SECONDARY_ROM_FOLDER -> !uiState.preferences.secondaryRomFolderUri.isNullOrBlank()
         SettingsRow.ARTWORK_FOLDER -> !uiState.preferences.artworkFolderUri.isNullOrBlank()
-        SettingsRow.AMBIENT_BGM_FOLDER -> !uiState.preferences.ambientBgmFolderUri.isNullOrBlank()
         else -> false
     }
 
@@ -1190,12 +1062,8 @@ private fun SettingsOptionRow(
     val valueTint = if (okTint) LauncherColors.TextPrimary else LauncherColors.AccentAmber
 
     val switchChecked: Boolean? = when (row) {
-        SettingsRow.IMMERSIVE_MODE -> uiState.preferences.immersiveModeEnabled
         SettingsRow.REDUCE_MOTION -> uiState.preferences.reduceMotion
         SettingsRow.AMBIENT_BGM -> uiState.preferences.ambientBgmEnabled
-        SettingsRow.SHOW_LIBRARY_ALL_FOLDER -> uiState.preferences.showLibraryAllFolder
-        SettingsRow.SHOW_LIBRARY_RECENT_FOLDER -> uiState.preferences.showLibraryRecentFolder
-        SettingsRow.SHOW_LIBRARY_FAVOURITES_FOLDER -> uiState.preferences.showLibraryFavouritesFolder
         else -> null
     }
 
@@ -1230,7 +1098,6 @@ private fun SettingsOptionRow(
     val useMonoValue = row in setOf(
         SettingsRow.EMULATOR_PROFILES,
         SettingsRow.CLEAR_ARTWORK_CACHE,
-        SettingsRow.SAVE_FOLDERS,
         SettingsRow.PERMISSIONS_CHECKLIST,
         SettingsRow.CHECK_UPDATES
     )
@@ -1526,7 +1393,105 @@ private fun EmulatorsCategorySummaryCard(
             )
         }
         Text(
-            text = "Press A or ► to manage emulators and RetroArch cores across all 52 consoles.",
+            text = "Press A or ► to manage emulators and RetroArch cores across all 55 consoles.",
+            style = MaterialTheme.typography.bodySmall,
+            color = LauncherColors.TextSecondary
+        )
+    }
+}
+
+@Composable
+private fun DeveloperCategorySummaryCard(
+    uiState: SettingsUiState,
+    accent: Color,
+    onOpenDiagnostics: () -> Unit
+) {
+    val theme = LocalConsoleTheme.current
+    val isOled = theme.pack == ConsoleThemePack.OLED_PITCH_BLACK
+    val cardBg = if (isOled) Color(0xFF07090F) else theme.backgroundElevated.copy(alpha = 0.72f)
+    val crashCount = uiState.developerLogs.count { it.severity == DeveloperLogSeverity.CRASH }
+    val issueCount = uiState.developerLogs.size
+    val perf = uiState.performanceSnapshot.latest
+    val health = perf?.health ?: PerformanceHealthStatus.OPTIMAL
+    val healthColor = when {
+        crashCount > 0 || health == PerformanceHealthStatus.HIGH -> LauncherColors.StatusRed
+        health == PerformanceHealthStatus.ELEVATED || issueCount > 0 -> LauncherColors.AccentAmber
+        else -> LauncherColors.StatusGreen
+    }
+    val statusHeadline = when {
+        crashCount > 0 -> "$crashCount Crash${if (crashCount == 1) "" else "es"}"
+        issueCount > 0 -> "$issueCount Issue${if (issueCount == 1) "" else "s"}"
+        else -> health.label
+    }
+    val logSubtitle = if (issueCount == 0) {
+        "No crashes or errors captured"
+    } else {
+        "$issueCount recorded • $crashCount crash${if (crashCount == 1) "" else "es"}"
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 18.dp, vertical = 10.dp)
+            .clip(ConsolePlateShapes.Control)
+            .background(cardBg)
+            .border(1.dp, theme.glassBorder, ConsolePlateShapes.Control)
+            .consoleClickable(onClick = onOpenDiagnostics)
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .testTag("settings_developer_summary_card"),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "Health Status",
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = CollectorHudMonoFontFamily),
+                    color = LauncherColors.TextMuted
+                )
+                Text(
+                    text = statusHeadline,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontFamily = CollectorDisplayFontFamily,
+                        fontWeight = FontWeight.ExtraBold
+                    ),
+                    color = healthColor
+                )
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "Captured Logs",
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = CollectorHudMonoFontFamily),
+                    color = LauncherColors.TextMuted
+                )
+                Text(
+                    text = "$issueCount Logged",
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontFamily = CollectorDisplayFontFamily,
+                        fontWeight = FontWeight.ExtraBold
+                    ),
+                    color = if (crashCount > 0) LauncherColors.StatusRed else LauncherColors.TextPrimary
+                )
+            }
+        }
+        Text(
+            text = if (perf != null) {
+                "RAM ${perf.totalPssMb.toInt()} MB • CPU ${perf.cpuCoreUsagePercent.toInt()}% • Jank ${perf.jankPercent.toInt()}% • ${perf.estimatedFps.toInt()} FPS"
+            } else {
+                "Collecting live sample..."
+            },
+            style = MaterialTheme.typography.bodySmall.copy(fontFamily = CollectorHudMonoFontFamily),
+            color = accent
+        )
+        Text(
+            text = "$logSubtitle • Folder: ${uiState.developerLogFolderDisplay}",
+            style = MaterialTheme.typography.bodySmall,
+            color = LauncherColors.TextMuted
+        )
+        Text(
+            text = "Press A or ► to inspect logs, copy performance reports, export, or clear.",
             style = MaterialTheme.typography.bodySmall,
             color = LauncherColors.TextSecondary
         )
@@ -1538,11 +1503,6 @@ private fun describeSettingsRow(row: SettingsRow, uiState: SettingsUiState): Tri
         uiState.preferences.screenModePreference.label,
         "Choose between Single-Screen, automatic Dual-Screen, or Portrait Dual-Screen simulator. Active mode: ${uiState.displayState.activeMode.friendlyLabel} (${uiState.displayState.displayCount} display${if (uiState.displayState.displayCount == 1) "" else "s"} detected).",
         true
-    )
-    SettingsRow.IMMERSIVE_MODE -> Triple(
-        if (uiState.preferences.immersiveModeEnabled) "On" else "Off",
-        "Hides Android status and navigation bars edge-to-edge for a true console look (swipe any screen edge to peek system bars).",
-        uiState.preferences.immersiveModeEnabled
     )
     SettingsRow.APP_LAUNCH_SCREEN -> Triple(
         uiState.preferences.defaultAppLaunchScreen.label,
@@ -1648,31 +1608,10 @@ private fun describeSettingsRow(row: SettingsRow, uiState: SettingsUiState): Tri
     SettingsRow.SCRAPE_ARTWORK -> Triple(
         if (uiState.isScrapingArtwork) uiState.artworkStatus else "Open Queue",
         uiState.artworkStatus.ifBlank {
-            "Opens the cancellable bulk artwork queue to download missing box art, hero banners, clear logos, screenshots, and game descriptions."
+            "Opens the cancellable bulk artwork queue using Libretro Thumbnails and optional SteamGridDB to download box art, hero banners, clear logos, and screenshots."
         },
         !uiState.isScrapingArtwork
     )
-    SettingsRow.SCREENSCRAPER_ACCOUNT -> {
-        val configured = ScreenScraperJsonParser.isConfigured(
-            username = uiState.preferences.screenScraperUsername,
-            password = uiState.preferences.screenScraperPassword,
-            devId = uiState.preferences.screenScraperDevId,
-            devPassword = uiState.preferences.screenScraperDevPassword
-        )
-        val usernamePart = uiState.preferences.screenScraperUsername
-            .takeIf { it.isNotBlank() }
-            ?.let { " as $it" }
-            .orEmpty()
-        Triple(
-            if (configured) "Connected" else "Sign In",
-            if (configured) {
-                "Signed in$usernamePart. Uses MD5 ROM hashes to scrape accurate synopses, ratings, publisher details, box art, and fanart."
-            } else {
-                "Connect a free ScreenScraper account to enable MD5-accurate retro metadata, descriptions, ratings, clear logos, and high-res box art."
-            },
-            configured
-        )
-    }
     SettingsRow.STEAMGRIDDB_KEY -> Triple(
         if (uiState.preferences.steamGridDbApiKey.isNotBlank()) "Connected" else "Add Key",
         if (uiState.preferences.steamGridDbApiKey.isNotBlank()) {
@@ -1686,43 +1625,6 @@ private fun describeSettingsRow(row: SettingsRow, uiState: SettingsUiState): Tri
         uiState.artworkCacheLabel,
         "Deletes cached remote artwork thumbnails to free storage space while leaving your ROMs, video snaps, manuals, and custom art untouched.",
         false
-    )
-    SettingsRow.BACKUP_EXPORT -> Triple(
-        "Export JSON",
-        uiState.backupStatus.ifBlank {
-            if (uiState.storageState.hasAllFilesAccess) {
-                "Saves launcher settings, themes, collections, custom emulators, favorites, and play time directly to ${uiState.storageState.defaultBackupsDisplayPath} (secrets excluded)."
-            } else {
-                "Exports your settings, themes, collections, custom emulators, favorites, notes, and play time as a portable JSON file (API keys excluded)."
-            }
-        },
-        true
-    )
-    SettingsRow.BACKUP_RESTORE -> Triple(
-        "Restore JSON",
-        "Imports a previously exported v1 or v2 JSON backup to restore your library preferences and favorites without overwriting saved API keys.",
-        true
-    )
-    SettingsRow.SAVE_FOLDERS -> Triple(
-        "${uiState.saveFolders.size} Saved",
-        "Choose which emulator save directories on your device are bundled together whenever you export a ZIP save snapshot.",
-        uiState.saveFolders.isNotEmpty()
-    )
-    SettingsRow.SAVE_SNAPSHOT_EXPORT -> Triple(
-        "Export ZIP",
-        uiState.saveSnapshotStatus.ifBlank {
-            if (uiState.storageState.hasAllFilesAccess) {
-                "Compresses all registered emulator save folders into a timestamped ZIP archive inside ${uiState.storageState.defaultBackupsDisplayPath}."
-            } else {
-                "Compresses all registered emulator save folders (and optional launcher JSON config) into a timestamped ZIP archive for safekeeping."
-            }
-        },
-        uiState.saveFolders.isNotEmpty() || uiState.preferences.bundleSavesWithBackup
-    )
-    SettingsRow.SAVE_SNAPSHOT_RESTORE -> Triple(
-        "Restore ZIP",
-        "Safely extracts emulator save files from a snapshot ZIP archive back into your registered save directories with path-traversal protection.",
-        true
     )
     SettingsRow.THEME_PACK -> Triple(
         uiState.preferences.themePack.displayName,
@@ -1744,11 +1646,6 @@ private fun describeSettingsRow(row: SettingsRow, uiState: SettingsUiState): Tri
         "Sets how long to wait while idle before the borderless bottom controller glyphs fade in (0.5s, 0.8s, 1s, Always On, or Off).",
         uiState.preferences.floatingPromptMode.enabled
     )
-    SettingsRow.CUSTOM_WALLPAPER -> Triple(
-        if (uiState.preferences.customWallpaperUri != null) "Active" else "Theme",
-        "Pick any local photo or artwork to display as the ambient backdrop whenever the focused game or page has no hero banner.",
-        uiState.preferences.customWallpaperUri != null
-    )
     SettingsRow.UI_SOUND_PACK -> Triple(
         uiState.preferences.uiSoundPack.displayName,
         "${uiState.preferences.uiSoundPack.description}. Plays synthesized console clicks, ticks, and confirm chimes as you navigate.",
@@ -1768,22 +1665,6 @@ private fun describeSettingsRow(row: SettingsRow, uiState: SettingsUiState): Tri
         "${(uiState.preferences.ambientBgmVolume * 100).toInt()}%",
         "Sets the independent volume for ambient menu music relative to your UI clicks and system media playback.",
         uiState.preferences.ambientBgmEnabled && uiState.preferences.ambientBgmVolume > 0.01f
-    )
-    SettingsRow.AMBIENT_BGM_FOLDER -> Triple(
-        when {
-            !uiState.preferences.ambientBgmFolderUri.isNullOrBlank() -> "Custom"
-            uiState.storageState.hasAllFilesAccess -> "Default"
-            else -> "Synth Pad"
-        },
-        when {
-            !uiState.preferences.ambientBgmFolderUri.isNullOrBlank() ->
-                "Shuffling custom music tracks from ${StorageUriUtils.shortTreeLabel(uiState.preferences.ambientBgmFolderUri)}."
-            uiState.storageState.hasAllFilesAccess ->
-                "Automatically plays audio files dropped into ${uiState.storageState.defaultMusicDisplayPath}, or falls back to the built-in synth pad."
-            else ->
-                "Pick a folder containing MP3, OGG, WAV, M4A, FLAC, or AAC tracks, or leave unset to use the seamless built-in synth pad loop."
-        },
-        !uiState.preferences.ambientBgmFolderUri.isNullOrBlank() || uiState.storageState.hasAllFilesAccess
     )
     SettingsRow.PERMISSIONS_CHECKLIST -> Triple(
         "${uiState.permissionsReadiness.grantedCount}/${uiState.permissionsReadiness.totalCount} Ready",
@@ -1828,21 +1709,6 @@ private fun describeSettingsRow(row: SettingsRow, uiState: SettingsUiState): Tri
             uiState.preferences.hapticsEnabled && pct > 0
         )
     }
-    SettingsRow.SHOW_LIBRARY_ALL_FOLDER -> Triple(
-        if (uiState.preferences.showLibraryAllFolder) "On" else "Off",
-        "Shows the unified 'All' folder at the front of the Library grid so every game across all consoles can be browsed in one place.",
-        uiState.preferences.showLibraryAllFolder
-    )
-    SettingsRow.SHOW_LIBRARY_RECENT_FOLDER -> Triple(
-        if (uiState.preferences.showLibraryRecentFolder) "On" else "Off",
-        "Shows the 'Recent' folder in the Library grid containing your last 15 played games sorted by most recent launch.",
-        uiState.preferences.showLibraryRecentFolder
-    )
-    SettingsRow.SHOW_LIBRARY_FAVOURITES_FOLDER -> Triple(
-        if (uiState.preferences.showLibraryFavouritesFolder) "On" else "Off",
-        "Shows the 'Favourites' folder in the Library grid containing every game you have starred across all consoles.",
-        uiState.preferences.showLibraryFavouritesFolder
-    )
     SettingsRow.DEVELOPER_VIEW_LOGS -> {
         val crashCount = uiState.developerLogs.count { it.severity == DeveloperLogSeverity.CRASH }
         val perf = uiState.performanceSnapshot.latest
@@ -1861,63 +1727,28 @@ private fun describeSettingsRow(row: SettingsRow, uiState: SettingsUiState): Tri
             crashCount == 0 && perf?.health != PerformanceHealthStatus.HIGH
         )
     }
-    SettingsRow.DEVELOPER_COPY_PERFORMANCE -> {
-        val perf = uiState.performanceSnapshot.latest
-        val label = perf?.let { "${it.totalPssMb.toInt()} MB / ${it.jankPercent.toInt()}% jank" } ?: "Copy"
-        Triple(
-            label,
-            "Copies a formatted Markdown performance snapshot (RAM/PSS, Java/Native heap, GPU memory, CPU %, frame times, and alerts) ready to paste.",
-            perf?.health != PerformanceHealthStatus.HIGH
-        )
-    }
-    SettingsRow.DEVELOPER_COPY_LATEST -> Triple(
-        if (uiState.developerLogs.isNotEmpty()) "Copy Issue" else "Empty",
-        uiState.developerLogs.firstOrNull()?.let {
-            "Copies latest [${it.severity.label}] from ${it.source}: ${it.summary}"
-        } ?: "No crashes or errors captured yet. Press A on any future issue to copy it immediately.",
-        uiState.developerLogs.isNotEmpty()
-    )
-    SettingsRow.DEVELOPER_EXPORT_LOGS -> Triple(
-        "Save Logs",
-        uiState.developerLogStatus.ifBlank {
-            "Writes console_frontend_issues.log and performance_metrics.log directly to ${uiState.developerLogFolderDisplay}."
-        },
-        true
-    )
-    SettingsRow.DEVELOPER_CLEAR_LOGS -> Triple(
-        "Clear All",
-        "Removes all recorded crash/error logs and resets session performance peaks and rolling telemetry history.",
-        true
-    )
 }
 
 private fun settingsCategoryIcon(category: SettingsCategory): ImageVector = when (category) {
     SettingsCategory.APPEARANCE -> Icons.Rounded.Palette
-    SettingsCategory.AUDIO -> Icons.AutoMirrored.Rounded.VolumeUp
-    SettingsCategory.DISPLAY -> Icons.Rounded.DisplaySettings
-    SettingsCategory.CONTROLS -> Icons.Rounded.SportsEsports
-    SettingsCategory.LIBRARY -> Icons.Rounded.FolderSpecial
-    SettingsCategory.ARTWORK_SCRAPING -> Icons.Rounded.PhotoLibrary
+    SettingsCategory.AUDIO_CONTROLS -> Icons.AutoMirrored.Rounded.VolumeUp
+    SettingsCategory.LIBRARY_MEDIA -> Icons.Rounded.FolderSpecial
     SettingsCategory.EMULATORS -> Icons.Rounded.Memory
-    SettingsCategory.ONLINE_SERVICES -> Icons.Rounded.CloudSync
-    SettingsCategory.BACKUPS_SAVES -> Icons.Rounded.Backup
-    SettingsCategory.SYSTEM_UPDATES -> Icons.Rounded.SystemUpdate
+    SettingsCategory.SERVICES -> Icons.Rounded.CloudSync
+    SettingsCategory.SYSTEM -> Icons.Rounded.SystemUpdate
     SettingsCategory.DEVELOPER -> Icons.Rounded.BugReport
 }
 
 private fun settingsSubSectionIcon(sectionId: SettingsSubSectionId): ImageVector = when (sectionId) {
     SettingsSubSectionId.APPEARANCE -> Icons.Rounded.Palette
-    SettingsSubSectionId.AUDIO -> Icons.AutoMirrored.Rounded.VolumeUp
     SettingsSubSectionId.DISPLAY -> Icons.Rounded.DisplaySettings
+    SettingsSubSectionId.AUDIO -> Icons.AutoMirrored.Rounded.VolumeUp
     SettingsSubSectionId.CONTROLS -> Icons.Rounded.SportsEsports
-    SettingsSubSectionId.LIBRARY_FOLDERS -> Icons.Rounded.FolderOpen
     SettingsSubSectionId.ROM_FOLDERS_SCANNING -> Icons.Rounded.FolderSpecial
-    SettingsSubSectionId.ARTWORK_SCRAPING -> Icons.Rounded.PhotoLibrary
+    SettingsSubSectionId.ARTWORK_CACHE -> Icons.Rounded.PhotoLibrary
     SettingsSubSectionId.EMULATORS -> Icons.Rounded.Memory
-    SettingsSubSectionId.ONLINE_SERVICES -> Icons.Rounded.CloudSync
-    SettingsSubSectionId.LAUNCHER_CONFIG -> Icons.Rounded.Backup
-    SettingsSubSectionId.SAVE_SNAPSHOTS -> Icons.Rounded.Save
-    SettingsSubSectionId.SYSTEM_UPDATES -> Icons.Rounded.SystemUpdate
+    SettingsSubSectionId.SERVICES -> Icons.Rounded.CloudSync
+    SettingsSubSectionId.SYSTEM -> Icons.Rounded.SystemUpdate
     SettingsSubSectionId.DEVELOPER -> Icons.Rounded.BugReport
 }
 

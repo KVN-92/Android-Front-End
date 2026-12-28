@@ -511,7 +511,7 @@ class AppContainer(context: Context) {
                 ambientBgmController.updateSettings(
                     enabled = prefs.ambientBgmEnabled,
                     volume = prefs.ambientBgmVolume,
-                    folderUri = prefs.ambientBgmFolderUri
+                    folderUri = null
                 )
                 rommClient.configure(
                     baseUrl = prefs.rommBaseUrl,

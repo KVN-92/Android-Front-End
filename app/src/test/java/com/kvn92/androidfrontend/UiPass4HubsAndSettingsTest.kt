@@ -42,33 +42,33 @@ class UiPass4HubsAndSettingsTest {
         assertEquals(
             listOf(
                 SettingsCategory.APPEARANCE,
-                SettingsCategory.AUDIO,
-                SettingsCategory.DISPLAY,
-                SettingsCategory.CONTROLS,
-                SettingsCategory.LIBRARY,
-                SettingsCategory.ARTWORK_SCRAPING,
+                SettingsCategory.AUDIO_CONTROLS,
+                SettingsCategory.LIBRARY_MEDIA,
                 SettingsCategory.EMULATORS,
-                SettingsCategory.ONLINE_SERVICES,
-                SettingsCategory.BACKUPS_SAVES,
-                SettingsCategory.SYSTEM_UPDATES,
+                SettingsCategory.SERVICES,
+                SettingsCategory.SYSTEM,
                 SettingsCategory.DEVELOPER
             ),
             SettingsCategory.entries
         )
 
         val allSections = SettingsCategory.entries.flatMap { it.sections }
-        assertEquals(13, SettingsSubSectionId.entries.size)
+        assertEquals(10, SettingsSubSectionId.entries.size)
         assertEquals(SettingsSubSectionId.entries.size, allSections.size)
         assertTrue(allSections.all { it.rows.isNotEmpty() })
 
         val multiSectionCategories = SettingsCategory.entries.filter { it.sections.size > 1 }
         assertEquals(
-            listOf(SettingsCategory.LIBRARY, SettingsCategory.BACKUPS_SAVES),
+            listOf(
+                SettingsCategory.APPEARANCE,
+                SettingsCategory.AUDIO_CONTROLS,
+                SettingsCategory.LIBRARY_MEDIA
+            ),
             multiSectionCategories
         )
 
         val flattened = SettingsCategory.entries.flatMap { it.rows }
-        assertEquals(46, SettingsRow.entries.size)
+        assertEquals(30, SettingsRow.entries.size)
         assertEquals(SettingsRow.entries.size, flattened.size)
         assertEquals(flattened.size, flattened.toSet().size)
         assertEquals(SettingsRow.entries.toSet(), flattened.toSet())
@@ -80,57 +80,74 @@ class UiPass4HubsAndSettingsTest {
             assertTrue("Expected $row in ${section.id.name}", row in section.rows)
         }
 
-        // Verify relocated & flat category placements
-        assertEquals(SettingsCategory.APPEARANCE, SettingsCategory.categoryForRow(SettingsRow.ANIMATED_BACKGROUND))
-        assertEquals(SettingsSubSectionId.APPEARANCE, SettingsCategory.subSectionForRow(SettingsRow.ANIMATED_BACKGROUND).id)
-        assertEquals(SettingsCategory.AUDIO, SettingsCategory.categoryForRow(SettingsRow.UI_SOUND_PACK))
-        assertEquals(SettingsSubSectionId.AUDIO, SettingsCategory.subSectionForRow(SettingsRow.UI_SOUND_PACK).id)
-        assertEquals(SettingsCategory.DISPLAY, SettingsCategory.categoryForRow(SettingsRow.COMPANION_GAME_DIM))
-        assertEquals(SettingsSubSectionId.DISPLAY, SettingsCategory.subSectionForRow(SettingsRow.COMPANION_GAME_DIM).id)
-        assertEquals(SettingsCategory.CONTROLS, SettingsCategory.categoryForRow(SettingsRow.BUTTON_GLYPH_STYLE))
-        assertEquals(SettingsSubSectionId.CONTROLS, SettingsCategory.subSectionForRow(SettingsRow.BUTTON_GLYPH_STYLE).id)
-        assertEquals(SettingsCategory.CONTROLS, SettingsCategory.categoryForRow(SettingsRow.FLOATING_PROMPTS))
-        assertEquals(SettingsSubSectionId.CONTROLS, SettingsCategory.subSectionForRow(SettingsRow.FLOATING_PROMPTS).id)
-        assertEquals(SettingsCategory.CONTROLS, SettingsCategory.categoryForRow(SettingsRow.HAPTICS_INTENSITY))
-        assertEquals(SettingsSubSectionId.CONTROLS, SettingsCategory.subSectionForRow(SettingsRow.HAPTICS_INTENSITY).id)
-        assertEquals(SettingsCategory.LIBRARY, SettingsCategory.categoryForRow(SettingsRow.SHOW_LIBRARY_ALL_FOLDER))
-        assertEquals(SettingsSubSectionId.LIBRARY_FOLDERS, SettingsCategory.subSectionForRow(SettingsRow.SHOW_LIBRARY_ALL_FOLDER).id)
-        assertEquals(SettingsCategory.LIBRARY, SettingsCategory.categoryForRow(SettingsRow.SHOW_LIBRARY_RECENT_FOLDER))
-        assertEquals(SettingsSubSectionId.LIBRARY_FOLDERS, SettingsCategory.subSectionForRow(SettingsRow.SHOW_LIBRARY_RECENT_FOLDER).id)
-        assertEquals(SettingsCategory.LIBRARY, SettingsCategory.categoryForRow(SettingsRow.SHOW_LIBRARY_FAVOURITES_FOLDER))
-        assertEquals(SettingsSubSectionId.LIBRARY_FOLDERS, SettingsCategory.subSectionForRow(SettingsRow.SHOW_LIBRARY_FAVOURITES_FOLDER).id)
-        assertEquals(SettingsCategory.LIBRARY, SettingsCategory.categoryForRow(SettingsRow.ROM_FOLDER))
-        assertEquals(SettingsSubSectionId.ROM_FOLDERS_SCANNING, SettingsCategory.subSectionForRow(SettingsRow.ROM_FOLDER).id)
-        assertEquals(SettingsCategory.ARTWORK_SCRAPING, SettingsCategory.categoryForRow(SettingsRow.ARTWORK_FOLDER))
-        assertEquals(SettingsSubSectionId.ARTWORK_SCRAPING, SettingsCategory.subSectionForRow(SettingsRow.ARTWORK_FOLDER).id)
-        assertEquals(SettingsCategory.ARTWORK_SCRAPING, SettingsCategory.categoryForRow(SettingsRow.SCREENSCRAPER_ACCOUNT))
-        assertEquals(SettingsSubSectionId.ARTWORK_SCRAPING, SettingsCategory.subSectionForRow(SettingsRow.SCREENSCRAPER_ACCOUNT).id)
-        assertEquals(SettingsCategory.ARTWORK_SCRAPING, SettingsCategory.categoryForRow(SettingsRow.STEAMGRIDDB_KEY))
-        assertEquals(SettingsSubSectionId.ARTWORK_SCRAPING, SettingsCategory.subSectionForRow(SettingsRow.STEAMGRIDDB_KEY).id)
+        // Appearance & Display
+        for (row in listOf(SettingsRow.THEME_PACK, SettingsRow.ANIMATED_BACKGROUND, SettingsRow.REDUCE_MOTION)) {
+            assertEquals(SettingsCategory.APPEARANCE, SettingsCategory.categoryForRow(row))
+            assertEquals(SettingsSubSectionId.APPEARANCE, SettingsCategory.subSectionForRow(row).id)
+        }
+        for (row in listOf(SettingsRow.SCREEN_MODE, SettingsRow.APP_LAUNCH_SCREEN, SettingsRow.COMPANION_GAME_DIM)) {
+            assertEquals(SettingsCategory.APPEARANCE, SettingsCategory.categoryForRow(row))
+            assertEquals(SettingsSubSectionId.DISPLAY, SettingsCategory.subSectionForRow(row).id)
+        }
+
+        // Audio & Controls
+        for (row in listOf(
+            SettingsRow.UI_SOUND_PACK,
+            SettingsRow.UI_SFX_VOLUME,
+            SettingsRow.AMBIENT_BGM,
+            SettingsRow.AMBIENT_BGM_VOLUME
+        )) {
+            assertEquals(SettingsCategory.AUDIO_CONTROLS, SettingsCategory.categoryForRow(row))
+            assertEquals(SettingsSubSectionId.AUDIO, SettingsCategory.subSectionForRow(row).id)
+        }
+        for (row in listOf(
+            SettingsRow.BUTTON_GLYPH_STYLE,
+            SettingsRow.SWAP_FACE_BUTTONS,
+            SettingsRow.FLOATING_PROMPTS,
+            SettingsRow.HAPTICS_INTENSITY
+        )) {
+            assertEquals(SettingsCategory.AUDIO_CONTROLS, SettingsCategory.categoryForRow(row))
+            assertEquals(SettingsSubSectionId.CONTROLS, SettingsCategory.subSectionForRow(row).id)
+        }
+
+        // Library & Media
+        for (row in listOf(
+            SettingsRow.ROM_FOLDER,
+            SettingsRow.SECONDARY_ROM_FOLDER,
+            SettingsRow.ROM_DOWNLOAD_TARGET,
+            SettingsRow.SCAN_ROMS
+        )) {
+            assertEquals(SettingsCategory.LIBRARY_MEDIA, SettingsCategory.categoryForRow(row))
+            assertEquals(SettingsSubSectionId.ROM_FOLDERS_SCANNING, SettingsCategory.subSectionForRow(row).id)
+        }
+        for (row in listOf(
+            SettingsRow.ARTWORK_FOLDER,
+            SettingsRow.SCRAPE_ARTWORK,
+            SettingsRow.CLEAR_ARTWORK_CACHE
+        )) {
+            assertEquals(SettingsCategory.LIBRARY_MEDIA, SettingsCategory.categoryForRow(row))
+            assertEquals(SettingsSubSectionId.ARTWORK_CACHE, SettingsCategory.subSectionForRow(row).id)
+        }
+
+        // Emulators, Services, System, Developer
         assertEquals(SettingsCategory.EMULATORS, SettingsCategory.categoryForRow(SettingsRow.EMULATOR_PROFILES))
         assertEquals(SettingsSubSectionId.EMULATORS, SettingsCategory.subSectionForRow(SettingsRow.EMULATOR_PROFILES).id)
-        assertEquals(SettingsCategory.ONLINE_SERVICES, SettingsCategory.categoryForRow(SettingsRow.ROMM_SERVER))
-        assertEquals(SettingsSubSectionId.ONLINE_SERVICES, SettingsCategory.subSectionForRow(SettingsRow.ROMM_SERVER).id)
-        assertEquals(SettingsCategory.ONLINE_SERVICES, SettingsCategory.categoryForRow(SettingsRow.RETRO_ACHIEVEMENTS))
-        assertEquals(SettingsSubSectionId.ONLINE_SERVICES, SettingsCategory.subSectionForRow(SettingsRow.RETRO_ACHIEVEMENTS).id)
-        assertEquals(SettingsCategory.BACKUPS_SAVES, SettingsCategory.categoryForRow(SettingsRow.BACKUP_EXPORT))
-        assertEquals(SettingsCategory.BACKUPS_SAVES, SettingsCategory.categoryForRow(SettingsRow.SAVE_FOLDERS))
-        assertEquals(SettingsCategory.SYSTEM_UPDATES, SettingsCategory.categoryForRow(SettingsRow.PERMISSIONS_CHECKLIST))
-        assertEquals(SettingsCategory.SYSTEM_UPDATES, SettingsCategory.categoryForRow(SettingsRow.CHECK_UPDATES))
-        assertEquals(SettingsCategory.SYSTEM_UPDATES, SettingsCategory.categoryForRow(SettingsRow.WHATS_NEW))
-        assertEquals(SettingsCategory.SYSTEM_UPDATES, SettingsCategory.categoryForRow(SettingsRow.ARTWORK_CREDITS))
-        for (devRow in listOf(
-            SettingsRow.DEVELOPER_VIEW_LOGS,
-            SettingsRow.DEVELOPER_COPY_PERFORMANCE,
-            SettingsRow.DEVELOPER_COPY_LATEST,
-            SettingsRow.DEVELOPER_EXPORT_LOGS,
-            SettingsRow.DEVELOPER_CLEAR_LOGS
-        )) {
-            assertEquals(SettingsCategory.DEVELOPER, SettingsCategory.categoryForRow(devRow))
-            assertEquals(SettingsSubSectionId.DEVELOPER, SettingsCategory.subSectionForRow(devRow).id)
+        for (row in listOf(SettingsRow.ROMM_SERVER, SettingsRow.RETRO_ACHIEVEMENTS, SettingsRow.STEAMGRIDDB_KEY)) {
+            assertEquals(SettingsCategory.SERVICES, SettingsCategory.categoryForRow(row))
+            assertEquals(SettingsSubSectionId.SERVICES, SettingsCategory.subSectionForRow(row).id)
         }
+        for (row in listOf(
+            SettingsRow.PERMISSIONS_CHECKLIST,
+            SettingsRow.CHECK_UPDATES,
+            SettingsRow.WHATS_NEW,
+            SettingsRow.ARTWORK_CREDITS
+        )) {
+            assertEquals(SettingsCategory.SYSTEM, SettingsCategory.categoryForRow(row))
+            assertEquals(SettingsSubSectionId.SYSTEM, SettingsCategory.subSectionForRow(row).id)
+        }
+        assertEquals(SettingsCategory.DEVELOPER, SettingsCategory.categoryForRow(SettingsRow.DEVELOPER_VIEW_LOGS))
+        assertEquals(SettingsSubSectionId.DEVELOPER, SettingsCategory.subSectionForRow(SettingsRow.DEVELOPER_VIEW_LOGS).id)
         assertTrue(SettingsUiState(showDeveloperLogsModal = true).hasOpenModal)
-        assertEquals(SettingsSubSectionId.SYSTEM_UPDATES, SettingsCategory.subSectionForRow(SettingsRow.ARTWORK_CREDITS).id)
     }
 
     @Test
@@ -459,8 +476,7 @@ class UiPass4HubsAndSettingsTest {
         val prefs = com.kvn92.androidfrontend.data.local.LauncherPreferences(
             romRootFolderUri = "content://roms",
             secondaryRomFolderUri = "content://sd_roms",
-            artworkFolderUri = "content://art",
-            ambientBgmFolderUri = "content://music"
+            artworkFolderUri = "content://art"
         )
         assertTrue(
             SettingsUiState(
@@ -478,12 +494,6 @@ class UiPass4HubsAndSettingsTest {
             SettingsUiState(
                 preferences = prefs,
                 focusedIndex = SettingsRow.ARTWORK_FOLDER.ordinal
-            ).hasFocusedCustomFolderOverride
-        )
-        assertTrue(
-            SettingsUiState(
-                preferences = prefs,
-                focusedIndex = SettingsRow.AMBIENT_BGM_FOLDER.ordinal
             ).hasFocusedCustomFolderOverride
         )
         assertFalse(

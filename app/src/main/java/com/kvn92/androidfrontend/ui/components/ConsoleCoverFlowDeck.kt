@@ -268,6 +268,7 @@ private data class CoverFlowCardContent(
     val logoUrl: String?,
     val photoUrl: String?,
     val consoleId: String?,
+    val folderArtKey: String?,
     val silhouette: ConsoleHardwareSilhouette?,
     val style: PlatformVisualStyle
 )
@@ -289,6 +290,7 @@ private fun resolveCardContent(item: LibraryDeckItem): CoverFlowCardContent = wh
             logoUrl = console.logoUrl,
             photoUrl = console.photoUrl,
             consoleId = console.id,
+            folderArtKey = null,
             silhouette = null,
             style = ConsolePlatformPalette.forConsoleId(console.id)
         )
@@ -305,6 +307,7 @@ private fun resolveCardContent(item: LibraryDeckItem): CoverFlowCardContent = wh
             logoUrl = null,
             photoUrl = null,
             consoleId = null,
+            folderArtKey = item.kind.paletteKey,
             silhouette = item.kind.silhouette,
             style = ConsolePlatformPalette.forConsoleId(item.kind.paletteKey)
         )
@@ -317,6 +320,7 @@ private fun resolveCardContent(item: LibraryDeckItem): CoverFlowCardContent = wh
             logoUrl = null,
             photoUrl = null,
             consoleId = null,
+            folderArtKey = "folder_collection",
             silhouette = ConsoleHardwareSilhouette.COLLECTION_BINDER,
             style = ConsolePlatformPalette.forConsoleId("folder_collection")
         )
@@ -444,7 +448,6 @@ fun ConsoleCoverFlowDeck(
             val cardWidth = cardSide
             val cardHeight = cardSide
             val cardWidthPx = with(density) { cardWidth.toPx() }.coerceAtLeast(1f)
-            val heroPx = cardWidthPx * CoverFlowDeckMath.HERO_SCALE
             val pixelsPerCard = CoverFlowDeckMath.dragPixelsPerCard(containerWidthPx, cardWidthPx)
             val visibleRange = CoverFlowDeckMath.visibleIndexRange(windowCenterIndex, items.size)
 
@@ -515,88 +518,6 @@ fun ConsoleCoverFlowDeck(
                     },
                 contentAlignment = Alignment.Center
             ) {
-                // Overhead stage spotlight beam + illuminated floor pool strictly behind the cards
-                val beamPath = remember { Path() }
-                Canvas(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .zIndex(-10f)
-                ) {
-                    if (size.width <= 1f || size.height <= 1f) return@Canvas
-                    val w = size.width
-                    val h = size.height
-                    val cx = w * 0.5f
-                    val floorY = (h * 0.5f + heroPx * 0.5f + 10.dp.toPx()).coerceAtMost(h)
-                    val topHalfW = heroPx * 0.30f
-                    val botHalfW = heroPx * 0.88f
-
-                    // Outer soft conical stage beam
-                    beamPath.reset()
-                    beamPath.moveTo(cx - topHalfW * 1.15f, 0f)
-                    beamPath.lineTo(cx + topHalfW * 1.15f, 0f)
-                    beamPath.lineTo(cx + botHalfW * 1.10f, floorY + 12.dp.toPx())
-                    beamPath.lineTo(cx - botHalfW * 1.10f, floorY + 12.dp.toPx())
-                    beamPath.close()
-                    drawPath(
-                        path = beamPath,
-                        brush = Brush.verticalGradient(
-                            0.0f to Color.White.copy(alpha = 0.14f),
-                            0.35f to pageAccent.copy(alpha = 0.08f),
-                            0.78f to Color.White.copy(alpha = 0.06f),
-                            1.0f to Color.Transparent
-                        )
-                    )
-
-                    // Inner crisp spotlight core
-                    beamPath.reset()
-                    beamPath.moveTo(cx - topHalfW * 0.62f, 0f)
-                    beamPath.lineTo(cx + topHalfW * 0.62f, 0f)
-                    beamPath.lineTo(cx + botHalfW * 0.64f, floorY)
-                    beamPath.lineTo(cx - botHalfW * 0.64f, floorY)
-                    beamPath.close()
-                    drawPath(
-                        path = beamPath,
-                        brush = Brush.verticalGradient(
-                            0.0f to Color.White.copy(alpha = 0.13f),
-                            0.42f to Color.White.copy(alpha = 0.07f),
-                            1.0f to Color.Transparent
-                        )
-                    )
-
-                    // Illuminated radial halo directly behind the center hero card
-                    val haloRadius = (heroPx * 0.92f).coerceAtLeast(1f)
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = 0.11f),
-                                pageAccent.copy(alpha = 0.08f),
-                                Color.Transparent
-                            ),
-                            center = Offset(cx, h * 0.5f),
-                            radius = haloRadius
-                        ),
-                        center = Offset(cx, h * 0.5f),
-                        radius = haloRadius
-                    )
-
-                    // Bright elliptical floor spotlight pool beneath the center hero card
-                    val poolW = (heroPx * 1.32f).coerceAtLeast(2f)
-                    val poolH = 30.dp.toPx()
-                    drawOval(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = 0.24f),
-                                pageAccent.copy(alpha = 0.10f),
-                                Color.Transparent
-                            ),
-                            center = Offset(cx, floorY),
-                            radius = (poolW * 0.5f).coerceAtLeast(1f)
-                        ),
-                        topLeft = Offset(cx - poolW * 0.5f, floorY - poolH * 0.5f),
-                        size = Size(poolW, poolH)
-                    )
-                }
-
                 for (index in visibleRange) {
                     val item = items[index]
                     key(item.id) {
@@ -663,8 +584,9 @@ fun ConsoleCoverFlowDeck(
                 label = "coverFlowFocusedMetadata"
             ) { meta ->
                 if (meta != null) {
-                    val bundledLogoRes = remember(meta.consoleId) {
+                    val bundledLogoRes = remember(meta.consoleId, meta.folderArtKey) {
                         ConsoleBundledArtwork.logoRes(meta.consoleId)
+                            ?: ConsoleBundledArtwork.folderLogoRes(meta.folderArtKey)
                     }
                     val customLogoUrl = meta.logoUrl?.takeIf { url ->
                         url.isNotBlank() && (
@@ -806,8 +728,9 @@ private fun CoverFlowDeckCard(
                 .build()
         }
     }
-    val bundledArtRes = remember(content.consoleId) {
+    val bundledArtRes = remember(content.consoleId, content.folderArtKey) {
         ConsoleBundledArtwork.hardwareArtRes(content.consoleId)
+            ?: ConsoleBundledArtwork.folderArtRes(content.folderArtKey)
     }
     val bundledArtRequest = remember(bundledArtRes, context) {
         bundledArtRes?.let { resId ->
@@ -996,16 +919,6 @@ private fun CoverFlowDeckCard(
 
                         // Subtle bottom-edge seal eliminating stray glow bleed under 3D rotation
                         drawRect(brush = bottomEdgeSealBrush)
-
-                        // Overhead spotlight kiss on the hero center card
-                        if (centerFactor > 0.02f) {
-                            drawRect(
-                                brush = Brush.verticalGradient(
-                                    0.0f to Color.White.copy(alpha = 0.09f * centerFactor),
-                                    0.36f to Color.Transparent
-                                )
-                            )
-                        }
 
                         // Oversized unrounded dimming scrim inside hardware-clipped face (zero bottom 1px fringe)
                         val dim = CoverFlowDeckMath.dimScrimAlpha(delta)

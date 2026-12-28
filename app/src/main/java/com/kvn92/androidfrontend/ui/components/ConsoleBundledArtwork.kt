@@ -202,4 +202,21 @@ object ConsoleBundledArtwork {
         "xbox360" -> R.drawable.console_badge_xbox360
         else -> null
     }
+
+    @DrawableRes
+    fun folderArtRes(folderKey: String?): Int? = when (folderKey?.trim()?.lowercase()) {
+        "folder_all" -> R.drawable.folder_art_all
+        "folder_favourites" -> R.drawable.folder_art_favourites
+        "folder_recent" -> R.drawable.folder_art_recent
+        "folder_collection" -> R.drawable.folder_art_collection
+        else -> null
+    }
+
+    @DrawableRes
+    fun folderLogoRes(folderKey: String?): Int? = when (folderKey?.trim()?.lowercase()) {
+        "folder_all" -> R.drawable.folder_logo_all
+        "folder_favourites" -> R.drawable.folder_logo_favourites
+        "folder_recent" -> R.drawable.folder_logo_recent
+        else -> null
+    }
 }
