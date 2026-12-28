@@ -1015,7 +1015,17 @@ fun RommAuthSplitPage(
                                 if (focused) setFocusSlot(com.kvn92.androidfrontend.viewmodel.RommLoginSlot.SERVER_URL)
                             },
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                            keyboardActions = KeyboardActions(onNext = { submitSave() }),
+                            keyboardActions = KeyboardActions(
+                                onNext = {
+                                    if (authMode == com.kvn92.androidfrontend.data.model.RommAuthMode.ACCOUNT) {
+                                        setFocusSlot(com.kvn92.androidfrontend.viewmodel.RommLoginSlot.USERNAME)
+                                        userPulse += 1L
+                                    } else {
+                                        setFocusSlot(com.kvn92.androidfrontend.viewmodel.RommLoginSlot.SECRET_FIELD)
+                                        secretPulse += 1L
+                                    }
+                                }
+                            ),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("${testTagPrefix}_server_url_field")
@@ -1063,7 +1073,12 @@ fun RommAuthSplitPage(
                                     if (focused) setFocusSlot(com.kvn92.androidfrontend.viewmodel.RommLoginSlot.USERNAME)
                                 },
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                                keyboardActions = KeyboardActions(onNext = { submitSave() }),
+                                keyboardActions = KeyboardActions(
+                                    onNext = {
+                                        setFocusSlot(com.kvn92.androidfrontend.viewmodel.RommLoginSlot.SECRET_FIELD)
+                                        secretPulse += 1L
+                                    }
+                                ),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("${testTagPrefix}_username_field")
@@ -1118,7 +1133,13 @@ fun RommAuthSplitPage(
                                     if (focused) setFocusSlot(com.kvn92.androidfrontend.viewmodel.RommLoginSlot.SECRET_FIELD)
                                 },
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                                keyboardActions = KeyboardActions(onDone = { submitSave() }),
+                                keyboardActions = KeyboardActions(
+                                    onDone = {
+                                        focusManager.clearFocus()
+                                        keyboardController?.hide()
+                                        setFocusSlot(com.kvn92.androidfrontend.viewmodel.RommLoginSlot.CONNECT_BUTTON)
+                                    }
+                                ),
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("${testTagPrefix}_secret_field")

@@ -24,7 +24,6 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
-import android.widget.Toast
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.content.ContextCompat
@@ -165,7 +164,8 @@ class AndroidSystemBridge(
         recentLaunchMap: Map<String, Long> = emptyMap(),
         pinnedPackages: Set<String> = emptySet(),
         playTimeMap: Map<String, Int> = emptyMap(),
-        preferredScreenMap: Map<String, String?> = emptyMap()
+        preferredScreenMap: Map<String, String?> = emptyMap(),
+        customCategoryMap: Map<String, String?> = emptyMap()
     ): List<InstalledAppInfo> = withContext(Dispatchers.IO) {
         val intent = Intent(Intent.ACTION_MAIN).apply {
             addCategory(Intent.CATEGORY_LAUNCHER)
@@ -183,6 +183,11 @@ class AndroidSystemBridge(
                 val label = info.loadLabel(packageManager)?.toString()?.trim().orEmpty()
                     .ifEmpty { pkg }
                 val isGame = isGameApplication(appInfo)
+                val androidCategory = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    appInfo.category
+                } else {
+                    -1
+                }
                 val icon = iconCache[pkg] ?: runCatching {
                     info.loadIcon(packageManager).toBitmap(width = 96, height = 96).asImageBitmap()
                 }.getOrNull()?.also { bitmap ->
@@ -209,10 +214,12 @@ class AndroidSystemBridge(
                         isPinnedToHome = pkg in pinnedPackages,
                         lastLaunchedEpochMs = recentLaunchMap[pkg],
                         playTimeMinutes = playTimeMap[pkg] ?: 0,
-                        preferredLaunchScreen = preferredScreenMap[pkg]
+                        preferredLaunchScreen = preferredScreenMap[pkg],
+                        customCategory = customCategoryMap[pkg]
                     ),
                     icon = icon,
-                    banner = banner
+                    banner = banner,
+                    androidCategory = androidCategory
                 )
             }
             .sortedWith(
@@ -711,21 +718,6 @@ class AndroidSystemBridge(
             isIgnoringBatteryOptimizations = isIgnoringBatteryOptimizations,
             hasNotificationsPermission = hasNotificationsPermission
         )
-    }
-
-    fun showShortToast(message: String) {
-        if (message.isBlank()) return
-        val show = {
-            runCatching {
-                Toast.makeText(context.applicationContext, message, Toast.LENGTH_LONG).show()
-            }
-            Unit
-        }
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            show()
-        } else {
-            Handler(Looper.getMainLooper()).post(show)
-        }
     }
 
     fun readClipboardText(): String = runCatching {

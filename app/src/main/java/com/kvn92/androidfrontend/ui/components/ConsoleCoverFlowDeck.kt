@@ -150,37 +150,42 @@ object CoverFlowDeckMath {
 
     /**
      * Concave curved 3D tilt:
-     * - Left wing (`delta < 0`): positive `rotationY` (`+28° -> +34°`), outer-left edge closer.
+     * - Left wing (`delta < 0`): positive `rotationY` (`+30° -> +36°`), inner edge tucked back toward center.
      * - Center (`delta == 0`): `0°`, facing straight forward.
-     * - Right wing (`delta > 0`): negative `rotationY` (`-28° -> -34°`), outer-right edge closer.
+     * - Right wing (`delta > 0`): negative `rotationY` (`-30° -> -36°`), inner edge tucked back toward center.
      */
     fun rotationYDegrees(delta: Float, reduceMotion: Boolean = false): Float {
         if (reduceMotion || abs(delta) < 0.0001f) return 0f
         val a = abs(delta)
         val sign = if (delta < 0f) -1f else 1f
-        val firstStep = a.coerceAtMost(1f)
-        val extra = (a - 1f).coerceAtLeast(0f).coerceAtMost(3f)
-        val magnitude = ((firstStep * 28f) + (extra * 2f)).coerceAtMost(34f)
+        val magnitude = if (a <= 1f) {
+            val eased = (1f - cos(a * PI.toFloat())) * 0.5f
+            30f * eased
+        } else {
+            val tail = ((a - 1f) / 3f).coerceIn(0f, 1f)
+            val easedTail = 1f - (1f - tail) * (1f - tail)
+            30f + 6f * easedTail
+        }
         return -sign * magnitude
     }
 
     /**
      * Edge-to-edge overlapped horizontal spacing showing 6 wing cards per side:
-     * `±1..±5` sit cleanly inside the viewport while `±6` gently bleeds off the outer edges
-     * like an endless shelf and `±7` waits off-screen.
+     * Adjacent cards (`±1`) tuck ~15–20% cleanly behind the center hero card, `±1..±5` sit inside
+     * the viewport while `±6` gently bleeds off the outer edges and `±7` waits off-screen.
      */
     fun translationXPx(delta: Float, containerWidthPx: Float, cardWidthPx: Float): Float {
         val a = abs(delta)
         if (a < 0.0001f) return 0f
         val sign = if (delta < 0f) -1f else 1f
         val halfWidth = (containerWidthPx * 0.5f).coerceAtLeast(cardWidthPx * 1.8f)
-        val s1 = minOf(halfWidth * 0.355f, cardWidthPx * 0.88f)
-        val s2 = minOf(halfWidth * 0.520f, s1 + cardWidthPx * 0.41f)
-        val s3 = minOf(halfWidth * 0.670f, s2 + cardWidthPx * 0.35f)
-        val s4 = minOf(halfWidth * 0.805f, s3 + cardWidthPx * 0.31f)
-        val s5 = minOf(halfWidth * 0.925f, s4 + cardWidthPx * 0.27f)
-        val s6 = maxOf(halfWidth * 1.02f, s5 + cardWidthPx * 0.24f)
-        val s7 = maxOf(halfWidth * 1.18f, s6 + cardWidthPx * 0.35f)
+        val s1 = minOf(halfWidth * 0.395f, cardWidthPx * 0.84f)
+        val s2 = minOf(halfWidth * 0.555f, s1 + cardWidthPx * 0.39f)
+        val s3 = minOf(halfWidth * 0.700f, s2 + cardWidthPx * 0.34f)
+        val s4 = minOf(halfWidth * 0.825f, s3 + cardWidthPx * 0.30f)
+        val s5 = minOf(halfWidth * 0.935f, s4 + cardWidthPx * 0.26f)
+        val s6 = maxOf(halfWidth * 1.02f, s5 + cardWidthPx * 0.23f)
+        val s7 = maxOf(halfWidth * 1.18f, s6 + cardWidthPx * 0.34f)
         val magnitude = when {
             a <= 1f -> a * s1
             a <= 2f -> s1 + (a - 1f) * (s2 - s1)
@@ -222,38 +227,25 @@ object CoverFlowDeckMath {
     }
 
     /**
-     * Progressive opacity fade so receding cards dissolve gracefully into the OLED backdrop:
-     * `0 -> 1.00`, `±1 -> 0.86`, `±2 -> 0.68`, `±3 -> 0.52`, `±4 -> 0.37`, `±5 -> 0.24`,
-     * `±6 -> 0.14`, `±7+ -> 0.00`.
+     * Every card remains 100% solid opaque (`alpha = 1f`) so overlapping 3D slabs never bleed
+     * through one another; depth attenuation is handled strictly by [dimScrimAlpha].
      */
-    fun layerAlpha(delta: Float): Float {
-        val a = abs(delta)
-        return when {
-            a <= 1f -> 1.00f - a * 0.14f
-            a <= 2f -> 0.86f - (a - 1f) * 0.18f
-            a <= 3f -> 0.68f - (a - 2f) * 0.16f
-            a <= 4f -> 0.52f - (a - 3f) * 0.15f
-            a <= 5f -> 0.37f - (a - 4f) * 0.13f
-            a <= 6f -> 0.24f - (a - 5f) * 0.10f
-            a <= 7f -> (0.14f - (a - 6f) * 0.14f).coerceAtLeast(0f)
-            else -> 0f
-        }
-    }
+    fun layerAlpha(delta: Float): Float = 1f
 
     /**
-     * Progressive black overlay scrim dimming receding 3D wing boxes:
-     * `0 -> 0f`, `±1 -> 0.16f`, `±2 -> 0.30f`, `±3 -> 0.44f`, `±4 -> 0.56f`, `±5 -> 0.66f`,
-     * `±6+ -> 0.74f`.
+     * Progressive black overlay scrim dimming receding solid 3D wing boxes into the backdrop:
+     * `0 -> 0f`, `±1 -> 0.22f`, `±2 -> 0.38f`, `±3 -> 0.52f`, `±4 -> 0.64f`, `±5 -> 0.74f`,
+     * `±6+ -> 0.82f`.
      */
     fun dimScrimAlpha(delta: Float): Float {
         val a = abs(delta)
         return when {
-            a <= 1f -> a * 0.16f
-            a <= 2f -> 0.16f + (a - 1f) * 0.14f
-            a <= 3f -> 0.30f + (a - 2f) * 0.14f
-            a <= 4f -> 0.44f + (a - 3f) * 0.12f
-            a <= 5f -> 0.56f + (a - 4f) * 0.10f
-            else -> (0.66f + (a - 5f) * 0.08f).coerceAtMost(0.74f)
+            a <= 1f -> a * 0.22f
+            a <= 2f -> 0.22f + (a - 1f) * 0.16f
+            a <= 3f -> 0.38f + (a - 2f) * 0.14f
+            a <= 4f -> 0.52f + (a - 3f) * 0.12f
+            a <= 5f -> 0.64f + (a - 4f) * 0.10f
+            else -> (0.74f + (a - 5f) * 0.08f).coerceAtMost(0.82f)
         }
     }
 
@@ -268,15 +260,23 @@ object CoverFlowDeckMath {
     fun artworkParallaxPx(delta: Float, cardWidthPx: Float, reduceMotion: Boolean = false): Float = 0f
 
     /**
-     * Thick 3D extruded side-wall width widening quickly as boxes rotate off center:
-     * `0` at center, `78%` of max thickness at `±1`, `100%` by `±2`.
+     * Smooth 3D extruded side-wall thickness widening cleanly from `0` at center to `maxThicknessPx`
+     * outward (`78%` at `±1`, `100%` by `±3`) in lockstep with card tilt.
      */
     fun slabEdgeThicknessPx(delta: Float, maxThicknessPx: Float, reduceMotion: Boolean = false): Float {
-        if (reduceMotion || abs(delta) < 0.02f) return 0f
+        if (reduceMotion || abs(delta) < 0.01f) return 0f
         val a = abs(delta)
-        val t = if (a <= 1f) a * 0.78f else (0.78f + ((a - 1f).coerceAtMost(1f) * 0.22f))
+        val t = if (a <= 1f) {
+            val eased = (1f - cos(a * PI.toFloat())) * 0.5f
+            eased * 0.78f
+        } else {
+            val tail = ((a - 1f) / 2f).coerceIn(0f, 1f)
+            0.78f + 0.22f * (1f - (1f - tail) * (1f - tail))
+        }
         return (t * maxThicknessPx).coerceIn(0f, maxThicknessPx)
     }
+
+    fun zIndexFor(delta: Float): Float = -abs(delta)
 
     fun zIndexFor(index: Int, windowCenterIndex: Int): Float =
         -abs(index - windowCenterIndex).toFloat()
@@ -426,7 +426,7 @@ fun ConsoleCoverFlowDeck(
     val targetIndex = (localTouchIndex ?: safeFocused).coerceIn(0, items.lastIndex)
     val deckEaseOut = remember {
         tween<Float>(
-            durationMillis = 380,
+            durationMillis = 360,
             easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
         )
     }
@@ -840,13 +840,22 @@ private fun CoverFlowDeckCard(
     }
     val sideWallBrush = remember {
         Brush.verticalGradient(
-            0.0f to Color(0xFF141923),
-            0.48f to Color(0xFF19202D),
-            0.54f to Color(0xFF232B3A),
-            1.0f to Color(0xFF0A0E16)
+            0.0f to Color(0xFF0E131D),
+            0.42f to Color(0xFF141B27),
+            0.62f to Color(0xFF101621),
+            1.0f to Color(0xFF06080E)
         )
     }
-    val sideWallFillBase = remember { Color(0xFF121721) }
+    val sideWallFillBase = remember { Color(0xFF090C13) }
+    val seamBevelBrush = remember {
+        Brush.verticalGradient(
+            0.0f to Color.White.copy(alpha = 0.08f),
+            0.14f to Color.White.copy(alpha = 0.56f),
+            0.50f to Color.White.copy(alpha = 0.36f),
+            0.86f to Color.White.copy(alpha = 0.22f),
+            1.0f to Color.White.copy(alpha = 0.05f)
+        )
+    }
     val sideWallPath = remember { Path() }
     val sideWallStrokePath = remember { Path() }
     val centerHairlineBrush = remember(pageAccent) {
@@ -876,14 +885,13 @@ private fun CoverFlowDeckCard(
             .graphicsLayer {
                 val delta = index - currentDeckPosition()
                 val s = CoverFlowDeckMath.scale(delta)
-                val a = CoverFlowDeckMath.layerAlpha(delta)
 
                 translationX = CoverFlowDeckMath.translationXPx(delta, containerWidthPx, cardWidthPx)
                 translationY = verticalOffsetPx
                 scaleX = s
                 scaleY = s
-                alpha = a
-                compositingStrategy = if (a < 0.995f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+                alpha = 1f
+                compositingStrategy = CompositingStrategy.Auto
                 clip = false
             }
             .drawBehind {
@@ -934,11 +942,11 @@ private fun CoverFlowDeckCard(
                     val absDelta = abs(delta)
                     val edgeThickness = CoverFlowDeckMath.slabEdgeThicknessPx(
                         delta = delta,
-                        maxThicknessPx = 16.dp.toPx(),
+                        maxThicknessPx = 11.dp.toPx(),
                         reduceMotion = reduceMotion
                     )
-                    if (edgeThickness > 0.4f) {
-                        val taperY = (edgeThickness / size.width.coerceAtLeast(1f)) * size.height * 0.34f
+                    if (edgeThickness > 0.35f) {
+                        val taperY = (edgeThickness / size.width.coerceAtLeast(1f)) * size.height * 0.32f
                         val isLeftWing = delta < 0f
                         val frontX = if (isLeftWing) 0f else size.width
                         val backX = if (isLeftWing) -edgeThickness else size.width + edgeThickness
@@ -950,7 +958,7 @@ private fun CoverFlowDeckCard(
                         sideWallPath.lineTo(frontX, size.height)
                         sideWallPath.close()
 
-                        // Solid opaque neutral graphite 3D side wall dimmed cohesively with the card face
+                        // Solid opaque darker 3D side wall dimmed cohesively with the card face
                         drawPath(path = sideWallPath, color = sideWallFillBase)
                         drawPath(path = sideWallPath, brush = sideWallBrush)
                         val dim = CoverFlowDeckMath.dimScrimAlpha(delta)
@@ -958,17 +966,17 @@ private fun CoverFlowDeckCard(
                             drawPath(path = sideWallPath, color = Color.Black.copy(alpha = dim))
                         }
 
-                        // Crisp 1dp mitered outer box outline (top bevel, vertical back spine, bottom bevel)
+                        // Subtle muted outer box contour (top bevel, vertical back spine, bottom bevel)
                         sideWallStrokePath.reset()
                         sideWallStrokePath.moveTo(frontX, 0f)
                         sideWallStrokePath.lineTo(backX, taperY)
                         sideWallStrokePath.lineTo(backX, size.height - taperY)
                         sideWallStrokePath.lineTo(frontX, size.height)
-                        val wallOutlineAlpha = (0.56f - absDelta * 0.095f).coerceIn(0.14f, 0.56f)
+                        val wallOutlineAlpha = (0.34f - absDelta * 0.05f).coerceIn(0.05f, 0.34f)
                         drawPath(
                             path = sideWallStrokePath,
                             color = Color.White.copy(alpha = wallOutlineAlpha),
-                            style = Stroke(width = 1.dp.toPx(), join = StrokeJoin.Miter)
+                            style = Stroke(width = 0.9.dp.toPx(), join = StrokeJoin.Miter)
                         )
                     }
                 }
@@ -978,7 +986,7 @@ private fun CoverFlowDeckCard(
                 }
                 .consoleClickable(onClick = onClick)
         ) {
-            // Hardware-clipped inner face isolating art, bottom seal, dimming scrim, and outlines.
+            // Hardware-clipped inner face isolating art, bottom seal, dimming scrim, seam bevel, and outlines.
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1013,8 +1021,27 @@ private fun CoverFlowDeckCard(
                             )
                         }
 
-                        // Crisp 1dp square perimeter box outline on every box
-                        val outlineAlpha = (0.46f - absDelta * 0.08f).coerceIn(0.12f, 0.46f)
+                        // Crisp subtle highlight bevel along the outer corner seam where face meets side wall
+                        val edgeThickness = CoverFlowDeckMath.slabEdgeThicknessPx(
+                            delta = delta,
+                            maxThicknessPx = 11.dp.toPx(),
+                            reduceMotion = reduceMotion
+                        )
+                        if (edgeThickness > 0.35f) {
+                            val bevelStrength = (edgeThickness / 8.5.dp.toPx()).coerceIn(0f, 1f) *
+                                (1f - dim * 0.72f).coerceIn(0.14f, 1f)
+                            val seamX = if (delta < 0f) 0.65.dp.toPx() else size.width - 0.65.dp.toPx()
+                            drawLine(
+                                brush = seamBevelBrush,
+                                start = Offset(seamX, cr),
+                                end = Offset(seamX, size.height - cr),
+                                strokeWidth = 1.3.dp.toPx(),
+                                alpha = bevelStrength
+                            )
+                        }
+
+                        // Crisp 1dp square perimeter box outline fading smoothly into the dark outer wings
+                        val outlineAlpha = (0.44f - absDelta * 0.068f).coerceIn(0.06f, 0.44f)
                         drawRoundRect(
                             color = Color.White.copy(alpha = outlineAlpha),
                             cornerRadius = CornerRadius(cr),

@@ -2371,7 +2371,6 @@ class LibraryViewModel(
                     is EmulatorLaunchResult.Launched -> {
                         if (playSessionTracker.shouldShowDolphinSwitchTip(game.id, result.packageName)) {
                             val tip = "Tip: Use Exit Emulation inside Dolphin before switching discs if Dolphin opens to its menu."
-                            systemBridge.showShortToast(tip)
                             coordinator.postMessage(tip)
                         } else {
                             coordinator.postMessage("Launching ${game.displayTitle} in ${result.emulatorName}...")

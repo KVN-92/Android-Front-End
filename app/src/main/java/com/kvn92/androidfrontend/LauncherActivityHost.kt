@@ -204,6 +204,7 @@ fun BoundPrimarySurface(
             onLaunchFromMenu = container.appsViewModel::launchFromMenu,
             onLaunchOnScreen = container.appsViewModel::launchFromMenuOnScreen,
             onSetPreferredScreen = container.appsViewModel::setAppPreferredScreen,
+            onSetCustomCategory = container.appsViewModel::setAppCustomCategory,
             onTogglePinToHome = container.appsViewModel::togglePinnedToHome,
             onToggleInCollection = container.appsViewModel::toggleAppInCollection,
             onDismissMenu = container.appsViewModel::dismissAppActionMenu,

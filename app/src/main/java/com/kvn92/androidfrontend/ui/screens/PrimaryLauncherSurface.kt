@@ -10,19 +10,31 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,13 +52,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.kvn92.androidfrontend.core.input.ControllerCommand
 import com.kvn92.androidfrontend.core.system.ReleaseSummaryDigest
 import com.kvn92.androidfrontend.core.system.EmulatorOptimizationMode
@@ -57,6 +74,7 @@ import com.kvn92.androidfrontend.core.system.InstalledAppInfo
 import com.kvn92.androidfrontend.core.system.MultiDiscGrouper
 import com.kvn92.androidfrontend.core.system.SystemStatusSnapshot
 import com.kvn92.androidfrontend.data.model.ActionDrawerTab
+import com.kvn92.androidfrontend.data.model.AppCategoryOverride
 import com.kvn92.androidfrontend.data.model.AppLaunchScreen
 import com.kvn92.androidfrontend.data.model.CompanionTrophyFilter
 import com.kvn92.androidfrontend.data.model.DeveloperLogEntry
@@ -269,6 +287,7 @@ class PrimaryAppsActions(
     val onLaunchFromMenu: (InstalledAppInfo) -> Unit = {},
     val onLaunchOnScreen: (InstalledAppInfo, AppLaunchScreen) -> Unit = { app, _ -> onLaunchFromMenu(app) },
     val onSetPreferredScreen: (InstalledAppInfo, PreferredAppScreen) -> Unit = { _, _ -> },
+    val onSetCustomCategory: (InstalledAppInfo, AppCategoryOverride) -> Unit = { _, _ -> },
     val onTogglePinToHome: (InstalledAppInfo) -> Unit = {},
     val onToggleInCollection: (collectionId: String, packageName: String) -> Unit = { _, _ -> },
     val onDismissMenu: () -> Unit = {},
@@ -1018,31 +1037,6 @@ fun PrimaryLauncherSurface(
                         }
                     }
                 }
-
-                AnimatedVisibility(
-                    visible = !statusBanner.isNullOrBlank(),
-                    enter = fadeIn(tween(if (reduceMotion) 0 else 140)),
-                    exit = fadeOut(tween(if (reduceMotion) 0 else 180)),
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(
-                            bottom = if (promptMode.enabled && !hasModalOpen) 38.dp else 12.dp
-                        )
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(ConsolePlateShapes.Banner)
-                            .background(theme.glassSurfaceStrong)
-                            .border(1.dp, activeStyle.primaryAccent.copy(alpha = 0.6f), ConsolePlateShapes.Banner)
-                            .padding(horizontal = 16.dp, vertical = 7.dp)
-                    ) {
-                        Text(
-                            text = statusBanner.orEmpty(),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = LauncherColors.TextPrimary
-                        )
-                    }
-                }
             }
 
             if (!hasModalOpen) {
@@ -1173,6 +1167,8 @@ fun PrimaryLauncherSurface(
                         focusedActionIndex = appsUiState.actionMenuFocusedIndex,
                         onLaunchOnScreen = { screen -> appsActions.onLaunchOnScreen(menuApp, screen) },
                         onSetPreferredScreen = { preferred -> appsActions.onSetPreferredScreen(menuApp, preferred) },
+                        resolvedCategory = appsUiState.resolvedCategoriesByPackage[menuApp.shortcut.packageName],
+                        onSetCustomCategory = { category -> appsActions.onSetCustomCategory(menuApp, category) },
                         activeTab = appsUiState.actionDrawerTab,
                         onSelectTab = appsActions.onDrawerSelectTab,
                         onRefreshApps = appsActions.onRefresh,
@@ -1381,6 +1377,113 @@ fun PrimaryLauncherSurface(
                             .widthIn(max = 820.dp)
                             .fillMaxHeight(0.58f)
                             .padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
+            }
+
+            var lastStatusBanner by remember { mutableStateOf("") }
+            if (!statusBanner.isNullOrBlank()) {
+                lastStatusBanner = statusBanner
+            }
+            AnimatedVisibility(
+                visible = !statusBanner.isNullOrBlank(),
+                enter = if (reduceMotion) {
+                    fadeIn(tween(0))
+                } else {
+                    slideInVertically(tween(220, easing = FastOutSlowInEasing)) { -it } + fadeIn(tween(180))
+                },
+                exit = if (reduceMotion) {
+                    fadeOut(tween(0))
+                } else {
+                    slideOutVertically(tween(180, easing = FastOutSlowInEasing)) { -it } + fadeOut(tween(150))
+                },
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .zIndex(25f)
+                    .padding(top = 12.dp, start = 24.dp, end = 24.dp)
+            ) {
+                val toastText = lastStatusBanner
+                val tone = remember(toastText) { ConsoleToastClassifier.classify(toastText) }
+                val toneAccent = when (tone) {
+                    ConsoleToastTone.ERROR -> Color(0xFFFB7185)
+                    ConsoleToastTone.WARNING -> LauncherColors.AccentAmber
+                    ConsoleToastTone.SUCCESS -> LauncherColors.StatusGreen
+                    ConsoleToastTone.ACCENT -> activeStyle.primaryAccent
+                }
+                val toneIcon = when (tone) {
+                    ConsoleToastTone.ERROR -> Icons.Rounded.ErrorOutline
+                    ConsoleToastTone.WARNING -> Icons.Rounded.Info
+                    ConsoleToastTone.SUCCESS -> Icons.Rounded.CheckCircle
+                    ConsoleToastTone.ACCENT -> Icons.Rounded.Notifications
+                }
+                val isOledToast = theme.pack == com.kvn92.androidfrontend.data.model.ConsoleThemePack.OLED_PITCH_BLACK
+                Row(
+                    modifier = Modifier
+                        .widthIn(min = 160.dp, max = 520.dp)
+                        .shadow(
+                            elevation = 12.dp,
+                            shape = ConsolePlateShapes.Control,
+                            ambientColor = Color.Black,
+                            spotColor = toneAccent.copy(alpha = 0.28f)
+                        )
+                        .clip(ConsolePlateShapes.Control)
+                        .background(
+                            if (isOledToast) {
+                                Brush.horizontalGradient(
+                                    listOf(Color(0xF204070E), Color(0xE80A101C))
+                                )
+                            } else {
+                                Brush.horizontalGradient(
+                                    listOf(
+                                        theme.glassSurfaceStrong.copy(alpha = 0.96f),
+                                        theme.glassSurfaceStrong.copy(alpha = 0.90f)
+                                    )
+                                )
+                            }
+                        )
+                        .background(
+                            Brush.horizontalGradient(
+                                0.0f to toneAccent.copy(alpha = 0.16f),
+                                0.45f to Color.Transparent
+                            )
+                        )
+                        .border(
+                            width = 1.dp,
+                            brush = Brush.horizontalGradient(
+                                listOf(
+                                    toneAccent.copy(alpha = 0.72f),
+                                    Color.White.copy(alpha = 0.16f)
+                                )
+                            ),
+                            shape = ConsolePlateShapes.Control
+                        )
+                        .padding(end = 14.dp, top = 8.dp, bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(9.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(3.5.dp)
+                            .height(20.dp)
+                            .clip(RoundedCornerShape(topEnd = 3.dp, bottomEnd = 3.dp))
+                            .background(toneAccent)
+                    )
+                    Icon(
+                        imageVector = toneIcon,
+                        contentDescription = null,
+                        tint = toneAccent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = toastText,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            lineHeight = 16.sp
+                        ),
+                        color = LauncherColors.TextPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -1638,3 +1741,41 @@ private fun resolveActiveAtmosphere(
     }
     return artUrl to hubStyle
 }
+
+internal enum class ConsoleToastTone {
+    ACCENT,
+    SUCCESS,
+    WARNING,
+    ERROR
+}
+
+internal object ConsoleToastClassifier {
+    fun classify(message: String): ConsoleToastTone {
+        val m = message.lowercase()
+        return when {
+            m.contains("could not") ||
+                m.contains("failed") ||
+                m.contains("error") ||
+                m.contains("unable") ||
+                m.contains("missing") ||
+                m.contains("not installed") -> ConsoleToastTone.ERROR
+            m.contains("tip:") ||
+                m.contains("warning") ||
+                m.contains("offline") ||
+                m.contains("cancelled") ||
+                m.contains("canceled") -> ConsoleToastTone.WARNING
+            m.contains("saved") ||
+                m.contains("copied") ||
+                m.contains("pinned") ||
+                m.contains("unpinned") ||
+                m.contains("refreshed") ||
+                m.contains("synced") ||
+                m.contains("done") ||
+                m.contains("connected") ||
+                m.contains("installed") ||
+                m.contains("category set") -> ConsoleToastTone.SUCCESS
+            else -> ConsoleToastTone.ACCENT
+        }
+    }
+}
+

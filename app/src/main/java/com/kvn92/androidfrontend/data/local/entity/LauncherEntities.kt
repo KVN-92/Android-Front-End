@@ -108,7 +108,8 @@ data class AppShortcutEntity(
     val isPinnedToHome: Boolean = false,
     val lastLaunchedEpochMs: Long? = null,
     val playTimeMinutes: Int = 0,
-    val preferredLaunchScreen: String? = null
+    val preferredLaunchScreen: String? = null,
+    val customCategory: String? = null
 )
 
 @Entity(tableName = "collections")
@@ -299,7 +300,8 @@ fun AppShortcutEntity.toModel(): AppShortcut = AppShortcut(
     isPinnedToHome = isPinnedToHome,
     lastLaunchedEpochMs = lastLaunchedEpochMs,
     playTimeMinutes = playTimeMinutes,
-    preferredLaunchScreen = preferredLaunchScreen
+    preferredLaunchScreen = preferredLaunchScreen,
+    customCategory = customCategory
 )
 
 fun AppShortcut.toEntity(): AppShortcutEntity = AppShortcutEntity(
@@ -310,5 +312,6 @@ fun AppShortcut.toEntity(): AppShortcutEntity = AppShortcutEntity(
     isPinnedToHome = isPinnedToHome,
     lastLaunchedEpochMs = lastLaunchedEpochMs,
     playTimeMinutes = playTimeMinutes,
-    preferredLaunchScreen = preferredLaunchScreen
+    preferredLaunchScreen = preferredLaunchScreen,
+    customCategory = customCategory
 )

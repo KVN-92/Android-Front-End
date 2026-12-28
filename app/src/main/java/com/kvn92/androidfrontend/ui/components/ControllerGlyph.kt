@@ -448,11 +448,13 @@ fun ControllerGlyph(
     actionLabel: String? = null,
     tint: Color = LocalPlatformStyle.current.primaryAccent,
     uniformThemeAccent: Boolean = false,
-    dropShadow: Boolean = false
+    dropShadow: Boolean = false,
+    scale: Float = 1f
 ) {
     val swapFaceButtons = LocalSwapFaceButtons.current
     val glyphStyle = LocalButtonGlyphStyle.current
     val tokens = ControllerGlyphSpecResolver.resolveTokens(button, swapFaceButtons)
+    val clampedScale = scale.coerceIn(0.45f, 1.5f)
     val textShadow = if (dropShadow) {
         Shadow(
             color = Color.Black.copy(alpha = 0.90f),
@@ -465,11 +467,11 @@ fun ControllerGlyph(
 
     Row(
         modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp * clampedScale),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Row(
-            horizontalArrangement = Arrangement.spacedBy(2.5.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.5.dp * clampedScale),
             verticalAlignment = Alignment.CenterVertically
         ) {
             tokens.forEach { token ->
@@ -478,7 +480,8 @@ fun ControllerGlyph(
                     spec = spec,
                     uniformThemeAccent = uniformThemeAccent,
                     tint = tint,
-                    textShadow = textShadow
+                    textShadow = textShadow,
+                    scale = clampedScale
                 )
             }
         }
@@ -491,8 +494,8 @@ fun ControllerGlyph(
                     } else {
                         MaterialTheme.typography.labelSmall.fontFamily
                     },
-                    fontSize = 12.5.sp,
-                    lineHeight = 15.sp,
+                    fontSize = (12.5f * clampedScale).sp,
+                    lineHeight = (15f * clampedScale).sp,
                     fontWeight = if (dropShadow || uniformThemeAccent) {
                         FontWeight.Medium
                     } else {
@@ -513,8 +516,10 @@ private fun PhysicalButtonCap(
     spec: PhysicalCapSpec,
     uniformThemeAccent: Boolean,
     tint: Color,
-    textShadow: Shadow?
+    textShadow: Shadow?,
+    scale: Float = 1f
 ) {
+    val s = scale.coerceIn(0.45f, 1.5f)
     val topColor = if (uniformThemeAccent) tint.copy(alpha = 0.34f) else Color(spec.capTopColorHex)
     val bottomColor = if (uniformThemeAccent) tint.copy(alpha = 0.16f) else Color(spec.capBottomColorHex)
     val borderColor = if (uniformThemeAccent) tint.copy(alpha = 0.90f) else Color(spec.borderColorHex)
@@ -527,67 +532,67 @@ private fun PhysicalButtonCap(
     val fontSizeSp: Float
     when (spec.shape) {
         PhysicalGlyphShape.FACE_ROUND -> {
-            capWidth = if (outerRingColor != null) 25.dp else 24.dp
-            capHeight = if (outerRingColor != null) 25.dp else 24.dp
+            capWidth = (if (outerRingColor != null) 25.dp else 24.dp) * s
+            capHeight = (if (outerRingColor != null) 25.dp else 24.dp) * s
             hPad = 0.dp
-            fontSizeSp = 11.5f
+            fontSizeSp = 11.5f * s
         }
         PhysicalGlyphShape.XBOX_VIEW,
         PhysicalGlyphShape.XBOX_MENU -> {
-            capWidth = 24.dp
-            capHeight = 24.dp
+            capWidth = 24.dp * s
+            capHeight = 24.dp * s
             hPad = 0.dp
-            fontSizeSp = 9.5f
+            fontSizeSp = 9.5f * s
         }
         PhysicalGlyphShape.STICK_CLICK -> {
-            capWidth = 25.dp
-            capHeight = 25.dp
+            capWidth = 25.dp * s
+            capHeight = 25.dp * s
             hPad = 0.dp
-            fontSizeSp = 8.8f
+            fontSizeSp = 8.8f * s
         }
         PhysicalGlyphShape.NINTENDO_PLUS -> {
-            capWidth = 22.dp
-            capHeight = 22.dp
+            capWidth = 22.dp * s
+            capHeight = 22.dp * s
             hPad = 0.dp
-            fontSizeSp = 10.5f
+            fontSizeSp = 10.5f * s
         }
         PhysicalGlyphShape.NINTENDO_MINUS -> {
-            capWidth = 22.dp
-            capHeight = 22.dp
+            capWidth = 22.dp * s
+            capHeight = 22.dp * s
             hPad = 0.dp
-            fontSizeSp = 10.5f
+            fontSizeSp = 10.5f * s
         }
         PhysicalGlyphShape.DREAMCAST_TRIANGLE -> {
-            capWidth = 34.dp
-            capHeight = 22.dp
-            hPad = 4.dp
-            fontSizeSp = 7.4f
+            capWidth = 34.dp * s
+            capHeight = 22.dp * s
+            hPad = 4.dp * s
+            fontSizeSp = 7.4f * s
         }
         PhysicalGlyphShape.PS_LOZENGE -> {
-            capWidth = if (spec.label.length >= 5) 40.dp else 31.dp
-            capHeight = 18.dp
-            hPad = 6.dp
-            fontSizeSp = 8.0f
+            capWidth = (if (spec.label.length >= 5) 40.dp else 31.dp) * s
+            capHeight = 18.dp * s
+            hPad = 6.dp * s
+            fontSizeSp = 8.0f * s
         }
         PhysicalGlyphShape.BUMPER_LEFT,
         PhysicalGlyphShape.BUMPER_RIGHT -> {
-            capWidth = 27.dp
-            capHeight = 20.dp
-            hPad = 5.dp
-            fontSizeSp = 9.2f
+            capWidth = 27.dp * s
+            capHeight = 20.dp * s
+            hPad = 5.dp * s
+            fontSizeSp = 9.2f * s
         }
         PhysicalGlyphShape.TRIGGER_LEFT,
         PhysicalGlyphShape.TRIGGER_RIGHT -> {
-            capWidth = 27.dp
-            capHeight = 22.dp
-            hPad = 5.dp
-            fontSizeSp = 9.2f
+            capWidth = 27.dp * s
+            capHeight = 22.dp * s
+            hPad = 5.dp * s
+            fontSizeSp = 9.2f * s
         }
         PhysicalGlyphShape.SYSTEM_RECT -> {
-            capWidth = 30.dp
-            capHeight = 21.dp
-            hPad = 6.dp
-            fontSizeSp = 8.8f
+            capWidth = 30.dp * s
+            capHeight = 21.dp * s
+            hPad = 6.dp * s
+            fontSizeSp = 8.8f * s
         }
     }
 
@@ -603,7 +608,7 @@ private fun PhysicalButtonCap(
         modifier = boxModifier
             .drawWithCache {
                 val fillBrush = Brush.verticalGradient(listOf(topColor, bottomColor))
-                val strokePx = 1.dp.toPx()
+                val strokePx = (1.dp * s).toPx().coerceAtLeast(0.75f)
                 val inset = strokePx * 0.6f
                 val w = size.width
                 val h = size.height
@@ -615,7 +620,7 @@ private fun PhysicalButtonCap(
                             color = outerRingColor.copy(alpha = 0.88f),
                             radius = ringRadius,
                             center = Offset(w * 0.5f, h * 0.5f),
-                            style = Stroke(width = 1.25.dp.toPx())
+                            style = Stroke(width = (1.25.dp * s).toPx().coerceAtLeast(0.8f))
                         )
                     }
                     when (spec.shape) {
@@ -623,7 +628,7 @@ private fun PhysicalButtonCap(
                         PhysicalGlyphShape.XBOX_VIEW,
                         PhysicalGlyphShape.XBOX_MENU,
                         PhysicalGlyphShape.STICK_CLICK -> {
-                            val bezelInset = if (outerRingColor != null) 2.dp.toPx() else inset
+                            val bezelInset = if (outerRingColor != null) (2.dp * s).toPx() else inset
                             val r = (minOf(w, h) * 0.5f - bezelInset).coerceAtLeast(1f)
                             val cx = w * 0.5f
                             val cy = h * 0.5f
@@ -636,7 +641,7 @@ private fun PhysicalButtonCap(
                                 useCenter = false,
                                 topLeft = Offset(cx - r * 0.78f, cy - r * 0.78f),
                                 size = Size(r * 1.56f, r * 1.56f),
-                                style = Stroke(width = 1.dp.toPx(), cap = StrokeCap.Round)
+                                style = Stroke(width = (1.dp * s).toPx().coerceAtLeast(0.6f), cap = StrokeCap.Round)
                             )
                             if (spec.shape == PhysicalGlyphShape.STICK_CLICK) {
                                 // Inner recessed concave thumbstick ring
@@ -644,7 +649,7 @@ private fun PhysicalButtonCap(
                                     color = Color.White.copy(alpha = 0.16f),
                                     radius = (r * 0.72f).coerceAtLeast(1f),
                                     center = Offset(cx, cy),
-                                    style = Stroke(width = 0.9.dp.toPx())
+                                    style = Stroke(width = (0.9.dp * s).toPx().coerceAtLeast(0.6f))
                                 )
                             }
                             drawCircle(
@@ -665,9 +670,9 @@ private fun PhysicalButtonCap(
                                 ) {
                                     drawLine(
                                         color = Color.White.copy(alpha = if (uniformThemeAccent) 0.14f else 0.22f),
-                                        start = Offset(w * 0.24f, inset + 1.4.dp.toPx()),
-                                        end = Offset(w * 0.76f, inset + 1.4.dp.toPx()),
-                                        strokeWidth = 0.9.dp.toPx(),
+                                        start = Offset(w * 0.24f, inset + (1.4.dp * s).toPx()),
+                                        end = Offset(w * 0.76f, inset + (1.4.dp * s).toPx()),
+                                        strokeWidth = (0.9.dp * s).toPx().coerceAtLeast(0.6f),
                                         cap = StrokeCap.Round
                                     )
                                 }
@@ -683,7 +688,7 @@ private fun PhysicalButtonCap(
             }
             .then(
                 if (spec.shape == PhysicalGlyphShape.DREAMCAST_TRIANGLE) {
-                    Modifier.padding(start = hPad, end = hPad, bottom = 5.dp)
+                    Modifier.padding(start = hPad, end = hPad, bottom = 5.dp * s)
                 } else if (hPad > 0.dp) {
                     Modifier.padding(horizontal = hPad)
                 } else {
@@ -700,7 +705,7 @@ private fun PhysicalButtonCap(
                 GlyphVectorArtwork(
                     icon = spec.vectorIcon,
                     color = contentColor,
-                    modifier = Modifier.size(10.dp)
+                    modifier = Modifier.size(10.dp * s)
                 )
             }
             else -> {

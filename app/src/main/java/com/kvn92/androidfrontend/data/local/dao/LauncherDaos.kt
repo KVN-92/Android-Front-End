@@ -384,6 +384,9 @@ interface ShortcutDao {
 
     @Query("UPDATE app_shortcuts SET preferredLaunchScreen = :preferredScreen WHERE packageName = :packageName")
     suspend fun setPreferredLaunchScreen(packageName: String, preferredScreen: String?)
+
+    @Query("UPDATE app_shortcuts SET customCategory = :category WHERE packageName = :packageName")
+    suspend fun setCustomCategory(packageName: String, category: String?)
 }
 
 @Dao

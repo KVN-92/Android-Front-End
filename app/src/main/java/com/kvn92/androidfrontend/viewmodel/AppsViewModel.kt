@@ -19,6 +19,7 @@ import com.kvn92.androidfrontend.data.model.APP_DETAILS_DRAWER_ROW_COUNT
 import com.kvn92.androidfrontend.data.model.ActionDrawerTab
 import com.kvn92.androidfrontend.data.model.AlphabetBarState
 import com.kvn92.androidfrontend.data.model.AlphabetIndex
+import com.kvn92.androidfrontend.data.model.AppCategoryOverride
 import com.kvn92.androidfrontend.data.model.AppLaunchScreen
 import com.kvn92.androidfrontend.data.model.AppQuickDrawerRow
 import com.kvn92.androidfrontend.data.model.AppsGridLayoutMath
@@ -41,6 +42,10 @@ enum class AppsFilter(val label: String) {
     ALL("All"),
     GAMES("Games"),
     EMULATORS("Emulators"),
+    STREAMING("Streaming"),
+    MEDIA("Media"),
+    UTILITIES("Utilities"),
+    SOCIAL("Social"),
     PINNED("Pinned")
 }
 
@@ -50,9 +55,96 @@ enum class AppsPaneFocus {
 }
 
 /**
- * Pure Kotlin helper for filtering installed apps across the curved left blade categories.
+ * Pure Kotlin helper for classifying and filtering installed apps across the curved left blade categories.
  */
 object AppsCatalogHelper {
+    private val EMULATOR_KEYWORDS = listOf(
+        "retroarch", "dolphin", "ppsspp", "duckstation", "aethersx2", "nethersx2",
+        "citra", "azahar", "lime3ds", "yuzu", "suyu", "sudachi", "eden", "ryujinx",
+        "melonds", "drastic", "mupen", "m64plus", "flycast", "redream", "pcsx",
+        "rpcs", "vita3k", "cemu", "xemu", "scummvm", "dosbox", "exagear", "winlator",
+        "gamehub", "mobox", "mgba", "pizza.boy", "pizzaboy", "myboy", "myoldboy",
+        "lemuroid", "daijisho", "es_de", "es-de", "pegasus", "beacon", "launchbox", "emulator"
+    )
+
+    private val STREAMING_KEYWORDS = listOf(
+        // Game streaming
+        "moonlight", "sunshine", "artemis", "apollo", "parsec", "chiaki", "pxplay",
+        "psplay", "xbplay", "betterxcloud", "xcloud", "gamepass", "game pass", "geforcenow",
+        "geforce now", "steamlink", "steam link", "remoteplay", "remote play",
+        "xbox.smartglass", "rainway", "amdlink", "boosteroid", "shadow.tech", "luna",
+        // Video / live streaming
+        "netflix", "youtube", "revanced", "newpipe", "smarttube", "grayjay", "twitch",
+        "disney", "hulu", "hbomax", "wbd.stream", "primevideo", "prime video", "amazon.avod",
+        "crunchyroll", "funimation", "plex", "jellyfin", "emby", "stremio", "kodi",
+        "peacock", "paramount", "appletv", "apple tv", "tubi", "pluto", "bilibili",
+        "kick.com", "rumble", "vimeo"
+    )
+
+    private val SOCIAL_KEYWORDS = listOf(
+        "discord", "telegram", "whatsapp", "signal", "messenger", "instagram", "reddit",
+        "twitter", "x.android", "bluesky", "bsky", "mastodon", "threads", "snapchat",
+        "tiktok", "facebook", "slack", "teams", "skype", "viber", "line.android", "wechat",
+        "element", "matrix", "guilded", "revolt", "steam.community"
+    )
+
+    private val MEDIA_KEYWORDS = listOf(
+        "spotify", "soundcloud", "tidal", "deezer", "pandora", "bandcamp", "apple.android.music",
+        "musicolet", "poweramp", "foobar", "symfonium", "vlc", "mxtech", "mpv", "nova.video",
+        "pocketcasts", "antennapod", "audible", "kindle", "mihon", "tachiyomi", "kotatsu",
+        "komga", "moonreader", "gallery", "photos", "camera", "music", "podcast", "audio", "player"
+    )
+
+    private const val ANDROID_CATEGORY_GAME = 0
+    private const val ANDROID_CATEGORY_AUDIO = 1
+    private const val ANDROID_CATEGORY_VIDEO = 2
+    private const val ANDROID_CATEGORY_IMAGE = 3
+    private const val ANDROID_CATEGORY_SOCIAL = 4
+
+    fun resolveCategory(
+        app: InstalledAppInfo,
+        emulatorPackages: Set<String>
+    ): AppsFilter {
+        when (app.shortcut.categoryOverride) {
+            AppCategoryOverride.GAMES -> return AppsFilter.GAMES
+            AppCategoryOverride.EMULATORS -> return AppsFilter.EMULATORS
+            AppCategoryOverride.STREAMING -> return AppsFilter.STREAMING
+            AppCategoryOverride.MEDIA -> return AppsFilter.MEDIA
+            AppCategoryOverride.UTILITIES -> return AppsFilter.UTILITIES
+            AppCategoryOverride.SOCIAL -> return AppsFilter.SOCIAL
+            AppCategoryOverride.AUTO -> Unit
+        }
+        val pkg = app.shortcut.packageName.lowercase()
+        val label = app.shortcut.label.lowercase()
+        val normalizedEmu = if (emulatorPackages.all { it == it.lowercase() }) {
+            emulatorPackages
+        } else {
+            emulatorPackages.mapTo(HashSet()) { it.lowercase() }
+        }
+        if (pkg in normalizedEmu || EMULATOR_KEYWORDS.any { pkg.contains(it) || label.contains(it) }) {
+            return AppsFilter.EMULATORS
+        }
+        if (STREAMING_KEYWORDS.any { pkg.contains(it) || label.contains(it) }) {
+            return AppsFilter.STREAMING
+        }
+        if (app.shortcut.isGame || app.androidCategory == ANDROID_CATEGORY_GAME) {
+            return AppsFilter.GAMES
+        }
+        if (app.androidCategory == ANDROID_CATEGORY_SOCIAL ||
+            SOCIAL_KEYWORDS.any { pkg.contains(it) || label.contains(it) }
+        ) {
+            return AppsFilter.SOCIAL
+        }
+        if (app.androidCategory == ANDROID_CATEGORY_AUDIO ||
+            app.androidCategory == ANDROID_CATEGORY_VIDEO ||
+            app.androidCategory == ANDROID_CATEGORY_IMAGE ||
+            MEDIA_KEYWORDS.any { pkg.contains(it) || label.contains(it) }
+        ) {
+            return AppsFilter.MEDIA
+        }
+        return AppsFilter.UTILITIES
+    }
+
     fun filterApps(
         apps: List<InstalledAppInfo>,
         filter: AppsFilter,
@@ -61,9 +153,8 @@ object AppsCatalogHelper {
         val normalizedEmu = emulatorPackages.mapTo(HashSet()) { it.lowercase() }
         val filtered = when (filter) {
             AppsFilter.ALL -> apps
-            AppsFilter.GAMES -> apps.filter { it.shortcut.isGame }
-            AppsFilter.EMULATORS -> apps.filter { it.shortcut.packageName.lowercase() in normalizedEmu }
             AppsFilter.PINNED -> apps.filter { it.shortcut.isPinnedToHome }
+            else -> apps.filter { resolveCategory(it, normalizedEmu) == filter }
         }
         return filtered.sortedWith(
             compareBy<InstalledAppInfo> { AlphabetIndex.sortTitleKey(it.shortcut.label) }
@@ -76,13 +167,23 @@ object AppsCatalogHelper {
         emulatorPackages: Set<String>
     ): Map<AppsFilter, Int> {
         val normalizedEmu = emulatorPackages.mapTo(HashSet()) { it.lowercase() }
-        return mapOf(
-            AppsFilter.ALL to apps.size,
-            AppsFilter.GAMES to apps.count { it.shortcut.isGame },
-            AppsFilter.EMULATORS to apps.count { it.shortcut.packageName.lowercase() in normalizedEmu },
-            AppsFilter.PINNED to apps.count { it.shortcut.isPinnedToHome }
-        )
+        val counts = LinkedHashMap<AppsFilter, Int>(AppsFilter.entries.size)
+        AppsFilter.entries.forEach { counts[it] = 0 }
+        counts[AppsFilter.ALL] = apps.size
+        for (app in apps) {
+            val cat = resolveCategory(app, normalizedEmu)
+            counts[cat] = (counts[cat] ?: 0) + 1
+            if (app.shortcut.isPinnedToHome) {
+                counts[AppsFilter.PINNED] = (counts[AppsFilter.PINNED] ?: 0) + 1
+            }
+        }
+        return counts
     }
+
+    fun visibleCategories(counts: Map<AppsFilter, Int>): List<AppsFilter> =
+        AppsFilter.entries.filter { filter ->
+            filter == AppsFilter.ALL || filter == AppsFilter.PINNED || (counts[filter] ?: 0) > 0
+        }
 }
 
 data class AppsUiState(
@@ -91,6 +192,8 @@ data class AppsUiState(
     val activeFilter: AppsFilter = AppsFilter.ALL,
     val paneFocus: AppsPaneFocus = AppsPaneFocus.CONTENT,
     val categoryCounts: Map<AppsFilter, Int> = emptyMap(),
+    val visibleCategories: List<AppsFilter> = listOf(AppsFilter.ALL, AppsFilter.PINNED),
+    val resolvedCategoriesByPackage: Map<String, AppsFilter> = emptyMap(),
     val focusedIndex: Int = 0,
     val columns: Int = AppsGridLayoutMath.COLUMNS,
     val layoutDensity: LayoutDensityPreset = LayoutDensityPreset.BALANCED,
@@ -136,11 +239,20 @@ class AppsViewModel(
                     }
                     emulatorPackages = merged
                     _uiState.update { current ->
-                        val filtered = applyFilter(current.allApps, current.activeFilter)
+                        val counts = AppsCatalogHelper.categoryCounts(current.allApps, emulatorPackages)
+                        val visible = AppsCatalogHelper.visibleCategories(counts)
+                        val resolvedMap = current.allApps.associate {
+                            it.shortcut.packageName to AppsCatalogHelper.resolveCategory(it, emulatorPackages)
+                        }
+                        val activeFilter = if (current.activeFilter in visible) current.activeFilter else AppsFilter.ALL
+                        val filtered = applyFilter(current.allApps, activeFilter)
                         val safeIdx = if (filtered.isNotEmpty()) current.focusedIndex.coerceIn(0, filtered.lastIndex) else 0
                         current.copy(
+                            activeFilter = activeFilter,
                             filteredApps = filtered,
-                            categoryCounts = AppsCatalogHelper.categoryCounts(current.allApps, emulatorPackages),
+                            categoryCounts = counts,
+                            visibleCategories = visible,
+                            resolvedCategoriesByPackage = resolvedMap,
                             focusedIndex = safeIdx,
                             alphabetBar = buildAlphabetBar(
                                 apps = filtered,
@@ -249,23 +361,34 @@ class AppsViewModel(
                 .toSet()
             val playTimeMap = existingShortcuts.associate { it.packageName to it.playTimeMinutes }
             val preferredScreenMap = existingShortcuts.associate { it.packageName to it.preferredLaunchScreen }
+            val customCategoryMap = existingShortcuts.associate { it.packageName to it.customCategory }
 
             val apps = systemBridge.loadInstalledApps(
                 recentLaunchMap = recentMap,
                 pinnedPackages = pinned,
                 playTimeMap = playTimeMap,
-                preferredScreenMap = preferredScreenMap
+                preferredScreenMap = preferredScreenMap,
+                customCategoryMap = customCategoryMap
             )
             _uiState.update { current ->
-                val filtered = applyFilter(apps, current.activeFilter)
+                val counts = AppsCatalogHelper.categoryCounts(apps, emulatorPackages)
+                val visible = AppsCatalogHelper.visibleCategories(counts)
+                val resolvedMap = apps.associate {
+                    it.shortcut.packageName to AppsCatalogHelper.resolveCategory(it, emulatorPackages)
+                }
+                val activeFilter = if (current.activeFilter in visible) current.activeFilter else AppsFilter.ALL
+                val filtered = applyFilter(apps, activeFilter)
                 val safeIndex = if (filtered.isNotEmpty()) current.focusedIndex.coerceIn(0, filtered.size - 1) else 0
                 val updatedMenuApp = current.actionMenuApp?.let { m ->
                     apps.firstOrNull { it.shortcut.packageName == m.shortcut.packageName }
                 }
                 current.copy(
                     allApps = apps,
+                    activeFilter = activeFilter,
                     filteredApps = filtered,
-                    categoryCounts = AppsCatalogHelper.categoryCounts(apps, emulatorPackages),
+                    categoryCounts = counts,
+                    visibleCategories = visible,
+                    resolvedCategoriesByPackage = resolvedMap,
                     focusedIndex = safeIndex,
                     isLoading = false,
                     actionMenuApp = updatedMenuApp,
@@ -408,6 +531,25 @@ class AppsViewModel(
         setAppPreferredScreen(app, next)
     }
 
+    fun setAppCustomCategory(app: InstalledAppInfo, category: AppCategoryOverride) {
+        val storedValue = if (category == AppCategoryOverride.AUTO) null else category.name
+        viewModelScope.launch {
+            shortcutDao.upsertAppShortcut(
+                app.shortcut.copy(customCategory = storedValue).toEntity()
+            )
+            shortcutDao.setCustomCategory(app.shortcut.packageName, storedValue)
+            refreshInstalledApps()
+            coordinator.postMessage("${app.shortcut.label}: Category set to ${category.label}.")
+        }
+    }
+
+    fun cycleAppCustomCategory(app: InstalledAppInfo, forward: Boolean = true) {
+        val entries = AppCategoryOverride.entries
+        val cur = entries.indexOf(app.shortcut.categoryOverride).coerceAtLeast(0)
+        val next = entries[(cur + if (forward) 1 else -1 + entries.size) % entries.size]
+        setAppCustomCategory(app, next)
+    }
+
     fun toggleAppInCollection(collectionId: String, packageName: String) {
         val col = _uiState.value.collections.firstOrNull { it.id == collectionId } ?: return
         val key = "app:$packageName"
@@ -530,7 +672,7 @@ class AppsViewModel(
     }
 
     private fun handleRailCommand(state: AppsUiState, command: ControllerCommand) {
-        val categories = AppsFilter.entries
+        val categories = state.visibleCategories
         val curIdx = categories.indexOf(state.activeFilter).coerceAtLeast(0)
         when (command) {
             ControllerCommand.MOVE_UP -> {
@@ -580,19 +722,29 @@ class AppsViewModel(
                     _uiState.update { it.copy(actionMenuFocusedIndex = next) }
                 }
                 ControllerCommand.MOVE_LEFT -> {
-                    if (rows.getOrNull(safeIdx) == AppQuickDrawerRow.AlwaysOpenOn) {
-                        haptics.tick()
-                        cycleAppPreferredScreen(app, forward = false)
-                    } else {
-                        haptics.boundaryThud()
+                    when (rows.getOrNull(safeIdx)) {
+                        AppQuickDrawerRow.AlwaysOpenOn -> {
+                            haptics.tick()
+                            cycleAppPreferredScreen(app, forward = false)
+                        }
+                        AppQuickDrawerRow.Category -> {
+                            haptics.tick()
+                            cycleAppCustomCategory(app, forward = false)
+                        }
+                        else -> haptics.boundaryThud()
                     }
                 }
                 ControllerCommand.MOVE_RIGHT -> {
-                    if (rows.getOrNull(safeIdx) == AppQuickDrawerRow.AlwaysOpenOn) {
-                        haptics.tick()
-                        cycleAppPreferredScreen(app, forward = true)
-                    } else {
-                        haptics.boundaryThud()
+                    when (rows.getOrNull(safeIdx)) {
+                        AppQuickDrawerRow.AlwaysOpenOn -> {
+                            haptics.tick()
+                            cycleAppPreferredScreen(app, forward = true)
+                        }
+                        AppQuickDrawerRow.Category -> {
+                            haptics.tick()
+                            cycleAppCustomCategory(app, forward = true)
+                        }
+                        else -> haptics.boundaryThud()
                     }
                 }
                 ControllerCommand.CONFIRM -> {
@@ -608,6 +760,10 @@ class AppsViewModel(
                         AppQuickDrawerRow.AlwaysOpenOn -> {
                             haptics.tick()
                             cycleAppPreferredScreen(app, forward = true)
+                        }
+                        AppQuickDrawerRow.Category -> {
+                            haptics.tick()
+                            cycleAppCustomCategory(app, forward = true)
                         }
                         AppQuickDrawerRow.PinApp -> {
                             haptics.confirm()
@@ -704,7 +860,7 @@ class AppsViewModel(
     }
 
     private fun cycleFilter(forward: Boolean) {
-        val entries = AppsFilter.entries
+        val entries = _uiState.value.visibleCategories
         val cur = entries.indexOf(_uiState.value.activeFilter).coerceAtLeast(0)
         val next = entries[(cur + if (forward) 1 else -1 + entries.size) % entries.size]
         selectFilter(next)
@@ -880,12 +1036,18 @@ class AppsViewModel(
         val app = state.filteredApps.getOrNull(state.focusedIndex)
         coordinator.publishFocusedPreview(
             if (app != null) {
+                val resolved = state.resolvedCategoriesByPackage[app.shortcut.packageName]
+                    ?: AppsCatalogHelper.resolveCategory(app, emulatorPackages)
                 FocusedItemPreview(
                     hub = LauncherHub.APPS,
                     title = app.shortcut.label,
-                    subtitle = if (app.shortcut.isPinnedToHome) "Pinned Android ${if (app.shortcut.isGame) "Game" else "App"}" else if (app.shortcut.isGame) "Installed Android Game" else "Installed Android App",
+                    subtitle = if (app.shortcut.isPinnedToHome) {
+                        "Pinned • ${resolved.label}"
+                    } else {
+                        "Installed • ${resolved.label}"
+                    },
                     description = "Launches directly from Console Front-End on your preferred display.",
-                    badgeText = if (app.shortcut.isPinnedToHome) "PIN" else if (app.shortcut.isGame) "GAME" else "APP",
+                    badgeText = if (app.shortcut.isPinnedToHome) "PIN" else resolved.label.uppercase().take(5),
                     playTimeMinutes = app.shortcut.playTimeMinutes,
                     canLaunch = true,
                     launchTargetId = "app:${app.shortcut.packageName}",
@@ -899,6 +1061,10 @@ class AppsViewModel(
                         AppsFilter.ALL -> "No launchable apps"
                         AppsFilter.GAMES -> "No games flagged"
                         AppsFilter.EMULATORS -> "No emulators installed"
+                        AppsFilter.STREAMING -> "No streaming apps"
+                        AppsFilter.MEDIA -> "No media apps"
+                        AppsFilter.UTILITIES -> "No utility apps"
+                        AppsFilter.SOCIAL -> "No social apps"
                         AppsFilter.PINNED -> "No pinned apps"
                     },
                     description = "Installed Android apps appear here and launch directly from the launcher.",

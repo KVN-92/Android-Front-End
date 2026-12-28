@@ -124,6 +124,7 @@ class PlaySessionTrackerTest {
             addedAppMinutes[packageName] = (addedAppMinutes[packageName] ?: 0) + deltaMinutes
         }
         override suspend fun setPreferredLaunchScreen(packageName: String, preferredScreen: String?) = Unit
+        override suspend fun setCustomCategory(packageName: String, category: String?) = Unit
     }
 
     @Test

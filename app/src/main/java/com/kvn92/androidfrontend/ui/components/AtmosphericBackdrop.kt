@@ -17,9 +17,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
@@ -35,6 +37,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
@@ -45,10 +48,13 @@ import com.kvn92.androidfrontend.ui.theme.LocalConsoleTheme
 import com.kvn92.androidfrontend.ui.theme.LocalReduceMotion
 import com.kvn92.androidfrontend.ui.theme.PlatformVisualStyle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.pow
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
  * Full-bleed living console backdrop combining:
@@ -249,7 +255,9 @@ fun AnimatedBackgroundLayer(
 
     val safeScale = intensityScale.coerceIn(0.15f, 1.4f)
     val shouldAnimate = !reduceMotion && !pauseAnimation
-    val phaseState: State<Float> = if (shouldAnimate) {
+    val isPhysicsControllers = resolvedStyle == AnimatedBackgroundStyle.FLOATING_CONTROLLERS
+    val density = LocalDensity.current.density
+    val phaseState: State<Float> = if (shouldAnimate && !isPhysicsControllers) {
         val transition = rememberInfiniteTransition(label = "animatedBg_${resolvedStyle.name}")
         transition.animateFloat(
             initialValue = 0f,
@@ -262,6 +270,29 @@ fun AnimatedBackgroundLayer(
         )
     } else {
         remember { mutableFloatStateOf(0.35f) }
+    }
+
+    val controllerSim = remember { FloatingControllerSimulation(count = 10) }
+    var simFrameNanos by remember { mutableLongStateOf(0L) }
+    val simBounds = remember { FloatArray(2) }
+    LaunchedEffect(shouldAnimate, isPhysicsControllers, density) {
+        if (!shouldAnimate || !isPhysicsControllers) return@LaunchedEffect
+        var lastNanos = 0L
+        while (isActive) {
+            withFrameNanos { frameNanos ->
+                val w = simBounds[0]
+                val h = simBounds[1]
+                if (w > 1f && h > 1f) {
+                    controllerSim.ensureInitialized(w, h, density)
+                    if (lastNanos != 0L) {
+                        val dtSec = (frameNanos - lastNanos) / 1_000_000_000f
+                        controllerSim.step(dtSec, w, h, density)
+                    }
+                    simFrameNanos = frameNanos
+                }
+                lastNanos = frameNanos
+            }
+        }
     }
 
     val reusablePath = remember { Path() }
@@ -490,33 +521,26 @@ fun AnimatedBackgroundLayer(
             }
 
             AnimatedBackgroundStyle.FLOATING_CONTROLLERS -> {
-                // 12 controllers across near & far depth layers cycling cleanly through all 8 iconic silhouettes.
-                val count = 12
-                for (i in 0 until count) {
-                    val seed = (i + 1) * 0.293f
-                    val depth = when (i % 3) {
-                        0 -> 1.00f // near
-                        1 -> 0.78f // mid
-                        else -> 0.58f // far
-                    }
-                    val cx = ((seed * 3.37f + sin(phase * twoPi + i * 1.1f) * 0.055f + 1.5f) % 1f) * w
-                    val driftSpeed = 0.075f + (i % 3) * 0.025f
-                    val cy = ((seed * 4.91f - phase * driftSpeed + 2.5f) % 1f) * h
-                    val widthPx = (48f + depth * 38f).dp.toPx()
-                    val spinDir = if (i % 2 == 0) 1f else -1f
-                    val spinCycles = if (i % 3 == 0) 1f else 0.5f
-                    val angleDeg = (phase * 360f * spinCycles * spinDir + i * 41f) % 360f
-                    val color = if (i % 2 == 0) primaryColor else secondaryColor
-                    // ~2.2x stronger contrast than Floating Geometry so silhouettes pop cleanly on OLED black.
-                    val strokeAlpha = ((0.20f + 0.16f * depth) * safeScale).coerceIn(0.14f, 0.42f)
-                    val fillAlpha = ((0.045f + 0.045f * depth) * safeScale).coerceIn(0.02f, 0.12f)
-                    val strokeWidthPx = (1.15f + 0.55f * depth).dp.toPx()
-                    rotate(degrees = angleDeg, pivot = Offset(cx, cy)) {
+                // Reading simFrameNanos invalidates only the draw phase while keeping zero per-frame recompositions.
+                @Suppress("UNUSED_EXPRESSION")
+                simFrameNanos
+                simBounds[0] = w
+                simBounds[1] = h
+                controllerSim.ensureInitialized(w, h, density)
+                val bodies = controllerSim.bodies
+                for (i in bodies.indices) {
+                    val body = bodies[i]
+                    val color = if (body.isPrimaryColor) primaryColor else secondaryColor
+                    // Stronger contrast than Floating Geometry so silhouettes pop cleanly on OLED black.
+                    val strokeAlpha = ((0.20f + 0.16f * body.depth) * safeScale).coerceIn(0.14f, 0.42f)
+                    val fillAlpha = ((0.045f + 0.045f * body.depth) * safeScale).coerceIn(0.02f, 0.12f)
+                    val strokeWidthPx = (1.15f + 0.55f * body.depth).dp.toPx()
+                    rotate(degrees = body.angleDeg, pivot = Offset(body.x, body.y)) {
                         drawFloatingController(
-                            kind = i % 8,
-                            cx = cx,
-                            cy = cy,
-                            width = widthPx,
+                            kind = body.kind,
+                            cx = body.x,
+                            cy = body.y,
+                            width = body.widthPx,
                             strokeColor = color.copy(alpha = strokeAlpha),
                             fillColor = color.copy(alpha = fillAlpha),
                             detailColor = color.copy(alpha = (strokeAlpha * 0.78f).coerceIn(0.10f, 0.36f)),
@@ -836,3 +860,269 @@ private fun DrawScope.drawFloatingController(
         }
     }
 }
+
+internal data class FloatingControllerBody(
+    val kind: Int,
+    val depth: Float,
+    val isPrimaryColor: Boolean,
+    var x: Float,
+    var y: Float,
+    var vx: Float,
+    var vy: Float,
+    var radius: Float,
+    var widthPx: Float,
+    var angleDeg: Float,
+    var angularVelDeg: Float
+)
+
+/**
+ * Pure-Kotlin 2D elastic collision simulation spreading controllers across the entire viewport
+ * and bouncing them cleanly off walls and one another without overlap.
+ */
+internal class FloatingControllerSimulation(
+    val count: Int = 10
+) {
+    val bodies: MutableList<FloatingControllerBody> = ArrayList(count)
+    private var lastWidth: Float = 0f
+    private var lastHeight: Float = 0f
+    private var lastDensity: Float = 0f
+
+    fun ensureInitialized(width: Float, height: Float, density: Float) {
+        if (width <= 1f || height <= 1f || density <= 0f) return
+        if (bodies.isEmpty()) {
+            spawnBodies(width, height, density)
+            lastWidth = width
+            lastHeight = height
+            lastDensity = density
+            return
+        }
+        if (width != lastWidth || height != lastHeight || density != lastDensity) {
+            val scaleX = if (lastWidth > 1f) width / lastWidth else 1f
+            val scaleY = if (lastHeight > 1f) height / lastHeight else 1f
+            val maxRadius = computeMaxRadiusForViewport(width, height)
+            for (i in bodies.indices) {
+                val b = bodies[i]
+                val desiredWidth = (48f + b.depth * 36f) * density
+                val desiredRadius = desiredWidth * 0.44f + 4f * density
+                val effectiveRadius = desiredRadius.coerceAtMost(maxRadius)
+                b.radius = effectiveRadius
+                b.widthPx = ((effectiveRadius - 4f * density).coerceAtLeast(8f) / 0.44f).coerceAtMost(desiredWidth)
+                b.x = (b.x * scaleX).coerceIn(b.radius, (width - b.radius).coerceAtLeast(b.radius))
+                b.y = (b.y * scaleY).coerceIn(b.radius, (height - b.radius).coerceAtLeast(b.radius))
+            }
+            resolveOverlaps(width, height, iterations = 3)
+            lastWidth = width
+            lastHeight = height
+            lastDensity = density
+        }
+    }
+
+    private fun computeMaxRadiusForViewport(width: Float, height: Float): Float {
+        // Reserve generous free space so all 10 bodies bounce freely without wedging.
+        val areaRadius = sqrt((width * height * 0.30f) / (count * PI.toFloat()))
+        val dimRadius = minOf(width, height) * 0.16f
+        return minOf(areaRadius, dimRadius).coerceAtLeast(10f)
+    }
+
+    private fun spawnBodies(width: Float, height: Float, density: Float) {
+        bodies.clear()
+        val cols = 5
+        val rows = 2
+        val maxRadius = computeMaxRadiusForViewport(width, height)
+        val cellW = width / cols.toFloat()
+        val cellH = height / rows.toFloat()
+
+        val directions = floatArrayOf(
+            0.38f, 1.18f, 2.02f, 2.74f, 3.55f,
+            4.28f, 5.10f, 5.82f, 0.92f, 2.45f
+        )
+
+        for (i in 0 until count) {
+            val col = i % cols
+            val row = i / cols
+            val depth = when (i % 3) {
+                0 -> 1.00f
+                1 -> 0.80f
+                else -> 0.62f
+            }
+            val desiredWidth = (48f + depth * 36f) * density
+            val radius = (desiredWidth * 0.44f + 4f * density).coerceAtMost(maxRadius)
+            val widthPx = ((radius - 4f * density).coerceAtLeast(8f) / 0.44f).coerceAtMost(desiredWidth)
+
+            val jitterX = (((i * 37) % 11) - 5) * 0.032f
+            val jitterY = (((i * 53) % 11) - 5) * 0.055f
+            val rawX = (col + 0.5f) * cellW + jitterX * width
+            val rawY = (row + 0.5f) * cellH + jitterY * height
+            val x = rawX.coerceIn(radius, (width - radius).coerceAtLeast(radius))
+            val y = rawY.coerceIn(radius, (height - radius).coerceAtLeast(radius))
+
+            val dirAngle = directions[i % directions.size]
+            val speed = (28f + (i % 4) * 7f) * density
+            val vx = cos(dirAngle) * speed
+            val vy = sin(dirAngle) * speed
+            val spinSign = if (i % 2 == 0) 1f else -1f
+            val angularVelDeg = (9f + (i % 4) * 2.8f) * spinSign
+
+            bodies.add(
+                FloatingControllerBody(
+                    kind = i % 8,
+                    depth = depth,
+                    isPrimaryColor = i % 2 == 0,
+                    x = x,
+                    y = y,
+                    vx = vx,
+                    vy = vy,
+                    radius = radius,
+                    widthPx = widthPx,
+                    angleDeg = (i * 39f) % 360f,
+                    angularVelDeg = angularVelDeg
+                )
+            )
+        }
+        resolveOverlaps(width, height, iterations = 4)
+    }
+
+    fun step(dtSec: Float, width: Float, height: Float, density: Float) {
+        if (width <= 1f || height <= 1f || density <= 0f) return
+        ensureInitialized(width, height, density)
+        val dt = dtSec.coerceIn(0f, 0.05f)
+        if (dt <= 0f) return
+
+        val minSpeed = 22f * density
+        val maxSpeed = 68f * density
+        val maxSpin = 38f
+
+        // 1. Integrate position/angle and bounce cleanly off viewport walls.
+        for (i in bodies.indices) {
+            val b = bodies[i]
+            b.x += b.vx * dt
+            b.y += b.vy * dt
+            b.angleDeg = (b.angleDeg + b.angularVelDeg * dt) % 360f
+
+            val minX = b.radius
+            val maxX = (width - b.radius).coerceAtLeast(minX)
+            val minY = b.radius
+            val maxY = (height - b.radius).coerceAtLeast(minY)
+
+            if (b.x < minX) {
+                b.x = minX
+                if (b.vx < 0f) {
+                    b.vx = -b.vx
+                    b.angularVelDeg = (b.angularVelDeg + (if (b.vy >= 0f) 7f else -7f)).coerceIn(-maxSpin, maxSpin)
+                }
+            } else if (b.x > maxX) {
+                b.x = maxX
+                if (b.vx > 0f) {
+                    b.vx = -b.vx
+                    b.angularVelDeg = (b.angularVelDeg + (if (b.vy >= 0f) -7f else 7f)).coerceIn(-maxSpin, maxSpin)
+                }
+            }
+
+            if (b.y < minY) {
+                b.y = minY
+                if (b.vy < 0f) {
+                    b.vy = -b.vy
+                    b.angularVelDeg = (b.angularVelDeg + (if (b.vx >= 0f) -7f else 7f)).coerceIn(-maxSpin, maxSpin)
+                }
+            } else if (b.y > maxY) {
+                b.y = maxY
+                if (b.vy > 0f) {
+                    b.vy = -b.vy
+                    b.angularVelDeg = (b.angularVelDeg + (if (b.vx >= 0f) 7f else -7f)).coerceIn(-maxSpin, maxSpin)
+                }
+            }
+        }
+
+        // 2. Pairwise elastic collisions with mass-weighted separation and mild spin kick.
+        for (i in 0 until bodies.size) {
+            val a = bodies[i]
+            val invMa = 1f / (a.radius * a.radius).coerceAtLeast(1f)
+            for (j in i + 1 until bodies.size) {
+                val b = bodies[j]
+                val dx = b.x - a.x
+                val dy = b.y - a.y
+                val minDist = a.radius + b.radius
+                val distSq = dx * dx + dy * dy
+                if (distSq < minDist * minDist) {
+                    val dist = sqrt(distSq)
+                    val nx = if (dist > 0.001f) dx / dist else 1f
+                    val ny = if (dist > 0.001f) dy / dist else 0f
+                    val invMb = 1f / (b.radius * b.radius).coerceAtLeast(1f)
+                    val invMassSum = invMa + invMb
+
+                    val overlap = minDist - dist
+                    if (overlap > 0f) {
+                        val corr = overlap / invMassSum
+                        a.x -= nx * corr * invMa
+                        a.y -= ny * corr * invMa
+                        b.x += nx * corr * invMb
+                        b.y += ny * corr * invMb
+                    }
+
+                    val rvx = b.vx - a.vx
+                    val rvy = b.vy - a.vy
+                    val rvn = rvx * nx + rvy * ny
+                    if (rvn < 0f) {
+                        val restitution = 1.0f
+                        val impulse = -(1f + restitution) * rvn / invMassSum
+                        a.vx -= nx * impulse * invMa
+                        a.vy -= ny * impulse * invMa
+                        b.vx += nx * impulse * invMb
+                        b.vy += ny * impulse * invMb
+
+                        val rvt = rvx * (-ny) + rvy * nx
+                        val spinKick = (rvt / density * 0.16f).coerceIn(-12f, 12f)
+                        a.angularVelDeg = (a.angularVelDeg + spinKick).coerceIn(-maxSpin, maxSpin)
+                        b.angularVelDeg = (b.angularVelDeg - spinKick).coerceIn(-maxSpin, maxSpin)
+                    }
+                }
+            }
+        }
+
+        // 3. Re-clamp bounds after positional separation and keep gentle ambient speeds.
+        for (i in bodies.indices) {
+            val b = bodies[i]
+            b.x = b.x.coerceIn(b.radius, (width - b.radius).coerceAtLeast(b.radius))
+            b.y = b.y.coerceIn(b.radius, (height - b.radius).coerceAtLeast(b.radius))
+            val speed = hypot(b.vx, b.vy)
+            if (speed < 0.001f) {
+                b.vx = minSpeed
+                b.vy = 0f
+            } else if (speed < minSpeed) {
+                val scale = minSpeed / speed
+                b.vx *= scale
+                b.vy *= scale
+            } else if (speed > maxSpeed) {
+                val scale = maxSpeed / speed
+                b.vx *= scale
+                b.vy *= scale
+            }
+        }
+    }
+
+    private fun resolveOverlaps(width: Float, height: Float, iterations: Int) {
+        repeat(iterations) {
+            for (i in 0 until bodies.size) {
+                val a = bodies[i]
+                for (j in i + 1 until bodies.size) {
+                    val b = bodies[j]
+                    val dx = b.x - a.x
+                    val dy = b.y - a.y
+                    val minDist = a.radius + b.radius
+                    val distSq = dx * dx + dy * dy
+                    if (distSq < minDist * minDist) {
+                        val dist = sqrt(distSq)
+                        val nx = if (dist > 0.001f) dx / dist else 1f
+                        val ny = if (dist > 0.001f) dy / dist else 0f
+                        val halfOverlap = (minDist - dist) * 0.5f
+                        a.x = (a.x - nx * halfOverlap).coerceIn(a.radius, (width - a.radius).coerceAtLeast(a.radius))
+                        a.y = (a.y - ny * halfOverlap).coerceIn(a.radius, (height - a.radius).coerceAtLeast(a.radius))
+                        b.x = (b.x + nx * halfOverlap).coerceIn(b.radius, (width - b.radius).coerceAtLeast(b.radius))
+                        b.y = (b.y + ny * halfOverlap).coerceIn(b.radius, (height - b.radius).coerceAtLeast(b.radius))
+                    }
+                }
+            }
+        }
+    }
+}
+

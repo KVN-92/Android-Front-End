@@ -37,7 +37,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Gamepad
+import androidx.compose.material.icons.rounded.LiveTv
+import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material3.Icon
@@ -237,7 +241,7 @@ fun AppsScreen(
                             alignment = Alignment.CenterVertically
                         )
                     ) {
-                        AppsFilter.entries.forEach { category ->
+                        uiState.visibleCategories.forEach { category ->
                             val interactionSource = remember { MutableInteractionSource() }
                             val isHovered by interactionSource.collectIsHoveredAsState()
                             val selected = category == uiState.activeFilter
@@ -397,8 +401,12 @@ fun AppsScreen(
                                 Text(
                                     text = when (uiState.activeFilter) {
                                         AppsFilter.ALL -> "No launchable installed apps were found."
-                                        AppsFilter.GAMES -> "No installed apps are marked as games by Android."
+                                        AppsFilter.GAMES -> "No installed apps are marked as games."
                                         AppsFilter.EMULATORS -> "No known emulator apps are installed yet."
+                                        AppsFilter.STREAMING -> "No streaming apps were detected."
+                                        AppsFilter.MEDIA -> "No media apps were detected."
+                                        AppsFilter.UTILITIES -> "No utility apps were detected."
+                                        AppsFilter.SOCIAL -> "No social apps were detected."
                                         AppsFilter.PINNED -> "No pinned apps yet. Press X on any app to pin it here."
                                     },
                                     style = MaterialTheme.typography.bodyMedium,
@@ -523,5 +531,9 @@ private fun appsCategoryIcon(category: AppsFilter): ImageVector = when (category
     AppsFilter.ALL -> Icons.Rounded.Apps
     AppsFilter.GAMES -> Icons.Rounded.SportsEsports
     AppsFilter.EMULATORS -> Icons.Rounded.Gamepad
+    AppsFilter.STREAMING -> Icons.Rounded.LiveTv
+    AppsFilter.MEDIA -> Icons.Rounded.PlayCircle
+    AppsFilter.UTILITIES -> Icons.Rounded.Build
+    AppsFilter.SOCIAL -> Icons.Rounded.Forum
     AppsFilter.PINNED -> Icons.Rounded.PushPin
 }

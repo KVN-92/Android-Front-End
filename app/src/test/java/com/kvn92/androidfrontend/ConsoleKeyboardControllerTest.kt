@@ -242,12 +242,32 @@ class ConsoleKeyboardControllerTest {
     }
 
     @Test
-    fun startJumpsToSubmitThenSubmitsAndBClosesKeepingText() {
+    fun startSavesAndClosesWithoutSubmittingAndSubmitKeyStillSubmits() {
         var submitted: String? = null
         var closedCount = 0
+        var latestText = "player"
         val controller = ConsoleKeyboardController()
         controller.open(
             fieldId = "user",
+            title = "Username",
+            initialText = "player",
+            submitRole = ConsoleKeyboardSubmitRole.DONE,
+            onTextChanged = { latestText = it },
+            onSubmit = { submitted = it },
+            onClosed = { closedCount += 1 }
+        )
+
+        // Pressing START saves typed text and closes WITHOUT invoking onSubmit
+        controller.handleCommand(ControllerCommand.CONFIRM) // 'q'
+        controller.handleCommand(ControllerCommand.TOGGLE_QUICK_PANEL)
+        assertFalse(controller.state.value.isOpen)
+        assertEquals("playerq", latestText)
+        assertEquals(null, submitted)
+        assertEquals(1, closedCount)
+
+        // Pressing the on-screen Submit key still submits normally
+        controller.open(
+            fieldId = "user2",
             title = "Username",
             initialText = "player",
             submitRole = ConsoleKeyboardSubmitRole.DONE,
@@ -255,16 +275,8 @@ class ConsoleKeyboardControllerTest {
             onSubmit = { submitted = it },
             onClosed = { closedCount += 1 }
         )
-
-        // First Start jumps to Submit key (bottom-right)
-        controller.handleCommand(ControllerCommand.TOGGLE_QUICK_PANEL)
         val rows = ConsoleKeyboardController.rowsForState(controller.state.value)
-        assertTrue(controller.state.value.isOpen)
-        assertEquals(rows.lastIndex, controller.state.value.focusedRow)
-        assertEquals(rows.last().lastIndex, controller.state.value.focusedCol)
-
-        // Second Start submits
-        controller.handleCommand(ControllerCommand.TOGGLE_QUICK_PANEL)
+        controller.pressKeyAt(rows.lastIndex, rows.last().lastIndex)
         assertFalse(controller.state.value.isOpen)
         assertEquals("player", submitted)
 
@@ -281,7 +293,7 @@ class ConsoleKeyboardControllerTest {
         controller.handleCommand(ControllerCommand.BACK)
         assertFalse(controller.state.value.isOpen)
         assertEquals("oldq", keptText)
-        assertEquals(1, closedCount)
+        assertEquals(2, closedCount)
     }
 
     @Test
@@ -307,17 +319,17 @@ class ConsoleKeyboardControllerTest {
             }
         )
 
-        // Double Start submits field_1 and triggers chained open for field_2
-        controller.handleCommand(ControllerCommand.TOGGLE_QUICK_PANEL)
-        controller.handleCommand(ControllerCommand.TOGGLE_QUICK_PANEL)
+        // Clicking Next submits field_1 and triggers chained open for field_2
+        val rows1 = ConsoleKeyboardController.rowsForState(controller.state.value)
+        controller.pressKeyAt(rows1.lastIndex, rows1.last().lastIndex)
         assertTrue(controller.state.value.isOpen)
         assertEquals("field_2", controller.state.value.fieldId)
         assertTrue(controller.state.value.isSecret)
 
-        // Typing and submitting field_2 must invoke secondSubmitted
+        // Typing and clicking Done submits field_2 and invokes secondSubmitted
         controller.handleCommand(ControllerCommand.CONFIRM) // 'q'
-        controller.handleCommand(ControllerCommand.TOGGLE_QUICK_PANEL)
-        controller.handleCommand(ControllerCommand.TOGGLE_QUICK_PANEL)
+        val rows2 = ConsoleKeyboardController.rowsForState(controller.state.value)
+        controller.pressKeyAt(rows2.lastIndex, rows2.last().lastIndex)
         assertFalse(controller.state.value.isOpen)
         assertEquals("tokq", secondSubmitted)
     }
@@ -393,9 +405,11 @@ class ConsoleKeyboardControllerTest {
     }
 
     @Test
-    fun dualThumbModeSplitsHalvesAndSubmitsOnSingleStart() {
+    fun dualThumbModeSplitsHalvesAndStartSavesWithoutSubmitting() {
         var modeChanged: Boolean? = null
         var submitted: String? = null
+        var closedCount = 0
+        var latestText = ""
         val controller = ConsoleKeyboardController(
             onDualThumbModeChanged = { modeChanged = it }
         )
@@ -404,8 +418,9 @@ class ConsoleKeyboardControllerTest {
             title = "Username",
             initialText = "",
             inputMode = ConsoleKeyboardInputMode.USERNAME,
-            onTextChanged = {},
-            onSubmit = { submitted = it }
+            onTextChanged = { latestText = it },
+            onSubmit = { submitted = it },
+            onClosed = { closedCount += 1 }
         )
         assertFalse(controller.state.value.dualThumbMode)
 
@@ -445,9 +460,68 @@ class ConsoleKeyboardControllerTest {
         controller.handleCommand(ControllerCommand.RIGHT_STICK_CLICK)
         assertEquals(ConsoleKeyboardKeySet.SYMBOLS, controller.state.value.keySet)
 
-        // Single START submits immediately in Dual-Thumb mode
+        // Single START saves & closes cleanly without invoking onSubmit
         controller.handleCommand(ControllerCommand.TOGGLE_QUICK_PANEL)
         assertFalse(controller.state.value.isOpen)
-        assertEquals("qqu", submitted)
+        assertEquals("qqu", latestText)
+        assertEquals(null, submitted)
+        assertEquals(1, closedCount)
+    }
+
+    @Test
+    fun smartIpAutoDotsAndServerUrlNumbersStrip() {
+        val controller = ConsoleKeyboardController()
+
+        fun typeSequence(initial: String, seq: String): String {
+            controller.open(
+                fieldId = "romm_ip",
+                title = "RomM IP",
+                initialText = initial,
+                inputMode = ConsoleKeyboardInputMode.SERVER_URL,
+                onTextChanged = {}
+            )
+            seq.forEach { ch ->
+                controller.handleHardwareKey(keyCode = 0, unicodeChar = ch.code, actionDown = true)
+            }
+            return controller.state.value.text
+        }
+
+        // Dedicated . and : strip appended to row 1 in SERVER_URL LETTERS mode
+        controller.open(
+            fieldId = "romm_row1",
+            title = "RomM IP",
+            initialText = "",
+            inputMode = ConsoleKeyboardInputMode.SERVER_URL,
+            onTextChanged = {}
+        )
+        val row1 = ConsoleKeyboardController.rowsForState(controller.state.value)[1].map { it.label }
+        assertEquals(listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0", ".", ":"), row1)
+
+        // Auto-dots between IPv4 octets, manual dot & port colon supported
+        assertEquals("192.168.1.50:8080", typeSequence("", "1921681.50:8080"))
+        // Duplicate manual dot after auto-dot is swallowed
+        assertEquals("192.168.", typeSequence("", "192.168"))
+        // Octet overflow > 255 breaks into next octet cleanly
+        assertEquals("192.168.50.1", typeSequence("", "192168501"))
+        // Typing a letter strips the pending auto-dot and resumes normal hostname typing
+        assertEquals("123abc", typeSequence("", "123abc"))
+        // Standard domain names stay completely untouched
+        assertEquals("romm.local", typeSequence("", "romm.local"))
+        // Numpad START also saves & closes without submitting
+        var numpadSubmitted: String? = null
+        var numpadClosed = 0
+        controller.open(
+            fieldId = "num_start",
+            title = "RA Game ID",
+            initialText = "42",
+            inputMode = ConsoleKeyboardInputMode.NUMERIC_ID,
+            onTextChanged = {},
+            onSubmit = { numpadSubmitted = it },
+            onClosed = { numpadClosed += 1 }
+        )
+        controller.handleCommand(ControllerCommand.TOGGLE_QUICK_PANEL)
+        assertFalse(controller.state.value.isOpen)
+        assertEquals(null, numpadSubmitted)
+        assertEquals(1, numpadClosed)
     }
 }

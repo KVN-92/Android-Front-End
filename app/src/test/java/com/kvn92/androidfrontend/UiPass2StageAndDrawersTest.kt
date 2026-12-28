@@ -180,6 +180,7 @@ class UiPass2StageAndDrawersTest {
                 AppQuickDrawerRow.LaunchTop,
                 AppQuickDrawerRow.LaunchBottom,
                 AppQuickDrawerRow.AlwaysOpenOn,
+                AppQuickDrawerRow.Category,
                 AppQuickDrawerRow.PinApp,
                 AppQuickDrawerRow.Collection("c1")
             ),

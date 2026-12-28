@@ -230,6 +230,8 @@ fun AppActionMenuDialog(
     focusedActionIndex: Int = 0,
     onLaunchOnScreen: (AppLaunchScreen) -> Unit = { onLaunch() },
     onSetPreferredScreen: (PreferredAppScreen) -> Unit = {},
+    resolvedCategory: com.kvn92.androidfrontend.viewmodel.AppsFilter? = null,
+    onSetCustomCategory: (com.kvn92.androidfrontend.data.model.AppCategoryOverride) -> Unit = {},
     activeTab: ActionDrawerTab = ActionDrawerTab.QUICK,
     onSelectTab: (ActionDrawerTab) -> Unit = {},
     onRefreshApps: () -> Unit = {},
@@ -239,6 +241,9 @@ fun AppActionMenuDialog(
     val accent = LocalPlatformStyle.current.primaryAccent
     val appKey = "app:${app.shortcut.packageName}"
     val preferred = app.shortcut.preferredScreen
+    val categoryOverride = app.shortcut.categoryOverride
+    val effectiveCategoryLabel = resolvedCategory?.label
+        ?: if (app.shortcut.isGame) "Games" else "Utilities"
     val effectiveDefault = preferred.resolveEffective(defaultAppLaunchScreen)
     val quickRows = remember(collections) { buildAppQuickDrawerRows(collections.map { it.id }) }
     val collectionsById = remember(collections) { collections.associateBy { it.id } }
@@ -249,7 +254,11 @@ fun AppActionMenuDialog(
 
     ConsoleRightActionDrawer(
         title = app.shortcut.label,
-        subtitle = if (app.shortcut.isGame) "Android Game" else "Android App",
+        subtitle = if (categoryOverride == com.kvn92.androidfrontend.data.model.AppCategoryOverride.AUTO) {
+            "Android App • $effectiveCategoryLabel"
+        } else {
+            "Android App • ${categoryOverride.label}"
+        },
         accentColor = accent,
         activeTab = activeTab,
         onSelectTab = onSelectTab,
@@ -310,6 +319,27 @@ fun AppActionMenuDialog(
                                     }
                                 )
                             }
+                            AppQuickDrawerRow.Category -> {
+                                val entries = com.kvn92.androidfrontend.data.model.AppCategoryOverride.entries
+                                val curIdx = entries.indexOf(categoryOverride).coerceAtLeast(0)
+                                val displayLabel = if (categoryOverride == com.kvn92.androidfrontend.data.model.AppCategoryOverride.AUTO) {
+                                    "Auto ($effectiveCategoryLabel)"
+                                } else {
+                                    categoryOverride.label
+                                }
+                                DrawerStepperRow(
+                                    title = "Category",
+                                    valueText = displayLabel,
+                                    accentColor = accent,
+                                    focused = focused,
+                                    onStepPrev = {
+                                        onSetCustomCategory(entries[(curIdx - 1 + entries.size) % entries.size])
+                                    },
+                                    onStepNext = {
+                                        onSetCustomCategory(entries[(curIdx + 1) % entries.size])
+                                    }
+                                )
+                            }
                             AppQuickDrawerRow.PinApp -> DrawerSwitchRow(
                                 title = "Pin App to Front",
                                 checked = app.shortcut.isPinnedToHome,
@@ -358,7 +388,7 @@ fun AppActionMenuDialog(
                                 "No play time yet"
                             }
                             Text(
-                                text = "$typeLabel • $timeLabel",
+                                text = "$typeLabel • $effectiveCategoryLabel • $timeLabel",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = accent,
                                 maxLines = 1,

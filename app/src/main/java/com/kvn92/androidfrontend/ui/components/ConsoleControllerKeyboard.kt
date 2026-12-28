@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -91,6 +92,10 @@ val LocalConsoleKeyboard = staticCompositionLocalOf<ConsoleKeyboardController?> 
 private enum class KeycapTier {
     LETTER,
     NUMBER,
+    SPACE,
+    BACKSPACE,
+    SHIFT,
+    SHIFT_ACTIVE,
     UTILITY,
     CONTEXT_SYMBOL,
     PRIMARY
@@ -165,7 +170,7 @@ fun ConsoleControllerKeyboardPanel(
     val safeCol = state.focusedCol.coerceIn(0, rows[safeRow].lastIndex)
     val safeRightRow = state.rightFocusedRow.coerceIn(0, rows.lastIndex)
     val safeRightCol = state.rightFocusedCol.coerceIn(0, rows[safeRightRow].lastIndex)
-    val keyGap = if (compact) 4.dp else 5.dp
+    val keyGap = 0.dp
 
     val keyBounds = remember { mutableStateMapOf<Pair<Int, Int>, Rect>() }
     var gridOriginInRoot by remember { mutableStateOf(Offset.Zero) }
@@ -220,7 +225,7 @@ fun ConsoleControllerKeyboardPanel(
                     start = if (fullScreen) 8.dp else 10.dp,
                     end = if (fullScreen) 8.dp else 10.dp,
                     top = if (fullScreen) 7.dp else 8.dp,
-                    bottom = if (compact) 5.dp else 6.dp
+                    bottom = if (fullScreen) 8.dp else 9.dp
                 ),
             verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 7.dp)
         ) {
@@ -254,20 +259,41 @@ fun ConsoleControllerKeyboardPanel(
                         )
                     }
                     if (!isNumpad) {
-                        KeyboardModeBadge(
-                            text = if (compact) {
-                                if (effectiveDualThumb) "SEL • DUAL" else "SEL • STD"
-                            } else {
-                                if (effectiveDualThumb) "DUAL THUMB" else "STANDARD"
-                            },
-                            accent = if (effectiveDualThumb) rightCursorColor else LauncherColors.TextSecondary,
-                            modifier = Modifier.consoleClickable { controller.toggleDualThumbMode() }
-                        )
+                        Row(
+                            modifier = Modifier
+                                .clip(ConsolePlateShapes.Badge)
+                                .background(
+                                    (if (effectiveDualThumb) rightCursorColor else LauncherColors.TextSecondary)
+                                        .copy(alpha = 0.20f)
+                                )
+                                .border(
+                                    1.dp,
+                                    (if (effectiveDualThumb) rightCursorColor else LauncherColors.TextSecondary)
+                                        .copy(alpha = 0.72f),
+                                    ConsolePlateShapes.Badge
+                                )
+                                .consoleClickable { controller.toggleDualThumbMode() }
+                                .padding(horizontal = 5.dp, vertical = 1.5.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            ControllerGlyph(button = "SELECT", scale = 0.56f)
+                            Text(
+                                text = if (effectiveDualThumb) "DUAL" else "STD",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = CollectorHudMonoFontFamily,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = if (effectiveDualThumb) rightCursorColor else LauncherColors.TextSecondary,
+                                maxLines = 1
+                            )
+                        }
                     }
                     if (!isNumpad && state.shiftMode != ConsoleKeyboardShiftMode.LOWER) {
                         KeyboardModeBadge(
                             text = if (state.shiftMode == ConsoleKeyboardShiftMode.CAPS_LOCK) "CAPS" else "SHIFT",
-                            accent = accentColor
+                            accent = LauncherColors.AccentAmber
                         )
                     }
                     if (!isNumpad && state.keySet == ConsoleKeyboardKeySet.SYMBOLS) {
@@ -282,7 +308,7 @@ fun ConsoleControllerKeyboardPanel(
                 )
             }
 
-            // Larger live preview text box with blinking thick caret & tap-to-place cursor
+            // Larger live preview text box with blinking thick caret, tap-to-place cursor & LB/RB steppers
             val previewScroll = rememberScrollState()
             val safeCursor = state.cursorIndex.coerceIn(0, state.text.length)
             val displayText = if (state.isSecret && !state.isSecretRevealed) {
@@ -330,10 +356,32 @@ fun ConsoleControllerKeyboardPanel(
                     .clip(ConsolePlateShapes.Control)
                     .background(wellBg)
                     .border(1.25.dp, accentColor.copy(alpha = 0.56f), ConsolePlateShapes.Control)
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                Row(
+                    modifier = Modifier
+                        .clip(ConsolePlateShapes.Badge)
+                        .background(Color.White.copy(alpha = 0.05f))
+                        .border(0.75.dp, Color.White.copy(alpha = 0.14f), ConsolePlateShapes.Badge)
+                        .consoleClickable { controller.stepCursor(-1) }
+                        .padding(horizontal = 6.dp, vertical = 5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ControllerGlyph(button = "LB", scale = 0.58f)
+                    Text(
+                        text = "◄",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = LauncherColors.TextSecondary,
+                        maxLines = 1
+                    )
+                }
+
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -396,6 +444,28 @@ fun ConsoleControllerKeyboardPanel(
                     }
                 }
 
+                Row(
+                    modifier = Modifier
+                        .clip(ConsolePlateShapes.Badge)
+                        .background(Color.White.copy(alpha = 0.05f))
+                        .border(0.75.dp, Color.White.copy(alpha = 0.14f), ConsolePlateShapes.Badge)
+                        .consoleClickable { controller.stepCursor(1) }
+                        .padding(horizontal = 6.dp, vertical = 5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "►",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = LauncherColors.TextSecondary,
+                        maxLines = 1
+                    )
+                    ControllerGlyph(button = "RB", scale = 0.58f)
+                }
+
                 if (state.isSecret) {
                     Box(
                         modifier = Modifier
@@ -416,18 +486,21 @@ fun ConsoleControllerKeyboardPanel(
                 }
             }
 
-            // Full-height weighted key grid with touch slide-to-aim pop-out preview
+            // Full-height weighted gapless key grid with outer-edge corner rounding and touch pop-out preview
+            val gridOuterShape = remember { RoundedCornerShape(8.dp) }
             BoxWithConstraints(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
             ) {
                 val gridWidthPx = with(density) { maxWidth.toPx() }
-                val gridHeightPx = with(density) { maxHeight.toPx() }
+                val rowFillerColor = if (isOled) Color(0xFF06090F) else Color(0xFF0C111A)
 
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
+                        .clip(gridOuterShape)
+                        .border(1.dp, theme.glassBorder.copy(alpha = 0.60f), gridOuterShape)
                         .onGloballyPositioned { gridOriginInRoot = it.positionInRoot() }
                         .pointerInput(rows.size, state.isOpen, state.inputMode) {
                             awaitEachGesture {
@@ -481,6 +554,7 @@ fun ConsoleControllerKeyboardPanel(
                                     val isDigit = key is ConsoleKeyboardKey.Text
                                     val tier = when {
                                         key is ConsoleKeyboardKey.Submit -> KeycapTier.PRIMARY
+                                        key is ConsoleKeyboardKey.Backspace -> KeycapTier.BACKSPACE
                                         isDigit -> KeycapTier.NUMBER
                                         else -> KeycapTier.UTILITY
                                     }
@@ -490,6 +564,12 @@ fun ConsoleControllerKeyboardPanel(
                                         rowIdx == 4 && key is ConsoleKeyboardKey.Submit -> 1.45f
                                         else -> 1f
                                     }
+                                    val shortcutButton = when (key) {
+                                        ConsoleKeyboardKey.Backspace -> "X"
+                                        ConsoleKeyboardKey.Submit -> "START"
+                                        else -> null
+                                    }
+                                    val shortcutInline = key is ConsoleKeyboardKey.Submit
                                     val isTouchDown = pressedTouchKey?.row == rowIdx && pressedTouchKey?.col == colIdx
                                     KeyboardKeycap(
                                         label = if (key is ConsoleKeyboardKey.Submit) state.submitRole.label else key.label,
@@ -499,6 +579,9 @@ fun ConsoleControllerKeyboardPanel(
                                         accent = accentColor,
                                         isTouchPressed = isTouchDown,
                                         isNumpadDigit = isDigit,
+                                        shortcutButton = shortcutButton,
+                                        shortcutInline = shortcutInline,
+                                        shortcutAlignEnd = key is ConsoleKeyboardKey.Backspace,
                                         compact = compact,
                                         onAccessibilityClick = { controller.pressKeyAt(rowIdx, colIdx) },
                                         modifier = Modifier
@@ -518,7 +601,7 @@ fun ConsoleControllerKeyboardPanel(
                             modifier = Modifier
                                 .weight(0.76f)
                                 .fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 4.dp)
+                            horizontalArrangement = Arrangement.spacedBy(keyGap)
                         ) {
                             quickRow.forEachIndexed { colIdx, key ->
                                 val focusedLeft = safeRow == 0 && safeCol == colIdx
@@ -551,7 +634,7 @@ fun ConsoleControllerKeyboardPanel(
                             }
                         }
 
-                        // Rows 1..4: Numbers / Letters / Symbols, Shift & Backspace
+                        // Rows 1..4: Numbers (+ . : strip in SERVER_URL), Letters / Symbols, Shift & Backspace
                         for (rowIdx in 1..4) {
                             val rowKeys = rows[rowIdx]
                             Row(
@@ -561,16 +644,41 @@ fun ConsoleControllerKeyboardPanel(
                                 horizontalArrangement = Arrangement.spacedBy(keyGap)
                             ) {
                                 if (rowIdx == 3) {
-                                    Spacer(modifier = Modifier.weight(0.25f))
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(0.25f)
+                                            .fillMaxHeight()
+                                            .background(rowFillerColor)
+                                            .drawWithContent {
+                                                drawContent()
+                                                drawRect(
+                                                    color = Color(0xB8000000),
+                                                    topLeft = Offset.Zero,
+                                                    size = Size(size.width, 0.5.dp.toPx())
+                                                )
+                                                drawRect(
+                                                    color = Color(0xB8000000),
+                                                    topLeft = Offset(0f, size.height - 0.5.dp.toPx()),
+                                                    size = Size(size.width, 0.5.dp.toPx())
+                                                )
+                                            }
+                                    )
                                 }
                                 rowKeys.forEachIndexed { colIdx, key ->
                                     val focusedLeft = safeRow == rowIdx && safeCol == colIdx
                                     val focusedRight = effectiveDualThumb && safeRightRow == rowIdx && safeRightCol == colIdx
                                     val isShiftLit = key is ConsoleKeyboardKey.Shift &&
                                         state.shiftMode != ConsoleKeyboardShiftMode.LOWER
+                                    val isUrlStripSymbol = rowIdx == 1 &&
+                                        state.inputMode == ConsoleKeyboardInputMode.SERVER_URL &&
+                                        state.keySet == ConsoleKeyboardKeySet.LETTERS &&
+                                        key is ConsoleKeyboardKey.Text &&
+                                        (key.value == "." || key.value == ":")
                                     val tier = when {
-                                        isShiftLit -> KeycapTier.PRIMARY
-                                        key is ConsoleKeyboardKey.Shift || key is ConsoleKeyboardKey.Backspace -> KeycapTier.UTILITY
+                                        isShiftLit -> KeycapTier.SHIFT_ACTIVE
+                                        key is ConsoleKeyboardKey.Shift -> KeycapTier.SHIFT
+                                        key is ConsoleKeyboardKey.Backspace -> KeycapTier.BACKSPACE
+                                        isUrlStripSymbol -> KeycapTier.CONTEXT_SYMBOL
                                         rowIdx == 1 && state.keySet == ConsoleKeyboardKeySet.LETTERS -> KeycapTier.NUMBER
                                         state.keySet == ConsoleKeyboardKeySet.SYMBOLS -> KeycapTier.CONTEXT_SYMBOL
                                         else -> KeycapTier.LETTER
@@ -579,6 +687,13 @@ fun ConsoleControllerKeyboardPanel(
                                         ConsoleKeyboardKey.Shift,
                                         ConsoleKeyboardKey.Backspace -> 1.55f
                                         else -> 1f
+                                    }
+                                    val shortcutButton = when (key) {
+                                        ConsoleKeyboardKey.Backspace -> "X"
+                                        ConsoleKeyboardKey.Shift -> if (effectiveDualThumb) "L3" else "LT"
+                                        ConsoleKeyboardKey.CursorLeft -> "LB"
+                                        ConsoleKeyboardKey.CursorRight -> "RB"
+                                        else -> null
                                     }
                                     val isTouchDown = pressedTouchKey?.row == rowIdx && pressedTouchKey?.col == colIdx
                                     KeyboardKeycap(
@@ -594,6 +709,9 @@ fun ConsoleControllerKeyboardPanel(
                                         tier = tier,
                                         accent = accentColor,
                                         isTouchPressed = isTouchDown,
+                                        shortcutButton = shortcutButton,
+                                        shortcutInline = false,
+                                        shortcutAlignEnd = key is ConsoleKeyboardKey.Backspace,
                                         compact = compact,
                                         onAccessibilityClick = { controller.pressKeyAt(rowIdx, colIdx) },
                                         modifier = Modifier
@@ -605,7 +723,25 @@ fun ConsoleControllerKeyboardPanel(
                                     )
                                 }
                                 if (rowIdx == 3) {
-                                    Spacer(modifier = Modifier.weight(0.25f))
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(0.25f)
+                                            .fillMaxHeight()
+                                            .background(rowFillerColor)
+                                            .drawWithContent {
+                                                drawContent()
+                                                drawRect(
+                                                    color = Color(0xB8000000),
+                                                    topLeft = Offset.Zero,
+                                                    size = Size(size.width, 0.5.dp.toPx())
+                                                )
+                                                drawRect(
+                                                    color = Color(0xB8000000),
+                                                    topLeft = Offset(0f, size.height - 0.5.dp.toPx()),
+                                                    size = Size(size.width, 0.5.dp.toPx())
+                                                )
+                                            }
+                                    )
                                 }
                             }
                         }
@@ -635,11 +771,21 @@ fun ConsoleControllerKeyboardPanel(
                                     ConsoleKeyboardKey.Submit -> state.submitRole.label
                                     else -> key.label
                                 }
-                                val tier = when {
-                                    key is ConsoleKeyboardKey.Submit -> KeycapTier.PRIMARY
-                                    key is ConsoleKeyboardKey.Text -> KeycapTier.CONTEXT_SYMBOL
+                                val tier = when (key) {
+                                    ConsoleKeyboardKey.Submit -> KeycapTier.PRIMARY
+                                    ConsoleKeyboardKey.Space -> KeycapTier.SPACE
+                                    is ConsoleKeyboardKey.Text -> KeycapTier.CONTEXT_SYMBOL
                                     else -> KeycapTier.UTILITY
                                 }
+                                val shortcutButton = when (key) {
+                                    ConsoleKeyboardKey.SymbolsToggle -> if (effectiveDualThumb) "R3" else "RT"
+                                    ConsoleKeyboardKey.Space -> "Y"
+                                    ConsoleKeyboardKey.Submit -> "START"
+                                    ConsoleKeyboardKey.CursorLeft -> "LB"
+                                    ConsoleKeyboardKey.CursorRight -> "RB"
+                                    else -> null
+                                }
+                                val shortcutInline = key is ConsoleKeyboardKey.Space || key is ConsoleKeyboardKey.Submit
                                 val isTouchDown = pressedTouchKey?.row == 5 && pressedTouchKey?.col == colIdx
                                 KeyboardKeycap(
                                     label = label,
@@ -648,6 +794,8 @@ fun ConsoleControllerKeyboardPanel(
                                     tier = tier,
                                     accent = accentColor,
                                     isTouchPressed = isTouchDown,
+                                    shortcutButton = shortcutButton,
+                                    shortcutInline = shortcutInline,
                                     compact = compact,
                                     onAccessibilityClick = { controller.pressKeyAt(5, colIdx) },
                                     modifier = Modifier
@@ -700,59 +848,6 @@ fun ConsoleControllerKeyboardPanel(
                 }
             }
         }
-
-        // Spread-out recessed footer legend bar with 1dp top hairline
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(if (isOled) Color(0xFF000000) else Color(0xFF0A0E16))
-                .border(0.dp, Color.Transparent)
-                .drawWithContent {
-                    drawContent()
-                    drawRect(
-                        color = theme.glassBorder,
-                        topLeft = Offset.Zero,
-                        size = Size(size.width, 1.dp.toPx())
-                    )
-                }
-                .padding(horizontal = if (compact) 8.dp else 14.dp, vertical = if (compact) 5.dp else 7.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (isNumpad) {
-                ControllerGlyph(button = "X", actionLabel = "Del", tint = accentColor)
-                ControllerGlyph(button = "LB/RB", actionLabel = "Cursor", tint = accentColor)
-                ControllerGlyph(button = "L3/R3", actionLabel = "4/6", tint = accentColor)
-                ControllerGlyph(button = "START", actionLabel = "Done", tint = accentColor)
-            } else if (effectiveDualThumb && compact) {
-                ControllerGlyph(button = "LT/RT", actionLabel = "L/R", tint = rightCursorColor)
-                ControllerGlyph(button = "LB/RB", actionLabel = "Cur", tint = accentColor)
-                ControllerGlyph(button = "L3/R3", actionLabel = "Shf/Sym", tint = accentColor)
-                ControllerGlyph(button = "X", actionLabel = "Del", tint = accentColor)
-                ControllerGlyph(button = "START", actionLabel = "Done", tint = accentColor)
-            } else if (effectiveDualThumb) {
-                ControllerGlyph(button = "LT/RT", actionLabel = "L/R", tint = rightCursorColor)
-                ControllerGlyph(button = "LB/RB", actionLabel = "Cursor", tint = accentColor)
-                ControllerGlyph(button = "L3/R3", actionLabel = "Shift/Sym", tint = accentColor)
-                ControllerGlyph(button = "X", actionLabel = "Del", tint = accentColor)
-                ControllerGlyph(button = "SELECT", actionLabel = "Std", tint = rightCursorColor)
-                ControllerGlyph(button = "START", actionLabel = "Done", tint = accentColor)
-            } else if (compact) {
-                ControllerGlyph(button = "X", actionLabel = "Del", tint = accentColor)
-                ControllerGlyph(button = "Y", actionLabel = "Space", tint = accentColor)
-                ControllerGlyph(button = "LB/RB", actionLabel = "Cur", tint = accentColor)
-                ControllerGlyph(button = "LT/RT", actionLabel = "Shf/Sym", tint = accentColor)
-                ControllerGlyph(button = "START", actionLabel = "Done", tint = accentColor)
-            } else {
-                ControllerGlyph(button = "X", actionLabel = "Del", tint = accentColor)
-                ControllerGlyph(button = "Y", actionLabel = "Space", tint = accentColor)
-                ControllerGlyph(button = "LB/RB", actionLabel = "Cursor", tint = accentColor)
-                ControllerGlyph(button = "L3/R3", actionLabel = "F/J", tint = accentColor)
-                ControllerGlyph(button = "LT/RT", actionLabel = "Shift/Sym", tint = accentColor)
-                ControllerGlyph(button = "SELECT", actionLabel = "Dual", tint = accentColor)
-                ControllerGlyph(button = "START", actionLabel = "Done", tint = accentColor)
-            }
-        }
     }
 }
 
@@ -794,33 +889,35 @@ private fun KeyboardKeycap(
     isTouchPressed: Boolean = false,
     isQuickKey: Boolean = false,
     isNumpadDigit: Boolean = false,
+    shortcutButton: String? = null,
+    shortcutInline: Boolean = false,
+    shortcutAlignEnd: Boolean = false,
     compact: Boolean = false
 ) {
     val theme = LocalConsoleTheme.current
     val isOled = theme.pack == ConsoleThemePack.OLED_PITCH_BLACK
 
     val bg = when {
-        isTouchPressed -> focusAccent.copy(alpha = 0.56f)
-        focused && tier == KeycapTier.PRIMARY -> focusAccent.copy(alpha = 0.62f)
+        isTouchPressed -> focusAccent.copy(alpha = 0.60f)
+        focused && tier == KeycapTier.PRIMARY -> focusAccent.copy(alpha = 0.72f)
+        focused && tier == KeycapTier.SHIFT_ACTIVE -> LauncherColors.AccentAmber.copy(alpha = 0.64f)
         focused -> focusAccent.copy(alpha = 0.36f)
-        tier == KeycapTier.PRIMARY -> accent.copy(alpha = 0.34f)
-        tier == KeycapTier.NUMBER -> if (isOled) Color(0xFF142436) else Color(0xFF192B3F)
-        tier == KeycapTier.CONTEXT_SYMBOL -> if (isOled) Color(0xFF101724) else Color(0xFF131B29)
-        tier == KeycapTier.UTILITY -> if (isOled) Color(0xFF0C1018) else Color(0xFF111620)
-        else -> if (isOled) Color(0xFF171D28) else Color(0xFF1D2432)
+        tier == KeycapTier.PRIMARY -> accent.copy(alpha = 0.42f)
+        tier == KeycapTier.SHIFT_ACTIVE -> LauncherColors.AccentAmber.copy(alpha = 0.48f)
+        tier == KeycapTier.SHIFT -> if (isOled) Color(0xFF281F0E) else Color(0xFF332712)
+        tier == KeycapTier.BACKSPACE -> if (isOled) Color(0xFF2C141A) else Color(0xFF381921)
+        tier == KeycapTier.SPACE -> if (isOled) Color(0xFF10151F) else Color(0xFF161C28)
+        tier == KeycapTier.NUMBER -> if (isOled) Color(0xFF13253B) else Color(0xFF19304B)
+        tier == KeycapTier.CONTEXT_SYMBOL -> if (isOled) Color(0xFF101D29) else Color(0xFF152534)
+        tier == KeycapTier.UTILITY -> if (isOled) Color(0xFF0B0F17) else Color(0xFF101622)
+        else -> if (isOled) Color(0xFF161B24) else Color(0xFF1C2230)
     }
-    val borderColor = when {
-        isTouchPressed || focused -> focusAccent
-        tier == KeycapTier.PRIMARY -> accent.copy(alpha = 0.88f)
-        tier == KeycapTier.NUMBER -> Color(0x7082B7F5)
-        tier == KeycapTier.CONTEXT_SYMBOL -> accent.copy(alpha = 0.48f)
-        tier == KeycapTier.UTILITY -> Color(0x4CB8C8DF)
-        else -> Color(0x66DCE7F7)
-    }
-    val borderWidth = when {
-        isTouchPressed || focused -> 2.5.dp
-        tier == KeycapTier.PRIMARY -> 1.75.dp
-        else -> 1.35.dp
+    val innerRimColor = when {
+        tier == KeycapTier.PRIMARY -> accent.copy(alpha = 0.52f)
+        tier == KeycapTier.SHIFT_ACTIVE -> Color(0xCCFDE68A)
+        tier == KeycapTier.BACKSPACE -> Color(0x55FB7185)
+        tier == KeycapTier.SHIFT -> Color(0x44FCD34D)
+        else -> Color.White.copy(alpha = 0.055f)
     }
     val fontSize = when {
         isNumpadDigit -> 22.sp
@@ -833,24 +930,71 @@ private fun KeyboardKeycap(
     }
     val fontWeight = when {
         focused || isTouchPressed -> FontWeight.ExtraBold
-        isNumpadDigit || tier == KeycapTier.CONTEXT_SYMBOL || tier == KeycapTier.PRIMARY -> FontWeight.Bold
-        tier == KeycapTier.NUMBER -> FontWeight.Bold
+        isNumpadDigit || tier == KeycapTier.CONTEXT_SYMBOL || tier == KeycapTier.PRIMARY ||
+            tier == KeycapTier.SHIFT_ACTIVE || tier == KeycapTier.NUMBER -> FontWeight.Bold
         else -> FontWeight.SemiBold
     }
     val textColor = when {
-        focused || isTouchPressed -> Color.White
-        tier == KeycapTier.PRIMARY -> Color(0xFFF6F9FF)
-        tier == KeycapTier.NUMBER -> Color(0xFFCDE3FF)
-        tier == KeycapTier.CONTEXT_SYMBOL -> Color(0xFFEAF2FF)
-        tier == KeycapTier.UTILITY -> Color(0xFFBFCBE0)
+        focused || isTouchPressed || tier == KeycapTier.PRIMARY || tier == KeycapTier.SHIFT_ACTIVE -> Color.White
+        tier == KeycapTier.SHIFT -> Color(0xFFFCD34D)
+        tier == KeycapTier.BACKSPACE -> Color(0xFFFDA4AF)
+        tier == KeycapTier.SPACE -> Color(0xFFCBD5E1)
+        tier == KeycapTier.NUMBER -> Color(0xFFBDE0FF)
+        tier == KeycapTier.CONTEXT_SYMBOL -> Color(0xFFCBE8FF)
+        tier == KeycapTier.UTILITY -> Color(0xFFA9B8CF)
         else -> Color(0xFFF4F7FC)
     }
 
     Box(
         modifier = modifier
-            .clip(ConsolePlateShapes.Chip)
+            .zIndex(if (focused || isTouchPressed) 4f else 0f)
+            .clip(RectangleShape)
             .background(bg)
-            .border(borderWidth, borderColor, ConsolePlateShapes.Chip)
+            .drawWithContent {
+                drawContent()
+                val hairline = 0.5.dp.toPx()
+                // Crisp flush internal grid dividers + subtle top/left bevel highlight
+                drawRect(
+                    color = innerRimColor,
+                    topLeft = Offset(hairline, hairline),
+                    size = Size((size.width - hairline * 2f).coerceAtLeast(1f), hairline)
+                )
+                drawRect(
+                    color = innerRimColor,
+                    topLeft = Offset(hairline, hairline),
+                    size = Size(hairline, (size.height - hairline * 2f).coerceAtLeast(1f))
+                )
+                drawRect(
+                    color = Color(0xB8000000),
+                    topLeft = Offset.Zero,
+                    size = Size(size.width, hairline)
+                )
+                drawRect(
+                    color = Color(0xB8000000),
+                    topLeft = Offset(0f, size.height - hairline),
+                    size = Size(size.width, hairline)
+                )
+                drawRect(
+                    color = Color(0xB8000000),
+                    topLeft = Offset.Zero,
+                    size = Size(hairline, size.height)
+                )
+                drawRect(
+                    color = Color(0xB8000000),
+                    topLeft = Offset(size.width - hairline, 0f),
+                    size = Size(hairline, size.height)
+                )
+                if (focused || isTouchPressed) {
+                    val stroke = 2.25.dp.toPx()
+                    val half = stroke * 0.5f
+                    drawRect(
+                        color = focusAccent,
+                        topLeft = Offset(half, half),
+                        size = Size((size.width - stroke).coerceAtLeast(1f), (size.height - stroke).coerceAtLeast(1f)),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke)
+                    )
+                }
+            }
             .semantics {
                 role = Role.Button
                 onClick {
@@ -861,17 +1005,65 @@ private fun KeyboardKeycap(
             .padding(horizontal = if (isQuickKey) 2.dp else if (compact) 4.dp else 6.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium.copy(
-                fontFamily = CollectorHudMonoFontFamily,
-                fontSize = fontSize,
-                fontWeight = fontWeight
-            ),
-            color = textColor,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Clip
-        )
+        if (!shortcutButton.isNullOrBlank() && !shortcutInline) {
+            ControllerGlyph(
+                button = shortcutButton,
+                scale = if (shortcutButton == "X") 0.54f else 0.52f,
+                modifier = Modifier
+                    .align(if (shortcutAlignEnd) Alignment.TopEnd else Alignment.TopStart)
+                    .padding(top = 3.dp, start = 1.dp, end = 1.dp)
+            )
+        }
+
+        if (!shortcutButton.isNullOrBlank() && shortcutInline) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(if (tier == KeycapTier.SPACE) 2.dp else 0.dp)
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ControllerGlyph(
+                        button = shortcutButton,
+                        scale = if (tier == KeycapTier.SPACE) 0.62f else 0.58f
+                    )
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = CollectorHudMonoFontFamily,
+                            fontSize = fontSize,
+                            fontWeight = fontWeight
+                        ),
+                        color = textColor,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Clip
+                    )
+                }
+                if (tier == KeycapTier.SPACE) {
+                    Box(
+                        modifier = Modifier
+                            .width(26.dp)
+                            .height(2.dp)
+                            .clip(RoundedCornerShape(1.dp))
+                            .background(Color.White.copy(alpha = if (focused || isTouchPressed) 0.62f else 0.28f))
+                    )
+                }
+            }
+        } else {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontFamily = CollectorHudMonoFontFamily,
+                    fontSize = fontSize,
+                    fontWeight = fontWeight
+                ),
+                color = textColor,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Clip
+            )
+        }
     }
 }

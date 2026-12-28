@@ -135,6 +135,7 @@ class ConsoleKeyboardController(
     private var activeOnTextChanged: ((String) -> Unit)? = null
     private var activeOnSubmit: ((String) -> Unit)? = null
     private var activeOnClosed: (() -> Unit)? = null
+    private var lastAutoInsertedDot: Boolean = false
 
     fun setDualThumbMode(enabled: Boolean) {
         _state.update { current ->
@@ -183,6 +184,7 @@ class ConsoleKeyboardController(
         activeOnTextChanged = onTextChanged
         activeOnSubmit = onSubmit
         activeOnClosed = onClosed
+        lastAutoInsertedDot = false
         val isNumpad = inputMode == ConsoleKeyboardInputMode.NUMERIC_ID
         val startRow = when {
             isNumpad -> 2
@@ -268,12 +270,39 @@ class ConsoleKeyboardController(
         activeOnTextChanged = null
         activeOnSubmit = null
         activeOnClosed = null
+        lastAutoInsertedDot = false
         _state.update { it.copy(isOpen = false) }
         onBack()
         closedCb?.invoke()
     }
 
+    /**
+     * Closes the keyboard while keeping all live-saved text without triggering form submission.
+     */
+    fun saveAndClose() {
+        val current = _state.value
+        if (!current.isOpen) return
+        val closedCb = activeOnClosed
+        activeOnTextChanged = null
+        activeOnSubmit = null
+        activeOnClosed = null
+        lastAutoInsertedDot = false
+        _state.update {
+            it.copy(
+                isOpen = false,
+                soundConfirmToken = it.soundConfirmToken + 1L
+            )
+        }
+        onConfirm()
+        closedCb?.invoke()
+    }
+
+    fun stepCursor(delta: Int) {
+        moveCursorBy(delta)
+    }
+
     fun moveCursorTo(index: Int) {
+        lastAutoInsertedDot = false
         _state.update { current ->
             if (!current.isOpen) current
             else current.copy(
@@ -475,21 +504,7 @@ class ConsoleKeyboardController(
                 true
             }
             ControllerCommand.TOGGLE_QUICK_PANEL -> {
-                val submitRow = rows.lastIndex
-                val submitCol = rows[submitRow].lastIndex
-                if (row == submitRow && col == submitCol) {
-                    submit()
-                } else {
-                    _state.update {
-                        it.copy(
-                            focusedRow = submitRow,
-                            focusedCol = submitCol,
-                            anchorX = keyCenterX(current, submitRow, submitCol),
-                            soundTickToken = it.soundTickToken + 1L
-                        )
-                    }
-                    onKeyMove()
-                }
+                saveAndClose()
                 true
             }
             else -> true
@@ -670,7 +685,7 @@ class ConsoleKeyboardController(
                 true
             }
             ControllerCommand.TOGGLE_QUICK_PANEL -> {
-                submit()
+                saveAndClose()
                 true
             }
             else -> true
@@ -744,13 +759,70 @@ class ConsoleKeyboardController(
         val current = _state.value
         if (!current.isOpen || snippet.isEmpty()) return
         val safeCursor = current.cursorIndex.coerceIn(0, current.text.length)
-        val updatedText = current.text.substring(0, safeCursor) + snippet + current.text.substring(safeCursor)
-        val nextCursor = safeCursor + snippet.length
+
+        var baseText = current.text
+        var effectiveCursor = safeCursor
+        var effectiveSnippet = snippet
+
+        if (current.inputMode == ConsoleKeyboardInputMode.SERVER_URL &&
+            safeCursor == current.text.length &&
+            snippet.length == 1
+        ) {
+            val ch = snippet[0]
+            val host = stripHttpScheme(current.text)
+            when {
+                lastAutoInsertedDot && current.text.endsWith(".") && (ch.isLetter() || ch == ':' || ch == '/') -> {
+                    baseText = current.text.dropLast(1)
+                    effectiveCursor = baseText.length
+                    lastAutoInsertedDot = false
+                }
+                ch == '.' && current.text.endsWith(".") && isPureIpv4Prefix(host) -> {
+                    lastAutoInsertedDot = false
+                    _state.update { it.copy(soundTickToken = it.soundTickToken + 1L) }
+                    onKeyPress()
+                    return
+                }
+                ch.isDigit() && isPureIpv4Prefix(host) -> {
+                    val octets = host.split('.')
+                    val dotCount = octets.size - 1
+                    val curOctet = octets.last()
+                    if (dotCount < 3) {
+                        when {
+                            curOctet == "0" -> {
+                                effectiveSnippet = ".$ch"
+                                lastAutoInsertedDot = false
+                            }
+                            curOctet.length == 2 && (curOctet + ch).toInt() > 255 -> {
+                                effectiveSnippet = ".$ch"
+                                lastAutoInsertedDot = false
+                            }
+                            curOctet.length == 3 -> {
+                                effectiveSnippet = ".$ch"
+                                lastAutoInsertedDot = false
+                            }
+                            curOctet.length == 2 && (curOctet + ch).toInt() <= 255 -> {
+                                effectiveSnippet = "$ch."
+                                lastAutoInsertedDot = true
+                            }
+                            else -> lastAutoInsertedDot = false
+                        }
+                    } else {
+                        lastAutoInsertedDot = false
+                    }
+                }
+                else -> lastAutoInsertedDot = false
+            }
+        } else {
+            lastAutoInsertedDot = false
+        }
+
+        val updatedText = baseText.substring(0, effectiveCursor) + effectiveSnippet + baseText.substring(effectiveCursor)
+        val nextCursor = effectiveCursor + effectiveSnippet.length
         val nextShift = if (
             current.keySet == ConsoleKeyboardKeySet.LETTERS &&
             current.shiftMode == ConsoleKeyboardShiftMode.SHIFT_ONCE &&
-            snippet.length == 1 &&
-            snippet[0].isLetter()
+            effectiveSnippet.length == 1 &&
+            effectiveSnippet[0].isLetter()
         ) {
             ConsoleKeyboardShiftMode.LOWER
         } else {
@@ -771,6 +843,7 @@ class ConsoleKeyboardController(
     private fun replaceAll(newValue: String) {
         val current = _state.value
         if (!current.isOpen) return
+        lastAutoInsertedDot = false
         _state.update {
             it.copy(
                 text = newValue,
@@ -785,6 +858,7 @@ class ConsoleKeyboardController(
     private fun backspace() {
         val current = _state.value
         if (!current.isOpen) return
+        lastAutoInsertedDot = false
         val safeCursor = current.cursorIndex.coerceIn(0, current.text.length)
         if (safeCursor <= 0) {
             onBoundary()
@@ -805,6 +879,7 @@ class ConsoleKeyboardController(
     private fun deleteForward() {
         val current = _state.value
         if (!current.isOpen) return
+        lastAutoInsertedDot = false
         val safeCursor = current.cursorIndex.coerceIn(0, current.text.length)
         if (safeCursor >= current.text.length) {
             onBoundary()
@@ -825,6 +900,7 @@ class ConsoleKeyboardController(
     private fun moveCursorBy(delta: Int) {
         val current = _state.value
         if (!current.isOpen) return
+        lastAutoInsertedDot = false
         val next = (current.cursorIndex + delta).coerceIn(0, current.text.length)
         if (next == current.cursorIndex) {
             onBoundary()
@@ -924,6 +1000,15 @@ class ConsoleKeyboardController(
         private const val KEYCODE_FORWARD_DEL = 112
         private const val KEYCODE_ENTER = 66
         private const val KEYCODE_NUMPAD_ENTER = 160
+
+        internal fun stripHttpScheme(text: String): String = when {
+            text.startsWith("https://", ignoreCase = true) -> text.substring(8)
+            text.startsWith("http://", ignoreCase = true) -> text.substring(7)
+            else -> text
+        }
+
+        internal fun isPureIpv4Prefix(host: String): Boolean =
+            host.all { it.isDigit() || it == '.' }
 
         fun splitIndexForRow(rowSize: Int): Int =
             ((rowSize + 1) / 2).coerceIn(1, rowSize.coerceAtLeast(1))
@@ -1079,7 +1164,13 @@ class ConsoleKeyboardController(
                 )
             }
             val row1: List<ConsoleKeyboardKey> = if (state.keySet == ConsoleKeyboardKeySet.LETTERS) {
-                listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0").map { ConsoleKeyboardKey.Text(it) }
+                val baseDigits = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
+                val rowKeys = if (state.inputMode == ConsoleKeyboardInputMode.SERVER_URL) {
+                    baseDigits + listOf(".", ":")
+                } else {
+                    baseDigits
+                }
+                rowKeys.map { ConsoleKeyboardKey.Text(it) }
             } else {
                 listOf("!", "@", "#", "$", "%", "^", "&", "*", "(", ")").map { ConsoleKeyboardKey.Text(it) }
             }

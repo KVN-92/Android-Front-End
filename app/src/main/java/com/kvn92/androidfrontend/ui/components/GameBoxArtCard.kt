@@ -80,10 +80,26 @@ internal const val GAME_THUMB_TARGET_HEIGHT = 360
 internal const val GAME_LOW_RES_WIDTH = 104
 internal const val GAME_LOW_RES_HEIGHT = 136
 
+internal object GameBoxArtZoomMath {
+    const val FOCUSED_UNZOOMED_SCALE = 0.93f
+
+    fun computeFillScale(boxWidth: Float, boxHeight: Float, imageAspect: Float): Float {
+        if (boxWidth > 1f && boxHeight > 1f && imageAspect > 0.05f) {
+            val boxAspect = boxWidth / boxHeight
+            val ratio = max(boxAspect / imageAspect, imageAspect / boxAspect)
+            return (ratio * 1.03f).coerceIn(1.04f, 4.0f)
+        }
+        return 1.22f
+    }
+
+    fun interpolateScale(fillScale: Float, zoomFraction: Float): Float =
+        FOCUSED_UNZOOMED_SCALE + (fillScale - FOCUSED_UNZOOMED_SCALE) * zoomFraction.coerceIn(0f, 1f)
+}
+
 /**
  * Refined Physical Collector Case for the 5x4 Games Grid.
- * Uses locked page-color focus accents, unfocused zoom-fill that smoothly zooms out to full
- * uncropped box art on hover/focus, and seamless two-stage progressive loading for RomM covers.
+ * Uses locked page-color focus accents, unfocused edge-to-edge zoom-fill that smoothly zooms out
+ * to full uncropped box art on hover/focus, and seamless two-stage progressive loading for RomM covers.
  */
 @Composable
 fun GameBoxArtCard(
@@ -123,13 +139,11 @@ fun GameBoxArtCard(
     var boxSize by remember { mutableStateOf(IntSize.Zero) }
     var imageAspect by remember(game.id, game.boxArtUrl) { mutableFloatStateOf(0f) }
     val fillZoomFactor = remember(boxSize, imageAspect) {
-        if (boxSize.width > 0 && boxSize.height > 0 && imageAspect > 0.05f) {
-            val boxAspect = boxSize.width.toFloat() / boxSize.height.toFloat()
-            val ratio = max(boxAspect / imageAspect, imageAspect / boxAspect)
-            (ratio * 1.02f).coerceIn(1.08f, 1.92f)
-        } else {
-            1.16f
-        }
+        GameBoxArtZoomMath.computeFillScale(
+            boxWidth = boxSize.width.toFloat(),
+            boxHeight = boxSize.height.toFloat(),
+            imageAspect = imageAspect
+        )
     }
     val zoomFraction by animateFloatAsState(
         targetValue = if (isHighlighted) 0f else 1f,
@@ -172,16 +186,10 @@ fun GameBoxArtCard(
                     val zoomPaddingModifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            val s = 0.95f + (fillZoomFactor - 0.95f) * zoomFraction
+                            val s = GameBoxArtZoomMath.interpolateScale(fillZoomFactor, zoomFraction)
                             scaleX = s
                             scaleY = s
                         }
-                        .padding(
-                            start = if (mediaFormat == ConsoleMediaFormat.OPTICAL_DISC) 5.dp else 3.dp,
-                            top = if (mediaFormat == ConsoleMediaFormat.OPTICAL_DISC) 3.dp else 4.dp,
-                            end = 3.dp,
-                            bottom = 3.dp
-                        )
 
                     if (!useTwoStageProgressive) {
                         val targetUrl = if (isHighResPreCached && !highResArtUrl.isNullOrBlank()) {
@@ -288,12 +296,13 @@ fun GameBoxArtCard(
                 }
             }
 
-            // Physical case spine / top cartridge lip highlight
+            // Physical case spine / top cartridge lip highlight (softened during edge-to-edge zoom)
             if (mediaFormat == ConsoleMediaFormat.OPTICAL_DISC) {
                 Row(
                     modifier = Modifier
                         .align(Alignment.CenterStart)
                         .fillMaxHeight()
+                        .graphicsLayer { alpha = 1f - zoomFraction * 0.65f }
                 ) {
                     Box(
                         modifier = Modifier
@@ -314,6 +323,7 @@ fun GameBoxArtCard(
                         .align(Alignment.TopCenter)
                         .fillMaxWidth()
                         .height(1.5.dp)
+                        .graphicsLayer { alpha = 1f - zoomFraction * 0.65f }
                         .background(
                             Brush.horizontalGradient(
                                 colors = listOf(

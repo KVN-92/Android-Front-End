@@ -9,5 +9,6 @@ import com.kvn92.androidfrontend.data.model.AppShortcut
 data class InstalledAppInfo(
     val shortcut: AppShortcut,
     val icon: ImageBitmap? = null,
-    val banner: ImageBitmap? = null
+    val banner: ImageBitmap? = null,
+    val androidCategory: Int = -1
 )

@@ -499,6 +499,7 @@ sealed interface AppQuickDrawerRow {
     data object LaunchTop : AppQuickDrawerRow
     data object LaunchBottom : AppQuickDrawerRow
     data object AlwaysOpenOn : AppQuickDrawerRow
+    data object Category : AppQuickDrawerRow
     data object PinApp : AppQuickDrawerRow
     data class Collection(val collectionId: String) : AppQuickDrawerRow
 }
@@ -507,6 +508,7 @@ fun buildAppQuickDrawerRows(collectionIds: List<String>): List<AppQuickDrawerRow
     add(AppQuickDrawerRow.LaunchTop)
     add(AppQuickDrawerRow.LaunchBottom)
     add(AppQuickDrawerRow.AlwaysOpenOn)
+    add(AppQuickDrawerRow.Category)
     add(AppQuickDrawerRow.PinApp)
     collectionIds.forEach { add(AppQuickDrawerRow.Collection(it)) }
 }

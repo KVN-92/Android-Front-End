@@ -49,6 +49,7 @@ import com.kvn92.androidfrontend.viewmodel.LibraryUiEffect
 import com.kvn92.androidfrontend.viewmodel.SettingsUiEffect
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -355,10 +356,10 @@ class MainActivity : ComponentActivity() {
                 var statusBanner by remember { mutableStateOf<String?>(null) }
 
                 LaunchedEffect(Unit) {
-                    container.sessionCoordinator.statusMessage.collect { msg ->
+                    container.sessionCoordinator.statusMessage.collectLatest { msg ->
                         statusBanner = msg
                         delay(2800L)
-                        if (statusBanner == msg) statusBanner = null
+                        statusBanner = null
                     }
                 }
 

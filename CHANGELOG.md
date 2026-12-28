@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+## [v0.1.0-alpha.41] - 2026-12-27
+
+### Added
+- **Expanded Apps categories & manual recategorization:** Added **Streaming**, **Media**, **Utilities**, and **Social** alongside **All**, **Games**, **Emulators**, and **Pinned** (auto-classified from Android `ApplicationInfo.category` plus package/label heuristics). Empty categories hide automatically (keeping **All** & **Pinned** visible), and you can manually override any app's category from its Quick Options drawer.
+- **On-key controller shortcut glyphs:** Added scaled-down real physical `ControllerGlyph` badges matching your selected console family (AYN/Nintendo/PlayStation/Xbox/Dreamcast) and face-button swap setting directly on keyboard keys (`X` on **Backspace**, `Y` on **Space**, `LT`/`L3` on **Shift**, `RT`/`R3` on **`#+=`/`ABC`**, `START` on **Next/Done**, `LB`/`RB` cursor steppers beside the preview bar, and `SELECT` on the **Dual/Std** badge), and removed the bottom legend bar.
+- **Smart IPv4 auto-dot typing on Server / IP fields:** Automatically inserts dots as you type IPv4 octets (switching cleanly back to hostname typing when you enter a letter or port) and adds a dedicated `.` / `:` strip right next to `0` on the numbers row.
+
+### Changed
+- **3D console carousel RecompLauncher polish:** Refined concave inward tilt (`0° -> ±30° -> ±36°`, `cameraDistance = 9f * density`), extruded darker `0 -> 11dp` 3D side walls with a subtle highlight bevel on the corner seam, tightened `±1` overlap tucked behind the hero card with strict `-abs(delta)` `zIndex`, smoothed `360ms` zero-bounce ease-out glide, and switched cards to 100% solid opaque (`alpha = 1f`, zero offscreen overdraw) with a stronger progressive dark scrim.
+- **Full-screen bouncing Floating Controllers:** Replaced the diagonal center-clustered drift with a real-time 2D elastic collision simulation spreading **10 controllers** across the full viewport so they bounce smoothly off screen edges and one another (with mild spin kicks on collision), freezing cleanly under Reduce Motion.
+- **True edge-to-edge Game Box Art zoom:** Removed inner padding during unfocused zoom-fill and raised the aspect-fill ratio ceiling so wide, square, and portrait covers fill 100% of their card edge-to-edge, smoothly zooming out on focus/hover to reveal the full uncropped cover.
+- **Top-Center OLED glass notification toast:** Replaced the bottom banner and removed stock Android `Toast.makeText` so every notification routes exclusively through a compact Top-Center OLED glass chip with a semantic accent left bar, icon, soft neon hairline border, instant replacement on back-to-back messages, and slide-down/fade animation.
+- **Gapless, role-differentiated keyboard:** Switched to a flush `0.dp` grid with crisp `0.5.dp` internal hairlines and rounded outer corners, giving distinct tonal roles to **Letters** (charcoal), **Numbers** (slate-blue), **Space** (graphite with center tick), **Backspace** (coral), **Shift** (amber, brighter when active), and **Next/Done** (hub accent).
+
+### Fixed
+- **Safe `START` close & RomM `Next` focus:** Pressing `START` on the keyboard now saves your live-typed text and backs out cleanly without prematurely submitting forms or failing RomM login. Also fixed the RomM **Server URL** and **Username** fields so `Next` advances to the next field instead of submitting early, and `Done` on the password/token field focuses **Connect** instead of auto-logging in.
+
 ## [v0.1.0-alpha.40] - 2026-12-27
 
 ### Added

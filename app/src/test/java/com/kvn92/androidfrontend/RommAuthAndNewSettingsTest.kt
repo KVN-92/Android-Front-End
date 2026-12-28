@@ -182,11 +182,12 @@ class RommAuthAndNewSettingsTest {
         // Neat 1:1 3D square proportions
         assertEquals(1f, CoverFlowDeckMath.CARD_ASPECT_RATIO, 0.001f)
 
-        // Concave curved 3D tilt symmetry and sign convention (left +28..+34°, center = 0°, right -28..-34°)
+        // Concave curved 3D tilt symmetry and sign convention (left +30..+36°, center = 0°, right -30..-36°)
         assertEquals(0f, CoverFlowDeckMath.rotationYDegrees(0f), 0.001f)
-        assertEquals(28f, CoverFlowDeckMath.rotationYDegrees(-1f), 0.001f)
-        assertEquals(34f, CoverFlowDeckMath.rotationYDegrees(-5f), 0.001f)
-        assertEquals(-28f, CoverFlowDeckMath.rotationYDegrees(1f), 0.001f)
+        assertEquals(15f, CoverFlowDeckMath.rotationYDegrees(-0.5f), 0.001f)
+        assertEquals(30f, CoverFlowDeckMath.rotationYDegrees(-1f), 0.001f)
+        assertEquals(36f, CoverFlowDeckMath.rotationYDegrees(-5f), 0.001f)
+        assertEquals(-30f, CoverFlowDeckMath.rotationYDegrees(1f), 0.001f)
         assertEquals(
             -CoverFlowDeckMath.rotationYDegrees(2.5f),
             CoverFlowDeckMath.rotationYDegrees(-2.5f),
@@ -249,23 +250,18 @@ class RommAuthAndNewSettingsTest {
         assertEquals(3..17, CoverFlowDeckMath.visibleIndexRange(10, 20))
         assertEquals(12..19, CoverFlowDeckMath.visibleIndexRange(19, 20))
 
-        // Progressive opacity fade + black dimming scrim
-        assertEquals(1.00f, CoverFlowDeckMath.layerAlpha(0f), 0.001f)
-        assertEquals(0.86f, CoverFlowDeckMath.layerAlpha(1f), 0.001f)
-        assertEquals(0.68f, CoverFlowDeckMath.layerAlpha(2f), 0.001f)
-        assertEquals(0.52f, CoverFlowDeckMath.layerAlpha(3f), 0.001f)
-        assertEquals(0.37f, CoverFlowDeckMath.layerAlpha(4f), 0.001f)
-        assertEquals(0.24f, CoverFlowDeckMath.layerAlpha(5f), 0.001f)
-        assertEquals(0.14f, CoverFlowDeckMath.layerAlpha(6f), 0.001f)
-        assertEquals(0.00f, CoverFlowDeckMath.layerAlpha(7f), 0.001f)
+        // 100% solid opaque cards (alpha = 1f) + progressive dark scrim dimming outward
+        for (delta in 0..7) {
+            assertEquals(1.00f, CoverFlowDeckMath.layerAlpha(delta.toFloat()), 0.001f)
+        }
 
         assertEquals(0f, CoverFlowDeckMath.dimScrimAlpha(0f), 0.001f)
-        assertEquals(0.16f, CoverFlowDeckMath.dimScrimAlpha(1f), 0.001f)
-        assertEquals(0.30f, CoverFlowDeckMath.dimScrimAlpha(2f), 0.001f)
-        assertEquals(0.44f, CoverFlowDeckMath.dimScrimAlpha(3f), 0.001f)
-        assertEquals(0.56f, CoverFlowDeckMath.dimScrimAlpha(4f), 0.001f)
-        assertEquals(0.66f, CoverFlowDeckMath.dimScrimAlpha(5f), 0.001f)
-        assertEquals(0.74f, CoverFlowDeckMath.dimScrimAlpha(6f), 0.001f)
+        assertEquals(0.22f, CoverFlowDeckMath.dimScrimAlpha(1f), 0.001f)
+        assertEquals(0.38f, CoverFlowDeckMath.dimScrimAlpha(2f), 0.001f)
+        assertEquals(0.52f, CoverFlowDeckMath.dimScrimAlpha(3f), 0.001f)
+        assertEquals(0.64f, CoverFlowDeckMath.dimScrimAlpha(4f), 0.001f)
+        assertEquals(0.74f, CoverFlowDeckMath.dimScrimAlpha(5f), 0.001f)
+        assertEquals(0.82f, CoverFlowDeckMath.dimScrimAlpha(6f), 0.001f)
 
         // Icons stay flat 1:1 with card (no unfocused zoom or parallax drift)
         assertEquals(1.0f, CoverFlowDeckMath.artworkZoomScale(0f), 0.001f)
@@ -274,12 +270,14 @@ class RommAuthAndNewSettingsTest {
         assertEquals(0f, CoverFlowDeckMath.artworkParallaxPx(0f, cardW), 0.001f)
         assertEquals(0f, CoverFlowDeckMath.artworkParallaxPx(2f, cardW), 0.001f)
 
-        assertEquals(0f, CoverFlowDeckMath.slabEdgeThicknessPx(0f, 12f), 0.001f)
-        assertEquals(9.36f, CoverFlowDeckMath.slabEdgeThicknessPx(1f, 12f), 0.001f)
-        assertEquals(12f, CoverFlowDeckMath.slabEdgeThicknessPx(-2f, 12f), 0.001f)
-        assertEquals(0f, CoverFlowDeckMath.slabEdgeThicknessPx(1f, 12f, reduceMotion = true), 0.001f)
+        assertEquals(0f, CoverFlowDeckMath.slabEdgeThicknessPx(0f, 11f), 0.001f)
+        assertEquals(8.58f, CoverFlowDeckMath.slabEdgeThicknessPx(1f, 11f), 0.01f)
+        assertEquals(11f, CoverFlowDeckMath.slabEdgeThicknessPx(-3f, 11f), 0.001f)
+        assertEquals(0f, CoverFlowDeckMath.slabEdgeThicknessPx(1f, 11f, reduceMotion = true), 0.001f)
 
-        // zIndex equals -abs(index - center), peaking at 0f and descending outward
+        // zIndex equals -abs(delta) / -abs(index - center), peaking at 0f and descending outward
+        assertEquals(0f, CoverFlowDeckMath.zIndexFor(0f), 0.001f)
+        assertEquals(-1.25f, CoverFlowDeckMath.zIndexFor(-1.25f), 0.001f)
         assertEquals(0f, CoverFlowDeckMath.zIndexFor(5, 5), 0.001f)
         assertEquals(-1f, CoverFlowDeckMath.zIndexFor(4, 5), 0.001f)
         assertEquals(-3f, CoverFlowDeckMath.zIndexFor(2, 5), 0.001f)
