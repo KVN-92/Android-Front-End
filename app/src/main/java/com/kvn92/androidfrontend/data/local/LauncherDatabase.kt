@@ -33,7 +33,7 @@ import com.kvn92.androidfrontend.data.local.entity.RaCacheEntity
         DownloadQueueEntity::class,
         RaCacheEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = false
 )
 abstract class LauncherDatabase : RoomDatabase() {
@@ -148,6 +148,12 @@ abstract class LauncherDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE emulator_profiles ADD COLUMN preferredLaunchScreen TEXT")
+            }
+        }
+
         fun create(context: Context): LauncherDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
@@ -161,7 +167,8 @@ abstract class LauncherDatabase : RoomDatabase() {
                     MIGRATION_4_5,
                     MIGRATION_5_6,
                     MIGRATION_6_7,
-                    MIGRATION_7_8
+                    MIGRATION_7_8,
+                    MIGRATION_8_9
                 )
                 .build()
     }

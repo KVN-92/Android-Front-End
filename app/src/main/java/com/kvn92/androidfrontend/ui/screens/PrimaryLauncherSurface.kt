@@ -203,7 +203,8 @@ class PrimaryShellActions(
     val onVolumeChange: (Float) -> Unit,
     val onOpenSystemSettings: () -> Unit,
     val onFloatingPromptAction: (String) -> Unit = {},
-    val whatsNewScrollEvents: SharedFlow<Int>? = null
+    val whatsNewScrollEvents: SharedFlow<Int>? = null,
+    val whatsNewCommandEvents: SharedFlow<ControllerCommand>? = null
 )
 
 @Immutable
@@ -392,7 +393,8 @@ class PrimarySettingsActions(
     val subPageCommands: SharedFlow<ControllerCommand> = MutableSharedFlow(),
     val onSubPageHapticTick: () -> Unit = {},
     val onSubPageHapticConfirm: () -> Unit = {},
-    val onSubPageHapticBoundary: () -> Unit = {}
+    val onSubPageHapticBoundary: () -> Unit = {},
+    val screenRoutingActions: ScreenRoutingActions = ScreenRoutingActions()
 )
 
 @Composable
@@ -511,6 +513,7 @@ fun PrimaryLauncherSurface(
         libraryUiState.showCreateCollectionDialog -> "newcol:${libraryUiState.createCollectionFocusedRow}:${libraryUiState.createCollectionPresetIndex}"
         libraryUiState.discPickerGame != null -> "disc:${libraryUiState.discPickerFocusedIndex}"
         libraryUiState.actionMenuGame != null -> "gdrawer:${libraryUiState.actionDrawerTab.name}:${libraryUiState.actionDrawerFocusedIndex}"
+        libraryUiState.nonRaLaunchWarning != null -> "nonra:${libraryUiState.nonRaLaunchWarning.focusedActionIndex}"
         appsUiState.actionMenuApp != null -> "adrawer:${appsUiState.actionDrawerTab.name}:${appsUiState.actionMenuFocusedIndex}"
         isQuickPanelOpen -> "blade:${leftBladeTab.name}:${if (leftBladeTab == LeftBladeTab.PAGES) leftBladePageFocusedIndex else quickPanelFocusedIndex}"
         activeHub == LauncherHub.LIBRARY -> "lib:${libraryUiState.selectedConsole?.id}:${libraryUiState.selectedSmartCollection?.id}:${libraryUiState.selectedCustomCollection?.id}:${libraryUiState.focusedIndex}:${libraryUiState.alphabetBar.isFocused}"
@@ -629,8 +632,16 @@ fun PrimaryLauncherSurface(
     val theme = LocalConsoleTheme.current
     val reduceMotion = LocalReduceMotion.current
     val isRightDrawerOpen = libraryUiState.actionMenuGame != null || appsUiState.actionMenuApp != null
+    val isCenteredPopupOpen = libraryUiState.nonRaLaunchWarning != null ||
+        libraryUiState.launchError != null ||
+        libraryUiState.discPickerGame != null ||
+        libraryUiState.showCreateCollectionDialog ||
+        libraryUiState.manageCollectionTarget != null ||
+        libraryUiState.activeTextEditField != null ||
+        isSearchOverlayOpen ||
+        settingsUiState.pendingFolderResetRow != null
     val blurActive = !reduceMotion &&
-        (isQuickPanelOpen || isRightDrawerOpen) &&
+        (isQuickPanelOpen || isRightDrawerOpen || isCenteredPopupOpen) &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val backdropScrimAlpha = if (blurActive) 0.50f else 0.72f
     val contentBlurModifier = if (blurActive) Modifier.blur(8.dp) else Modifier
@@ -797,7 +808,8 @@ fun PrimaryLauncherSurface(
                     isPermissionsChecklistOpen ||
                     settingsUiState.showDeveloperLogsModal ||
                     settingsUiState.showCreditsModal ||
-                    settingsUiState.showScraperQueueModal
+                    settingsUiState.showScraperQueueModal ||
+                    settingsUiState.showScreenRoutingModal
                 AtmosphericBackdrop(
                     artUrl = activeArtUrl,
                     platformStyle = activeStyle,
@@ -974,7 +986,8 @@ fun PrimaryLauncherSurface(
                             onSubPageHapticTick = settingsActions.onSubPageHapticTick,
                             onSubPageHapticConfirm = settingsActions.onSubPageHapticConfirm,
                             onSubPageHapticBoundary = settingsActions.onSubPageHapticBoundary,
-                            showFloatingPrompts = settingsUiState.preferences.showFloatingPrompts
+                            showFloatingPrompts = settingsUiState.preferences.showFloatingPrompts,
+                            screenRoutingActions = settingsActions.screenRoutingActions
                         )
                     }
                 }
@@ -1320,6 +1333,17 @@ fun PrimaryLauncherSurface(
                 )
             }
 
+            if (activeHub != LauncherHub.DOWNLOADS) {
+                com.kvn92.androidfrontend.ui.components.TopEdgeDownloadLightBar(
+                    downloadTasks = downloadsUiState.queueItems,
+                    updateState = settingsUiState.updateState,
+                    scrapeQueueState = settingsUiState.scrapeQueueState,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .zIndex(30f)
+                )
+            }
+
             AnimatedVisibility(
                 visible = isPermissionsChecklistOpen,
                 enter = fadeIn(tween(if (reduceMotion) 0 else 160)),
@@ -1351,7 +1375,8 @@ fun PrimaryLauncherSurface(
                         onOpenLightbox = shellActions.onOpenWhatsNewLightbox,
                         onCloseLightbox = shellActions.onCloseWhatsNewLightbox,
                         onStepLightbox = shellActions.onStepWhatsNewLightbox,
-                        scrollEvents = shellActions.whatsNewScrollEvents
+                        scrollEvents = shellActions.whatsNewScrollEvents,
+                        commandEvents = shellActions.whatsNewCommandEvents
                     )
                 }
             }

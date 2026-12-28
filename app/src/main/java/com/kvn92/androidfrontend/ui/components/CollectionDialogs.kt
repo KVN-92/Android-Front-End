@@ -74,12 +74,32 @@ fun CreateCollectionDialog(
 
     ConsoleModalFrame(
         title = "New Collection",
-        subtitle = "Step through presets with D-pad or press A on the name box to type.",
+        subtitle = "◀/▶ cycle preset • Y type name • B Cancel • A Create",
         accentColor = accent,
         onDismiss = onDismiss,
-        maxWidth = 440.dp,
-        headerTrailing = {
-            ControllerGlyph(button = "B", actionLabel = "Close", tint = accent)
+        maxWidth = 460.dp,
+        footer = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                ConsoleModalActionButton(
+                    glyphButton = "B",
+                    label = "Cancel",
+                    accentColor = LauncherColors.TextSecondary,
+                    focused = focusedRow == 3,
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f)
+                )
+                ConsoleModalActionButton(
+                    glyphButton = "A",
+                    label = "Create",
+                    accentColor = accent,
+                    focused = focusedRow == 2,
+                    onClick = { onCreate(effectiveDraft.ifBlank { safePreset }, false) },
+                    modifier = Modifier.weight(1.2f)
+                )
+            }
         }
     ) {
         DrawerStepperRow(
@@ -101,39 +121,13 @@ fun CreateCollectionDialog(
             accentColor = accent,
             singleLine = true,
             clearable = true,
+            leading = { ControllerGlyph(button = "Y", tint = accent, scale = 0.80f) },
             controllerFocused = focusedRow == 1,
             openKeyboardPulse = openKeyboardPulse,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { onKeyboardDone() }),
             modifier = Modifier.fillMaxWidth()
         )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            ConsoleActionPillButton(
-                label = "Cancel",
-                accentColor = accent,
-                primary = focusedRow == 3,
-                onClick = onDismiss,
-                modifier = if (focusedRow == 3) {
-                    Modifier.border(2.dp, accent, ConsolePlateShapes.Control)
-                } else {
-                    Modifier
-                }
-            )
-            Box(modifier = Modifier.weight(1f)) {
-                DrawerActionRow(
-                    title = "Create Collection",
-                    valuePill = "A",
-                    accentColor = accent,
-                    focused = focusedRow == 2,
-                    highlighted = true,
-                    onClick = { onCreate(effectiveDraft.ifBlank { safePreset }, false) }
-                )
-            }
-        }
     }
 }
 
@@ -152,12 +146,45 @@ fun ManageCollectionDialog(
     val accent = LocalPlatformStyle.current.primaryAccent
     ConsoleModalFrame(
         title = "Manage Collection",
-        subtitle = "Rename '${collection.name}' or remove this folder from Library.",
+        subtitle = "Rename '${collection.name}' or delete this folder from Library.",
         accentColor = accent,
         onDismiss = onDismiss,
-        maxWidth = 440.dp,
-        headerTrailing = {
-            ControllerGlyph(button = "B", actionLabel = "Close", tint = accent)
+        maxWidth = 460.dp,
+        footer = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    ConsoleModalActionButton(
+                        glyphButton = "X",
+                        label = "Delete",
+                        accentColor = LauncherColors.StatusRed,
+                        focused = focusedRow == 2,
+                        onClick = onDelete,
+                        modifier = Modifier.weight(1f)
+                    )
+                    ConsoleModalActionButton(
+                        glyphButton = "B",
+                        label = "Cancel",
+                        accentColor = LauncherColors.TextSecondary,
+                        focused = focusedRow == 3,
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                ConsoleModalActionButton(
+                    glyphButton = "A",
+                    label = "Save Name",
+                    accentColor = accent,
+                    focused = focusedRow == 1,
+                    onClick = { onSaveName(draftName) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
     ) {
         ConsoleDarkTextField(
@@ -168,52 +195,13 @@ fun ManageCollectionDialog(
             accentColor = accent,
             singleLine = true,
             clearable = true,
+            leading = { ControllerGlyph(button = "Y", tint = accent, scale = 0.80f) },
             controllerFocused = focusedRow == 0,
             openKeyboardPulse = openKeyboardPulse,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { onKeyboardDone() }),
             modifier = Modifier.fillMaxWidth()
         )
-        DrawerActionRow(
-            title = "Save Name",
-            valuePill = "A",
-            accentColor = accent,
-            focused = focusedRow == 1,
-            highlighted = true,
-            onClick = { onSaveName(draftName) }
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            ConsoleActionPillButton(
-                label = "Delete Collection",
-                accentColor = accent,
-                danger = true,
-                onClick = onDelete,
-                modifier = Modifier
-                    .weight(1f)
-                    .then(
-                        if (focusedRow == 2) {
-                            Modifier.border(2.dp, accent, ConsolePlateShapes.Control)
-                        } else {
-                            Modifier
-                        }
-                    )
-            )
-            ConsoleActionPillButton(
-                label = "Cancel",
-                accentColor = accent,
-                primary = focusedRow == 3,
-                onClick = onDismiss,
-                modifier = if (focusedRow == 3) {
-                    Modifier.border(2.dp, accent, ConsolePlateShapes.Control)
-                } else {
-                    Modifier
-                }
-            )
-        }
     }
 }
 

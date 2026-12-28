@@ -117,7 +117,8 @@ fun BoundPrimarySurface(
                     container.sessionCoordinator.dispatchCommand(cmd)
                 }
             },
-            whatsNewScrollEvents = container.sessionCoordinator.whatsNewScrollEvents
+            whatsNewScrollEvents = container.sessionCoordinator.whatsNewScrollEvents,
+            whatsNewCommandEvents = container.sessionCoordinator.whatsNewCommandEvents
         )
     }
 
@@ -315,7 +316,17 @@ fun BoundPrimarySurface(
             subPageCommands = container.settingsViewModel.subPageCommands,
             onSubPageHapticTick = container.settingsViewModel::triggerSubPageHapticTick,
             onSubPageHapticConfirm = container.settingsViewModel::triggerSubPageHapticConfirm,
-            onSubPageHapticBoundary = container.settingsViewModel::triggerSubPageHapticBoundary
+            onSubPageHapticBoundary = container.settingsViewModel::triggerSubPageHapticBoundary,
+            screenRoutingActions = com.kvn92.androidfrontend.ui.screens.ScreenRoutingActions(
+                onOpen = container.settingsViewModel::openScreenRoutingModal,
+                onDismiss = container.settingsViewModel::dismissScreenRoutingModal,
+                onSetDefaultAppScreen = container.settingsViewModel::setDefaultAppLaunchScreenExplicit,
+                onSetDefaultEmulatorScreen = container.settingsViewModel::setDefaultEmulatorLaunchScreenExplicit,
+                onCycleAppPreferredScreen = container.settingsViewModel::cycleAppPreferredLaunchScreen,
+                onResetAppPreferredScreen = container.settingsViewModel::resetAppPreferredLaunchScreen,
+                onCycleEmulatorPreferredScreen = container.settingsViewModel::cycleEmulatorProfilePreferredScreen,
+                onResetEmulatorPreferredScreen = container.settingsViewModel::resetEmulatorProfilePreferredScreen
+            )
         )
     }
 

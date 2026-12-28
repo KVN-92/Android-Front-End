@@ -464,7 +464,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         container.emulatorLauncher.setHostResumedChecker { isActivityResumedInForeground }
-        container.emulatorLauncher.setForegroundActivityStarter { intent -> startActivity(intent) }
+        container.emulatorLauncher.setForegroundActivityStarter { intent, options -> startActivity(intent, options) }
         container.appUpdater.setForegroundActivityStarter { intent, options -> startActivity(intent, options) }
         ImmersiveModeController.reapplySystemBarsIfNeeded(window, immersiveModeEnabled)
         if (!container.emulatorLauncher.isLaunchHandoffInFlight) {

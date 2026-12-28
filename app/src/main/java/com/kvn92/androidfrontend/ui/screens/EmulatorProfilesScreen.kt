@@ -67,6 +67,7 @@ import com.kvn92.androidfrontend.core.system.DetectedRetroArchBuild
 import com.kvn92.androidfrontend.core.system.EmulatorOptimizationMode
 import com.kvn92.androidfrontend.core.system.InstalledAppInfo
 import com.kvn92.androidfrontend.data.model.ConsoleThemePack
+import com.kvn92.androidfrontend.data.model.PreferredAppScreen
 import com.kvn92.androidfrontend.ui.components.ConsoleActionPillButton
 import com.kvn92.androidfrontend.ui.components.ConsolePlateShapes
 import com.kvn92.androidfrontend.ui.components.ConsoleDarkTextField
@@ -113,7 +114,8 @@ fun EmulatorProfilesFullScreenPage(
     onGetRetroArch: () -> Unit,
     onRemoveCustomEmulator: (consoleId: String, profileId: String) -> Unit,
     onOpenChooseOtherApp: (consoleId: String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onCycleEmulatorScreen: (profileId: String) -> Unit = {}
 ) {
     BackHandler(onBack = onDismiss)
 
@@ -269,7 +271,7 @@ fun EmulatorProfilesFullScreenPage(
                 text = if (paneFocus == EmulatorProfilesPaneFocus.CONSOLES) {
                     "► / A Pick Emulator  •  Y Refresh Pack"
                 } else {
-                    "A Set Default  •  Y Get / Refresh  •  X Remove  •  ◄ / B Consoles"
+                    "A Set Default  •  X Screen  •  Y Get / Refresh  •  ◄ / B Consoles"
                 },
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontFamily = CollectorHudMonoFontFamily,
@@ -530,7 +532,8 @@ fun EmulatorProfilesFullScreenPage(
                                             onGet = { onGetEmulator(option) },
                                             onRemove = {
                                                 onRemoveCustomEmulator(selectedAssignment.consoleId, option.profileId)
-                                            }
+                                            },
+                                            onCycleScreen = { onCycleEmulatorScreen(option.profileId) }
                                         )
                                     }
                                 }
@@ -564,7 +567,8 @@ fun EmulatorProfilesFullScreenPage(
                                                 onSelectEmulatorProfile(selectedAssignment.consoleId, option.profileId)
                                             },
                                             onGet = onGetRetroArch,
-                                            onRemove = {}
+                                            onRemove = {},
+                                            onCycleScreen = { onCycleEmulatorScreen(option.profileId) }
                                         )
                                     }
                                 }
@@ -785,11 +789,22 @@ private fun EmulatorOptionCard(
     isObtainiumInstalled: Boolean,
     onSelect: () -> Unit,
     onGet: () -> Unit,
-    onRemove: () -> Unit
+    onRemove: () -> Unit,
+    onCycleScreen: () -> Unit = {}
 ) {
     val theme = LocalConsoleTheme.current
     val cardShape = RoundedCornerShape(11.dp)
     val statusColor = if (option.isInstalled) LauncherColors.StatusGreen else LauncherColors.AccentAmber
+    val screenColor = when (option.preferredScreen) {
+        PreferredAppScreen.DEFAULT -> LauncherColors.TextMuted
+        PreferredAppScreen.TOP_PRIMARY -> accent
+        PreferredAppScreen.BOTTOM_SECONDARY -> LauncherColors.FocusCyan
+    }
+    val screenLabel = when (option.preferredScreen) {
+        PreferredAppScreen.DEFAULT -> "AUTO"
+        PreferredAppScreen.TOP_PRIMARY -> "TOP"
+        PreferredAppScreen.BOTTOM_SECONDARY -> "BOTTOM"
+    }
     val cardBg = when {
         focused -> accent.copy(alpha = if (isOled) 0.18f else 0.15f)
         isDefault -> if (isOled) Color(0xFF0A0E16) else theme.backgroundElevated.copy(alpha = 0.92f)
@@ -898,11 +913,32 @@ private fun EmulatorOptionCard(
             }
         }
 
-        // Right-side status & contextual action (Remove on custom, Get on missing standalone)
+        // Right-side status & contextual action (Screen cycle, Remove on custom, Get on missing standalone)
         Row(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(screenColor.copy(alpha = 0.14f))
+                    .border(1.dp, screenColor.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
+                    .consoleClickable(onClick = onCycleScreen)
+                    .padding(horizontal = 7.dp, vertical = 4.dp)
+                    .testTag("emulator_screen_badge_${option.profileId}")
+            ) {
+                Text(
+                    text = "SCR: $screenLabel",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = CollectorHudMonoFontFamily,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    ),
+                    color = screenColor,
+                    maxLines = 1
+                )
+            }
+
             if (option.isCustom) {
                 Row(
                     modifier = Modifier

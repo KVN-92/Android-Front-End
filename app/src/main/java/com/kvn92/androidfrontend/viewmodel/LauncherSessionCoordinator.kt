@@ -235,6 +235,9 @@ class LauncherSessionCoordinator(
     private val _whatsNewScrollEvents = MutableSharedFlow<Int>(extraBufferCapacity = 16)
     val whatsNewScrollEvents: SharedFlow<Int> = _whatsNewScrollEvents.asSharedFlow()
 
+    private val _whatsNewCommandEvents = MutableSharedFlow<ControllerCommand>(extraBufferCapacity = 16)
+    val whatsNewCommandEvents: SharedFlow<ControllerCommand> = _whatsNewCommandEvents.asSharedFlow()
+
     private val _isPermissionsChecklistOpen = MutableStateFlow(false)
     val isPermissionsChecklistOpen: StateFlow<Boolean> = _isPermissionsChecklistOpen.asStateFlow()
 
@@ -634,17 +637,21 @@ class LauncherSessionCoordinator(
             when (command) {
                 ControllerCommand.MOVE_UP,
                 ControllerCommand.RIGHT_STICK_UP -> {
-                    haptics.tick()
-                    _whatsNewScrollEvents.tryEmit(-1)
+                    _whatsNewCommandEvents.tryEmit(ControllerCommand.MOVE_UP)
                 }
                 ControllerCommand.MOVE_DOWN,
                 ControllerCommand.RIGHT_STICK_DOWN -> {
-                    haptics.tick()
-                    _whatsNewScrollEvents.tryEmit(1)
+                    _whatsNewCommandEvents.tryEmit(ControllerCommand.MOVE_DOWN)
                 }
-                ControllerCommand.PREV_HUB,
                 ControllerCommand.MOVE_LEFT,
                 ControllerCommand.RIGHT_STICK_LEFT -> {
+                    _whatsNewCommandEvents.tryEmit(ControllerCommand.MOVE_LEFT)
+                }
+                ControllerCommand.MOVE_RIGHT,
+                ControllerCommand.RIGHT_STICK_RIGHT -> {
+                    _whatsNewCommandEvents.tryEmit(ControllerCommand.MOVE_RIGHT)
+                }
+                ControllerCommand.PREV_HUB -> {
                     if (_whatsNewTab.value != WhatsNewTab.SUMMARY) {
                         _whatsNewTab.value = WhatsNewTab.SUMMARY
                         _whatsNewLightboxIndex.value = null
@@ -653,9 +660,7 @@ class LauncherSessionCoordinator(
                         haptics.boundaryThud()
                     }
                 }
-                ControllerCommand.NEXT_HUB,
-                ControllerCommand.MOVE_RIGHT,
-                ControllerCommand.RIGHT_STICK_RIGHT -> {
+                ControllerCommand.NEXT_HUB -> {
                     if (_whatsNewTab.value != WhatsNewTab.FULL) {
                         _whatsNewTab.value = WhatsNewTab.FULL
                         _whatsNewLightboxIndex.value = null
@@ -666,7 +671,7 @@ class LauncherSessionCoordinator(
                 }
                 ControllerCommand.TRIGGER_L2 -> {
                     val maxIdx = maxHistoryChipIndex(activeDigest)
-                    if (_whatsNewTab.value == WhatsNewTab.FULL && maxIdx > 0) {
+                    if (maxIdx > 0) {
                         val next = _whatsNewHistoryIndex.value - 1
                         if (next >= 0) {
                             _whatsNewHistoryIndex.value = next
@@ -681,7 +686,7 @@ class LauncherSessionCoordinator(
                 }
                 ControllerCommand.TRIGGER_R2 -> {
                     val maxIdx = maxHistoryChipIndex(activeDigest)
-                    if (_whatsNewTab.value == WhatsNewTab.FULL && maxIdx > 0) {
+                    if (maxIdx > 0) {
                         val next = _whatsNewHistoryIndex.value + 1
                         if (next <= maxIdx) {
                             _whatsNewHistoryIndex.value = next
@@ -695,22 +700,13 @@ class LauncherSessionCoordinator(
                     }
                 }
                 ControllerCommand.ACTION_X -> {
-                    val shots = ChangelogParser.screenshotsForView(
-                        digest = activeDigest,
-                        isFullTab = _whatsNewTab.value == WhatsNewTab.FULL,
-                        historyChipIndex = _whatsNewHistoryIndex.value
-                    )
-                    if (shots.isNotEmpty()) {
-                        openWhatsNewLightbox(0)
-                    } else {
-                        haptics.boundaryThud()
-                    }
+                    _whatsNewCommandEvents.tryEmit(ControllerCommand.ACTION_X)
                 }
                 ControllerCommand.CONFIRM -> {
-                    haptics.confirm()
-                    dismissWhatsNew()
+                    _whatsNewCommandEvents.tryEmit(ControllerCommand.CONFIRM)
                 }
-                ControllerCommand.BACK -> {
+                ControllerCommand.BACK,
+                ControllerCommand.TOGGLE_QUICK_PANEL -> {
                     haptics.back()
                     dismissWhatsNew()
                 }
@@ -745,6 +741,10 @@ class LauncherSessionCoordinator(
                     val next = (cur + 1).coerceAtMost(maxIdx)
                     if (next == cur) haptics.boundaryThud() else haptics.tick()
                     _searchOverlayFocusedIndex.value = next
+                }
+                ControllerCommand.ACTION_Y -> {
+                    haptics.confirm()
+                    _searchKeyboardPulse.value += 1L
                 }
                 ControllerCommand.CONFIRM -> {
                     val idx = _searchOverlayFocusedIndex.value

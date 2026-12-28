@@ -3,6 +3,7 @@ package com.kvn92.androidfrontend.ui.components
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -54,6 +55,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.text.TextStyle
@@ -623,17 +625,32 @@ fun ConsoleModalFrame(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
+    headerThumbnail: (@Composable () -> Unit)? = null,
     headerTrailing: (@Composable () -> Unit)? = null,
     maxWidth: Dp = 560.dp,
     maxHeight: Dp = 430.dp,
     footer: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val theme = LocalConsoleTheme.current
+    val reduceMotion = LocalReduceMotion.current
+    var entered by remember { mutableStateOf(reduceMotion) }
+    LaunchedEffect(Unit) { entered = true }
+    val entranceAlpha by animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = tween(durationMillis = if (reduceMotion) 0 else 150, easing = FastOutSlowInEasing),
+        label = "modalAlpha"
+    )
+    val entranceScale by animateFloatAsState(
+        targetValue = if (entered) 1f else 0.96f,
+        animationSpec = tween(durationMillis = if (reduceMotion) 0 else 150, easing = FastOutSlowInEasing),
+        label = "modalScale"
+    )
+    val cardShape = RoundedCornerShape(12.dp)
+
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(theme.scrim)
+            .background(Color.Black.copy(alpha = 0.62f * entranceAlpha))
             .consoleClickable(onClick = onDismiss)
             .padding(horizontal = 18.dp, vertical = 14.dp),
         contentAlignment = Alignment.Center
@@ -643,16 +660,21 @@ fun ConsoleModalFrame(
                 .fillMaxWidth()
                 .widthIn(max = maxWidth)
                 .heightIn(max = maxHeight)
-                .clip(RoundedCornerShape(16.dp))
+                .graphicsLayer {
+                    alpha = entranceAlpha
+                    scaleX = entranceScale
+                    scaleY = entranceScale
+                }
+                .clip(cardShape)
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            theme.surfaceVariant,
-                            theme.glassSurfaceStrong
+                            Color(0xF50B0F18),
+                            Color(0xF505070C)
                         )
                     )
                 )
-                .border(1.dp, theme.glassBorder, RoundedCornerShape(16.dp))
+                .border(1.dp, accentColor.copy(alpha = 0.42f), cardShape)
                 .consoleClickable(onClick = {})
         ) {
             // Top luminous console hairline
@@ -664,8 +686,8 @@ fun ConsoleModalFrame(
                         Brush.horizontalGradient(
                             colors = listOf(
                                 Color.Transparent,
-                                accentColor.copy(alpha = 0.9f),
-                                accentColor.copy(alpha = 0.45f),
+                                accentColor.copy(alpha = 0.95f),
+                                accentColor.copy(alpha = 0.55f),
                                 Color.Transparent
                             )
                         )
@@ -679,9 +701,10 @@ fun ConsoleModalFrame(
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    headerThumbnail?.invoke()
                     Column(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -708,6 +731,80 @@ fun ConsoleModalFrame(
                 content()
                 footer?.invoke()
             }
+        }
+    }
+}
+
+/**
+ * Sculpted OLED hardware action plate with left-anchored physical controller glyph cap.
+ */
+@Composable
+fun ConsoleModalActionButton(
+    glyphButton: String,
+    label: String,
+    accentColor: Color,
+    focused: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    secondaryText: String? = null
+) {
+    val shape = RoundedCornerShape(8.dp)
+    val bgColor = if (focused) {
+        accentColor.copy(alpha = 0.24f)
+    } else {
+        Color(0xFF0A0E16)
+    }
+    val borderColor = if (focused) {
+        accentColor
+    } else {
+        LauncherColors.TextPrimary.copy(alpha = 0.16f)
+    }
+    Row(
+        modifier = modifier
+            .heightIn(min = 46.dp)
+            .clip(shape)
+            .background(bgColor)
+            .border(
+                width = if (focused) 1.5.dp else 1.dp,
+                color = borderColor,
+                shape = shape
+            )
+            .consoleClickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ControllerGlyph(
+            button = glyphButton,
+            tint = accentColor,
+            scale = 0.88f
+        )
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (focused) Color.White else accentColor,
+                modifier = Modifier.size(17.dp)
+            )
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.titleSmall.copy(
+                fontWeight = if (focused) FontWeight.Bold else FontWeight.SemiBold
+            ),
+            color = if (focused) Color.White else LauncherColors.TextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false)
+        )
+        if (!secondaryText.isNullOrBlank()) {
+            Text(
+                text = secondaryText,
+                style = MaterialTheme.typography.labelSmall,
+                color = LauncherColors.TextSecondary,
+                maxLines = 1
+            )
         }
     }
 }

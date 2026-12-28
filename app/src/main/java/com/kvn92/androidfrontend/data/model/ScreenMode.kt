@@ -99,18 +99,32 @@ enum class CompanionGameDimMode(val label: String, val subtitle: String) {
 object CompanionDimPolicy {
     val DUAL_SCREEN_CONSOLE_IDS: Set<String> = setOf("nds", "dsi", "3ds", "wiiu")
 
+    private val DUAL_SCREEN_EMULATOR_PREFIXES: List<String> = listOf(
+        "dev.igawa6.edenduo",
+        "me.magnum.melondualds",
+        "io.github.rfandango.azahar"
+    )
+
     fun isDualScreenConsole(consoleId: String?): Boolean =
         consoleId?.trim()?.lowercase()?.removePrefix("romm_") in DUAL_SCREEN_CONSOLE_IDS
+
+    fun isDualScreenEmulatorPackage(packageName: String?): Boolean {
+        val pkg = packageName?.trim()?.lowercase().orEmpty()
+        if (pkg.isEmpty()) return false
+        return DUAL_SCREEN_EMULATOR_PREFIXES.any { pkg.startsWith(it) }
+    }
 
     fun isEligibleSingleScreenGameSession(
         hasActiveSession: Boolean,
         isAndroidAppSession: Boolean,
         consoleId: String?,
-        hasExternalAppOnCompanion: Boolean = false
+        hasExternalAppOnCompanion: Boolean = false,
+        emulatorPackageName: String? = null
     ): Boolean {
         if (!hasActiveSession || isAndroidAppSession) return false
         if (hasExternalAppOnCompanion) return false
         if (isDualScreenConsole(consoleId)) return false
+        if (isDualScreenEmulatorPackage(emulatorPackageName)) return false
         return true
     }
 
@@ -119,14 +133,16 @@ object CompanionDimPolicy {
         isAndroidAppSession: Boolean,
         consoleId: String?,
         dimMode: CompanionGameDimMode,
-        hasExternalAppOnCompanion: Boolean = false
+        hasExternalAppOnCompanion: Boolean = false,
+        emulatorPackageName: String? = null
     ): Boolean {
         if (dimMode != CompanionGameDimMode.RA_TRACKER) return false
         return isEligibleSingleScreenGameSession(
             hasActiveSession = hasActiveSession,
             isAndroidAppSession = isAndroidAppSession,
             consoleId = consoleId,
-            hasExternalAppOnCompanion = hasExternalAppOnCompanion
+            hasExternalAppOnCompanion = hasExternalAppOnCompanion,
+            emulatorPackageName = emulatorPackageName
         )
     }
 
@@ -136,7 +152,8 @@ object CompanionDimPolicy {
         consoleId: String?,
         dimMode: CompanionGameDimMode,
         awakeOverrideForSession: Boolean,
-        hasExternalAppOnCompanion: Boolean = false
+        hasExternalAppOnCompanion: Boolean = false,
+        emulatorPackageName: String? = null
     ): Boolean {
         if (dimMode == CompanionGameDimMode.OFF || dimMode == CompanionGameDimMode.RA_TRACKER) {
             return false
@@ -145,7 +162,8 @@ object CompanionDimPolicy {
                 hasActiveSession = hasActiveSession,
                 isAndroidAppSession = isAndroidAppSession,
                 consoleId = consoleId,
-                hasExternalAppOnCompanion = hasExternalAppOnCompanion
+                hasExternalAppOnCompanion = hasExternalAppOnCompanion,
+                emulatorPackageName = emulatorPackageName
             )
         ) {
             return false

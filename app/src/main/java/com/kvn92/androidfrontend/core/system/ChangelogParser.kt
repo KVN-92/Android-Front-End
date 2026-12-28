@@ -323,9 +323,8 @@ object ChangelogParser {
         isFullTab: Boolean,
         historyChipIndex: Int
     ): List<ChangelogScreenshot> {
-        if (!isFullTab) return digest.screenshots
         val hasRollupChip = digest.isPostUpdate && digest.includedVersionCount > 1
-        if (hasRollupChip && historyChipIndex == 0) return digest.screenshots
+        if (historyChipIndex == 0 && (hasRollupChip || !isFullTab)) return digest.screenshots
         val sectionIdx = (if (hasRollupChip) historyChipIndex - 1 else historyChipIndex)
             .coerceIn(0, (digest.historySections.size - 1).coerceAtLeast(0))
         val section = digest.historySections.getOrNull(sectionIdx) ?: return digest.screenshots
@@ -397,7 +396,7 @@ object ChangelogParser {
         return base.trimEnd(',', ';', ':', '-', '—', ' ') + "…"
     }
 
-    private fun pickBalancedHighlights(
+    internal fun pickBalancedHighlights(
         entries: List<ChangelogEntry>,
         maxHighlights: Int
     ): List<ChangelogEntry> {

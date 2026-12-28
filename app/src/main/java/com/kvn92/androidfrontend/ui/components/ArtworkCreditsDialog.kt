@@ -107,11 +107,11 @@ fun ArtworkCreditsDialog(
                 source = "commons.wikimedia.org/wiki/File:Nintendo_Switch_2_in_Handheld_Mode.png"
             ),
             CreditEntry(
-                section = "MONOCHROME HARDWARE BADGES",
+                section = "MONOCHROME HARDWARE BADGES & CONTROLLER VECTORS",
                 title = "RetroArch Assets — XMB Monochrome Icons",
                 creators = "Libretro, Kivutar & community contributors",
                 license = "CC BY 4.0",
-                details = "Crisp white silhouette hardware icons used in Emulator Profiles, Downloads, RomM, and compact headers.",
+                details = "Crisp white silhouette hardware icons used in Emulator Profiles, Downloads, RomM, compact headers, and the etched real-world controller vectors in the Floating Controllers animated background.",
                 source = "github.com/libretro/retroarch-assets"
             ),
             CreditEntry(

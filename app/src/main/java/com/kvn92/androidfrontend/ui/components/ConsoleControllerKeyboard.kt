@@ -177,7 +177,6 @@ fun ConsoleControllerKeyboardPanel(
     var pressedTouchKey by remember { mutableStateOf<PressedTouchKey?>(null) }
 
     LaunchedEffect(state.inputMode, state.singleLine, state.keySet) {
-        keyBounds.clear()
         pressedTouchKey = null
     }
 
@@ -214,7 +213,8 @@ fun ConsoleControllerKeyboardPanel(
     Column(
         modifier = modifier
             .clip(panelShape)
-            .background(panelBg),
+            .background(panelBg)
+            .consoleClickable { /* absorb taps on keyboard panel chrome */ },
         verticalArrangement = Arrangement.spacedBy(0.dp)
     ) {
         Column(
@@ -505,18 +505,20 @@ fun ConsoleControllerKeyboardPanel(
                         .pointerInput(rows.size, state.isOpen, state.inputMode) {
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
+                                down.consume()
                                 val hitDown = findKeyAt(down.position)
                                 if (hitDown != null) {
                                     pressedTouchKey = hitDown
                                     controller.notifyTouchHoverTick()
                                 }
                                 var activeKey = hitDown
-                                var completedCleanly = true
                                 while (true) {
                                     val event = awaitPointerEvent()
-                                    val change = event.changes.firstOrNull() ?: break
+                                    val change = event.changes.firstOrNull { it.id == down.id }
+                                        ?: event.changes.firstOrNull()
+                                        ?: break
+                                    change.consume()
                                     if (!change.pressed) {
-                                        change.consume()
                                         break
                                     }
                                     val hovered = findKeyAt(change.position)
@@ -527,13 +529,10 @@ fun ConsoleControllerKeyboardPanel(
                                             controller.notifyTouchHoverTick()
                                         }
                                     }
-                                    if (change.isConsumed) {
-                                        completedCleanly = false
-                                    }
                                 }
                                 val released = activeKey
                                 pressedTouchKey = null
-                                if (completedCleanly && released != null) {
+                                if (released != null) {
                                     controller.pressKeyAt(released.row, released.col)
                                 }
                             }
@@ -571,6 +570,9 @@ fun ConsoleControllerKeyboardPanel(
                                     }
                                     val shortcutInline = key is ConsoleKeyboardKey.Submit
                                     val isTouchDown = pressedTouchKey?.row == rowIdx && pressedTouchKey?.col == colIdx
+                                    DisposableEffect(rowIdx, colIdx) {
+                                        onDispose { keyBounds.remove(rowIdx to colIdx) }
+                                    }
                                     KeyboardKeycap(
                                         label = if (key is ConsoleKeyboardKey.Submit) state.submitRole.label else key.label,
                                         focused = focusedLeft,
@@ -614,6 +616,9 @@ fun ConsoleControllerKeyboardPanel(
                                     else -> 0.80f
                                 }
                                 val isTouchDown = pressedTouchKey?.row == 0 && pressedTouchKey?.col == colIdx
+                                DisposableEffect(0, colIdx) {
+                                    onDispose { keyBounds.remove(0 to colIdx) }
+                                }
                                 KeyboardKeycap(
                                     label = key.label,
                                     focused = focusedLeft || focusedRight,
@@ -696,6 +701,9 @@ fun ConsoleControllerKeyboardPanel(
                                         else -> null
                                     }
                                     val isTouchDown = pressedTouchKey?.row == rowIdx && pressedTouchKey?.col == colIdx
+                                    DisposableEffect(rowIdx, colIdx) {
+                                        onDispose { keyBounds.remove(rowIdx to colIdx) }
+                                    }
                                     KeyboardKeycap(
                                         label = when (key) {
                                             ConsoleKeyboardKey.Shift -> when (state.shiftMode) {
@@ -787,6 +795,9 @@ fun ConsoleControllerKeyboardPanel(
                                 }
                                 val shortcutInline = key is ConsoleKeyboardKey.Space || key is ConsoleKeyboardKey.Submit
                                 val isTouchDown = pressedTouchKey?.row == 5 && pressedTouchKey?.col == colIdx
+                                DisposableEffect(5, colIdx) {
+                                    onDispose { keyBounds.remove(5 to colIdx) }
+                                }
                                 KeyboardKeycap(
                                     label = label,
                                     focused = focusedLeft || focusedRight,

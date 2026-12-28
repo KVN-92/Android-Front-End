@@ -80,6 +80,7 @@ data class LauncherPreferences(
     val bundleSavesWithBackup: Boolean = true,
     val immersiveModeEnabled: Boolean = true,
     val defaultAppLaunchScreen: AppLaunchScreen = AppLaunchScreen.TOP_PRIMARY,
+    val defaultEmulatorLaunchScreen: AppLaunchScreen = AppLaunchScreen.TOP_PRIMARY,
     val companionGameDimMode: CompanionGameDimMode = CompanionGameDimMode.BLACKOUT,
     val buttonGlyphStyle: ButtonGlyphStyle = ButtonGlyphStyle.AYN,
     val swapFaceButtons: Boolean = false,
@@ -166,6 +167,7 @@ class LauncherPreferencesDataSource(context: Context) {
         val BUNDLE_SAVES_WITH_BACKUP = booleanPreferencesKey("bundle_saves_with_backup")
         val IMMERSIVE_MODE_ENABLED = booleanPreferencesKey("immersive_mode_enabled")
         val DEFAULT_APP_LAUNCH_SCREEN = stringPreferencesKey("default_app_launch_screen")
+        val DEFAULT_EMULATOR_LAUNCH_SCREEN = stringPreferencesKey("default_emulator_launch_screen")
         val COMPANION_GAME_DIM_MODE = stringPreferencesKey("companion_game_dim_mode")
         val BUTTON_GLYPH_STYLE = stringPreferencesKey("button_glyph_style")
         val SWAP_FACE_BUTTONS = booleanPreferencesKey("swap_face_buttons")
@@ -217,6 +219,9 @@ class LauncherPreferencesDataSource(context: Context) {
                 ?: RomDownloadTarget.INTERNAL
             val appScreenName = prefs[Keys.DEFAULT_APP_LAUNCH_SCREEN]
             val parsedAppScreen = AppLaunchScreen.entries.firstOrNull { it.name == appScreenName }
+                ?: AppLaunchScreen.TOP_PRIMARY
+            val emuScreenName = prefs[Keys.DEFAULT_EMULATOR_LAUNCH_SCREEN]
+            val parsedEmuScreen = AppLaunchScreen.entries.firstOrNull { it.name == emuScreenName }
                 ?: AppLaunchScreen.TOP_PRIMARY
             val dimModeName = prefs[Keys.COMPANION_GAME_DIM_MODE]
             val parsedDimMode = CompanionGameDimMode.entries.firstOrNull { it.name == dimModeName }
@@ -279,6 +284,7 @@ class LauncherPreferencesDataSource(context: Context) {
                 bundleSavesWithBackup = prefs[Keys.BUNDLE_SAVES_WITH_BACKUP] ?: true,
                 immersiveModeEnabled = prefs[Keys.IMMERSIVE_MODE_ENABLED] ?: true,
                 defaultAppLaunchScreen = parsedAppScreen,
+                defaultEmulatorLaunchScreen = parsedEmuScreen,
                 companionGameDimMode = parsedDimMode,
                 buttonGlyphStyle = parsedGlyph,
                 swapFaceButtons = prefs[Keys.SWAP_FACE_BUTTONS] ?: false,
@@ -316,6 +322,10 @@ class LauncherPreferencesDataSource(context: Context) {
 
     suspend fun setDefaultAppLaunchScreen(screen: AppLaunchScreen) {
         dataStore.edit { it[Keys.DEFAULT_APP_LAUNCH_SCREEN] = screen.name }
+    }
+
+    suspend fun setDefaultEmulatorLaunchScreen(screen: AppLaunchScreen) {
+        dataStore.edit { it[Keys.DEFAULT_EMULATOR_LAUNCH_SCREEN] = screen.name }
     }
 
     suspend fun setCompanionGameDimMode(mode: CompanionGameDimMode) {

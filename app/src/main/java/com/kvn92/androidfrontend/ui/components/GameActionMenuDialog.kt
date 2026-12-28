@@ -573,9 +573,37 @@ private fun GameTextEditModal(
         },
         accentColor = accentColor,
         onDismiss = onDismiss,
-        maxWidth = 460.dp,
-        headerTrailing = {
-            ControllerGlyph(button = "B", actionLabel = "Cancel", tint = accentColor)
+        maxWidth = 480.dp,
+        footer = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ConsoleModalActionButton(
+                    glyphButton = "X",
+                    label = "Clear",
+                    accentColor = LauncherColors.AccentAmber,
+                    focused = focusedSlot == 1,
+                    onClick = { onSave("") },
+                    modifier = Modifier.weight(1f)
+                )
+                ConsoleModalActionButton(
+                    glyphButton = "B",
+                    label = "Cancel",
+                    accentColor = LauncherColors.TextSecondary,
+                    focused = focusedSlot == 2,
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f)
+                )
+                ConsoleModalActionButton(
+                    glyphButton = "A",
+                    label = "Save",
+                    accentColor = accentColor,
+                    focused = focusedSlot == 3,
+                    onClick = { onSave(displayedDraft) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
         }
     ) {
         ConsoleDarkTextField(
@@ -598,6 +626,7 @@ private fun GameTextEditModal(
             accentColor = accentColor,
             singleLine = !isNotes,
             clearable = !isNotes,
+            leading = { ControllerGlyph(button = "Y", tint = accentColor, scale = 0.80f) },
             controllerFocused = focusedSlot == 0,
             autoOpenOnMount = true,
             openKeyboardPulse = openKeyboardPulse,
@@ -608,41 +637,5 @@ private fun GameTextEditModal(
                 .fillMaxWidth()
                 .then(if (isNotes) Modifier.height(104.dp) else Modifier)
         )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
-        ) {
-            ConsoleActionPillButton(
-                label = "Clear",
-                accentColor = accentColor,
-                onClick = { onSave("") },
-                modifier = if (focusedSlot == 1) {
-                    Modifier.border(2.dp, accentColor, ConsolePlateShapes.Control)
-                } else {
-                    Modifier
-                }
-            )
-            ConsoleActionPillButton(
-                label = "Cancel",
-                accentColor = accentColor,
-                onClick = onDismiss,
-                modifier = if (focusedSlot == 2) {
-                    Modifier.border(2.dp, accentColor, ConsolePlateShapes.Control)
-                } else {
-                    Modifier
-                }
-            )
-            ConsoleActionPillButton(
-                label = "Save",
-                accentColor = accentColor,
-                primary = true,
-                onClick = { onSave(displayedDraft) },
-                modifier = if (focusedSlot == 3) {
-                    Modifier.border(2.dp, accentColor, ConsolePlateShapes.Control)
-                } else {
-                    Modifier
-                }
-            )
-        }
     }
 }

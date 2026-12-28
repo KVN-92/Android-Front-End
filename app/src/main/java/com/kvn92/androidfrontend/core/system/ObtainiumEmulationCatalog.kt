@@ -161,7 +161,8 @@ object ObtainiumPackParser {
         when {
             "azahar" in combined || "citra" in combined || "lime3ds" in combined ||
                 "mandarine" in combined || "3ds" in cats -> matched.add("3ds")
-            "melonds" in combined || "drastic" in combined || "nds" in cats ||
+            "melonds" in combined || "melondualds" in combined || "watermelon" in combined ||
+                "widemelon" in combined || "drastic" in combined || "nds" in cats ||
                 "nintendo ds" in combined -> matched.add("nds")
             "cemu" in combined || "wii u" in combined || "wiiu" in combined -> matched.add("wiiu")
             "dolphin" in combined -> {
@@ -206,7 +207,8 @@ object ObtainiumPackParser {
             "nethersx2" in combined || "aethersx2" in combined || "armsx2" in combined ->
                 EmulatorLaunchMeta.STRATEGY_AETHERSX2
             "ppsspp" in combined -> EmulatorLaunchMeta.STRATEGY_PPSSPP
-            "melonds" in combined -> EmulatorLaunchMeta.STRATEGY_MELONDS
+            "melonds" in combined || "melondualds" in combined || "watermelon" in combined || "widemelon" in combined ->
+                EmulatorLaunchMeta.STRATEGY_MELONDS
             "drastic" in combined -> EmulatorLaunchMeta.STRATEGY_DRASTIC
             "azahar" in combined || "citra" in combined || "lime3ds" in combined || "mandarine" in combined ->
                 EmulatorLaunchMeta.STRATEGY_AZAHAR_CITRA

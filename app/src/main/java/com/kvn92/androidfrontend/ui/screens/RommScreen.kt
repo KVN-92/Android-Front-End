@@ -309,22 +309,6 @@ private fun RommLandingContent(
                 modifier = Modifier.fillMaxSize()
             )
         }
-
-        uiState.activeDownloadItem?.let { activeItem ->
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 10.dp)
-            ) {
-                ActiveRommDownloadBar(
-                    activeItem = activeItem,
-                    activeQueueCount = uiState.activeQueueCount,
-                    accent = activeAccent,
-                    onClick = onOpenDownloads
-                )
-            }
-        }
     }
 }
 
@@ -416,15 +400,6 @@ private fun RommDetailContent(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        uiState.activeDownloadItem?.let { activeItem ->
-            ActiveRommDownloadBar(
-                activeItem = activeItem,
-                activeQueueCount = uiState.activeQueueCount,
-                accent = activeAccent,
-                onClick = onOpenDownloads
-            )
-        }
-
         if (uiState.isBatchMode) {
             val allVisibleSelected = uiState.cloudGames.isNotEmpty() &&
                 uiState.cloudGames.all { it.id in uiState.selectedGameIds }
@@ -665,50 +640,5 @@ private fun RommDetailContent(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun ActiveRommDownloadBar(
-    activeItem: DownloadQueueItem,
-    activeQueueCount: Int,
-    accent: Color,
-    onClick: () -> Unit
-) {
-    val waitingCount = (activeQueueCount - 1).coerceAtLeast(0)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(accent.copy(alpha = 0.14f))
-            .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
-            .consoleClickable(onClick = onClick)
-            .padding(horizontal = 11.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = buildString {
-                append("DL: ${activeItem.title}")
-                if (waitingCount > 0) append(" (+$waitingCount)")
-            },
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-            color = LauncherColors.TextPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(0.45f)
-        )
-        ConsoleSegmentedBar(
-            progress = activeItem.progressFraction.coerceIn(0f, 1f),
-            accentColor = accent,
-            segments = 16,
-            height = 6.dp,
-            modifier = Modifier.weight(0.45f)
-        )
-        Text(
-            text = "${(activeItem.progressFraction * 100).toInt()}%",
-            style = MaterialTheme.typography.labelSmall.copy(fontFamily = CollectorHudMonoFontFamily),
-            color = accent
-        )
     }
 }

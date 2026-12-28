@@ -460,6 +460,13 @@ class AchievementHunterAndObtainiumTest {
             emit()
         }
 
+        override suspend fun setPreferredLaunchScreen(profileId: String, preferredScreen: String?) {
+            items[profileId]?.let { existing ->
+                items[profileId] = existing.copy(preferredLaunchScreen = preferredScreen)
+                emit()
+            }
+        }
+
         override suspend fun upsertAll(profiles: List<EmulatorProfileEntity>) {
             profiles.forEach { items[it.id] = it }
             emit()

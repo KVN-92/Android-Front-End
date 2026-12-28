@@ -5,6 +5,18 @@ import com.kvn92.androidfrontend.core.json.str
 import com.kvn92.androidfrontend.data.local.dao.EmulatorProfileDao
 import com.kvn92.androidfrontend.data.local.entity.EmulatorProfileEntity
 import com.kvn92.androidfrontend.data.model.EmulatorProfile
+import com.kvn92.androidfrontend.data.model.PreferredAppScreen
+
+data class KnownPackageLaunchOverride(
+    val strategy: String,
+    val emulationActivity: String,
+    val supportsRetroAchievements: Boolean = false,
+    val isRaBestForConsole: Boolean = false,
+    val raNote: String? = null,
+    val raRank: Int = 1,
+    val performanceRank: Int = 1,
+    val downloadUrl: String? = null
+)
 
 data class EmulatorLaunchMeta(
     val strategy: String,
@@ -180,10 +192,11 @@ object EmulatorPresetCatalog {
         add(standalone("wiiu_cemu", "wiiu", "Cemu", "info.cemu.cemu", activityName = "info.cemu.cemu.emulation.EmulationActivity", strategy = EmulatorLaunchMeta.STRATEGY_CEMU, supportsRa = false, raRank = 1, perfRank = 1, downloadUrl = "https://github.com/SSimco/Cemu"))
 
         // Nintendo Switch (Obtainium Pack)
-        add(standalone("switch_eden", "switch", "Eden", "dev.eden.eden_emulator", strategy = EmulatorLaunchMeta.STRATEGY_SWITCH, supportsRa = false, raRank = 1, perfRank = 1, downloadUrl = "https://github.com/eden-emulator/Releases"))
-        add(standalone("switch_citron", "switch", "Citron", "org.citron.citron_emu", strategy = EmulatorLaunchMeta.STRATEGY_SWITCH, supportsRa = false, raRank = 2, perfRank = 2, downloadUrl = "https://git.citron-emu.org/Citron/Citron"))
-        add(standalone("switch_kenjinx", "switch", "Kenji-NX", "org.kenjinx.android", strategy = EmulatorLaunchMeta.STRATEGY_SWITCH, supportsRa = false, raRank = 3, perfRank = 3, downloadUrl = "https://github.com/Kenji-NX/Android-Releases"))
-        add(standalone("switch_sudachi", "switch", "Sudachi", "org.sudachi.sudachi_emu", strategy = EmulatorLaunchMeta.STRATEGY_SWITCH, supportsRa = false, raRank = 4, perfRank = 4))
+        add(standalone("switch_eden_duo", "switch", "Eden Duo", "dev.igawa6.edenduo", activityName = "org.yuzu.yuzu_emu.activities.EmulationActivity", strategy = EmulatorLaunchMeta.STRATEGY_SWITCH, supportsRa = false, raRank = 1, perfRank = 1, downloadUrl = "https://github.com/igawa6/eden-duo"))
+        add(standalone("switch_eden", "switch", "Eden", "dev.eden.eden_emulator", strategy = EmulatorLaunchMeta.STRATEGY_SWITCH, supportsRa = false, raRank = 2, perfRank = 2, downloadUrl = "https://github.com/eden-emulator/Releases"))
+        add(standalone("switch_citron", "switch", "Citron", "org.citron.citron_emu", strategy = EmulatorLaunchMeta.STRATEGY_SWITCH, supportsRa = false, raRank = 3, perfRank = 3, downloadUrl = "https://git.citron-emu.org/Citron/Citron"))
+        add(standalone("switch_kenjinx", "switch", "Kenji-NX", "org.kenjinx.android", strategy = EmulatorLaunchMeta.STRATEGY_SWITCH, supportsRa = false, raRank = 4, perfRank = 4, downloadUrl = "https://github.com/Kenji-NX/Android-Releases"))
+        add(standalone("switch_sudachi", "switch", "Sudachi", "org.sudachi.sudachi_emu", strategy = EmulatorLaunchMeta.STRATEGY_SWITCH, supportsRa = false, raRank = 5, perfRank = 5))
 
         // Game Boy & Game Boy Color
         add(standalone("gb_pizzaboy_c", "gb", "Pizza Boy C Pro", "it.dbtecno.pizzaboy", strategy = EmulatorLaunchMeta.STRATEGY_PIZZABOY, supportsRa = false, raRank = 40, perfRank = 6))
@@ -210,17 +223,21 @@ object EmulatorPresetCatalog {
         add(raCore("pokemini", "pokemini", "PokeMini", supportsRa = true, isRaBest = true, raNote = "Supported in RetroArch for Pokémon Mini RA.", raRank = 1, perfRank = 1))
 
         // Nintendo DS / DSi
-        add(standalone("nds_melonds", "nds", "melonDS", "me.magnum.melonds", strategy = EmulatorLaunchMeta.STRATEGY_MELONDS, supportsRa = true, isRaBest = true, raNote = "Standalone melonDS supports RetroAchievements & DSi.", raRank = 2, perfRank = 2, downloadUrl = "https://github.com/rafaelvcaetano/melonDS-android"))
-        add(standalone("nds_melonds_nightly", "nds", "melonDS Nightly", "me.magnum.melonds.nightly", strategy = EmulatorLaunchMeta.STRATEGY_MELONDS, supportsRa = true, raNote = "Nightly Android melonDS build with RA support.", raRank = 3, perfRank = 3, downloadUrl = "https://github.com/rafaelvcaetano/melonDS-android"))
+        add(standalone("nds_watermelonds", "nds", "WatermelonDS", "me.magnum.melondualds", activityName = "me.magnum.melonds.ui.emulator.EmulatorActivity", strategy = EmulatorLaunchMeta.STRATEGY_MELONDS, supportsRa = true, isRaBest = true, raNote = "Best dual-screen DS/DSi emulator with native RetroAchievements support.", raRank = 1, perfRank = 2, downloadUrl = "https://github.com/SapphireRhodonite/WatermelonDS"))
+        add(standalone("nds_watermelonds_nightly", "nds", "WatermelonDS Nightly", "me.magnum.melondualds.nightly", activityName = "me.magnum.melonds.ui.emulator.EmulatorActivity", strategy = EmulatorLaunchMeta.STRATEGY_MELONDS, supportsRa = true, raNote = "Nightly WatermelonDS build with dual-screen & RA support.", raRank = 2, perfRank = 3, downloadUrl = "https://github.com/SapphireRhodonite/WatermelonDS"))
+        add(standalone("nds_watermelonds_play", "nds", "WatermelonDS (Play Store)", "me.magnum.melondualds.playstore", activityName = "me.magnum.melonds.ui.emulator.EmulatorActivity", strategy = EmulatorLaunchMeta.STRATEGY_MELONDS, supportsRa = true, raNote = "Google Play WatermelonDS build with dual-screen & RA support.", raRank = 2, perfRank = 3, downloadUrl = "https://github.com/SapphireRhodonite/WatermelonDS"))
+        add(raCore("nds", "melondsds", "melonDS DS", supportsRa = true, isRaBest = true, raNote = "Preferred DS/DSi RA core (save states disabled for DSi).", raRank = 3, perfRank = 8))
+        add(standalone("nds_melonds", "nds", "melonDS", "me.magnum.melonds", activityName = "me.magnum.melonds.ui.emulator.EmulatorActivity", strategy = EmulatorLaunchMeta.STRATEGY_MELONDS, supportsRa = true, isRaBest = true, raNote = "Standalone melonDS supports RetroAchievements & DSi.", raRank = 4, perfRank = 4, downloadUrl = "https://github.com/rafaelvcaetano/melonDS-android"))
+        add(standalone("nds_melonds_nightly", "nds", "melonDS Nightly", "me.magnum.melonds.nightly", activityName = "me.magnum.melonds.ui.emulator.EmulatorActivity", strategy = EmulatorLaunchMeta.STRATEGY_MELONDS, supportsRa = true, raNote = "Nightly Android melonDS build with RA support.", raRank = 5, perfRank = 5, downloadUrl = "https://github.com/rafaelvcaetano/melonDS-android"))
+        add(raCore("nds", "desmume", "DeSmuME", supportsRa = true, raNote = "Supports RA; WatermelonDS / melonDS DS is preferred.", raRank = 6, perfRank = 12))
         add(standalone("nds_drastic", "nds", "DraStic", "com.dsemu.drastic", strategy = EmulatorLaunchMeta.STRATEGY_DRASTIC, supportsRa = false, raNote = "Fastest DS emulator, but DraStic does not support RA.", raRank = 60, perfRank = 1))
-        add(raCore("nds", "melondsds", "melonDS DS", supportsRa = true, isRaBest = true, raNote = "Preferred DS/DSi RA core (save states disabled for DSi).", raRank = 1, perfRank = 8))
-        add(raCore("nds", "desmume", "DeSmuME", supportsRa = true, raNote = "Supports RA; melonDS DS is preferred.", raRank = 4, perfRank = 12))
 
         // Nintendo 3DS (Obtainium Pack — No RA support yet)
-        add(standalone("3ds_azahar", "3ds", "Azahar", "org.azahar_emu.azahar", strategy = EmulatorLaunchMeta.STRATEGY_AZAHAR_CITRA, supportsRa = false, raNote = "3DS is not yet live for achievements on RetroArch or standalone.", raRank = 1, perfRank = 1, downloadUrl = "https://github.com/azahar-emu/azahar"))
-        add(standalone("3ds_azahar_plus", "3ds", "AzaharPlus", "io.github.azaharplus.android", strategy = EmulatorLaunchMeta.STRATEGY_AZAHAR_CITRA, supportsRa = false, raNote = "3DS is not yet live for achievements.", raRank = 2, perfRank = 2, downloadUrl = "https://github.com/AzaharPlus/AzaharPlus"))
-        add(standalone("3ds_lime3ds", "3ds", "Lime3DS", "io.github.lime3ds.android", strategy = EmulatorLaunchMeta.STRATEGY_AZAHAR_CITRA, supportsRa = false, raRank = 3, perfRank = 3))
-        add(standalone("3ds_citra_mmj", "3ds", "Citra MMJ", "org.citra.emu", strategy = EmulatorLaunchMeta.STRATEGY_AZAHAR_CITRA, supportsRa = false, raRank = 4, perfRank = 4, downloadUrl = "https://github.com/weihuoya/citra"))
+        add(standalone("3ds_azahar_rf", "3ds", "Azahar RF", "io.github.rfandango.azahar", activityName = "org.citra.citra_emu.activities.EmulationActivity", strategy = EmulatorLaunchMeta.STRATEGY_AZAHAR_CITRA, supportsRa = false, raNote = "Top Adreno/dual-screen 3DS build; 3DS has no RetroAchievements support yet.", raRank = 1, perfRank = 1, downloadUrl = "https://github.com/rfandango/azahar-rf"))
+        add(standalone("3ds_azahar", "3ds", "Azahar", "org.azahar_emu.azahar", activityName = "org.citra.citra_emu.activities.EmulationActivity", strategy = EmulatorLaunchMeta.STRATEGY_AZAHAR_CITRA, supportsRa = false, raNote = "3DS is not yet live for achievements on RetroArch or standalone.", raRank = 2, perfRank = 2, downloadUrl = "https://github.com/azahar-emu/azahar"))
+        add(standalone("3ds_azahar_plus", "3ds", "AzaharPlus", "io.github.azaharplus.android", activityName = "org.citra.citra_emu.activities.EmulationActivity", strategy = EmulatorLaunchMeta.STRATEGY_AZAHAR_CITRA, supportsRa = false, raNote = "3DS is not yet live for achievements.", raRank = 3, perfRank = 3, downloadUrl = "https://github.com/AzaharPlus/AzaharPlus"))
+        add(standalone("3ds_lime3ds", "3ds", "Lime3DS", "io.github.lime3ds.android", activityName = "org.citra.citra_emu.activities.EmulationActivity", strategy = EmulatorLaunchMeta.STRATEGY_AZAHAR_CITRA, supportsRa = false, raRank = 4, perfRank = 4))
+        add(standalone("3ds_citra_mmj", "3ds", "Citra MMJ", "org.citra.emu", strategy = EmulatorLaunchMeta.STRATEGY_AZAHAR_CITRA, supportsRa = false, raRank = 5, perfRank = 5, downloadUrl = "https://github.com/weihuoya/citra"))
         add(raCore("3ds", "citra", "Citra (Deprecated)", supportsRa = false, raNote = "Deprecated core; 3DS has no RetroAchievements support yet.", raRank = 50, perfRank = 50))
 
         // ────────────────────── Sega Consoles & Handhelds ──────────────────────
@@ -345,8 +362,9 @@ object EmulatorPresetCatalog {
         add(standalone("windows_gamenative", "windows", "GameNative", "app.gamenative", strategy = EmulatorLaunchMeta.STRATEGY_PC_SHORTCUT, supportsRa = false, raRank = 5, perfRank = 5, downloadUrl = "https://github.com/utkarshdalal/GameNative"))
 
         // Nintendo Switch 2
-        add(standalone("switch2_eden", "switch2", "Eden", "dev.eden.eden_emulator", strategy = EmulatorLaunchMeta.STRATEGY_SWITCH, supportsRa = false, raRank = 1, perfRank = 1))
-        add(standalone("switch2_citron", "switch2", "Citron", "org.citron.citron_emu", strategy = EmulatorLaunchMeta.STRATEGY_SWITCH, supportsRa = false, raRank = 2, perfRank = 2))
+        add(standalone("switch2_eden_duo", "switch2", "Eden Duo", "dev.igawa6.edenduo", activityName = "org.yuzu.yuzu_emu.activities.EmulationActivity", strategy = EmulatorLaunchMeta.STRATEGY_SWITCH, supportsRa = false, raRank = 1, perfRank = 1, downloadUrl = "https://github.com/igawa6/eden-duo"))
+        add(standalone("switch2_eden", "switch2", "Eden", "dev.eden.eden_emulator", strategy = EmulatorLaunchMeta.STRATEGY_SWITCH, supportsRa = false, raRank = 2, perfRank = 2))
+        add(standalone("switch2_citron", "switch2", "Citron", "org.citron.citron_emu", strategy = EmulatorLaunchMeta.STRATEGY_SWITCH, supportsRa = false, raRank = 3, perfRank = 3))
 
         // Microsoft Xbox & Xbox 360
         add(standalone("xbox_xemu", "xbox", "xemu", "app.xemu.android", strategy = EmulatorLaunchMeta.STRATEGY_GENERIC_VIEW, supportsRa = false, raRank = 1, perfRank = 1, downloadUrl = "https://xemu.app/"))
@@ -406,12 +424,84 @@ object EmulatorPresetCatalog {
     fun consoleHasRetroAchievementsSupport(consoleId: String): Boolean =
         consoleId.trim().lowercase().removePrefix("romm_") !in CONSOLES_WITHOUT_RA
 
+    fun inferKnownPackageOverrides(packageName: String): KnownPackageLaunchOverride? {
+        val pkg = packageName.trim().lowercase()
+        return when {
+            pkg.startsWith("me.magnum.melondualds") ||
+                pkg.startsWith("me.magnum.melonds") ||
+                pkg.startsWith("io.github.pruefsumme.widemelon") -> KnownPackageLaunchOverride(
+                strategy = EmulatorLaunchMeta.STRATEGY_MELONDS,
+                emulationActivity = "me.magnum.melonds.ui.emulator.EmulatorActivity",
+                supportsRetroAchievements = true,
+                isRaBestForConsole = true,
+                raNote = "Supports RetroAchievements directly inside WatermelonDS/melonDS.",
+                raRank = 1,
+                performanceRank = 2,
+                downloadUrl = "https://github.com/SapphireRhodonite/WatermelonDS"
+            )
+            pkg.startsWith("io.github.rfandango.azahar") -> KnownPackageLaunchOverride(
+                strategy = EmulatorLaunchMeta.STRATEGY_AZAHAR_CITRA,
+                emulationActivity = "org.citra.citra_emu.activities.EmulationActivity",
+                supportsRetroAchievements = false,
+                isRaBestForConsole = false,
+                raRank = 1,
+                performanceRank = 1,
+                downloadUrl = "https://github.com/rfandango/azahar-rf"
+            )
+            pkg.startsWith("org.azahar_emu.azahar") ||
+                pkg.startsWith("io.github.azaharplus") ||
+                pkg.startsWith("org.lime3ds") -> KnownPackageLaunchOverride(
+                strategy = EmulatorLaunchMeta.STRATEGY_AZAHAR_CITRA,
+                emulationActivity = "org.citra.citra_emu.activities.EmulationActivity",
+                supportsRetroAchievements = false,
+                isRaBestForConsole = false,
+                raRank = 2,
+                performanceRank = 2
+            )
+            pkg.startsWith("dev.igawa6.edenduo") -> KnownPackageLaunchOverride(
+                strategy = EmulatorLaunchMeta.STRATEGY_SWITCH,
+                emulationActivity = "org.yuzu.yuzu_emu.activities.EmulationActivity",
+                supportsRetroAchievements = false,
+                isRaBestForConsole = false,
+                raRank = 1,
+                performanceRank = 1,
+                downloadUrl = "https://github.com/igawa6/eden-duo"
+            )
+            pkg.startsWith("dev.eden.eden_emulator") ||
+                pkg.startsWith("org.citron.citron_emu") ||
+                pkg.startsWith("org.sudachi.sudachi_emu") -> KnownPackageLaunchOverride(
+                strategy = EmulatorLaunchMeta.STRATEGY_SWITCH,
+                emulationActivity = "org.yuzu.yuzu_emu.activities.EmulationActivity",
+                supportsRetroAchievements = false,
+                isRaBestForConsole = false,
+                raRank = 2,
+                performanceRank = 2
+            )
+            else -> null
+        }
+    }
+
     fun metadataForProfile(
         profile: EmulatorProfile,
         obtainiumEntriesByPackage: Map<String, ObtainiumPackEntry> = emptyMap()
     ): EmulatorCatalogMetadata {
+        val knownOverride = if (!isRetroArchProfile(profile)) {
+            inferKnownPackageOverrides(profile.packageName)
+        } else {
+            null
+        }
         val base = metadataByProfileId[profile.id]
             ?: (if (!isRetroArchProfile(profile)) metadataByPackageLower[profile.packageName.lowercase()] else null)
+            ?: knownOverride?.let {
+                EmulatorCatalogMetadata(
+                    supportsRetroAchievements = it.supportsRetroAchievements,
+                    isRaBestForConsole = it.isRaBestForConsole,
+                    raNote = it.raNote,
+                    raRank = it.raRank,
+                    performanceRank = it.performanceRank,
+                    downloadUrl = it.downloadUrl
+                )
+            }
             ?: EmulatorCatalogMetadata(
                 supportsRetroAchievements = false,
                 raRank = if (profile.isCustom) 5 else 80,
@@ -574,7 +664,9 @@ object EmulatorPresetCatalog {
                     ?: rankedForMode.first().id
             }
 
+            val existingById = existing.associateBy { it.id }
             for (preset in presets) {
+                val existingRow = existingById[preset.id]
                 merged.add(
                     EmulatorProfileEntity(
                         id = preset.id,
@@ -585,7 +677,8 @@ object EmulatorPresetCatalog {
                         launchAction = preset.launchAction,
                         extraArgsJson = preset.extraArgsJson,
                         isDefault = preset.id == chosenDefaultId,
-                        isCustom = false
+                        isCustom = false,
+                        preferredLaunchScreen = existingRow?.preferredLaunchScreen
                     )
                 )
             }
@@ -629,7 +722,8 @@ object EmulatorPresetCatalog {
                     launchAction = it.launchAction,
                     extraArgsJson = it.extraArgsJson,
                     isDefault = it.isDefault,
-                    isCustom = it.isCustom
+                    isCustom = it.isCustom,
+                    preferredScreen = PreferredAppScreen.fromStored(it.preferredLaunchScreen)
                 )
             }
             val nonCustom = models.filter { !it.isCustom }

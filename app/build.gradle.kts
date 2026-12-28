@@ -126,7 +126,7 @@ android {
                 val headerRegex = Regex("""^##\s+\[([^]]+)]""")
                 val imgRegex = Regex("""!\[[^\]]*]\((docs/changelog/[^)\s]+)""")
 
-                var sawFirstReleased = false
+                var releasedSectionCount = 0
                 var capture = false
                 val referencedPaths = linkedSetOf<String>()
                 for (line in lines) {
@@ -136,8 +136,8 @@ android {
                         val currentTag = headerMatch.groupValues[1]
                         if (currentTag.equals("Unreleased", ignoreCase = true)) {
                             capture = true
-                        } else if (!sawFirstReleased) {
-                            sawFirstReleased = true
+                        } else if (releasedSectionCount < 5) {
+                            releasedSectionCount += 1
                             capture = true
                         } else {
                             capture = false

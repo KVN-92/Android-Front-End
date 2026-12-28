@@ -2,6 +2,26 @@
 
 ## [Unreleased]
 
+## [v0.1.0-alpha.42] - 2026-12-27
+
+### Added
+- **Per-app & per-emulator Screen Launch Routing:** Added **Default Game / Emulator Screen** and the full-screen **Screen Launch Routing** manager under **Settings → Appearance → Display** (2 tabs: **Android Apps** | **Emulators & Cores** via `LB`/`RB`, filters via `LT`/`RT`, search via `Y`, 3-state `Default` / `Top` / `Bottom` overrides) plus a quick **`X` Screen** toggle badge directly inside **Settings → Emulators**. When a game launches on the Bottom Screen, the launcher remains interactive on Top.
+  ![Per-app and per-emulator Screen Launch Routing manager](docs/changelog/feature-screen-launch-routing.webp)
+- **Top-edge electric-cyan download light bar:** Replaced the bulky RomM download bar with an ultra-thin `#22D3EE` beam anchored flush along the very top edge (`y = 0`) across every page except **Downloads**, tracking ROM downloads, app updates, and the artwork scrape queue per item with a white-hot leading tip spark and an emerald-white top-right corner flare that fades smoothly at 100%.
+  ![Flush top-edge electric-cyan download light beam with tip spark and emerald completion flare](docs/changelog/feature-top-download-beam.webp)
+- **WatermelonDS, Azahar RF & Eden Duo presets:** Added **WatermelonDS** (`me.magnum.melondualds`, `#1` DS with RetroAchievements enabled), **Azahar RF** (`io.github.rfandango.azahar`, `#1` 3DS), and **Eden Duo** (`dev.igawa6.edenduo`, `#1` Switch & Switch 2), with automatic detection for dual-screen emulator sessions and auto-healing of custom launcher-menu aliases (`RomListActivity` / `DefaultIcon` / `MainActivity`).
+
+### Changed
+- **Sculpted OLED Glass popups & direct `A`/`X`/`Y`/`B` shortcuts:** Redesigned all 7 centered popups (**Pre-Launch RA Warning**, **Launch Error**, **Multi-Disc Picker**, **Folder Reset**, **New/Manage Collection**, **Game Text Edit**, and **Search Overlay**) with `#05070C` OLED Glass styling, glowing top hairlines, blurred backdrops, mini game box-art header thumbnails, and physical button-glyph action plates (`A`/`X`/`Y`/`B` execute immediately without D-pad scrolling).
+  ![Sculpted OLED Glass launch warning popup with box art and direct A/X/Y/B controller-glyph plates](docs/changelog/feature-oled-launch-popup.webp)
+- **Smaller real-world Floating Controllers:** Replaced hand-approximated shapes with 11 real monochrome silhouettes from `libretro/retroarch-assets` (**DualSense**, **DualShock**, **Xbox Series**, **Duke**, **Xbox 360**, **SNES**, **N64**, **GameCube**, **Genesis**, **Saturn**, **Dreamcast**), rendered as crisp etched vector line-art with soft inner tint and scaled ~42% smaller (`~41–48dp`) across open OLED pitch black. Attributed under **Settings → System → Credits**.
+  ![11 smaller real-world etched Libretro controller silhouettes drifting across OLED black](docs/changelog/feature-refined-controllers-bg.webp)
+- **Zoomed-out, easier-to-navigate Changelog:** Replaced the tall vertical feed with a slim 1-row top header (`[LT] version [RT]` now works on **both** `Summary` and `Full Notes`, compact stat badges, `[LB] Summary | Full Notes [RB]`, `[B] Close`), a **3-column Summary grid** and **2-column Full Notes grid** fitting 6–8 cards at once, full 2D D-pad focus with `A`/`X` screenshot zoom lightbox, and bundled illustrations for the latest 5 releases.
+
+### Fixed
+- **Keyboard touch input:** Removed premature `keyBounds.clear()` calls on mode/keyset updates, absorbed chrome taps on the keyboard root panel, stopped aborting drags on consumed child events, and added per-key disposal cleanup so touch typing works reliably across all keyboard layouts.
+- **WatermelonDS direct ROM launching:** Launches DS ROMs straight into `me.magnum.melonds.ui.emulator.EmulatorActivity` using `${applicationId}.LAUNCH_ROM` with read-granted content URI instead of falling back to the emulator menu screen.
+
 ## [v0.1.0-alpha.41] - 2026-12-27
 
 ### Added

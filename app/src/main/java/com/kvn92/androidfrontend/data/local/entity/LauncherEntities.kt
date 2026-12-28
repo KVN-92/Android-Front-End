@@ -96,7 +96,8 @@ data class EmulatorProfileEntity(
     val launchAction: String = "android.intent.action.VIEW",
     val extraArgsJson: String = "{}",
     val isDefault: Boolean = false,
-    val isCustom: Boolean = false
+    val isCustom: Boolean = false,
+    val preferredLaunchScreen: String? = null
 )
 
 @Entity(tableName = "app_shortcuts")
@@ -277,7 +278,8 @@ fun EmulatorProfileEntity.toModel(): EmulatorProfile = EmulatorProfile(
     launchAction = launchAction,
     extraArgsJson = extraArgsJson,
     isDefault = isDefault,
-    isCustom = isCustom
+    isCustom = isCustom,
+    preferredScreen = com.kvn92.androidfrontend.data.model.PreferredAppScreen.fromStored(preferredLaunchScreen)
 )
 
 fun EmulatorProfile.toEntity(): EmulatorProfileEntity = EmulatorProfileEntity(
@@ -289,7 +291,12 @@ fun EmulatorProfile.toEntity(): EmulatorProfileEntity = EmulatorProfileEntity(
     launchAction = launchAction,
     extraArgsJson = extraArgsJson,
     isDefault = isDefault,
-    isCustom = isCustom
+    isCustom = isCustom,
+    preferredLaunchScreen = if (preferredScreen == com.kvn92.androidfrontend.data.model.PreferredAppScreen.DEFAULT) {
+        null
+    } else {
+        preferredScreen.name
+    }
 )
 
 fun AppShortcutEntity.toModel(): AppShortcut = AppShortcut(

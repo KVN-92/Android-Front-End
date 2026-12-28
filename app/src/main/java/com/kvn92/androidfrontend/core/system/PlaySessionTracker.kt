@@ -19,6 +19,7 @@ data class ActivePlaySession(
     val raGameId: String? = null,
     val guideUri: String? = null,
     val emulatorLabel: String? = null,
+    val emulatorPackageName: String? = null,
     val launchedOnBottomScreen: Boolean = false
 )
 
@@ -68,7 +69,12 @@ class PlaySessionTracker(
         gameDao.recordLaunched(gameId, now)
     }
 
-    suspend fun onGameLaunched(game: GameItem, emulatorLabel: String? = null) {
+    suspend fun onGameLaunched(
+        game: GameItem,
+        emulatorLabel: String? = null,
+        emulatorPackageName: String? = null,
+        launchedOnBottomScreen: Boolean = false
+    ) {
         val now = clockMs()
         val session = ActivePlaySession(
             gameId = game.id,
@@ -78,7 +84,9 @@ class PlaySessionTracker(
             artUrl = game.boxArtUrl ?: game.heroArtUrl,
             raGameId = game.raGameIdOverride,
             guideUri = game.guideUriOverride,
-            emulatorLabel = emulatorLabel
+            emulatorLabel = emulatorLabel,
+            emulatorPackageName = emulatorPackageName,
+            launchedOnBottomScreen = launchedOnBottomScreen
         )
         mutex.withLock {
             _activeSession.value = session

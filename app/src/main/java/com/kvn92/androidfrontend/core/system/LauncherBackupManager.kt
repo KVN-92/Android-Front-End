@@ -60,6 +60,7 @@ data class BackupPreferencesSnapshot(
     val immersiveModeEnabled: Boolean = true,
     val romDownloadTarget: String = RomDownloadTarget.INTERNAL.name,
     val defaultAppLaunchScreen: String = AppLaunchScreen.TOP_PRIMARY.name,
+    val defaultEmulatorLaunchScreen: String = AppLaunchScreen.TOP_PRIMARY.name,
     val companionGameDimMode: String = CompanionGameDimMode.BLACKOUT.name,
     val buttonGlyphStyle: String = ButtonGlyphStyle.AYN.name,
     val swapFaceButtons: Boolean = false,
@@ -190,6 +191,7 @@ object LauncherBackupCodec {
                 "immersiveModeEnabled" to payload.preferences.immersiveModeEnabled,
                 "romDownloadTarget" to payload.preferences.romDownloadTarget,
                 "defaultAppLaunchScreen" to payload.preferences.defaultAppLaunchScreen,
+                "defaultEmulatorLaunchScreen" to payload.preferences.defaultEmulatorLaunchScreen,
                 "companionGameDimMode" to payload.preferences.companionGameDimMode,
                 "buttonGlyphStyle" to payload.preferences.buttonGlyphStyle,
                 "swapFaceButtons" to payload.preferences.swapFaceButtons,
@@ -303,6 +305,7 @@ object LauncherBackupCodec {
             immersiveModeEnabled = prefsObj.boolVal("immersiveModeEnabled") ?: true,
             romDownloadTarget = prefsObj.str("romDownloadTarget") ?: RomDownloadTarget.INTERNAL.name,
             defaultAppLaunchScreen = prefsObj.str("defaultAppLaunchScreen") ?: AppLaunchScreen.TOP_PRIMARY.name,
+            defaultEmulatorLaunchScreen = prefsObj.str("defaultEmulatorLaunchScreen") ?: AppLaunchScreen.TOP_PRIMARY.name,
             companionGameDimMode = prefsObj.str("companionGameDimMode") ?: CompanionGameDimMode.BLACKOUT.name,
             buttonGlyphStyle = ButtonGlyphStyle.entries.firstOrNull { it.name == prefsObj.str("buttonGlyphStyle") }?.name
                 ?: ButtonGlyphStyle.AYN.name,
@@ -517,6 +520,10 @@ class LauncherBackupManager(
                     it.name == payload.preferences.defaultAppLaunchScreen
                 } ?: existingPrefs.defaultAppLaunchScreen
                 preferencesDataSource.setDefaultAppLaunchScreen(restoredAppLaunchScreen)
+                val restoredEmuLaunchScreen = AppLaunchScreen.entries.firstOrNull {
+                    it.name == payload.preferences.defaultEmulatorLaunchScreen
+                } ?: existingPrefs.defaultEmulatorLaunchScreen
+                preferencesDataSource.setDefaultEmulatorLaunchScreen(restoredEmuLaunchScreen)
                 val restoredDimMode = CompanionGameDimMode.entries.firstOrNull {
                     it.name == payload.preferences.companionGameDimMode
                 } ?: existingPrefs.companionGameDimMode
@@ -749,6 +756,7 @@ class LauncherBackupManager(
                 immersiveModeEnabled = prefs.immersiveModeEnabled,
                 romDownloadTarget = prefs.romDownloadTarget.name,
                 defaultAppLaunchScreen = prefs.defaultAppLaunchScreen.name,
+                defaultEmulatorLaunchScreen = prefs.defaultEmulatorLaunchScreen.name,
                 companionGameDimMode = prefs.companionGameDimMode.name,
                 buttonGlyphStyle = prefs.buttonGlyphStyle.name,
                 swapFaceButtons = prefs.swapFaceButtons,

@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -272,7 +273,7 @@ fun AnimatedBackgroundLayer(
         remember { mutableFloatStateOf(0.35f) }
     }
 
-    val controllerSim = remember { FloatingControllerSimulation(count = 10) }
+    val controllerSim = remember { FloatingControllerSimulation(count = FloatingControllerVectors.COUNT) }
     var simFrameNanos by remember { mutableLongStateOf(0L) }
     val simBounds = remember { FloatArray(2) }
     LaunchedEffect(shouldAnimate, isPhysicsControllers, density) {
@@ -531,22 +532,30 @@ fun AnimatedBackgroundLayer(
                 for (i in bodies.indices) {
                     val body = bodies[i]
                     val color = if (body.isPrimaryColor) primaryColor else secondaryColor
-                    // Stronger contrast than Floating Geometry so silhouettes pop cleanly on OLED black.
-                    val strokeAlpha = ((0.20f + 0.16f * body.depth) * safeScale).coerceIn(0.14f, 0.42f)
-                    val fillAlpha = ((0.045f + 0.045f * body.depth) * safeScale).coerceIn(0.02f, 0.12f)
-                    val strokeWidthPx = (1.15f + 0.55f * body.depth).dp.toPx()
+                    val fillAlpha = ((0.06f + 0.05f * body.depth) * safeScale).coerceIn(0.03f, 0.14f)
+                    val strokeAlpha = ((0.22f + 0.18f * body.depth) * safeScale).coerceIn(0.16f, 0.46f)
+                    val strokeWidthPx = (0.95f + 0.35f * body.depth).dp.toPx()
+                    val safeWidth = body.widthPx.coerceAtLeast(1f)
+                    val vectorPath = FloatingControllerVectors.pathForKind(body.kind)
                     rotate(degrees = body.angleDeg, pivot = Offset(body.x, body.y)) {
-                        drawFloatingController(
-                            kind = body.kind,
-                            cx = body.x,
-                            cy = body.y,
-                            width = body.widthPx,
-                            strokeColor = color.copy(alpha = strokeAlpha),
-                            fillColor = color.copy(alpha = fillAlpha),
-                            detailColor = color.copy(alpha = (strokeAlpha * 0.78f).coerceIn(0.10f, 0.36f)),
-                            strokeWidth = strokeWidthPx,
-                            path = reusablePath
-                        )
+                        withTransform({
+                            translate(left = body.x, top = body.y)
+                            scale(scaleX = safeWidth, scaleY = safeWidth, pivot = Offset.Zero)
+                        }) {
+                            drawPath(
+                                path = vectorPath,
+                                color = color.copy(alpha = fillAlpha)
+                            )
+                            drawPath(
+                                path = vectorPath,
+                                color = color.copy(alpha = strokeAlpha),
+                                style = Stroke(
+                                    width = strokeWidthPx / safeWidth,
+                                    cap = StrokeCap.Round,
+                                    join = StrokeJoin.Round
+                                )
+                            )
+                        }
                     }
                 }
             }
@@ -631,236 +640,6 @@ fun AnimatedBackgroundLayer(
     }
 }
 
-/**
- * Draws one of 8 iconic retro & modern controllers in crisp vector line-art with a whisper-soft
- * fill tint, reusing a caller-owned [Path] for zero per-frame allocations at 60fps.
- *
- * 0: PlayStation DualShock
- * 1: PlayStation DualSense
- * 2: Xbox Series
- * 3: Original Xbox Duke
- * 4: Nintendo SNES
- * 5: Nintendo N64 (3-prong trident)
- * 6: Sega Genesis 6-button
- * 7: Sega Dreamcast
- */
-private fun DrawScope.drawFloatingController(
-    kind: Int,
-    cx: Float,
-    cy: Float,
-    width: Float,
-    strokeColor: Color,
-    fillColor: Color,
-    detailColor: Color,
-    strokeWidth: Float,
-    path: Path
-) {
-    val hw = width * 0.5f
-    val hh = width * 0.30f
-    val bodyStroke = Stroke(width = strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
-    val detailStroke = Stroke(width = strokeWidth * 0.72f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-
-    fun drawDPad(dx: Float, dy: Float, arm: Float) {
-        val bar = arm * 0.38f
-        drawLine(detailColor, Offset(dx - arm, dy), Offset(dx + arm, dy), strokeWidth = bar, cap = StrokeCap.Butt)
-        drawLine(detailColor, Offset(dx, dy - arm), Offset(dx, dy + arm), strokeWidth = bar, cap = StrokeCap.Butt)
-    }
-
-    fun drawStick(sx: Float, sy: Float, r: Float) {
-        drawCircle(detailColor, radius = r, center = Offset(sx, sy), style = detailStroke)
-        drawCircle(detailColor.copy(alpha = detailColor.alpha * 0.55f), radius = r * 0.48f, center = Offset(sx, sy))
-    }
-
-    fun drawDiamondButtons(bx: Float, by: Float, spread: Float, btnR: Float) {
-        drawCircle(detailColor, btnR, Offset(bx, by - spread), style = detailStroke)
-        drawCircle(detailColor, btnR, Offset(bx + spread, by), style = detailStroke)
-        drawCircle(detailColor, btnR, Offset(bx, by + spread), style = detailStroke)
-        drawCircle(detailColor, btnR, Offset(bx - spread, by), style = detailStroke)
-    }
-
-    fun drawPathBody() {
-        drawPath(path = path, color = fillColor)
-        drawPath(path = path, color = strokeColor, style = bodyStroke)
-    }
-
-    path.reset()
-    when (kind) {
-        0 -> { // PlayStation DualShock
-            path.moveTo(cx - hw * 0.62f, cy - hh * 0.68f)
-            path.lineTo(cx + hw * 0.62f, cy - hh * 0.68f)
-            path.cubicTo(cx + hw * 0.96f, cy - hh * 0.62f, cx + hw * 1.06f, cy + hh * 0.25f, cx + hw * 0.92f, cy + hh * 0.92f)
-            path.cubicTo(cx + hw * 0.80f, cy + hh * 1.18f, cx + hw * 0.56f, cy + hh * 1.02f, cx + hw * 0.42f, cy + hh * 0.52f)
-            path.lineTo(cx - hw * 0.42f, cy + hh * 0.52f)
-            path.cubicTo(cx - hw * 0.56f, cy + hh * 1.02f, cx - hw * 0.80f, cy + hh * 1.18f, cx - hw * 0.92f, cy + hh * 0.92f)
-            path.cubicTo(cx - hw * 1.06f, cy + hh * 0.25f, cx - hw * 0.96f, cy - hh * 0.62f, cx - hw * 0.62f, cy - hh * 0.68f)
-            path.close()
-            drawPathBody()
-            drawDPad(cx - hw * 0.56f, cy - hh * 0.14f, width * 0.085f)
-            drawDiamondButtons(cx + hw * 0.56f, cy - hh * 0.14f, width * 0.075f, width * 0.028f)
-            drawStick(cx - hw * 0.25f, cy + hh * 0.30f, width * 0.068f)
-            drawStick(cx + hw * 0.25f, cy + hh * 0.30f, width * 0.068f)
-            drawRect(detailColor, Offset(cx - width * 0.07f, cy - hh * 0.12f), Size(width * 0.045f, width * 0.018f), style = detailStroke)
-            drawRect(detailColor, Offset(cx + width * 0.025f, cy - hh * 0.12f), Size(width * 0.045f, width * 0.018f), style = detailStroke)
-        }
-        1 -> { // PlayStation DualSense
-            path.moveTo(cx - hw * 0.55f, cy - hh * 0.72f)
-            path.lineTo(cx + hw * 0.55f, cy - hh * 0.72f)
-            path.cubicTo(cx + hw * 0.92f, cy - hh * 0.68f, cx + hw * 1.08f, cy + hh * 0.32f, cx + hw * 0.88f, cy + hh * 1.02f)
-            path.cubicTo(cx + hw * 0.76f, cy + hh * 1.24f, cx + hw * 0.52f, cy + hh * 0.96f, cx + hw * 0.44f, cy + hh * 0.46f)
-            path.cubicTo(cx + hw * 0.28f, cy + hh * 0.30f, cx - hw * 0.28f, cy + hh * 0.30f, cx - hw * 0.44f, cy + hh * 0.46f)
-            path.cubicTo(cx - hw * 0.52f, cy + hh * 0.96f, cx - hw * 0.76f, cy + hh * 1.24f, cx - hw * 0.88f, cy + hh * 1.02f)
-            path.cubicTo(cx - hw * 1.08f, cy + hh * 0.32f, cx - hw * 0.92f, cy - hh * 0.68f, cx - hw * 0.55f, cy - hh * 0.72f)
-            path.close()
-            drawPathBody()
-            // Sculpted touchpad trapezoid
-            drawRoundRect(
-                color = detailColor,
-                topLeft = Offset(cx - hw * 0.30f, cy - hh * 0.64f),
-                size = Size(hw * 0.60f, hh * 0.54f),
-                cornerRadius = CornerRadius(width * 0.03f),
-                style = detailStroke
-            )
-            drawDPad(cx - hw * 0.58f, cy - hh * 0.14f, width * 0.075f)
-            drawDiamondButtons(cx + hw * 0.58f, cy - hh * 0.14f, width * 0.072f, width * 0.026f)
-            drawStick(cx - hw * 0.24f, cy + hh * 0.26f, width * 0.068f)
-            drawStick(cx + hw * 0.24f, cy + hh * 0.26f, width * 0.068f)
-        }
-        2 -> { // Xbox Series
-            path.moveTo(cx - hw * 0.42f, cy - hh * 0.74f)
-            path.cubicTo(cx - hw * 0.18f, cy - hh * 0.84f, cx + hw * 0.18f, cy - hh * 0.84f, cx + hw * 0.42f, cy - hh * 0.74f)
-            path.cubicTo(cx + hw * 0.88f, cy - hh * 0.66f, cx + hw * 1.06f, cy + hh * 0.22f, cx + hw * 0.90f, cy + hh * 0.98f)
-            path.cubicTo(cx + hw * 0.78f, cy + hh * 1.20f, cx + hw * 0.52f, cy + hh * 0.96f, cx + hw * 0.42f, cy + hh * 0.58f)
-            path.cubicTo(cx + hw * 0.20f, cy + hh * 0.42f, cx - hw * 0.20f, cy + hh * 0.42f, cx - hw * 0.42f, cy + hh * 0.58f)
-            path.cubicTo(cx - hw * 0.52f, cy + hh * 0.96f, cx - hw * 0.78f, cy + hh * 1.20f, cx - hw * 0.90f, cy + hh * 0.98f)
-            path.cubicTo(cx - hw * 1.06f, cy + hh * 0.22f, cx - hw * 0.88f, cy - hh * 0.66f, cx - hw * 0.42f, cy - hh * 0.74f)
-            path.close()
-            drawPathBody()
-            // Glowing Xbox guide emblem
-            drawCircle(detailColor, width * 0.052f, Offset(cx, cy - hh * 0.44f), style = detailStroke)
-            // Asymmetric sticks & D-pad
-            drawStick(cx - hw * 0.50f, cy - hh * 0.16f, width * 0.072f)
-            drawDPad(cx - hw * 0.26f, cy + hh * 0.26f, width * 0.068f)
-            drawStick(cx + hw * 0.26f, cy + hh * 0.24f, width * 0.072f)
-            drawDiamondButtons(cx + hw * 0.54f, cy - hh * 0.18f, width * 0.072f, width * 0.026f)
-        }
-        3 -> { // Original Xbox Duke
-            path.moveTo(cx - hw * 0.46f, cy - hh * 0.88f)
-            path.cubicTo(cx - hw * 0.16f, cy - hh * 1.00f, cx + hw * 0.16f, cy - hh * 1.00f, cx + hw * 0.46f, cy - hh * 0.88f)
-            path.cubicTo(cx + hw * 0.98f, cy - hh * 0.76f, cx + hw * 1.12f, cy + hh * 0.22f, cx + hw * 0.92f, cy + hh * 0.96f)
-            path.cubicTo(cx + hw * 0.76f, cy + hh * 1.24f, cx + hw * 0.46f, cy + hh * 0.98f, cx + hw * 0.34f, cy + hh * 0.64f)
-            path.cubicTo(cx + hw * 0.12f, cy + hh * 0.74f, cx - hw * 0.12f, cy + hh * 0.74f, cx - hw * 0.34f, cy + hh * 0.64f)
-            path.cubicTo(cx - hw * 0.46f, cy + hh * 0.98f, cx - hw * 0.76f, cy + hh * 1.24f, cx - hw * 0.92f, cy + hh * 0.96f)
-            path.cubicTo(cx - hw * 1.12f, cy + hh * 0.22f, cx - hw * 0.98f, cy - hh * 0.76f, cx - hw * 0.46f, cy - hh * 0.88f)
-            path.close()
-            drawPathBody()
-            // Iconic oversized center Xbox jewel
-            drawOval(detailColor, Offset(cx - width * 0.088f, cy - hh * 0.56f), Size(width * 0.176f, hh * 0.72f), style = detailStroke)
-            drawStick(cx - hw * 0.54f, cy - hh * 0.18f, width * 0.070f)
-            drawDPad(cx - hw * 0.30f, cy + hh * 0.34f, width * 0.068f)
-            drawStick(cx + hw * 0.30f, cy + hh * 0.32f, width * 0.070f)
-            drawDiamondButtons(cx + hw * 0.56f, cy - hh * 0.16f, width * 0.072f, width * 0.025f)
-        }
-        4 -> { // Nintendo SNES dogbone
-            val pillR = hh * 0.72f
-            drawRoundRect(
-                color = fillColor,
-                topLeft = Offset(cx - hw * 0.96f, cy - hh * 0.66f),
-                size = Size(hw * 1.92f, hh * 1.32f),
-                cornerRadius = CornerRadius(pillR, pillR)
-            )
-            drawRoundRect(
-                color = strokeColor,
-                topLeft = Offset(cx - hw * 0.96f, cy - hh * 0.66f),
-                size = Size(hw * 1.92f, hh * 1.32f),
-                cornerRadius = CornerRadius(pillR, pillR),
-                style = bodyStroke
-            )
-            drawDPad(cx - hw * 0.54f, cy, width * 0.095f)
-            drawCircle(detailColor, width * 0.145f, Offset(cx + hw * 0.54f, cy), style = detailStroke)
-            drawDiamondButtons(cx + hw * 0.54f, cy, width * 0.078f, width * 0.029f)
-            // Angled Select / Start pills
-            rotate(-24f, pivot = Offset(cx - width * 0.065f, cy + hh * 0.06f)) {
-                drawLine(detailColor, Offset(cx - width * 0.105f, cy + hh * 0.06f), Offset(cx - width * 0.025f, cy + hh * 0.06f), strokeWidth * 1.15f, StrokeCap.Round)
-            }
-            rotate(-24f, pivot = Offset(cx + width * 0.055f, cy + hh * 0.06f)) {
-                drawLine(detailColor, Offset(cx + width * 0.015f, cy + hh * 0.06f), Offset(cx + width * 0.095f, cy + hh * 0.06f), strokeWidth * 1.15f, StrokeCap.Round)
-            }
-        }
-        5 -> { // Nintendo N64 3-prong trident
-            path.moveTo(cx - hw * 0.60f, cy - hh * 0.80f)
-            path.lineTo(cx + hw * 0.60f, cy - hh * 0.80f)
-            path.cubicTo(cx + hw * 0.96f, cy - hh * 0.70f, cx + hw * 1.06f, cy + hh * 0.34f, cx + hw * 0.82f, cy + hh * 1.06f)
-            path.cubicTo(cx + hw * 0.66f, cy + hh * 1.24f, cx + hw * 0.44f, cy + hh * 0.78f, cx + hw * 0.34f, cy + hh * 0.24f)
-            path.lineTo(cx + hw * 0.18f, cy + hh * 0.24f)
-            path.lineTo(cx + hw * 0.13f, cy + hh * 1.14f)
-            path.cubicTo(cx + hw * 0.10f, cy + hh * 1.36f, cx - hw * 0.10f, cy + hh * 1.36f, cx - hw * 0.13f, cy + hh * 1.14f)
-            path.lineTo(cx - hw * 0.18f, cy + hh * 0.24f)
-            path.lineTo(cx - hw * 0.34f, cy + hh * 0.24f)
-            path.cubicTo(cx - hw * 0.44f, cy + hh * 0.78f, cx - hw * 0.66f, cy + hh * 1.24f, cx - hw * 0.82f, cy + hh * 1.06f)
-            path.cubicTo(cx - hw * 1.06f, cy + hh * 0.34f, cx - hw * 0.96f, cy - hh * 0.70f, cx - hw * 0.60f, cy - hh * 0.80f)
-            path.close()
-            drawPathBody()
-            drawDPad(cx - hw * 0.56f, cy - hh * 0.18f, width * 0.082f)
-            drawStick(cx, cy + hh * 0.14f, width * 0.070f)
-            drawCircle(detailColor, width * 0.036f, Offset(cx, cy - hh * 0.36f), style = detailStroke) // Start
-            // C-button cluster + A/B
-            drawDiamondButtons(cx + hw * 0.60f, cy - hh * 0.30f, width * 0.056f, width * 0.020f)
-            drawCircle(detailColor, width * 0.034f, Offset(cx + hw * 0.44f, cy + hh * 0.12f), style = detailStroke)
-            drawCircle(detailColor, width * 0.034f, Offset(cx + hw * 0.56f, cy - hh * 0.02f), style = detailStroke)
-        }
-        6 -> { // Sega Genesis 6-button
-            path.moveTo(cx - hw * 0.54f, cy - hh * 0.72f)
-            path.cubicTo(cx - hw * 0.18f, cy - hh * 0.88f, cx + hw * 0.18f, cy - hh * 0.88f, cx + hw * 0.54f, cy - hh * 0.72f)
-            path.cubicTo(cx + hw * 0.98f, cy - hh * 0.56f, cx + hw * 1.08f, cy + hh * 0.36f, cx + hw * 0.84f, cy + hh * 0.96f)
-            path.cubicTo(cx + hw * 0.66f, cy + hh * 1.18f, cx + hw * 0.40f, cy + hh * 0.86f, cx + hw * 0.28f, cy + hh * 0.54f)
-            path.cubicTo(cx + hw * 0.10f, cy + hh * 0.40f, cx - hw * 0.10f, cy + hh * 0.40f, cx - hw * 0.28f, cy + hh * 0.54f)
-            path.cubicTo(cx - hw * 0.40f, cy + hh * 0.86f, cx - hw * 0.66f, cy + hh * 1.18f, cx - hw * 0.84f, cy + hh * 0.96f)
-            path.cubicTo(cx - hw * 1.08f, cy + hh * 0.36f, cx - hw * 0.98f, cy - hh * 0.56f, cx - hw * 0.54f, cy - hh * 0.72f)
-            path.close()
-            drawPathBody()
-            drawCircle(detailColor, width * 0.115f, Offset(cx - hw * 0.52f, cy - hh * 0.04f), style = detailStroke)
-            drawDPad(cx - hw * 0.52f, cy - hh * 0.04f, width * 0.075f)
-            // Start pill
-            drawLine(detailColor, Offset(cx - width * 0.04f, cy - hh * 0.14f), Offset(cx + width * 0.04f, cy - hh * 0.14f), strokeWidth * 1.3f, StrokeCap.Round)
-            // Signature 2x3 Genesis 6-button arc
-            val btnR = width * 0.025f
-            for (c in 0..2) {
-                val bx = cx + hw * (0.34f + c * 0.16f)
-                val arcOff = if (c == 1) -hh * 0.10f else 0f
-                drawCircle(detailColor, btnR * 0.82f, Offset(bx, cy - hh * 0.22f + arcOff), style = detailStroke)
-                drawCircle(detailColor, btnR, Offset(bx, cy + hh * 0.16f + arcOff), style = detailStroke)
-            }
-        }
-        else -> { // Sega Dreamcast
-            path.moveTo(cx - hw * 0.64f, cy - hh * 0.88f)
-            path.cubicTo(cx - hw * 0.22f, cy - hh * 1.02f, cx + hw * 0.22f, cy - hh * 1.02f, cx + hw * 0.64f, cy - hh * 0.88f)
-            path.cubicTo(cx + hw * 0.98f, cy - hh * 0.68f, cx + hw * 1.02f, cy + hh * 0.34f, cx + hw * 0.84f, cy + hh * 1.00f)
-            path.cubicTo(cx + hw * 0.72f, cy + hh * 1.18f, cx + hw * 0.50f, cy + hh * 0.96f, cx + hw * 0.42f, cy + hh * 0.66f)
-            path.cubicTo(cx + hw * 0.18f, cy + hh * 0.46f, cx - hw * 0.18f, cy + hh * 0.46f, cx - hw * 0.42f, cy + hh * 0.66f)
-            path.cubicTo(cx - hw * 0.50f, cy + hh * 0.96f, cx - hw * 0.72f, cy + hh * 1.18f, cx - hw * 0.84f, cy + hh * 1.00f)
-            path.cubicTo(cx - hw * 1.02f, cy + hh * 0.34f, cx - hw * 0.98f, cy - hh * 0.68f, cx - hw * 0.64f, cy - hh * 0.88f)
-            path.close()
-            drawPathBody()
-            // Iconic center VMU window
-            drawRoundRect(
-                color = detailColor,
-                topLeft = Offset(cx - hw * 0.24f, cy - hh * 0.72f),
-                size = Size(hw * 0.48f, hh * 0.62f),
-                cornerRadius = CornerRadius(width * 0.025f),
-                style = detailStroke
-            )
-            drawStick(cx - hw * 0.52f, cy - hh * 0.24f, width * 0.072f)
-            drawDPad(cx - hw * 0.36f, cy + hh * 0.28f, width * 0.068f)
-            drawDiamondButtons(cx + hw * 0.54f, cy - hh * 0.14f, width * 0.072f, width * 0.028f)
-            // Downward triangle Start button
-            val triY = cy + hh * 0.20f
-            drawLine(detailColor, Offset(cx - width * 0.045f, triY - width * 0.022f), Offset(cx + width * 0.045f, triY - width * 0.022f), strokeWidth * 0.9f, StrokeCap.Round)
-            drawLine(detailColor, Offset(cx - width * 0.045f, triY - width * 0.022f), Offset(cx, triY + width * 0.045f), strokeWidth * 0.9f, StrokeCap.Round)
-            drawLine(detailColor, Offset(cx + width * 0.045f, triY - width * 0.022f), Offset(cx, triY + width * 0.045f), strokeWidth * 0.9f, StrokeCap.Round)
-        }
-    }
-}
-
 internal data class FloatingControllerBody(
     val kind: Int,
     val depth: Float,
@@ -880,7 +659,7 @@ internal data class FloatingControllerBody(
  * and bouncing them cleanly off walls and one another without overlap.
  */
 internal class FloatingControllerSimulation(
-    val count: Int = 10
+    val count: Int = FloatingControllerVectors.COUNT
 ) {
     val bodies: MutableList<FloatingControllerBody> = ArrayList(count)
     private var lastWidth: Float = 0f
@@ -902,7 +681,7 @@ internal class FloatingControllerSimulation(
             val maxRadius = computeMaxRadiusForViewport(width, height)
             for (i in bodies.indices) {
                 val b = bodies[i]
-                val desiredWidth = (48f + b.depth * 36f) * density
+                val desiredWidth = (30f + b.depth * 18f) * density
                 val desiredRadius = desiredWidth * 0.44f + 4f * density
                 val effectiveRadius = desiredRadius.coerceAtMost(maxRadius)
                 b.radius = effectiveRadius
@@ -918,23 +697,23 @@ internal class FloatingControllerSimulation(
     }
 
     private fun computeMaxRadiusForViewport(width: Float, height: Float): Float {
-        // Reserve generous free space so all 10 bodies bounce freely without wedging.
-        val areaRadius = sqrt((width * height * 0.30f) / (count * PI.toFloat()))
-        val dimRadius = minOf(width, height) * 0.16f
+        // Reserve generous free OLED space so controllers drift cleanly without wedging.
+        val areaRadius = sqrt((width * height * 0.24f) / (count * PI.toFloat()))
+        val dimRadius = minOf(width, height) * 0.13f
         return minOf(areaRadius, dimRadius).coerceAtLeast(10f)
     }
 
     private fun spawnBodies(width: Float, height: Float, density: Float) {
         bodies.clear()
-        val cols = 5
-        val rows = 2
+        val cols = if (count <= 10) 5 else 4
+        val rows = ((count + cols - 1) / cols).coerceAtLeast(2)
         val maxRadius = computeMaxRadiusForViewport(width, height)
         val cellW = width / cols.toFloat()
         val cellH = height / rows.toFloat()
 
         val directions = floatArrayOf(
             0.38f, 1.18f, 2.02f, 2.74f, 3.55f,
-            4.28f, 5.10f, 5.82f, 0.92f, 2.45f
+            4.28f, 5.10f, 5.82f, 0.92f, 2.45f, 4.92f
         )
 
         for (i in 0 until count) {
@@ -945,27 +724,27 @@ internal class FloatingControllerSimulation(
                 1 -> 0.80f
                 else -> 0.62f
             }
-            val desiredWidth = (48f + depth * 36f) * density
+            val desiredWidth = (30f + depth * 18f) * density
             val radius = (desiredWidth * 0.44f + 4f * density).coerceAtMost(maxRadius)
             val widthPx = ((radius - 4f * density).coerceAtLeast(8f) / 0.44f).coerceAtMost(desiredWidth)
 
-            val jitterX = (((i * 37) % 11) - 5) * 0.032f
-            val jitterY = (((i * 53) % 11) - 5) * 0.055f
+            val jitterX = (((i * 37) % 11) - 5) * 0.028f
+            val jitterY = (((i * 53) % 11) - 5) * 0.042f
             val rawX = (col + 0.5f) * cellW + jitterX * width
             val rawY = (row + 0.5f) * cellH + jitterY * height
             val x = rawX.coerceIn(radius, (width - radius).coerceAtLeast(radius))
             val y = rawY.coerceIn(radius, (height - radius).coerceAtLeast(radius))
 
             val dirAngle = directions[i % directions.size]
-            val speed = (28f + (i % 4) * 7f) * density
+            val speed = (24f + (i % 4) * 6f) * density
             val vx = cos(dirAngle) * speed
             val vy = sin(dirAngle) * speed
             val spinSign = if (i % 2 == 0) 1f else -1f
-            val angularVelDeg = (9f + (i % 4) * 2.8f) * spinSign
+            val angularVelDeg = (8f + (i % 4) * 2.5f) * spinSign
 
             bodies.add(
                 FloatingControllerBody(
-                    kind = i % 8,
+                    kind = i % FloatingControllerVectors.COUNT,
                     depth = depth,
                     isPrimaryColor = i % 2 == 0,
                     x = x,
@@ -974,7 +753,7 @@ internal class FloatingControllerSimulation(
                     vy = vy,
                     radius = radius,
                     widthPx = widthPx,
-                    angleDeg = (i * 39f) % 360f,
+                    angleDeg = (i * 33f) % 360f,
                     angularVelDeg = angularVelDeg
                 )
             )

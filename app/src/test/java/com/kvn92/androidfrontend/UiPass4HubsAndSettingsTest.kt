@@ -68,7 +68,7 @@ class UiPass4HubsAndSettingsTest {
         )
 
         val flattened = SettingsCategory.entries.flatMap { it.rows }
-        assertEquals(30, SettingsRow.entries.size)
+        assertEquals(32, SettingsRow.entries.size)
         assertEquals(SettingsRow.entries.size, flattened.size)
         assertEquals(flattened.size, flattened.toSet().size)
         assertEquals(SettingsRow.entries.toSet(), flattened.toSet())
@@ -85,7 +85,13 @@ class UiPass4HubsAndSettingsTest {
             assertEquals(SettingsCategory.APPEARANCE, SettingsCategory.categoryForRow(row))
             assertEquals(SettingsSubSectionId.APPEARANCE, SettingsCategory.subSectionForRow(row).id)
         }
-        for (row in listOf(SettingsRow.SCREEN_MODE, SettingsRow.APP_LAUNCH_SCREEN, SettingsRow.COMPANION_GAME_DIM)) {
+        for (row in listOf(
+            SettingsRow.SCREEN_MODE,
+            SettingsRow.APP_LAUNCH_SCREEN,
+            SettingsRow.EMULATOR_LAUNCH_SCREEN,
+            SettingsRow.SCREEN_LAUNCH_ROUTING,
+            SettingsRow.COMPANION_GAME_DIM
+        )) {
             assertEquals(SettingsCategory.APPEARANCE, SettingsCategory.categoryForRow(row))
             assertEquals(SettingsSubSectionId.DISPLAY, SettingsCategory.subSectionForRow(row).id)
         }

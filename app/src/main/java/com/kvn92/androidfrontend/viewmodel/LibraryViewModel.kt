@@ -185,6 +185,8 @@ class LibraryViewModel(
     @Volatile
     private var latestDefaultAppLaunchScreen: AppLaunchScreen = AppLaunchScreen.TOP_PRIMARY
     @Volatile
+    private var latestDefaultEmulatorLaunchScreen: AppLaunchScreen = AppLaunchScreen.TOP_PRIMARY
+    @Volatile
     private var latestReduceMotion: Boolean = false
     @Volatile
     private var latestOptimizationMode: EmulatorOptimizationMode = EmulatorOptimizationMode.RETRO_ACHIEVEMENTS
@@ -315,6 +317,7 @@ class LibraryViewModel(
                 .flowOn(Dispatchers.Default)
                 .collect { snap ->
                     latestDefaultAppLaunchScreen = snap.prefs.defaultAppLaunchScreen
+                    latestDefaultEmulatorLaunchScreen = snap.prefs.defaultEmulatorLaunchScreen
                     latestReduceMotion = snap.prefs.reduceMotion
                     latestOptimizationMode = snap.prefs.emulatorOptimizationMode
                     latestSkippedNonRaWarningGameIds = snap.skippedNonRaIds
@@ -1063,12 +1066,82 @@ class LibraryViewModel(
 
     override fun onSecondaryAction(command: ControllerCommand) {
         val state = _uiState.value
-        if (state.launchError != null ||
-            state.activeTextEditField != null ||
-            state.manageCollectionTarget != null ||
-            state.showCreateCollectionDialog ||
-            state.discPickerGame != null
-        ) {
+        val nonRaWarning = state.nonRaLaunchWarning
+        if (nonRaWarning != null) {
+            when (command) {
+                ControllerCommand.ACTION_X -> confirmPlayAnywayNonRa()
+                ControllerCommand.ACTION_Y -> toggleNonRaWarningSkipForGame()
+                ControllerCommand.RIGHT_STICK_UP -> handleNonRaWarningCommand(ControllerCommand.MOVE_UP, nonRaWarning)
+                ControllerCommand.RIGHT_STICK_DOWN -> handleNonRaWarningCommand(ControllerCommand.MOVE_DOWN, nonRaWarning)
+                else -> Unit
+            }
+            return
+        }
+        val launchErr = state.launchError
+        if (launchErr != null) {
+            when (command) {
+                ControllerCommand.ACTION_X -> changeEmulatorForFailedLaunch()
+                ControllerCommand.ACTION_Y -> if (launchErr.canOpenAppDirectly && !launchErr.packageName.isNullOrBlank()) {
+                    openFailedEmulatorAppDirectly()
+                } else {
+                    haptics.boundaryThud()
+                }
+                ControllerCommand.RIGHT_STICK_UP -> handleLaunchErrorCommand(ControllerCommand.MOVE_UP, launchErr)
+                ControllerCommand.RIGHT_STICK_DOWN -> handleLaunchErrorCommand(ControllerCommand.MOVE_DOWN, launchErr)
+                else -> Unit
+            }
+            return
+        }
+        val editField = state.activeTextEditField
+        if (editField != null) {
+            val game = state.actionMenuGame
+            when (command) {
+                ControllerCommand.ACTION_Y -> {
+                    haptics.confirm()
+                    _uiState.update { it.copy(textEditKeyboardPulse = it.textEditKeyboardPulse + 1L) }
+                }
+                ControllerCommand.ACTION_X -> {
+                    if (game != null) {
+                        when (editField) {
+                            GameTextEditField.DISPLAY_TITLE -> setGameCustomTitle(game.id, "")
+                            GameTextEditField.RA_GAME_ID -> setGameRaIdOverride(game.id, "")
+                            GameTextEditField.NOTES -> setGameNotes(game.id, "")
+                        }
+                    }
+                    haptics.confirm()
+                    dismissGameTextEditSheet()
+                }
+                else -> Unit
+            }
+            return
+        }
+        val manageTarget = state.manageCollectionTarget
+        if (manageTarget != null) {
+            when (command) {
+                ControllerCommand.ACTION_Y -> {
+                    haptics.confirm()
+                    _uiState.update { it.copy(manageCollectionKeyboardPulse = it.manageCollectionKeyboardPulse + 1L) }
+                }
+                ControllerCommand.ACTION_X -> {
+                    haptics.confirm()
+                    deleteCustomCollection(manageTarget.id)
+                    dismissManageCollectionDialog()
+                }
+                else -> Unit
+            }
+            return
+        }
+        if (state.showCreateCollectionDialog) {
+            when (command) {
+                ControllerCommand.ACTION_Y -> {
+                    haptics.confirm()
+                    _uiState.update { it.copy(createCollectionKeyboardPulse = it.createCollectionKeyboardPulse + 1L) }
+                }
+                else -> Unit
+            }
+            return
+        }
+        if (state.discPickerGame != null) {
             return
         }
         if (state.actionMenuGame != null) {
@@ -2367,21 +2440,41 @@ class LibraryViewModel(
         ignitionJob = viewModelScope.launch {
             try {
                 delay(if (latestReduceMotion) 120L else 340L)
-                when (val result = emulatorLauncher.launchGame(game, overrideRomUri)) {
+                val (effectiveProfile, _) = emulatorLauncher.resolveEffectiveProfileForGame(game)
+                val effectiveScreen = (effectiveProfile?.preferredScreen ?: PreferredAppScreen.DEFAULT)
+                    .resolveEffective(latestDefaultEmulatorLaunchScreen)
+                val targetDisplayId = dualScreenEngine.resolveAppLaunchDisplayId(effectiveScreen)
+                when (val result = emulatorLauncher.launchGame(game, overrideRomUri, targetDisplayId = targetDisplayId)) {
                     is EmulatorLaunchResult.Launched -> {
+                        val launchedOnSecondary = result.launchedDisplayId != null &&
+                            result.launchedDisplayId == dualScreenEngine.state.value.secondaryDisplayId
+                        if (launchedOnSecondary) {
+                            dualScreenEngine.markExternalAppOnSecondaryDisplay(result.packageName)
+                        }
                         if (playSessionTracker.shouldShowDolphinSwitchTip(game.id, result.packageName)) {
                             val tip = "Tip: Use Exit Emulation inside Dolphin before switching discs if Dolphin opens to its menu."
                             coordinator.postMessage(tip)
+                        } else if (launchedOnSecondary) {
+                            coordinator.postMessage("Launching ${game.displayTitle} on bottom screen (${result.emulatorName})...")
                         } else {
                             coordinator.postMessage("Launching ${game.displayTitle} in ${result.emulatorName}...")
                         }
                         if (result.packageName !in EmulatorPresetCatalog.RETROARCH_PACKAGES) {
                             playSessionTracker.recordStandaloneLaunch(game.id, result.packageName)
                         }
-                        playSessionTracker.onGameLaunched(game, result.emulatorName)
+                        playSessionTracker.onGameLaunched(
+                            game = game,
+                            emulatorLabel = result.emulatorName,
+                            emulatorPackageName = result.packageName,
+                            launchedOnBottomScreen = launchedOnSecondary
+                        )
                     }
                     is EmulatorLaunchResult.OpenedAppFallback -> {
-                        playSessionTracker.onGameLaunched(game, result.emulatorName)
+                        playSessionTracker.onGameLaunched(
+                            game = game,
+                            emulatorLabel = result.emulatorName,
+                            emulatorPackageName = result.packageName
+                        )
                         coordinator.postMessage(result.tipMessage)
                     }
                     is EmulatorLaunchResult.NotInstalled -> {
@@ -2492,12 +2585,29 @@ class LibraryViewModel(
         val error = _uiState.value.launchError ?: return
         val pkg = error.packageName ?: return
         val label = error.emulatorName ?: pkg
+        val profile = allProfiles.firstOrNull {
+            it.consoleId.equals(error.game.consoleId, ignoreCase = true) &&
+                it.packageName.equals(pkg, ignoreCase = true)
+        }
+        val effectiveScreen = (profile?.preferredScreen ?: PreferredAppScreen.DEFAULT)
+            .resolveEffective(latestDefaultEmulatorLaunchScreen)
+        val targetDisplayId = dualScreenEngine.resolveAppLaunchDisplayId(effectiveScreen)
         haptics.confirm()
-        val opened = emulatorLauncher.openEmulatorAppDirectly(pkg)
+        val opened = emulatorLauncher.openEmulatorAppDirectly(pkg, targetDisplayId = targetDisplayId)
         if (opened) {
+            val launchedOnSecondary = targetDisplayId != null &&
+                targetDisplayId == dualScreenEngine.state.value.secondaryDisplayId
+            if (launchedOnSecondary) {
+                dualScreenEngine.markExternalAppOnSecondaryDisplay(pkg)
+            }
             _uiState.update { it.copy(launchError = null) }
             viewModelScope.launch {
-                playSessionTracker.onGameLaunched(error.game, label)
+                playSessionTracker.onGameLaunched(
+                    game = error.game,
+                    emulatorLabel = label,
+                    emulatorPackageName = pkg,
+                    launchedOnBottomScreen = launchedOnSecondary
+                )
             }
             coordinator.postMessage("Opened $label — select ${error.game.displayTitle} inside the emulator.")
         } else {

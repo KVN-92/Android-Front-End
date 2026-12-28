@@ -55,19 +55,38 @@ fun SearchOverlayDialog(
         accentColor = accent,
         onDismiss = onDismiss,
         maxWidth = 560.dp,
-        maxHeight = 420.dp,
+        maxHeight = 430.dp,
         headerTrailing = {
+            Icon(
+                imageVector = Icons.Rounded.Search,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(18.dp)
+            )
+        },
+        footer = {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Search,
-                    contentDescription = null,
-                    tint = accent,
-                    modifier = Modifier.size(18.dp)
+                ConsoleModalActionButton(
+                    glyphButton = "B",
+                    label = "Close",
+                    accentColor = LauncherColors.TextSecondary,
+                    focused = false,
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f)
                 )
-                ControllerGlyph(button = "B", actionLabel = "Close", tint = accent)
+                ConsoleModalActionButton(
+                    glyphButton = "A",
+                    label = "Open Result",
+                    accentColor = accent,
+                    focused = focusedResultIndex >= 0 && results.isNotEmpty(),
+                    onClick = {
+                        results.getOrNull(focusedResultIndex)?.let(onSelectResult)
+                    },
+                    modifier = Modifier.weight(1.2f)
+                )
             }
         }
     ) {
@@ -79,6 +98,7 @@ fun SearchOverlayDialog(
             accentColor = accent,
             singleLine = true,
             clearable = true,
+            leading = { ControllerGlyph(button = "Y", tint = accent, scale = 0.80f) },
             controllerFocused = focusedResultIndex == -1,
             autoOpenOnMount = true,
             openKeyboardPulse = openKeyboardPulse,
@@ -111,7 +131,7 @@ fun SearchOverlayDialog(
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(top = 2.dp, bottom = 20.dp, end = 14.dp),
+                    contentPadding = PaddingValues(top = 2.dp, bottom = 14.dp, end = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     itemsIndexed(results, key = { _, item -> item.id }) { index, item ->

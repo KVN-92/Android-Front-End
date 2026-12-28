@@ -398,6 +398,7 @@ class AppContainer(context: Context) {
             gridThumbnailCache = gridThumbnailCache,
             developerLogRecorder = developerLogRecorder,
             performanceTelemetryRecorder = performanceTelemetryRecorder,
+            shortcutDao = database.shortcutDao(),
             changelogProvider = { ChangelogParser.readBundledChangelog(appContext) }
         )
     }

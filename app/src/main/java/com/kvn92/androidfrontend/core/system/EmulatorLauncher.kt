@@ -64,8 +64,34 @@ internal fun buildCandidateIntentSpecs(
     vitaTitleId: String? = null
 ): List<LaunchIntentSpec> {
     val pkg = profile.packageName
+    val knownOverride = if (meta.strategy != EmulatorLaunchMeta.STRATEGY_RETROARCH) {
+        EmulatorPresetCatalog.inferKnownPackageOverrides(pkg)
+    } else {
+        null
+    }
+    val effectiveStrategy = if (knownOverride != null &&
+        (meta.strategy == EmulatorLaunchMeta.STRATEGY_CUSTOM || meta.strategy == EmulatorLaunchMeta.STRATEGY_GENERIC_VIEW)
+    ) {
+        knownOverride.strategy
+    } else {
+        meta.strategy
+    }
+    val rawActivity = profile.activityName?.takeIf { it.isNotBlank() }
+    val isLauncherMenuAlias = rawActivity != null && (
+        rawActivity.endsWith(".DefaultIcon") ||
+            rawActivity.endsWith(".AltIcon") ||
+            rawActivity.endsWith(".RomListActivity") ||
+            rawActivity.endsWith(".ui.main.MainActivity") ||
+            rawActivity.endsWith(".MainActivity") ||
+            rawActivity.endsWith(".SplashActivity")
+        )
+    val sanitizedActivity = if (knownOverride != null && (rawActivity == null || isLauncherMenuAlias)) {
+        knownOverride.emulationActivity
+    } else {
+        rawActivity
+    }
     val pathOrUri = rawFilePath ?: shareableUriString
-    val isStandalone = meta.strategy != EmulatorLaunchMeta.STRATEGY_RETROARCH
+    val isStandalone = effectiveStrategy != EmulatorLaunchMeta.STRATEGY_RETROARCH
     val list = mutableListOf<LaunchIntentSpec>()
 
     fun addViewFallback() {
@@ -94,9 +120,9 @@ internal fun buildCandidateIntentSpecs(
         )
     }
 
-    when (meta.strategy) {
+    when (effectiveStrategy) {
         EmulatorLaunchMeta.STRATEGY_RETROARCH -> {
-            val activity = profile.activityName ?: "com.retroarch.browser.retroactivity.RetroActivityFuture"
+            val activity = sanitizedActivity ?: "com.retroarch.browser.retroactivity.RetroActivityFuture"
             val configFile = "/storage/emulated/0/Android/data/$pkg/files/retroarch.cfg"
             val corePath = meta.retroArchCore?.takeIf { it.isNotBlank() }?.let { core ->
                 "/data/user/0/$pkg/cores/${core}_libretro_android.so"
@@ -169,7 +195,7 @@ internal fun buildCandidateIntentSpecs(
             addViewFallback()
         }
         EmulatorLaunchMeta.STRATEGY_DUCKSTATION -> {
-            val act = profile.activityName ?: "com.github.stenzek.duckstation.EmulationActivity"
+            val act = sanitizedActivity ?: "com.github.stenzek.duckstation.EmulationActivity"
             if (!rawFilePath.isNullOrBlank()) {
                 list.add(
                     LaunchIntentSpec(
@@ -246,7 +272,7 @@ internal fun buildCandidateIntentSpecs(
             addViewFallback()
         }
         EmulatorLaunchMeta.STRATEGY_PPSSPP -> {
-            val act = profile.activityName ?: "org.ppsspp.ppsspp.PpssppActivity"
+            val act = sanitizedActivity ?: "org.ppsspp.ppsspp.PpssppActivity"
             list.add(
                 LaunchIntentSpec(
                     label = "PPSSPP Direct",
@@ -261,30 +287,33 @@ internal fun buildCandidateIntentSpecs(
             addViewFallback()
         }
         EmulatorLaunchMeta.STRATEGY_MELONDS -> {
-            val act = profile.activityName ?: "me.magnum.melonds.ui.emulator.EmulatorActivity"
+            val act = sanitizedActivity ?: "me.magnum.melonds.ui.emulator.EmulatorActivity"
             val extras = buildMap {
                 put("uri", shareableUriString)
                 if (!rawFilePath.isNullOrBlank()) put("PATH", rawFilePath)
             }
+            // Preferred WatermelonDS / melonDS frontend contract: explicit EmulatorActivity + LAUNCH_ROM + Intent data URI.
             list.add(
                 LaunchIntentSpec(
-                    label = "melonDS LAUNCH_ROM",
+                    label = "WatermelonDS / melonDS LAUNCH_ROM Data",
+                    action = "$pkg.LAUNCH_ROM",
+                    componentPackage = pkg,
+                    componentClass = act,
+                    dataUri = shareableUriString,
+                    clearTask = true,
+                    grantReadUriPermission = true
+                )
+            )
+            list.add(
+                LaunchIntentSpec(
+                    label = "WatermelonDS / melonDS LAUNCH_ROM Extras",
                     action = "$pkg.LAUNCH_ROM",
                     componentPackage = pkg,
                     componentClass = act,
                     dataUri = shareableUriString,
                     stringExtras = extras,
-                    clearTask = true
-                )
-            )
-            list.add(
-                LaunchIntentSpec(
-                    label = "melonDS EmulatorActivity",
-                    action = ACTION_MAIN_INTENT,
-                    componentPackage = pkg,
-                    componentClass = act,
-                    stringExtras = extras,
-                    clearTask = true
+                    clearTask = true,
+                    grantReadUriPermission = true
                 )
             )
             list.add(
@@ -295,13 +324,25 @@ internal fun buildCandidateIntentSpecs(
                     componentClass = act,
                     dataUri = shareableUriString,
                     stringExtras = extras,
-                    clearTask = true
+                    clearTask = true,
+                    grantReadUriPermission = true
+                )
+            )
+            list.add(
+                LaunchIntentSpec(
+                    label = "melonDS EmulatorActivity",
+                    action = ACTION_MAIN_INTENT,
+                    componentPackage = pkg,
+                    componentClass = act,
+                    stringExtras = extras,
+                    clearTask = true,
+                    grantReadUriPermission = true
                 )
             )
             addViewFallback()
         }
         EmulatorLaunchMeta.STRATEGY_DRASTIC -> {
-            val act = profile.activityName ?: "com.dsemu.drastic.DraSticActivity"
+            val act = sanitizedActivity ?: "com.dsemu.drastic.DraSticActivity"
             list.add(
                 LaunchIntentSpec(
                     label = "DraStic Direct",
@@ -326,12 +367,12 @@ internal fun buildCandidateIntentSpecs(
         }
         EmulatorLaunchMeta.STRATEGY_AZAHAR_CITRA -> {
             val activities = buildList {
-                profile.activityName?.takeIf { it.isNotBlank() }?.let(::add)
+                add("org.citra.citra_emu.activities.EmulationActivity")
+                sanitizedActivity?.let(::add)
                 if (pkg == "org.citra.emu") {
                     add("org.citra.emu.ui.EmulationActivity")
                 } else {
                     add("$pkg.activities.EmulationActivity")
-                    add("org.citra.citra_emu.activities.EmulationActivity")
                 }
             }.distinct()
             val extras = mapOf(
@@ -341,13 +382,27 @@ internal fun buildCandidateIntentSpecs(
             for (act in activities) {
                 list.add(
                     LaunchIntentSpec(
+                        label = "3DS Octet-Stream (${act.substringAfterLast('.')})",
+                        action = ACTION_VIEW_INTENT,
+                        componentPackage = pkg,
+                        componentClass = act,
+                        dataUri = shareableUriString,
+                        mimeType = "application/octet-stream",
+                        stringExtras = extras,
+                        clearTask = true,
+                        grantReadUriPermission = true
+                    )
+                )
+                list.add(
+                    LaunchIntentSpec(
                         label = "3DS (${act.substringAfterLast('.')})",
                         action = ACTION_VIEW_INTENT,
                         componentPackage = pkg,
                         componentClass = act,
                         dataUri = shareableUriString,
                         stringExtras = extras,
-                        clearTask = true
+                        clearTask = true,
+                        grantReadUriPermission = true
                     )
                 )
                 list.add(
@@ -357,7 +412,8 @@ internal fun buildCandidateIntentSpecs(
                         componentPackage = pkg,
                         componentClass = act,
                         stringExtras = extras,
-                        clearTask = true
+                        clearTask = true,
+                        grantReadUriPermission = true
                     )
                 )
             }
@@ -524,7 +580,11 @@ internal fun buildCandidateIntentSpecs(
 }
 
 sealed interface EmulatorLaunchResult {
-    data class Launched(val emulatorName: String, val packageName: String) : EmulatorLaunchResult
+    data class Launched(
+        val emulatorName: String,
+        val packageName: String,
+        val launchedDisplayId: Int? = null
+    ) : EmulatorLaunchResult
     data class OpenedAppFallback(
         val emulatorName: String,
         val packageName: String,
@@ -559,12 +619,12 @@ class EmulatorLauncher(
         private set
 
     @Volatile
-    private var foregroundActivityStarter: ((Intent) -> Unit)? = null
+    private var foregroundActivityStarter: ((Intent, android.os.Bundle?) -> Unit)? = null
 
     @Volatile
     private var hostResumedChecker: () -> Boolean = { false }
 
-    fun setForegroundActivityStarter(starter: ((Intent) -> Unit)?) {
+    fun setForegroundActivityStarter(starter: ((Intent, android.os.Bundle?) -> Unit)?) {
         foregroundActivityStarter = starter
     }
 
@@ -604,14 +664,14 @@ class EmulatorLauncher(
             .getOrDefault(false)
     }
 
-    fun openEmulatorAppDirectly(packageName: String): Boolean {
+    fun openEmulatorAppDirectly(packageName: String, targetDisplayId: Int? = null): Boolean {
         val openAppIntent = runCatching {
             packageManager.getLaunchIntentForPackage(packageName)
         }.getOrNull()?.apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         } ?: return false
         return runCatching {
-            dispatchIntent(openAppIntent)
+            dispatchIntent(openAppIntent, targetDisplayId)
             true
         }.getOrDefault(false)
     }
@@ -661,7 +721,11 @@ class EmulatorLauncher(
         }
     }
 
-    suspend fun launchGame(game: GameItem, overrideRomUri: String? = null): EmulatorLaunchResult {
+    suspend fun launchGame(
+        game: GameItem,
+        overrideRomUri: String? = null,
+        targetDisplayId: Int? = null
+    ): EmulatorLaunchResult {
         if (game.isStorageOffline) {
             return EmulatorLaunchResult.Failed(
                 message = "${game.displayTitle} is stored on your SD card. Insert the SD card to play.",
@@ -766,9 +830,10 @@ class EmulatorLauncher(
                 val pauseBefore = hostPauseEpoch.get()
                 val wasHostResumedBeforeDispatch = hostResumedChecker()
                 val launchAttempt = withContext(Dispatchers.Main.immediate) {
-                    runCatching { dispatchIntent(intent) }
+                    runCatching { dispatchIntent(intent, targetDisplayId) }
                 }
                 if (launchAttempt.isSuccess) {
+                    val dispatchedDisplayId = launchAttempt.getOrNull()
                     if (meta.strategy == EmulatorLaunchMeta.STRATEGY_RETROARCH &&
                         wasHostResumedBeforeDispatch
                     ) {
@@ -797,14 +862,15 @@ class EmulatorLauncher(
                                 grantUriSafely(targetPackage, resolved.shareableUri)
                                 val retryIntent = Intent(intent)
                                 withContext(Dispatchers.Main.immediate) {
-                                    runCatching { dispatchIntent(retryIntent) }
+                                    runCatching { dispatchIntent(retryIntent, targetDisplayId) }
                                 }
                             }
                         }
                     }
                     return EmulatorLaunchResult.Launched(
                         emulatorName = launchLabel,
-                        packageName = targetPackage
+                        packageName = targetPackage,
+                        launchedDisplayId = dispatchedDisplayId
                     )
                 } else {
                     val err = launchAttempt.exceptionOrNull()
@@ -905,13 +971,37 @@ class EmulatorLauncher(
         }
     }
 
-    private fun dispatchIntent(intent: Intent) {
+    private fun dispatchIntent(intent: Intent, targetDisplayId: Int? = null): Int? {
+        val optionsBundle = if (targetDisplayId != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            runCatching {
+                android.app.ActivityOptions.makeBasic().apply {
+                    launchDisplayId = targetDisplayId
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        setLaunchBounds(null)
+                    }
+                }.toBundle()
+            }.getOrNull()
+        } else {
+            null
+        }
         val starter = foregroundActivityStarter
         if (starter != null) {
-            starter(intent)
+            if (optionsBundle != null) {
+                val secondaryAttempt = runCatching { starter(intent, optionsBundle) }
+                if (secondaryAttempt.isSuccess) return targetDisplayId
+                Log.w(TAG, "Secondary display launch rejected (display=$targetDisplayId); falling back", secondaryAttempt.exceptionOrNull())
+            }
+            starter(intent, null)
+            return null
         } else {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (optionsBundle != null) {
+                val secondaryAttempt = runCatching { context.startActivity(intent, optionsBundle) }
+                if (secondaryAttempt.isSuccess) return targetDisplayId
+                Log.w(TAG, "Secondary display launch rejected (display=$targetDisplayId); falling back", secondaryAttempt.exceptionOrNull())
+            }
             context.startActivity(intent)
+            return null
         }
     }
 

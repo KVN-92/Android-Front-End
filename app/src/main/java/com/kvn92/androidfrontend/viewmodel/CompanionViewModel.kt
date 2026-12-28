@@ -118,7 +118,8 @@ class CompanionViewModel(
             consoleId = session?.consoleId,
             dimMode = sleep.dimMode,
             awakeOverrideForSession = awakeOverride,
-            hasExternalAppOnCompanion = hasExternalAppOnCompanion
+            hasExternalAppOnCompanion = hasExternalAppOnCompanion,
+            emulatorPackageName = session?.emulatorPackageName
         )
         CompanionUiState(
             activeHub = core.hub,

@@ -196,7 +196,8 @@ fun SettingsScreen(
     onSubPageHapticTick: () -> Unit = {},
     onSubPageHapticConfirm: () -> Unit = {},
     onSubPageHapticBoundary: () -> Unit = {},
-    showFloatingPrompts: Boolean = true
+    showFloatingPrompts: Boolean = true,
+    screenRoutingActions: ScreenRoutingActions = ScreenRoutingActions()
 ) {
     val theme = LocalConsoleTheme.current
     val accent = LocalPlatformStyle.current.primaryAccent
@@ -641,7 +642,8 @@ fun SettingsScreen(
                 onGetRetroArch = onGetRetroArch,
                 onRemoveCustomEmulator = onRemoveCustomEmulator,
                 onOpenChooseOtherApp = onOpenAppPickerForConsole,
-                onDismiss = onDismissEmulatorDialog
+                onDismiss = onDismissEmulatorDialog,
+                onCycleEmulatorScreen = screenRoutingActions.onCycleEmulatorPreferredScreen
             )
         }
 
@@ -775,6 +777,27 @@ fun SettingsScreen(
             )
         }
 
+        AnimatedVisibility(
+            visible = uiState.showScreenRoutingModal,
+            enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(150)),
+            exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(120))
+        ) {
+            ScreenLaunchRoutingFullScreenPage(
+                installedApps = uiState.installedAppsForPicker,
+                emulatorProfiles = uiState.allEmulatorProfilesForRouting,
+                consoleRows = uiState.consoleEmulatorRows,
+                defaultAppLaunchScreen = uiState.preferences.defaultAppLaunchScreen,
+                defaultEmulatorLaunchScreen = uiState.preferences.defaultEmulatorLaunchScreen,
+                buttonGlyphStyle = uiState.preferences.buttonGlyphStyle,
+                swapFaceButtons = uiState.preferences.swapFaceButtons,
+                subPageCommands = subPageCommands,
+                actions = screenRoutingActions,
+                onHapticTick = onSubPageHapticTick,
+                onHapticConfirm = onSubPageHapticConfirm,
+                onHapticBoundary = onSubPageHapticBoundary
+            )
+        }
+
         val pendingResetRow = uiState.pendingFolderResetRow
         AnimatedVisibility(
             visible = pendingResetRow != null,
@@ -831,145 +854,62 @@ private fun ConfirmFolderResetDialog(
 
     BackHandler(enabled = true) { onDismiss() }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.74f))
-            .consoleClickable(onClick = onDismiss)
-            .testTag("settings_confirm_folder_reset_dialog"),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            modifier = Modifier
-                .widthIn(min = 320.dp, max = 500.dp)
-                .fillMaxWidth(0.74f)
-                .clip(RoundedCornerShape(18.dp))
-                .background(theme.glassSurfaceStrong)
-                .border(1.5.dp, accent.copy(alpha = 0.72f), RoundedCornerShape(18.dp))
-                .consoleClickable { /* consume click inside card */ }
-                .padding(horizontal = 20.dp, vertical = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically
+    com.kvn92.androidfrontend.ui.components.ConsoleModalFrame(
+        title = title,
+        accentColor = accent,
+        onDismiss = onDismiss,
+        maxWidth = 490.dp,
+        modifier = Modifier.testTag("settings_confirm_folder_reset_dialog"),
+        headerThumbnail = {
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(accent.copy(alpha = 0.16f))
+                    .border(1.dp, accent.copy(alpha = 0.58f), RoundedCornerShape(8.dp)),
+                contentAlignment = Alignment.Center
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(accent.copy(alpha = 0.16f))
-                        .border(1.dp, accent.copy(alpha = 0.58f), RoundedCornerShape(12.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Restore,
-                        contentDescription = null,
-                        tint = accent,
-                        modifier = Modifier.size(21.dp)
-                    )
-                }
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontFamily = CollectorDisplayFontFamily,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = LauncherColors.TextPrimary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
+                Icon(
+                    imageVector = Icons.Rounded.Restore,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(21.dp)
                 )
             }
-
-            Text(
-                text = body,
-                style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
-                color = LauncherColors.TextSecondary
-            )
-
+        },
+        footer = {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                FocusFrame(
+                com.kvn92.androidfrontend.ui.components.ConsoleModalActionButton(
+                    glyphButton = "B",
+                    label = "Cancel",
+                    accentColor = LauncherColors.FocusCyan,
                     focused = safeFocus == 0,
                     onClick = onDismiss,
-                    cornerRadius = 10.dp,
-                    accentColor = LauncherColors.FocusCyan,
-                    surfaceColor = if (safeFocus == 0) {
-                        LauncherColors.FocusCyan.copy(alpha = 0.16f)
-                    } else {
-                        theme.surface.copy(alpha = 0.85f)
-                    },
-                    focusedScale = 1.02f,
-                    unfocusedAlpha = 0.92f,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 42.dp)
-                            .padding(horizontal = 12.dp, vertical = 10.dp)
-                            .testTag("settings_confirm_folder_reset_cancel"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "Cancel",
-                            style = MaterialTheme.typography.titleSmall.copy(
-                                fontFamily = CollectorDisplayFontFamily,
-                                fontWeight = FontWeight.SemiBold
-                            ),
-                            color = LauncherColors.TextPrimary
-                        )
-                    }
-                }
-                FocusFrame(
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("settings_confirm_folder_reset_cancel")
+                )
+                com.kvn92.androidfrontend.ui.components.ConsoleModalActionButton(
+                    glyphButton = "A",
+                    label = confirmLabel,
+                    accentColor = accent,
                     focused = safeFocus == 1,
                     onClick = onConfirm,
-                    cornerRadius = 10.dp,
-                    accentColor = accent,
-                    surfaceColor = if (safeFocus == 1) {
-                        accent.copy(alpha = 0.22f)
-                    } else {
-                        theme.surface.copy(alpha = 0.85f)
-                    },
-                    focusedScale = 1.02f,
-                    unfocusedAlpha = 0.92f,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 42.dp)
-                            .padding(horizontal = 12.dp, vertical = 10.dp)
-                            .testTag("settings_confirm_folder_reset_confirm"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = confirmLabel,
-                            style = MaterialTheme.typography.titleSmall.copy(
-                                fontFamily = CollectorDisplayFontFamily,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = if (safeFocus == 1) LauncherColors.TextPrimary else accent
-                        )
-                    }
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End
-            ) {
-                ControllerLegendBar(
-                    items = listOf(
-                        "A" to "Select",
-                        "B" to "Cancel"
-                    )
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("settings_confirm_folder_reset_confirm")
                 )
             }
         }
+    ) {
+        Text(
+            text = body,
+            style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
+            color = LauncherColors.TextSecondary
+        )
     }
 }
 
@@ -1507,6 +1447,16 @@ private fun describeSettingsRow(row: SettingsRow, uiState: SettingsUiState): Tri
     SettingsRow.APP_LAUNCH_SCREEN -> Triple(
         uiState.preferences.defaultAppLaunchScreen.label,
         "Controls whether installed Android apps launched from the Apps drawer open on your top Primary display or bottom Companion screen.",
+        true
+    )
+    SettingsRow.EMULATOR_LAUNCH_SCREEN -> Triple(
+        uiState.preferences.defaultEmulatorLaunchScreen.label,
+        "Controls whether games and emulators set to Auto open on your top Primary display or bottom Companion screen.",
+        true
+    )
+    SettingsRow.SCREEN_LAUNCH_ROUTING -> Triple(
+        "Manage",
+        "Set per-app and per-emulator Top or Bottom screen launch overrides with search, filters, and quick toggles.",
         true
     )
     SettingsRow.COMPANION_GAME_DIM -> Triple(

@@ -349,6 +349,9 @@ interface EmulatorProfileDao {
     @Query("UPDATE emulator_profiles SET isDefault = CASE WHEN id = :profileId THEN 1 ELSE 0 END WHERE consoleId = :consoleId")
     suspend fun setDefaultForConsole(consoleId: String, profileId: String)
 
+    @Query("UPDATE emulator_profiles SET preferredLaunchScreen = :preferredScreen WHERE id = :profileId")
+    suspend fun setPreferredLaunchScreen(profileId: String, preferredScreen: String?)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(profile: EmulatorProfileEntity)
 

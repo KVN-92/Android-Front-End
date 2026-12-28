@@ -37,6 +37,8 @@ import com.kvn92.androidfrontend.data.local.LauncherPreferencesDataSource
 import com.kvn92.androidfrontend.data.local.dao.ConsoleDao
 import com.kvn92.androidfrontend.data.local.dao.EmulatorProfileDao
 import com.kvn92.androidfrontend.data.local.dao.GameDao
+import com.kvn92.androidfrontend.data.local.dao.ShortcutDao
+import com.kvn92.androidfrontend.data.local.entity.AppShortcutEntity
 import com.kvn92.androidfrontend.data.local.entity.EmulatorProfileEntity
 import com.kvn92.androidfrontend.data.local.entity.toModel
 import com.kvn92.androidfrontend.data.model.ActiveScreenMode
@@ -58,6 +60,7 @@ import com.kvn92.androidfrontend.data.model.LauncherHub
 import com.kvn92.androidfrontend.data.model.LayoutDensityPreset
 import com.kvn92.androidfrontend.data.model.PermissionsReadinessResolver
 import com.kvn92.androidfrontend.data.model.PermissionsReadinessSnapshot
+import com.kvn92.androidfrontend.data.model.PreferredAppScreen
 import com.kvn92.androidfrontend.data.model.RomDownloadTarget
 import com.kvn92.androidfrontend.data.model.ScrapeQueueMode
 import com.kvn92.androidfrontend.data.model.ScreenModePreference
@@ -89,6 +92,8 @@ import kotlin.math.roundToInt
 enum class SettingsRow(val title: String) {
     SCREEN_MODE("Display Mode"),
     APP_LAUNCH_SCREEN("Default Android App Screen"),
+    EMULATOR_LAUNCH_SCREEN("Default Game / Emulator Screen"),
+    SCREEN_LAUNCH_ROUTING("Screen Launch Routing"),
     COMPANION_GAME_DIM("Bottom Screen During Games"),
     ROM_FOLDER("ROM Folder"),
     SECONDARY_ROM_FOLDER("SD Card ROM Folder"),
@@ -167,6 +172,8 @@ enum class SettingsCategory(
                 rows = listOf(
                     SettingsRow.SCREEN_MODE,
                     SettingsRow.APP_LAUNCH_SCREEN,
+                    SettingsRow.EMULATOR_LAUNCH_SCREEN,
+                    SettingsRow.SCREEN_LAUNCH_ROUTING,
                     SettingsRow.COMPANION_GAME_DIM
                 )
             )
@@ -319,7 +326,8 @@ data class EmulatorOptionUi(
     val raNote: String? = null,
     val downloadUrl: String? = null,
     val obtainiumAppJson: String? = null,
-    val isFromObtainiumRefresh: Boolean = false
+    val isFromObtainiumRefresh: Boolean = false,
+    val preferredScreen: PreferredAppScreen = PreferredAppScreen.DEFAULT
 )
 
 data class ConsoleEmulatorAssignment(
@@ -371,6 +379,7 @@ data class SettingsUiState(
     val updateState: UpdateFlowState = UpdateFlowState.Idle,
     val consoleEmulatorRows: List<ConsoleEmulatorAssignment> = emptyList(),
     val customEmulators: List<EmulatorProfile> = emptyList(),
+    val allEmulatorProfilesForRouting: List<EmulatorProfile> = emptyList(),
     val installedAppsForPicker: List<InstalledAppInfo> = emptyList(),
     val detectedRetroArchBuild: DetectedRetroArchBuild? = null,
     val isObtainiumInstalled: Boolean = false,
@@ -389,6 +398,7 @@ data class SettingsUiState(
     val showScraperQueueModal: Boolean = false,
     val showCreditsModal: Boolean = false,
     val showDeveloperLogsModal: Boolean = false,
+    val showScreenRoutingModal: Boolean = false,
     val developerLogs: List<DeveloperLogEntry> = emptyList(),
     val performanceSnapshot: PerformanceTelemetrySnapshot = PerformanceTelemetrySnapshot(),
     val developerLogFolderDisplay: String = "/ConsoleFrontEnd/logs",
@@ -418,7 +428,7 @@ data class SettingsUiState(
     val hasOpenModal: Boolean
         get() = showEmulatorDialog || showCustomEmulatorDialog || appPickerConsoleId != null ||
             showSteamGridKeyDialog || showRommDialog || showRaDialog || showScraperQueueModal ||
-            showCreditsModal || showDeveloperLogsModal || pendingFolderResetRow != null
+            showCreditsModal || showDeveloperLogsModal || showScreenRoutingModal || pendingFolderResetRow != null
 
     val hasAppUpdateAvailable: Boolean
         get() = updateState is UpdateFlowState.UpdateAvailable ||
@@ -451,6 +461,7 @@ class SettingsViewModel(
     private val gridThumbnailCache: GridThumbnailCache? = null,
     private val developerLogRecorder: DeveloperLogRecorder? = null,
     private val performanceTelemetryRecorder: PerformanceTelemetryRecorder? = null,
+    private val shortcutDao: ShortcutDao? = null,
     private val changelogProvider: () -> String
 ) : ViewModel(), HubInputHandler {
 
@@ -543,6 +554,7 @@ class SettingsViewModel(
                     EmulatorRowsSnapshot(
                         assignments = assignments,
                         customEmulators = customList,
+                        allProfiles = profiles.map { it.toModel() },
                         detectedRetroArch = detectedRa,
                         isObtainiumInstalled = obtainiumInstalled,
                         packLabel = packLabel
@@ -561,6 +573,7 @@ class SettingsViewModel(
                         current.copy(
                             consoleEmulatorRows = snap.assignments,
                             customEmulators = snap.customEmulators,
+                            allEmulatorProfilesForRouting = snap.allProfiles,
                             detectedRetroArchBuild = snap.detectedRetroArch,
                             isObtainiumInstalled = snap.isObtainiumInstalled,
                             obtainiumPackStatusLabel = snap.packLabel,
@@ -694,6 +707,10 @@ class SettingsViewModel(
             dismissDeveloperLogsModal()
             return true
         }
+        if (state.showScreenRoutingModal) {
+            dismissScreenRoutingModal()
+            return true
+        }
         if (state.appPickerConsoleId != null) {
             dismissAppPicker()
             return true
@@ -739,7 +756,7 @@ class SettingsViewModel(
         }
         if (state.showCustomEmulatorDialog || state.showSteamGridKeyDialog ||
             state.showRommDialog || state.showRaDialog || state.showScraperQueueModal ||
-            state.showCreditsModal || state.showDeveloperLogsModal
+            state.showCreditsModal || state.showDeveloperLogsModal || state.showScreenRoutingModal
         ) {
             _subPageCommands.tryEmit(command)
             return
@@ -959,6 +976,7 @@ class SettingsViewModel(
         when (row) {
             SettingsRow.SCREEN_MODE -> cycleScreenMode(forward)
             SettingsRow.APP_LAUNCH_SCREEN -> cycleDefaultAppLaunchScreen()
+            SettingsRow.EMULATOR_LAUNCH_SCREEN -> cycleDefaultEmulatorLaunchScreen()
             SettingsRow.COMPANION_GAME_DIM -> cycleCompanionGameDimMode(forward)
             SettingsRow.THEME_PACK -> cycleThemePack(forward)
             SettingsRow.ANIMATED_BACKGROUND -> cycleAnimatedBackground(forward)
@@ -990,6 +1008,22 @@ class SettingsViewModel(
                 ControllerCommand.RIGHT_STICK_DOWN -> onDirectionOrConfirm(ControllerCommand.MOVE_DOWN)
                 ControllerCommand.RIGHT_STICK_LEFT -> onDirectionOrConfirm(ControllerCommand.MOVE_LEFT)
                 ControllerCommand.RIGHT_STICK_RIGHT -> onDirectionOrConfirm(ControllerCommand.MOVE_RIGHT)
+                else -> Unit
+            }
+            return
+        }
+        if (state.showScreenRoutingModal) {
+            when (command) {
+                ControllerCommand.PREV_HUB,
+                ControllerCommand.NEXT_HUB,
+                ControllerCommand.TRIGGER_L2,
+                ControllerCommand.TRIGGER_R2,
+                ControllerCommand.ACTION_X,
+                ControllerCommand.ACTION_Y -> _subPageCommands.tryEmit(command)
+                ControllerCommand.RIGHT_STICK_UP -> _subPageCommands.tryEmit(ControllerCommand.MOVE_UP)
+                ControllerCommand.RIGHT_STICK_DOWN -> _subPageCommands.tryEmit(ControllerCommand.MOVE_DOWN)
+                ControllerCommand.RIGHT_STICK_LEFT -> _subPageCommands.tryEmit(ControllerCommand.MOVE_LEFT)
+                ControllerCommand.RIGHT_STICK_RIGHT -> _subPageCommands.tryEmit(ControllerCommand.MOVE_RIGHT)
                 else -> Unit
             }
             return
@@ -1156,11 +1190,7 @@ class SettingsViewModel(
         if (state.emulatorPaneFocus != EmulatorProfilesPaneFocus.CORES) return
         val activeRow = state.consoleEmulatorRows.getOrNull(state.emulatorDialogFocusedIndex) ?: return
         val focusedOpt = activeRow.availableOptions.getOrNull(state.emulatorCoreFocusedIndex) ?: return
-        if (focusedOpt.isCustom) {
-            removeCustomEmulatorForConsole(activeRow.consoleId, focusedOpt.profileId)
-        } else {
-            haptics.boundaryThud()
-        }
+        cycleEmulatorProfilePreferredScreen(focusedOpt.profileId)
     }
 
     private fun handleEmulatorDialogCommand(command: ControllerCommand) {
@@ -1303,6 +1333,8 @@ class SettingsViewModel(
         when (row) {
             SettingsRow.SCREEN_MODE -> cycleScreenMode(forward = true)
             SettingsRow.APP_LAUNCH_SCREEN -> cycleDefaultAppLaunchScreen()
+            SettingsRow.EMULATOR_LAUNCH_SCREEN -> cycleDefaultEmulatorLaunchScreen()
+            SettingsRow.SCREEN_LAUNCH_ROUTING -> openScreenRoutingModal()
             SettingsRow.COMPANION_GAME_DIM -> cycleCompanionGameDimMode(forward = true)
             SettingsRow.ROM_FOLDER -> _effects.tryEmit(
                 SettingsUiEffect.LaunchSafFolderPicker(
@@ -1386,10 +1418,160 @@ class SettingsViewModel(
         } else {
             AppLaunchScreen.TOP_PRIMARY
         }
+        setDefaultAppLaunchScreenExplicit(next)
+    }
+
+    fun setDefaultAppLaunchScreenExplicit(screen: AppLaunchScreen) {
         viewModelScope.launch {
-            preferencesDataSource.setDefaultAppLaunchScreen(next)
+            preferencesDataSource.setDefaultAppLaunchScreen(screen)
         }
-        coordinator.postMessage("Default Android app screen: ${next.label}.")
+        coordinator.postMessage("Default Android app screen: ${screen.label}.")
+    }
+
+    private fun cycleDefaultEmulatorLaunchScreen() {
+        val next = if (_uiState.value.preferences.defaultEmulatorLaunchScreen == AppLaunchScreen.TOP_PRIMARY) {
+            AppLaunchScreen.BOTTOM_SECONDARY
+        } else {
+            AppLaunchScreen.TOP_PRIMARY
+        }
+        setDefaultEmulatorLaunchScreenExplicit(next)
+    }
+
+    fun setDefaultEmulatorLaunchScreenExplicit(screen: AppLaunchScreen) {
+        viewModelScope.launch {
+            preferencesDataSource.setDefaultEmulatorLaunchScreen(screen)
+        }
+        coordinator.postMessage("Default game / emulator screen: ${screen.label}.")
+    }
+
+    fun openScreenRoutingModal() {
+        haptics.confirm()
+        _uiState.update { it.copy(showScreenRoutingModal = true) }
+        viewModelScope.launch {
+            val savedShortcuts = shortcutDao?.getAppShortcutsOnce().orEmpty()
+                .associateBy { it.packageName }
+            val installed = withContext(Dispatchers.IO) {
+                systemBridge.loadInstalledApps(
+                    preferredScreenMap = savedShortcuts.mapValues { it.value.preferredLaunchScreen },
+                    customCategoryMap = savedShortcuts.mapValues { it.value.customCategory }
+                )
+            }
+            _uiState.update { it.copy(installedAppsForPicker = installed) }
+        }
+    }
+
+    fun dismissScreenRoutingModal() {
+        haptics.back()
+        _uiState.update { it.copy(showScreenRoutingModal = false) }
+    }
+
+    fun cycleAppPreferredLaunchScreen(app: InstalledAppInfo) {
+        val next = when (app.shortcut.preferredScreen) {
+            PreferredAppScreen.DEFAULT -> PreferredAppScreen.TOP_PRIMARY
+            PreferredAppScreen.TOP_PRIMARY -> PreferredAppScreen.BOTTOM_SECONDARY
+            PreferredAppScreen.BOTTOM_SECONDARY -> PreferredAppScreen.DEFAULT
+        }
+        updateAppPreferredLaunchScreen(app, next)
+    }
+
+    fun resetAppPreferredLaunchScreen(app: InstalledAppInfo) {
+        updateAppPreferredLaunchScreen(app, PreferredAppScreen.DEFAULT)
+    }
+
+    private fun updateAppPreferredLaunchScreen(app: InstalledAppInfo, next: PreferredAppScreen) {
+        val stored = if (next == PreferredAppScreen.DEFAULT) null else next.name
+        haptics.confirm()
+        _uiState.update { state ->
+            state.copy(
+                installedAppsForPicker = state.installedAppsForPicker.map { entry ->
+                    if (entry.shortcut.packageName == app.shortcut.packageName) {
+                        entry.copy(shortcut = entry.shortcut.copy(preferredLaunchScreen = stored))
+                    } else {
+                        entry
+                    }
+                }
+            )
+        }
+        viewModelScope.launch {
+            val dao = shortcutDao
+            if (dao != null) {
+                val existing = dao.getAppShortcutsOnce().firstOrNull {
+                    it.packageName == app.shortcut.packageName
+                }
+                if (existing != null) {
+                    dao.setPreferredLaunchScreen(app.shortcut.packageName, stored)
+                } else {
+                    dao.upsertAppShortcut(
+                        AppShortcutEntity(
+                            packageName = app.shortcut.packageName,
+                            activityName = app.shortcut.activityName,
+                            label = app.shortcut.label,
+                            isGame = app.shortcut.isGame,
+                            isPinnedToHome = app.shortcut.isPinnedToHome,
+                            lastLaunchedEpochMs = app.shortcut.lastLaunchedEpochMs,
+                            playTimeMinutes = app.shortcut.playTimeMinutes,
+                            preferredLaunchScreen = stored,
+                            customCategory = app.shortcut.customCategory
+                        )
+                    )
+                }
+            }
+            val label = when (next) {
+                PreferredAppScreen.DEFAULT -> "Default"
+                PreferredAppScreen.TOP_PRIMARY -> "Top Screen"
+                PreferredAppScreen.BOTTOM_SECONDARY -> "Bottom Screen"
+            }
+            coordinator.postMessage("${app.shortcut.label}: $label.")
+        }
+    }
+
+    fun cycleEmulatorProfilePreferredScreen(profileId: String) {
+        val currentProfile = _uiState.value.allEmulatorProfilesForRouting.firstOrNull { it.id == profileId }
+            ?: _uiState.value.consoleEmulatorRows.flatMap { it.availableOptions }
+                .firstOrNull { it.profileId == profileId }
+                ?.let { opt ->
+                    EmulatorProfile(
+                        id = opt.profileId,
+                        consoleId = "",
+                        displayName = opt.displayName,
+                        packageName = opt.packageName,
+                        activityName = null,
+                        launchAction = "",
+                        extraArgsJson = "",
+                        preferredScreen = opt.preferredScreen
+                    )
+                }
+            ?: return
+        val next = when (currentProfile.preferredScreen) {
+            PreferredAppScreen.DEFAULT -> PreferredAppScreen.TOP_PRIMARY
+            PreferredAppScreen.TOP_PRIMARY -> PreferredAppScreen.BOTTOM_SECONDARY
+            PreferredAppScreen.BOTTOM_SECONDARY -> PreferredAppScreen.DEFAULT
+        }
+        updateEmulatorProfilePreferredScreen(profileId, currentProfile.displayName, next)
+    }
+
+    fun resetEmulatorProfilePreferredScreen(profileId: String) {
+        val name = _uiState.value.allEmulatorProfilesForRouting.firstOrNull { it.id == profileId }?.displayName
+            ?: "Emulator"
+        updateEmulatorProfilePreferredScreen(profileId, name, PreferredAppScreen.DEFAULT)
+    }
+
+    private fun updateEmulatorProfilePreferredScreen(
+        profileId: String,
+        displayName: String,
+        next: PreferredAppScreen
+    ) {
+        val stored = if (next == PreferredAppScreen.DEFAULT) null else next.name
+        haptics.confirm()
+        viewModelScope.launch {
+            emulatorProfileDao.setPreferredLaunchScreen(profileId, stored)
+            val label = when (next) {
+                PreferredAppScreen.DEFAULT -> "Default"
+                PreferredAppScreen.TOP_PRIMARY -> "Top Screen"
+                PreferredAppScreen.BOTTOM_SECONDARY -> "Bottom Screen"
+            }
+            coordinator.postMessage("$displayName: $label.")
+        }
     }
 
     private fun cycleCompanionGameDimMode(forward: Boolean) {
@@ -2146,21 +2328,38 @@ class SettingsViewModel(
             val appPkg = app.shortcut.packageName
             val appLabel = app.shortcut.label.ifBlank { appPkg }
             val appActivity = app.shortcut.activityName.takeIf { it.isNotBlank() }
+            val knownOverride = EmulatorPresetCatalog.inferKnownPackageOverrides(appPkg)
+            val resolvedActivity = knownOverride?.emulationActivity ?: appActivity
             val existingMatch = existing.firstOrNull {
                 it.packageName.equals(appPkg, ignoreCase = true)
             }
             val targetId = if (existingMatch != null) {
+                if (knownOverride != null) {
+                    val existingMeta = EmulatorLaunchMeta.fromJson(existingMatch.extraArgsJson)
+                    if (existingMeta.strategy == EmulatorLaunchMeta.STRATEGY_CUSTOM ||
+                        existingMeta.strategy == EmulatorLaunchMeta.STRATEGY_GENERIC_VIEW ||
+                        existingMatch.activityName != knownOverride.emulationActivity
+                    ) {
+                        emulatorProfileDao.upsert(
+                            existingMatch.copy(
+                                activityName = knownOverride.emulationActivity,
+                                extraArgsJson = EmulatorLaunchMeta(strategy = knownOverride.strategy).toJson()
+                            )
+                        )
+                    }
+                }
                 existingMatch.id
             } else {
                 val newId = "custom_${cleanConsole}_${UUID.randomUUID().toString().take(6)}"
-                val extraJson = EmulatorLaunchMeta(strategy = EmulatorLaunchMeta.STRATEGY_CUSTOM).toJson()
+                val strategy = knownOverride?.strategy ?: EmulatorLaunchMeta.STRATEGY_CUSTOM
+                val extraJson = EmulatorLaunchMeta(strategy = strategy).toJson()
                 emulatorProfileDao.upsert(
                     EmulatorProfileEntity(
                         id = newId,
                         consoleId = cleanConsole,
                         displayName = appLabel,
                         packageName = appPkg,
-                        activityName = appActivity,
+                        activityName = resolvedActivity,
                         launchAction = "android.intent.action.VIEW",
                         extraArgsJson = extraJson,
                         isDefault = false,
@@ -2478,6 +2677,7 @@ class SettingsViewModel(
     private data class EmulatorRowsSnapshot(
         val assignments: List<ConsoleEmulatorAssignment>,
         val customEmulators: List<EmulatorProfile>,
+        val allProfiles: List<EmulatorProfile>,
         val detectedRetroArch: DetectedRetroArchBuild?,
         val isObtainiumInstalled: Boolean,
         val packLabel: String
@@ -2515,7 +2715,8 @@ class SettingsViewModel(
                     raNote = catalogMeta.raNote,
                     downloadUrl = catalogMeta.downloadUrl,
                     obtainiumAppJson = catalogMeta.obtainiumAppJson,
-                    isFromObtainiumRefresh = catalogMeta.isFromObtainiumRefresh
+                    isFromObtainiumRefresh = catalogMeta.isFromObtainiumRefresh,
+                    preferredScreen = PreferredAppScreen.fromStored(entity.preferredLaunchScreen)
                 )
             }
 
@@ -2573,6 +2774,8 @@ class SettingsViewModel(
         val description = when (row) {
             SettingsRow.SCREEN_MODE -> state.preferences.screenModePreference.subtitle
             SettingsRow.APP_LAUNCH_SCREEN -> state.preferences.defaultAppLaunchScreen.subtitle
+            SettingsRow.EMULATOR_LAUNCH_SCREEN -> "Default screen for games and emulators when set to Auto (${state.preferences.defaultEmulatorLaunchScreen.label})."
+            SettingsRow.SCREEN_LAUNCH_ROUTING -> "Choose Top or Bottom screen per Android app, emulator, or RetroArch core."
             SettingsRow.COMPANION_GAME_DIM -> state.preferences.companionGameDimMode.subtitle
             SettingsRow.ROM_FOLDER -> when {
                 !state.preferences.romRootFolderUri.isNullOrBlank() ->
@@ -2681,6 +2884,7 @@ class SettingsViewModel(
     private fun canRowStepHorizontally(row: SettingsRow, state: SettingsUiState): Boolean = when (row) {
         SettingsRow.SCREEN_MODE,
         SettingsRow.APP_LAUNCH_SCREEN,
+        SettingsRow.EMULATOR_LAUNCH_SCREEN,
         SettingsRow.COMPANION_GAME_DIM,
         SettingsRow.THEME_PACK,
         SettingsRow.ANIMATED_BACKGROUND,
@@ -2698,6 +2902,8 @@ class SettingsViewModel(
     private fun resolveRowCurrentValue(row: SettingsRow, state: SettingsUiState): String = when (row) {
         SettingsRow.SCREEN_MODE -> state.preferences.screenModePreference.label
         SettingsRow.APP_LAUNCH_SCREEN -> state.preferences.defaultAppLaunchScreen.label
+        SettingsRow.EMULATOR_LAUNCH_SCREEN -> state.preferences.defaultEmulatorLaunchScreen.label
+        SettingsRow.SCREEN_LAUNCH_ROUTING -> "Manage"
         SettingsRow.COMPANION_GAME_DIM -> state.preferences.companionGameDimMode.label
         SettingsRow.ROM_FOLDER -> when {
             !state.preferences.romRootFolderUri.isNullOrBlank() -> "Custom"
