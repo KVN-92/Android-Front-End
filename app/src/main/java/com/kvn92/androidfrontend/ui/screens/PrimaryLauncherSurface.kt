@@ -65,6 +65,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.kvn92.androidfrontend.core.input.ControllerCommand
+import com.kvn92.androidfrontend.core.shizuku.PendingAutoCloseCountdown
+import com.kvn92.androidfrontend.core.shizuku.ShizukuRebootReminder
 import com.kvn92.androidfrontend.core.system.ReleaseSummaryDigest
 import com.kvn92.androidfrontend.core.system.EmulatorOptimizationMode
 import com.kvn92.androidfrontend.viewmodel.WhatsNewTab
@@ -116,6 +118,8 @@ import com.kvn92.androidfrontend.ui.components.ManageCollectionDialog
 import com.kvn92.androidfrontend.ui.components.NonRaLaunchWarningDialog
 import com.kvn92.androidfrontend.ui.components.PermissionsSetupOverlay
 import com.kvn92.androidfrontend.ui.components.SearchOverlayDialog
+import com.kvn92.androidfrontend.ui.components.ShizukuRebootReminderBanner
+import com.kvn92.androidfrontend.ui.components.ShizukuReturnGraceBanner
 import com.kvn92.androidfrontend.ui.components.WhatsNewDialog
 import com.kvn92.androidfrontend.ui.components.consoleClickable
 import kotlinx.coroutines.delay
@@ -172,7 +176,9 @@ class PrimaryShellState(
     val searchOverlayFocusedIndex: Int = 0,
     val searchKeyboardPulse: Long = 0L,
     val keyboardState: ConsoleKeyboardState = ConsoleKeyboardState(),
-    val consoleKeyboardController: ConsoleKeyboardController? = null
+    val consoleKeyboardController: ConsoleKeyboardController? = null,
+    val pendingShizukuReturnClose: PendingAutoCloseCountdown? = null,
+    val shizukuRebootReminder: ShizukuRebootReminder? = null
 )
 
 @Immutable
@@ -207,7 +213,11 @@ class PrimaryShellActions(
     val onOpenSystemSettings: () -> Unit,
     val onFloatingPromptAction: (String) -> Unit = {},
     val whatsNewScrollEvents: SharedFlow<Int>? = null,
-    val whatsNewCommandEvents: SharedFlow<ControllerCommand>? = null
+    val whatsNewCommandEvents: SharedFlow<ControllerCommand>? = null,
+    val onShizukuAutoGrantAll: () -> Unit = {},
+    val onCancelShizukuReturnClose: () -> Unit = {},
+    val onOpenShizukuFromRebootReminder: () -> Unit = {},
+    val onDismissShizukuRebootReminder: () -> Unit = {}
 )
 
 @Immutable
@@ -280,7 +290,8 @@ class PrimaryGameModalActions(
     val onNonRaWarningGetRecommended: () -> Unit = {},
     val onNonRaWarningPlayAnyway: () -> Unit = {},
     val onNonRaWarningToggleSkip: () -> Unit = {},
-    val onNonRaWarningCancel: () -> Unit = {}
+    val onNonRaWarningCancel: () -> Unit = {},
+    val onCloseRunningEmulator: () -> Unit = {}
 )
 
 @Immutable
@@ -398,7 +409,8 @@ class PrimarySettingsActions(
     val onSubPageHapticConfirm: () -> Unit = {},
     val onSubPageHapticBoundary: () -> Unit = {},
     val screenRoutingActions: ScreenRoutingActions = ScreenRoutingActions(),
-    val emulatorProfilesActions: EmulatorProfilesActions = EmulatorProfilesActions()
+    val emulatorProfilesActions: EmulatorProfilesActions = EmulatorProfilesActions(),
+    val shizukuGuideActions: ShizukuGuideActions = ShizukuGuideActions()
 )
 
 @Composable
@@ -1007,7 +1019,8 @@ fun PrimaryLauncherSurface(
                             onSubPageHapticBoundary = settingsActions.onSubPageHapticBoundary,
                             showFloatingPrompts = settingsUiState.preferences.showFloatingPrompts,
                             screenRoutingActions = settingsActions.screenRoutingActions,
-                            emulatorProfilesActions = settingsActions.emulatorProfilesActions
+                            emulatorProfilesActions = settingsActions.emulatorProfilesActions,
+                            shizukuGuideActions = settingsActions.shizukuGuideActions
                         )
                     }
                 }
@@ -1174,6 +1187,8 @@ fun PrimaryLauncherSurface(
                         onDismissTextEdit = gameModalActions.onDismissTextEdit,
                         raVerification = libraryUiState.raVerificationByGameId[menuGame.id],
                         onOpenSupportedFiles = libraryActions.onOpenSupportedFiles,
+                        runningEmulatorName = libraryUiState.runningEmulatorForMenuName,
+                        onCloseRunningEmulator = gameModalActions.onCloseRunningEmulator,
                         showScrim = false
                     )
                 }
@@ -1374,6 +1389,8 @@ fun PrimaryLauncherSurface(
                     isFirstRun = permissionsChecklistIsFirstRun,
                     focusedIndex = permissionsChecklistFocusedIndex,
                     onActivatePermission = shellActions.onActivatePermission,
+                    showShizukuAutoGrant = settingsUiState.shizukuStatus.isReady,
+                    onShizukuAutoGrantAll = shellActions.onShizukuAutoGrantAll,
                     onDismiss = shellActions.onDismissPermissionsChecklist
                 )
             }
@@ -1422,6 +1439,41 @@ fun PrimaryLauncherSurface(
                             .widthIn(max = 820.dp)
                             .fillMaxHeight(0.58f)
                             .padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
+            }
+
+            AnimatedVisibility(
+                visible = shellState.pendingShizukuReturnClose != null,
+                enter = if (reduceMotion) fadeIn(tween(0)) else slideInVertically(tween(200)) { -it } + fadeIn(tween(180)),
+                exit = if (reduceMotion) fadeOut(tween(0)) else slideOutVertically(tween(160)) { -it } + fadeOut(tween(140)),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .zIndex(27f)
+                    .padding(top = 14.dp, start = 24.dp, end = 24.dp)
+            ) {
+                shellState.pendingShizukuReturnClose?.let { countdown ->
+                    ShizukuReturnGraceBanner(
+                        countdown = countdown,
+                        onCancel = shellActions.onCancelShizukuReturnClose
+                    )
+                }
+            }
+
+            AnimatedVisibility(
+                visible = shellState.pendingShizukuReturnClose == null && shellState.shizukuRebootReminder != null,
+                enter = if (reduceMotion) fadeIn(tween(0)) else slideInVertically(tween(200)) { -it } + fadeIn(tween(180)),
+                exit = if (reduceMotion) fadeOut(tween(0)) else slideOutVertically(tween(160)) { -it } + fadeOut(tween(140)),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .zIndex(26f)
+                    .padding(top = 14.dp, start = 24.dp, end = 24.dp)
+            ) {
+                shellState.shizukuRebootReminder?.let { reminder ->
+                    ShizukuRebootReminderBanner(
+                        reminder = reminder,
+                        onOpenShizuku = shellActions.onOpenShizukuFromRebootReminder,
+                        onDismiss = shellActions.onDismissShizukuRebootReminder
                     )
                 }
             }

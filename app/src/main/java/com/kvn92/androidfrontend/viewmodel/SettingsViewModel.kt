@@ -11,6 +11,9 @@ import com.kvn92.androidfrontend.core.display.DisplayEnvironmentState
 import com.kvn92.androidfrontend.core.display.DualScreenEngine
 import com.kvn92.androidfrontend.core.input.ControllerCommand
 import com.kvn92.androidfrontend.core.input.HapticFeedbackController
+import com.kvn92.androidfrontend.core.shizuku.ShizukuController
+import com.kvn92.androidfrontend.core.shizuku.ShizukuPowerFeature
+import com.kvn92.androidfrontend.core.shizuku.ShizukuStatusSnapshot
 import com.kvn92.androidfrontend.core.system.AndroidSystemBridge
 import com.kvn92.androidfrontend.core.system.AppStorageManager
 import com.kvn92.androidfrontend.core.system.ChangelogParser
@@ -115,6 +118,7 @@ enum class SettingsRow(val title: String) {
     AMBIENT_BGM("Ambient Background Music"),
     AMBIENT_BGM_VOLUME("Ambient BGM Volume"),
     PERMISSIONS_CHECKLIST("Permissions & Readiness"),
+    SHIZUKU_CONTROL("Shizuku (Optional)"),
     CHECK_UPDATES("Check for App Updates"),
     WHATS_NEW("What's New (Changelog)"),
     ARTWORK_CREDITS("Artwork & Open-Source Credits"),
@@ -262,6 +266,7 @@ enum class SettingsCategory(
                 title = "System",
                 rows = listOf(
                     SettingsRow.PERMISSIONS_CHECKLIST,
+                    SettingsRow.SHIZUKU_CONTROL,
                     SettingsRow.CHECK_UPDATES,
                     SettingsRow.WHATS_NEW,
                     SettingsRow.ARTWORK_CREDITS
@@ -347,6 +352,21 @@ data class ConsoleEmulatorAssignment(
         get() = availableOptions.filter { it.isRetroArchCore }
 }
 
+enum class ShizukuGuideChapter(val label: String, val subtitle: String) {
+    WITH_VS_WITHOUT("With vs. Without", "Differences & Save Safety"),
+    STATUS_CONTROLS("Status & Controls", "Live status & 8 toggles"),
+    SETUP_TUTORIAL("Setup Guide", "5-step offline tutorial"),
+    EXCLUDED_EMULATORS("Excluded Emulators", "Auto-close exclusions"),
+    TROUBLESHOOTING("Reboots & FAQ", "Wireless ADB & tips")
+}
+
+data class ShizukuExcludedEmulatorUi(
+    val packageName: String,
+    val displayName: String,
+    val isExcluded: Boolean,
+    val consoleHint: String
+)
+
 sealed interface SettingsUiEffect {
     data object RequestDefaultHomeRole : SettingsUiEffect
     data object RequestAllFilesStorageAccess : SettingsUiEffect
@@ -410,7 +430,13 @@ data class SettingsUiState(
     val developerLogFolderDisplay: String = "/ConsoleFrontEnd/logs",
     val developerLogStatus: String = "",
     val pendingFolderResetRow: SettingsRow? = null,
-    val pendingFolderResetFocusedIndex: Int = 0
+    val pendingFolderResetFocusedIndex: Int = 0,
+    val shizukuStatus: ShizukuStatusSnapshot = ShizukuStatusSnapshot(),
+    val showShizukuGuide: Boolean = false,
+    val shizukuGuideChapter: ShizukuGuideChapter = ShizukuGuideChapter.WITH_VS_WITHOUT,
+    val shizukuExcludedEmulators: List<ShizukuExcludedEmulatorUi> = emptyList(),
+    val shizukuTestResultMessage: String = "",
+    val isTestingShizuku: Boolean = false
 ) {
     val focusedRow: SettingsRow
         get() = SettingsRow.entries.getOrElse(focusedIndex) { SettingsRow.THEME_PACK }
@@ -434,7 +460,8 @@ data class SettingsUiState(
     val hasOpenModal: Boolean
         get() = showEmulatorDialog || showCustomEmulatorDialog || appPickerConsoleId != null ||
             showSteamGridKeyDialog || showRommDialog || showRaDialog || showScraperQueueModal ||
-            showCreditsModal || showDeveloperLogsModal || showScreenRoutingModal || pendingFolderResetRow != null
+            showCreditsModal || showDeveloperLogsModal || showScreenRoutingModal || showShizukuGuide ||
+            pendingFolderResetRow != null
 
     val hasAppUpdateAvailable: Boolean
         get() = updateState is UpdateFlowState.UpdateAvailable ||
@@ -468,6 +495,7 @@ class SettingsViewModel(
     private val developerLogRecorder: DeveloperLogRecorder? = null,
     private val performanceTelemetryRecorder: PerformanceTelemetryRecorder? = null,
     private val shortcutDao: ShortcutDao? = null,
+    private val shizukuController: ShizukuController? = null,
     private val changelogProvider: () -> String
 ) : ViewModel(), HubInputHandler {
 
@@ -502,6 +530,17 @@ class SettingsViewModel(
                 if (coordinator.activeHub.value != LauncherHub.SETTINGS) return@collect
                 val row = SettingsRow.entries.getOrNull(_uiState.value.focusedIndex) ?: return@collect
                 handleHorizontalStep(row, forward)
+            }
+        }
+
+        shizukuController?.let { controller ->
+            viewModelScope.launch {
+                controller.status.collect { shizukuSnap ->
+                    _uiState.update { it.copy(shizukuStatus = shizukuSnap) }
+                    if (coordinator.activeHub.value == LauncherHub.SETTINGS) {
+                        publishCurrentFocus()
+                    }
+                }
             }
         }
 
@@ -717,6 +756,10 @@ class SettingsViewModel(
             dismissScreenRoutingModal()
             return true
         }
+        if (state.showShizukuGuide) {
+            dismissShizukuGuide()
+            return true
+        }
         if (state.appPickerConsoleId != null) {
             dismissAppPicker()
             return true
@@ -758,7 +801,8 @@ class SettingsViewModel(
         }
         if (state.showCustomEmulatorDialog || state.showSteamGridKeyDialog ||
             state.showRommDialog || state.showRaDialog || state.showScraperQueueModal ||
-            state.showCreditsModal || state.showDeveloperLogsModal || state.showScreenRoutingModal
+            state.showCreditsModal || state.showDeveloperLogsModal || state.showScreenRoutingModal ||
+            state.showShizukuGuide
         ) {
             _subPageCommands.tryEmit(command)
             return
@@ -1017,7 +1061,7 @@ class SettingsViewModel(
             }
             return
         }
-        if (state.showScreenRoutingModal) {
+        if (state.showScreenRoutingModal || state.showShizukuGuide) {
             when (command) {
                 ControllerCommand.PREV_HUB,
                 ControllerCommand.NEXT_HUB,
@@ -1616,6 +1660,7 @@ class SettingsViewModel(
                 if (_uiState.value.preferences.ambientBgmVolume >= 0.99f) 0.1f else _uiState.value.preferences.ambientBgmVolume + 0.15f
             )
             SettingsRow.PERMISSIONS_CHECKLIST -> coordinator.openPermissionsChecklist(firstRun = false)
+            SettingsRow.SHIZUKU_CONTROL -> openShizukuGuide()
             SettingsRow.CHECK_UPDATES -> handleCheckOrInstallUpdate()
             SettingsRow.WHATS_NEW -> openWhatsNew()
             SettingsRow.ARTWORK_CREDITS -> _uiState.update { it.copy(showCreditsModal = true) }
@@ -1703,6 +1748,221 @@ class SettingsViewModel(
     fun dismissScreenRoutingModal() {
         haptics.back()
         _uiState.update { it.copy(showScreenRoutingModal = false) }
+    }
+
+    fun openShizukuGuide() {
+        haptics.confirm()
+        val liveStatus = shizukuController?.refreshStatus() ?: _uiState.value.shizukuStatus
+        val initialChapter = if (liveStatus.isReady) {
+            ShizukuGuideChapter.STATUS_CONTROLS
+        } else {
+            ShizukuGuideChapter.WITH_VS_WITHOUT
+        }
+        val excludedList = buildShizukuExcludedEmulators(_uiState.value)
+        _uiState.update {
+            it.copy(
+                shizukuStatus = liveStatus,
+                showShizukuGuide = true,
+                shizukuGuideChapter = initialChapter,
+                shizukuExcludedEmulators = excludedList,
+                shizukuTestResultMessage = ""
+            )
+        }
+    }
+
+    fun dismissShizukuGuide() {
+        haptics.back()
+        _uiState.update { it.copy(showShizukuGuide = false) }
+    }
+
+    fun selectShizukuGuideChapter(chapter: ShizukuGuideChapter) {
+        if (_uiState.value.shizukuGuideChapter == chapter) return
+        val refreshedExclusions = if (chapter == ShizukuGuideChapter.EXCLUDED_EMULATORS) {
+            buildShizukuExcludedEmulators(_uiState.value)
+        } else {
+            _uiState.value.shizukuExcludedEmulators
+        }
+        _uiState.update {
+            it.copy(
+                shizukuGuideChapter = chapter,
+                shizukuExcludedEmulators = refreshedExclusions
+            )
+        }
+    }
+
+    fun toggleShizukuMasterEnabled() {
+        val next = !_uiState.value.preferences.shizukuEnabled
+        haptics.confirm()
+        viewModelScope.launch {
+            preferencesDataSource.setShizukuEnabled(next)
+        }
+        coordinator.postMessage(if (next) "Shizuku features enabled." else "Shizuku features paused.")
+    }
+
+    fun toggleShizukuFeature(feature: ShizukuPowerFeature) {
+        val prefs = _uiState.value.preferences
+        haptics.confirm()
+        viewModelScope.launch {
+            when (feature) {
+                ShizukuPowerFeature.MASTER_ENABLED ->
+                    preferencesDataSource.setShizukuEnabled(!prefs.shizukuEnabled)
+                ShizukuPowerFeature.CLOSE_ON_GAME_SWITCH ->
+                    preferencesDataSource.setShizukuCloseOnGameSwitch(!prefs.shizukuCloseOnGameSwitch)
+                ShizukuPowerFeature.CLOSE_ON_LAUNCHER_RETURN ->
+                    preferencesDataSource.setShizukuCloseOnLauncherReturn(!prefs.shizukuCloseOnLauncherReturn)
+                ShizukuPowerFeature.LIVE_PROCESS_CHECK ->
+                    preferencesDataSource.setShizukuLiveProcessCheck(!prefs.shizukuLiveProcessCheck)
+                ShizukuPowerFeature.HEAVY_3D_RAM_CLEAR ->
+                    preferencesDataSource.setShizukuHeavy3dRamClear(!prefs.shizukuHeavy3dRamClear)
+                ShizukuPowerFeature.DUAL_SCREEN_FORCE_LAUNCH ->
+                    preferencesDataSource.setShizukuDualScreenForceLaunch(!prefs.shizukuDualScreenForceLaunch)
+                ShizukuPowerFeature.GAME_MODE_PERFORMANCE ->
+                    preferencesDataSource.setShizukuGameModePerformance(!prefs.shizukuGameModePerformance)
+                ShizukuPowerFeature.SILENT_SELF_UPDATE ->
+                    preferencesDataSource.setShizukuSilentSelfUpdate(!prefs.shizukuSilentSelfUpdate)
+                ShizukuPowerFeature.DIRECT_WIFI_TOGGLE ->
+                    preferencesDataSource.setShizukuDirectWifiToggle(!prefs.shizukuDirectWifiToggle)
+            }
+        }
+    }
+
+    fun toggleShizukuExcludedPackage(packageName: String) {
+        haptics.confirm()
+        viewModelScope.launch {
+            preferencesDataSource.toggleShizukuExcludedPackage(packageName)
+            _uiState.update { current ->
+                val updated = current.shizukuExcludedEmulators.map { item ->
+                    if (item.packageName.equals(packageName, ignoreCase = true)) {
+                        item.copy(isExcluded = !item.isExcluded)
+                    } else {
+                        item
+                    }
+                }
+                current.copy(shizukuExcludedEmulators = updated)
+            }
+        }
+    }
+
+    fun openGetShizuku() {
+        haptics.confirm()
+        val opened = shizukuController?.openGetShizukuPage() ?: false
+        if (!opened) {
+            coordinator.postMessage("Could not open Shizuku download page.")
+        }
+    }
+
+    fun openShizukuApp() {
+        haptics.confirm()
+        val opened = shizukuController?.openShizukuApp() ?: false
+        if (!opened) {
+            coordinator.postMessage("Shizuku is not installed yet — use Get Shizuku in the Setup Guide.")
+        }
+    }
+
+    fun openDeveloperOptionsForShizuku() {
+        haptics.confirm()
+        val opened = shizukuController?.openDeveloperOptions() ?: false
+        if (!opened) {
+            coordinator.postMessage("Open Android Settings → Developer Options manually.")
+        }
+    }
+
+    fun openAboutPhoneForShizuku() {
+        haptics.confirm()
+        val opened = shizukuController?.openAboutPhoneSettings() ?: false
+        if (!opened) {
+            coordinator.postMessage("Open Android Settings → About device manually.")
+        }
+    }
+
+    fun requestShizukuPermission() {
+        haptics.confirm()
+        val requested = shizukuController?.requestPermission() ?: false
+        if (!requested) {
+            coordinator.postMessage("Start the Shizuku service first, then tap Grant Permission.")
+        }
+    }
+
+    fun refreshShizukuStatus() {
+        haptics.tick()
+        val snap = shizukuController?.refreshStatus() ?: return
+        _uiState.update {
+            it.copy(
+                shizukuStatus = snap,
+                shizukuExcludedEmulators = buildShizukuExcludedEmulators(it)
+            )
+        }
+        coordinator.postMessage("Shizuku status: ${snap.settingsSummaryPill(_uiState.value.preferences.shizukuEnabled)}")
+    }
+
+    fun testShizukuConnection() {
+        val controller = shizukuController ?: return
+        if (_uiState.value.isTestingShizuku) return
+        haptics.confirm()
+        _uiState.update { it.copy(isTestingShizuku = true, shizukuTestResultMessage = "Testing UserService...") }
+        viewModelScope.launch {
+            val (ok, message) = controller.testConnection()
+            _uiState.update {
+                it.copy(
+                    isTestingShizuku = false,
+                    shizukuStatus = controller.status.value,
+                    shizukuTestResultMessage = message
+                )
+            }
+            coordinator.postMessage(if (ok) "Shizuku check passed." else message)
+        }
+    }
+
+    fun autoGrantPermissionsViaShizuku() {
+        val controller = shizukuController ?: return
+        haptics.confirm()
+        viewModelScope.launch {
+            val (_, message) = controller.autoGrantLauncherPermissions()
+            systemBridge.refreshStatus()
+            appStorageManager.refreshState()
+            coordinator.postMessage(message)
+        }
+    }
+
+    fun copyShizukuAdbCommand() {
+        haptics.confirm()
+        val cmd = "adb shell sh /sdcard/Android/data/moe.shizuku.privileged.api/start.sh"
+        systemBridge.copyToClipboard("Shizuku ADB Start Command", cmd)
+        coordinator.postMessage("Copied Shizuku ADB command to clipboard.")
+    }
+
+    private fun buildShizukuExcludedEmulators(state: SettingsUiState): List<ShizukuExcludedEmulatorUi> {
+        val excluded = state.preferences.shizukuExcludedPackages()
+        val byPackage = linkedMapOf<String, Pair<String, MutableSet<String>>>()
+        state.consoleEmulatorRows.forEach { consoleRow ->
+            consoleRow.availableOptions
+                .filter { it.isInstalled || it.isCustom }
+                .forEach { opt ->
+                    val pkg = opt.packageName.trim()
+                    if (pkg.isNotEmpty()) {
+                        val existing = byPackage.getOrPut(pkg.lowercase()) {
+                            opt.displayName to linkedSetOf()
+                        }
+                        existing.second.add(consoleRow.shortName)
+                    }
+                }
+        }
+        state.customEmulators.forEach { custom ->
+            val pkg = custom.packageName.trim()
+            if (pkg.isNotEmpty() && !byPackage.containsKey(pkg.lowercase())) {
+                byPackage[pkg.lowercase()] = custom.displayName to linkedSetOf(custom.consoleId.uppercase())
+            }
+        }
+        return byPackage.entries.map { (pkgLower, pair) ->
+            val consoles = pair.second.take(4).joinToString(", ") +
+                if (pair.second.size > 4) " +${pair.second.size - 4}" else ""
+            ShizukuExcludedEmulatorUi(
+                packageName = pkgLower,
+                displayName = pair.first,
+                isExcluded = pkgLower in excluded,
+                consoleHint = consoles.ifBlank { "Emulator" }
+            )
+        }.sortedBy { it.displayName.lowercase() }
     }
 
     fun cycleAppPreferredLaunchScreen(app: InstalledAppInfo) {
@@ -3073,6 +3333,7 @@ class SettingsViewModel(
             SettingsRow.REDUCE_MOTION -> "Simplify transitions, stop pulsing halos and waves, and skip launch animations."
             SettingsRow.FLOATING_PROMPTS -> "Show compact console-tinted button prompts in the bottom corners of every screen."
             SettingsRow.PERMISSIONS_CHECKLIST -> "Manage all Android permissions (${state.permissionsReadiness.grantedCount}/${state.permissionsReadiness.totalCount} ready): storage, Home role, overlays, brightness, notifications, and battery."
+            SettingsRow.SHIZUKU_CONTROL -> "Optional integration — the launcher works completely fine without it. Compare With vs. Without Shizuku, follow the offline setup guide, or toggle individual background emulator controls."
             SettingsRow.CHECK_UPDATES -> "Installed v${state.versionName} (build ${state.versionCode}). Automatically checks GitHub pre-releases daily."
             SettingsRow.WHATS_NEW -> "Read release notes for v${state.versionName} offline anytime."
             SettingsRow.ARTWORK_CREDITS -> "View creators, artwork sources, and open-source licenses for bundled console illustrations and icons."
@@ -3185,6 +3446,7 @@ class SettingsViewModel(
         SettingsRow.AMBIENT_BGM -> if (state.preferences.ambientBgmEnabled) "On" else "Off"
         SettingsRow.AMBIENT_BGM_VOLUME -> "${(state.preferences.ambientBgmVolume * 100).toInt()}%"
         SettingsRow.PERMISSIONS_CHECKLIST -> "${state.permissionsReadiness.grantedCount}/${state.permissionsReadiness.totalCount} Ready"
+        SettingsRow.SHIZUKU_CONTROL -> state.shizukuStatus.settingsSummaryPill(state.preferences.shizukuEnabled)
         SettingsRow.CHECK_UPDATES -> when (val u = state.updateState) {
             is UpdateFlowState.Checking -> "Checking..."
             is UpdateFlowState.Downloading -> "${(u.progressFraction * 100f).toInt()}%"

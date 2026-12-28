@@ -96,6 +96,8 @@ fun GameActionMenuDialog(
     onDismissTextEdit: () -> Unit = {},
     raVerification: RomRaVerificationResult? = null,
     onOpenSupportedFiles: (String) -> Unit = {},
+    runningEmulatorName: String? = null,
+    onCloseRunningEmulator: () -> Unit = {},
     showScrim: Boolean = true
 ) {
     val style = ConsolePlatformPalette.forConsoleId(game.consoleId)
@@ -109,11 +111,12 @@ fun GameActionMenuDialog(
         if (discCount > 1) append(" • $discCount Discs")
     }
 
-    val quickRows = remember(discCount, retroArchCores.size, collections) {
+    val quickRows = remember(discCount, retroArchCores.size, collections, runningEmulatorName) {
         buildGameQuickDrawerRows(
             discCount = discCount,
             hasRetroArchCores = retroArchCores.isNotEmpty(),
-            collectionIds = collections.map { it.id }
+            collectionIds = collections.map { it.id },
+            canCloseRunningEmulator = !runningEmulatorName.isNullOrBlank()
         )
     }
 
@@ -156,6 +159,15 @@ fun GameActionMenuDialog(
                                     focused = focused,
                                     highlighted = true,
                                     onClick = onLaunch
+                                )
+                                GameQuickDrawerRow.CloseRunningEmulator -> DrawerActionRow(
+                                    title = "Close ${runningEmulatorName ?: "Running Emulator"}",
+                                    subtitle = "Force-stop running emulator immediately via Shizuku",
+                                    valuePill = "STOP",
+                                    accentColor = LauncherColors.StatusRed,
+                                    focused = focused,
+                                    highlighted = true,
+                                    onClick = onCloseRunningEmulator
                                 )
                                 GameQuickDrawerRow.ChooseDisc -> DrawerActionRow(
                                     title = "Choose Disc",

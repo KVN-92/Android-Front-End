@@ -9,6 +9,10 @@ import android.net.Uri
 import android.os.Build
 import android.util.Log
 import androidx.core.content.FileProvider
+import com.kvn92.androidfrontend.core.shizuku.ShizukuClosePolicy
+import com.kvn92.androidfrontend.core.shizuku.ShizukuController
+import com.kvn92.androidfrontend.data.local.LauncherPreferences
+import com.kvn92.androidfrontend.data.local.LauncherPreferencesDataSource
 import com.kvn92.androidfrontend.data.local.dao.EmulatorProfileDao
 import com.kvn92.androidfrontend.data.local.entity.toModel
 import com.kvn92.androidfrontend.data.model.EmulatorProfile
@@ -16,6 +20,7 @@ import com.kvn92.androidfrontend.data.model.GameItem
 import com.kvn92.androidfrontend.data.remote.impl.BuiltInConsoleCatalog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -631,7 +636,11 @@ sealed interface EmulatorLaunchResult {
 class EmulatorLauncher(
     private val context: Context,
     private val emulatorProfileDao: EmulatorProfileDao,
-    private val consoleCatalog: BuiltInConsoleCatalog
+    private val consoleCatalog: BuiltInConsoleCatalog,
+    private val shizukuController: ShizukuController? = null,
+    private val preferencesDataSource: LauncherPreferencesDataSource? = null,
+    private val externalAppOnSecondaryProvider: () -> String? = { null },
+    private val secondaryDisplayIdProvider: () -> Int? = { null }
 ) {
     private val packageManager = context.packageManager
     private val installedPackageCache = ConcurrentHashMap<String, Boolean>()
@@ -856,9 +865,65 @@ class EmulatorLauncher(
         )
 
         val attemptDiagnostics = mutableListOf<String>()
+        val secondaryDisplayId = secondaryDisplayIdProvider()
+        val targetOnBottomScreen = targetDisplayId != null &&
+            secondaryDisplayId != null &&
+            targetDisplayId == secondaryDisplayId
+        val prefs = preferencesDataSource?.let { ds ->
+            runCatching { ds.preferencesFlow.first() }.getOrNull()
+        } ?: LauncherPreferences()
+
         isLaunchHandoffInFlight = true
         try {
-            recycleEmulatorProcessIfNeeded(installedProfile.packageName, romUriString)
+            shizukuController?.cancelPendingReturnAutoClose(notifyUser = false)
+            var stoppedViaShizuku = false
+            val shizuku = shizukuController
+            if (shizuku != null) {
+                val prevSession = shizuku.trackedEmulator.value
+                val shizukuStatus = shizuku.status.value
+                if (ShizukuClosePolicy.shouldAutoCloseOnGameSwitch(
+                        previousSession = prevSession,
+                        nextPackageName = installedProfile.packageName,
+                        nextRomKey = romUriString,
+                        targetOnBottomScreen = targetOnBottomScreen,
+                        status = shizukuStatus,
+                        prefs = prefs
+                    ) && prevSession != null
+                ) {
+                    val stopped = shizuku.forceStopPackage(
+                        packageName = prevSession.packageName,
+                        displayName = prevSession.displayName,
+                        reason = "game_switch"
+                    )
+                    if (stopped) {
+                        stoppedViaShizuku = prevSession.packageName.equals(installedProfile.packageName, ignoreCase = true)
+                        shizuku.clearTrackedEmulatorIfMatching(prevSession.packageName)
+                        delay(EmulatorProcessRecyclePolicy.SETTLE_DELAY_MS)
+                    }
+                }
+
+                // Heavy 3D RAM Cleaner: close other lingering non-excluded emulators before demanding 3D titles.
+                if (ShizukuClosePolicy.isOperational(shizukuStatus, prefs) &&
+                    prefs.shizukuHeavy3dRamClear &&
+                    ShizukuClosePolicy.isHeavy3dConsole(game.consoleId)
+                ) {
+                    val installedEmus = getInstalledPackages(EmulatorPresetCatalog.allPackageNames())
+                    shizuku.clearOtherEmulatorsBeforeHeavy3dIfEnabled(
+                        nextConsoleId = game.consoleId,
+                        nextPackageName = installedProfile.packageName,
+                        installedEmulatorPackages = installedEmus,
+                        externalAppOnSecondaryPackage = externalAppOnSecondaryProvider()
+                    )
+                }
+
+                // Android 12+ Game Mode Performance profile boost (no-op if disabled or API < 31).
+                shizuku.applyGameModePerformanceIfEnabled(installedProfile.packageName)
+            }
+
+            if (!stoppedViaShizuku) {
+                recycleEmulatorProcessIfNeeded(installedProfile.packageName, romUriString)
+            }
+
             for ((candidateLabel, intent) in candidates) {
                 val targetPackage = intent.component?.packageName
                     ?: intent.`package`
@@ -874,12 +939,24 @@ class EmulatorLauncher(
                 grantUriSafely(targetPackage, resolved.shareableUri)
                 val pauseBefore = hostPauseEpoch.get()
                 val wasHostResumedBeforeDispatch = hostResumedChecker()
-                val launchAttempt = withContext(Dispatchers.Main.immediate) {
-                    runCatching { dispatchIntent(intent, targetDisplayId) }
+
+                val launchedViaShizukuDisplay = if (targetDisplayId != null && shizuku != null) {
+                    shizuku.startActivityOnDisplayIfEnabled(intent, targetDisplayId)
+                } else {
+                    false
+                }
+
+                val launchAttempt: Result<Int?> = if (launchedViaShizukuDisplay) {
+                    Result.success(targetDisplayId)
+                } else {
+                    withContext(Dispatchers.Main.immediate) {
+                        runCatching { dispatchIntent(intent, targetDisplayId) }
+                    }
                 }
                 if (launchAttempt.isSuccess) {
                     val dispatchedDisplayId = launchAttempt.getOrNull()
-                    if (meta.strategy == EmulatorLaunchMeta.STRATEGY_RETROARCH &&
+                    if (!launchedViaShizukuDisplay &&
+                        meta.strategy == EmulatorLaunchMeta.STRATEGY_RETROARCH &&
                         wasHostResumedBeforeDispatch
                     ) {
                         var waitedNoPauseMs = 0
@@ -916,6 +993,15 @@ class EmulatorLauncher(
                     if (targetPackage != installedProfile.packageName) {
                         lastRomByPackage[targetPackage] = romUriString
                     }
+                    shizuku?.recordTrackedEmulatorLaunch(
+                        packageName = targetPackage,
+                        displayName = launchLabel,
+                        gameTitle = game.displayTitle,
+                        consoleId = game.consoleId,
+                        romKey = romUriString,
+                        launchedDisplayId = dispatchedDisplayId,
+                        launchedOnBottomScreen = targetOnBottomScreen
+                    )
                     return EmulatorLaunchResult.Launched(
                         emulatorName = launchLabel,
                         packageName = targetPackage,

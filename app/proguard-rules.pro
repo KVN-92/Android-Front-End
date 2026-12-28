@@ -27,3 +27,14 @@
 # Coil image loader components
 -keep class coil.** { *; }
 -dontwarn coil.**
+
+# Shizuku API, Provider, and Remote UserService (AIDL)
+-keep class rikka.shizuku.** { *; }
+-dontwarn rikka.shizuku.**
+-keep class com.kvn92.androidfrontend.core.shizuku.IEmulatorControlService { *; }
+-keep class com.kvn92.androidfrontend.core.shizuku.IEmulatorControlService$** { *; }
+-keep class com.kvn92.androidfrontend.core.shizuku.ShizukuEmulatorControlService {
+    public <init>(...);
+    *;
+}
+

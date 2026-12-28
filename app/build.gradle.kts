@@ -89,6 +89,7 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        aidl = true
     }
 
     packaging {
@@ -203,6 +204,8 @@ dependencies {
     implementation(libs.androidx.documentfile)
     implementation(libs.okhttp)
     implementation(libs.coil.compose)
+    implementation(libs.shizuku.api)
+    implementation(libs.shizuku.provider)
     implementation(libs.kotlinx.coroutines.android)
 
     testImplementation(libs.junit)

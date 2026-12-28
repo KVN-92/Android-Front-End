@@ -68,7 +68,7 @@ class UiPass4HubsAndSettingsTest {
         )
 
         val flattened = SettingsCategory.entries.flatMap { it.rows }
-        assertEquals(32, SettingsRow.entries.size)
+        assertEquals(33, SettingsRow.entries.size)
         assertEquals(SettingsRow.entries.size, flattened.size)
         assertEquals(flattened.size, flattened.toSet().size)
         assertEquals(SettingsRow.entries.toSet(), flattened.toSet())
@@ -144,6 +144,7 @@ class UiPass4HubsAndSettingsTest {
         }
         for (row in listOf(
             SettingsRow.PERMISSIONS_CHECKLIST,
+            SettingsRow.SHIZUKU_CONTROL,
             SettingsRow.CHECK_UPDATES,
             SettingsRow.WHATS_NEW,
             SettingsRow.ARTWORK_CREDITS

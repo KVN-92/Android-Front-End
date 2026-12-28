@@ -62,6 +62,8 @@ fun BoundPrimarySurface(
     val downloadsState by container.downloadsViewModel.uiState.collectAsStateWithLifecycle()
     val settingsState by container.settingsViewModel.uiState.collectAsStateWithLifecycle()
     val companionState by container.companionViewModel.uiState.collectAsStateWithLifecycle()
+    val pendingShizukuReturnClose by container.shizukuController.pendingReturnClose.collectAsStateWithLifecycle()
+    val shizukuRebootReminder by container.shizukuController.rebootReminder.collectAsStateWithLifecycle()
 
     val shellActions = remember(container) {
         PrimaryShellActions(
@@ -118,7 +120,16 @@ fun BoundPrimarySurface(
                 }
             },
             whatsNewScrollEvents = container.sessionCoordinator.whatsNewScrollEvents,
-            whatsNewCommandEvents = container.sessionCoordinator.whatsNewCommandEvents
+            whatsNewCommandEvents = container.sessionCoordinator.whatsNewCommandEvents,
+            onShizukuAutoGrantAll = container.settingsViewModel::autoGrantPermissionsViaShizuku,
+            onCancelShizukuReturnClose = {
+                container.shizukuController.cancelPendingReturnAutoClose(notifyUser = true)
+            },
+            onOpenShizukuFromRebootReminder = {
+                container.shizukuController.dismissRebootReminder()
+                container.settingsViewModel.openShizukuApp()
+            },
+            onDismissShizukuRebootReminder = container.shizukuController::dismissRebootReminder
         )
     }
 
@@ -193,7 +204,8 @@ fun BoundPrimarySurface(
             onNonRaWarningGetRecommended = container.libraryViewModel::openGetRecommendedRaEmulator,
             onNonRaWarningPlayAnyway = container.libraryViewModel::confirmPlayAnywayNonRa,
             onNonRaWarningToggleSkip = container.libraryViewModel::toggleNonRaWarningSkipForGame,
-            onNonRaWarningCancel = container.libraryViewModel::dismissNonRaLaunchWarning
+            onNonRaWarningCancel = container.libraryViewModel::dismissNonRaLaunchWarning,
+            onCloseRunningEmulator = container.libraryViewModel::closeRunningEmulatorFromMenu
         )
     }
 
@@ -332,6 +344,22 @@ fun BoundPrimarySurface(
                 onExpandRail = container.settingsViewModel::expandEmulatorRail,
                 onActivateHeaderItem = container.settingsViewModel::activateEmulatorHeaderItem,
                 onNavigateBack = container.settingsViewModel::navigateBackInEmulatorProfiles
+            ),
+            shizukuGuideActions = com.kvn92.androidfrontend.ui.screens.ShizukuGuideActions(
+                onDismiss = container.settingsViewModel::dismissShizukuGuide,
+                onSelectChapter = container.settingsViewModel::selectShizukuGuideChapter,
+                onToggleMasterEnabled = container.settingsViewModel::toggleShizukuMasterEnabled,
+                onToggleFeature = container.settingsViewModel::toggleShizukuFeature,
+                onToggleExcludedPackage = container.settingsViewModel::toggleShizukuExcludedPackage,
+                onGetShizuku = container.settingsViewModel::openGetShizuku,
+                onOpenShizukuApp = container.settingsViewModel::openShizukuApp,
+                onOpenDeveloperOptions = container.settingsViewModel::openDeveloperOptionsForShizuku,
+                onOpenAboutPhone = container.settingsViewModel::openAboutPhoneForShizuku,
+                onRequestPermission = container.settingsViewModel::requestShizukuPermission,
+                onRefreshStatus = container.settingsViewModel::refreshShizukuStatus,
+                onTestConnection = container.settingsViewModel::testShizukuConnection,
+                onAutoGrantPermissions = container.settingsViewModel::autoGrantPermissionsViaShizuku,
+                onCopyAdbCommand = container.settingsViewModel::copyShizukuAdbCommand
             )
         )
     }
@@ -360,7 +388,9 @@ fun BoundPrimarySurface(
         searchOverlayFocusedIndex = searchOverlayFocusedIndex,
         searchKeyboardPulse = searchKeyboardPulse,
         keyboardState = keyboardState,
-        consoleKeyboardController = container.consoleKeyboardController
+        consoleKeyboardController = container.consoleKeyboardController,
+        pendingShizukuReturnClose = pendingShizukuReturnClose,
+        shizukuRebootReminder = shizukuRebootReminder
     )
 
     CompositionLocalProvider(LocalConsoleKeyboard provides container.consoleKeyboardController) {
@@ -409,6 +439,8 @@ fun BoundCompanionSurface(
                 uiState = companionState,
                 animatedBackground = settingsState.preferences.animatedBackground,
                 onWakeCompanion = container.companionViewModel::wakeCompanionScreen,
+                onSleepCompanion = container.companionViewModel::sleepCompanionScreen,
+                onCloseRunningEmulator = container.companionViewModel::closeRunningEmulatorViaShizuku,
                 modifier = Modifier.fillMaxSize()
             )
             if (isDualScreenMode && keyboardState.isOpen) {

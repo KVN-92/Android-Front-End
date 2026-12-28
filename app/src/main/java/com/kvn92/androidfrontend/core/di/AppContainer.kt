@@ -11,6 +11,7 @@ import com.kvn92.androidfrontend.core.cache.GridThumbnailCoilInterceptor
 import com.kvn92.androidfrontend.core.display.DualScreenEngine
 import com.kvn92.androidfrontend.core.input.ControllerInputRouter
 import com.kvn92.androidfrontend.core.input.HapticFeedbackController
+import com.kvn92.androidfrontend.core.shizuku.ShizukuController
 import com.kvn92.androidfrontend.core.system.AndroidSystemBridge
 import com.kvn92.androidfrontend.core.system.AppStorageManager
 import com.kvn92.androidfrontend.core.system.ChangelogParser
@@ -133,12 +134,19 @@ class AppContainer(context: Context) {
         onRomHashComputed = { gameId, md5 -> database.gameDao().setRomMd5Hash(gameId, md5) }
     )
     val dualScreenEngine = DualScreenEngine(appContext)
+    val shizukuController: ShizukuController = ShizukuController(
+        context = appContext,
+        preferencesDataSource = preferencesDataSource,
+        devLogs = developerLogRecorder,
+        onStatusMessage = { msg -> sessionCoordinator.postMessage(msg) }
+    )
     val appUpdater = GitHubAppUpdater(
         context = appContext,
         httpClient = httpClient,
         preferencesDataSource = preferencesDataSource,
         appStorageManager = appStorageManager,
-        targetDisplayIdProvider = { dualScreenEngine.resolvePrimaryTopDisplayId() }
+        targetDisplayIdProvider = { dualScreenEngine.resolvePrimaryTopDisplayId() },
+        shizukuController = shizukuController
     )
     val rommClient = HttpRommClient(
         context = appContext,
@@ -196,7 +204,10 @@ class AppContainer(context: Context) {
 
     val haptics = HapticFeedbackController(appContext)
     val inputRouter = ControllerInputRouter()
-    val systemBridge = AndroidSystemBridge(appContext)
+    val systemBridge: AndroidSystemBridge = AndroidSystemBridge(
+        context = appContext,
+        shizukuController = shizukuController
+    )
     val guideDocumentLoader = GuideDocumentLoader(appContext, appStorageManager, preferencesDataSource)
     val videoSnapResolver = VideoSnapResolver(appContext, appStorageManager, preferencesDataSource)
     val ambientBgmController = AmbientBgmController(
@@ -216,7 +227,11 @@ class AppContainer(context: Context) {
     val emulatorLauncher = EmulatorLauncher(
         context = appContext,
         emulatorProfileDao = database.emulatorProfileDao(),
-        consoleCatalog = consoleCatalog
+        consoleCatalog = consoleCatalog,
+        shizukuController = shizukuController,
+        preferencesDataSource = preferencesDataSource,
+        externalAppOnSecondaryProvider = { dualScreenEngine.state.value.externalAppOnSecondaryPackage },
+        secondaryDisplayIdProvider = { dualScreenEngine.state.value.secondaryDisplayId }
     )
     val playSessionTracker = PlaySessionTracker(
         gameDao = database.gameDao(),
@@ -256,7 +271,7 @@ class AppContainer(context: Context) {
         }
     )
 
-    val sessionCoordinator = LauncherSessionCoordinator(
+    val sessionCoordinator: LauncherSessionCoordinator = LauncherSessionCoordinator(
         inputRouter = inputRouter,
         haptics = haptics,
         systemBridge = systemBridge,
@@ -299,7 +314,8 @@ class AppContainer(context: Context) {
             retroAchievementsClient = retroAchievementsClient,
             consoleCatalog = consoleCatalog,
             coverLoadPrioritizer = coverLoadPrioritizer,
-            developerLogRecorder = developerLogRecorder
+            developerLogRecorder = developerLogRecorder,
+            shizukuController = shizukuController
         )
     }
 
@@ -372,7 +388,8 @@ class AppContainer(context: Context) {
             consoleDao = database.consoleDao(),
             gameDao = database.gameDao(),
             shortcutDao = database.shortcutDao(),
-            consoleCatalog = consoleCatalog
+            consoleCatalog = consoleCatalog,
+            shizukuController = shizukuController
         )
     }
 
@@ -404,6 +421,7 @@ class AppContainer(context: Context) {
             developerLogRecorder = developerLogRecorder,
             performanceTelemetryRecorder = performanceTelemetryRecorder,
             shortcutDao = database.shortcutDao(),
+            shizukuController = shizukuController,
             changelogProvider = { ChangelogParser.readBundledChangelog(appContext) }
         )
     }
@@ -411,11 +429,13 @@ class AppContainer(context: Context) {
     fun onLauncherResumed() {
         ambientBgmController.setLauncherResumed(true)
         performanceTelemetryRecorder.setForegroundActive(true)
+        shizukuController.onLauncherResumed(dualScreenEngine.state.value.externalAppOnSecondaryPackage)
     }
 
     fun onLauncherPaused() {
         ambientBgmController.setLauncherResumed(false)
         performanceTelemetryRecorder.setForegroundActive(false)
+        shizukuController.onLauncherPaused()
     }
 
     fun onStorageAccessRefreshed() {

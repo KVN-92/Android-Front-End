@@ -467,6 +467,7 @@ val CREATE_COLLECTION_PRESETS: List<String> = listOf(
  */
 sealed interface GameQuickDrawerRow {
     data object Play : GameQuickDrawerRow
+    data object CloseRunningEmulator : GameQuickDrawerRow
     data object ChooseDisc : GameQuickDrawerRow
     data object Favorite : GameQuickDrawerRow
     data object PlayStatus : GameQuickDrawerRow
@@ -480,9 +481,11 @@ sealed interface GameQuickDrawerRow {
 fun buildGameQuickDrawerRows(
     discCount: Int,
     hasRetroArchCores: Boolean,
-    collectionIds: List<String>
+    collectionIds: List<String>,
+    canCloseRunningEmulator: Boolean = false
 ): List<GameQuickDrawerRow> = buildList {
     add(GameQuickDrawerRow.Play)
+    if (canCloseRunningEmulator) add(GameQuickDrawerRow.CloseRunningEmulator)
     if (discCount > 1) add(GameQuickDrawerRow.ChooseDisc)
     add(GameQuickDrawerRow.Favorite)
     add(GameQuickDrawerRow.PlayStatus)

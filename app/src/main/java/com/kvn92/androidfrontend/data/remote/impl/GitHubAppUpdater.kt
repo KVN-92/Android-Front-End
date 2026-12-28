@@ -10,6 +10,7 @@ import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.kvn92.androidfrontend.BuildConfig
 import com.kvn92.androidfrontend.core.json.SimpleJson
+import com.kvn92.androidfrontend.core.shizuku.ShizukuController
 import com.kvn92.androidfrontend.core.system.AppStorageManager
 import com.kvn92.androidfrontend.data.local.LauncherPreferencesDataSource
 import com.kvn92.androidfrontend.data.remote.AppUpdater
@@ -200,7 +201,8 @@ class GitHubAppUpdater(
     private val httpClient: OkHttpClient,
     private val preferencesDataSource: LauncherPreferencesDataSource,
     private val appStorageManager: AppStorageManager,
-    private val targetDisplayIdProvider: () -> Int? = { null }
+    private val targetDisplayIdProvider: () -> Int? = { null },
+    private val shizukuController: ShizukuController? = null
 ) : AppUpdater {
 
     private val _flowState = MutableStateFlow<UpdateFlowState>(UpdateFlowState.Idle)
@@ -380,7 +382,8 @@ class GitHubAppUpdater(
                     }
                 }
 
-                if (canRequestPackageInstalls()) {
+                val canInstallSilently = shizukuController?.isOperational() == true
+                if (canInstallSilently || canRequestPackageInstalls()) {
                     _flowState.value = UpdateFlowState.ReadyToInstall(targetFile.absolutePath, candidateVersion)
                 } else {
                     _flowState.value = UpdateFlowState.NeedsInstallPermission(targetFile.absolutePath, candidateVersion)
@@ -411,6 +414,11 @@ class GitHubAppUpdater(
         val apkFile = File(localApkPath)
         require(apkFile.exists() && apkFile.length() > 0L) {
             "Downloaded APK file could not be found."
+        }
+        val installedSilently = shizukuController?.installStagedUpdateApkIfEnabled(localApkPath) == true
+        if (installedSilently) {
+            _flowState.value = UpdateFlowState.UpToDate(versionName)
+            return@runCatching
         }
         if (!canRequestPackageInstalls()) {
             _flowState.value = UpdateFlowState.NeedsInstallPermission(localApkPath, versionName)

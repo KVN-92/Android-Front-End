@@ -56,6 +56,8 @@ fun PermissionsSetupOverlay(
     focusedIndex: Int,
     onActivatePermission: (LauncherPermissionId) -> Unit,
     onDismiss: () -> Unit,
+    showShizukuAutoGrant: Boolean = false,
+    onShizukuAutoGrantAll: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onDismiss)
@@ -88,7 +90,7 @@ fun PermissionsSetupOverlay(
             .testTag("permissions_fullscreen_page"),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Unified 26sp Page Title + Readiness Shield + Back/Skip Pill
+        // Unified 26sp Page Title + Readiness Shield + Optional Shizuku Auto-Grant + Back/Skip Pill
         StylizedPageTitle(
             title = if (isFirstRun) "Console Setup & Permissions" else "Permissions & Readiness",
             accentColor = accent,
@@ -97,6 +99,16 @@ fun PermissionsSetupOverlay(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    if (showShizukuAutoGrant && !snapshot.allGranted) {
+                        ConsoleActionPillButton(
+                            label = "Auto-Grant (Shizuku)",
+                            accentColor = LauncherColors.StatusGreen,
+                            onClick = onShizukuAutoGrantAll,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("permissions_shizuku_auto_grant_button")
+                        )
+                    }
                     Row(
                         modifier = Modifier
                             .clip(ConsolePlateShapes.Chip)

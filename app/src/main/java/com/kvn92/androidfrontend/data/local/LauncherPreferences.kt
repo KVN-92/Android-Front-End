@@ -101,7 +101,18 @@ data class LauncherPreferences(
     val companionSpoilerGuardEnabled: Boolean = false,
     val showLibraryAllFolder: Boolean = true,
     val showLibraryRecentFolder: Boolean = true,
-    val showLibraryFavouritesFolder: Boolean = true
+    val showLibraryFavouritesFolder: Boolean = true,
+    val shizukuEnabled: Boolean = true,
+    val shizukuCloseOnGameSwitch: Boolean = true,
+    val shizukuCloseOnLauncherReturn: Boolean = true,
+    val shizukuLiveProcessCheck: Boolean = true,
+    val shizukuHeavy3dRamClear: Boolean = true,
+    val shizukuDualScreenForceLaunch: Boolean = true,
+    val shizukuGameModePerformance: Boolean = true,
+    val shizukuSilentSelfUpdate: Boolean = true,
+    val shizukuDirectWifiToggle: Boolean = true,
+    val shizukuExcludedPackagesJson: String = "[]",
+    val shizukuWasEverAuthorized: Boolean = false
 ) {
     @Suppress("UNCHECKED_CAST")
     fun pinnedAchievementsByGame(): Map<String, Set<String>> {
@@ -118,6 +129,13 @@ data class LauncherPreferences(
         val parsed = runCatching { SimpleJson.parse(skippedNonRaWarningGameIdsJson) as? List<*> }.getOrNull()
             ?: return emptySet()
         return parsed.mapNotNull { it?.toString()?.takeIf(String::isNotBlank) }.toSet()
+    }
+
+    fun shizukuExcludedPackages(): Set<String> {
+        if (shizukuExcludedPackagesJson.isBlank() || shizukuExcludedPackagesJson == "[]") return emptySet()
+        val parsed = runCatching { SimpleJson.parse(shizukuExcludedPackagesJson) as? List<*> }.getOrNull()
+            ?: return emptySet()
+        return parsed.mapNotNull { it?.toString()?.trim()?.lowercase()?.takeIf(String::isNotBlank) }.toSet()
     }
 }
 
@@ -191,6 +209,17 @@ class LauncherPreferencesDataSource(context: Context) {
         val SHOW_LIBRARY_RECENT_FOLDER = booleanPreferencesKey("show_library_recent_folder")
         val SHOW_LIBRARY_FAVOURITES_FOLDER = booleanPreferencesKey("show_library_favourites_folder")
         val OLED_CONTROLLERS_DEFAULT_MIGRATED = booleanPreferencesKey("oled_controllers_default_migrated")
+        val SHIZUKU_ENABLED = booleanPreferencesKey("shizuku_enabled")
+        val SHIZUKU_CLOSE_ON_GAME_SWITCH = booleanPreferencesKey("shizuku_close_on_game_switch")
+        val SHIZUKU_CLOSE_ON_LAUNCHER_RETURN = booleanPreferencesKey("shizuku_close_on_launcher_return")
+        val SHIZUKU_LIVE_PROCESS_CHECK = booleanPreferencesKey("shizuku_live_process_check")
+        val SHIZUKU_HEAVY_3D_RAM_CLEAR = booleanPreferencesKey("shizuku_heavy_3d_ram_clear")
+        val SHIZUKU_DUAL_SCREEN_FORCE_LAUNCH = booleanPreferencesKey("shizuku_dual_screen_force_launch")
+        val SHIZUKU_GAME_MODE_PERFORMANCE = booleanPreferencesKey("shizuku_game_mode_performance")
+        val SHIZUKU_SILENT_SELF_UPDATE = booleanPreferencesKey("shizuku_silent_self_update")
+        val SHIZUKU_DIRECT_WIFI_TOGGLE = booleanPreferencesKey("shizuku_direct_wifi_toggle")
+        val SHIZUKU_EXCLUDED_PACKAGES_JSON = stringPreferencesKey("shizuku_excluded_packages_json")
+        val SHIZUKU_WAS_EVER_AUTHORIZED = booleanPreferencesKey("shizuku_was_ever_authorized")
     }
 
     val preferencesFlow: Flow<LauncherPreferences> = dataStore.data
@@ -307,7 +336,18 @@ class LauncherPreferencesDataSource(context: Context) {
                 companionSpoilerGuardEnabled = prefs[Keys.COMPANION_SPOILER_GUARD_ENABLED] ?: false,
                 showLibraryAllFolder = prefs[Keys.SHOW_LIBRARY_ALL_FOLDER] ?: true,
                 showLibraryRecentFolder = prefs[Keys.SHOW_LIBRARY_RECENT_FOLDER] ?: true,
-                showLibraryFavouritesFolder = prefs[Keys.SHOW_LIBRARY_FAVOURITES_FOLDER] ?: true
+                showLibraryFavouritesFolder = prefs[Keys.SHOW_LIBRARY_FAVOURITES_FOLDER] ?: true,
+                shizukuEnabled = prefs[Keys.SHIZUKU_ENABLED] ?: true,
+                shizukuCloseOnGameSwitch = prefs[Keys.SHIZUKU_CLOSE_ON_GAME_SWITCH] ?: true,
+                shizukuCloseOnLauncherReturn = prefs[Keys.SHIZUKU_CLOSE_ON_LAUNCHER_RETURN] ?: true,
+                shizukuLiveProcessCheck = prefs[Keys.SHIZUKU_LIVE_PROCESS_CHECK] ?: true,
+                shizukuHeavy3dRamClear = prefs[Keys.SHIZUKU_HEAVY_3D_RAM_CLEAR] ?: true,
+                shizukuDualScreenForceLaunch = prefs[Keys.SHIZUKU_DUAL_SCREEN_FORCE_LAUNCH] ?: true,
+                shizukuGameModePerformance = prefs[Keys.SHIZUKU_GAME_MODE_PERFORMANCE] ?: true,
+                shizukuSilentSelfUpdate = prefs[Keys.SHIZUKU_SILENT_SELF_UPDATE] ?: true,
+                shizukuDirectWifiToggle = prefs[Keys.SHIZUKU_DIRECT_WIFI_TOGGLE] ?: true,
+                shizukuExcludedPackagesJson = prefs[Keys.SHIZUKU_EXCLUDED_PACKAGES_JSON] ?: "[]",
+                shizukuWasEverAuthorized = prefs[Keys.SHIZUKU_WAS_EVER_AUTHORIZED] ?: false
             )
         }
 
@@ -673,5 +713,66 @@ class LauncherPreferencesDataSource(context: Context) {
                 prefs[Keys.OLED_CONTROLLERS_DEFAULT_MIGRATED] = true
             }
         }
+    }
+
+    suspend fun setShizukuEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.SHIZUKU_ENABLED] = enabled }
+    }
+
+    suspend fun setShizukuCloseOnGameSwitch(enabled: Boolean) {
+        dataStore.edit { it[Keys.SHIZUKU_CLOSE_ON_GAME_SWITCH] = enabled }
+    }
+
+    suspend fun setShizukuCloseOnLauncherReturn(enabled: Boolean) {
+        dataStore.edit { it[Keys.SHIZUKU_CLOSE_ON_LAUNCHER_RETURN] = enabled }
+    }
+
+    suspend fun setShizukuLiveProcessCheck(enabled: Boolean) {
+        dataStore.edit { it[Keys.SHIZUKU_LIVE_PROCESS_CHECK] = enabled }
+    }
+
+    suspend fun setShizukuHeavy3dRamClear(enabled: Boolean) {
+        dataStore.edit { it[Keys.SHIZUKU_HEAVY_3D_RAM_CLEAR] = enabled }
+    }
+
+    suspend fun setShizukuDualScreenForceLaunch(enabled: Boolean) {
+        dataStore.edit { it[Keys.SHIZUKU_DUAL_SCREEN_FORCE_LAUNCH] = enabled }
+    }
+
+    suspend fun setShizukuGameModePerformance(enabled: Boolean) {
+        dataStore.edit { it[Keys.SHIZUKU_GAME_MODE_PERFORMANCE] = enabled }
+    }
+
+    suspend fun setShizukuSilentSelfUpdate(enabled: Boolean) {
+        dataStore.edit { it[Keys.SHIZUKU_SILENT_SELF_UPDATE] = enabled }
+    }
+
+    suspend fun setShizukuDirectWifiToggle(enabled: Boolean) {
+        dataStore.edit { it[Keys.SHIZUKU_DIRECT_WIFI_TOGGLE] = enabled }
+    }
+
+    suspend fun setShizukuWasEverAuthorized(authorized: Boolean) {
+        dataStore.edit { it[Keys.SHIZUKU_WAS_EVER_AUTHORIZED] = authorized }
+    }
+
+    suspend fun toggleShizukuExcludedPackage(packageName: String): Boolean {
+        val clean = packageName.trim().lowercase()
+        if (clean.isEmpty()) return false
+        var nowExcluded = false
+        dataStore.edit { prefs ->
+            val currentRaw = prefs[Keys.SHIZUKU_EXCLUDED_PACKAGES_JSON] ?: "[]"
+            val existing = runCatching { SimpleJson.parse(currentRaw) as? List<*> }.getOrNull()
+                ?.mapNotNull { it?.toString()?.trim()?.lowercase()?.takeIf(String::isNotBlank) }
+                ?.toMutableSet() ?: LinkedHashSet()
+            if (clean in existing) {
+                existing.remove(clean)
+                nowExcluded = false
+            } else {
+                existing.add(clean)
+                nowExcluded = true
+            }
+            prefs[Keys.SHIZUKU_EXCLUDED_PACKAGES_JSON] = SimpleJson.stringify(existing.toList(), pretty = false)
+        }
+        return nowExcluded
     }
 }

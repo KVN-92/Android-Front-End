@@ -52,7 +52,8 @@ import kotlin.math.roundToInt
  * system settings intents, and persistable SAF folder URI grants.
  */
 class AndroidSystemBridge(
-    private val context: Context
+    private val context: Context,
+    private val shizukuController: com.kvn92.androidfrontend.core.shizuku.ShizukuController? = null
 ) {
     private val packageManager = context.packageManager
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
@@ -454,10 +455,32 @@ class AndroidSystemBridge(
         return updated
     }
 
-    fun openWifiPanel(): Boolean = startSettingsIntent(
-        primary = Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY),
-        fallback = Intent(Settings.ACTION_WIFI_SETTINGS)
-    )
+    fun openWifiPanel(): Boolean {
+        val shizuku = shizukuController
+        if (shizuku != null && shizuku.isOperational()) {
+            val enableTarget = !_systemStatus.value.isWifiConnected
+            bridgeScope.launch {
+                val toggled = shizuku.setWifiEnabledIfEnabled(enableTarget)
+                if (toggled) {
+                    _systemStatus.update { it.copy(isWifiConnected = enableTarget) }
+                    kotlinx.coroutines.delay(450L)
+                    refreshStatus()
+                } else {
+                    withContext(Dispatchers.Main) {
+                        startSettingsIntent(
+                            primary = Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY),
+                            fallback = Intent(Settings.ACTION_WIFI_SETTINGS)
+                        )
+                    }
+                }
+            }
+            return true
+        }
+        return startSettingsIntent(
+            primary = Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY),
+            fallback = Intent(Settings.ACTION_WIFI_SETTINGS)
+        )
+    }
 
     fun openBluetoothSettings(): Boolean = startSettingsIntent(
         primary = Intent(Settings.ACTION_BLUETOOTH_SETTINGS),

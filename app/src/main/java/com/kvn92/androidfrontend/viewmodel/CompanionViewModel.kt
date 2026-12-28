@@ -4,6 +4,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kvn92.androidfrontend.core.display.DisplayEnvironmentState
 import com.kvn92.androidfrontend.core.display.DualScreenEngine
+import com.kvn92.androidfrontend.core.shizuku.ShizukuClosePolicy
+import com.kvn92.androidfrontend.core.shizuku.ShizukuController
+import com.kvn92.androidfrontend.core.shizuku.ShizukuStatusSnapshot
+import com.kvn92.androidfrontend.core.shizuku.TrackedEmulatorSession
 import com.kvn92.androidfrontend.core.system.ActivePlaySession
 import com.kvn92.androidfrontend.core.system.AndroidSystemBridge
 import com.kvn92.androidfrontend.core.system.InstalledAppInfo
@@ -45,12 +49,15 @@ data class CompanionUiState(
     val isSearchOverlayOpen: Boolean = false,
     val companionDimMode: CompanionGameDimMode = CompanionGameDimMode.BLACKOUT,
     val isCompanionSleeping: Boolean = false,
-    val reduceMotion: Boolean = false
+    val reduceMotion: Boolean = false,
+    val activeRunningEmulator: TrackedEmulatorSession? = null,
+    val canManualCloseEmulator: Boolean = false
 )
 
 /**
  * Lean state holder for the secondary display while the Companion UI is blanked pending revamp.
  * Preserves Cross-Library Search indexing, Bottom Screen During Games dim/sleep policy,
+ * optional Shizuku live emulator stop strip (only when Shizuku is active),
  * and tap-to-wake (including when the Screen 2 controller keyboard opens).
  * Room database columns for guides, notes, and video snaps remain untouched for future use.
  */
@@ -63,7 +70,8 @@ class CompanionViewModel(
     private val consoleDao: ConsoleDao,
     private val gameDao: GameDao,
     private val shortcutDao: ShortcutDao,
-    private val consoleCatalog: BuiltInConsoleCatalog = BuiltInConsoleCatalog()
+    private val consoleCatalog: BuiltInConsoleCatalog = BuiltInConsoleCatalog(),
+    private val shizukuController: ShizukuController? = null
 ) : ViewModel() {
 
     private val catalogConsolesById: Map<String, ConsoleInfo> =
@@ -74,6 +82,7 @@ class CompanionViewModel(
     private val _awakeOverrideSessionStartMs = MutableStateFlow<Long?>(null)
     private val _manualSleepSessionStartMs = MutableStateFlow<Long?>(null)
     private val _searchResults = MutableStateFlow<List<SearchResultItem>>(emptyList())
+    private val _latestPrefs = MutableStateFlow(com.kvn92.androidfrontend.data.local.LauncherPreferences())
 
     private val coreFlow = combine(
         coordinator.activeHub,
@@ -102,11 +111,21 @@ class CompanionViewModel(
         SleepSlice(dimMode, reduceMotion, awakeOverride, manualSleep)
     }
 
+    private val shizukuFlow = combine(
+        shizukuController?.status ?: flowOf(ShizukuStatusSnapshot()),
+        shizukuController?.trackedEmulator ?: flowOf(null),
+        _latestPrefs
+    ) { status, tracked, prefs ->
+        val showClose = ShizukuClosePolicy.shouldShowManualCloseInUi(status, prefs, tracked)
+        tracked to showClose
+    }
+
     val uiState: StateFlow<CompanionUiState> = combine(
         coreFlow,
         searchFlow,
-        sleepFlow
-    ) { core, search, sleep ->
+        sleepFlow,
+        shizukuFlow
+    ) { core, search, sleep, shizukuPair ->
         val session = core.session
         val hasExternalAppOnCompanion = core.display.externalAppOnSecondaryPackage != null ||
             session?.launchedOnBottomScreen == true
@@ -131,7 +150,9 @@ class CompanionViewModel(
             isSearchOverlayOpen = search.isOpen,
             companionDimMode = sleep.dimMode,
             isCompanionSleeping = policySleep || manualSleep,
-            reduceMotion = sleep.reduceMotion
+            reduceMotion = sleep.reduceMotion,
+            activeRunningEmulator = shizukuPair.first,
+            canManualCloseEmulator = shizukuPair.second
         )
     }.stateIn(
         scope = viewModelScope,
@@ -191,6 +212,7 @@ class CompanionViewModel(
     init {
         viewModelScope.launch {
             preferencesDataSource.preferencesFlow.collect { prefs ->
+                _latestPrefs.value = prefs
                 _companionDimMode.value = prefs.companionGameDimMode
                 _reduceMotion.value = prefs.reduceMotion
             }
@@ -206,13 +228,26 @@ class CompanionViewModel(
     fun wakeCompanionScreen() {
         _manualSleepSessionStartMs.value = null
         _awakeOverrideSessionStartMs.value = playSessionTracker.activeSession.value?.startedAtEpochMs
+        viewModelScope.launch {
+            shizukuController?.refreshTrackedEmulatorAliveState()
+        }
     }
 
     fun sleepCompanionScreen() {
         val startMs = playSessionTracker.activeSession.value?.startedAtEpochMs
         _awakeOverrideSessionStartMs.value = null
-        if (_companionDimMode.value == CompanionGameDimMode.RA_TRACKER && startMs != null) {
+        if (startMs != null) {
             _manualSleepSessionStartMs.value = startMs
+        }
+    }
+
+    fun closeRunningEmulatorViaShizuku() {
+        val shizuku = shizukuController ?: return
+        viewModelScope.launch {
+            val stopped = shizuku.manualCloseTrackedEmulator()
+            if (stopped) {
+                playSessionTracker.finishActiveSessionIfAny()
+            }
         }
     }
 

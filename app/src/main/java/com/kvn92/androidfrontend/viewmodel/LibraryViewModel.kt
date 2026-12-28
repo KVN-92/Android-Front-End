@@ -7,6 +7,8 @@ import com.kvn92.androidfrontend.core.cache.CoverLoadPrioritizer
 import com.kvn92.androidfrontend.core.display.DualScreenEngine
 import com.kvn92.androidfrontend.core.input.ControllerCommand
 import com.kvn92.androidfrontend.core.input.HapticFeedbackController
+import com.kvn92.androidfrontend.core.shizuku.ShizukuClosePolicy
+import com.kvn92.androidfrontend.core.shizuku.ShizukuController
 import com.kvn92.androidfrontend.core.system.AndroidSystemBridge
 import com.kvn92.androidfrontend.core.system.AppStorageManager
 import com.kvn92.androidfrontend.core.system.DeveloperLogRecorder
@@ -144,7 +146,8 @@ data class LibraryUiState(
     val launchError: GameLaunchErrorState? = null,
     val raVerificationByGameId: Map<String, RomRaVerificationResult> = emptyMap(),
     val nonRaLaunchWarning: NonRaLaunchWarningState? = null,
-    val previewCoverUrlsByDeckId: Map<String, List<String>> = emptyMap()
+    val previewCoverUrlsByDeckId: Map<String, List<String>> = emptyMap(),
+    val runningEmulatorForMenuName: String? = null
 ) {
     val isInDetailView: Boolean
         get() = selectedConsole != null || selectedSmartCollection != null || selectedCustomCollection != null
@@ -172,7 +175,8 @@ class LibraryViewModel(
     private val consoleCatalog: com.kvn92.androidfrontend.data.remote.impl.BuiltInConsoleCatalog =
         com.kvn92.androidfrontend.data.remote.impl.BuiltInConsoleCatalog(),
     private val coverLoadPrioritizer: CoverLoadPrioritizer? = null,
-    private val developerLogRecorder: DeveloperLogRecorder? = null
+    private val developerLogRecorder: DeveloperLogRecorder? = null,
+    private val shizukuController: ShizukuController? = null
 ) : ViewModel(), HubInputHandler {
 
     private val catalogConsolesById: Map<String, ConsoleInfo> =
@@ -216,6 +220,24 @@ class LibraryViewModel(
         viewModelScope.launch {
             coordinator.createCollectionRequests.collect {
                 openCreateCollectionDialog()
+            }
+        }
+
+        shizukuController?.let { controller ->
+            viewModelScope.launch {
+                combine(
+                    controller.status,
+                    controller.trackedEmulator,
+                    preferencesDataSource.preferencesFlow
+                ) { status, tracked, prefs ->
+                    if (ShizukuClosePolicy.shouldShowManualCloseInUi(status, prefs, tracked)) {
+                        tracked?.displayName
+                    } else {
+                        null
+                    }
+                }.collect { emuName ->
+                    _uiState.update { it.copy(runningEmulatorForMenuName = emuName) }
+                }
             }
         }
 
@@ -870,7 +892,8 @@ class LibraryViewModel(
             val rows = buildGameQuickDrawerRows(
                 discCount = discCount,
                 hasRetroArchCores = state.availableRetroArchCoresForMenu.isNotEmpty(),
-                collectionIds = state.collections.map { it.id }
+                collectionIds = state.collections.map { it.id },
+                canCloseRunningEmulator = !state.runningEmulatorForMenuName.isNullOrBlank()
             )
             val maxIdx = (rows.size - 1).coerceAtLeast(0)
             val idx = state.actionDrawerFocusedIndex.coerceIn(0, maxIdx)
@@ -962,6 +985,7 @@ class LibraryViewModel(
                 dismissGameActionMenu()
                 surpriseMe()
             }
+            GameQuickDrawerRow.CloseRunningEmulator -> closeRunningEmulatorFromMenu()
             null -> Unit
         }
     }
@@ -1646,6 +1670,23 @@ class LibraryViewModel(
             )
         }
         haptics.panelSlide(opening = true)
+        shizukuController?.let { controller ->
+            viewModelScope.launch {
+                controller.refreshTrackedEmulatorAliveState()
+            }
+        }
+    }
+
+    fun closeRunningEmulatorFromMenu() {
+        val controller = shizukuController ?: return
+        haptics.confirm()
+        dismissGameActionMenu()
+        viewModelScope.launch {
+            val closed = controller.manualCloseTrackedEmulator()
+            if (closed) {
+                playSessionTracker.finishActiveSessionIfAny()
+            }
+        }
     }
 
     fun dismissGameActionMenu() {

@@ -199,7 +199,8 @@ fun SettingsScreen(
     onSubPageHapticBoundary: () -> Unit = {},
     showFloatingPrompts: Boolean = true,
     screenRoutingActions: ScreenRoutingActions = ScreenRoutingActions(),
-    emulatorProfilesActions: EmulatorProfilesActions = EmulatorProfilesActions()
+    emulatorProfilesActions: EmulatorProfilesActions = EmulatorProfilesActions(),
+    shizukuGuideActions: ShizukuGuideActions = ShizukuGuideActions()
 ) {
     val theme = LocalConsoleTheme.current
     val accent = LocalPlatformStyle.current.primaryAccent
@@ -797,6 +798,28 @@ fun SettingsScreen(
             )
         }
 
+        AnimatedVisibility(
+            visible = uiState.showShizukuGuide,
+            enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(150)),
+            exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(120))
+        ) {
+            ShizukuGuideFullScreenPage(
+                status = uiState.shizukuStatus,
+                preferences = uiState.preferences,
+                activeChapter = uiState.shizukuGuideChapter,
+                excludedEmulators = uiState.shizukuExcludedEmulators,
+                testResultMessage = uiState.shizukuTestResultMessage,
+                isTestingConnection = uiState.isTestingShizuku,
+                buttonGlyphStyle = uiState.preferences.buttonGlyphStyle,
+                swapFaceButtons = uiState.preferences.swapFaceButtons,
+                subPageCommands = subPageCommands,
+                actions = shizukuGuideActions,
+                onHapticTick = onSubPageHapticTick,
+                onHapticConfirm = onSubPageHapticConfirm,
+                onHapticBoundary = onSubPageHapticBoundary
+            )
+        }
+
         val pendingResetRow = uiState.pendingFolderResetRow
         AnimatedVisibility(
             visible = pendingResetRow != null,
@@ -1038,6 +1061,7 @@ private fun SettingsOptionRow(
         SettingsRow.EMULATOR_PROFILES,
         SettingsRow.CLEAR_ARTWORK_CACHE,
         SettingsRow.PERMISSIONS_CHECKLIST,
+        SettingsRow.SHIZUKU_CONTROL,
         SettingsRow.CHECK_UPDATES
     )
 
@@ -1623,6 +1647,11 @@ private fun describeSettingsRow(row: SettingsRow, uiState: SettingsUiState): Tri
             "Opens the guided checklist for all 8 permissions: storage access, Default Home role, overlays, brightness, notifications, and battery."
         },
         uiState.permissionsReadiness.allEssentialGranted
+    )
+    SettingsRow.SHIZUKU_CONTROL -> Triple(
+        uiState.shizukuStatus.settingsSummaryPill(uiState.preferences.shizukuEnabled),
+        "Optional — the launcher works completely fine without Shizuku. Open to compare With vs. Without Shizuku, follow the offline setup tutorial, or toggle silent emulator controls.",
+        uiState.shizukuStatus.isReady && uiState.preferences.shizukuEnabled
     )
     SettingsRow.CHECK_UPDATES -> describeUpdateRow(uiState.updateState, uiState.versionName, uiState.versionCode)
     SettingsRow.WHATS_NEW -> Triple(
