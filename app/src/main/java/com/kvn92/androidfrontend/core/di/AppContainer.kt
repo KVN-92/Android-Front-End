@@ -1,5 +1,6 @@
 package com.kvn92.androidfrontend.core.di
 
+import android.content.ComponentCallbacks2
 import android.content.Context
 import coil.imageLoader
 import com.kvn92.androidfrontend.BuildConfig
@@ -24,8 +25,10 @@ import com.kvn92.androidfrontend.core.system.ObtainiumPackParser
 import com.kvn92.androidfrontend.core.system.ObtainiumPackSyncService
 import com.kvn92.androidfrontend.core.system.PerformanceTelemetryRecorder
 import com.kvn92.androidfrontend.core.system.PlaySessionTracker
+import com.kvn92.androidfrontend.core.system.ResumeRefreshGate
 import com.kvn92.androidfrontend.core.system.RomDownloadQueueManager
 import com.kvn92.androidfrontend.core.system.RomHashCalculator
+import com.kvn92.androidfrontend.ui.components.FloatingControllerVectors
 import com.kvn92.androidfrontend.core.system.SafRomScanner
 import com.kvn92.androidfrontend.core.system.SaveSnapshotManager
 import com.kvn92.androidfrontend.core.system.TransferNotificationService
@@ -99,6 +102,7 @@ class AppContainer(context: Context) {
         .build()
 
     val consoleCatalog = BuiltInConsoleCatalog()
+    val resumeRefreshGate = ResumeRefreshGate()
     val appStorageManager = AppStorageManager(appContext, consoleCatalog)
     val developerLogRecorder = DeveloperLogRecorder(
         context = appContext,
@@ -158,8 +162,8 @@ class AppContainer(context: Context) {
     val coilHttpClient: OkHttpClient = httpClient.newBuilder()
         .dispatcher(
             Dispatcher().apply {
-                maxRequests = 64
-                maxRequestsPerHost = 16
+                maxRequests = 24
+                maxRequestsPerHost = 8
             }
         )
         .addInterceptor { chain ->
@@ -438,24 +442,49 @@ class AppContainer(context: Context) {
         shizukuController.onLauncherPaused()
     }
 
-    fun onStorageAccessRefreshed() {
-        if (storageRefreshJob?.isActive == true) return
-        val isInitialRun = didInitialStartupScan.compareAndSet(false, true)
-        storageRefreshJob = appScope.launch(Dispatchers.IO) {
-            runCatching { appStorageManager.ensureAppFoldersCreated() }
-            runCatching { developerLogRecorder.exportToPublicFolder() }
-            runCatching { performanceTelemetryRecorder.exportPerformanceReportToFolder(captureIfMissing = false) }
-            runCatching { settingsViewModel.refreshArtworkCacheStats() }
-            if (isInitialRun) {
-                delay(600L)
-            }
-            runSilentStartupScan()
+    fun onTrimMemory(level: Int) {
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            trimMemoryForBackgroundOrEmulator(
+                aggressive = level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW
+            )
         }
     }
 
-    private suspend fun runSilentStartupScan() {
+    fun trimMemoryForBackgroundOrEmulator(aggressive: Boolean) {
         runCatching {
-            delay(1_200L)
+            val memoryCache = appContext.imageLoader.memoryCache
+            if (aggressive) {
+                memoryCache?.clear()
+            } else {
+                memoryCache?.trimMemory(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
+            }
+        }
+        runCatching { FloatingControllerVectors.clearSpriteCache() }
+        if (aggressive) {
+            runCatching { systemBridge.trimCaches() }
+        }
+    }
+
+    fun onStorageAccessRefreshed(force: Boolean = false) {
+        if (force) {
+            resumeRefreshGate.invalidateStorageRefresh()
+        }
+        if (storageRefreshJob?.isActive == true) return
+        val isInitialRun = didInitialStartupScan.compareAndSet(false, true)
+        storageRefreshJob = appScope.launch(Dispatchers.IO) {
+            if (isInitialRun) {
+                delay(2_200L)
+            }
+            runCatching { appStorageManager.ensureAppFoldersCreated() }
+            runCatching { developerLogRecorder.exportToPublicFolder() }
+            runCatching { performanceTelemetryRecorder.exportPerformanceReportToFolder(captureIfMissing = false) }
+            runSilentStartupScan(isInitialRun = isInitialRun)
+        }
+    }
+
+    private suspend fun runSilentStartupScan(isInitialRun: Boolean = false) {
+        runCatching {
+            delay(if (isInitialRun) 1_200L else 400L)
             val prefs = preferencesDataSource.preferencesFlow.first()
             val roots = appStorageManager.resolveAllScanRoots(
                 primaryRomUri = prefs.romRootFolderUri,
@@ -471,9 +500,11 @@ class AppContainer(context: Context) {
                         )
                     }
             }
-            val localGames = database.gameDao().getLocalOnlyOnce().map { it.toModel() }
-            if (localGames.isNotEmpty()) {
-                gridThumbnailCache.schedulePrebake(localGames, appScope)
+            if (!prefs.batterySaverMode) {
+                val localGames = database.gameDao().getLocalOnlyOnce().map { it.toModel() }
+                if (localGames.isNotEmpty()) {
+                    gridThumbnailCache.schedulePrebake(localGames, appScope)
+                }
             }
         }.onFailure { err ->
             if (err is VirtualMachineError) throw err
@@ -528,6 +559,7 @@ class AppContainer(context: Context) {
         appScope.launch {
             preferencesDataSource.applyOledControllersDefaultIfNeeded()
             var didAttemptInitialRaSync = false
+            var lastBatterySaver = false
             preferencesDataSource.preferencesFlow.collect { prefs ->
                 haptics.enabled = prefs.hapticsEnabled
                 haptics.intensity = prefs.hapticsIntensity
@@ -536,6 +568,12 @@ class AppContainer(context: Context) {
                 consoleKeyboardController.syncStoredClipboardJson(prefs.keyboardClipboardJson)
                 dualScreenEngine.updatePreferences(prefs)
                 artworkDiskCache.setCustomArtworkFolderUri(prefs.artworkFolderUri)
+                gridThumbnailCache.setBatterySaverMode(prefs.batterySaverMode)
+                performanceTelemetryRecorder.setBatterySaverMode(prefs.batterySaverMode)
+                if (prefs.batterySaverMode && !lastBatterySaver) {
+                    trimMemoryForBackgroundOrEmulator(aggressive = false)
+                }
+                lastBatterySaver = prefs.batterySaverMode
                 ambientBgmController.updateSettings(
                     enabled = prefs.ambientBgmEnabled,
                     volume = prefs.ambientBgmVolume,
@@ -555,7 +593,10 @@ class AppContainer(context: Context) {
                     prefs.raApiKey.isNotBlank()
                 ) {
                     didAttemptInitialRaSync = true
-                    launch { retroAchievementsClient.fetchUserSummary() }
+                    launch {
+                        delay(2_500L)
+                        retroAchievementsClient.fetchUserSummary()
+                    }
                 }
             }
         }
@@ -590,6 +631,7 @@ class AppContainer(context: Context) {
             sessionCoordinator.launchIgnition.collect { ignition ->
                 if (ignition != null) {
                     ambientBgmController.fadeOutAndPause(durationMs = 320L)
+                    trimMemoryForBackgroundOrEmulator(aggressive = false)
                 }
             }
         }
@@ -690,7 +732,10 @@ class AppContainer(context: Context) {
             }
         }
 
-        refreshEmulatorProfiles()
+        appScope.launch {
+            delay(1_800L)
+            refreshEmulatorProfiles()
+        }
 
         appScope.launch {
             val prefs = preferencesDataSource.preferencesFlow.first()
@@ -730,6 +775,7 @@ class AppContainer(context: Context) {
                 }
             }
             launch(Dispatchers.IO) {
+                delay(3_000L)
                 val release = appUpdater.checkForUpdateSilentlyIfDue(
                     currentVersionCode = BuildConfig.VERSION_CODE,
                     autoCheckEnabled = true,

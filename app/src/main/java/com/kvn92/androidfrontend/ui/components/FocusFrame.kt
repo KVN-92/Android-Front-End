@@ -1,11 +1,7 @@
 package com.kvn92.androidfrontend.ui.components
 
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -21,7 +17,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
@@ -98,22 +93,7 @@ fun FocusFrame(
         )
     }
 
-    val pulseAlphaState: State<Float> = if (focused && !reduceMotion) {
-        val pulseTransition = rememberInfiniteTransition(label = "focusPulseTransition")
-        pulseTransition.animateFloat(
-            initialValue = 0.20f,
-            targetValue = 0.38f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 1400, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "focusPulseAlpha"
-        )
-    } else if (focused) {
-        remember { mutableFloatStateOf(0.28f) }
-    } else {
-        remember { mutableFloatStateOf(0f) }
-    }
+    val staticHaloAlpha = 0.28f
 
     val effectiveCornerRadius = chamferSize?.coerceIn(4.dp, 10.dp) ?: cornerRadius
     val shape = remember(effectiveCornerRadius) { RoundedCornerShape(effectiveCornerRadius) }
@@ -130,14 +110,13 @@ fun FocusFrame(
             }
             .drawBehind {
                 if (focused) {
-                    val pulseAlpha = pulseAlphaState.value
                     val outerGlow = 5.5.dp.toPx()
                     val strokeOutset = 2.8.dp.toPx()
                     val strokeWidth = 2.dp.toPx()
 
-                    // Soft breathing outer halo
+                    // Soft static outer halo (zero continuous 60fps pulse redraw)
                     drawRoundRect(
-                        color = accentColor.copy(alpha = pulseAlpha),
+                        color = accentColor.copy(alpha = staticHaloAlpha),
                         topLeft = Offset(-outerGlow, -outerGlow),
                         size = Size(size.width + outerGlow * 2, size.height + outerGlow * 2),
                         cornerRadius = CornerRadius((effectiveCornerRadius + 5.5.dp).toPx()),
@@ -156,7 +135,7 @@ fun FocusFrame(
                     val tickOut = 6.5.dp.toPx()
                     val tickLen = 7.dp.toPx()
                     val tickStroke = 1.6.dp.toPx()
-                    val tickColor = Color.White.copy(alpha = (pulseAlpha + 0.35f).coerceAtMost(0.85f))
+                    val tickColor = Color.White.copy(alpha = (staticHaloAlpha + 0.35f).coerceAtMost(0.85f))
                     val r = -tickOut
                     val right = size.width + tickOut
                     val b = size.height + tickOut

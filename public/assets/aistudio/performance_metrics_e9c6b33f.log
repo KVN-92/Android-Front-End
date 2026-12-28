@@ -1,0 +1,41 @@
+# Console Front-End Performance Report
+- Log folder: `/ConsoleFrontEnd/logs`
+- Health: **Elevated** (Alerts this session: 9)
+- Latest sample: 13:18:25 (hub=LIBRARY)
+
+## Active Warnings
+- P95 frame spike: 33.7 ms vs 16.7 ms budget
+
+## Memory & RAM
+- Total App RAM (PSS): 188.0 MB (peak 218.8 MB)
+- Java Heap: 32.6 / 512.0 MB (6%, peak 9%)
+- Native Heap: 45.5 MB
+- GPU Graphics Memory: 68.9 MB (peak 102.8 MB)
+- Coil Art RAM Cache: 7.0 / 112.6 MB
+- System RAM Free: 9283.6 / 15255.1 MB (lowMemory=false)
+
+## CPU & Threads
+- App CPU: 26% of 1 core (3% of 8 cores, peak 175%)
+- Active Threads: 47
+
+## GPU & Frame Rendering
+- Display Refresh: 60 Hz (budget 16.7 ms)
+- Measured Frames (window / total): 51 / 12155
+- Frame Time (avg / P95 / max): 18.6 / 33.7 / 43.7 ms (worst 295.2 ms)
+- GPU / Texture Upload (avg): 6.8 ms GPU / 0.2 ms sync
+- Jank: 5.9% (3/51, worst 5.9%, total janky 115)
+- Estimated FPS: 17.0
+
+## Recent Samples (newest first)
+- `13:18:25` [Elevated] PSS 188.0 MB | Heap 6% | GPU Mem 68.9 MB | CPU 26% | Avg 18.6 ms | Jank 6% | hub=LIBRARY
+- `13:18:18` [Elevated] PSS 192.3 MB | Heap 3% | GPU Mem 90.1 MB | CPU 88% | Avg 22.8 ms | Jank 5% | hub=SETTINGS
+- `13:18:13` [Elevated] PSS 199.7 MB | Heap 3% | GPU Mem 102.8 MB | CPU 128% | Avg 22.5 ms | Jank 1% | hub=LIBRARY
+- `12:23:22` [Elevated] PSS 189.6 MB | Heap 8% | GPU Mem 70.1 MB | CPU 99% | Avg 20.3 ms | Jank 1% | hub=LIBRARY
+- `12:23:17` [Elevated] PSS 189.3 MB | Heap 8% | GPU Mem 70.9 MB | CPU 102% | Avg 32.7 ms | Jank 1% | hub=LIBRARY
+- `12:23:12` [Elevated] PSS 188.5 MB | Heap 8% | GPU Mem 71.2 MB | CPU 99% | Avg 37.8 ms | Jank 1% | hub=LIBRARY
+- `12:23:07` [Elevated] PSS 184.3 MB | Heap 7% | GPU Mem 71.2 MB | CPU 92% | Avg 37.5 ms | Jank 2% | hub=LIBRARY
+- `12:23:02` [Elevated] PSS 181.9 MB | Heap 7% | GPU Mem 70.0 MB | CPU 102% | Avg 23.5 ms | Jank 2% | hub=LIBRARY
+- `12:22:57` [Elevated] PSS 181.2 MB | Heap 6% | GPU Mem 70.3 MB | CPU 98% | Avg 19.9 ms | Jank 1% | hub=LIBRARY
+- `12:22:52` [Elevated] PSS 179.7 MB | Heap 6% | GPU Mem 70.0 MB | CPU 86% | Avg 18.7 ms | Jank 1% | hub=LIBRARY
+- `12:22:46` [Elevated] PSS 180.2 MB | Heap 5% | GPU Mem 74.6 MB | CPU 80% | Avg 18.8 ms | Jank 1% | hub=LIBRARY
+- `12:22:41` [Elevated] PSS 180.0 MB | Heap 5% | GPU Mem 74.2 MB | CPU 116% | Avg 19.3 ms | Jank 2% | hub=LIBRARY

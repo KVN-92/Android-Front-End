@@ -48,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -88,6 +89,7 @@ import com.kvn92.androidfrontend.ui.theme.CollectorDisplayFontFamily
 import com.kvn92.androidfrontend.ui.theme.CollectorHudMonoFontFamily
 import com.kvn92.androidfrontend.ui.theme.ConsolePlatformPalette
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
+import com.kvn92.androidfrontend.ui.theme.LocalBatterySaver
 import com.kvn92.androidfrontend.ui.theme.LocalConsoleTheme
 import com.kvn92.androidfrontend.ui.theme.LocalPlatformStyle
 import com.kvn92.androidfrontend.ui.theme.PlatformVisualStyle
@@ -99,7 +101,7 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
-private const val SATURATION_STEPS = 32
+private const val SATURATION_STEPS = 8
 
 internal fun desaturateColor(color: Color, saturation: Float): Color {
     val s = saturation.coerceIn(0f, 1f)
@@ -136,6 +138,23 @@ object CoverFlowDeckMath {
         val safeCenter = centerIndex.coerceIn(0, itemCount - 1)
         val start = (safeCenter - VISIBLE_HALF_WINDOW).coerceAtLeast(0)
         val end = (safeCenter + VISIBLE_HALF_WINDOW).coerceAtMost(itemCount - 1)
+        return start..end
+    }
+
+    /**
+     * Clamped rendering window limiting live composed 3D slabs to cards that materially appear
+     * on screen (e.g. ±4 in normal mode, ±3 in Battery Saver) while preserving [visibleIndexRange].
+     */
+    fun renderIndexRange(
+        centerIndex: Int,
+        itemCount: Int,
+        maxHalfWindow: Int = 4
+    ): IntRange {
+        if (itemCount <= 0) return IntRange.EMPTY
+        val safeCenter = centerIndex.coerceIn(0, itemCount - 1)
+        val halfWindow = maxHalfWindow.coerceIn(1, VISIBLE_HALF_WINDOW)
+        val start = (safeCenter - halfWindow).coerceAtLeast(0)
+        val end = (safeCenter + halfWindow).coerceAtMost(itemCount - 1)
         return start..end
     }
 
@@ -499,7 +518,12 @@ fun ConsoleCoverFlowDeck(
         val cardHeight = cardSide
         val cardWidthPx = with(density) { cardWidth.toPx() }.coerceAtLeast(1f)
         val pixelsPerCard = CoverFlowDeckMath.dragPixelsPerCard(containerWidthPx, cardWidthPx)
-        val visibleRange = CoverFlowDeckMath.visibleIndexRange(windowCenterIndex, items.size)
+        val batterySaver = LocalBatterySaver.current
+        val visibleRange = CoverFlowDeckMath.renderIndexRange(
+            centerIndex = windowCenterIndex,
+            itemCount = items.size,
+            maxHalfWindow = if (batterySaver) 3 else 4
+        )
 
         // Hero sits slightly above vertical center so the bottom zone comfortably balances logo + metadata
         val stageCenterY = (totalHeight * 0.43f).coerceAtLeast(heroSide * 0.5f + 8.dp)
@@ -670,7 +694,7 @@ fun ConsoleCoverFlowDeck(
                         customLogoUrl?.let { url ->
                             ImageRequest.Builder(context)
                                 .data(url)
-                                .size(820, 260)
+                                .size(640, 200)
                                 .precision(Precision.INEXACT)
                                 .crossfade(false)
                                 .build()
@@ -680,7 +704,7 @@ fun ConsoleCoverFlowDeck(
                         bundledLogoRes?.let { resId ->
                             ImageRequest.Builder(context)
                                 .data(resId)
-                                .size(820, 260)
+                                .size(640, 200)
                                 .precision(Precision.INEXACT)
                                 .crossfade(false)
                                 .build()
@@ -803,8 +827,9 @@ private fun CoverFlowDeckCard(
         content.photoUrl?.takeIf { it.isNotBlank() }?.let { url ->
             ImageRequest.Builder(context)
                 .data(url)
-                .size(560, 560)
+                .size(420, 420)
                 .precision(Precision.INEXACT)
+                .allowRgb565(true)
                 .crossfade(false)
                 .build()
         }
@@ -817,7 +842,7 @@ private fun CoverFlowDeckCard(
         bundledArtRes?.let { resId ->
             ImageRequest.Builder(context)
                 .data(resId)
-                .size(560, 560)
+                .size(420, 420)
                 .precision(Precision.INEXACT)
                 .crossfade(false)
                 .build()
@@ -894,29 +919,31 @@ private fun CoverFlowDeckCard(
                 compositingStrategy = CompositingStrategy.Auto
                 clip = false
             }
-            .drawBehind {
-                if (size.width <= 1f || size.height <= 1f) return@drawBehind
-                val delta = index - currentDeckPosition()
-                val absDelta = abs(delta)
-                val centerProximity = (1f - absDelta / 0.55f).coerceIn(0f, 1f)
-                val shadowAlpha = (0.24f + 0.26f * centerProximity).coerceIn(0.24f, 0.50f)
+            .drawWithCache {
                 val floorCenter = Offset(size.width * 0.5f, size.height + 12.dp.toPx())
-                val shadowW = size.width * (0.86f + 0.10f * centerProximity)
-                val shadowH = (12.dp + 5.dp * centerProximity).toPx()
-
-                // Soft neutral black contact shadow hovering underneath every visible 3D box (zero color bleed)
-                drawOval(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            Color.Black.copy(alpha = shadowAlpha),
-                            Color.Transparent
-                        ),
-                        center = floorCenter,
-                        radius = (shadowW * 0.5f).coerceAtLeast(1f)
-                    ),
-                    topLeft = Offset(floorCenter.x - shadowW * 0.5f, floorCenter.y - shadowH * 0.5f),
-                    size = Size(shadowW, shadowH)
+                val baseRadius = (size.width * 0.48f).coerceAtLeast(1f)
+                val contactShadowBrush = Brush.radialGradient(
+                    colors = listOf(Color.Black, Color.Transparent),
+                    center = floorCenter,
+                    radius = baseRadius
                 )
+                onDrawBehind {
+                    if (size.width <= 1f || size.height <= 1f) return@onDrawBehind
+                    val delta = index - currentDeckPosition()
+                    val absDelta = abs(delta)
+                    val centerProximity = (1f - absDelta / 0.55f).coerceIn(0f, 1f)
+                    val shadowAlpha = (0.24f + 0.26f * centerProximity).coerceIn(0.24f, 0.50f)
+                    val shadowW = size.width * (0.86f + 0.10f * centerProximity)
+                    val shadowH = (12.dp + 5.dp * centerProximity).toPx()
+
+                    // Soft neutral black contact shadow hovering underneath every visible 3D box (zero per-frame Brush allocation)
+                    drawOval(
+                        brush = contactShadowBrush,
+                        alpha = shadowAlpha,
+                        topLeft = Offset(floorCenter.x - shadowW * 0.5f, floorCenter.y - shadowH * 0.5f),
+                        size = Size(shadowW, shadowH)
+                    )
+                }
             }
     ) {
         // Unclipped 3D-rotated wrapper so the extruded side wall renders cleanly outside the front face.
@@ -925,16 +952,12 @@ private fun CoverFlowDeckCard(
                 .fillMaxSize()
                 .graphicsLayer {
                     val delta = index - currentDeckPosition()
-                    val absDelta = abs(delta)
-                    val centerProximity = (1f - absDelta / 0.38f).coerceIn(0f, 1f)
 
                     rotationY = CoverFlowDeckMath.rotationYDegrees(delta, reduceMotion)
                     cameraDistance = 9f * density
-                    shadowElevation = if (centerProximity > 0f) 16.dp.toPx() * centerProximity else 0f
+                    shadowElevation = 0f
                     shape = cardShape
                     clip = false
-                    spotShadowColor = Color.Black.copy(alpha = 0.72f)
-                    ambientShadowColor = Color.Black.copy(alpha = 0.48f)
                 }
                 .drawBehind {
                     if (size.width <= 1f || size.height <= 1f) return@drawBehind
@@ -1078,19 +1101,25 @@ private fun CoverFlowDeckCard(
                                 .background(photoScrim)
                         )
                     } else {
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            if (size.width <= 1f || size.height <= 1f) return@Canvas
-                            drawRect(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(
-                                        displayPrimaryAccent.copy(alpha = 0.28f),
-                                        Color.Transparent
-                                    ),
-                                    center = Offset(size.width * 0.5f, size.height * 0.48f),
-                                    radius = (size.width * 0.50f).coerceAtLeast(1f)
-                                )
-                            )
-                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .drawWithCache {
+                                    val accentGlow = Brush.radialGradient(
+                                        colors = listOf(
+                                            displayPrimaryAccent.copy(alpha = 0.28f),
+                                            Color.Transparent
+                                        ),
+                                        center = Offset(size.width * 0.5f, size.height * 0.48f),
+                                        radius = (size.width * 0.50f).coerceAtLeast(1f)
+                                    )
+                                    onDrawBehind {
+                                        if (size.width > 1f && size.height > 1f) {
+                                            drawRect(brush = accentGlow)
+                                        }
+                                    }
+                                }
+                        )
                         if (bundledArtRequest != null) {
                             AsyncImage(
                                 model = bundledArtRequest,

@@ -24,16 +24,17 @@ class ConsoleLauncherApp : Application(), ImageLoaderFactory {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (::container.isInitialized) {
+            container.onTrimMemory(level)
             container.performanceTelemetryRecorder.recordTrimMemory(level)
         }
     }
 
     override fun newImageLoader(): ImageLoader {
         val builder = ImageLoader.Builder(this)
-            .bitmapFactoryMaxParallelism(4)
+            .bitmapFactoryMaxParallelism(2)
             .memoryCache {
                 MemoryCache.Builder(this)
-                    .maxSizePercent(0.22)
+                    .maxSizePercent(0.16)
                     .build()
             }
             .diskCache {

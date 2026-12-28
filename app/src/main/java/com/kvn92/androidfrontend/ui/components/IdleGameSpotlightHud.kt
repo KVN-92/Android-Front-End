@@ -14,12 +14,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -67,27 +65,24 @@ fun IdleGameSpotlightHud(
     Box(
         modifier = modifier
             .widthIn(max = 564.dp)
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithCache {
                 val w = size.width
                 val h = size.height
-                val featherX = 24.dp.toPx().coerceAtMost(w * 0.35f)
-                val sideStop = if (w > 1f) (featherX / w).coerceIn(0.04f, 0.35f) else 0.15f
-                val verticalMask = Brush.verticalGradient(
+                val radius = (h.coerceAtLeast(1f) * 1.05f)
+                val center = Offset(w * 0.5f, 0f)
+                val scaleXFactor = if (h > 1f) ((w * 0.56f) / radius).coerceAtLeast(1f) else 1f
+                val featheredVignette = Brush.radialGradient(
                     0.0f to Color.Black.copy(alpha = 0.86f),
-                    0.58f to Color.Black.copy(alpha = 0.72f),
-                    1.0f to Color.Transparent
-                )
-                val horizontalMask = Brush.horizontalGradient(
-                    0.0f to Color.Transparent,
-                    sideStop to Color.Black,
-                    (1f - sideStop) to Color.Black,
-                    1.0f to Color.Transparent
+                    0.58f to Color.Black.copy(alpha = 0.68f),
+                    1.0f to Color.Transparent,
+                    center = center,
+                    radius = radius
                 )
                 onDrawBehind {
                     if (w <= 1f || h <= 1f) return@onDrawBehind
-                    drawRect(brush = verticalMask)
-                    drawRect(brush = horizontalMask, blendMode = BlendMode.DstIn)
+                    scale(scaleX = scaleXFactor, scaleY = 1f, pivot = center) {
+                        drawCircle(brush = featheredVignette, radius = radius, center = center)
+                    }
                 }
             },
         contentAlignment = Alignment.TopCenter

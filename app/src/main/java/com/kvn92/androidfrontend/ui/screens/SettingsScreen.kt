@@ -1025,6 +1025,7 @@ private fun SettingsOptionRow(
 
     val switchChecked: Boolean? = when (row) {
         SettingsRow.REDUCE_MOTION -> uiState.preferences.reduceMotion
+        SettingsRow.BATTERY_SAVER_MODE -> uiState.preferences.batterySaverMode
         SettingsRow.AMBIENT_BGM -> uiState.preferences.ambientBgmEnabled
         else -> null
     }
@@ -1613,6 +1614,11 @@ private fun describeSettingsRow(row: SettingsRow, uiState: SettingsUiState): Tri
         if (uiState.preferences.reduceMotion) "On" else "Off",
         "Replaces sliding transitions, pop-out springs, and animated pulses with crisp instant snaps for faster, calmer navigation.",
         uiState.preferences.reduceMotion
+    )
+    SettingsRow.BATTERY_SAVER_MODE -> Triple(
+        if (uiState.preferences.batterySaverMode) "On" else "Off",
+        "Freezes animated backgrounds, pauses background thumbnail prebaking and hover prefetch, narrows CoverFlow wings, and slows background telemetry for maximum battery life.",
+        uiState.preferences.batterySaverMode
     )
     SettingsRow.FLOATING_PROMPTS -> Triple(
         uiState.preferences.floatingPromptMode.label,

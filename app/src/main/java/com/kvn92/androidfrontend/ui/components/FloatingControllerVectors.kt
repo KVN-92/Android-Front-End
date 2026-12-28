@@ -1,8 +1,49 @@
 package com.kvn92.androidfrontend.ui.components
 
+import android.graphics.Bitmap
+import android.graphics.Canvas as AndroidCanvas
+import android.graphics.Color as AndroidColor
+import android.graphics.Paint as AndroidPaint
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.PathParser
+import kotlin.math.ceil
+import kotlin.math.roundToInt
+
+/**
+ * Pure-Kotlin 30 FPS frame pacing & sprite bucket quantizer for procedural animated backgrounds.
+ */
+object BackgroundFramePacing {
+    const val TARGET_ANIMATED_BG_FPS = 30
+    // Slightly below 33.33ms so 60Hz VSync cleanly hits every 2nd frame (30fps) instead of slipping to 20fps.
+    const val FRAME_INTERVAL_30FPS_NS = 30_000_000L
+    const val MIN_SPRITE_WIDTH_PX = 96
+    const val MAX_SPRITE_WIDTH_PX = 192
+    const val SPRITE_STEP_PX = 32
+
+    fun shouldRenderFrame(
+        frameNanos: Long,
+        lastRenderedNanos: Long,
+        minIntervalNs: Long = FRAME_INTERVAL_30FPS_NS
+    ): Boolean {
+        if (lastRenderedNanos <= 0L) return true
+        return (frameNanos - lastRenderedNanos) >= minIntervalNs
+    }
+
+    fun quantizeSpriteWidthPx(rawWidthPx: Float): Int {
+        val clamped = rawWidthPx.roundToInt().coerceIn(MIN_SPRITE_WIDTH_PX, MAX_SPRITE_WIDTH_PX)
+        val snapped = ((clamped + SPRITE_STEP_PX - 1) / SPRITE_STEP_PX) * SPRITE_STEP_PX
+        return snapped.coerceIn(MIN_SPRITE_WIDTH_PX, MAX_SPRITE_WIDTH_PX)
+    }
+}
+
+data class RasterizedControllerSprite(
+    val bitmap: ImageBitmap,
+    val baseWidthPx: Float
+)
 
 /**
  * Real-world monochrome controller vector silhouettes extracted from libretro/retroarch-assets
@@ -90,6 +131,9 @@ object FloatingControllerVectors {
     val COUNT: Int = SPECS.size
 
     private val cachedPaths: Array<Path?> = arrayOfNulls(SPECS.size)
+    private val spriteLock = Any()
+    private var cachedSpriteBucketWidthPx: Int = 0
+    private val cachedSprites: Array<RasterizedControllerSprite?> = arrayOfNulls(SPECS.size)
 
     fun pathForKind(kind: Int): Path {
         val idx = ((kind % COUNT) + COUNT) % COUNT
@@ -100,4 +144,72 @@ object FloatingControllerVectors {
         cachedPaths[idx] = parsed
         return parsed
     }
+
+    /**
+     * Pre-rasterizes each controller vector silhouette (subtle fill + crisp outline in white) once
+     * into a compact ARGB_8888 ImageBitmap so per-frame drawing is a single hardware-tinted quad
+     * blit instead of re-tessellating 10 complex cubic-bezier paths twice per frame.
+     */
+    fun spriteForKind(kind: Int, desiredMaxWidthPx: Float): RasterizedControllerSprite? {
+        val idx = ((kind % COUNT) + COUNT) % COUNT
+        val bucketWidth = BackgroundFramePacing.quantizeSpriteWidthPx(desiredMaxWidthPx)
+        synchronized(spriteLock) {
+            if (cachedSpriteBucketWidthPx != bucketWidth) {
+                for (i in cachedSprites.indices) {
+                    cachedSprites[i] = null
+                }
+                cachedSpriteBucketWidthPx = bucketWidth
+            }
+            cachedSprites[idx]?.let { return it }
+            val created = rasterizeSprite(idx, bucketWidth) ?: return null
+            cachedSprites[idx] = created
+            return created
+        }
+    }
+
+    fun clearSpriteCache() {
+        synchronized(spriteLock) {
+            for (i in cachedSprites.indices) {
+                cachedSprites[i] = null
+            }
+            cachedSpriteBucketWidthPx = 0
+        }
+    }
+
+    private fun rasterizeSprite(idx: Int, baseWidthPx: Int): RasterizedControllerSprite? = runCatching {
+        val spec = SPECS[idx]
+        val paddingPx = (baseWidthPx * 0.14f).coerceAtLeast(10f)
+        val bmpW = ceil(baseWidthPx + paddingPx * 2f).toInt().coerceAtLeast(32)
+        val bmpH = ceil(baseWidthPx * spec.aspectRatio.coerceAtLeast(0.55f) + paddingPx * 2f)
+            .toInt()
+            .coerceAtLeast(32)
+        val androidBitmap = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+        val canvas = AndroidCanvas(androidBitmap)
+        val androidPath = pathForKind(idx).asAndroidPath()
+        val scale = baseWidthPx.toFloat()
+
+        canvas.save()
+        canvas.translate(bmpW * 0.5f, bmpH * 0.5f)
+        canvas.scale(scale, scale)
+
+        val fillPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+            style = AndroidPaint.Style.FILL
+            color = AndroidColor.argb(68, 255, 255, 255) // ~0.27 ratio to stroke alpha
+        }
+        val strokePaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+            style = AndroidPaint.Style.STROKE
+            color = AndroidColor.WHITE
+            strokeWidth = (baseWidthPx * 0.022f).coerceIn(1.8f, 3.8f) / scale
+            strokeCap = AndroidPaint.Cap.ROUND
+            strokeJoin = AndroidPaint.Join.ROUND
+        }
+        canvas.drawPath(androidPath, fillPaint)
+        canvas.drawPath(androidPath, strokePaint)
+        canvas.restore()
+
+        RasterizedControllerSprite(
+            bitmap = androidBitmap.asImageBitmap(),
+            baseWidthPx = scale
+        )
+    }.getOrNull()
 }

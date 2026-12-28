@@ -17,6 +17,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -95,8 +96,10 @@ class GridThumbnailCache(
     private val keyMutexes = ConcurrentHashMap<String, Mutex>()
     private val prebakeLock = Any()
     private var activePrebakeJob: Job? = null
+    @Volatile
+    private var batterySaverMode: Boolean = false
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    private val prebakeDispatcher = Dispatchers.IO.limitedParallelism(2)
+    private val prebakeDispatcher = Dispatchers.IO.limitedParallelism(1)
     private val cacheWriteScope = CoroutineScope(
         SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, throwable ->
             if (throwable is VirtualMachineError) throw throwable
@@ -241,8 +244,18 @@ class GridThumbnailCache(
         }
     }
 
+    fun setBatterySaverMode(enabled: Boolean) {
+        batterySaverMode = enabled
+        if (enabled) {
+            synchronized(prebakeLock) {
+                activePrebakeJob?.cancel()
+                activePrebakeJob = null
+            }
+        }
+    }
+
     fun schedulePrebake(games: List<GameItem>, scope: CoroutineScope) {
-        if (games.isEmpty()) return
+        if (games.isEmpty() || batterySaverMode) return
         synchronized(prebakeLock) {
             activePrebakeJob?.cancel()
             activePrebakeJob = scope.launch(prebakeDispatcher) {
@@ -278,6 +291,7 @@ class GridThumbnailCache(
                 var bakedSinceTrim = 0
                 for (game in ordered) {
                     ensureActive()
+                    if (batterySaverMode) break
                     val art = game.boxArtUrl ?: continue
                     if (getCachedFile(art) != null) continue
                     getOrBakeLocalUri(art)
@@ -286,6 +300,7 @@ class GridThumbnailCache(
                         bakedSinceTrim = 0
                         trimIfNeeded()
                     }
+                    delay(PREBAKE_YIELD_DELAY_MS)
                 }
                 if (bakedSinceTrim > 0) {
                     trimIfNeeded()
@@ -378,6 +393,7 @@ class GridThumbnailCache(
     companion object {
         private const val CACHE_DIR_NAME = "grid_thumb_cache"
         private const val DEFAULT_MAX_CACHE_BYTES = 240L * 1024L * 1024L
+        private const val PREBAKE_YIELD_DELAY_MS = 35L
     }
 }
 

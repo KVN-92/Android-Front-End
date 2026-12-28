@@ -12,6 +12,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -72,12 +73,26 @@ class CompanionActivity : ComponentActivity() {
         }
 
         setContent {
-            val settingsState by container.settingsViewModel.uiState.collectAsStateWithLifecycle()
+            val themePrefsFlow = remember(container) {
+                container.preferencesDataSource.preferencesFlow
+                    .map { prefs ->
+                        RootThemePreferences(
+                            themePack = prefs.themePack,
+                            swapFaceButtons = prefs.swapFaceButtons,
+                            reduceMotion = prefs.reduceMotion,
+                            buttonGlyphStyle = prefs.buttonGlyphStyle,
+                            batterySaverMode = prefs.batterySaverMode
+                        )
+                    }
+                    .distinctUntilChanged()
+            }
+            val themePrefs by themePrefsFlow.collectAsStateWithLifecycle(initialValue = RootThemePreferences())
             ConsoleLauncherTheme(
-                themePack = settingsState.preferences.themePack,
-                swapFaceButtons = settingsState.preferences.swapFaceButtons,
-                reduceMotion = settingsState.preferences.reduceMotion,
-                buttonGlyphStyle = settingsState.preferences.buttonGlyphStyle
+                themePack = themePrefs.themePack,
+                swapFaceButtons = themePrefs.swapFaceButtons,
+                reduceMotion = themePrefs.reduceMotion,
+                buttonGlyphStyle = themePrefs.buttonGlyphStyle,
+                batterySaverMode = themePrefs.batterySaverMode
             ) {
                 val displayState by container.dualScreenEngine.state.collectAsStateWithLifecycle()
                 val rootModifier = Modifier.fillMaxSize()

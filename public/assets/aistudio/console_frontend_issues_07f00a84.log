@@ -1,0 +1,1018 @@
+# Console Front-End Diagnostics
+- Log folder: `/ConsoleFrontEnd/logs`
+- Recorded entries: 81 (0 crashes)
+
+
+### [WARN] Performance — P95 frame spike: 33.7 ms vs 16.7 ms budget
+- Time: 2026-12-28 13:18:25
+- App: v0.1.0-alpha.43 (build 144)
+- Device: AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=LIBRARY
+Alert bucket: jank (Elevated)
+- P95 frame spike: 33.7 ms vs 16.7 ms budget
+
+# Console Front-End Performance Report
+- Log folder: `/ConsoleFrontEnd/logs`
+- Health: **Elevated** (Alerts this session: 9)
+- Latest sample: 13:18:25 (hub=LIBRARY)
+
+## Active Warnings
+- P95 frame spike: 33.7 ms vs 16.7 ms budget
+
+## Memory & RAM
+- Total App RAM (PSS): 188.0 MB (peak 218.8 MB)
+- Java Heap: 32.6 / 512.0 MB (6%, peak 9%)
+- Native Heap: 45.5 MB
+- GPU Graphics Memory: 68.9 MB (peak 102.8 MB)
+- Coil Art RAM Cache: 7.0 / 112.6 MB
+- System RAM Free: 9283.6 / 15255.1 MB (lowMemory=false)
+
+## CPU & Threads
+- App CPU: 26% of 1 core (3% of 8 cores, peak 175%)
+- Active Threads: 47
+
+## GPU & Frame Rendering
+- Display Refresh: 60 Hz (budget 16.7 ms)
+- Measured Frames (window / total): 51 / 12155
+- Frame Time (avg / P95 / max): 18.6 / 33.7 / 43.7 ms (worst 295.2 ms)
+- GPU / Texture Upload (avg): 6.8 ms GPU / 0.2 ms sync
+- Jank: 5.9% (3/51, worst 5.9%, total janky 115)
+- Estimated FPS: 17.0
+
+## Recent Samples (newest first)
+- `13:18:25` [Elevated] PSS 188.0 MB | Heap 6% | GPU Mem 68.9 MB | CPU 26% | Avg 18.6 ms | Jank 6% | hub=LIBRARY
+- `13:18:18` [Elevated] PSS 192.3 MB | Heap 3% | GPU Mem 90.1 MB | CPU 88% | Avg 22.8 ms | Jank 5% | hub=SETTINGS
+- `13:18:13` [Elevated] PSS 199.7 MB | Heap 3% | GPU Mem 102.8 MB | CPU 128% | Avg 22.5 ms | Jank 1% | hub=LIBRARY
+- `12:23:22` [Elevated] PSS 189.6 MB | Heap 8% | GPU Mem 70.1 MB | CPU 99% | Avg 20.3 ms | Jank 1% | hub=LIBRARY
+- `12:23:17` [Elevated] PSS 189.3 MB | Heap 8% | GPU Mem 70.9 MB | CPU 102% | Avg 32.7 ms | Jank 1% | hub=LIBRARY
+- `12:23:12` [Elevated] PSS 188.5 MB | Heap 8% | GPU Mem 71.2 MB | CPU 99% | Avg 37.8 ms | Jank 1% | hub=LIBRARY
+- `12:23:07` [Elevated] PSS 184.3 MB | Heap 7% | GPU Mem 71.2 MB | CPU 92% | Avg 37.5 ms | Jank 2% | hub=LIBRARY
+- `12:23:02` [Elevated] PSS 181.9 MB | Heap 7% | GPU Mem 70.0 MB | CPU 102% | Avg 23.5 ms | Jank 2% | hub=LIBRARY
+- `12:22:57` [Elevated] PSS 181.2 MB | Heap 6% | GPU Mem 70.3 MB | CPU 98% | Avg 19.9 ms | Jank 1% | hub=LIBRARY
+- `12:22:52` [Elevated] PSS 179.7 MB | Heap 6% | GPU Mem 70.0 MB | CPU 86% | Avg 18.7 ms | Jank 1% | hub=LIBRARY
+- `12:22:46` [Elevated] PSS 180.2 MB | Heap 5% | GPU Mem 74.6 MB | CPU 80% | Avg 18.8 ms | Jank 1% | hub=LIBRARY
+- `12:22:41` [Elevated] PSS 180.0 MB | Heap 5% | GPU Mem 74.2 MB | CPU 116% | Avg 19.3 ms | Jank 2% | hub=LIBRARY
+```
+
+### [WARN] Performance — CPU usage elevated: 128% of 1 core
+- Time: 2026-12-28 13:18:13
+- App: v0.1.0-alpha.43 (build 144)
+- Device: AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=LIBRARY
+Alert bucket: cpu (Elevated)
+- CPU usage elevated: 128% of 1 core
+- P95 frame spike: 42.9 ms vs 16.7 ms budget
+
+# Console Front-End Performance Report
+- Log folder: `/ConsoleFrontEnd/logs`
+- Health: **Elevated** (Alerts this session: 8)
+- Latest sample: 13:18:13 (hub=LIBRARY)
+
+## Active Warnings
+- CPU usage elevated: 128% of 1 core
+- P95 frame spike: 42.9 ms vs 16.7 ms budget
+
+## Memory & RAM
+- Total App RAM (PSS): 199.7 MB (peak 218.8 MB)
+- Java Heap: 16.0 / 512.0 MB (3%, peak 9%)
+- Native Heap: 33.8 MB
+- GPU Graphics Memory: 102.8 MB (peak 102.8 MB)
+- Coil Art RAM Cache: 7.0 / 112.6 MB
+- System RAM Free: 9302.1 / 15255.1 MB (lowMemory=false)
+
+## CPU & Threads
+- App CPU: 128% of 1 core (16% of 8 cores, peak 175%)
+- Active Threads: 47
+
+## GPU & Frame Rendering
+- Display Refresh: 60 Hz (budget 16.7 ms)
+- Measured Frames (window / total): 469 / 11936
+- Frame Time (avg / P95 / max): 22.5 / 42.9 / 60.9 ms (worst 295.2 ms)
+- GPU / Texture Upload (avg): 7.5 ms GPU / 0.1 ms sync
+- Jank: 1.5% (7/469, worst 2.9%, total janky 104)
+- Estimated FPS: 60.0
+
+## Recent Samples (newest first)
+- `13:18:13` [Elevated] PSS 199.7 MB | Heap 3% | GPU Mem 102.8 MB | CPU 128% | Avg 22.5 ms | Jank 1% | hub=LIBRARY
+- `12:23:22` [Elevated] PSS 189.6 MB | Heap 8% | GPU Mem 70.1 MB | CPU 99% | Avg 20.3 ms | Jank 1% | hub=LIBRARY
+- `12:23:17` [Elevated] PSS 189.3 MB | Heap 8% | GPU Mem 70.9 MB | CPU 102% | Avg 32.7 ms | Jank 1% | hub=LIBRARY
+- `12:23:12` [Elevated] PSS 188.5 MB | Heap 8% | GPU Mem 71.2 MB | CPU 99% | Avg 37.8 ms | Jank 1% | hub=LIBRARY
+- `12:23:07` [Elevated] PSS 184.3 MB | Heap 7% | GPU Mem 71.2 MB | CPU 92% | Avg 37.5 ms | Jank 2% | hub=LIBRARY
+- `12:23:02` [Elevated] PSS 181.9 MB | Heap 7% | GPU Mem 70.0 MB | CPU 102% | Avg 23.5 ms | Jank 2% | hub=LIBRARY
+- `12:22:57` [Elevated] PSS 181.2 MB | Heap 6% | GPU Mem 70.3 MB | CPU 98% | Avg 19.9 ms | Jank 1% | hub=LIBRARY
+- `12:22:52` [Elevated] PSS 179.7 MB | Heap 6% | GPU Mem 70.0 MB | CPU 86% | Avg 18.7 ms | Jank 1% | hub=LIBRARY
+- `12:22:46` [Elevated] PSS 180.2 MB | Heap 5% | GPU Mem 74.6 MB | CPU 80% | Avg 18.8 ms | Jank 1% | hub=LIBRARY
+- `12:22:41` [Elevated] PSS 180.0 MB | Heap 5% | GPU Mem 74.2 MB | CPU 116% | Avg 19.3 ms | Jank 2% | hub=LIBRARY
+- `12:22:36` [Elevated] PSS 195.9 MB | Heap 5% | GPU Mem 95.3 MB | CPU 102% | Avg 21.0 ms | Jank 2% | hub=LIBRARY
+- `11:35:33` [Elevated] PSS 202.6 MB | Heap 7% | GPU Mem 88.0 MB | CPU 105% | Avg 17.7 ms | Jank 1% | hub=LIBRARY
+```
+
+### [WARN] Performance — CPU usage elevated: 92% of 1 core
+- Time: 2026-12-28 12:23:07
+- App: v0.1.0-alpha.43 (build 144)
+- Device: AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=LIBRARY
+Alert bucket: cpu (Elevated)
+- CPU usage elevated: 92% of 1 core
+- P95 frame spike: 50.2 ms vs 16.7 ms budget
+
+# Console Front-End Performance Report
+- Log folder: `/ConsoleFrontEnd/logs`
+- Health: **Elevated** (Alerts this session: 7)
+- Latest sample: 12:23:07 (hub=LIBRARY)
+
+## Active Warnings
+- CPU usage elevated: 92% of 1 core
+- P95 frame spike: 50.2 ms vs 16.7 ms budget
+
+## Memory & RAM
+- Total App RAM (PSS): 184.3 MB (peak 218.8 MB)
+- Java Heap: 35.1 / 512.0 MB (7%, peak 9%)
+- Native Heap: 29.3 MB
+- GPU Graphics Memory: 71.2 MB (peak 95.5 MB)
+- Coil Art RAM Cache: 47.6 / 112.6 MB
+- System RAM Free: 8169.8 / 15255.1 MB (lowMemory=false)
+
+## CPU & Threads
+- App CPU: 92% of 1 core (12% of 8 cores, peak 175%)
+- Active Threads: 54
+
+## GPU & Frame Rendering
+- Display Refresh: 60 Hz (budget 16.7 ms)
+- Measured Frames (window / total): 299 / 10569
+- Frame Time (avg / P95 / max): 37.5 / 50.2 / 66.0 ms (worst 295.2 ms)
+- GPU / Texture Upload (avg): 7.2 ms GPU / 0.1 ms sync
+- Jank: 2.3% (7/299, worst 2.9%, total janky 90)
+- Estimated FPS: 59.5
+
+## Recent Samples (newest first)
+- `12:23:07` [Elevated] PSS 184.3 MB | Heap 7% | GPU Mem 71.2 MB | CPU 92% | Avg 37.5 ms | Jank 2% | hub=LIBRARY
+- `12:23:02` [Elevated] PSS 181.9 MB | Heap 7% | GPU Mem 70.0 MB | CPU 102% | Avg 23.5 ms | Jank 2% | hub=LIBRARY
+- `12:22:57` [Elevated] PSS 181.2 MB | Heap 6% | GPU Mem 70.3 MB | CPU 98% | Avg 19.9 ms | Jank 1% | hub=LIBRARY
+- `12:22:52` [Elevated] PSS 179.7 MB | Heap 6% | GPU Mem 70.0 MB | CPU 86% | Avg 18.7 ms | Jank 1% | hub=LIBRARY
+- `12:22:46` [Elevated] PSS 180.2 MB | Heap 5% | GPU Mem 74.6 MB | CPU 80% | Avg 18.8 ms | Jank 1% | hub=LIBRARY
+- `12:22:41` [Elevated] PSS 180.0 MB | Heap 5% | GPU Mem 74.2 MB | CPU 116% | Avg 19.3 ms | Jank 2% | hub=LIBRARY
+- `12:22:36` [Elevated] PSS 195.9 MB | Heap 5% | GPU Mem 95.3 MB | CPU 102% | Avg 21.0 ms | Jank 2% | hub=LIBRARY
+- `11:35:33` [Elevated] PSS 202.6 MB | Heap 7% | GPU Mem 88.0 MB | CPU 105% | Avg 17.7 ms | Jank 1% | hub=LIBRARY
+- `11:35:27` [Elevated] PSS 200.7 MB | Heap 6% | GPU Mem 87.7 MB | CPU 103% | Avg 17.7 ms | Jank 1% | hub=LIBRARY
+- `11:35:22` [Elevated] PSS 199.6 MB | Heap 6% | GPU Mem 88.3 MB | CPU 105% | Avg 17.6 ms | Jank 1% | hub=LIBRARY
+- `11:35:17` [Elevated] PSS 197.8 MB | Heap 6% | GPU Mem 88.2 MB | CPU 106% | Avg 17.7 ms | Jank 1% | hub=LIBRARY
+- `11:35:12` [Elevated] PSS 196.7 MB | Heap 5% | GPU Mem 88.9 MB | CPU 105% | Avg 17.5 ms | Jank 1% | hub=LIBRARY
+```
+
+### [WARN] Performance — P95 frame spike: 30.7 ms vs 16.7 ms budget
+- Time: 2026-12-28 12:22:46
+- App: v0.1.0-alpha.43 (build 144)
+- Device: AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=LIBRARY
+Alert bucket: jank (Elevated)
+- P95 frame spike: 30.7 ms vs 16.7 ms budget
+
+# Console Front-End Performance Report
+- Log folder: `/ConsoleFrontEnd/logs`
+- Health: **Elevated** (Alerts this session: 6)
+- Latest sample: 12:22:46 (hub=LIBRARY)
+
+## Active Warnings
+- P95 frame spike: 30.7 ms vs 16.7 ms budget
+
+## Memory & RAM
+- Total App RAM (PSS): 180.2 MB (peak 218.8 MB)
+- Java Heap: 27.9 / 512.0 MB (5%, peak 9%)
+- Native Heap: 28.6 MB
+- GPU Graphics Memory: 74.6 MB (peak 95.5 MB)
+- Coil Art RAM Cache: 47.6 / 112.6 MB
+- System RAM Free: 8405.6 / 15255.1 MB (lowMemory=false)
+
+## CPU & Threads
+- App CPU: 80% of 1 core (10% of 8 cores, peak 175%)
+- Active Threads: 54
+
+## GPU & Frame Rendering
+- Display Refresh: 60 Hz (budget 16.7 ms)
+- Measured Frames (window / total): 300 / 9372
+- Frame Time (avg / P95 / max): 18.8 / 30.7 / 35.9 ms (worst 295.2 ms)
+- GPU / Texture Upload (avg): 6.2 ms GPU / 0.1 ms sync
+- Jank: 1.0% (3/300, worst 2.9%, total janky 70)
+- Estimated FPS: 59.3
+
+## Recent Samples (newest first)
+- `12:22:46` [Elevated] PSS 180.2 MB | Heap 5% | GPU Mem 74.6 MB | CPU 80% | Avg 18.8 ms | Jank 1% | hub=LIBRARY
+- `12:22:41` [Elevated] PSS 180.0 MB | Heap 5% | GPU Mem 74.2 MB | CPU 116% | Avg 19.3 ms | Jank 2% | hub=LIBRARY
+- `12:22:36` [Elevated] PSS 195.9 MB | Heap 5% | GPU Mem 95.3 MB | CPU 102% | Avg 21.0 ms | Jank 2% | hub=LIBRARY
+- `11:35:33` [Elevated] PSS 202.6 MB | Heap 7% | GPU Mem 88.0 MB | CPU 105% | Avg 17.7 ms | Jank 1% | hub=LIBRARY
+- `11:35:27` [Elevated] PSS 200.7 MB | Heap 6% | GPU Mem 87.7 MB | CPU 103% | Avg 17.7 ms | Jank 1% | hub=LIBRARY
+- `11:35:22` [Elevated] PSS 199.6 MB | Heap 6% | GPU Mem 88.3 MB | CPU 105% | Avg 17.6 ms | Jank 1% | hub=LIBRARY
+- `11:35:17` [Elevated] PSS 197.8 MB | Heap 6% | GPU Mem 88.2 MB | CPU 106% | Avg 17.7 ms | Jank 1% | hub=LIBRARY
+- `11:35:12` [Elevated] PSS 196.7 MB | Heap 5% | GPU Mem 88.9 MB | CPU 105% | Avg 17.5 ms | Jank 1% | hub=LIBRARY
+- `11:35:07` [Elevated] PSS 191.3 MB | Heap 5% | GPU Mem 88.5 MB | CPU 104% | Avg 17.6 ms | Jank 1% | hub=LIBRARY
+- `11:35:02` [Elevated] PSS 190.1 MB | Heap 4% | GPU Mem 89.0 MB | CPU 103% | Avg 17.6 ms | Jank 1% | hub=LIBRARY
+- `11:34:57` [Elevated] PSS 188.3 MB | Heap 4% | GPU Mem 88.9 MB | CPU 104% | Avg 17.6 ms | Jank 1% | hub=LIBRARY
+- `11:34:52` [Elevated] PSS 184.9 MB | Heap 4% | GPU Mem 87.4 MB | CPU 103% | Avg 17.9 ms | Jank 1% | hub=LIBRARY
+```
+
+### [WARN] Performance — CPU usage elevated: 102% of 1 core
+- Time: 2026-12-28 12:22:36
+- App: v0.1.0-alpha.43 (build 144)
+- Device: AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=LIBRARY
+Alert bucket: cpu (Elevated)
+- CPU usage elevated: 102% of 1 core
+- Hitch / frozen frame spike: 295.2 ms max
+
+# Console Front-End Performance Report
+- Log folder: `/ConsoleFrontEnd/logs`
+- Health: **Elevated** (Alerts this session: 5)
+- Latest sample: 12:22:36 (hub=LIBRARY)
+
+## Active Warnings
+- CPU usage elevated: 102% of 1 core
+- Hitch / frozen frame spike: 295.2 ms max
+
+## Memory & RAM
+- Total App RAM (PSS): 195.9 MB (peak 218.8 MB)
+- Java Heap: 24.4 / 512.0 MB (5%, peak 9%)
+- Native Heap: 31.6 MB
+- GPU Graphics Memory: 95.3 MB (peak 95.5 MB)
+- Coil Art RAM Cache: 47.6 / 112.6 MB
+- System RAM Free: 8595.5 / 15255.1 MB (lowMemory=false)
+
+## CPU & Threads
+- App CPU: 102% of 1 core (13% of 8 cores, peak 175%)
+- Active Threads: 54
+
+## GPU & Frame Rendering
+- Display Refresh: 60 Hz (budget 16.7 ms)
+- Measured Frames (window / total): 221 / 8771
+- Frame Time (avg / P95 / max): 21.0 / 23.4 / 295.2 ms (worst 295.2 ms)
+- GPU / Texture Upload (avg): 6.4 ms GPU / 0.1 ms sync
+- Jank: 2.3% (5/221, worst 2.9%, total janky 62)
+- Estimated FPS: 60.0
+
+## Recent Samples (newest first)
+- `12:22:36` [Elevated] PSS 195.9 MB | Heap 5% | GPU Mem 95.3 MB | CPU 102% | Avg 21.0 ms | Jank 2% | hub=LIBRARY
+- `11:35:33` [Elevated] PSS 202.6 MB | Heap 7% | GPU Mem 88.0 MB | CPU 105% | Avg 17.7 ms | Jank 1% | hub=LIBRARY
+- `11:35:27` [Elevated] PSS 200.7 MB | Heap 6% | GPU Mem 87.7 MB | CPU 103% | Avg 17.7 ms | Jank 1% | hub=LIBRARY
+- `11:35:22` [Elevated] PSS 199.6 MB | Heap 6% | GPU Mem 88.3 MB | CPU 105% | Avg 17.6 ms | Jank 1% | hub=LIBRARY
+- `11:35:17` [Elevated] PSS 197.8 MB | Heap 6% | GPU Mem 88.2 MB | CPU 106% | Avg 17.7 ms | Jank 1% | hub=LIBRARY
+- `11:35:12` [Elevated] PSS 196.7 MB | Heap 5% | GPU Mem 88.9 MB | CPU 105% | Avg 17.5 ms | Jank 1% | hub=LIBRARY
+- `11:35:07` [Elevated] PSS 191.3 MB | Heap 5% | GPU Mem 88.5 MB | CPU 104% | Avg 17.6 ms | Jank 1% | hub=LIBRARY
+- `11:35:02` [Elevated] PSS 190.1 MB | Heap 4% | GPU Mem 89.0 MB | CPU 103% | Avg 17.6 ms | Jank 1% | hub=LIBRARY
+- `11:34:57` [Elevated] PSS 188.3 MB | Heap 4% | GPU Mem 88.9 MB | CPU 104% | Avg 17.6 ms | Jank 1% | hub=LIBRARY
+- `11:34:52` [Elevated] PSS 184.9 MB | Heap 4% | GPU Mem 87.4 MB | CPU 103% | Avg 17.9 ms | Jank 1% | hub=LIBRARY
+- `11:34:47` [Elevated] PSS 183.7 MB | Heap 3% | GPU Mem 87.8 MB | CPU 102% | Avg 17.8 ms | Jank 1% | hub=LIBRARY
+- `11:34:42` [Elevated] PSS 188.8 MB | Heap 3% | GPU Mem 94.5 MB | CPU 106% | Avg 17.7 ms | Jank 1% | hub=LIBRARY
+```
+
+### [WARN] Performance — CPU usage elevated: 104% of 1 core
+- Time: 2026-12-28 11:35:07
+- App: v0.1.0-alpha.43 (build 144)
+- Device: AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=LIBRARY
+Alert bucket: cpu (Elevated)
+- CPU usage elevated: 104% of 1 core
+
+# Console Front-End Performance Report
+- Log folder: `/ConsoleFrontEnd/logs`
+- Health: **Elevated** (Alerts this session: 4)
+- Latest sample: 11:35:07 (hub=LIBRARY)
+
+## Active Warnings
+- CPU usage elevated: 104% of 1 core
+
+## Memory & RAM
+- Total App RAM (PSS): 191.3 MB (peak 218.8 MB)
+- Java Heap: 23.1 / 512.0 MB (5%, peak 9%)
+- Native Heap: 31.7 MB
+- GPU Graphics Memory: 88.5 MB (peak 95.5 MB)
+- Coil Art RAM Cache: 44.5 / 112.6 MB
+- System RAM Free: 8386.7 / 15255.1 MB (lowMemory=false)
+
+## CPU & Threads
+- App CPU: 104% of 1 core (13% of 8 cores, peak 175%)
+- Active Threads: 54
+
+## GPU & Frame Rendering
+- Display Refresh: 60 Hz (budget 16.7 ms)
+- Measured Frames (window / total): 300 / 7054
+- Frame Time (avg / P95 / max): 17.6 / 19.5 / 21.0 ms (worst 283.0 ms)
+- GPU / Texture Upload (avg): 6.7 ms GPU / 0.1 ms sync
+- Jank: 1.0% (3/300, worst 2.9%, total janky 45)
+- Estimated FPS: 59.7
+
+## Recent Samples (newest first)
+- `11:35:07` [Elevated] PSS 191.3 MB | Heap 5% | GPU Mem 88.5 MB | CPU 104% | Avg 17.6 ms | Jank 1% | hub=LIBRARY
+- `11:35:02` [Elevated] PSS 190.1 MB | Heap 4% | GPU Mem 89.0 MB | CPU 103% | Avg 17.6 ms | Jank 1% | hub=LIBRARY
+- `11:34:57` [Elevated] PSS 188.3 MB | Heap 4% | GPU Mem 88.9 MB | CPU 104% | Avg 17.6 ms | Jank 1% | hub=LIBRARY
+- `11:34:52` [Elevated] PSS 184.9 MB | Heap 4% | GPU Mem 87.4 MB | CPU 103% | Avg 17.9 ms | Jank 1% | hub=LIBRARY
+- `11:34:47` [Elevated] PSS 183.7 MB | Heap 3% | GPU Mem 87.8 MB | CPU 102% | Avg 17.8 ms | Jank 1% | hub=LIBRARY
+- `11:34:42` [Elevated] PSS 188.8 MB | Heap 3% | GPU Mem 94.5 MB | CPU 106% | Avg 17.7 ms | Jank 1% | hub=LIBRARY
+- `11:34:37` [Elevated] PSS 218.8 MB | Heap 9% | GPU Mem 95.5 MB | CPU 111% | Avg 18.2 ms | Jank 1% | hub=LIBRARY
+- `11:34:32` [Elevated] PSS 179.6 MB | Heap 4% | GPU Mem 86.5 MB | CPU 84% | Avg 13.4 ms | Jank 1% | hub=LIBRARY
+- `11:33:55` [Optimal] PSS 197.2 MB | Heap 7% | GPU Mem 86.7 MB | CPU 60% | Avg 10.3 ms | Jank 0% | hub=LIBRARY
+- `11:33:50` [Optimal] PSS 195.0 MB | Heap 7% | GPU Mem 86.3 MB | CPU 61% | Avg 10.2 ms | Jank 0% | hub=LIBRARY
+- `11:33:45` [Optimal] PSS 193.3 MB | Heap 6% | GPU Mem 86.4 MB | CPU 62% | Avg 10.2 ms | Jank 0% | hub=LIBRARY
+- `11:33:40` [Optimal] PSS 191.7 MB | Heap 6% | GPU Mem 86.6 MB | CPU 60% | Avg 10.2 ms | Jank 0% | hub=LIBRARY
+```
+
+### [WARN] Performance — CPU usage elevated: 111% of 1 core
+- Time: 2026-12-28 11:34:37
+- App: v0.1.0-alpha.43 (build 144)
+- Device: AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=LIBRARY
+Alert bucket: cpu (Elevated)
+- CPU usage elevated: 111% of 1 core
+
+# Console Front-End Performance Report
+- Log folder: `/ConsoleFrontEnd/logs`
+- Health: **Elevated** (Alerts this session: 3)
+- Latest sample: 11:34:37 (hub=LIBRARY)
+
+## Active Warnings
+- CPU usage elevated: 111% of 1 core
+
+## Memory & RAM
+- Total App RAM (PSS): 218.8 MB (peak 218.8 MB)
+- Java Heap: 44.7 / 512.0 MB (9%, peak 9%)
+- Native Heap: 33.2 MB
+- GPU Graphics Memory: 95.5 MB (peak 95.5 MB)
+- Coil Art RAM Cache: 44.5 / 112.6 MB
+- System RAM Free: 8373.0 / 15255.1 MB (lowMemory=false)
+
+## CPU & Threads
+- App CPU: 111% of 1 core (14% of 8 cores, peak 175%)
+- Active Threads: 54
+
+## GPU & Frame Rendering
+- Display Refresh: 60 Hz (budget 16.7 ms)
+- Measured Frames (window / total): 300 / 5258
+- Frame Time (avg / P95 / max): 18.2 / 20.3 / 31.1 ms (worst 283.0 ms)
+- GPU / Texture Upload (avg): 6.4 ms GPU / 0.1 ms sync
+- Jank: 0.7% (2/300, worst 2.9%, total janky 30)
+- Estimated FPS: 59.5
+
+## Recent Samples (newest first)
+- `11:34:37` [Elevated] PSS 218.8 MB | Heap 9% | GPU Mem 95.5 MB | CPU 111% | Avg 18.2 ms | Jank 1% | hub=LIBRARY
+- `11:34:32` [Elevated] PSS 179.6 MB | Heap 4% | GPU Mem 86.5 MB | CPU 84% | Avg 13.4 ms | Jank 1% | hub=LIBRARY
+- `11:33:55` [Optimal] PSS 197.2 MB | Heap 7% | GPU Mem 86.7 MB | CPU 60% | Avg 10.3 ms | Jank 0% | hub=LIBRARY
+- `11:33:50` [Optimal] PSS 195.0 MB | Heap 7% | GPU Mem 86.3 MB | CPU 61% | Avg 10.2 ms | Jank 0% | hub=LIBRARY
+- `11:33:45` [Optimal] PSS 193.3 MB | Heap 6% | GPU Mem 86.4 MB | CPU 62% | Avg 10.2 ms | Jank 0% | hub=LIBRARY
+- `11:33:40` [Optimal] PSS 191.7 MB | Heap 6% | GPU Mem 86.6 MB | CPU 60% | Avg 10.2 ms | Jank 0% | hub=LIBRARY
+- `11:33:35` [Optimal] PSS 189.7 MB | Heap 6% | GPU Mem 86.4 MB | CPU 62% | Avg 10.5 ms | Jank 0% | hub=LIBRARY
+- `11:33:30` [Optimal] PSS 188.0 MB | Heap 5% | GPU Mem 86.5 MB | CPU 61% | Avg 10.3 ms | Jank 0% | hub=LIBRARY
+- `11:33:25` [Optimal] PSS 186.3 MB | Heap 5% | GPU Mem 86.6 MB | CPU 59% | Avg 10.2 ms | Jank 0% | hub=LIBRARY
+- `11:33:20` [Optimal] PSS 184.2 MB | Heap 5% | GPU Mem 86.4 MB | CPU 61% | Avg 10.4 ms | Jank 0% | hub=LIBRARY
+- `11:33:15` [Optimal] PSS 180.4 MB | Heap 4% | GPU Mem 86.6 MB | CPU 61% | Avg 10.3 ms | Jank 0% | hub=LIBRARY
+- `11:33:10` [Optimal] PSS 178.2 MB | Heap 4% | GPU Mem 86.2 MB | CPU 71% | Avg 10.9 ms | Jank 0% | hub=LIBRARY
+```
+
+### [WARN] Performance — CPU usage elevated: 86% of 1 core
+- Time: 2026-12-28 11:33:05
+- App: v0.1.0-alpha.43 (build 144)
+- Device: AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=LIBRARY
+Alert bucket: cpu (Elevated)
+- CPU usage elevated: 86% of 1 core
+
+# Console Front-End Performance Report
+- Log folder: `/ConsoleFrontEnd/logs`
+- Health: **Elevated** (Alerts this session: 2)
+- Latest sample: 11:33:05 (hub=LIBRARY)
+
+## Active Warnings
+- CPU usage elevated: 86% of 1 core
+
+## Memory & RAM
+- Total App RAM (PSS): 173.9 MB (peak 187.1 MB)
+- Java Heap: 15.9 / 512.0 MB (3%, peak 6%)
+- Native Heap: 29.4 MB
+- GPU Graphics Memory: 86.4 MB (peak 94.0 MB)
+- Coil Art RAM Cache: 44.5 / 112.6 MB
+- System RAM Free: 8395.7 / 15255.1 MB (lowMemory=false)
+
+## CPU & Threads
+- App CPU: 86% of 1 core (11% of 8 cores, peak 175%)
+- Active Threads: 50
+
+## GPU & Frame Rendering
+- Display Refresh: 60 Hz (budget 16.7 ms)
+- Measured Frames (window / total): 300 / 1636
+- Frame Time (avg / P95 / max): 12.0 / 14.2 / 18.1 ms (worst 283.0 ms)
+- GPU / Texture Upload (avg): 4.0 ms GPU / 0.1 ms sync
+- Jank: 0.3% (1/300, worst 2.9%, total janky 25)
+- Estimated FPS: 59.6
+
+## Recent Samples (newest first)
+- `11:33:05` [Elevated] PSS 173.9 MB | Heap 3% | GPU Mem 86.4 MB | CPU 86% | Avg 12.0 ms | Jank 0% | hub=LIBRARY
+- `11:32:59` [Elevated] PSS 172.1 MB | Heap 3% | GPU Mem 86.7 MB | CPU 73% | Avg 17.1 ms | Jank 1% | hub=LIBRARY
+- `10:51:50` [Optimal] PSS 187.1 MB | Heap 6% | GPU Mem 86.4 MB | CPU 81% | Avg 18.1 ms | Jank 1% | hub=LIBRARY
+- `10:51:45` [Optimal] PSS 185.3 MB | Heap 5% | GPU Mem 86.4 MB | CPU 78% | Avg 15.8 ms | Jank 1% | hub=LIBRARY
+- `10:51:38` [Elevated] PSS 185.3 MB | Heap 3% | GPU Mem 94.0 MB | CPU 87% | Avg 17.2 ms | Jank 3% | hub=LIBRARY
+- `10:51:28` [High Usage] PSS 186.6 MB | Heap 5% | GPU Mem 81.8 MB | CPU 175% | Avg 19.6 ms | Jank 2% | hub=LIBRARY
+```
+
+### [WARN] Performance — CPU usage high: 175% of 1 core (22% total)
+- Time: 2026-12-28 10:51:28
+- App: v0.1.0-alpha.43 (build 144)
+- Device: AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=LIBRARY
+Alert bucket: cpu (High Usage)
+- CPU usage high: 175% of 1 core (22% total)
+- P95 frame spike: 33.9 ms vs 16.7 ms budget
+
+# Console Front-End Performance Report
+- Log folder: `/ConsoleFrontEnd/logs`
+- Health: **High Usage** (Alerts this session: 1)
+- Latest sample: 10:51:28 (hub=LIBRARY)
+
+## Active Warnings
+- CPU usage high: 175% of 1 core (22% total)
+- P95 frame spike: 33.9 ms vs 16.7 ms budget
+
+## Memory & RAM
+- Total App RAM (PSS): 186.6 MB (peak 186.6 MB)
+- Java Heap: 27.3 / 512.0 MB (5%, peak 5%)
+- Native Heap: 30.7 MB
+- GPU Graphics Memory: 81.8 MB (peak 81.8 MB)
+- Coil Art RAM Cache: 30.1 / 112.6 MB
+- System RAM Free: 8474.7 / 15255.1 MB (lowMemory=false)
+
+## CPU & Threads
+- App CPU: 175% of 1 core (22% of 8 cores, peak 175%)
+- Active Threads: 60
+
+## GPU & Frame Rendering
+- Display Refresh: 60 Hz (budget 16.7 ms)
+- Measured Frames (window / total): 165 / 165
+- Frame Time (avg / P95 / max): 19.6 / 33.9 / 68.4 ms (worst 68.4 ms)
+- GPU / Texture Upload (avg): 6.2 ms GPU / 0.1 ms sync
+- Jank: 2.4% (4/165, worst 2.4%, total janky 4)
+- Estimated FPS: 55.0
+
+## Recent Samples (newest first)
+- `10:51:28` [High Usage] PSS 186.6 MB | Heap 5% | GPU Mem 81.8 MB | CPU 175% | Avg 19.6 ms | Jank 2% | hub=LIBRARY
+```
+
+### [WARN] Performance — CPU usage elevated: 89% of 1 core
+- Time: 2026-12-28 10:51:22
+- App: v0.1.0-alpha.43 (build 144)
+- Device: AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=LIBRARY
+Alert bucket: cpu (High Usage)
+- CPU usage elevated: 89% of 1 core
+- Hitch / frozen frame spike: 354.2 ms max
+
+# Console Front-End Performance Report
+- Log folder: `/ConsoleFrontEnd/logs`
+- Health: **High Usage** (Alerts this session: 3)
+- Latest sample: 10:51:22 (hub=LIBRARY)
+
+## Active Warnings
+- CPU usage elevated: 89% of 1 core
+- Hitch / frozen frame spike: 354.2 ms max
+
+## Memory & RAM
+- Total App RAM (PSS): 230.4 MB (peak 287.9 MB)
+- Java Heap: 23.3 / 512.0 MB (5%, peak 8%)
+- Native Heap: 48.8 MB
+- GPU Graphics Memory: 92.0 MB (peak 102.5 MB)
+- Coil Art RAM Cache: 53.2 / 112.6 MB
+- System RAM Free: 8383.2 / 15255.1 MB (lowMemory=false)
+
+## CPU & Threads
+- App CPU: 89% of 1 core (11% of 8 cores, peak 147%)
+- Active Threads: 56
+
+## GPU & Frame Rendering
+- Display Refresh: 60 Hz (budget 16.7 ms)
+- Measured Frames (window / total): 335 / 5512
+- Frame Time (avg / P95 / max): 17.6 / 22.8 / 354.2 ms (worst 354.2 ms)
+- GPU / Texture Upload (avg): 5.8 ms GPU / 0.1 ms sync
+- Jank: 1.5% (5/335, worst 66.7%, total janky 101)
+- Estimated FPS: 60.0
+
+## Recent Samples (newest first)
+- `10:51:22` [High Usage] PSS 230.4 MB | Heap 5% | GPU Mem 92.0 MB | CPU 89% | Avg 17.6 ms | Jank 1% | hub=LIBRARY
+- `10:51:03` [Optimal] PSS 221.8 MB | Heap 6% | GPU Mem 91.0 MB | CPU 76% | Avg 17.8 ms | Jank 1% | hub=LIBRARY
+- `10:50:58` [Optimal] PSS 220.6 MB | Heap 6% | GPU Mem 90.9 MB | CPU 75% | Avg 17.3 ms | Jank 1% | hub=LIBRARY
+- `10:50:53` [Optimal] PSS 218.1 MB | Heap 5% | GPU Mem 90.2 MB | CPU 75% | Avg 17.2 ms | Jank 1% | hub=LIBRARY
+- `10:50:48` [Optimal] PSS 217.3 MB | Heap 5% | GPU Mem 90.9 MB | CPU 75% | Avg 17.2 ms | Jank 1% | hub=LIBRARY
+- `10:50:43` [Optimal] PSS 215.2 MB | Heap 5% | GPU Mem 90.5 MB | CPU 77% | Avg 17.4 ms | Jank 1% | hub=LIBRARY
+- `10:50:38` [Optimal] PSS 214.5 MB | Heap 4% | GPU Mem 91.6 MB | CPU 75% | Avg 17.2 ms | Jank 1% | hub=LIBRARY
+- `10:50:33` [Optimal] PSS 211.9 MB | Heap 4% | GPU Mem 90.9 MB | CPU 76% | Avg 17.0 ms | Jank 1% | hub=LIBRARY
+- `10:50:28` [Optimal] PSS 210.3 MB | Heap 4% | GPU Mem 91.1 MB | CPU 74% | Avg 16.7 ms | Jank 1% | hub=LIBRARY
+- `10:50:23` [Optimal] PSS 208.1 MB | Heap 3% | GPU Mem 90.7 MB | CPU 75% | Avg 17.0 ms | Jank 1% | hub=LIBRARY
+- `10:50:17` [Optimal] PSS 206.4 MB | Heap 3% | GPU Mem 90.7 MB | CPU 76% | Avg 17.2 ms | Jank 1% | hub=LIBRARY
+- `10:50:12` [Optimal] PSS 234.3 MB | Heap 8% | GPU Mem 91.3 MB | CPU 78% | Avg 17.5 ms | Jank 1% | hub=LIBRARY
+```
+
+### [WARN] Performance — CPU usage elevated: 124% of 1 core
+- Time: 2026-12-28 10:49:42
+- App: v0.1.0-alpha.43 (build 144)
+- Device: AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=LIBRARY
+Alert bucket: cpu (Elevated)
+- CPU usage elevated: 124% of 1 core
+- P95 frame spike: 41.5 ms vs 16.7 ms budget
+- Hitch / frozen frame spike: 161.7 ms max
+
+# Console Front-End Performance Report
+- Log folder: `/ConsoleFrontEnd/logs`
+- Health: **Elevated** (Alerts this session: 2)
+- Latest sample: 10:49:42 (hub=LIBRARY)
+
+## Active Warnings
+- CPU usage elevated: 124% of 1 core
+- P95 frame spike: 41.5 ms vs 16.7 ms budget
+- Hitch / frozen frame spike: 161.7 ms max
+
+## Memory & RAM
+- Total App RAM (PSS): 203.3 MB (peak 287.9 MB)
+- Java Heap: 35.1 / 512.0 MB (7%, peak 8%)
+- Native Heap: 41.8 MB
+- GPU Graphics Memory: 89.8 MB (peak 89.8 MB)
+- Coil Art RAM Cache: 34.4 / 112.6 MB
+- System RAM Free: 8439.9 / 15255.1 MB (lowMemory=false)
+
+## CPU & Threads
+- App CPU: 124% of 1 core (15% of 8 cores, peak 147%)
+- Active Threads: 63
+
+## GPU & Frame Rendering
+- Display Refresh: 60 Hz (budget 16.7 ms)
+- Measured Frames (window / total): 288 / 420
+- Frame Time (avg / P95 / max): 27.9 / 41.5 / 161.7 ms (worst 251.8 ms)
+- GPU / Texture Upload (avg): 7.4 ms GPU / 0.1 ms sync
+- Jank: 3.5% (10/288, worst 66.7%, total janky 30)
+- Estimated FPS: 57.3
+
+## Recent Samples (newest first)
+- `10:49:42` [Elevated] PSS 203.3 MB | Heap 7% | GPU Mem 89.8 MB | CPU 124% | Avg 27.9 ms | Jank 3% | hub=LIBRARY
+- `10:49:37` [Elevated] PSS 174.7 MB | Heap 6% | GPU Mem 74.5 MB | CPU 70% | Avg 17.3 ms | Jank 2% | hub=LIBRARY
+- `10:49:32` [Optimal] PSS 164.0 MB | Heap 5% | GPU Mem 73.0 MB | CPU 60% | Avg 54.2 ms | Jank 33% | hub=LIBRARY
+- `10:49:27` [Optimal] PSS 160.8 MB | Heap 4% | GPU Mem 73.4 MB | CPU 62% | Avg 0.0 ms | Jank 0% | hub=LIBRARY
+- `10:49:22` [Optimal] PSS 159.7 MB | Heap 4% | GPU Mem 73.4 MB | CPU 64% | Avg 0.0 ms | Jank 0% | hub=LIBRARY
+- `10:49:17` [Optimal] PSS 158.4 MB | Heap 4% | GPU Mem 73.1 MB | CPU 48% | Avg 23.0 ms | Jank 67% | hub=LIBRARY
+- `10:49:12` [Elevated] PSS 158.4 MB | Heap 3% | GPU Mem 73.2 MB | CPU 56% | Avg 20.3 ms | Jank 25% | hub=LIBRARY
+- `10:49:07` [Optimal] PSS 150.7 MB | Heap 3% | GPU Mem 71.3 MB | CPU 63% | Avg 0.0 ms | Jank 0% | hub=LIBRARY
+- `10:49:02` [Elevated] PSS 151.7 MB | Heap 2% | GPU Mem 71.0 MB | CPU 55% | Avg 17.1 ms | Jank 23% | hub=LIBRARY
+- `10:48:57` [Optimal] PSS 146.3 MB | Heap 2% | GPU Mem 70.6 MB | CPU 84% | Avg 0.0 ms | Jank 0% | hub=LIBRARY
+- `10:48:52` [High Usage] PSS 287.9 MB | Heap 8% | GPU Mem 70.5 MB | CPU 147% | Avg 106.1 ms | Jank 64% | hub=LIBRARY
+```
+
+### [WARN] Performance — CPU usage high: 147% of 1 core (18% total)
+- Time: 2026-12-28 10:48:52
+- App: v0.1.0-alpha.43 (build 144)
+- Device: AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=LIBRARY
+Alert bucket: cpu (High Usage)
+- CPU usage high: 147% of 1 core (18% total)
+- Frame jank high: 64% (9/14 slow frames, P95 238.4 ms)
+- Hitch / frozen frame spike: 251.8 ms max
+
+# Console Front-End Performance Report
+- Log folder: `/ConsoleFrontEnd/logs`
+- Health: **High Usage** (Alerts this session: 1)
+- Latest sample: 10:48:52 (hub=LIBRARY)
+
+## Active Warnings
+- CPU usage high: 147% of 1 core (18% total)
+- Frame jank high: 64% (9/14 slow frames, P95 238.4 ms)
+- Hitch / frozen frame spike: 251.8 ms max
+
+## Memory & RAM
+- Total App RAM (PSS): 287.9 MB (peak 287.9 MB)
+- Java Heap: 42.4 / 512.0 MB (8%, peak 8%)
+- Native Heap: 114.1 MB
+- GPU Graphics Memory: 70.5 MB (peak 70.5 MB)
+- Coil Art RAM Cache: 19.0 / 112.6 MB
+- System RAM Free: 8284.5 / 15255.1 MB (lowMemory=false)
+
+## CPU & Threads
+- App CPU: 147% of 1 core (18% of 8 cores, peak 147%)
+- Active Threads: 60
+
+## GPU & Frame Rendering
+- Display Refresh: 60 Hz (budget 16.7 ms)
+- Measured Frames (window / total): 14 / 14
+- Frame Time (avg / P95 / max): 106.1 / 238.4 / 251.8 ms (worst 251.8 ms)
+- GPU / Texture Upload (avg): 5.1 ms GPU / 0.2 ms sync
+- Jank: 64.3% (9/14, worst 64.3%, total janky 9)
+- Estimated FPS: 4.7
+
+## Recent Samples (newest first)
+- `10:48:52` [High Usage] PSS 287.9 MB | Heap 8% | GPU Mem 70.5 MB | CPU 147% | Avg 106.1 ms | Jank 64% | hub=LIBRARY
+```
+
+### [WARN] Performance — App RAM (PSS) elevated: 465.0 MB
+- Time: 2026-12-28 10:48:36
+- App: v0.1.0-alpha.42 (build 142)
+- Device: AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS
+Alert bucket: ram (Elevated)
+- App RAM (PSS) elevated: 465.0 MB
+- P95 frame spike: 73.2 ms vs 16.7 ms budget
+
+# Console Front-End Performance Report
+- Log folder: `/ConsoleFrontEnd/logs`
+- Health: **Elevated** (Alerts this session: 34)
+- Latest sample: 10:48:36 (hub=SETTINGS)
+
+## Active Warnings
+- App RAM (PSS) elevated: 465.0 MB
+- P95 frame spike: 73.2 ms vs 16.7 ms budget
+
+## Memory & RAM
+- Total App RAM (PSS): 465.0 MB (peak 688.3 MB)
+- Java Heap: 103.2 / 512.0 MB (20%, peak 28%)
+- Native Heap: 0.0 MB
+- GPU Graphics Memory: 141.0 MB (peak 230.5 MB)
+- Coil Art RAM Cache: 111.4 / 112.6 MB
+- System RAM Free: 8142.5 / 15255.1 MB (lowMemory=false)
+
+## CPU & Threads
+- App CPU: 58% of 1 core (7% of 8 cores, peak 253%)
+- Active Threads: 63
+
+## GPU & Frame Rendering
+- Display Refresh: 60 Hz (budget 16.7 ms)
+- Measured Frames (window / total): 17 / 37619
+- Frame Time (avg / P95 / max): 33.7 / 73.2 / 81.2 ms (worst 385.8 ms)
+- GPU / Texture Upload (avg): 6.7 ms GPU / 0.9 ms sync
+- Jank: 17.6% (3/17, worst 100.0%, total janky 1020)
+- Estimated FPS: 3.4
+
+## Recent Samples (newest first)
+- `10:48:36` [Elevated] PSS 465.0 MB | Heap 20% | GPU Mem 141.0 MB | CPU 58% | Avg 33.7 ms | Jank 18% | hub=SETTINGS
+- `10:48:31` [Elevated] PSS 456.1 MB | Heap 18% | GPU Mem 141.2 MB | CPU 63% | Avg 19.1 ms | Jank 6% | hub=SETTINGS
+- `10:48:30` [Elevated] PSS 448.3 MB | Heap 17% | GPU Mem 141.2 MB | CPU 60% | Avg 41.2 ms | Jank 50% | hub=SETTINGS
+- `10:48:26` [Elevated] PSS 444.1 MB | Heap 16% | GPU Mem 141.4 MB | CPU 61% | Avg 63.9 ms | Jank 50% | hub=SETTINGS
+- `10:48:21` [Elevated] PSS 441.4 MB | Heap 16% | GPU Mem 141.2 MB | CPU 62% | Avg 65.6 ms | Jank 50% | hub=SETTINGS
+- `10:48:16` [Elevated] PSS 438.7 MB | Heap 15% | GPU Mem 141.0 MB | CPU 56% | Avg 61.8 ms | Jank 60% | hub=SETTINGS
+- `10:48:11` [Elevated] PSS 433.3 MB | Heap 15% | GPU Mem 141.2 MB | CPU 63% | Avg 36.7 ms | Jank 14% | hub=SETTINGS
+- `10:48:06` [Elevated] PSS 421.3 MB | Heap 13% | GPU Mem 141.2 MB | CPU 58% | Avg 16.0 ms | Jank 50% | hub=SETTINGS
+- `10:48:01` [Elevated] PSS 419.8 MB | Heap 12% | GPU Mem 141.1 MB | CPU 59% | Avg 24.3 ms | Jank 67% | hub=SETTINGS
+- `10:47:56` [Elevated] PSS 418.5 MB | Heap 12% | GPU Mem 141.2 MB | CPU 61% | Avg 18.4 ms | Jank 100% | hub=SETTINGS
+- `10:47:51` [Elevated] PSS 417.0 MB | Heap 12% | GPU Mem 141.3 MB | CPU 60% | Avg 35.5 ms | Jank 50% | hub=SETTINGS
+- `10:47:46` [Elevated] PSS 413.8 MB | Heap 11% | GPU Mem 141.2 MB | CPU 60% | Avg 20.8 ms | Jank 50% | hub=SETTINGS
+```
+
+### [WARN] Performance — App RAM (PSS) elevated: 421.3 MB
+- Time: 2026-12-28 10:48:06
+- App: v0.1.0-alpha.42 (build 142)
+- Device: AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS
+Alert bucket: ram (Elevated)
+- App RAM (PSS) elevated: 421.3 MB
+
+# Console Front-End Performance Report
+- Log folder: `/ConsoleFrontEnd/logs`
+- Health: **Elevated** (Alerts this session: 33)
+- Latest sample: 10:48:06 (hub=SETTINGS)
+
+## Active Warnings
+- App RAM (PSS) elevated: 421.3 MB
+
+## Memory & RAM
+- Total App RAM (PSS): 421.3 MB (peak 688.3 MB)
+- Java Heap: 64.2 / 512.0 MB (13%, peak 28%)
+- Native Heap: 0.0 MB
+- GPU Graphics Memory: 141.2 MB (peak 230.5 MB)
+- Coil Art RAM Cache: 111.4 / 112.6 MB
+- System RAM Free: 8189.9 / 15255.1 MB (lowMemory=false)
+
+## CPU & Threads
+- App CPU: 58% of 1 core (7% of 8 cores, peak 253%)
+- Active Threads: 63
+
+## GPU & Frame Rendering
+- Display Refresh: 60 Hz (budget 16.7 ms)
+- Measured Frames (window / total): 2 / 37560
+- Frame Time (avg / P95 / max): 16.0 / 21.3 / 21.3 ms (worst 385.8 ms)
+- GPU / Texture Upload (avg): 6.1 ms GPU / 0.2 ms sync
+- Jank: 50.0% (1/2, worst 100.0%, total janky 1008)
+- Estimated FPS: 0.4
+
+## Recent Samples (newest first)
+- `10:48:06` [Elevated] PSS 421.3 MB | Heap 13% | GPU Mem 141.2 MB | CPU 58% | Avg 16.0 ms | Jank 50% | hub=SETTINGS
+- `10:48:01` [Elevated] PSS 419.8 MB | Heap 12% | GPU Mem 141.1 MB | CPU 59% | Avg 24.3 ms | Jank 67% | hub=SETTINGS
+- `10:47:56` [Elevated] PSS 418.5 MB | Heap 12% | GPU Mem 141.2 MB | CPU 61% | Avg 18.4 ms | Jank 100% | hub=SETTINGS
+- `10:47:51` [Elevated] PSS 417.0 MB | Heap 12% | GPU Mem 141.3 MB | CPU 60% | Avg 35.5 ms | Jank 50% | hub=SETTINGS
+- `10:47:46` [Elevated] PSS 413.8 MB | Heap 11% | GPU Mem 141.2 MB | CPU 60% | Avg 20.8 ms | Jank 50% | hub=SETTINGS
+- `10:47:41` [Elevated] PSS 412.0 MB | Heap 11% | GPU Mem 141.3 MB | CPU 63% | Avg 31.1 ms | Jank 7% | hub=SETTINGS
+- `10:47:36` [Elevated] PSS 401.5 MB | Heap 9% | GPU Mem 141.5 MB | CPU 61% | Avg 23.3 ms | Jank 100% | hub=SETTINGS
+- `10:47:31` [Elevated] PSS 399.8 MB | Heap 8% | GPU Mem 141.4 MB | CPU 67% | Avg 15.6 ms | Jank 3% | hub=SETTINGS
+- `10:47:26` [Elevated] PSS 472.6 MB | Heap 22% | GPU Mem 142.0 MB | CPU 72% | Avg 16.7 ms | Jank 3% | hub=SETTINGS
+- `10:47:21` [Elevated] PSS 401.6 MB | Heap 8% | GPU Mem 140.5 MB | CPU 95% | Avg 17.5 ms | Jank 4% | hub=SETTINGS
+- `10:47:16` [Elevated] PSS 441.4 MB | Heap 15% | GPU Mem 149.2 MB | CPU 60% | Avg 32.0 ms | Jank 60% | hub=SETTINGS
+- `10:47:11` [Elevated] PSS 439.1 MB | Heap 14% | GPU Mem 149.7 MB | CPU 107% | Avg 18.3 ms | Jank 2% | hub=SETTINGS
+```
+
+### [WARN] Performance — App RAM (PSS) elevated: 401.5 MB
+- Time: 2026-12-28 10:47:36
+- App: v0.1.0-alpha.42 (build 142)
+- Device: AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS
+Alert bucket: ram (Elevated)
+- App RAM (PSS) elevated: 401.5 MB
+
+# Console Front-End Performance Report
+- Log folder: `/ConsoleFrontEnd/logs`
+- Health: **Elevated** (Alerts this session: 32)
+- Latest sample: 10:47:36 (hub=SETTINGS)
+
+## Active Warnings
+- App RAM (PSS) elevated: 401.5 MB
+
+## Memory & RAM
+- Total App RAM (PSS): 401.5 MB (peak 688.3 MB)
+- Java Heap: 44.9 / 512.0 MB (9%, peak 28%)
+- Native Heap: 0.0 MB
+- GPU Graphics Memory: 141.5 MB (peak 230.5 MB)
+- Coil Art RAM Cache: 111.4 / 112.6 MB
+- System RAM Free: 8208.7 / 15255.1 MB (lowMemory=false)
+
+## CPU & Threads
+- App CPU: 61% of 1 core (8% of 8 cores, peak 253%)
+- Active Threads: 67
+
+## GPU & Frame Rendering
+- Display Refresh: 60 Hz (budget 16.7 ms)
+- Measured Frames (window / total): 1 / 37534
+- Frame Time (avg / P95 / max): 23.3 / 23.3 / 23.3 ms (worst 385.8 ms)
+- GPU / Texture Upload (avg): 4.9 ms GPU / 0.2 ms sync
+- Jank: 100.0% (1/1, worst 100.0%, total janky 1000)
+- Estimated FPS: 0.2
+
+## Recent Samples (newest first)
+- `10:47:36` [Elevated] PSS 401.5 MB | Heap 9% | GPU Mem 141.5 MB | CPU 61% | Avg 23.3 ms | Jank 100% | hub=SETTINGS
+- `10:47:31` [Elevated] PSS 399.8 MB | Heap 8% | GPU Mem 141.4 MB | CPU 67% | Avg 15.6 ms | Jank 3% | hub=SETTINGS
+- `10:47:26` [Elevated] PSS 472.6 MB | Heap 22% | GPU Mem 142.0 MB | CPU 72% | Avg 16.7 ms | Jank 3% | hub=SETTINGS
+- `10:47:21` [Elevated] PSS 401.6 MB | Heap 8% | GPU Mem 140.5 MB | CPU 95% | Avg 17.5 ms | Jank 4% | hub=SETTINGS
+- `10:47:16` [Elevated] PSS 441.4 MB | Heap 15% | GPU Mem 149.2 MB | CPU 60% | Avg 32.0 ms | Jank 60% | hub=SETTINGS
+- `10:47:11` [Elevated] PSS 439.1 MB | Heap 14% | GPU Mem 149.7 MB | CPU 107% | Avg 18.3 ms | Jank 2% | hub=SETTINGS
+- `10:47:06` [High Usage] PSS 572.0 MB | Heap 17% | GPU Mem 143.8 MB | CPU 110% | Avg 23.6 ms | Jank 2% | hub=ROMM
+- `10:41:46` [Elevated] PSS 487.5 MB | Heap 14% | GPU Mem 181.6 MB | CPU 100% | Avg 20.7 ms | Jank 2% | hub=ROMM
+- `10:41:41` [Elevated] PSS 499.9 MB | Heap 17% | GPU Mem 181.1 MB | CPU 99% | Avg 21.1 ms | Jank 2% | hub=ROMM
+- `10:41:36` [High Usage] PSS 531.7 MB | Heap 21% | GPU Mem 186.7 MB | CPU 95% | Avg 20.4 ms | Jank 3% | hub=ROMM
+- `10:41:31` [Elevated] PSS 470.1 MB | Heap 12% | GPU Mem 177.1 MB | CPU 130% | Avg 20.9 ms | Jank 3% | hub=ROMM
+- `10:41:26` [Elevated] PSS 409.5 MB | Heap 8% | GPU Mem 159.7 MB | CPU 120% | Avg 22.5 ms | Jank 3% | hub=ROMM
+```
+
+### [WARN] Performance — App RAM (PSS) high: 572.0 MB
+- Time: 2026-12-28 10:47:06
+- App: v0.1.0-alpha.42 (build 142)
+- Device: AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=ROMM
+Alert bucket: ram (High Usage)
+- App RAM (PSS) high: 572.0 MB
+- CPU usage elevated: 110% of 1 core
+- Hitch / frozen frame spike: 385.8 ms max
+
+# Console Front-End Performance Report
+- Log folder: `/ConsoleFrontEnd/logs`
+- Health: **High Usage** (Alerts this session: 31)
+- Latest sample: 10:47:06 (hub=ROMM)
+
+## Active Warnings
+- App RAM (PSS) high: 572.0 MB
+- CPU usage elevated: 110% of 1 core
+- Hitch / frozen frame spike: 385.8 ms max
+
+## Memory & RAM
+- Total App RAM (PSS): 572.0 MB (peak 688.3 MB)
+- Java Heap: 84.7 / 512.0 MB (17%, peak 28%)
+- Native Heap: 60.0 MB
+- GPU Graphics Memory: 143.8 MB (peak 230.5 MB)
+- Coil Art RAM Cache: 111.4 / 112.6 MB
+- System RAM Free: 8074.0 / 15255.1 MB (lowMemory=false)
+
+## CPU & Threads
+- App CPU: 110% of 1 core (14% of 8 cores, peak 253%)
+- Active Threads: 68
+
+## GPU & Frame Rendering
+- Display Refresh: 60 Hz (budget 16.7 ms)
+- Measured Frames (window / total): 220 / 36843
+- Frame Time (avg / P95 / max): 23.6 / 27.6 / 385.8 ms (worst 385.8 ms)
+- GPU / Texture Upload (avg): 6.8 ms GPU / 0.1 ms sync
+- Jank: 1.8% (4/220, worst 60.0%, total janky 976)
+- Estimated FPS: 60.0
+
+## Recent Samples (newest first)
+- `10:47:06` [High Usage] PSS 572.0 MB | Heap 17% | GPU Mem 143.8 MB | CPU 110% | Avg 23.6 ms | Jank 2% | hub=ROMM
+- `10:41:46` [Elevated] PSS 487.5 MB | Heap 14% | GPU Mem 181.6 MB | CPU 100% | Avg 20.7 ms | Jank 2% | hub=ROMM
+- `10:41:41` [Elevated] PSS 499.9 MB | Heap 17% | GPU Mem 181.1 MB | CPU 99% | Avg 21.1 ms | Jank 2% | hub=ROMM
+- `10:41:36` [High Usage] PSS 531.7 MB | Heap 21% | GPU Mem 186.7 MB | CPU 95% | Avg 20.4 ms | Jank 3% | hub=ROMM
+- `10:41:31` [Elevated] PSS 470.1 MB | Heap 12% | GPU Mem 177.1 MB | CPU 130% | Avg 20.9 ms | Jank 3% | hub=ROMM
+- `10:41:26` [Elevated] PSS 409.5 MB | Heap 8% | GPU Mem 159.7 MB | CPU 120% | Avg 22.5 ms | Jank 3% | hub=ROMM
+- `10:41:21` [High Usage] PSS 558.0 MB | Heap 14% | GPU Mem 153.0 MB | CPU 99% | Avg 22.3 ms | Jank 2% | hub=ROMM
+- `10:41:16` [High Usage] PSS 539.1 MB | Heap 9% | GPU Mem 151.3 MB | CPU 127% | Avg 20.6 ms | Jank 3% | hub=APPS
+- `10:39:14` [High Usage] PSS 570.2 MB | Heap 13% | GPU Mem 157.5 MB | CPU 131% | Avg 20.0 ms | Jank 2% | hub=APPS
+- `10:39:02` [Elevated] PSS 476.8 MB | Heap 17% | GPU Mem 160.7 MB | CPU 109% | Avg 19.0 ms | Jank 2% | hub=APPS
+- `10:38:57` [Elevated] PSS 474.0 MB | Heap 19% | GPU Mem 160.0 MB | CPU 99% | Avg 23.0 ms | Jank 1% | hub=APPS
+- `10:38:52` [Elevated] PSS 449.4 MB | Heap 13% | GPU Mem 162.0 MB | CPU 101% | Avg 24.2 ms | Jank 3% | hub=APPS
+```
+
+### [WARN] Performance — App RAM (PSS) elevated: 487.5 MB
+- Time: 2026-12-28 10:41:46
+- App: v0.1.0-alpha.42 (build 142)
+- Device: AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=ROMM
+Alert bucket: ram (Elevated)
+- App RAM (PSS) elevated: 487.5 MB
+- GPU graphics RAM elevated: 181.6 MB
+- CPU usage elevated: 100% of 1 core
+
+# Console Front-End Performance Report
+- Log folder: `/ConsoleFrontEnd/logs`
+- Health: **Elevated** (Alerts this session: 30)
+- Latest sample: 10:41:46 (hub=ROMM)
+
+## Active Warnings
+- App RAM (PSS) elevated: 487.5 MB
+- GPU graphics RAM elevated: 181.6 MB
+- CPU usage elevated: 100% of 1 core
+
+## Memory & RAM
+- Total App RAM (PSS): 487.5 MB (peak 688.3 MB)
+- Java Heap: 72.1 / 512.0 MB (14%, peak 28%)
+- Native Heap: 0.0 MB
+- GPU Graphics Memory: 181.6 MB (peak 230.5 MB)
+- Coil Art RAM Cache: 111.4 / 112.6 MB
+- System RAM Free: 8022.3 / 15255.1 MB (lowMemory=false)
+
+## CPU & Threads
+- App CPU: 100% of 1 core (12% of 8 cores, peak 253%)
+- Active Threads: 102
+
+## GPU & Frame Rendering
+- Display Refresh: 60 Hz (budget 16.7 ms)
+- Measured Frames (window / total): 297 / 36623
+- Frame Time (avg / P95 / max): 20.7 / 27.5 / 58.2 ms (worst 351.2 ms)
+- GPU / Texture Upload (avg): 7.4 ms GPU / 0.2 ms sync
+- Jank: 2.0% (6/297, worst 60.0%, total janky 972)
+- Estimated FPS: 58.9
+
+## Recent Samples (newest first)
+- `10:41:46` [Elevated] PSS 487.5 MB | Heap 14% | GPU Mem 181.6 MB | CPU 100% | Avg 20.7 ms | Jank 2% | hub=ROMM
+- `10:41:41` [Elevated] PSS 499.9 MB | Heap 17% | GPU Mem 181.1 MB | CPU 99% | Avg 21.1 ms | Jank 2% | hub=ROMM
+- `10:41:36` [High Usage] PSS 531.7 MB | Heap 21% | GPU Mem 186.7 MB | CPU 95% | Avg 20.4 ms | Jank 3% | hub=ROMM
+- `10:41:31` [Elevated] PSS 470.1 MB | Heap 12% | GPU Mem 177.1 MB | CPU 130% | Avg 20.9 ms | Jank 3% | hub=ROMM
+- `10:41:26` [Elevated] PSS 409.5 MB | Heap 8% | GPU Mem 159.7 MB | CPU 120% | Avg 22.5 ms | Jank 3% | hub=ROMM
+- `10:41:21` [High Usage] PSS 558.0 MB | Heap 14% | GPU Mem 153.0 MB | CPU 99% | Avg 22.3 ms | Jank 2% | hub=ROMM
+- `10:41:16` [High Usage] PSS 539.1 MB | Heap 9% | GPU Mem 151.3 MB | CPU 127% | Avg 20.6 ms | Jank 3% | hub=APPS
+- `10:39:14` [High Usage] PSS 570.2 MB | Heap 13% | GPU Mem 157.5 MB | CPU 131% | Avg 20.0 ms | Jank 2% | hub=APPS
+- `10:39:02` [Elevated] PSS 476.8 MB | Heap 17% | GPU Mem 160.7 MB | CPU 109% | Avg 19.0 ms | Jank 2% | hub=APPS
+- `10:38:57` [Elevated] PSS 474.0 MB | Heap 19% | GPU Mem 160.0 MB | CPU 99% | Avg 23.0 ms | Jank 1% | hub=APPS
+- `10:38:52` [Elevated] PSS 449.4 MB | Heap 13% | GPU Mem 162.0 MB | CPU 101% | Avg 24.2 ms | Jank 3% | hub=APPS
+- `10:38:47` [Elevated] PSS 496.9 MB | Heap 24% | GPU Mem 161.5 MB | CPU 107% | Avg 22.3 ms | Jank 2% | hub=DOWNLOADS
+```
+
+### [WARN] Performance — App RAM (PSS) high: 539.1 MB
+- Time: 2026-12-28 10:41:16
+- App: v0.1.0-alpha.42 (build 142)
+- Device: AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=APPS
+Alert bucket: ram (High Usage)
+- App RAM (PSS) high: 539.1 MB
+- CPU usage elevated: 127% of 1 core
+- P95 frame spike: 38.0 ms vs 16.7 ms budget
+
+# Console Front-End Performance Report
+- Log folder: `/ConsoleFrontEnd/logs`
+- Health: **High Usage** (Alerts this session: 29)
+- Latest sample: 10:41:16 (hub=APPS)
+
+## Active Warnings
+- App RAM (PSS) high: 539.1 MB
+- CPU usage elevated: 127% of 1 core
+- P95 frame spike: 38.0 ms vs 16.7 ms budget
+
+## Memory & RAM
+- Total App RAM (PSS): 539.1 MB (peak 688.3 MB)
+- Java Heap: 47.7 / 512.0 MB (9%, peak 28%)
+- Native Heap: 15.2 MB
+- GPU Graphics Memory: 151.3 MB (peak 230.5 MB)
+- Coil Art RAM Cache: 111.8 / 112.6 MB
+- System RAM Free: 7952.7 / 15255.1 MB (lowMemory=false)
+
+## CPU & Threads
+- App CPU: 127% of 1 core (16% of 8 cores, peak 253%)
+- Active Threads: 64
+
+## GPU & Frame Rendering
+- Display Refresh: 60 Hz (budget 16.7 ms)
+- Measured Frames (window / total): 528 / 34850
+- Frame Time (avg / P95 / max): 20.6 / 38.0 / 55.1 ms (worst 351.2 ms)
+- GPU / Texture Upload (avg): 7.9 ms GPU / 0.2 ms sync
+- Jank: 2.8% (15/528, worst 60.0%, total janky 926)
+- Estimated FPS: 60.0
+
+## Recent Samples (newest first)
+- `10:41:16` [High Usage] PSS 539.1 MB | Heap 9% | GPU Mem 151.3 MB | CPU 127% | Avg 20.6 ms | Jank 3% | hub=APPS
+- `10:39:14` [High Usage] PSS 570.2 MB | Heap 13% | GPU Mem 157.5 MB | CPU 131% | Avg 20.0 ms | Jank 2% | hub=APPS
+- `10:39:02` [Elevated] PSS 476.8 MB | Heap 17% | GPU Mem 160.7 MB | CPU 109% | Avg 19.0 ms | Jank 2% | hub=APPS
+- `10:38:57` [Elevated] PSS 474.0 MB | Heap 19% | GPU Mem 160.0 MB | CPU 99% | Avg 23.0 ms | Jank 1% | hub=APPS
+- `10:38:52` [Elevated] PSS 449.4 MB | Heap 13% | GPU Mem 162.0 MB | CPU 101% | Avg 24.2 ms | Jank 3% | hub=APPS
+- `10:38:47` [Elevated] PSS 496.9 MB | Heap 24% | GPU Mem 161.5 MB | CPU 107% | Avg 22.3 ms | Jank 2% | hub=DOWNLOADS
+- `10:38:42` [Elevated] PSS 446.3 MB | Heap 13% | GPU Mem 171.4 MB | CPU 105% | Avg 19.5 ms | Jank 3% | hub=LIBRARY
+- `10:38:37` [High Usage] PSS 612.2 MB | Heap 22% | GPU Mem 152.5 MB | CPU 154% | Avg 17.7 ms | Jank 3% | hub=LIBRARY
+- `09:12:53` [High Usage] PSS 596.8 MB | Heap 19% | GPU Mem 151.6 MB | CPU 121% | Avg 18.1 ms | Jank 1% | hub=LIBRARY
+- `09:12:27` [High Usage] PSS 557.6 MB | Heap 9% | GPU Mem 173.3 MB | CPU 118% | Avg 18.5 ms | Jank 2% | hub=SETTINGS
+- `09:08:19` [Elevated] PSS 424.5 MB | Heap 12% | GPU Mem 163.5 MB | CPU 92% | Avg 13.9 ms | Jank 1% | hub=SETTINGS
+- `09:08:14` [Elevated] PSS 423.7 MB | Heap 12% | GPU Mem 164.2 MB | CPU 91% | Avg 13.5 ms | Jank 1% | hub=SETTINGS
+```
+
+### [WARN] Performance — App RAM (PSS) high: 570.2 MB
+- Time: 2026-12-28 10:39:14
+- App: v0.1.0-alpha.42 (build 142)
+- Device: AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=APPS
+Alert bucket: ram (High Usage)
+- App RAM (PSS) high: 570.2 MB
+- CPU usage elevated: 131% of 1 core
+
+# Console Front-End Performance Report
+- Log folder: `/ConsoleFrontEnd/logs`
+- Health: **High Usage** (Alerts this session: 28)
+- Latest sample: 10:39:14 (hub=APPS)
+
+## Active Warnings
+- App RAM (PSS) high: 570.2 MB
+- CPU usage elevated: 131% of 1 core
+
+## Memory & RAM
+- Total App RAM (PSS): 570.2 MB (peak 688.3 MB)
+- Java Heap: 64.7 / 512.0 MB (13%, peak 28%)
+- Native Heap: 3.9 MB
+- GPU Graphics Memory: 157.5 MB (peak 230.5 MB)
+- Coil Art RAM Cache: 111.8 / 112.6 MB
+- System RAM Free: 8815.1 / 15255.1 MB (lowMemory=false)
+
+## CPU & Threads
+- App CPU: 131% of 1 core (16% of 8 cores, peak 253%)
+- Active Threads: 75
+
+## GPU & Frame Rendering
+- Display Refresh: 60 Hz (budget 16.7 ms)
+- Measured Frames (window / total): 456 / 34322
+- Frame Time (avg / P95 / max): 20.0 / 24.9 / 68.4 ms (worst 351.2 ms)
+- GPU / Texture Upload (avg): 8.5 ms GPU / 0.2 ms sync
+- Jank: 2.0% (9/456, worst 60.0%, total janky 911)
+- Estimated FPS: 60.0
+
+## Recent Samples (newest first)
+- `10:39:14` [High Usage] PSS 570.2 MB | Heap 13% | GPU Mem 157.5 MB | CPU 131% | Avg 20.0 ms | Jank 2% | hub=APPS
+- `10:39:02` [Elevated] PSS 476.8 MB | Heap 17% | GPU Mem 160.7 MB | CPU 109% | Avg 19.0 ms | Jank 2% | hub=APPS
+- `10:38:57` [Elevated] PSS 474.0 MB | Heap 19% | GPU Mem 160.0 MB | CPU 99% | Avg 23.0 ms | Jank 1% | hub=APPS
+- `10:38:52` [Elevated] PSS 449.4 MB | Heap 13% | GPU Mem 162.0 MB | CPU 101% | Avg 24.2 ms | Jank 3% | hub=APPS
+- `10:38:47` [Elevated] PSS 496.9 MB | Heap 24% | GPU Mem 161.5 MB | CPU 107% | Avg 22.3 ms | Jank 2% | hub=DOWNLOADS
+- `10:38:42` [Elevated] PSS 446.3 MB | Heap 13% | GPU Mem 171.4 MB | CPU 105% | Avg 19.5 ms | Jank 3% | hub=LIBRARY
+- `10:38:37` [High Usage] PSS 612.2 MB | Heap 22% | GPU Mem 152.5 MB | CPU 154% | Avg 17.7 ms | Jank 3% | hub=LIBRARY
+- `09:12:53` [High Usage] PSS 596.8 MB | Heap 19% | GPU Mem 151.6 MB | CPU 121% | Avg 18.1 ms | Jank 1% | hub=LIBRARY
+- `09:12:27` [High Usage] PSS 557.6 MB | Heap 9% | GPU Mem 173.3 MB | CPU 118% | Avg 18.5 ms | Jank 2% | hub=SETTINGS
+- `09:08:19` [Elevated] PSS 424.5 MB | Heap 12% | GPU Mem 163.5 MB | CPU 92% | Avg 13.9 ms | Jank 1% | hub=SETTINGS
+- `09:08:14` [Elevated] PSS 423.7 MB | Heap 12% | GPU Mem 164.2 MB | CPU 91% | Avg 13.5 ms | Jank 1% | hub=SETTINGS
+- `09:08:09` [Elevated] PSS 421.8 MB | Heap 11% | GPU Mem 163.9 MB | CPU 91% | Avg 13.7 ms | Jank 1% | hub=SETTINGS
+```
+
+...(truncated for clipboard size limit — full log saved in /ConsoleFrontEnd/logs)

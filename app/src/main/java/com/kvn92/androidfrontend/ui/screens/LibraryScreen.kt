@@ -81,6 +81,7 @@ import com.kvn92.androidfrontend.ui.components.consoleClickable
 import com.kvn92.androidfrontend.ui.theme.CollectorHudMonoFontFamily
 import com.kvn92.androidfrontend.ui.theme.ConsolePlatformPalette
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
+import com.kvn92.androidfrontend.ui.theme.LocalBatterySaver
 import com.kvn92.androidfrontend.ui.theme.LocalConsoleTheme
 import com.kvn92.androidfrontend.ui.theme.LocalPlatformStyle
 import com.kvn92.androidfrontend.ui.theme.LocalReduceMotion
@@ -212,11 +213,13 @@ private fun LibraryLandingContent(
         .coerceIn(0, (totalDecks - 1).coerceAtLeast(0))
     val activeDeckId = uiState.deckItems.getOrNull(displayIndex)?.id
 
-    // Pre-warm Page 1's 20 lightweight grid thumbnails after hovering 120ms on a console folder.
-    LaunchedEffect(activeDeckId, uiState.previewCoverUrlsByDeckId) {
-        val urls = activeDeckId?.let { uiState.previewCoverUrlsByDeckId[it] }.orEmpty()
+    val batterySaver = LocalBatterySaver.current
+    // Pre-warm Page 1's lightweight grid thumbnails after resting 450ms on a console folder (paused in Battery Saver).
+    LaunchedEffect(activeDeckId, uiState.previewCoverUrlsByDeckId, batterySaver) {
+        if (batterySaver) return@LaunchedEffect
+        val urls = activeDeckId?.let { uiState.previewCoverUrlsByDeckId[it] }.orEmpty().take(12)
         if (urls.isEmpty()) return@LaunchedEffect
-        delay(120L)
+        delay(450L)
         val loader = context.imageLoader
         val disposables = mutableListOf<Disposable>()
         try {
@@ -318,11 +321,13 @@ private fun LibraryDetailContent(
         onPrioritizeVisibleCovers(visibleUrls)
     }
 
-    // Quietly prefetch next page's 20 thumbnails when idle using matching cache key params.
-    LaunchedEffect(displayPage, detailKey, totalGames) {
+    val batterySaver = LocalBatterySaver.current
+    // Quietly prefetch next page's thumbnails when idle (skipped in Battery Saver).
+    LaunchedEffect(displayPage, detailKey, totalGames, batterySaver) {
+        if (batterySaver) return@LaunchedEffect
         val nextPageStart = GamesGridLayoutMath.pageStartIndex(displayPage + 1)
         if (nextPageStart >= totalGames) return@LaunchedEffect
-        delay(300L)
+        delay(500L)
         val loader = context.imageLoader
         val end = (nextPageStart + GamesGridLayoutMath.ITEMS_PER_PAGE).coerceAtMost(totalGames)
         val disposables = mutableListOf<Disposable>()

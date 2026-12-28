@@ -656,11 +656,7 @@ fun PrimaryLauncherSurface(
         libraryUiState.activeTextEditField != null ||
         isSearchOverlayOpen ||
         settingsUiState.pendingFolderResetRow != null
-    val blurActive = !reduceMotion &&
-        (isQuickPanelOpen || isRightDrawerOpen || isCenteredPopupOpen) &&
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    val backdropScrimAlpha = if (blurActive) 0.50f else 0.72f
-    val contentBlurModifier = if (blurActive) Modifier.blur(8.dp) else Modifier
+    val backdropScrimAlpha = 0.72f
     val hasModalOpen = isQuickPanelOpen ||
         isPermissionsChecklistOpen ||
         isSearchOverlayOpen ||
@@ -831,11 +827,14 @@ fun PrimaryLauncherSurface(
                 }
         ) {
             Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .then(contentBlurModifier)
+                modifier = Modifier.fillMaxSize()
             ) {
-                val isBackdropOccluded = whatsNewDigest != null ||
+                val isBackdropOccluded = activeHub == LauncherHub.SETTINGS ||
+                    hasModalOpen ||
+                    isQuickPanelOpen ||
+                    isRightDrawerOpen ||
+                    isCenteredPopupOpen ||
+                    whatsNewDigest != null ||
                     isPermissionsChecklistOpen ||
                     settingsUiState.showDeveloperLogsModal ||
                     settingsUiState.showCreditsModal ||

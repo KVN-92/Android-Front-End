@@ -2,11 +2,6 @@ package com.kvn92.androidfrontend.ui.components
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -14,7 +9,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -24,15 +18,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -45,6 +39,7 @@ import coil.request.ImageRequest
 import coil.size.Precision
 import com.kvn92.androidfrontend.data.model.AnimatedBackgroundStyle
 import com.kvn92.androidfrontend.data.model.ConsoleThemePack
+import com.kvn92.androidfrontend.ui.theme.LocalBatterySaver
 import com.kvn92.androidfrontend.ui.theme.LocalConsoleTheme
 import com.kvn92.androidfrontend.ui.theme.LocalReduceMotion
 import com.kvn92.androidfrontend.ui.theme.PlatformVisualStyle
@@ -80,13 +75,15 @@ fun AtmosphericBackdrop(
     val context = LocalContext.current
     val theme = LocalConsoleTheme.current
     val reduceMotion = LocalReduceMotion.current
+    val batterySaver = LocalBatterySaver.current
+    val staticBackdrop = reduceMotion || batterySaver
     val resolvedArt = artUrl?.takeIf { it.isNotBlank() } ?: wallpaperUrl?.takeIf { it.isNotBlank() }
 
     // Slight debounce keeps rapid D-pad / stick holding smooth without decoding every skipped console photo.
     var debouncedArt by remember { mutableStateOf(resolvedArt) }
-    LaunchedEffect(resolvedArt, reduceMotion, debounceMs) {
+    LaunchedEffect(resolvedArt, staticBackdrop, debounceMs) {
         if (resolvedArt == debouncedArt) return@LaunchedEffect
-        if (reduceMotion) {
+        if (staticBackdrop) {
             debouncedArt = resolvedArt
         } else {
             delay(debounceMs)
@@ -94,7 +91,7 @@ fun AtmosphericBackdrop(
         }
     }
 
-    val primaryColor = if (reduceMotion) {
+    val primaryColor = if (staticBackdrop || pauseAnimation) {
         platformStyle.primaryAccent
     } else {
         animateColorAsState(
@@ -103,7 +100,7 @@ fun AtmosphericBackdrop(
             label = "backdropPrimary"
         ).value
     }
-    val secondaryColor = if (reduceMotion) {
+    val secondaryColor = if (staticBackdrop || pauseAnimation) {
         platformStyle.secondaryAccent
     } else {
         animateColorAsState(
@@ -212,18 +209,21 @@ fun AtmosphericBackdrop(
             pauseAnimation = pauseAnimation
         )
 
-        // Cinema vignette scrim protecting crossbar and shelf readability
+        // Cinema vignette scrim protecting crossbar and shelf readability (cached across draws)
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
+                .drawWithCache {
+                    val vignette = Brush.verticalGradient(
                         0.0f to theme.background.copy(alpha = if (isOled) 0.56f else 0.80f),
                         0.18f to theme.background.copy(alpha = if (isOled) 0.16f else 0.28f),
                         0.55f to theme.background.copy(alpha = if (isOled) 0.22f else 0.42f),
                         1.0f to theme.background.copy(alpha = if (isOled) 0.72f else 0.92f)
                     )
-                )
+                    onDrawBehind {
+                        drawRect(brush = vignette)
+                    }
+                }
         )
     }
 }
@@ -243,6 +243,7 @@ fun AnimatedBackgroundLayer(
 ) {
     val theme = LocalConsoleTheme.current
     val reduceMotion = LocalReduceMotion.current
+    val batterySaver = LocalBatterySaver.current
 
     val resolvedStyle = when (style) {
         AnimatedBackgroundStyle.OFF -> return
@@ -255,22 +256,26 @@ fun AnimatedBackgroundLayer(
     }
 
     val safeScale = intensityScale.coerceIn(0.15f, 1.4f)
-    val shouldAnimate = !reduceMotion && !pauseAnimation
+    val shouldAnimate = !reduceMotion && !batterySaver && !pauseAnimation
     val isPhysicsControllers = resolvedStyle == AnimatedBackgroundStyle.FLOATING_CONTROLLERS
     val density = LocalDensity.current.density
-    val phaseState: State<Float> = if (shouldAnimate && !isPhysicsControllers) {
-        val transition = rememberInfiniteTransition(label = "animatedBg_${resolvedStyle.name}")
-        transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 22_000, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "animatedBgPhase"
-        )
-    } else {
-        remember { mutableFloatStateOf(0.35f) }
+
+    // Single 30 FPS draw-phase phase clock replacing 60/120 Hz rememberInfiniteTransition.
+    val phaseState = remember { mutableFloatStateOf(0.35f) }
+    LaunchedEffect(shouldAnimate, isPhysicsControllers) {
+        if (!shouldAnimate || isPhysicsControllers) return@LaunchedEffect
+        var lastRenderedNanos = 0L
+        while (isActive) {
+            withFrameNanos { frameNanos ->
+                if (BackgroundFramePacing.shouldRenderFrame(frameNanos, lastRenderedNanos)) {
+                    if (lastRenderedNanos != 0L) {
+                        val dtMs = ((frameNanos - lastRenderedNanos) / 1_000_000f).coerceIn(0f, 120f)
+                        phaseState.floatValue = (phaseState.floatValue + dtMs / 22_000f) % 1f
+                    }
+                    lastRenderedNanos = frameNanos
+                }
+            }
+        }
     }
 
     val controllerSim = remember { FloatingControllerSimulation(count = FloatingControllerVectors.COUNT) }
@@ -278,25 +283,34 @@ fun AnimatedBackgroundLayer(
     val simBounds = remember { FloatArray(2) }
     LaunchedEffect(shouldAnimate, isPhysicsControllers, density) {
         if (!shouldAnimate || !isPhysicsControllers) return@LaunchedEffect
-        var lastNanos = 0L
+        var lastRenderedNanos = 0L
         while (isActive) {
             withFrameNanos { frameNanos ->
+                if (!BackgroundFramePacing.shouldRenderFrame(frameNanos, lastRenderedNanos)) {
+                    return@withFrameNanos
+                }
                 val w = simBounds[0]
                 val h = simBounds[1]
                 if (w > 1f && h > 1f) {
                     controllerSim.ensureInitialized(w, h, density)
-                    if (lastNanos != 0L) {
-                        val dtSec = (frameNanos - lastNanos) / 1_000_000_000f
+                    if (lastRenderedNanos != 0L) {
+                        val dtSec = (frameNanos - lastRenderedNanos) / 1_000_000_000f
                         controllerSim.step(dtSec, w, h, density)
                     }
                     simFrameNanos = frameNanos
                 }
-                lastNanos = frameNanos
+                lastRenderedNanos = frameNanos
             }
         }
     }
 
     val reusablePath = remember { Path() }
+    val primaryTintFilter = remember(primaryColor) {
+        ColorFilter.tint(primaryColor.copy(alpha = 1f), BlendMode.Modulate)
+    }
+    val secondaryTintFilter = remember(secondaryColor) {
+        ColorFilter.tint(secondaryColor.copy(alpha = 1f), BlendMode.Modulate)
+    }
     val twoPi = (2.0 * PI).toFloat()
     val useThemeWaveIntensity = style == AnimatedBackgroundStyle.THEME_DEFAULT
 
@@ -304,7 +318,7 @@ fun AnimatedBackgroundLayer(
         val w = size.width
         val h = size.height
         if (w <= 0f || h <= 0f) return@Canvas
-        val phase = phaseState.value
+        val phase = phaseState.floatValue
 
         when (resolvedStyle) {
             AnimatedBackgroundStyle.SILK_WAVES -> {
@@ -522,39 +536,57 @@ fun AnimatedBackgroundLayer(
             }
 
             AnimatedBackgroundStyle.FLOATING_CONTROLLERS -> {
-                // Reading simFrameNanos invalidates only the draw phase while keeping zero per-frame recompositions.
+                // Reading simFrameNanos invalidates only the draw phase at 30 FPS with zero per-frame recompositions.
                 @Suppress("UNUSED_EXPRESSION")
                 simFrameNanos
                 simBounds[0] = w
                 simBounds[1] = h
                 controllerSim.ensureInitialized(w, h, density)
                 val bodies = controllerSim.bodies
+                val maxDesiredWidthPx = 48f * density
                 for (i in bodies.indices) {
                     val body = bodies[i]
-                    val color = if (body.isPrimaryColor) primaryColor else secondaryColor
-                    val fillAlpha = ((0.06f + 0.05f * body.depth) * safeScale).coerceIn(0.03f, 0.14f)
                     val strokeAlpha = ((0.22f + 0.18f * body.depth) * safeScale).coerceIn(0.16f, 0.46f)
-                    val strokeWidthPx = (0.95f + 0.35f * body.depth).dp.toPx()
                     val safeWidth = body.widthPx.coerceAtLeast(1f)
-                    val vectorPath = FloatingControllerVectors.pathForKind(body.kind)
-                    rotate(degrees = body.angleDeg, pivot = Offset(body.x, body.y)) {
+                    val sprite = FloatingControllerVectors.spriteForKind(body.kind, maxDesiredWidthPx)
+                    if (sprite != null) {
+                        val tintFilter = if (body.isPrimaryColor) primaryTintFilter else secondaryTintFilter
+                        val drawScale = safeWidth / sprite.baseWidthPx
+                        val halfBmpW = sprite.bitmap.width * 0.5f
+                        val halfBmpH = sprite.bitmap.height * 0.5f
                         withTransform({
                             translate(left = body.x, top = body.y)
-                            scale(scaleX = safeWidth, scaleY = safeWidth, pivot = Offset.Zero)
+                            rotate(degrees = body.angleDeg, pivot = Offset.Zero)
+                            scale(scaleX = drawScale, scaleY = drawScale, pivot = Offset.Zero)
                         }) {
-                            drawPath(
-                                path = vectorPath,
-                                color = color.copy(alpha = fillAlpha)
+                            drawImage(
+                                image = sprite.bitmap,
+                                topLeft = Offset(-halfBmpW, -halfBmpH),
+                                alpha = strokeAlpha,
+                                colorFilter = tintFilter
                             )
-                            drawPath(
-                                path = vectorPath,
-                                color = color.copy(alpha = strokeAlpha),
-                                style = Stroke(
-                                    width = strokeWidthPx / safeWidth,
-                                    cap = StrokeCap.Round,
-                                    join = StrokeJoin.Round
+                        }
+                    } else {
+                        val color = if (body.isPrimaryColor) primaryColor else secondaryColor
+                        val fillAlpha = ((0.06f + 0.05f * body.depth) * safeScale).coerceIn(0.03f, 0.14f)
+                        val strokeWidthPx = (0.95f + 0.35f * body.depth).dp.toPx()
+                        val vectorPath = FloatingControllerVectors.pathForKind(body.kind)
+                        rotate(degrees = body.angleDeg, pivot = Offset(body.x, body.y)) {
+                            withTransform({
+                                translate(left = body.x, top = body.y)
+                                scale(scaleX = safeWidth, scaleY = safeWidth, pivot = Offset.Zero)
+                            }) {
+                                drawPath(path = vectorPath, color = color.copy(alpha = fillAlpha))
+                                drawPath(
+                                    path = vectorPath,
+                                    color = color.copy(alpha = strokeAlpha),
+                                    style = Stroke(
+                                        width = strokeWidthPx / safeWidth,
+                                        cap = StrokeCap.Round,
+                                        join = StrokeJoin.Round
+                                    )
                                 )
-                            )
+                            }
                         }
                     }
                 }

@@ -83,6 +83,11 @@ class PerformanceTelemetryRecorder(
     private var lastSampleEpochMs: Long = 0L
     private var consecutiveElevatedCount: Int = 0
     private val lastAlertTimeByBucket = HashMap<String, Long>()
+    @Volatile
+    private var batterySaverMode: Boolean = false
+    private var sampleCounter: Int = 0
+    private var cachedTotalPssMb: Float = 0f
+    private var cachedGraphicsMb: Float = 0f
 
     private val frameListener = Window.OnFrameMetricsAvailableListener { _, metrics, _ ->
         try {
@@ -186,6 +191,10 @@ class PerformanceTelemetryRecorder(
         currentRefreshHz = if (rate.isFinite() && rate in 30f..240f) rate else 60f
     }
 
+    fun setBatterySaverMode(enabled: Boolean) {
+        batterySaverMode = enabled
+    }
+
     fun setForegroundActive(active: Boolean) {
         synchronized(stateLock) {
             if (active) {
@@ -196,7 +205,7 @@ class PerformanceTelemetryRecorder(
                     delay(INITIAL_SAMPLE_DELAY_MS)
                     while (isActive) {
                         captureSampleInternal(forceAlertOnElevated = false)
-                        delay(SAMPLE_INTERVAL_MS)
+                        delay(if (batterySaverMode) BATTERY_SAVER_SAMPLE_INTERVAL_MS else SAMPLE_INTERVAL_MS)
                     }
                 }
             } else {
@@ -238,7 +247,7 @@ class PerformanceTelemetryRecorder(
         runCatching {
             val now = System.currentTimeMillis()
             if (captureIfMissing && (_snapshot.value.latest == null || now - lastSampleEpochMs > 2_000L)) {
-                captureSampleInternal(forceAlertOnElevated = false)
+                captureSampleInternal(forceAlertOnElevated = false, forceDetailedMemory = true)
             }
             val targetDir = runCatching { storageManager.defaultLogsDir() }.getOrNull()
                 ?: runCatching { appContext.getExternalFilesDir(AppStorageLayout.SUBDIR_LOGS)?.apply { mkdirs() } }.getOrNull()
@@ -277,7 +286,10 @@ class PerformanceTelemetryRecorder(
         _snapshot.value = PerformanceTelemetrySnapshot()
     }
 
-    private fun captureSampleInternal(forceAlertOnElevated: Boolean): PerformanceSample {
+    private fun captureSampleInternal(
+        forceAlertOnElevated: Boolean,
+        forceDetailedMemory: Boolean = false
+    ): PerformanceSample {
         val nowEpoch = System.currentTimeMillis()
         val nowWall = SystemClock.elapsedRealtime()
         val nowCpu = Process.getElapsedCpuTime()
@@ -307,12 +319,29 @@ class PerformanceTelemetryRecorder(
         val javaPct = ((javaUsedMb / javaMaxMb) * 100f).coerceIn(0f, 100f)
         val nativeMb = Debug.getNativeHeapAllocatedSize().coerceAtLeast(0L).toFloat() / MB_BYTES
 
-        val debugMem = Debug.MemoryInfo()
-        runCatching { Debug.getMemoryInfo(debugMem) }
-        val totalPssMb = (debugMem.totalPss.coerceAtLeast(0) / 1024f)
-        val graphicsMb = runCatching {
-            (debugMem.getMemoryStat("summary.graphics")?.toIntOrNull() ?: 0).coerceAtLeast(0) / 1024f
-        }.getOrDefault(0f)
+        val shouldReadDetailedMem = synchronized(stateLock) {
+            val idx = sampleCounter++
+            forceAlertOnElevated || forceDetailedMemory || idx == 0 || (idx % 2 == 0)
+        }
+        val totalPssMb: Float
+        val graphicsMb: Float
+        if (shouldReadDetailedMem) {
+            val debugMem = Debug.MemoryInfo()
+            runCatching { Debug.getMemoryInfo(debugMem) }
+            totalPssMb = (debugMem.totalPss.coerceAtLeast(0) / 1024f)
+            graphicsMb = runCatching {
+                (debugMem.getMemoryStat("summary.graphics")?.toIntOrNull() ?: 0).coerceAtLeast(0) / 1024f
+            }.getOrDefault(0f)
+            synchronized(stateLock) {
+                cachedTotalPssMb = totalPssMb
+                cachedGraphicsMb = graphicsMb
+            }
+        } else {
+            synchronized(stateLock) {
+                totalPssMb = cachedTotalPssMb
+                graphicsMb = cachedGraphicsMb
+            }
+        }
 
         val sysMemInfo = ActivityManager.MemoryInfo()
         val hasSysMem = runCatching {
@@ -501,8 +530,9 @@ class PerformanceTelemetryRecorder(
         private const val PUBLIC_PERF_LOG_FILE_NAME = "performance_metrics.log"
         private const val FRAME_BUF_CAPACITY = 180
         private const val MAX_HISTORY_SAMPLES = 60
-        private const val INITIAL_SAMPLE_DELAY_MS = 3_000L
-        private const val SAMPLE_INTERVAL_MS = 5_000L
+        private const val INITIAL_SAMPLE_DELAY_MS = 10_000L
+        private const val SAMPLE_INTERVAL_MS = 15_000L
+        private const val BATTERY_SAVER_SAMPLE_INTERVAL_MS = 30_000L
         private const val ALERT_COOLDOWN_MS = 30_000L
         private const val MB_BYTES = 1024f * 1024f
         private val TIME_FORMAT_LOCK = Any()

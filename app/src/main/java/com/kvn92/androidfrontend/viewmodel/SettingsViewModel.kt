@@ -112,6 +112,7 @@ enum class SettingsRow(val title: String) {
     THEME_PACK("Console Theme Pack"),
     ANIMATED_BACKGROUND("Animated Background"),
     REDUCE_MOTION("Reduce Motion"),
+    BATTERY_SAVER_MODE("Battery Saver Mode"),
     FLOATING_PROMPTS("Floating Button Prompts"),
     UI_SOUND_PACK("UI Sound Pack"),
     UI_SFX_VOLUME("UI SFX Volume"),
@@ -167,7 +168,8 @@ enum class SettingsCategory(
                 rows = listOf(
                     SettingsRow.THEME_PACK,
                     SettingsRow.ANIMATED_BACKGROUND,
-                    SettingsRow.REDUCE_MOTION
+                    SettingsRow.REDUCE_MOTION,
+                    SettingsRow.BATTERY_SAVER_MODE
                 )
             ),
             SettingsSubSection(
@@ -716,17 +718,21 @@ class SettingsViewModel(
         performanceTelemetryRecorder?.let { perfRecorder ->
             viewModelScope.launch {
                 perfRecorder.snapshot.collect { snap ->
-                    _uiState.update { it.copy(performanceSnapshot = snap) }
+                    if (coordinator.activeHub.value == LauncherHub.SETTINGS || _uiState.value.showDeveloperLogsModal) {
+                        _uiState.update { it.copy(performanceSnapshot = snap) }
+                    }
                 }
             }
         }
-
-        refreshArtworkCacheStats()
     }
 
     override fun onHubActivated() {
-        if (!_uiState.value.hasOpenModal) {
-            _uiState.update { it.copy(paneFocus = SettingsPaneFocus.RAIL) }
+        val latestPerf = performanceTelemetryRecorder?.snapshot?.value
+        _uiState.update { state ->
+            state.copy(
+                paneFocus = if (!state.hasOpenModal) SettingsPaneFocus.RAIL else state.paneFocus,
+                performanceSnapshot = latestPerf ?: state.performanceSnapshot
+            )
         }
         systemBridge.refreshStatus()
         dualScreenEngine.refreshOverlayPermission()
@@ -1650,6 +1656,7 @@ class SettingsViewModel(
             SettingsRow.THEME_PACK -> cycleThemePack(forward = true)
             SettingsRow.ANIMATED_BACKGROUND -> cycleAnimatedBackground(forward = true)
             SettingsRow.REDUCE_MOTION -> toggleReduceMotion()
+            SettingsRow.BATTERY_SAVER_MODE -> toggleBatterySaverMode()
             SettingsRow.FLOATING_PROMPTS -> cycleFloatingPromptMode(forward = true)
             SettingsRow.UI_SOUND_PACK -> cycleUiSoundPack(forward = true)
             SettingsRow.UI_SFX_VOLUME -> setUiSfxVolume(
@@ -2102,6 +2109,17 @@ class SettingsViewModel(
         }
         coordinator.postMessage(
             if (next) "Reduce Motion enabled — animations simplified." else "Full console motion enabled."
+        )
+    }
+
+    fun toggleBatterySaverMode() {
+        val next = !_uiState.value.preferences.batterySaverMode
+        viewModelScope.launch {
+            preferencesDataSource.setBatterySaverMode(next)
+        }
+        coordinator.postMessage(
+            if (next) "Battery Saver enabled — backgrounds frozen, prebaking paused, cache & polling trimmed."
+            else "Battery Saver disabled — standard adaptive optimizations active."
         )
     }
 
@@ -3331,6 +3349,7 @@ class SettingsViewModel(
             }
             SettingsRow.AMBIENT_BGM_VOLUME -> "Independent volume for ambient background music (${(state.preferences.ambientBgmVolume * 100).toInt()}%)."
             SettingsRow.REDUCE_MOTION -> "Simplify transitions, stop pulsing halos and waves, and skip launch animations."
+            SettingsRow.BATTERY_SAVER_MODE -> "Freeze animated backgrounds, pause background cover prebaking and hover prefetch, trim cache, and lower background polling for maximum battery life."
             SettingsRow.FLOATING_PROMPTS -> "Show compact console-tinted button prompts in the bottom corners of every screen."
             SettingsRow.PERMISSIONS_CHECKLIST -> "Manage all Android permissions (${state.permissionsReadiness.grantedCount}/${state.permissionsReadiness.totalCount} ready): storage, Home role, overlays, brightness, notifications, and battery."
             SettingsRow.SHIZUKU_CONTROL -> "Optional integration — the launcher works completely fine without it. Compare With vs. Without Shizuku, follow the offline setup guide, or toggle individual background emulator controls."
@@ -3440,6 +3459,7 @@ class SettingsViewModel(
         SettingsRow.THEME_PACK -> state.preferences.themePack.displayName
         SettingsRow.ANIMATED_BACKGROUND -> state.preferences.animatedBackground.displayName
         SettingsRow.REDUCE_MOTION -> if (state.preferences.reduceMotion) "On" else "Off"
+        SettingsRow.BATTERY_SAVER_MODE -> if (state.preferences.batterySaverMode) "On" else "Off"
         SettingsRow.FLOATING_PROMPTS -> state.preferences.floatingPromptMode.label
         SettingsRow.UI_SOUND_PACK -> state.preferences.uiSoundPack.displayName
         SettingsRow.UI_SFX_VOLUME -> "${(state.preferences.uiSfxVolume * 100).toInt()}%"

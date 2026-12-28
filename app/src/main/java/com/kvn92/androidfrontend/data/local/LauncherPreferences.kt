@@ -85,6 +85,7 @@ data class LauncherPreferences(
     val buttonGlyphStyle: ButtonGlyphStyle = ButtonGlyphStyle.AYN,
     val swapFaceButtons: Boolean = false,
     val reduceMotion: Boolean = false,
+    val batterySaverMode: Boolean = false,
     val keyboardDualThumbMode: Boolean = false,
     val keyboardClipboardJson: String = "",
     val showFloatingPrompts: Boolean = true,
@@ -191,6 +192,7 @@ class LauncherPreferencesDataSource(context: Context) {
         val BUTTON_GLYPH_STYLE = stringPreferencesKey("button_glyph_style")
         val SWAP_FACE_BUTTONS = booleanPreferencesKey("swap_face_buttons")
         val REDUCE_MOTION = booleanPreferencesKey("reduce_motion")
+        val BATTERY_SAVER_MODE = booleanPreferencesKey("battery_saver_mode")
         val KEYBOARD_DUAL_THUMB_MODE = booleanPreferencesKey("keyboard_dual_thumb_mode")
         val KEYBOARD_CLIPBOARD_JSON = stringPreferencesKey("keyboard_clipboard_json")
         val SHOW_FLOATING_PROMPTS = booleanPreferencesKey("show_floating_prompts")
@@ -320,6 +322,7 @@ class LauncherPreferencesDataSource(context: Context) {
                 buttonGlyphStyle = parsedGlyph,
                 swapFaceButtons = prefs[Keys.SWAP_FACE_BUTTONS] ?: false,
                 reduceMotion = prefs[Keys.REDUCE_MOTION] ?: false,
+                batterySaverMode = prefs[Keys.BATTERY_SAVER_MODE] ?: false,
                 keyboardDualThumbMode = prefs[Keys.KEYBOARD_DUAL_THUMB_MODE] ?: false,
                 keyboardClipboardJson = prefs[Keys.KEYBOARD_CLIPBOARD_JSON] ?: "",
                 showFloatingPrompts = parsedPromptMode.enabled,
@@ -381,6 +384,10 @@ class LauncherPreferencesDataSource(context: Context) {
 
     suspend fun setReduceMotion(enabled: Boolean) {
         dataStore.edit { it[Keys.REDUCE_MOTION] = enabled }
+    }
+
+    suspend fun setBatterySaverMode(enabled: Boolean) {
+        dataStore.edit { it[Keys.BATTERY_SAVER_MODE] = enabled }
     }
 
     suspend fun setShowFloatingPrompts(enabled: Boolean) {

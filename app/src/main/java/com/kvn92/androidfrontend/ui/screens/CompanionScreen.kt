@@ -93,11 +93,13 @@ fun CompanionScreen(
             .fillMaxSize()
             .testTag("companion_blank_canvas")
     ) {
+        // Static theme canvas on Screen 2 (zero secondary animation loop on dual-screen handhelds).
         AtmosphericBackdrop(
             artUrl = null,
             platformStyle = platformStyle,
             wallpaperUrl = null,
-            animatedBackground = animatedBackground,
+            animatedBackground = AnimatedBackgroundStyle.OFF,
+            pauseAnimation = true,
             modifier = Modifier.fillMaxSize()
         )
 

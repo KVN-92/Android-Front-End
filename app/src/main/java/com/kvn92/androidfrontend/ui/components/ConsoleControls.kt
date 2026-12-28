@@ -499,39 +499,21 @@ private fun StandalonePromptGroup(
 ) {
     Row(
         modifier = Modifier
-            .graphicsLayer {
-                compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
-            }
             .drawWithCache {
                 val w = size.width
                 val h = size.height
-                val featherX = 26.dp.toPx().coerceAtMost(w * 0.45f)
-                val innerStop = if (w > 1f) (featherX / w).coerceIn(0.05f, 0.45f) else 0.2f
-                val verticalMask = Brush.verticalGradient(
-                    0.0f to Color.Transparent,
-                    0.46f to Color.Black.copy(alpha = 0.72f),
-                    1.0f to Color.Black.copy(alpha = 0.88f)
+                val anchor = androidx.compose.ui.geometry.Offset(if (alignLeft) 0f else w, h)
+                val radius = kotlin.math.hypot(w.toDouble(), h.toDouble()).toFloat().coerceAtLeast(1f)
+                val cornerScrim = Brush.radialGradient(
+                    0.0f to Color.Black.copy(alpha = 0.86f),
+                    0.62f to Color.Black.copy(alpha = 0.62f),
+                    1.0f to Color.Transparent,
+                    center = anchor,
+                    radius = radius
                 )
-                val horizontalMask = if (alignLeft) {
-                    Brush.horizontalGradient(
-                        0.0f to Color.Black,
-                        (1f - innerStop) to Color.Black,
-                        1.0f to Color.Transparent
-                    )
-                } else {
-                    Brush.horizontalGradient(
-                        0.0f to Color.Transparent,
-                        innerStop to Color.Black,
-                        1.0f to Color.Black
-                    )
-                }
                 onDrawBehind {
                     if (w <= 1f || h <= 1f) return@onDrawBehind
-                    drawRect(brush = verticalMask)
-                    drawRect(
-                        brush = horizontalMask,
-                        blendMode = androidx.compose.ui.graphics.BlendMode.DstIn
-                    )
+                    drawRect(brush = cornerScrim)
                 }
             }
             .padding(

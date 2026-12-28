@@ -77,7 +77,7 @@ class MainActivity : ComponentActivity() {
 
     private val sdCardStateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            container.onStorageAccessRefreshed()
+            container.onStorageAccessRefreshed(force = true)
         }
     }
 
@@ -117,7 +117,7 @@ class MainActivity : ComponentActivity() {
     private val legacyStoragePermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        container.onStorageAccessRefreshed()
+        container.onStorageAccessRefreshed(force = true)
         container.systemBridge.refreshStatus()
         container.sessionCoordinator.postMessage(
             if (granted) {
@@ -345,12 +345,26 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            val settingsState by container.settingsViewModel.uiState.collectAsStateWithLifecycle()
+            val themePrefsFlow = remember(container) {
+                container.preferencesDataSource.preferencesFlow
+                    .map { prefs ->
+                        RootThemePreferences(
+                            themePack = prefs.themePack,
+                            swapFaceButtons = prefs.swapFaceButtons,
+                            reduceMotion = prefs.reduceMotion,
+                            buttonGlyphStyle = prefs.buttonGlyphStyle,
+                            batterySaverMode = prefs.batterySaverMode
+                        )
+                    }
+                    .distinctUntilChanged()
+            }
+            val themePrefs by themePrefsFlow.collectAsStateWithLifecycle(initialValue = RootThemePreferences())
             ConsoleLauncherTheme(
-                themePack = settingsState.preferences.themePack,
-                swapFaceButtons = settingsState.preferences.swapFaceButtons,
-                reduceMotion = settingsState.preferences.reduceMotion,
-                buttonGlyphStyle = settingsState.preferences.buttonGlyphStyle
+                themePack = themePrefs.themePack,
+                swapFaceButtons = themePrefs.swapFaceButtons,
+                reduceMotion = themePrefs.reduceMotion,
+                buttonGlyphStyle = themePrefs.buttonGlyphStyle,
+                batterySaverMode = themePrefs.batterySaverMode
             ) {
                 val displayState by container.dualScreenEngine.state.collectAsStateWithLifecycle()
                 var statusBanner by remember { mutableStateOf<String?>(null) }
@@ -400,7 +414,7 @@ class MainActivity : ComponentActivity() {
                     onRightStickChange = { x, y ->
                         container.inputRouter.updateVirtualRightStick(x, y, lifecycleScope)
                     },
-                    swapFaceButtons = settingsState.preferences.swapFaceButtons,
+                    swapFaceButtons = themePrefs.swapFaceButtons,
                     modifier = when {
                         displayState.activeMode == ActiveScreenMode.SIMULATED_DUAL_PORTRAIT ->
                             Modifier
@@ -472,9 +486,13 @@ class MainActivity : ComponentActivity() {
         }
         container.systemBridge.refreshStatus()
         container.dualScreenEngine.updateConfiguration(resources.configuration)
-        container.onStorageAccessRefreshed()
-        container.appsViewModel.refreshInstalledApps()
-        container.refreshEmulatorProfiles()
+        if (container.resumeRefreshGate.shouldRunStorageRefresh(force = false)) {
+            container.onStorageAccessRefreshed(force = false)
+        }
+        if (container.resumeRefreshGate.shouldRunPackageRefresh(force = false)) {
+            container.appsViewModel.refreshInstalledApps()
+            container.refreshEmulatorProfiles()
+        }
         if (!container.emulatorLauncher.isLaunchHandoffInFlight) {
             lifecycleScope.launch {
                 val minutes = container.playSessionTracker.finishActiveSessionIfAny()
@@ -566,12 +584,26 @@ class MainActivity : ComponentActivity() {
             reason = reason,
             forceRestore = forceRestore,
             fallbackContent = {
-                val settingsState by container.settingsViewModel.uiState.collectAsStateWithLifecycle()
+                val themePrefsFlow = remember(container) {
+                    container.preferencesDataSource.preferencesFlow
+                        .map { prefs ->
+                            RootThemePreferences(
+                                themePack = prefs.themePack,
+                                swapFaceButtons = prefs.swapFaceButtons,
+                                reduceMotion = prefs.reduceMotion,
+                                buttonGlyphStyle = prefs.buttonGlyphStyle,
+                                batterySaverMode = prefs.batterySaverMode
+                            )
+                        }
+                        .distinctUntilChanged()
+                }
+                val themePrefs by themePrefsFlow.collectAsStateWithLifecycle(initialValue = RootThemePreferences())
                 ConsoleLauncherTheme(
-                    themePack = settingsState.preferences.themePack,
-                    swapFaceButtons = settingsState.preferences.swapFaceButtons,
-                    reduceMotion = settingsState.preferences.reduceMotion,
-                    buttonGlyphStyle = settingsState.preferences.buttonGlyphStyle
+                    themePack = themePrefs.themePack,
+                    swapFaceButtons = themePrefs.swapFaceButtons,
+                    reduceMotion = themePrefs.reduceMotion,
+                    buttonGlyphStyle = themePrefs.buttonGlyphStyle,
+                    batterySaverMode = themePrefs.batterySaverMode
                 ) {
                     val state by container.dualScreenEngine.state.collectAsStateWithLifecycle()
                     if (state.swapDisplays) {

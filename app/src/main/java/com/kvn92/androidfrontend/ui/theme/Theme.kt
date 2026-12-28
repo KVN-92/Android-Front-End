@@ -149,38 +149,44 @@ val LocalButtonGlyphStyle = staticCompositionLocalOf { ButtonGlyphStyle.AYN }
 
 val LocalReduceMotion = staticCompositionLocalOf { false }
 
+val LocalBatterySaver = staticCompositionLocalOf { false }
+
 @Composable
 fun ConsoleLauncherTheme(
     themePack: ConsoleThemePack = ConsoleThemePack.OLED_PITCH_BLACK,
     swapFaceButtons: Boolean = false,
     reduceMotion: Boolean = false,
     buttonGlyphStyle: ButtonGlyphStyle = ButtonGlyphStyle.AYN,
+    batterySaverMode: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val tokens = ConsoleThemeCatalog.forPack(themePack)
+    val tokens = remember(themePack) { ConsoleThemeCatalog.forPack(themePack) }
     val systemAnimatorsEnabled = remember {
         runCatching { ValueAnimator.areAnimatorsEnabled() }.getOrDefault(true)
     }
     val effectiveReduceMotion = reduceMotion || !systemAnimatorsEnabled
-    val colorScheme = darkColorScheme(
-        primary = tokens.primaryAccent,
-        secondary = tokens.secondaryAccent,
-        background = tokens.background,
-        surface = tokens.surface,
-        surfaceVariant = tokens.surfaceVariant,
-        onPrimary = tokens.background,
-        onSecondary = tokens.background,
-        onBackground = LauncherColors.TextPrimary,
-        onSurface = LauncherColors.TextPrimary,
-        onSurfaceVariant = LauncherColors.TextSecondary,
-        outline = tokens.glassBorder
-    )
+    val colorScheme = remember(tokens) {
+        darkColorScheme(
+            primary = tokens.primaryAccent,
+            secondary = tokens.secondaryAccent,
+            background = tokens.background,
+            surface = tokens.surface,
+            surfaceVariant = tokens.surfaceVariant,
+            onPrimary = tokens.background,
+            onSecondary = tokens.background,
+            onBackground = LauncherColors.TextPrimary,
+            onSurface = LauncherColors.TextPrimary,
+            onSurfaceVariant = LauncherColors.TextSecondary,
+            outline = tokens.glassBorder
+        )
+    }
 
     CompositionLocalProvider(
         LocalConsoleTheme provides tokens,
         LocalSwapFaceButtons provides swapFaceButtons,
         LocalButtonGlyphStyle provides buttonGlyphStyle,
-        LocalReduceMotion provides effectiveReduceMotion
+        LocalReduceMotion provides effectiveReduceMotion,
+        LocalBatterySaver provides batterySaverMode
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

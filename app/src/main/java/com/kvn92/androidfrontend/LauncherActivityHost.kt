@@ -23,7 +23,27 @@ import com.kvn92.androidfrontend.ui.screens.PrimaryRommActions
 import com.kvn92.androidfrontend.ui.screens.PrimarySettingsActions
 import com.kvn92.androidfrontend.ui.screens.PrimaryShellActions
 import com.kvn92.androidfrontend.ui.screens.PrimaryShellState
+import com.kvn92.androidfrontend.data.model.AnimatedBackgroundStyle
+import com.kvn92.androidfrontend.data.model.ButtonGlyphStyle
+import com.kvn92.androidfrontend.data.model.ConsoleThemePack
+import com.kvn92.androidfrontend.data.model.UiSoundPack
 import com.kvn92.androidfrontend.ui.theme.ConsolePlatformPalette
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+
+internal data class RootThemePreferences(
+    val themePack: ConsoleThemePack = ConsoleThemePack.OLED_PITCH_BLACK,
+    val swapFaceButtons: Boolean = false,
+    val reduceMotion: Boolean = false,
+    val buttonGlyphStyle: ButtonGlyphStyle = ButtonGlyphStyle.AYN,
+    val batterySaverMode: Boolean = false
+)
+
+private data class CompanionAudioPrefs(
+    val uiSfxEnabled: Boolean = true,
+    val uiSoundPack: UiSoundPack = UiSoundPack.OBSIDIAN_TACTILE,
+    val uiSfxVolume: Float = 0.80f
+)
 
 /**
  * Shared state-binding helpers used by MainActivity, CompanionActivity, and
@@ -421,23 +441,34 @@ fun BoundCompanionSurface(
     modifier: Modifier = Modifier
 ) {
     val companionState by container.companionViewModel.uiState.collectAsStateWithLifecycle()
-    val settingsState by container.settingsViewModel.uiState.collectAsStateWithLifecycle()
+    val audioPrefsFlow = remember(container) {
+        container.preferencesDataSource.preferencesFlow
+            .map { prefs ->
+                CompanionAudioPrefs(
+                    uiSfxEnabled = prefs.uiSfxEnabled,
+                    uiSoundPack = prefs.uiSoundPack,
+                    uiSfxVolume = prefs.uiSfxVolume
+                )
+            }
+            .distinctUntilChanged()
+    }
+    val audioPrefs by audioPrefsFlow.collectAsStateWithLifecycle(initialValue = CompanionAudioPrefs())
     val displayState by container.dualScreenEngine.state.collectAsStateWithLifecycle()
     val keyboardState by container.consoleKeyboardController.state.collectAsStateWithLifecycle()
     val systemStatus by container.systemBridge.systemStatus.collectAsStateWithLifecycle()
     val isDualScreenMode = displayState.activeMode != ActiveScreenMode.SINGLE_LANDSCAPE
     val kbAccent = ConsolePlatformPalette.forHub(companionState.activeHub).primaryAccent
-    val effectiveKbSoundPack = if (settingsState.preferences.uiSfxEnabled) {
-        settingsState.preferences.uiSoundPack
+    val effectiveKbSoundPack = if (audioPrefs.uiSfxEnabled) {
+        audioPrefs.uiSoundPack
     } else {
-        com.kvn92.androidfrontend.data.model.UiSoundPack.MUTED
+        UiSoundPack.MUTED
     }
 
     CompositionLocalProvider(LocalConsoleKeyboard provides container.consoleKeyboardController) {
         Box(modifier = modifier.fillMaxSize()) {
             CompanionScreen(
                 uiState = companionState,
-                animatedBackground = settingsState.preferences.animatedBackground,
+                animatedBackground = AnimatedBackgroundStyle.OFF,
                 onWakeCompanion = container.companionViewModel::wakeCompanionScreen,
                 onSleepCompanion = container.companionViewModel::sleepCompanionScreen,
                 onCloseRunningEmulator = container.companionViewModel::closeRunningEmulatorViaShizuku,
@@ -451,7 +482,7 @@ fun BoundCompanionSurface(
                     compact = true,
                     fullScreen = true,
                     uiSoundPack = effectiveKbSoundPack,
-                    uiSfxVolume = settingsState.preferences.uiSfxVolume,
+                    uiSfxVolume = audioPrefs.uiSfxVolume,
                     systemVolumeStep = systemStatus.mediaVolumeStep,
                     modifier = Modifier.fillMaxSize()
                 )

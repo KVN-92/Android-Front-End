@@ -24,6 +24,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
+import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.content.ContextCompat
@@ -64,8 +65,8 @@ class AndroidSystemBridge(
     private val bluetoothManager =
         context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
 
-    private val iconCache = ConcurrentHashMap<String, ImageBitmap>()
-    private val bannerCache = ConcurrentHashMap<String, ImageBitmap>()
+    private val iconCache = LruCache<String, ImageBitmap>(160)
+    private val bannerCache = LruCache<String, ImageBitmap>(48)
     private val bannerCheckedPackages = ConcurrentHashMap.newKeySet<String>()
     private var receiverRegistered = false
     private var settingsObserverRegistered = false
@@ -122,8 +123,13 @@ class AndroidSystemBridge(
         if (!settingsObserverRegistered) {
             settingsObserverRegistered = runCatching {
                 context.contentResolver.registerContentObserver(
-                    Settings.System.CONTENT_URI,
-                    true,
+                    Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS),
+                    false,
+                    settingsObserver
+                )
+                context.contentResolver.registerContentObserver(
+                    Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS_MODE),
+                    false,
                     settingsObserver
                 )
                 true
@@ -142,6 +148,12 @@ class AndroidSystemBridge(
             runCatching { context.contentResolver.unregisterContentObserver(settingsObserver) }
             settingsObserverRegistered = false
         }
+    }
+
+    fun trimCaches() {
+        iconCache.evictAll()
+        bannerCache.evictAll()
+        bannerCheckedPackages.clear()
     }
 
     fun refreshStatus() {
@@ -189,18 +201,18 @@ class AndroidSystemBridge(
                 } else {
                     -1
                 }
-                val icon = iconCache[pkg] ?: runCatching {
+                val icon = iconCache.get(pkg) ?: runCatching {
                     info.loadIcon(packageManager).toBitmap(width = 96, height = 96).asImageBitmap()
                 }.getOrNull()?.also { bitmap ->
-                    iconCache[pkg] = bitmap
+                    iconCache.put(pkg, bitmap)
                 }
-                val banner = bannerCache[pkg] ?: if (bannerCheckedPackages.add(pkg)) {
+                val banner = bannerCache.get(pkg) ?: if (bannerCheckedPackages.add(pkg)) {
                     runCatching {
                         val drawable = info.activityInfo.loadBanner(packageManager)
                             ?: appInfo.loadBanner(packageManager)
                         drawable?.toBitmap(width = 320, height = 180)?.asImageBitmap()
                     }.getOrNull()?.also { bitmap ->
-                        bannerCache[pkg] = bitmap
+                        bannerCache.put(pkg, bitmap)
                     }
                 } else {
                     null

@@ -35,10 +35,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -145,11 +147,37 @@ fun GameBoxArtCard(
             imageAspect = imageAspect
         )
     }
-    val zoomFraction by animateFloatAsState(
-        targetValue = if (isHighlighted) 0f else 1f,
-        animationSpec = tween(durationMillis = if (reduceMotion) 0 else 200, easing = FastOutSlowInEasing),
-        label = "boxArtZoomFill"
-    )
+    val zoomFractionState = if (reduceMotion) {
+        rememberUpdatedState(if (isHighlighted) 0f else 1f)
+    } else {
+        animateFloatAsState(
+            targetValue = if (isHighlighted) 0f else 1f,
+            animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+            label = "boxArtZoomFill"
+        )
+    }
+    val cardBackgroundBrush = remember(
+        pageStyle.primaryAccent,
+        pageStyle.secondaryAccent,
+        theme.backgroundElevated
+    ) {
+        Brush.linearGradient(
+            colors = listOf(
+                pageStyle.primaryAccent.copy(alpha = 0.16f),
+                theme.backgroundElevated,
+                pageStyle.secondaryAccent.copy(alpha = 0.10f)
+            )
+        )
+    }
+    val topLipBrush = remember(theme.glassRimLight) {
+        Brush.horizontalGradient(
+            colors = listOf(
+                Color.Transparent,
+                theme.glassRimLight.copy(alpha = 0.60f),
+                Color.Transparent
+            )
+        )
+    }
 
     FocusFrame(
         focused = focused || isBatchSelected,
@@ -163,15 +191,7 @@ fun GameBoxArtCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(tileHeight)
-                .background(
-                    Brush.linearGradient(
-                        colors = listOf(
-                            pageStyle.primaryAccent.copy(alpha = 0.16f),
-                            theme.backgroundElevated,
-                            pageStyle.secondaryAccent.copy(alpha = 0.10f)
-                        )
-                    )
-                )
+                .background(cardBackgroundBrush)
         ) {
             Box(
                 modifier = Modifier
@@ -186,7 +206,7 @@ fun GameBoxArtCard(
                     val zoomPaddingModifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            val s = GameBoxArtZoomMath.interpolateScale(fillZoomFactor, zoomFraction)
+                            val s = GameBoxArtZoomMath.interpolateScale(fillZoomFactor, zoomFractionState.value)
                             scaleX = s
                             scaleY = s
                         }
@@ -221,11 +241,18 @@ fun GameBoxArtCard(
                     } else {
                         var lowResLoaded by remember(game.id, boxArtUrl) { mutableStateOf(false) }
                         var highResLoaded by remember(game.id, highResArtUrl) { mutableStateOf(false) }
-                        val highResAlpha by animateFloatAsState(
-                            targetValue = if (highResLoaded) 1f else 0f,
-                            animationSpec = tween(durationMillis = if (reduceMotion) 0 else 180, easing = FastOutSlowInEasing),
-                            label = "rommHighResBlend"
-                        )
+                        val highResAlphaState = if (reduceMotion) {
+                            rememberUpdatedState(if (highResLoaded) 1f else 0f)
+                        } else {
+                            animateFloatAsState(
+                                targetValue = if (highResLoaded) 1f else 0f,
+                                animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                                label = "rommHighResBlend"
+                            )
+                        }
+                        val showLowRes by remember {
+                            derivedStateOf { highResAlphaState.value < 0.995f }
+                        }
                         val lowResRequest = remember(boxArtUrl, context) {
                             ImageRequest.Builder(context)
                                 .data(boxArtUrl)
@@ -236,7 +263,7 @@ fun GameBoxArtCard(
                                 .build()
                         }
                         Box(modifier = zoomPaddingModifier) {
-                            if (highResAlpha < 0.995f) {
+                            if (showLowRes) {
                                 AsyncImage(
                                     model = lowResRequest,
                                     contentDescription = labelTitle,
@@ -279,7 +306,7 @@ fun GameBoxArtCard(
                                     },
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .graphicsLayer { alpha = highResAlpha }
+                                        .graphicsLayer { alpha = highResAlphaState.value }
                                 )
                             }
                         }
@@ -302,7 +329,7 @@ fun GameBoxArtCard(
                     modifier = Modifier
                         .align(Alignment.CenterStart)
                         .fillMaxHeight()
-                        .graphicsLayer { alpha = 1f - zoomFraction * 0.65f }
+                        .graphicsLayer { alpha = 1f - zoomFractionState.value * 0.65f }
                 ) {
                     Box(
                         modifier = Modifier
@@ -323,16 +350,8 @@ fun GameBoxArtCard(
                         .align(Alignment.TopCenter)
                         .fillMaxWidth()
                         .height(1.5.dp)
-                        .graphicsLayer { alpha = 1f - zoomFraction * 0.65f }
-                        .background(
-                            Brush.horizontalGradient(
-                                colors = listOf(
-                                    Color.Transparent,
-                                    theme.glassRimLight.copy(alpha = 0.60f),
-                                    Color.Transparent
-                                )
-                            )
-                        )
+                        .graphicsLayer { alpha = 1f - zoomFractionState.value * 0.65f }
+                        .background(topLipBrush)
                 )
             }
 

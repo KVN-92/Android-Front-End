@@ -1,6 +1,7 @@
 package com.kvn92.androidfrontend.data.local.entity
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.kvn92.androidfrontend.data.model.AppShortcut
 import com.kvn92.androidfrontend.data.model.ConsoleInfo
@@ -23,7 +24,14 @@ data class ConsoleEntity(
     val gameCount: Int = 0
 )
 
-@Entity(tableName = "games")
+@Entity(
+    tableName = "games",
+    indices = [
+        Index(value = ["consoleId", "isHidden"], name = "index_games_consoleId_isHidden"),
+        Index(value = ["isFavorite"], name = "index_games_isFavorite"),
+        Index(value = ["lastPlayedEpochMs"], name = "index_games_lastPlayedEpochMs")
+    ]
+)
 data class GameEntity(
     @PrimaryKey val id: String,
     val consoleId: String,
@@ -59,7 +67,12 @@ data class GameEntity(
     val playStatus: String = GamePlayStatus.NONE.name
 )
 
-@Entity(tableName = "download_queue")
+@Entity(
+    tableName = "download_queue",
+    indices = [
+        Index(value = ["status"], name = "index_download_queue_status")
+    ]
+)
 data class DownloadQueueEntity(
     @PrimaryKey val id: String,
     val gameId: String,
@@ -86,7 +99,12 @@ data class RaCacheEntity(
     val updatedAtEpochMs: Long = 0L
 )
 
-@Entity(tableName = "emulator_profiles")
+@Entity(
+    tableName = "emulator_profiles",
+    indices = [
+        Index(value = ["consoleId"], name = "index_emulator_profiles_consoleId")
+    ]
+)
 data class EmulatorProfileEntity(
     @PrimaryKey val id: String,
     val consoleId: String,
