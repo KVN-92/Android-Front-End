@@ -149,8 +149,8 @@ class UiPass2StageAndDrawersTest {
     fun drawerRowBuilders_matchDeterministicNavigationOrder() {
         assertEquals(
             listOf(
-                GameQuickDrawerRow.Play,
                 GameQuickDrawerRow.Favorite,
+                GameQuickDrawerRow.Play,
                 GameQuickDrawerRow.PlayStatus,
                 GameQuickDrawerRow.Emulator,
                 GameQuickDrawerRow.NewCollection,
@@ -161,9 +161,9 @@ class UiPass2StageAndDrawersTest {
 
         assertEquals(
             listOf(
+                GameQuickDrawerRow.Favorite,
                 GameQuickDrawerRow.Play,
                 GameQuickDrawerRow.ChooseDisc,
-                GameQuickDrawerRow.Favorite,
                 GameQuickDrawerRow.PlayStatus,
                 GameQuickDrawerRow.Emulator,
                 GameQuickDrawerRow.RetroArchCore,
@@ -303,7 +303,7 @@ class UiPass2StageAndDrawersTest {
     }
 
     @Test
-    fun sessionCoordinator_keepsCurrentHubOnRootBackAndDisablesSelectJump() = runTest {
+    fun sessionCoordinator_keepsCurrentHubOnRootBackAndSelectTogglesAppDrawer() = runTest {
         val context = ContextWrapper(null)
         val inputRouter = ControllerInputRouter(clockMs = { 100L })
         val haptics = HapticFeedbackController(context)
@@ -317,40 +317,34 @@ class UiPass2StageAndDrawersTest {
                 scope = coordinatorScope
             )
 
-            // SELECT at Library does not jump to Settings
+            // SELECT opens Dedicated App Drawer without switching activeHub
             assertEquals(LauncherHub.LIBRARY, coordinator.activeHub.value)
             inputRouter.emitVirtual(ControllerCommand.SELECT)
             runCurrent()
             assertEquals(LauncherHub.LIBRARY, coordinator.activeHub.value)
+            assertTrue(coordinator.appDrawerState.value.isOpen)
 
-            // Switch to RomM via Left Blade selection; root BACK must stay on RomM and open Pages blade
+            // Pressing B closes the App Drawer
+            inputRouter.emitVirtual(ControllerCommand.BACK)
+            runCurrent()
+            assertFalse(coordinator.appDrawerState.value.isOpen)
+
+            // Switch to RomM; root BACK stays on RomM with a gentle boundary thud (no blade pop-open)
             coordinator.selectHub(LauncherHub.ROMM)
             assertEquals(LauncherHub.ROMM, coordinator.activeHub.value)
 
             inputRouter.emitVirtual(ControllerCommand.BACK)
             runCurrent()
             assertEquals(LauncherHub.ROMM, coordinator.activeHub.value)
-            assertTrue(coordinator.isQuickPanelOpen.value)
-            assertEquals(com.kvn92.androidfrontend.data.model.LeftBladeTab.PAGES, coordinator.leftBladeTab.value)
-
-            // Pressing BACK again closes the Pages blade
-            inputRouter.emitVirtual(ControllerCommand.BACK)
-            runCurrent()
             assertFalse(coordinator.isQuickPanelOpen.value)
-            assertEquals(LauncherHub.ROMM, coordinator.activeHub.value)
+            assertFalse(coordinator.topPageVisorState.value.isVisible)
 
-            // SELECT on RomM also does not jump hubs
-            inputRouter.emitVirtual(ControllerCommand.SELECT)
-            runCurrent()
-            assertEquals(LauncherHub.ROMM, coordinator.activeHub.value)
-
-            // Switch to Settings; root BACK stays on Settings and opens Pages blade
+            // Switch to Settings; root BACK stays on Settings without leaving
             coordinator.selectHub(LauncherHub.SETTINGS)
             inputRouter.emitVirtual(ControllerCommand.BACK)
             runCurrent()
             assertEquals(LauncherHub.SETTINGS, coordinator.activeHub.value)
-            assertTrue(coordinator.isQuickPanelOpen.value)
-            assertEquals(com.kvn92.androidfrontend.data.model.LeftBladeTab.PAGES, coordinator.leftBladeTab.value)
+            assertFalse(coordinator.isQuickPanelOpen.value)
         } finally {
             coordinatorScope.cancel()
         }

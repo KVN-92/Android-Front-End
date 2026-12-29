@@ -57,12 +57,12 @@ interface GameDao {
 
     @Query(
         "SELECT id, consoleId, title, romUri, boxArtUrl, heroArtUrl, " +
-            "SUBSTR(description, 1, 220) AS description, releaseYear, lastPlayedEpochMs, " +
+            "SUBSTR(description, 1, 2000) AS description, releaseYear, lastPlayedEpochMs, " +
             "playTimeMinutes, isFavorite, customTitle, isHidden, overrideEmulatorProfileId, " +
             "overrideRetroArchCore, discUrisJson, raGameIdOverride, guideUriOverride, " +
             "guideBookmarkPage, '' AS notes, clearLogoUrl, screenshotUrl, videoUriOverride, " +
-            "storageSource, isStorageOffline, romMd5Hash, developer, publisher, genre, " +
-            "players, rating, playStatus " +
+            "videoPreviewUrl, storageSource, isStorageOffline, romMd5Hash, developer, publisher, " +
+            "genre, players, rating, metacriticScore, playStatus " +
             "FROM games " +
             "WHERE (romUri LIKE 'romm://%' OR storageSource = 'CLOUD') AND isHidden = 0"
     )
@@ -183,9 +183,11 @@ interface GameDao {
     @Query(
         "UPDATE games SET boxArtUrl = :boxArtUrl, heroArtUrl = :heroArtUrl, " +
             "clearLogoUrl = :clearLogoUrl, screenshotUrl = :screenshotUrl, " +
+            "videoPreviewUrl = COALESCE(:videoPreviewUrl, videoPreviewUrl), " +
             "description = :description, releaseYear = :releaseYear, " +
             "developer = :developer, publisher = :publisher, " +
-            "genre = :genre, players = :players, rating = :rating " +
+            "genre = :genre, players = :players, rating = :rating, " +
+            "metacriticScore = COALESCE(:metacriticScore, metacriticScore) " +
             "WHERE id = :gameId"
     )
     suspend fun updateScrapedArtworkAndMetadata(
@@ -200,7 +202,9 @@ interface GameDao {
         publisher: String?,
         genre: String?,
         players: String?,
-        rating: Float?
+        rating: Float?,
+        videoPreviewUrl: String? = null,
+        metacriticScore: Int? = null
     )
 
     @Query(

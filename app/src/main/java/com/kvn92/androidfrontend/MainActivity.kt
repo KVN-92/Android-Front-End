@@ -469,6 +469,7 @@ class MainActivity : ComponentActivity() {
         container.emulatorLauncher.setHostResumedChecker { isActivityResumedInForeground }
         container.emulatorLauncher.setForegroundActivityStarter { intent, options -> startActivity(intent, options) }
         container.appUpdater.setForegroundActivityStarter { intent, options -> startActivity(intent, options) }
+        container.appUpdater.refreshPermissionState()
         ImmersiveModeController.reapplySystemBarsIfNeeded(window, immersiveModeEnabled)
         if (!container.emulatorLauncher.isLaunchHandoffInFlight) {
             container.onLauncherResumed()
@@ -499,6 +500,17 @@ class MainActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        val displayId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching { display?.displayId }.getOrNull() ?: Display.DEFAULT_DISPLAY
+        } else {
+            Display.DEFAULT_DISPLAY
+        }
+        container.developerTelemetryHub.updateDualScreenDebugState(
+            event = if (hasFocus) "PRIMARY_FOCUS_GAINED" else "PRIMARY_FOCUS_LOST",
+            primaryDisplayId = displayId,
+            primaryHasFocus = hasFocus,
+            activeModeName = container.dualScreenEngine.state.value.activeMode.name
+        )
         if (hasFocus) {
             ImmersiveModeController.reapplySystemBarsIfNeeded(window, immersiveModeEnabled)
         } else {
@@ -519,6 +531,11 @@ class MainActivity : ComponentActivity() {
         container.appUpdater.setForegroundActivityStarter(null)
         container.onLauncherPaused()
         container.inputRouter.cancelAxisRepeat()
+    }
+
+    override fun onDestroy() {
+        container.developerTelemetryHub.watchForLeak(this, "MainActivity")
+        super.onDestroy()
     }
 
     private fun reclaimCompanionIfLauncherForeground(reason: String) {

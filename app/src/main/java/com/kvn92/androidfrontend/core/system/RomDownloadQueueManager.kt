@@ -338,9 +338,10 @@ class RomDownloadQueueManager(
                         guideUriOverride = existingLocal?.guideUriOverride,
                         guideBookmarkPage = existingLocal?.guideBookmarkPage ?: 0,
                         notes = existingLocal?.notes.orEmpty(),
-                        clearLogoUrl = existingLocal?.clearLogoUrl,
-                        screenshotUrl = existingLocal?.screenshotUrl,
+                        clearLogoUrl = existingLocal?.clearLogoUrl ?: cloudGame?.clearLogoUrl,
+                        screenshotUrl = existingLocal?.screenshotUrl ?: cloudGame?.screenshotUrl,
                         videoUriOverride = existingLocal?.videoUriOverride,
+                        videoPreviewUrl = existingLocal?.videoPreviewUrl ?: cloudGame?.videoPreviewUrl,
                         storageSource = next.storageSource,
                         isStorageOffline = false,
                         romMd5Hash = existingLocal?.romMd5Hash,
@@ -349,6 +350,7 @@ class RomDownloadQueueManager(
                         genre = existingLocal?.genre ?: cloudGame?.genre,
                         players = existingLocal?.players ?: cloudGame?.players,
                         rating = existingLocal?.rating ?: cloudGame?.rating,
+                        metacriticScore = existingLocal?.metacriticScore ?: cloudGame?.metacriticScore,
                         playStatus = existingLocal?.playStatus ?: GamePlayStatus.NONE.name
                     )
                     gameDao.upsertAll(listOf(localEntity))

@@ -198,14 +198,6 @@ data class SaveSnapshotSummary(
 )
 
 /**
- * Active tab inside the Left Blade overlay (swapped via LT/RT or swipe).
- */
-enum class LeftBladeTab(val label: String) {
-    PAGES("Pages"),
-    QUICK_SETTINGS("Quick Settings")
-}
-
-/**
  * Computed sizing metrics ensuring the Apps hub displays a full 5x3 grid with zero cut-off rows.
  */
 data class AppsGridMetrics(
@@ -494,10 +486,10 @@ fun buildGameQuickDrawerRows(
     collectionIds: List<String>,
     canCloseRunningEmulator: Boolean = false
 ): List<GameQuickDrawerRow> = buildList {
+    add(GameQuickDrawerRow.Favorite)
     add(GameQuickDrawerRow.Play)
     if (canCloseRunningEmulator) add(GameQuickDrawerRow.CloseRunningEmulator)
     if (discCount > 1) add(GameQuickDrawerRow.ChooseDisc)
-    add(GameQuickDrawerRow.Favorite)
     add(GameQuickDrawerRow.PlayStatus)
     add(GameQuickDrawerRow.Emulator)
     if (hasRetroArchCores) add(GameQuickDrawerRow.RetroArchCore)

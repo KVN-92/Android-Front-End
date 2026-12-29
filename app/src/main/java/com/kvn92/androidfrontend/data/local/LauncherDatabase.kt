@@ -33,7 +33,7 @@ import com.kvn92.androidfrontend.data.local.entity.RaCacheEntity
         DownloadQueueEntity::class,
         RaCacheEntity::class
     ],
-    version = 10,
+    version = 11,
     exportSchema = false
 )
 abstract class LauncherDatabase : RoomDatabase() {
@@ -164,6 +164,13 @@ abstract class LauncherDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE games ADD COLUMN videoPreviewUrl TEXT")
+                db.execSQL("ALTER TABLE games ADD COLUMN metacriticScore INTEGER")
+            }
+        }
+
         fun create(context: Context): LauncherDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
@@ -179,7 +186,8 @@ abstract class LauncherDatabase : RoomDatabase() {
                     MIGRATION_6_7,
                     MIGRATION_7_8,
                     MIGRATION_8_9,
-                    MIGRATION_9_10
+                    MIGRATION_9_10,
+                    MIGRATION_10_11
                 )
                 .build()
     }

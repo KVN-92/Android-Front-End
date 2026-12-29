@@ -648,6 +648,7 @@ class SafRomScanner(
                 clearLogoUrl = resolvedClearLogo,
                 screenshotUrl = resolvedScreenshot,
                 videoUriOverride = resolvedVideoOverride,
+                videoPreviewUrl = previous?.videoPreviewUrl,
                 storageSource = storageSource,
                 isStorageOffline = false,
                 romMd5Hash = if (previous?.romUri == candidate.primaryUri) previous.romMd5Hash else null,
@@ -656,6 +657,7 @@ class SafRomScanner(
                 genre = previous?.genre ?: gamelistEntry?.genre,
                 players = previous?.players ?: gamelistEntry?.players,
                 rating = previous?.rating ?: gamelistEntry?.rating,
+                metacriticScore = previous?.metacriticScore,
                 playStatus = previous?.playStatus ?: com.kvn92.androidfrontend.data.model.GamePlayStatus.NONE.name
             )
         }

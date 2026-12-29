@@ -13,6 +13,7 @@ import android.view.Display
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import com.kvn92.androidfrontend.CompanionActivity
+import com.kvn92.androidfrontend.core.system.DeveloperTelemetryHub
 import com.kvn92.androidfrontend.data.local.LauncherPreferences
 import com.kvn92.androidfrontend.data.model.ActiveScreenMode
 import com.kvn92.androidfrontend.data.model.AppLaunchScreen
@@ -31,7 +32,8 @@ import kotlinx.coroutines.flow.update
  * onto the secondary display whenever the launcher starts, resumes, or handles Home.
  */
 class DualScreenEngine(
-    private val context: Context
+    private val context: Context,
+    private val telemetryHub: DeveloperTelemetryHub? = null
 ) {
     private val displayManager =
         context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
@@ -154,6 +156,11 @@ class DualScreenEngine(
                 readinessMessage = null
             )
         }
+        telemetryHub?.updateDualScreenDebugState(
+            event = "COMPANION_STARTED",
+            companionDisplayId = displayId,
+            activeModeName = _state.value.activeMode.name
+        )
     }
 
     fun onCompanionActivityResumed(displayId: Int) {
@@ -168,12 +175,22 @@ class DualScreenEngine(
                 readinessMessage = null
             )
         }
+        telemetryHub?.updateDualScreenDebugState(
+            event = "COMPANION_RESUMED",
+            companionDisplayId = displayId,
+            activeModeName = _state.value.activeMode.name
+        )
     }
 
     fun onCompanionActivityPaused(displayId: Int) {
         if (companionActivityResumedDisplayId == displayId) {
             companionActivityResumedDisplayId = null
         }
+        telemetryHub?.updateDualScreenDebugState(
+            event = "COMPANION_PAUSED",
+            companionDisplayId = displayId,
+            companionHasFocus = false
+        )
     }
 
     fun onCompanionActivityStopped(displayId: Int? = null) {
@@ -185,6 +202,11 @@ class DualScreenEngine(
         }
         _state.update { it.copy(companionActivityActive = companionActivityDisplayId != null) }
         _companionStoppedEvents.tryEmit(displayId ?: -1)
+        telemetryHub?.updateDualScreenDebugState(
+            event = "COMPANION_STOPPED",
+            companionHasFocus = false,
+            detail = "stoppedDisplayId=${displayId ?: -1}"
+        )
     }
 
     /**
@@ -198,6 +220,11 @@ class DualScreenEngine(
         if (_state.value.activeMode == ActiveScreenMode.REAL_DUAL_DISPLAY &&
             externalAppOnSecondaryPackage == null
         ) {
+            telemetryHub?.updateDualScreenDebugState(
+                event = "COMPANION_HOME_RECLAIM_REQ",
+                companionDisplayId = displayId,
+                detail = "userLeaveHint_on_secondary"
+            )
             _companionReclaimRequests.tryEmit("Secondary Display Home Reclaim")
         }
     }
@@ -238,6 +265,8 @@ class DualScreenEngine(
             else -> null
         }
 
+        val prevMode = _state.value.activeMode
+        val prevSecId = _state.value.secondaryDisplayId
         _state.update { previous ->
             previous.copy(
                 preference = currentPreference,
@@ -257,6 +286,16 @@ class DualScreenEngine(
                 needsOverlayPermissionPrompt = previous.needsOverlayPermissionPrompt &&
                     hasSecondary && !canDrawOverlays && !overlayPromptDismissed,
                 externalAppOnSecondaryPackage = if (hasSecondary) externalAppOnSecondaryPackage else null
+            )
+        }
+        if (prevMode != activeMode || prevSecId != activeSecondary?.displayId) {
+            telemetryHub?.updateDualScreenDebugState(
+                event = "DISPLAY_TOPOLOGY_CHANGE",
+                primaryDisplayId = Display.DEFAULT_DISPLAY,
+                companionDisplayId = activeSecondary?.displayId,
+                clearCompanionDisplay = activeSecondary == null,
+                activeModeName = activeMode.name,
+                detail = "displays=${displays.size} secName=${activeSecondary?.name ?: "none"} portrait=$currentIsPortrait"
             )
         }
     }

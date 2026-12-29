@@ -359,8 +359,9 @@ class ShizukuIntegrationTest {
             canCloseRunningEmulator = true
         )
         assertTrue(activeRows.contains(GameQuickDrawerRow.CloseRunningEmulator))
-        assertEquals(GameQuickDrawerRow.Play, activeRows[0])
-        assertEquals(GameQuickDrawerRow.CloseRunningEmulator, activeRows[1])
+        assertEquals(GameQuickDrawerRow.Favorite, activeRows[0])
+        assertEquals(GameQuickDrawerRow.Play, activeRows[1])
+        assertEquals(GameQuickDrawerRow.CloseRunningEmulator, activeRows[2])
     }
 
     @Test

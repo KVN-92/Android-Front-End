@@ -127,7 +127,7 @@ fun ArtworkCreditsDialog(
                 title = "Console & Brand Trademarks",
                 creators = "Respective Hardware Manufacturers",
                 license = "Notice",
-                details = "All platform names, logos, and trademarks belong to their respective owners (Nintendo, Sony Interactive Entertainment, Sega, Atari, SNK, NEC, Bandai, Commodore, Panasonic, Mattel, Coleco, Microsoft, and Lexaloffle). Console Front-End is an independent launcher with no manufacturer affiliation.",
+                details = "All platform names, logos, and trademarks belong to their respective owners (Nintendo, Sony Interactive Entertainment, Sega, Atari, SNK, NEC, Bandai, Commodore, Panasonic, Mattel, Coleco, Microsoft, and Lexaloffle). ArcDS is an independent launcher with no manufacturer affiliation.",
                 source = null
             )
         )

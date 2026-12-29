@@ -10,7 +10,11 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kvn92.androidfrontend.core.di.AppContainer
 import com.kvn92.androidfrontend.data.model.ActiveScreenMode
+import com.kvn92.androidfrontend.ui.components.ArtworkDebugOverlayState
 import com.kvn92.androidfrontend.ui.components.ConsoleControllerKeyboardPanel
+import com.kvn92.androidfrontend.ui.components.DeveloperCompanionDisplayOverlay
+import com.kvn92.androidfrontend.ui.components.DeveloperPrimaryScreenOverlays
+import com.kvn92.androidfrontend.ui.components.LocalArtworkDebugState
 import com.kvn92.androidfrontend.ui.components.LocalConsoleKeyboard
 import com.kvn92.androidfrontend.ui.screens.CompanionScreen
 import com.kvn92.androidfrontend.ui.screens.PrimaryAppsActions
@@ -47,6 +51,13 @@ private data class CompanionAudioPrefs(
     val uiSfxVolume: Float = 0.80f
 )
 
+private data class DeveloperOverlayPrefs(
+    val showHud: Boolean = false,
+    val showInputFocus: Boolean = false,
+    val showArtworkInfo: Boolean = false,
+    val showDisplayFocus: Boolean = false
+)
+
 /**
  * Shared state-binding helpers used by MainActivity, CompanionActivity, and
  * CompanionPresentation fallback so Screen 1 and Screen 2 remain strictly identical.
@@ -60,9 +71,10 @@ fun BoundPrimarySurface(
 ) {
     val activeHub by container.sessionCoordinator.activeHub.collectAsStateWithLifecycle()
     val isQuickPanelOpen by container.sessionCoordinator.isQuickPanelOpen.collectAsStateWithLifecycle()
-    val leftBladeTab by container.sessionCoordinator.leftBladeTab.collectAsStateWithLifecycle()
-    val leftBladePageFocus by container.sessionCoordinator.leftBladePageFocusedIndex.collectAsStateWithLifecycle()
     val quickPanelFocus by container.sessionCoordinator.quickPanelFocusedIndex.collectAsStateWithLifecycle()
+    val topPageVisorState by container.sessionCoordinator.topPageVisorState.collectAsStateWithLifecycle()
+    val appDrawerState by container.sessionCoordinator.appDrawerState.collectAsStateWithLifecycle()
+    val isBootRevealVisible by container.sessionCoordinator.isBootRevealVisible.collectAsStateWithLifecycle()
     val whatsNewDigest by container.sessionCoordinator.whatsNewDigest.collectAsStateWithLifecycle()
     val whatsNewTab by container.sessionCoordinator.whatsNewTab.collectAsStateWithLifecycle()
     val whatsNewHistoryIndex by container.sessionCoordinator.whatsNewHistoryIndex.collectAsStateWithLifecycle()
@@ -97,7 +109,18 @@ fun BoundPrimarySurface(
             onDismissSearchOverlay = container.companionViewModel::closeSearchOverlay,
             onOpenSearch = container.sessionCoordinator::requestOpenSearch,
             onSelectHub = container.sessionCoordinator::selectHub,
-            onSelectLeftBladeTab = container.sessionCoordinator::setLeftBladeTab,
+            onSelectHubFromVisorTouch = container.sessionCoordinator::selectHubFromVisorTouch,
+            onStepVisorFromTouch = container.sessionCoordinator::stepTopPageVisor,
+            onOpenVisorFromTouch = container.sessionCoordinator::openTopPageVisorFromTouch,
+            onCancelVisor = { container.sessionCoordinator.cancelTopPageVisor(silent = false) },
+            onOpenAppDrawer = { container.sessionCoordinator.openAppDrawer() },
+            onCloseAppDrawer = { container.sessionCoordinator.closeAppDrawer(silent = false) },
+            onToggleAppDrawerInlineSearch = {
+                val active = container.sessionCoordinator.appDrawerState.value.isInlineSearchActive
+                container.sessionCoordinator.setAppDrawerInlineSearchActive(!active)
+            },
+            onAppDrawerInlineSearchQueryChange = container.sessionCoordinator::updateAppDrawerInlineSearchQuery,
+            onFinishBootReveal = container.sessionCoordinator::finishBootReveal,
             onOpenQuickPanel = container.sessionCoordinator::toggleQuickPanel,
             onDismissQuickPanel = { container.sessionCoordinator.setQuickPanelOpen(false) },
             onToggleAppsFilter = container.sessionCoordinator::requestToggleAppsFilter,
@@ -134,7 +157,9 @@ fun BoundPrimarySurface(
                     "Y" -> com.kvn92.androidfrontend.core.input.ControllerCommand.ACTION_Y
                     "LB/RB" -> com.kvn92.androidfrontend.core.input.ControllerCommand.NEXT_HUB
                     "LT/RT" -> com.kvn92.androidfrontend.core.input.ControllerCommand.TRIGGER_R2
+                    "SELECT" -> com.kvn92.androidfrontend.core.input.ControllerCommand.SELECT
                     "L3" -> com.kvn92.androidfrontend.core.input.ControllerCommand.LEFT_STICK_CLICK
+                    "R3" -> com.kvn92.androidfrontend.core.input.ControllerCommand.RIGHT_STICK_CLICK
                     "START" -> com.kvn92.androidfrontend.core.input.ControllerCommand.TOGGLE_QUICK_PANEL
                     else -> null
                 }
@@ -144,6 +169,8 @@ fun BoundPrimarySurface(
             },
             whatsNewScrollEvents = container.sessionCoordinator.whatsNewScrollEvents,
             whatsNewCommandEvents = container.sessionCoordinator.whatsNewCommandEvents,
+            visorSoundEvents = container.sessionCoordinator.visorSoundEvents,
+            descriptionScrollEvents = container.sessionCoordinator.descriptionScrollEvents,
             onShizukuAutoGrantAll = container.settingsViewModel::autoGrantPermissionsViaShizuku,
             onCancelShizukuReturnClose = {
                 container.shizukuController.cancelPendingReturnAutoClose(notifyUser = true)
@@ -197,7 +224,12 @@ fun BoundPrimarySurface(
             onSelectDetailIndex = container.libraryViewModel::selectDetailIndex,
             onActivateDetailIndex = container.libraryViewModel::activateDetailIndex,
             onDetailItemLongPress = container.libraryViewModel::onDetailItemLongPress,
-            onTouchScrollVisibleIndexChanged = container.libraryViewModel::reportTouchScrollVisibleIndex
+            onTouchScrollVisibleIndexChanged = container.libraryViewModel::reportTouchScrollVisibleIndex,
+            onOpenQuickSortFilter = container.libraryViewModel::openQuickSortFilterDialog,
+            onSelectSortOption = container.libraryViewModel::setSortOption,
+            onSelectFilterOption = container.libraryViewModel::setFilterOption,
+            onResetSortFilter = container.libraryViewModel::resetSortAndFilter,
+            onDismissQuickSortFilter = container.libraryViewModel::dismissQuickSortFilterDialog
         )
     }
 
@@ -283,7 +315,14 @@ fun BoundPrimarySurface(
             onSelectDetailIndex = container.rommViewModel::selectDetailIndex,
             onActivateDetailIndex = container.rommViewModel::activateDetailIndex,
             onDetailItemLongPress = container.rommViewModel::onDetailItemLongPress,
-            onTouchScrollVisibleIndexChanged = container.rommViewModel::reportTouchScrollVisibleIndex
+            onTouchScrollVisibleIndexChanged = container.rommViewModel::reportTouchScrollVisibleIndex,
+            onOpenQuickSortFilter = container.rommViewModel::openQuickSortFilterDialog,
+            onSelectSortOption = container.rommViewModel::setSortOption,
+            onSelectInstallFilter = container.rommViewModel::setInstallFilter,
+            onResetSortFilter = container.rommViewModel::resetSortAndFilter,
+            onDismissQuickSortFilter = container.rommViewModel::dismissQuickSortFilterDialog,
+            onActivateActionMenuRow = container.rommViewModel::activateActionMenuRow,
+            onDismissActionMenu = container.rommViewModel::dismissGameActionMenu
         )
     }
 
@@ -349,10 +388,13 @@ fun BoundPrimarySurface(
             onCancelScrapeQueue = container.settingsViewModel::cancelScrapeQueue,
             onDismissScrapeQueueModal = container.settingsViewModel::dismissScraperQueueModal,
             onDismissCreditsModal = container.settingsViewModel::dismissCreditsModal,
+            onDismissControllerShortcutsGuide = container.settingsViewModel::dismissControllerShortcutsGuide,
             onCopyDeveloperLogEntry = container.settingsViewModel::copyDeveloperLogEntry,
             onCopyAllDeveloperLogs = container.settingsViewModel::copyAllDeveloperLogs,
             onCopyPerformanceReport = container.settingsViewModel::copyPerformanceReport,
             onExportDeveloperLogs = container.settingsViewModel::exportDeveloperLogs,
+            onExportFullDiagnosticBundle = container.settingsViewModel::exportFullDiagnosticBundle,
+            onForceGcAndLeakCheck = container.settingsViewModel::forceGcAndLeakCheck,
             onClearDeveloperLogs = container.settingsViewModel::clearDeveloperLogs,
             onDismissDeveloperLogsModal = container.settingsViewModel::dismissDeveloperLogsModal,
             onFocusEmulatorConsole = container.settingsViewModel::focusEmulatorConsole,
@@ -408,9 +450,10 @@ fun BoundPrimarySurface(
         activeHub = activeHub,
         systemStatus = systemStatus,
         isQuickPanelOpen = isQuickPanelOpen,
-        leftBladeTab = leftBladeTab,
-        leftBladePageFocusedIndex = leftBladePageFocus,
         quickPanelFocusedIndex = quickPanelFocus,
+        topPageVisorState = topPageVisorState,
+        appDrawerState = appDrawerState,
+        isBootRevealVisible = isBootRevealVisible,
         whatsNewDigest = whatsNewDigest,
         whatsNewTab = whatsNewTab,
         whatsNewHistoryIndex = whatsNewHistoryIndex,
@@ -435,25 +478,80 @@ fun BoundPrimarySurface(
         shizukuRebootReminder = shizukuRebootReminder
     )
 
-    CompositionLocalProvider(LocalConsoleKeyboard provides container.consoleKeyboardController) {
-        PrimaryLauncherSurface(
-            shellState = shellState,
-            libraryUiState = libraryState,
-            appsUiState = appsState,
-            rommUiState = rommState,
-            raUiState = raState,
-            downloadsUiState = downloadsState,
-            settingsUiState = settingsState,
-            shellActions = shellActions,
-            libraryActions = libraryActions,
-            gameModalActions = gameModalActions,
-            appsActions = appsActions,
-            rommActions = rommActions,
-            raActions = raActions,
-            downloadsActions = downloadsActions,
-            settingsActions = settingsActions,
-            modifier = modifier
+    val devOverlayPrefs = remember(
+        settingsState.preferences.developerOverlayHudEnabled,
+        settingsState.preferences.developerOverlayInputFocusEnabled,
+        settingsState.preferences.developerOverlayArtworkInfoEnabled,
+        settingsState.preferences.developerOverlayDisplayFocusEnabled
+    ) {
+        DeveloperOverlayPrefs(
+            showHud = settingsState.preferences.developerOverlayHudEnabled,
+            showInputFocus = settingsState.preferences.developerOverlayInputFocusEnabled,
+            showArtworkInfo = settingsState.preferences.developerOverlayArtworkInfoEnabled,
+            showDisplayFocus = settingsState.preferences.developerOverlayDisplayFocusEnabled
         )
+    }
+
+    val artworkDebugMap = if (devOverlayPrefs.showArtworkInfo) {
+        container.developerTelemetryHub.artworkDebugMap.collectAsStateWithLifecycle().value
+    } else {
+        emptyMap()
+    }
+    val artworkOverlayState = remember(devOverlayPrefs.showArtworkInfo, artworkDebugMap) {
+        ArtworkDebugOverlayState(
+            enabled = devOverlayPrefs.showArtworkInfo,
+            metaByKey = artworkDebugMap
+        )
+    }
+    val hudPerfSnapshot = if (devOverlayPrefs.showHud) {
+        container.performanceTelemetryRecorder.snapshot.collectAsStateWithLifecycle().value
+    } else {
+        null
+    }
+    val inputDebugState = if (devOverlayPrefs.showInputFocus) {
+        container.developerTelemetryHub.inputDebugState.collectAsStateWithLifecycle().value
+    } else {
+        null
+    }
+    val dualScreenDebugState = if (devOverlayPrefs.showDisplayFocus) {
+        container.developerTelemetryHub.dualScreenDebugState.collectAsStateWithLifecycle().value
+    } else {
+        null
+    }
+
+    CompositionLocalProvider(
+        LocalConsoleKeyboard provides container.consoleKeyboardController,
+        LocalArtworkDebugState provides artworkOverlayState
+    ) {
+        Box(modifier = modifier.fillMaxSize()) {
+            PrimaryLauncherSurface(
+                shellState = shellState,
+                libraryUiState = libraryState,
+                appsUiState = appsState,
+                rommUiState = rommState,
+                raUiState = raState,
+                downloadsUiState = downloadsState,
+                settingsUiState = settingsState,
+                shellActions = shellActions,
+                libraryActions = libraryActions,
+                gameModalActions = gameModalActions,
+                appsActions = appsActions,
+                rommActions = rommActions,
+                raActions = raActions,
+                downloadsActions = downloadsActions,
+                settingsActions = settingsActions,
+                modifier = Modifier.fillMaxSize()
+            )
+            DeveloperPrimaryScreenOverlays(
+                showHud = devOverlayPrefs.showHud,
+                showInputFocus = devOverlayPrefs.showInputFocus,
+                showDisplayFocus = devOverlayPrefs.showDisplayFocus,
+                performanceSnapshot = hudPerfSnapshot,
+                inputState = inputDebugState,
+                dualScreenState = dualScreenDebugState,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
     }
 }
 
@@ -469,8 +567,7 @@ fun BoundCompanionSurface(
     val downloadsState by container.downloadsViewModel.uiState.collectAsStateWithLifecycle()
     val settingsState by container.settingsViewModel.uiState.collectAsStateWithLifecycle()
     val appsState by container.appsViewModel.uiState.collectAsStateWithLifecycle()
-    val leftBladeTab by container.sessionCoordinator.leftBladeTab.collectAsStateWithLifecycle()
-    val quickPanelFocus by container.sessionCoordinator.quickPanelFocusedIndex.collectAsStateWithLifecycle()
+    val isBootRevealVisible by container.sessionCoordinator.isBootRevealVisible.collectAsStateWithLifecycle()
 
     val audioPrefsFlow = remember(container) {
         container.preferencesDataSource.preferencesFlow
@@ -503,7 +600,8 @@ fun BoundCompanionSurface(
         settingsState = settingsState,
         appsState = appsState,
         recentGamesByConsoleId = companionState.recentGamesByConsoleId,
-        focusedPreview = companionState.focusedPreview
+        focusedPreview = companionState.focusedPreview,
+        descriptionScrollEvents = container.sessionCoordinator.descriptionScrollEvents
     )
 
     val browsingActions = remember(container) {
@@ -534,42 +632,27 @@ fun BoundCompanionSurface(
         )
     }
 
-    val quickSettingsState = com.kvn92.androidfrontend.ui.screens.CompanionQuickSettingsState(
-        leftBladeTab = leftBladeTab,
-        quickFocusedIndex = quickPanelFocus,
-        appsFilter = appsState.activeFilter,
-        hapticsEnabled = settingsState.preferences.hapticsEnabled,
-        menuSoundsEnabled = settingsState.preferences.uiSfxEnabled
-    )
-
-    val quickSettingsActions = remember(container) {
-        com.kvn92.androidfrontend.ui.screens.CompanionQuickSettingsActions(
-            onFocusPagesOnTop = {
-                container.sessionCoordinator.setLeftBladeTab(
-                    com.kvn92.androidfrontend.data.model.LeftBladeTab.PAGES
-                )
+    val appDrawerActions = remember(container) {
+        com.kvn92.androidfrontend.ui.screens.CompanionAppDrawerActions(
+            onDismiss = { container.sessionCoordinator.closeAppDrawer(silent = false) },
+            onToggleInlineSearch = {
+                val active = container.sessionCoordinator.appDrawerState.value.isInlineSearchActive
+                container.sessionCoordinator.setAppDrawerInlineSearchActive(!active)
             },
-            onOpenWifi = { container.systemBridge.openWifiPanel() },
-            onOpenBluetooth = {
-                if (!container.systemBridge.systemStatus.value.hasBluetoothPermission) {
-                    container.sessionCoordinator.requestPermissionAction(
-                        com.kvn92.androidfrontend.data.model.LauncherPermissionId.BLUETOOTH_CONNECT
-                    )
-                } else {
-                    container.systemBridge.openBluetoothSettings()
-                }
-            },
-            onToggleMute = { container.systemBridge.toggleMediaMute() },
-            onToggleAutoBrightness = { container.systemBridge.toggleAutoBrightness() },
-            onToggleHaptics = container.settingsViewModel::toggleHaptics,
-            onToggleMenuSounds = container.settingsViewModel::toggleMenuSoundsQuick,
-            onOpenSearch = container.sessionCoordinator::requestOpenSearch,
-            onBrightnessChange = container.systemBridge::setBrightnessFraction,
-            onRequestBrightnessPermission = { container.systemBridge.openWriteSettingsPermission() },
-            onVolumeChange = container.systemBridge::setMediaVolumeFraction,
-            onOpenSystemSettings = { container.systemBridge.openSystemSettings() },
-            onToggleAppsFilter = container.sessionCoordinator::requestToggleAppsFilter
+            onInlineSearchQueryChange = container.sessionCoordinator::updateAppDrawerInlineSearchQuery,
+            onAppClick = container.appsViewModel::onAppTapped,
+            onAppLongPress = container.appsViewModel::openAppActionMenuAt,
+            onSelectCategory = container.appsViewModel::selectCategory,
+            onSelectAlphabetBucket = container.appsViewModel::selectAlphabetBucket,
+            onRefreshClick = container.appsViewModel::refreshFromMenu
         )
+    }
+
+    val showCompanionDisplayOverlay = settingsState.preferences.developerOverlayDisplayFocusEnabled
+    val companionDualScreenDebugState = if (showCompanionDisplayOverlay) {
+        container.developerTelemetryHub.dualScreenDebugState.collectAsStateWithLifecycle().value
+    } else {
+        null
     }
 
     CompositionLocalProvider(
@@ -583,8 +666,9 @@ fun BoundCompanionSurface(
                 browsingContext = browsingContext,
                 browsingActions = browsingActions,
                 activeGameActions = activeGameActions,
-                quickSettingsState = quickSettingsState,
-                quickSettingsActions = quickSettingsActions,
+                appDrawerActions = appDrawerActions,
+                isBootRevealVisible = isBootRevealVisible,
+                onBootRevealFinished = container.sessionCoordinator::finishBootReveal,
                 onWakeCompanion = container.companionViewModel::wakeCompanionScreen,
                 onSleepCompanion = container.companionViewModel::sleepCompanionScreen,
                 onCloseRunningEmulator = container.companionViewModel::closeRunningEmulatorViaShizuku,
@@ -603,6 +687,11 @@ fun BoundCompanionSurface(
                     modifier = Modifier.fillMaxSize()
                 )
             }
+            DeveloperCompanionDisplayOverlay(
+                showDisplayFocus = showCompanionDisplayOverlay,
+                dualScreenState = companionDualScreenDebugState,
+                modifier = Modifier.fillMaxSize()
+            )
         }
     }
 }

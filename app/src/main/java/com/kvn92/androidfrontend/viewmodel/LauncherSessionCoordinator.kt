@@ -6,14 +6,20 @@ import com.kvn92.androidfrontend.core.input.HapticFeedbackController
 import com.kvn92.androidfrontend.core.system.AndroidSystemBridge
 import com.kvn92.androidfrontend.core.system.ChangelogParser
 import com.kvn92.androidfrontend.core.system.ReleaseSummaryDigest
+import com.kvn92.androidfrontend.data.model.AppDrawerPresentationState
 import com.kvn92.androidfrontend.data.model.CompanionTab
 import com.kvn92.androidfrontend.data.model.FocusedItemPreview
 import com.kvn92.androidfrontend.data.model.LaunchIgnitionState
 import com.kvn92.androidfrontend.data.model.LauncherHub
 import com.kvn92.androidfrontend.data.model.LauncherPermissionId
-import com.kvn92.androidfrontend.data.model.LeftBladeTab
 import com.kvn92.androidfrontend.data.model.SearchResultItem
+import com.kvn92.androidfrontend.data.model.ShortcutSlotAction
+import com.kvn92.androidfrontend.data.model.TopPageVisorLogic
+import com.kvn92.androidfrontend.data.model.TopPageVisorPhase
+import com.kvn92.androidfrontend.data.model.TopPageVisorState
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -27,17 +33,27 @@ enum class WhatsNewTab {
     FULL
 }
 
+enum class TopPageVisorSoundEvent {
+    STEP,
+    COMMIT,
+    CANCEL
+}
+
 interface HubInputHandler {
     fun onDirectionOrConfirm(command: ControllerCommand)
     fun onDirectionOrConfirm(command: ControllerCommand, isRepeat: Boolean) = onDirectionOrConfirm(command)
     fun onSecondaryAction(command: ControllerCommand) {}
     fun onSecondaryAction(command: ControllerCommand, isRepeat: Boolean) = onSecondaryAction(command)
+    fun onShortcutSlotAction(action: ShortcutSlotAction): Boolean = false
+    fun hasActiveLocalModal(): Boolean = false
+    fun canScrollDescription(): Boolean = false
     fun onBack(): Boolean = false
     fun onHubActivated() {}
 }
 
 /**
- * Focusable controls inside the Quick Settings blade (sliders on top, 2-column illuminated tiles below).
+ * Focusable controls inside the Floating Right-Side Quick Settings Drawer (START).
+ * Streamlined to 8 ultra-minimal essentials: Brightness & Volume sliders + 2x3 tiles.
  */
 enum class QuickSettingControl {
     BRIGHTNESS_SLIDER,
@@ -47,54 +63,27 @@ enum class QuickSettingControl {
     MUTE_AUDIO,
     AUTO_BRIGHTNESS,
     HAPTICS,
-    MENU_SOUNDS,
-    SWAP_SCREENS,
-    SEARCH_GAMES,
-    APPS_FILTER,
     ANDROID_SETTINGS
 }
 
 /**
- * Pure-Kotlin layout and D-pad grid navigation rules shared between Quick Settings UI and coordinator.
+ * Pure-Kotlin layout and D-pad grid navigation rules shared between Right Quick Settings UI and coordinator.
  */
 object QuickSettingsGridModel {
     fun buildRows(
-        activeHub: LauncherHub,
-        hasDualScreen: Boolean
-    ): List<List<QuickSettingControl>> {
-        val rows = mutableListOf<List<QuickSettingControl>>(
-            listOf(QuickSettingControl.BRIGHTNESS_SLIDER),
-            listOf(QuickSettingControl.VOLUME_SLIDER)
-        )
-        val tiles = mutableListOf(
-            QuickSettingControl.WIFI,
-            QuickSettingControl.BLUETOOTH,
-            QuickSettingControl.MUTE_AUDIO,
-            QuickSettingControl.HAPTICS,
-            QuickSettingControl.MENU_SOUNDS
-        )
-        if (activeHub == LauncherHub.APPS) {
-            tiles.add(QuickSettingControl.APPS_FILTER)
-        }
-        tiles.add(QuickSettingControl.ANDROID_SETTINGS)
-
-        var idx = 0
-        while (idx < tiles.size) {
-            val remaining = tiles.size - idx
-            if (remaining >= 2) {
-                rows.add(listOf(tiles[idx], tiles[idx + 1]))
-                idx += 2
-            } else {
-                rows.add(listOf(tiles[idx]))
-                idx += 1
-            }
-        }
-        return rows
-    }
+        activeHub: LauncherHub = LauncherHub.LIBRARY,
+        hasDualScreen: Boolean = false
+    ): List<List<QuickSettingControl>> = listOf(
+        listOf(QuickSettingControl.BRIGHTNESS_SLIDER),
+        listOf(QuickSettingControl.VOLUME_SLIDER),
+        listOf(QuickSettingControl.WIFI, QuickSettingControl.BLUETOOTH),
+        listOf(QuickSettingControl.MUTE_AUDIO, QuickSettingControl.AUTO_BRIGHTNESS),
+        listOf(QuickSettingControl.HAPTICS, QuickSettingControl.ANDROID_SETTINGS)
+    )
 
     fun flattened(
-        activeHub: LauncherHub,
-        hasDualScreen: Boolean
+        activeHub: LauncherHub = LauncherHub.LIBRARY,
+        hasDualScreen: Boolean = false
     ): List<QuickSettingControl> = buildRows(activeHub, hasDualScreen).flatten()
 
     fun moveFocus(
@@ -165,35 +154,60 @@ object QuickSettingsGridModel {
 }
 
 /**
- * Coordinates top-level hub navigation, Left Blade focus trapping, focused item
- * mirroring to Screen 2 (Companion), cross-library search, game action menu routing,
- * guided permissions checklist, launch ignition, and Home-restore lifecycle events.
+ * Central ArcDS session coordinator owning:
+ * - 5-page Top Drop-Down Page Visor (LT / RT with dwell ring, A instant commit, B cancel, D-pad lockout)
+ * - Dedicated App Drawer (SELECT: bottom-up full screen on Single Screen; touch-only Screen 2 in Dual Screen)
+ * - Floating Right-Side Quick Settings Drawer (START: Screen 1 only, Right Stick Brightness/Volume)
+ * - Universal Y Search (Unified Global Search on hubs; inline live filter bar in App Drawer)
+ * - Customizable L3 / R3 shortcut slots + Right Stick description scrolling
+ * - Coordinated Dual-Screen Cold-Boot Reveal, Launch Ignition, WhatsNew, and Permissions Checklist
  */
 class LauncherSessionCoordinator(
     private val inputRouter: ControllerInputRouter,
     private val haptics: HapticFeedbackController,
     private val systemBridge: AndroidSystemBridge,
-    scope: CoroutineScope,
+    private val scope: CoroutineScope,
     val keyboardController: ConsoleKeyboardController? = null
 ) {
     private val handlers = mutableMapOf<LauncherHub, HubInputHandler>()
+    private var appDrawerHandler: HubInputHandler? = null
+    private var canOpenCompanionAppDrawer: () -> Boolean = { true }
     private var permissionsVisibleIds: List<LauncherPermissionId> = emptyList()
     private var visibleSearchResults: List<SearchResultItem> = emptyList()
+    private var visorDwellJob: Job? = null
+
+    @Volatile
+    private var configuredTopBarDwellMs: Long = TopPageVisorLogic.DEFAULT_DWELL_MS
+
+    @Volatile
+    private var shortcutL3Action: ShortcutSlotAction = ShortcutSlotAction.SMART_CONTEXT
+
+    @Volatile
+    private var shortcutR3Action: ShortcutSlotAction = ShortcutSlotAction.BATCH_MULTI_SELECT
 
     private val _activeHub = MutableStateFlow(LauncherHub.LIBRARY)
     val activeHub: StateFlow<LauncherHub> = _activeHub.asStateFlow()
 
+    private val _topPageVisorState = MutableStateFlow(TopPageVisorState())
+    val topPageVisorState: StateFlow<TopPageVisorState> = _topPageVisorState.asStateFlow()
+
+    private val _visorSoundEvents = MutableSharedFlow<TopPageVisorSoundEvent>(extraBufferCapacity = 8)
+    val visorSoundEvents: SharedFlow<TopPageVisorSoundEvent> = _visorSoundEvents.asSharedFlow()
+
+    private val _appDrawerState = MutableStateFlow(AppDrawerPresentationState())
+    val appDrawerState: StateFlow<AppDrawerPresentationState> = _appDrawerState.asStateFlow()
+
     private val _isQuickPanelOpen = MutableStateFlow(false)
     val isQuickPanelOpen: StateFlow<Boolean> = _isQuickPanelOpen.asStateFlow()
 
-    private val _leftBladeTab = MutableStateFlow(LeftBladeTab.PAGES)
-    val leftBladeTab: StateFlow<LeftBladeTab> = _leftBladeTab.asStateFlow()
-
-    private val _leftBladePageFocusedIndex = MutableStateFlow(0)
-    val leftBladePageFocusedIndex: StateFlow<Int> = _leftBladePageFocusedIndex.asStateFlow()
-
     private val _quickPanelFocusedIndex = MutableStateFlow(0)
     val quickPanelFocusedIndex: StateFlow<Int> = _quickPanelFocusedIndex.asStateFlow()
+
+    private val _isBootRevealVisible = MutableStateFlow(true)
+    val isBootRevealVisible: StateFlow<Boolean> = _isBootRevealVisible.asStateFlow()
+
+    private val _descriptionScrollEvents = MutableSharedFlow<Int>(extraBufferCapacity = 16)
+    val descriptionScrollEvents: SharedFlow<Int> = _descriptionScrollEvents.asSharedFlow()
 
     private val _isSearchOverlayOpen = MutableStateFlow(false)
     val isSearchOverlayOpen: StateFlow<Boolean> = _isSearchOverlayOpen.asStateFlow()
@@ -310,7 +324,30 @@ class LauncherSessionCoordinator(
         }
     }
 
+    fun registerAppDrawerHandler(handler: HubInputHandler) {
+        appDrawerHandler = handler
+    }
+
+    fun setCanOpenCompanionAppDrawer(predicate: () -> Boolean) {
+        canOpenCompanionAppDrawer = predicate
+    }
+
+    fun updateNavigationPreferences(
+        topBarDwellMs: Long,
+        l3Action: ShortcutSlotAction,
+        r3Action: ShortcutSlotAction
+    ) {
+        configuredTopBarDwellMs = TopPageVisorLogic.sanitizeDwellMs(topBarDwellMs)
+        shortcutL3Action = l3Action
+        shortcutR3Action = r3Action
+    }
+
+    fun finishBootReveal() {
+        _isBootRevealVisible.value = false
+    }
+
     fun selectHub(hub: LauncherHub) {
+        cancelTopPageVisor(silent = true)
         if (_activeHub.value == hub) {
             if (_isQuickPanelOpen.value) {
                 setQuickPanelOpen(false)
@@ -319,10 +356,212 @@ class LauncherSessionCoordinator(
         }
         keyboardController?.closeKeepingText()
         _isQuickPanelOpen.value = false
+        if (!hasDualScreen && _appDrawerState.value.isOpen) {
+            closeAppDrawer(silent = true)
+        }
         _activeHub.value = hub
         haptics.tick()
         handlers[hub]?.onHubActivated()
     }
+
+    // -------------------------------------------------------------------------
+    // Top Drop-Down Page Visor (LT / RT)
+    // -------------------------------------------------------------------------
+
+    fun stepTopPageVisor(delta: Int) {
+        if (_isQuickPanelOpen.value) {
+            _isQuickPanelOpen.value = false
+        }
+        if (!hasDualScreen && _appDrawerState.value.isOpen) {
+            closeAppDrawer(silent = true)
+        }
+        val next = TopPageVisorLogic.computeSteppedState(
+            currentState = _topPageVisorState.value,
+            activeHub = _activeHub.value,
+            delta = delta,
+            configuredDwellMs = configuredTopBarDwellMs
+        )
+        _topPageVisorState.value = next
+        haptics.tick()
+        _visorSoundEvents.tryEmit(TopPageVisorSoundEvent.STEP)
+        scheduleVisorDwell(next)
+    }
+
+    fun openTopPageVisorFromTouch() {
+        if (_isQuickPanelOpen.value) _isQuickPanelOpen.value = false
+        if (!hasDualScreen && _appDrawerState.value.isOpen) closeAppDrawer(silent = true)
+        val anchor = _activeHub.value
+        val state = TopPageVisorState(
+            phase = TopPageVisorPhase.BROWSING,
+            hoveredHub = anchor,
+            activeHubAtOpen = anchor,
+            dwellDurationMs = TOUCH_VISOR_IDLE_CLOSE_MS,
+            countdownToken = _topPageVisorState.value.countdownToken + 1L,
+            isSameAsActiveHub = true
+        )
+        _topPageVisorState.value = state
+        haptics.panelSlide(opening = true)
+        scheduleVisorDwell(state)
+    }
+
+    fun selectHubFromVisorTouch(hub: LauncherHub) {
+        if (hub == _activeHub.value) {
+            cancelTopPageVisor(silent = true)
+            haptics.tick()
+            return
+        }
+        commitTopPageVisorHub(hub)
+    }
+
+    fun commitTopPageVisorImmediate() {
+        val current = _topPageVisorState.value
+        if (current.phase != TopPageVisorPhase.BROWSING) return
+        if (current.hoveredHub == _activeHub.value) {
+            cancelTopPageVisor(silent = true)
+            haptics.tick()
+            return
+        }
+        commitTopPageVisorHub(current.hoveredHub)
+    }
+
+    fun cancelTopPageVisor(silent: Boolean = false) {
+        visorDwellJob?.cancel()
+        visorDwellJob = null
+        val wasVisible = _topPageVisorState.value.isVisible
+        _topPageVisorState.value = TopPageVisorState(
+            phase = TopPageVisorPhase.HIDDEN,
+            hoveredHub = _activeHub.value,
+            activeHubAtOpen = _activeHub.value,
+            dwellDurationMs = configuredTopBarDwellMs
+        )
+        if (wasVisible && !silent) {
+            haptics.back()
+            _visorSoundEvents.tryEmit(TopPageVisorSoundEvent.CANCEL)
+        }
+    }
+
+    private fun scheduleVisorDwell(state: TopPageVisorState) {
+        visorDwellJob?.cancel()
+        visorDwellJob = scope.launch {
+            delay(state.dwellDurationMs)
+            val latest = _topPageVisorState.value
+            if (latest.phase != TopPageVisorPhase.BROWSING || latest.countdownToken != state.countdownToken) {
+                return@launch
+            }
+            if (latest.isSameAsActiveHub || latest.hoveredHub == _activeHub.value) {
+                _topPageVisorState.value = TopPageVisorState(
+                    phase = TopPageVisorPhase.HIDDEN,
+                    hoveredHub = _activeHub.value,
+                    activeHubAtOpen = _activeHub.value,
+                    dwellDurationMs = configuredTopBarDwellMs
+                )
+            } else {
+                commitTopPageVisorHub(latest.hoveredHub)
+            }
+        }
+    }
+
+    private fun commitTopPageVisorHub(target: LauncherHub) {
+        visorDwellJob?.cancel()
+        keyboardController?.closeKeepingText()
+        _isQuickPanelOpen.value = false
+        _activeHub.value = target
+        haptics.confirm()
+        _visorSoundEvents.tryEmit(TopPageVisorSoundEvent.COMMIT)
+        handlers[target]?.onHubActivated()
+
+        val confirming = _topPageVisorState.value.copy(
+            phase = TopPageVisorPhase.CONFIRMING,
+            hoveredHub = target,
+            activeHubAtOpen = target,
+            isSameAsActiveHub = false
+        )
+        _topPageVisorState.value = confirming
+        visorDwellJob = scope.launch {
+            delay(TopPageVisorLogic.CONFIRM_GLOW_MS)
+            if (_topPageVisorState.value.phase == TopPageVisorPhase.CONFIRMING) {
+                _topPageVisorState.value = TopPageVisorState(
+                    phase = TopPageVisorPhase.HIDDEN,
+                    hoveredHub = _activeHub.value,
+                    activeHubAtOpen = _activeHub.value,
+                    dwellDurationMs = configuredTopBarDwellMs
+                )
+            }
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Dedicated App Drawer (SELECT)
+    // -------------------------------------------------------------------------
+
+    fun openAppDrawer(): Boolean {
+        if (_appDrawerState.value.isOpen) return true
+        // In Dual Screen mode, Screen 2 App Drawer is strictly gated to launcher browsing mode.
+        if (hasDualScreen && (!_isLauncherInForeground.value || !canOpenCompanionAppDrawer())) {
+            haptics.boundaryThud()
+            return false
+        }
+        cancelTopPageVisor(silent = true)
+        if (!hasDualScreen) {
+            _isQuickPanelOpen.value = false
+            _isSearchOverlayOpen.value = false
+        }
+        keyboardController?.closeKeepingText()
+        val nextGen = _appDrawerState.value.openGeneration + 1L
+        _appDrawerState.value = AppDrawerPresentationState(
+            isOpen = true,
+            isInlineSearchActive = false,
+            inlineSearchQuery = "",
+            openGeneration = nextGen
+        )
+        appDrawerHandler?.onHubActivated()
+        haptics.panelSlide(opening = true)
+        return true
+    }
+
+    fun closeAppDrawer(silent: Boolean = false) {
+        if (!_appDrawerState.value.isOpen) return
+        keyboardController?.closeKeepingText()
+        _appDrawerState.value = _appDrawerState.value.copy(
+            isOpen = false,
+            isInlineSearchActive = false,
+            inlineSearchQuery = ""
+        )
+        if (!silent) {
+            haptics.panelSlide(opening = false)
+        }
+    }
+
+    fun toggleAppDrawer() {
+        if (_appDrawerState.value.isOpen) {
+            closeAppDrawer()
+        } else {
+            openAppDrawer()
+        }
+    }
+
+    fun setAppDrawerInlineSearchActive(active: Boolean) {
+        if (!_appDrawerState.value.isOpen) return
+        if (!active) {
+            keyboardController?.closeKeepingText()
+        }
+        _appDrawerState.value = _appDrawerState.value.copy(
+            isInlineSearchActive = active,
+            inlineSearchQuery = if (active) _appDrawerState.value.inlineSearchQuery else ""
+        )
+        haptics.tick()
+    }
+
+    fun updateAppDrawerInlineSearchQuery(query: String) {
+        _appDrawerState.value = _appDrawerState.value.copy(
+            isInlineSearchActive = true,
+            inlineSearchQuery = query
+        )
+    }
+
+    // -------------------------------------------------------------------------
+    // Floating Right-Side Quick Settings Drawer (START)
+    // -------------------------------------------------------------------------
 
     fun requestOpenCreateCollection() {
         selectHub(LauncherHub.LIBRARY)
@@ -341,42 +580,27 @@ class LauncherSessionCoordinator(
 
     fun setLauncherInForeground(inForeground: Boolean) {
         _isLauncherInForeground.value = inForeground
+        if (!inForeground && _appDrawerState.value.isOpen) {
+            closeAppDrawer(silent = true)
+        }
     }
 
     fun setQuickPanelOpen(open: Boolean) {
         if (_isQuickPanelOpen.value == open) return
-        _isQuickPanelOpen.value = open
         if (open) {
-            _leftBladeTab.value = LeftBladeTab.PAGES
-            _leftBladePageFocusedIndex.value = _activeHub.value.ordinal
+            cancelTopPageVisor(silent = true)
+            if (!hasDualScreen && _appDrawerState.value.isOpen) {
+                closeAppDrawer(silent = true)
+            }
             _quickPanelFocusedIndex.value = 0
             quickPanelPreferredColumn = 0
             systemBridge.refreshStatus()
         }
+        _isQuickPanelOpen.value = open
         haptics.panelSlide(opening = open)
     }
 
     fun toggleQuickPanel() = setQuickPanelOpen(!_isQuickPanelOpen.value)
-
-    fun setLeftBladeTab(tab: LeftBladeTab) {
-        if (_leftBladeTab.value == tab) return
-        _leftBladeTab.value = tab
-        if (tab == LeftBladeTab.PAGES) {
-            _leftBladePageFocusedIndex.value = _activeHub.value.ordinal
-        } else {
-            _quickPanelFocusedIndex.value = _quickPanelFocusedIndex.value.coerceIn(0, quickPanelMaxIndex())
-        }
-        haptics.panelSlide(opening = tab == LeftBladeTab.QUICK_SETTINGS)
-    }
-
-    fun swapLeftBladeTab() {
-        val next = if (_leftBladeTab.value == LeftBladeTab.PAGES) {
-            LeftBladeTab.QUICK_SETTINGS
-        } else {
-            LeftBladeTab.PAGES
-        }
-        setLeftBladeTab(next)
-    }
 
     fun requestToggleAppsFilter() {
         haptics.tick()
@@ -396,7 +620,11 @@ class LauncherSessionCoordinator(
         QuickSettingsGridModel.flattened(_activeHub.value, hasDualScreen).lastIndex.coerceAtLeast(0)
 
     fun openSearchOverlay() {
+        cancelTopPageVisor(silent = true)
         _isQuickPanelOpen.value = false
+        if (!hasDualScreen && _appDrawerState.value.isOpen) {
+            closeAppDrawer(silent = true)
+        }
         _searchOverlayFocusedIndex.value = 0
         _isSearchOverlayOpen.value = true
         haptics.tick()
@@ -425,8 +653,10 @@ class LauncherSessionCoordinator(
 
     fun beginLaunchIgnition(state: LaunchIgnitionState) {
         keyboardController?.closeKeepingText()
+        cancelTopPageVisor(silent = true)
         _isQuickPanelOpen.value = false
         _isSearchOverlayOpen.value = false
+        closeAppDrawer(silent = true)
         _launchIgnition.value = state
     }
 
@@ -467,8 +697,10 @@ class LauncherSessionCoordinator(
 
     fun requestHomeRestore(reason: String) {
         keyboardController?.closeKeepingText()
+        cancelTopPageVisor(silent = true)
         _isQuickPanelOpen.value = false
         _isSearchOverlayOpen.value = false
+        closeAppDrawer(silent = true)
         _launchIgnition.value = null
         _activeHub.value = LauncherHub.LIBRARY
         handlers[LauncherHub.LIBRARY]?.onHubActivated()
@@ -491,6 +723,7 @@ class LauncherSessionCoordinator(
         digest: ReleaseSummaryDigest,
         initialTab: WhatsNewTab = WhatsNewTab.SUMMARY
     ) {
+        cancelTopPageVisor(silent = true)
         _isQuickPanelOpen.value = false
         _isSearchOverlayOpen.value = false
         _whatsNewTab.value = initialTab
@@ -581,6 +814,7 @@ class LauncherSessionCoordinator(
     }
 
     fun openPermissionsChecklist(firstRun: Boolean) {
+        cancelTopPageVisor(silent = true)
         _isQuickPanelOpen.value = false
         _isSearchOverlayOpen.value = false
         _permissionsChecklistIsFirstRun.value = firstRun
@@ -622,101 +856,10 @@ class LauncherSessionCoordinator(
             return
         }
 
+        // 1. Full-screen system modals (What's New, Permissions Checklist, Global Search)
         val activeDigest = _whatsNewDigest.value
         if (activeDigest != null) {
-            if (_whatsNewLightboxIndex.value != null) {
-                when (command) {
-                    ControllerCommand.PREV_HUB,
-                    ControllerCommand.MOVE_LEFT,
-                    ControllerCommand.RIGHT_STICK_LEFT -> stepWhatsNewLightbox(-1)
-                    ControllerCommand.NEXT_HUB,
-                    ControllerCommand.MOVE_RIGHT,
-                    ControllerCommand.RIGHT_STICK_RIGHT -> stepWhatsNewLightbox(1)
-                    ControllerCommand.BACK,
-                    ControllerCommand.CONFIRM,
-                    ControllerCommand.ACTION_X -> closeWhatsNewLightbox()
-                    else -> Unit
-                }
-                return
-            }
-            when (command) {
-                ControllerCommand.MOVE_UP,
-                ControllerCommand.RIGHT_STICK_UP -> {
-                    _whatsNewCommandEvents.tryEmit(ControllerCommand.MOVE_UP)
-                }
-                ControllerCommand.MOVE_DOWN,
-                ControllerCommand.RIGHT_STICK_DOWN -> {
-                    _whatsNewCommandEvents.tryEmit(ControllerCommand.MOVE_DOWN)
-                }
-                ControllerCommand.MOVE_LEFT,
-                ControllerCommand.RIGHT_STICK_LEFT -> {
-                    _whatsNewCommandEvents.tryEmit(ControllerCommand.MOVE_LEFT)
-                }
-                ControllerCommand.MOVE_RIGHT,
-                ControllerCommand.RIGHT_STICK_RIGHT -> {
-                    _whatsNewCommandEvents.tryEmit(ControllerCommand.MOVE_RIGHT)
-                }
-                ControllerCommand.PREV_HUB -> {
-                    if (_whatsNewTab.value != WhatsNewTab.SUMMARY) {
-                        _whatsNewTab.value = WhatsNewTab.SUMMARY
-                        _whatsNewLightboxIndex.value = null
-                        haptics.tick()
-                    } else {
-                        haptics.boundaryThud()
-                    }
-                }
-                ControllerCommand.NEXT_HUB -> {
-                    if (_whatsNewTab.value != WhatsNewTab.FULL) {
-                        _whatsNewTab.value = WhatsNewTab.FULL
-                        _whatsNewLightboxIndex.value = null
-                        haptics.tick()
-                    } else {
-                        haptics.boundaryThud()
-                    }
-                }
-                ControllerCommand.TRIGGER_L2 -> {
-                    val maxIdx = maxHistoryChipIndex(activeDigest)
-                    if (maxIdx > 0) {
-                        val next = _whatsNewHistoryIndex.value - 1
-                        if (next >= 0) {
-                            _whatsNewHistoryIndex.value = next
-                            _whatsNewLightboxIndex.value = null
-                            haptics.tick()
-                        } else {
-                            haptics.boundaryThud()
-                        }
-                    } else {
-                        haptics.boundaryThud()
-                    }
-                }
-                ControllerCommand.TRIGGER_R2 -> {
-                    val maxIdx = maxHistoryChipIndex(activeDigest)
-                    if (maxIdx > 0) {
-                        val next = _whatsNewHistoryIndex.value + 1
-                        if (next <= maxIdx) {
-                            _whatsNewHistoryIndex.value = next
-                            _whatsNewLightboxIndex.value = null
-                            haptics.tick()
-                        } else {
-                            haptics.boundaryThud()
-                        }
-                    } else {
-                        haptics.boundaryThud()
-                    }
-                }
-                ControllerCommand.ACTION_X -> {
-                    _whatsNewCommandEvents.tryEmit(ControllerCommand.ACTION_X)
-                }
-                ControllerCommand.CONFIRM -> {
-                    _whatsNewCommandEvents.tryEmit(ControllerCommand.CONFIRM)
-                }
-                ControllerCommand.BACK,
-                ControllerCommand.TOGGLE_QUICK_PANEL -> {
-                    haptics.back()
-                    dismissWhatsNew()
-                }
-                else -> Unit
-            }
+            handleWhatsNewCommand(activeDigest, command)
             return
         }
 
@@ -726,46 +869,7 @@ class LauncherSessionCoordinator(
         }
 
         if (_isSearchOverlayOpen.value) {
-            when (command) {
-                ControllerCommand.BACK -> closeSearchOverlay()
-                ControllerCommand.HOME -> {
-                    haptics.confirm()
-                    requestHomeRestore("Home from Search")
-                }
-                ControllerCommand.MOVE_UP,
-                ControllerCommand.RIGHT_STICK_UP -> {
-                    val cur = _searchOverlayFocusedIndex.value
-                    val next = (cur - 1).coerceAtLeast(-1)
-                    if (next == cur) haptics.boundaryThud() else haptics.tick()
-                    _searchOverlayFocusedIndex.value = next
-                }
-                ControllerCommand.MOVE_DOWN,
-                ControllerCommand.RIGHT_STICK_DOWN -> {
-                    val maxIdx = (visibleSearchResults.size - 1).coerceAtLeast(-1)
-                    val cur = _searchOverlayFocusedIndex.value.coerceIn(-1, maxIdx)
-                    val next = (cur + 1).coerceAtMost(maxIdx)
-                    if (next == cur) haptics.boundaryThud() else haptics.tick()
-                    _searchOverlayFocusedIndex.value = next
-                }
-                ControllerCommand.ACTION_Y -> {
-                    haptics.confirm()
-                    _searchKeyboardPulse.value += 1L
-                }
-                ControllerCommand.CONFIRM -> {
-                    val idx = _searchOverlayFocusedIndex.value
-                    if (idx == -1) {
-                        _searchKeyboardPulse.value += 1L
-                    } else {
-                        val item = visibleSearchResults.getOrNull(idx)
-                        if (item != null) {
-                            activateSearchResult(item)
-                        } else {
-                            haptics.boundaryThud()
-                        }
-                    }
-                }
-                else -> Unit
-            }
+            handleSearchOverlayCommand(command)
             return
         }
 
@@ -775,35 +879,107 @@ class LauncherSessionCoordinator(
             return
         }
 
-        if (command == ControllerCommand.TOGGLE_QUICK_PANEL) {
-            toggleQuickPanel()
+        // 2. Single-Screen Bottom-Up App Drawer (owns full gamepad focus when open on Single Screen)
+        if (!hasDualScreen && _appDrawerState.value.isOpen) {
+            handleSingleScreenAppDrawerCommand(command, isRepeat)
             return
         }
 
-        if (command == ControllerCommand.SELECT) {
-            if (_isQuickPanelOpen.value) {
-                setQuickPanelOpen(false)
-            }
+        // 3. Top Page Visor (when open: LT/RT steps, A commits immediately, B cancels, D-pad ignored)
+        if (_topPageVisorState.value.isVisible) {
+            handleTopPageVisorCommand(command, isRepeat)
             return
         }
 
-        // Trap background navigation while the slide-out Quick Android Panel is open.
+        // 4. Floating Right-Side Quick Settings Drawer (START)
         if (_isQuickPanelOpen.value) {
             handleQuickPanelCommand(command, isRepeat)
             return
         }
 
+        // 5. Active Hub Local Sub-Modals (Developer Diagnostics, Emulator Profiles, Action Drawers, Sort Picker, Guide)
+        val activeHandler = handlers[_activeHub.value]
+        if (activeHandler?.hasActiveLocalModal() == true) {
+            when (command) {
+                ControllerCommand.BACK -> {
+                    if (activeHandler.onBack()) {
+                        haptics.back()
+                    }
+                }
+                ControllerCommand.TOGGLE_QUICK_PANEL -> {
+                    if (!isRepeat) {
+                        activeHandler.onBack()
+                        toggleQuickPanel()
+                    }
+                }
+                ControllerCommand.MOVE_UP,
+                ControllerCommand.MOVE_DOWN,
+                ControllerCommand.MOVE_LEFT,
+                ControllerCommand.MOVE_RIGHT,
+                ControllerCommand.CONFIRM -> {
+                    activeHandler.onDirectionOrConfirm(command, isRepeat)
+                }
+                else -> {
+                    activeHandler.onSecondaryAction(command, isRepeat)
+                }
+            }
+            return
+        }
+
+        // 6. Normal Hub Browsing (and Dual-Screen mode where Screen 2 App Drawer is strictly touch-only)
         when (command) {
+            ControllerCommand.TOGGLE_QUICK_PANEL -> {
+                if (!isRepeat) toggleQuickPanel()
+            }
+            ControllerCommand.SELECT -> {
+                if (!isRepeat) toggleAppDrawer()
+            }
+            ControllerCommand.TRIGGER_L2 -> {
+                stepTopPageVisor(delta = -1)
+            }
+            ControllerCommand.TRIGGER_R2 -> {
+                stepTopPageVisor(delta = 1)
+            }
+            ControllerCommand.ACTION_Y -> {
+                if (!isRepeat) {
+                    requestOpenSearch()
+                }
+            }
+            ControllerCommand.LEFT_STICK_CLICK -> {
+                if (!isRepeat) {
+                    dispatchShortcutSlot(shortcutL3Action, activeHandler)
+                }
+            }
+            ControllerCommand.RIGHT_STICK_CLICK -> {
+                if (!isRepeat) {
+                    dispatchShortcutSlot(shortcutR3Action, activeHandler)
+                }
+            }
+            ControllerCommand.RIGHT_STICK_UP -> {
+                if (activeHandler?.canScrollDescription() == true) {
+                    _descriptionScrollEvents.tryEmit(-1)
+                } else {
+                    activeHandler?.onSecondaryAction(command, isRepeat)
+                }
+            }
+            ControllerCommand.RIGHT_STICK_DOWN -> {
+                if (activeHandler?.canScrollDescription() == true) {
+                    _descriptionScrollEvents.tryEmit(1)
+                } else {
+                    activeHandler?.onSecondaryAction(command, isRepeat)
+                }
+            }
             ControllerCommand.PREV_HUB,
             ControllerCommand.NEXT_HUB -> {
-                handlers[_activeHub.value]?.onSecondaryAction(command, isRepeat)
+                activeHandler?.onSecondaryAction(command, isRepeat)
             }
             ControllerCommand.BACK -> {
-                val handledByHub = handlers[_activeHub.value]?.onBack() == true
+                val handledByHub = activeHandler?.onBack() == true
                 if (handledByHub) {
                     haptics.back()
                 } else if (!isRepeat) {
-                    setQuickPanelOpen(true)
+                    // Gentle boundary thud on every root page without leaving
+                    haptics.boundaryThud()
                 }
             }
             ControllerCommand.MOVE_UP,
@@ -811,59 +987,295 @@ class LauncherSessionCoordinator(
             ControllerCommand.MOVE_LEFT,
             ControllerCommand.MOVE_RIGHT,
             ControllerCommand.CONFIRM -> {
-                handlers[_activeHub.value]?.onDirectionOrConfirm(command, isRepeat)
+                activeHandler?.onDirectionOrConfirm(command, isRepeat)
             }
             ControllerCommand.ACTION_X,
-            ControllerCommand.ACTION_Y,
-            ControllerCommand.TRIGGER_L2,
-            ControllerCommand.TRIGGER_R2,
-            ControllerCommand.LEFT_STICK_CLICK,
-            ControllerCommand.RIGHT_STICK_CLICK,
-            ControllerCommand.RIGHT_STICK_UP,
-            ControllerCommand.RIGHT_STICK_DOWN,
             ControllerCommand.RIGHT_STICK_LEFT,
             ControllerCommand.RIGHT_STICK_RIGHT -> {
-                handlers[_activeHub.value]?.onSecondaryAction(command, isRepeat)
+                activeHandler?.onSecondaryAction(command, isRepeat)
             }
-            ControllerCommand.SELECT,
-            ControllerCommand.TOGGLE_QUICK_PANEL,
             ControllerCommand.HOME -> Unit
         }
     }
 
-    private fun handleQuickPanelCommand(command: ControllerCommand, isRepeat: Boolean = false) {
-        if (command == ControllerCommand.BACK) {
-            if (hasDualScreen && _leftBladeTab.value == LeftBladeTab.QUICK_SETTINGS) {
-                setLeftBladeTab(LeftBladeTab.PAGES)
-            } else {
-                setQuickPanelOpen(false)
-            }
-            return
-        }
-        if (command == ControllerCommand.TRIGGER_R2 || command == ControllerCommand.NEXT_HUB) {
-            if (!isRepeat) {
-                if (_leftBladeTab.value == LeftBladeTab.PAGES) {
-                    setLeftBladeTab(LeftBladeTab.QUICK_SETTINGS)
-                } else {
+    private fun dispatchShortcutSlot(action: ShortcutSlotAction, handler: HubInputHandler?) {
+        when (action) {
+            ShortcutSlotAction.DISABLED -> Unit
+            ShortcutSlotAction.GLOBAL_SEARCH -> requestOpenSearch()
+            ShortcutSlotAction.SURPRISE_ME -> requestSurpriseMe()
+            else -> {
+                val handled = handler?.onShortcutSlotAction(action) == true
+                if (!handled && action == ShortcutSlotAction.SMART_CONTEXT) {
+                    requestSurpriseMe()
+                } else if (!handled) {
                     haptics.boundaryThud()
                 }
             }
-            return
         }
-        if (command == ControllerCommand.TRIGGER_L2 || command == ControllerCommand.PREV_HUB) {
-            if (!isRepeat) {
-                if (_leftBladeTab.value == LeftBladeTab.QUICK_SETTINGS) {
-                    setLeftBladeTab(LeftBladeTab.PAGES)
-                } else {
-                    haptics.boundaryThud()
+    }
+
+    private fun handleTopPageVisorCommand(command: ControllerCommand, isRepeat: Boolean) {
+        when (command) {
+            ControllerCommand.TRIGGER_L2 -> stepTopPageVisor(delta = -1)
+            ControllerCommand.TRIGGER_R2 -> stepTopPageVisor(delta = 1)
+            ControllerCommand.CONFIRM -> {
+                if (!isRepeat) commitTopPageVisorImmediate()
+            }
+            ControllerCommand.BACK -> {
+                if (!isRepeat) cancelTopPageVisor(silent = false)
+            }
+            ControllerCommand.TOGGLE_QUICK_PANEL -> {
+                if (!isRepeat) {
+                    cancelTopPageVisor(silent = true)
+                    setQuickPanelOpen(true)
                 }
+            }
+            ControllerCommand.SELECT -> {
+                if (!isRepeat) {
+                    cancelTopPageVisor(silent = true)
+                    toggleAppDrawer()
+                }
+            }
+            // D-pad and other buttons are intentionally ignored while Top Page Visor is open
+            else -> Unit
+        }
+    }
+
+    private fun handleSingleScreenAppDrawerCommand(command: ControllerCommand, isRepeat: Boolean) {
+        val drawer = appDrawerHandler
+        if (drawer?.hasActiveLocalModal() == true) {
+            when (command) {
+                ControllerCommand.BACK -> {
+                    if (drawer.onBack()) haptics.back()
+                }
+                ControllerCommand.MOVE_UP,
+                ControllerCommand.MOVE_DOWN,
+                ControllerCommand.MOVE_LEFT,
+                ControllerCommand.MOVE_RIGHT,
+                ControllerCommand.CONFIRM -> drawer.onDirectionOrConfirm(command, isRepeat)
+                else -> drawer.onSecondaryAction(command, isRepeat)
             }
             return
         }
 
-        if (_leftBladeTab.value == LeftBladeTab.PAGES) {
-            handlePagesBladeCommand(command)
+        when (command) {
+            ControllerCommand.SELECT -> {
+                if (!isRepeat) closeAppDrawer()
+            }
+            ControllerCommand.BACK -> {
+                if (!isRepeat) {
+                    if (_appDrawerState.value.isInlineSearchActive) {
+                        setAppDrawerInlineSearchActive(false)
+                    } else if (drawer?.onBack() == true) {
+                        haptics.back()
+                    } else {
+                        closeAppDrawer()
+                    }
+                }
+            }
+            ControllerCommand.ACTION_Y -> {
+                if (!isRepeat) {
+                    setAppDrawerInlineSearchActive(!_appDrawerState.value.isInlineSearchActive)
+                }
+            }
+            ControllerCommand.TOGGLE_QUICK_PANEL -> {
+                if (!isRepeat) {
+                    closeAppDrawer(silent = true)
+                    setQuickPanelOpen(true)
+                }
+            }
+            ControllerCommand.TRIGGER_L2 -> {
+                closeAppDrawer(silent = true)
+                stepTopPageVisor(delta = -1)
+            }
+            ControllerCommand.TRIGGER_R2 -> {
+                closeAppDrawer(silent = true)
+                stepTopPageVisor(delta = 1)
+            }
+            ControllerCommand.LEFT_STICK_CLICK -> {
+                if (!isRepeat) {
+                    val handled = drawer?.onShortcutSlotAction(shortcutL3Action) == true
+                    if (!handled) haptics.boundaryThud()
+                }
+            }
+            ControllerCommand.RIGHT_STICK_CLICK -> {
+                if (!isRepeat) {
+                    val handled = drawer?.onShortcutSlotAction(shortcutR3Action) == true
+                    if (!handled) haptics.boundaryThud()
+                }
+            }
+            ControllerCommand.MOVE_UP,
+            ControllerCommand.MOVE_DOWN,
+            ControllerCommand.MOVE_LEFT,
+            ControllerCommand.MOVE_RIGHT,
+            ControllerCommand.CONFIRM -> {
+                drawer?.onDirectionOrConfirm(command, isRepeat)
+            }
+            ControllerCommand.PREV_HUB,
+            ControllerCommand.NEXT_HUB,
+            ControllerCommand.ACTION_X,
+            ControllerCommand.RIGHT_STICK_UP,
+            ControllerCommand.RIGHT_STICK_DOWN,
+            ControllerCommand.RIGHT_STICK_LEFT,
+            ControllerCommand.RIGHT_STICK_RIGHT -> {
+                drawer?.onSecondaryAction(command, isRepeat)
+            }
+            ControllerCommand.HOME -> Unit
+        }
+    }
+
+    private fun handleWhatsNewCommand(activeDigest: ReleaseSummaryDigest, command: ControllerCommand) {
+        if (_whatsNewLightboxIndex.value != null) {
+            when (command) {
+                ControllerCommand.PREV_HUB,
+                ControllerCommand.MOVE_LEFT,
+                ControllerCommand.RIGHT_STICK_LEFT -> stepWhatsNewLightbox(-1)
+                ControllerCommand.NEXT_HUB,
+                ControllerCommand.MOVE_RIGHT,
+                ControllerCommand.RIGHT_STICK_RIGHT -> stepWhatsNewLightbox(1)
+                ControllerCommand.BACK,
+                ControllerCommand.CONFIRM,
+                ControllerCommand.ACTION_X -> closeWhatsNewLightbox()
+                else -> Unit
+            }
             return
+        }
+        when (command) {
+            ControllerCommand.MOVE_UP,
+            ControllerCommand.RIGHT_STICK_UP -> _whatsNewCommandEvents.tryEmit(ControllerCommand.MOVE_UP)
+            ControllerCommand.MOVE_DOWN,
+            ControllerCommand.RIGHT_STICK_DOWN -> _whatsNewCommandEvents.tryEmit(ControllerCommand.MOVE_DOWN)
+            ControllerCommand.MOVE_LEFT,
+            ControllerCommand.RIGHT_STICK_LEFT -> _whatsNewCommandEvents.tryEmit(ControllerCommand.MOVE_LEFT)
+            ControllerCommand.MOVE_RIGHT,
+            ControllerCommand.RIGHT_STICK_RIGHT -> _whatsNewCommandEvents.tryEmit(ControllerCommand.MOVE_RIGHT)
+            ControllerCommand.PREV_HUB -> {
+                if (_whatsNewTab.value != WhatsNewTab.SUMMARY) {
+                    _whatsNewTab.value = WhatsNewTab.SUMMARY
+                    _whatsNewLightboxIndex.value = null
+                    haptics.tick()
+                } else {
+                    haptics.boundaryThud()
+                }
+            }
+            ControllerCommand.NEXT_HUB -> {
+                if (_whatsNewTab.value != WhatsNewTab.FULL) {
+                    _whatsNewTab.value = WhatsNewTab.FULL
+                    _whatsNewLightboxIndex.value = null
+                    haptics.tick()
+                } else {
+                    haptics.boundaryThud()
+                }
+            }
+            ControllerCommand.TRIGGER_L2 -> {
+                val maxIdx = maxHistoryChipIndex(activeDigest)
+                if (maxIdx > 0) {
+                    val next = _whatsNewHistoryIndex.value - 1
+                    if (next >= 0) {
+                        _whatsNewHistoryIndex.value = next
+                        _whatsNewLightboxIndex.value = null
+                        haptics.tick()
+                    } else {
+                        haptics.boundaryThud()
+                    }
+                } else {
+                    haptics.boundaryThud()
+                }
+            }
+            ControllerCommand.TRIGGER_R2 -> {
+                val maxIdx = maxHistoryChipIndex(activeDigest)
+                if (maxIdx > 0) {
+                    val next = _whatsNewHistoryIndex.value + 1
+                    if (next <= maxIdx) {
+                        _whatsNewHistoryIndex.value = next
+                        _whatsNewLightboxIndex.value = null
+                        haptics.tick()
+                    } else {
+                        haptics.boundaryThud()
+                    }
+                } else {
+                    haptics.boundaryThud()
+                }
+            }
+            ControllerCommand.ACTION_X -> _whatsNewCommandEvents.tryEmit(ControllerCommand.ACTION_X)
+            ControllerCommand.CONFIRM -> _whatsNewCommandEvents.tryEmit(ControllerCommand.CONFIRM)
+            ControllerCommand.BACK,
+            ControllerCommand.TOGGLE_QUICK_PANEL -> {
+                haptics.back()
+                dismissWhatsNew()
+            }
+            else -> Unit
+        }
+    }
+
+    private fun handleSearchOverlayCommand(command: ControllerCommand) {
+        when (command) {
+            ControllerCommand.BACK -> closeSearchOverlay()
+            ControllerCommand.HOME -> {
+                haptics.confirm()
+                requestHomeRestore("Home from Search")
+            }
+            ControllerCommand.MOVE_UP,
+            ControllerCommand.RIGHT_STICK_UP -> {
+                val cur = _searchOverlayFocusedIndex.value
+                val next = (cur - 1).coerceAtLeast(-1)
+                if (next == cur) haptics.boundaryThud() else haptics.tick()
+                _searchOverlayFocusedIndex.value = next
+            }
+            ControllerCommand.MOVE_DOWN,
+            ControllerCommand.RIGHT_STICK_DOWN -> {
+                val maxIdx = (visibleSearchResults.size - 1).coerceAtLeast(-1)
+                val cur = _searchOverlayFocusedIndex.value.coerceIn(-1, maxIdx)
+                val next = (cur + 1).coerceAtMost(maxIdx)
+                if (next == cur) haptics.boundaryThud() else haptics.tick()
+                _searchOverlayFocusedIndex.value = next
+            }
+            ControllerCommand.ACTION_Y -> {
+                haptics.confirm()
+                _searchKeyboardPulse.value += 1L
+            }
+            ControllerCommand.CONFIRM -> {
+                val idx = _searchOverlayFocusedIndex.value
+                if (idx == -1) {
+                    _searchKeyboardPulse.value += 1L
+                } else {
+                    val item = visibleSearchResults.getOrNull(idx)
+                    if (item != null) {
+                        activateSearchResult(item)
+                    } else {
+                        haptics.boundaryThud()
+                    }
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    private fun handleQuickPanelCommand(command: ControllerCommand, isRepeat: Boolean = false) {
+        when (command) {
+            ControllerCommand.TOGGLE_QUICK_PANEL,
+            ControllerCommand.BACK -> {
+                if (!isRepeat) setQuickPanelOpen(false)
+                return
+            }
+            ControllerCommand.SELECT -> {
+                if (!isRepeat) {
+                    setQuickPanelOpen(false)
+                    toggleAppDrawer()
+                }
+                return
+            }
+            ControllerCommand.TRIGGER_L2 -> {
+                setQuickPanelOpen(false)
+                stepTopPageVisor(delta = -1)
+                return
+            }
+            ControllerCommand.TRIGGER_R2 -> {
+                setQuickPanelOpen(false)
+                stepTopPageVisor(delta = 1)
+                return
+            }
+            else -> Unit
         }
 
         val rows = QuickSettingsGridModel.buildRows(_activeHub.value, hasDualScreen)
@@ -901,13 +1313,9 @@ class LauncherSessionCoordinator(
                             direction = command,
                             preferredColumn = quickPanelPreferredColumn
                         )
-                        if (next == index && hasDualScreen) {
-                            setLeftBladeTab(LeftBladeTab.PAGES)
-                        } else {
-                            quickPanelPreferredColumn = nextCol
-                            if (next == index) haptics.boundaryThud() else haptics.tick()
-                            _quickPanelFocusedIndex.value = next
-                        }
+                        quickPanelPreferredColumn = nextCol
+                        if (next == index) haptics.boundaryThud() else haptics.tick()
+                        _quickPanelFocusedIndex.value = next
                     }
                 }
             }
@@ -992,13 +1400,6 @@ class LauncherSessionCoordinator(
                     QuickSettingControl.MUTE_AUDIO -> systemBridge.toggleMediaMute()
                     QuickSettingControl.AUTO_BRIGHTNESS -> systemBridge.toggleAutoBrightness()
                     QuickSettingControl.HAPTICS -> _toggleHapticsRequests.tryEmit(Unit)
-                    QuickSettingControl.MENU_SOUNDS -> _toggleMenuSoundsRequests.tryEmit(Unit)
-                    QuickSettingControl.SWAP_SCREENS -> Unit
-                    QuickSettingControl.SEARCH_GAMES -> {
-                        setQuickPanelOpen(false)
-                        requestOpenSearch()
-                    }
-                    QuickSettingControl.APPS_FILTER -> requestToggleAppsFilter()
                     QuickSettingControl.ANDROID_SETTINGS -> {
                         setQuickPanelOpen(false)
                         systemBridge.openSystemSettings()
@@ -1058,36 +1459,7 @@ class LauncherSessionCoordinator(
         }
     }
 
-    private fun handlePagesBladeCommand(command: ControllerCommand) {
-        val lastIdx = LauncherHub.entries.lastIndex
-        val index = _leftBladePageFocusedIndex.value.coerceIn(0, lastIdx)
-        when (command) {
-            ControllerCommand.MOVE_UP,
-            ControllerCommand.RIGHT_STICK_UP -> {
-                val next = (index - 1).coerceAtLeast(0)
-                if (next == index) haptics.boundaryThud() else haptics.tick()
-                _leftBladePageFocusedIndex.value = next
-            }
-            ControllerCommand.MOVE_DOWN,
-            ControllerCommand.RIGHT_STICK_DOWN -> {
-                val next = (index + 1).coerceAtMost(lastIdx)
-                if (next == index) haptics.boundaryThud() else haptics.tick()
-                _leftBladePageFocusedIndex.value = next
-            }
-            ControllerCommand.CONFIRM -> {
-                val hub = LauncherHub.entries.getOrNull(index) ?: return
-                haptics.confirm()
-                selectHub(hub)
-            }
-            ControllerCommand.MOVE_RIGHT -> {
-                if (hasDualScreen) {
-                    setLeftBladeTab(LeftBladeTab.QUICK_SETTINGS)
-                } else {
-                    haptics.boundaryThud()
-                }
-            }
-            ControllerCommand.MOVE_LEFT -> haptics.boundaryThud()
-            else -> Unit
-        }
+    companion object {
+        const val TOUCH_VISOR_IDLE_CLOSE_MS: Long = 3_500L
     }
 }

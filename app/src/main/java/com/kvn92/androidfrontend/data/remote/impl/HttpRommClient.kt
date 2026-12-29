@@ -386,6 +386,45 @@ object RommJsonParser {
         val rawRating = metadatum?.doubleVal("average_rating") ?: obj.doubleVal("average_rating")
         val rating = normalizeRommRating(rawRating)
 
+        val igdbMeta = obj.obj("igdb_metadata")
+        val ssMeta = obj.obj("ss_metadata")
+        val rawMetacritic = metadatum?.doubleVal("metacritic")
+            ?: metadatum?.doubleVal("metacritic_rating")
+            ?: metadatum?.doubleVal("metacritic_score")
+            ?: obj.doubleVal("metacritic")
+            ?: obj.doubleVal("metacritic_rating")
+            ?: igdbMeta?.doubleVal("aggregated_rating")
+        val metacriticScore = normalizeMetacriticScore(rawMetacritic)
+
+        val rawScreenshot = (obj.arr("url_screenshots")
+            ?: obj.arr("path_screenshots")
+            ?: metadatum?.arr("screenshots")
+            ?: igdbMeta?.arr("screenshots")
+            ?: ssMeta?.arr("screenshots")).orEmpty()
+            .firstNotNullOfOrNull { item ->
+                when (item) {
+                    is String -> item.trim().takeIf { it.isNotEmpty() }
+                    is Map<*, *> -> (item["url"] as? String ?: item["path"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
+                    else -> null
+                }
+            }
+            ?: obj.str("url_screenshot")
+            ?: obj.str("path_screenshot")
+        val screenshotUrl = resolveAssetUrl(baseUrl, rawScreenshot)
+
+        val rawVideo = obj.str("url_video")
+            ?: obj.str("path_video")
+            ?: obj.str("video_url")
+            ?: metadatum?.str("video_url")
+            ?: ssMeta?.str("video_url")
+        val videoPreviewUrl = resolveAssetUrl(baseUrl, rawVideo)
+
+        val rawFanart = obj.str("url_fanart")
+            ?: obj.str("path_fanart")
+            ?: obj.str("url_hero")
+            ?: obj.str("path_hero")
+        val heroArtUrl = resolveAssetUrl(baseUrl, rawFanart) ?: largeCoverUrl
+
         val multi = obj.boolVal("multi") ?: false
         val gameItem = GameItem(
             id = "romm_$romId",
@@ -393,14 +432,17 @@ object RommJsonParser {
             title = title,
             romUri = buildCloudRomUri(romId, fileName),
             boxArtUrl = boxCoverUrl,
-            heroArtUrl = largeCoverUrl,
+            heroArtUrl = heroArtUrl,
+            screenshotUrl = screenshotUrl,
+            videoPreviewUrl = videoPreviewUrl,
             description = summary.ifBlank { "Hosted on RomM • $fileName" },
             releaseYear = releaseYear,
             developer = developer,
             publisher = publisher,
             genre = genre,
             players = players,
-            rating = rating
+            rating = rating,
+            metacriticScore = metacriticScore
         )
         return RommRomRecord(
             romId = romId,
@@ -415,6 +457,12 @@ object RommJsonParser {
         val outOfFive = if (rawRating > 5.0) (rawRating / 20.0) else rawRating
         return (kotlin.math.round(outOfFive.coerceIn(0.0, 5.0) * 10.0) / 10.0).toFloat()
             .takeIf { it > 0f }
+    }
+
+    fun normalizeMetacriticScore(rawScore: Double?): Int? {
+        if (rawScore == null || !rawScore.isFinite() || rawScore <= 0.0) return null
+        val scaled = if (rawScore <= 10.0) rawScore * 10.0 else rawScore
+        return kotlin.math.round(scaled).toInt().coerceIn(1, 100)
     }
 }
 
@@ -1156,8 +1204,9 @@ class HttpRommClient(
             guideBookmarkPage = if (preserveStatsFromPrevious) previousCloud?.guideBookmarkPage ?: 0 else 0,
             notes = if (preserveStatsFromPrevious) previousCloud?.notes.orEmpty() else "",
             clearLogoUrl = previousCloud?.clearLogoUrl,
-            screenshotUrl = previousCloud?.screenshotUrl,
+            screenshotUrl = remoteGame.screenshotUrl ?: previousCloud?.screenshotUrl,
             videoUriOverride = previousCloud?.videoUriOverride,
+            videoPreviewUrl = remoteGame.videoPreviewUrl ?: previousCloud?.videoPreviewUrl,
             storageSource = com.kvn92.androidfrontend.data.model.GameStorageSource.CLOUD,
             isStorageOffline = false,
             romMd5Hash = null,
@@ -1166,6 +1215,7 @@ class HttpRommClient(
             genre = remoteGame.genre ?: previousCloud?.genre,
             players = remoteGame.players ?: previousCloud?.players,
             rating = remoteGame.rating ?: previousCloud?.rating,
+            metacriticScore = remoteGame.metacriticScore ?: previousCloud?.metacriticScore,
             playStatus = if (preserveStatsFromPrevious) {
                 previousCloud?.playStatus ?: com.kvn92.androidfrontend.data.model.GamePlayStatus.NONE.name
             } else {

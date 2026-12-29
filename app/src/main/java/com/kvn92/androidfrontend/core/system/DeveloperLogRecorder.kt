@@ -1,5 +1,7 @@
 package com.kvn92.androidfrontend.core.system
 
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.Context
 import android.os.Build
 import android.os.Environment
@@ -10,10 +12,12 @@ import com.kvn92.androidfrontend.core.json.SimpleJson
 import com.kvn92.androidfrontend.core.json.arr
 import com.kvn92.androidfrontend.core.json.longVal
 import com.kvn92.androidfrontend.core.json.str
+import com.kvn92.androidfrontend.data.model.DeveloperBreadcrumb
 import com.kvn92.androidfrontend.data.model.DeveloperLogEntry
 import com.kvn92.androidfrontend.data.model.DeveloperLogFormatter
 import com.kvn92.androidfrontend.data.model.DeveloperLogSanitizer
 import com.kvn92.androidfrontend.data.model.DeveloperLogSeverity
+import com.kvn92.androidfrontend.data.model.PerformanceTelemetrySnapshot
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -43,6 +47,12 @@ class DeveloperLogRecorder(
     private val storageManager: AppStorageManager,
     private val contextSummaryProvider: () -> String = { "" }
 ) {
+    @Volatile
+    private var breadcrumbsProvider: () -> List<DeveloperBreadcrumb> = { emptyList() }
+
+    fun setBreadcrumbsProvider(provider: () -> List<DeveloperBreadcrumb>) {
+        breadcrumbsProvider = provider
+    }
     private val appContext = context.applicationContext
     private val privateLogsDir = File(appContext.filesDir, AppStorageLayout.SUBDIR_LOGS).apply { mkdirs() }
     private val privateJsonFile = File(privateLogsDir, PRIVATE_JSON_FILE_NAME)
@@ -90,10 +100,14 @@ class DeveloperLogRecorder(
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
             runCatching {
                 val contextInfo = runCatching { contextSummaryProvider() }.getOrDefault("")
+                val recentBreadcrumbs = runCatching { breadcrumbsProvider() }.getOrDefault(emptyList())
                 val details = buildString {
-                    appendLine("Thread: ${thread.name}")
+                    appendLine("thread=${thread.name} tid=${thread.id} state=${thread.state}")
                     if (contextInfo.isNotBlank()) {
-                        appendLine("Context: $contextInfo")
+                        appendLine("context=$contextInfo")
+                    }
+                    if (recentBreadcrumbs.isNotEmpty()) {
+                        appendLine(DeveloperLogFormatter.formatBreadcrumbs(recentBreadcrumbs))
                     }
                     appendLine()
                     append(throwable.stackTraceToString())
@@ -147,6 +161,91 @@ class DeveloperLogRecorder(
         )
     }
 
+    fun recordInfo(
+        source: String,
+        summary: String,
+        details: String? = null
+    ) {
+        recordInternal(
+            severity = DeveloperLogSeverity.INFO,
+            source = source,
+            summary = summary,
+            throwable = null,
+            extraDetails = details
+        )
+    }
+
+    /**
+     * Imports Android 11+ (API 30+) historical OS process exits (`LOW_MEMORY`, `CRASH_NATIVE`,
+     * `ANR`, `EXCESSIVE_RESOURCE_USAGE`) that terminated the previous app process outside Java.
+     */
+    fun importHistoricalProcessExitReasons() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        writerScope.launch {
+            runCatching {
+                val am = appContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return@runCatching
+                val markerFile = File(privateLogsDir, LAST_EXIT_TS_FILE_NAME)
+                val lastImportedTs = runCatching { markerFile.readText().trim().toLongOrNull() ?: 0L }.getOrDefault(0L)
+                val exits = am.getHistoricalProcessExitReasons(appContext.packageName, 0, 8)
+                var newestTs = lastImportedTs
+                for (exit in exits.sortedBy { it.timestamp }) {
+                    if (exit.timestamp <= lastImportedTs) continue
+                    if (exit.timestamp > newestTs) newestTs = exit.timestamp
+                    val reason = exit.reason
+                    val isDiagnosticExit = reason == ApplicationExitInfo.REASON_CRASH_NATIVE ||
+                        reason == ApplicationExitInfo.REASON_ANR ||
+                        reason == ApplicationExitInfo.REASON_LOW_MEMORY ||
+                        reason == ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE ||
+                        reason == ApplicationExitInfo.REASON_CRASH
+                    if (!isDiagnosticExit) continue
+                    val reasonLabel = when (reason) {
+                        ApplicationExitInfo.REASON_CRASH_NATIVE -> "REASON_CRASH_NATIVE"
+                        ApplicationExitInfo.REASON_ANR -> "REASON_ANR"
+                        ApplicationExitInfo.REASON_LOW_MEMORY -> "REASON_LOW_MEMORY"
+                        ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "REASON_EXCESSIVE_RESOURCE_USAGE"
+                        ApplicationExitInfo.REASON_CRASH -> "REASON_CRASH"
+                        else -> "REASON_$reason"
+                    }
+                    val severity = if (reason == ApplicationExitInfo.REASON_CRASH_NATIVE ||
+                        reason == ApplicationExitInfo.REASON_LOW_MEMORY ||
+                        reason == ApplicationExitInfo.REASON_CRASH
+                    ) {
+                        DeveloperLogSeverity.CRASH
+                    } else {
+                        DeveloperLogSeverity.ERROR
+                    }
+                    val summary = "OS_EXIT $reasonLabel status=${exit.status} pss=${exit.pss}KB rss=${exit.rss}KB"
+                    val details = buildString {
+                        appendLine("reason=$reasonLabel($reason) status=${exit.status} importance=${exit.importance}")
+                        appendLine("pid=${exit.pid} process=${exit.processName} exitEpochMs=${exit.timestamp}")
+                        appendLine("pssKb=${exit.pss} rssKb=${exit.rss}")
+                        if (!exit.description.isNullOrBlank()) {
+                            appendLine("description=${exit.description}")
+                        }
+                        val traceText = runCatching {
+                            exit.traceInputStream?.bufferedReader()?.use { it.readText().take(4_000) }
+                        }.getOrNull()
+                        if (!traceText.isNullOrBlank()) {
+                            appendLine()
+                            appendLine("trace:")
+                            append(traceText)
+                        }
+                    }.trimEnd()
+                    recordInternal(
+                        severity = severity,
+                        source = "ProcessExit",
+                        summary = summary,
+                        throwable = null,
+                        extraDetails = details
+                    )
+                }
+                if (newestTs > lastImportedTs) {
+                    runCatching { markerFile.writeText(newestTs.toString()) }
+                }
+            }
+        }
+    }
+
     suspend fun exportToPublicFolder(): Result<String> = withContext(ioDispatcher) {
         runCatching {
             val snapshot = synchronized(lock) { _entries.value }
@@ -158,6 +257,43 @@ class DeveloperLogRecorder(
             )
             outFile.writeText(text, Charsets.UTF_8)
             "${displayPathFor(targetDir)}/$PUBLIC_LOG_FILE_NAME"
+        }
+    }
+
+    suspend fun exportFullDiagnosticBundle(
+        activeFlagsSummary: String,
+        preferencesSummary: String,
+        breadcrumbs: List<DeveloperBreadcrumb>,
+        performanceSnapshot: PerformanceTelemetrySnapshot
+    ): Result<String> = withContext(ioDispatcher) {
+        runCatching {
+            val snapshot = synchronized(lock) { _entries.value }
+            val targetDir = resolveExportDir()
+            val stamp = synchronized(DATE_FORMAT_LOCK) {
+                CRASH_FILE_FORMAT.format(Date(System.currentTimeMillis()))
+            }
+            val fileName = com.kvn92.androidfrontend.data.model.ArcDsBrand.diagnosticReportFileName(stamp)
+            val outFile = File(targetDir, fileName)
+            val displayDir = displayPathFor(targetDir)
+            val bundleText = DeveloperLogFormatter.formatFullDiagnosticBundle(
+                appVersion = appVersionLabel,
+                deviceInfo = deviceLabel,
+                logPathDisplay = displayDir,
+                activeFlagsSummary = activeFlagsSummary,
+                preferencesSummary = preferencesSummary,
+                breadcrumbs = breadcrumbs,
+                performanceSnapshot = performanceSnapshot,
+                entries = snapshot
+            )
+            outFile.writeText(bundleText, Charsets.UTF_8)
+            // Also refresh standard rolling log files alongside the bundle.
+            runCatching {
+                File(targetDir, PUBLIC_LOG_FILE_NAME).writeText(
+                    DeveloperLogFormatter.formatAllForClipboard(snapshot, displayDir, performanceSnapshot),
+                    Charsets.UTF_8
+                )
+            }
+            "$displayDir/$fileName"
         }
     }
 
@@ -327,9 +463,10 @@ class DeveloperLogRecorder(
     companion object {
         private const val PRIVATE_JSON_FILE_NAME = "developer_issues.json"
         private const val PUBLIC_LOG_FILE_NAME = "console_frontend_issues.log"
-        private const val MAX_ENTRIES = 100
-        private const val MAX_DETAILS_CHARS = 16_000
-        private const val DEDUPE_WINDOW_MS = 2_000L
+        private const val LAST_EXIT_TS_FILE_NAME = "last_imported_exit_ts.txt"
+        const val MAX_ENTRIES = 250
+        private const val MAX_DETAILS_CHARS = 18_000
+        private const val DEDUPE_WINDOW_MS = 1_200L
         private val DATE_FORMAT_LOCK = Any()
         private val DISPLAY_TIME_FORMAT = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
         private val CRASH_FILE_FORMAT = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)

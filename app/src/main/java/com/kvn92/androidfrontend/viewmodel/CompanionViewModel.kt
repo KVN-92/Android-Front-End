@@ -145,9 +145,10 @@ class CompanionViewModel(
 
     private val foregroundFlow = combine(
         coordinator.isLauncherInForeground,
-        coordinator.isQuickPanelOpen
-    ) { inForeground, quickOpen ->
-        inForeground to quickOpen
+        coordinator.isQuickPanelOpen,
+        coordinator.appDrawerState
+    ) { inForeground, quickOpen, drawerState ->
+        Triple(inForeground, quickOpen, drawerState.isOpen)
     }
 
     private val searchFlow = combine(
@@ -183,14 +184,15 @@ class CompanionViewModel(
         _activeGameRaState,
         _recentGamesByConsole,
         foregroundFlow
-    ) { tab, timer, raSlice, recentByConsole, fgPair ->
+    ) { tab, timer, raSlice, recentByConsole, fgTriple ->
         InteractiveSlice(
             tab = tab,
             timer = timer,
             ra = raSlice,
             recentByConsole = recentByConsole,
-            isLauncherInForeground = fgPair.first,
-            isQuickPanelOpen = fgPair.second
+            isLauncherInForeground = fgTriple.first,
+            isQuickPanelOpen = fgTriple.second,
+            isAppDrawerOpen = fgTriple.third
         )
     }
 
@@ -218,7 +220,8 @@ class CompanionViewModel(
             dimMode = sleep.dimMode,
             isManuallySleeping = manualSleep,
             awakeOverrideForSession = awakeOverride,
-            autoSleepTimedOut = sleep.autoSleepTimedOut
+            autoSleepTimedOut = sleep.autoSleepTimedOut,
+            isAppDrawerOpen = interactive.isAppDrawerOpen
         )
 
         val resolvedRaGameId = interactive.ra.resolvedRaGameId ?: session?.raGameId
@@ -693,6 +696,7 @@ class CompanionViewModel(
         val ra: ActiveGameRaSlice,
         val recentByConsole: Map<String, List<GameItem>>,
         val isLauncherInForeground: Boolean,
-        val isQuickPanelOpen: Boolean
+        val isQuickPanelOpen: Boolean,
+        val isAppDrawerOpen: Boolean
     )
 }

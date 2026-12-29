@@ -137,6 +137,9 @@ class ControllerInputRouter(
     @Volatile
     var keyboardActive: Boolean = false
 
+    @Volatile
+    var onInputTrace: ((keyLabel: String, action: String, latencyMs: Float) -> Unit)? = null
+
     private var activeLeftStickDirection: ControllerCommand? = null
     private var leftStickRepeatJob: Job? = null
 
@@ -175,16 +178,25 @@ class ControllerInputRouter(
             return false
         }
 
+        val trace = onInputTrace
+        val t0 = if (trace != null) System.nanoTime() else 0L
         val command = mapKeyCodeToCommand(event.keyCode, swapFaceButtons = swapFaceButtons) ?: return false
         val isRelease = event.action == KeyEvent.ACTION_UP || (event.flags and KeyEvent.FLAG_CANCELED) != 0
         val isDown = event.action == KeyEvent.ACTION_DOWN
-        return handleKeyCommand(
+        val handled = handleKeyCommand(
             command = command,
             isDown = isDown,
             isRelease = isRelease,
             repeatCount = event.repeatCount,
             scope = scope
         )
+        if (trace != null && isDown) {
+            val latencyMs = (System.nanoTime() - t0) / 1_000_000f
+            val keyName = KeyEvent.keyCodeToString(event.keyCode).removePrefix("KEYCODE_")
+            val actionTag = if (event.repeatCount > 0) "KEY_REPEAT(${command.name})" else "KEY_DOWN(${command.name})"
+            trace(keyName, actionTag, latencyMs)
+        }
+        return handled
     }
 
     internal fun handleKeyCommand(
@@ -566,6 +578,8 @@ class ControllerInputRouter(
         source: InputSource,
         isRepeat: Boolean = false
     ) {
+        val trace = onInputTrace
+        val t0 = if (trace != null && source != InputSource.HARDWARE_KEY) System.nanoTime() else 0L
         pulseControllerActivity()
         _events.tryEmit(
             RoutedInputEvent(
@@ -575,6 +589,11 @@ class ControllerInputRouter(
                 isRepeat = isRepeat
             )
         )
+        if (trace != null && source != InputSource.HARDWARE_KEY) {
+            val latencyMs = (System.nanoTime() - t0) / 1_000_000f
+            val actionTag = if (isRepeat) "${source.name}_REPEAT" else source.name
+            trace(command.name, actionTag, latencyMs)
+        }
     }
 
     private fun ControllerCommand.isDirectional(): Boolean =

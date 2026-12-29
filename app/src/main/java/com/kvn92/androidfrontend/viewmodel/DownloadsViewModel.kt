@@ -292,6 +292,42 @@ class DownloadsViewModel(
         }
     }
 
+    override fun onShortcutSlotAction(action: com.kvn92.androidfrontend.data.model.ShortcutSlotAction): Boolean {
+        if (action != com.kvn92.androidfrontend.data.model.ShortcutSlotAction.SMART_CONTEXT) {
+            return false
+        }
+        runActiveTabPrimaryAction()
+        return true
+    }
+
+    fun runActiveTabPrimaryAction() {
+        val state = _uiState.value
+        when (state.selectedCategory) {
+            DownloadsCategory.QUEUE -> when {
+                state.queueItems.isEmpty() -> {
+                    haptics.confirm()
+                    openRomm()
+                }
+                state.completedCount > 0 -> clearFinished()
+                state.activeCount > 0 -> pauseAll()
+                state.pausedCount > 0 -> resumeAll()
+                else -> haptics.boundaryThud()
+            }
+            DownloadsCategory.UPDATES -> {
+                haptics.confirm()
+                triggerAppUpdate()
+            }
+            DownloadsCategory.ARTWORK -> {
+                haptics.confirm()
+                if (state.artworkQueueState.isRunning) {
+                    cancelArtworkQueue()
+                } else {
+                    startArtworkScrape(ScrapeQueueMode.MISSING_ONLY)
+                }
+            }
+        }
+    }
+
     override fun onSecondaryAction(command: ControllerCommand) {
         val state = _uiState.value
         when (command) {
@@ -309,32 +345,6 @@ class DownloadsViewModel(
                     }
                 } else {
                     haptics.boundaryThud()
-                }
-            }
-            ControllerCommand.ACTION_Y -> {
-                when (state.selectedCategory) {
-                    DownloadsCategory.QUEUE -> when {
-                        state.queueItems.isEmpty() -> {
-                            haptics.confirm()
-                            openRomm()
-                        }
-                        state.completedCount > 0 -> clearFinished()
-                        state.activeCount > 0 -> pauseAll()
-                        state.pausedCount > 0 -> resumeAll()
-                        else -> haptics.boundaryThud()
-                    }
-                    DownloadsCategory.UPDATES -> {
-                        haptics.confirm()
-                        triggerAppUpdate()
-                    }
-                    DownloadsCategory.ARTWORK -> {
-                        haptics.confirm()
-                        if (state.artworkQueueState.isRunning) {
-                            cancelArtworkQueue()
-                        } else {
-                            startArtworkScrape(ScrapeQueueMode.MISSING_ONLY)
-                        }
-                    }
                 }
             }
             ControllerCommand.RIGHT_STICK_UP -> onDirectionOrConfirm(ControllerCommand.MOVE_UP)

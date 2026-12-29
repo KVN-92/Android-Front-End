@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Upper rounded display frame -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M34,30 L74,30 C77.31,30 80,32.69 80,36 L80,47 C80,50.31 77.31,53 74,53 L34,53 C30.69,53 28,50.31 28,47 L28,36 C28,32.69 30.69,30 34,30 Z"
+        android:strokeWidth="3.6"
+        android:strokeColor="#FFFFFF" />
+    <!-- Subtle inner prism slash on upper display -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillAlpha="0.35"
+        android:pathData="M35,34 L59,34 L46,49 L35,49 C33.34,49 32,47.66 32,46 L32,37 C32,35.34 33.34,34 35,34 Z" />
+    <!-- Lower clamshell display deck -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M32,57 L76,57 C79.31,57 82,59.69 82,63 L82,73 C82,76.31 79.31,79 76,79 L32,79 C28.69,79 26,76.31 26,73 L26,63 C26,59.69 28.69,57 32,57 Z"
+        android:strokeWidth="3.6"
+        android:strokeColor="#FFFFFF" />
+    <!-- Inner hinge beam accent -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M43,54.2 L65,54.2 C65.7,54.2 66.2,54.7 66.2,55.2 C66.2,55.7 65.7,56.2 65,56.2 L43,56.2 C42.3,56.2 41.8,55.7 41.8,55.2 C41.8,54.7 42.3,54.2 43,54.2 Z" />
+</vector>

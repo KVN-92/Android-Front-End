@@ -66,6 +66,7 @@ import com.kvn92.androidfrontend.data.model.LocalArtSlot
 import com.kvn92.androidfrontend.data.model.PreferredAppScreen
 import com.kvn92.androidfrontend.data.model.RaHashVerificationStatus
 import com.kvn92.androidfrontend.data.model.RomRaVerificationResult
+import com.kvn92.androidfrontend.data.model.ShortcutSlotAction
 import com.kvn92.androidfrontend.data.model.SmartCollectionType
 import com.kvn92.androidfrontend.data.model.buildGameQuickDrawerRows
 import com.kvn92.androidfrontend.data.remote.impl.BuiltInConsoleCatalog
@@ -160,7 +161,9 @@ data class LibraryUiState(
     val runningEmulatorSwitchPrompt: RunningEmulatorSwitchPromptState? = null,
     val runningGameIds: Set<String> = emptySet(),
     val previewCoverUrlsByDeckId: Map<String, List<String>> = emptyMap(),
-    val runningEmulatorForMenuName: String? = null
+    val runningEmulatorForMenuName: String? = null,
+    val showQuickSortFilterDialog: Boolean = false,
+    val quickSortFilterFocusIndex: Int = 0
 ) {
     val isInDetailView: Boolean
         get() = selectedConsole != null || selectedSmartCollection != null || selectedCustomCollection != null
@@ -570,6 +573,98 @@ class LibraryViewModel(
         publishCurrentFocus()
     }
 
+    override fun hasActiveLocalModal(): Boolean {
+        val state = _uiState.value
+        return state.runningEmulatorSwitchPrompt != null ||
+            state.nonRaLaunchWarning != null ||
+            state.launchError != null ||
+            state.activeTextEditField != null ||
+            state.manageCollectionTarget != null ||
+            state.showCreateCollectionDialog ||
+            state.discPickerGame != null ||
+            state.actionMenuGame != null ||
+            state.showQuickSortFilterDialog
+    }
+
+    override fun canScrollDescription(): Boolean {
+        val state = _uiState.value
+        return state.isInDetailView &&
+            !hasActiveLocalModal() &&
+            !state.alphabetBar.isFocused &&
+            state.gamesInConsole.getOrNull(state.focusedIndex) != null
+    }
+
+    override fun onShortcutSlotAction(action: ShortcutSlotAction): Boolean {
+        val state = _uiState.value
+        if (hasActiveLocalModal()) return false
+        return when (action) {
+            ShortcutSlotAction.SMART_CONTEXT -> {
+                if (state.isInDetailView) {
+                    openQuickSortFilterDialog()
+                } else {
+                    surpriseMe()
+                }
+                true
+            }
+            ShortcutSlotAction.BATCH_MULTI_SELECT -> {
+                if (state.isInDetailView) {
+                    toggleBatchMode()
+                } else {
+                    val count = state.deckItems.size
+                    if (count > 0) moveToDeckItem(count - 1, count) else haptics.boundaryThud()
+                }
+                true
+            }
+            ShortcutSlotAction.SURPRISE_ME -> {
+                surpriseMe()
+                true
+            }
+            ShortcutSlotAction.SORT_AND_FILTER -> {
+                if (state.isInDetailView) {
+                    openQuickSortFilterDialog()
+                } else {
+                    haptics.boundaryThud()
+                }
+                true
+            }
+            ShortcutSlotAction.TOGGLE_FAVORITES_FILTER -> {
+                if (state.isInDetailView) {
+                    val next = if (state.filterOption == LibraryFilterOption.FAVORITES) {
+                        LibraryFilterOption.ALL
+                    } else {
+                        LibraryFilterOption.FAVORITES
+                    }
+                    setFilterOption(next)
+                } else {
+                    openSmartCollection(SmartCollectionType.ALL_FAVORITES)
+                }
+                true
+            }
+            ShortcutSlotAction.JUMP_TOP_OR_BOTTOM -> {
+                if (state.isInDetailView) {
+                    val total = state.gamesInConsole.size + state.collectionApps.size
+                    if (total > 0) {
+                        val target = if (state.focusedIndex >= total - 1) 0 else total - 1
+                        jumpTo(target, total)
+                    } else {
+                        haptics.boundaryThud()
+                    }
+                } else {
+                    val count = state.deckItems.size
+                    if (count > 0) {
+                        val target = if (state.focusedIndex >= count - 1) 0 else count - 1
+                        moveToDeckItem(target, count)
+                    } else {
+                        haptics.boundaryThud()
+                    }
+                }
+                true
+            }
+            ShortcutSlotAction.GLOBAL_SEARCH,
+            ShortcutSlotAction.DISABLED -> false
+        }
+    }
+
     override fun onBack(): Boolean {
         val state = _uiState.value
         if (state.runningEmulatorSwitchPrompt != null) {
@@ -598,6 +693,10 @@ class LibraryViewModel(
         }
         if (state.discPickerGame != null) {
             dismissDiscPicker()
+            return true
+        }
+        if (state.showQuickSortFilterDialog) {
+            dismissQuickSortFilterDialog()
             return true
         }
         if (state.actionMenuGame != null) {
@@ -659,6 +758,10 @@ class LibraryViewModel(
             handleDiscPickerCommand(command, discGame, state)
             return
         }
+        if (state.showQuickSortFilterDialog) {
+            handleQuickSortFilterCommand(command, state)
+            return
+        }
         val menuGame = state.actionMenuGame
         if (menuGame != null) {
             handleGameDrawerCommand(command, menuGame, state)
@@ -692,84 +795,54 @@ class LibraryViewModel(
             return
         }
 
-        val isSingleScreen = dualScreenEngine.state.value.activeMode == ActiveScreenMode.SINGLE_LANDSCAPE
         val idx = state.focusedIndex
-        if (isSingleScreen) {
-            val handoff = pendingTouchScrollVisibleIndex
-            val isMoveCmd = command == ControllerCommand.MOVE_UP ||
-                command == ControllerCommand.MOVE_DOWN ||
-                command == ControllerCommand.MOVE_LEFT ||
-                command == ControllerCommand.MOVE_RIGHT
-            if (isMoveCmd && handoff != null) {
-                pendingTouchScrollVisibleIndex = null
-                val target = SingleScreenListLogic.resolveFirstVisibleHandoffIndex(
-                    firstVisibleIndex = handoff,
-                    currentFocusedIndex = idx,
-                    totalCount = totalCount
-                )
-                moveTo(target, totalCount)
-                if (command != ControllerCommand.MOVE_RIGHT) {
-                    return
-                }
-            }
+        val handoff = pendingTouchScrollVisibleIndex
+        val isMoveCmd = command == ControllerCommand.MOVE_UP ||
+            command == ControllerCommand.MOVE_DOWN ||
+            command == ControllerCommand.MOVE_LEFT ||
+            command == ControllerCommand.MOVE_RIGHT
+        if (isMoveCmd && handoff != null) {
             pendingTouchScrollVisibleIndex = null
-            when (command) {
-                ControllerCommand.MOVE_UP -> {
-                    val target = SingleScreenListLogic.stepSingleColumnFocus(
-                        currentIndex = idx,
-                        totalCount = totalCount,
-                        delta = -1,
-                        allowWrap = !isRepeat
-                    )
-                    if (target == idx) haptics.boundaryThud() else moveTo(target, totalCount)
-                }
-                ControllerCommand.MOVE_DOWN -> {
-                    val target = SingleScreenListLogic.stepSingleColumnFocus(
-                        currentIndex = idx,
-                        totalCount = totalCount,
-                        delta = +1,
-                        allowWrap = !isRepeat
-                    )
-                    if (target == idx) haptics.boundaryThud() else moveTo(target, totalCount)
-                }
-                ControllerCommand.MOVE_LEFT -> Unit
-                ControllerCommand.MOVE_RIGHT -> {
-                    val currentAlphaBar = _uiState.value.alphabetBar
-                    if (currentAlphaBar.showLetters) {
-                        setAlphabetBarFocused(true)
-                        haptics.confirm()
-                    } else {
-                        haptics.boundaryThud()
-                    }
-                }
-                ControllerCommand.CONFIRM -> {
-                    if (idx < state.gamesInConsole.size) {
-                        val game = state.gamesInConsole[idx]
-                        if (state.isBatchMode) toggleBatchSelection(game.id) else activateGame(game)
-                    } else {
-                        val app = state.collectionApps.getOrNull(idx - state.gamesInConsole.size) ?: return
-                        launchAndroidApp(app.shortcut.packageName, app.shortcut.activityName)
-                    }
-                }
-                else -> Unit
+            val target = SingleScreenListLogic.resolveFirstVisibleHandoffIndex(
+                firstVisibleIndex = handoff,
+                currentFocusedIndex = idx,
+                totalCount = totalCount
+            )
+            moveTo(target, totalCount)
+            if (command != ControllerCommand.MOVE_RIGHT) {
+                return
             }
-            return
         }
-
-        val cols = GamesGridLayoutMath.COLUMNS
+        pendingTouchScrollVisibleIndex = null
         when (command) {
-            ControllerCommand.MOVE_LEFT -> moveTo(idx - 1, totalCount)
+            ControllerCommand.MOVE_UP -> {
+                val target = SingleScreenListLogic.stepSingleColumnFocus(
+                    currentIndex = idx,
+                    totalCount = totalCount,
+                    delta = -1,
+                    allowWrap = !isRepeat
+                )
+                if (target == idx) haptics.boundaryThud() else moveTo(target, totalCount)
+            }
+            ControllerCommand.MOVE_DOWN -> {
+                val target = SingleScreenListLogic.stepSingleColumnFocus(
+                    currentIndex = idx,
+                    totalCount = totalCount,
+                    delta = +1,
+                    allowWrap = !isRepeat
+                )
+                if (target == idx) haptics.boundaryThud() else moveTo(target, totalCount)
+            }
+            ControllerCommand.MOVE_LEFT -> Unit
             ControllerCommand.MOVE_RIGHT -> {
-                val inRightmostSlot = (idx % cols == cols - 1) || (idx == totalCount - 1)
-                if (inRightmostSlot && state.alphabetBar.showLetters) {
+                val currentAlphaBar = _uiState.value.alphabetBar
+                if (currentAlphaBar.showLetters) {
                     setAlphabetBarFocused(true)
-                    haptics.tick()
+                    haptics.confirm()
                 } else {
-                    moveTo(idx + 1, totalCount)
+                    haptics.boundaryThud()
                 }
             }
-            ControllerCommand.MOVE_UP -> moveTo(idx - cols, totalCount)
-            ControllerCommand.MOVE_DOWN -> moveTo(idx + cols, totalCount)
             ControllerCommand.CONFIRM -> {
                 if (idx < state.gamesInConsole.size) {
                     val game = state.gamesInConsole[idx]
@@ -1325,6 +1398,20 @@ class LibraryViewModel(
         if (state.discPickerGame != null) {
             return
         }
+        if (state.showQuickSortFilterDialog) {
+            when (command) {
+                ControllerCommand.RIGHT_STICK_UP -> handleQuickSortFilterCommand(ControllerCommand.MOVE_UP, state)
+                ControllerCommand.RIGHT_STICK_DOWN -> handleQuickSortFilterCommand(ControllerCommand.MOVE_DOWN, state)
+                ControllerCommand.RIGHT_STICK_LEFT -> handleQuickSortFilterCommand(ControllerCommand.MOVE_LEFT, state)
+                ControllerCommand.RIGHT_STICK_RIGHT -> handleQuickSortFilterCommand(ControllerCommand.MOVE_RIGHT, state)
+                ControllerCommand.ACTION_Y -> {
+                    dismissQuickSortFilterDialog()
+                    coordinator.requestOpenSearch()
+                }
+                else -> Unit
+            }
+            return
+        }
         if (state.actionMenuGame != null) {
             when (command) {
                 ControllerCommand.PREV_HUB -> selectGameDrawerTab(ActionDrawerTab.QUICK)
@@ -1339,24 +1426,13 @@ class LibraryViewModel(
         }
 
         when (command) {
-            ControllerCommand.LEFT_STICK_CLICK -> {
-                coordinator.requestOpenSearch()
-            }
-            ControllerCommand.RIGHT_STICK_CLICK -> {
-                if (state.isInDetailView) {
-                    toggleBatchMode()
-                } else {
-                    val count = state.deckItems.size
-                    if (count > 0) moveToDeckItem(count - 1, count) else haptics.boundaryThud()
-                }
-            }
             ControllerCommand.RIGHT_STICK_UP -> onDirectionOrConfirm(ControllerCommand.MOVE_UP, isRepeat)
             ControllerCommand.RIGHT_STICK_DOWN -> onDirectionOrConfirm(ControllerCommand.MOVE_DOWN, isRepeat)
             ControllerCommand.RIGHT_STICK_LEFT -> onDirectionOrConfirm(ControllerCommand.MOVE_LEFT, isRepeat)
             ControllerCommand.RIGHT_STICK_RIGHT -> onDirectionOrConfirm(ControllerCommand.MOVE_RIGHT, isRepeat)
             ControllerCommand.PREV_HUB -> {
                 if (state.isInDetailView) {
-                    cycleSort()
+                    handleDetailTrigger(state, forward = false)
                 } else if (state.deckItems.size > 1) {
                     val target = com.kvn92.androidfrontend.ui.components.VerticalCarouselMath.stepIndex(
                         currentIndex = state.focusedIndex,
@@ -1370,7 +1446,7 @@ class LibraryViewModel(
             }
             ControllerCommand.NEXT_HUB -> {
                 if (state.isInDetailView) {
-                    cycleFilter()
+                    handleDetailTrigger(state, forward = true)
                 } else if (state.deckItems.size > 1) {
                     val target = com.kvn92.androidfrontend.ui.components.VerticalCarouselMath.stepIndex(
                         currentIndex = state.focusedIndex,
@@ -1380,23 +1456,6 @@ class LibraryViewModel(
                     moveToDeckItem(target, state.deckItems.size)
                 } else {
                     haptics.boundaryThud()
-                }
-            }
-            ControllerCommand.TRIGGER_L2 -> {
-                if (state.isInDetailView) {
-                    handleDetailTrigger(state, forward = false)
-                } else if (state.deckItems.isNotEmpty()) {
-                    val target = (state.focusedIndex - ConsoleDecksLayoutMath.ITEMS_PER_PAGE).coerceAtLeast(0)
-                    moveToDeckItem(target, state.deckItems.size)
-                }
-            }
-            ControllerCommand.TRIGGER_R2 -> {
-                if (state.isInDetailView) {
-                    handleDetailTrigger(state, forward = true)
-                } else if (state.deckItems.isNotEmpty()) {
-                    val target = (state.focusedIndex + ConsoleDecksLayoutMath.ITEMS_PER_PAGE)
-                        .coerceAtMost(state.deckItems.lastIndex)
-                    moveToDeckItem(target, state.deckItems.size)
                 }
             }
             ControllerCommand.ACTION_X -> {
@@ -1412,14 +1471,90 @@ class LibraryViewModel(
                     openGameActionMenu(game)
                 }
             }
-            ControllerCommand.ACTION_Y -> {
-                if (state.isInDetailView) {
-                    val game = state.gamesInConsole.getOrNull(state.focusedIndex) ?: return
-                    toggleFavorite(game)
+            else -> Unit
+        }
+    }
+
+    fun openQuickSortFilterDialog() {
+        if (!_uiState.value.isInDetailView) return
+        haptics.confirm()
+        _uiState.update {
+            it.copy(
+                showQuickSortFilterDialog = true,
+                quickSortFilterFocusIndex = 0
+            )
+        }
+    }
+
+    fun dismissQuickSortFilterDialog() {
+        if (!_uiState.value.showQuickSortFilterDialog) return
+        haptics.back()
+        _uiState.update { it.copy(showQuickSortFilterDialog = false) }
+    }
+
+    fun resetSortAndFilter() {
+        setSortOption(LibrarySortOption.TITLE_ASC)
+        setFilterOption(LibraryFilterOption.ALL)
+        coordinator.postMessage("Sort & Filter reset to A–Z • All")
+    }
+
+    private fun stepLibrarySort(delta: Int) {
+        val values = LibrarySortOption.entries
+        val currentIdx = values.indexOf(_uiState.value.sortOption).coerceAtLeast(0)
+        val next = values[(currentIdx + delta + values.size) % values.size]
+        setSortOption(next)
+    }
+
+    private fun stepLibraryFilter(delta: Int) {
+        val values = LibraryFilterOption.LOCAL_LIBRARY_OPTIONS
+        val currentIdx = values.indexOf(_uiState.value.filterOption).coerceAtLeast(0)
+        val next = values[(currentIdx + delta + values.size) % values.size]
+        setFilterOption(next)
+    }
+
+    private fun handleQuickSortFilterCommand(command: ControllerCommand, state: LibraryUiState) {
+        val rowCount = 4
+        val idx = state.quickSortFilterFocusIndex.coerceIn(0, rowCount - 1)
+        when (command) {
+            ControllerCommand.MOVE_UP -> {
+                if (idx <= 0) {
+                    haptics.boundaryThud()
                 } else {
-                    surpriseMe()
+                    haptics.tick()
+                    _uiState.update { it.copy(quickSortFilterFocusIndex = idx - 1) }
                 }
             }
+            ControllerCommand.MOVE_DOWN -> {
+                if (idx >= rowCount - 1) {
+                    haptics.boundaryThud()
+                } else {
+                    haptics.tick()
+                    _uiState.update { it.copy(quickSortFilterFocusIndex = idx + 1) }
+                }
+            }
+            ControllerCommand.MOVE_LEFT -> when (idx) {
+                0 -> stepLibrarySort(-1)
+                1 -> stepLibraryFilter(-1)
+                else -> haptics.boundaryThud()
+            }
+            ControllerCommand.MOVE_RIGHT -> when (idx) {
+                0 -> stepLibrarySort(1)
+                1 -> stepLibraryFilter(1)
+                else -> haptics.boundaryThud()
+            }
+            ControllerCommand.CONFIRM -> when (idx) {
+                0 -> stepLibrarySort(1)
+                1 -> stepLibraryFilter(1)
+                2 -> {
+                    dismissQuickSortFilterDialog()
+                    coordinator.requestOpenSearch()
+                }
+                else -> {
+                    resetSortAndFilter()
+                    dismissQuickSortFilterDialog()
+                }
+            }
+            ControllerCommand.BACK -> dismissQuickSortFilterDialog()
             else -> Unit
         }
     }
@@ -1809,7 +1944,9 @@ class LibraryViewModel(
                         publisher = merged.publisher,
                         genre = merged.genre,
                         players = merged.players,
-                        rating = merged.rating
+                        rating = merged.rating,
+                        videoPreviewUrl = merged.videoPreviewUrl,
+                        metacriticScore = merged.metacriticScore
                     )
                 }
             )
@@ -2382,6 +2519,7 @@ class LibraryViewModel(
                     clearLogoUrl = cloudGame.clearLogoUrl,
                     screenshotUrl = cloudGame.screenshotUrl,
                     videoUriOverride = null,
+                    videoPreviewUrl = cloudGame.videoPreviewUrl,
                     storageSource = queueItem?.storageSource ?: GameStorageSource.INTERNAL,
                     isStorageOffline = false,
                     romMd5Hash = null,
@@ -2390,6 +2528,7 @@ class LibraryViewModel(
                     genre = cloudGame.genre,
                     players = cloudGame.players,
                     rating = cloudGame.rating,
+                    metacriticScore = cloudGame.metacriticScore,
                     playStatus = GamePlayStatus.NONE.name
                 )
                 gameDao.upsertAll(listOf(newEntity))
@@ -2494,7 +2633,9 @@ class LibraryViewModel(
                     publisher = merged.publisher,
                     genre = merged.genre,
                     players = merged.players,
-                    rating = merged.rating
+                    rating = merged.rating,
+                    videoPreviewUrl = merged.videoPreviewUrl,
+                    metacriticScore = merged.metacriticScore
                 )
                 val hasAny = merged.boxArtUrl != null || merged.heroArtUrl != null ||
                     merged.clearLogoUrl != null || merged.screenshotUrl != null ||
@@ -3274,11 +3415,7 @@ class LibraryViewModel(
         val titles = ArrayList<String>(games.size + apps.size)
         games.forEach { titles.add(it.displayTitle) }
         apps.forEach { titles.add(it.shortcut.label) }
-        val pageThreshold = if (dualScreenEngine.state.value.activeMode == ActiveScreenMode.SINGLE_LANDSCAPE) {
-            6
-        } else {
-            GamesGridLayoutMath.ITEMS_PER_PAGE
-        }
+        val pageThreshold = 6
         return AlphabetIndex.buildState(
             titles = titles,
             focusedIndex = focusedIndex,
@@ -3411,7 +3548,7 @@ class LibraryViewModel(
                             hub = LauncherHub.LIBRARY,
                             title = it.shortcut.label,
                             subtitle = if (it.shortcut.isGame) "Android Game" else "Android App",
-                            description = "Launches directly from Console Front-End on your preferred display.",
+                            description = "Launches directly from ArcDS on your preferred display.",
                             badgeText = if (it.shortcut.isGame) "GAME" else "APP",
                             playTimeMinutes = it.shortcut.playTimeMinutes,
                             canLaunch = true,
@@ -3577,12 +3714,14 @@ class LibraryViewModel(
             notes = game.notes,
             clearLogoUrl = game.clearLogoUrl,
             screenshotUrl = game.screenshotUrl,
-            videoUri = game.videoUriOverride,
+            heroArtUrl = game.heroArtUrl,
+            videoUri = game.videoUriOverride ?: game.videoPreviewUrl,
             developer = game.developer,
             publisher = game.publisher,
             genre = game.genre,
             players = game.players,
             rating = game.rating,
+            metacriticScore = game.metacriticScore,
             playStatus = game.playStatusEnum,
             isStorageOffline = game.isStorageOffline,
             hasGuide = !game.guideUriOverride.isNullOrBlank()

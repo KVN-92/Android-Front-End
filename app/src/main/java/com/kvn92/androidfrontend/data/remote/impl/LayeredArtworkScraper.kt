@@ -51,10 +51,12 @@ data class ScrapedGameMetadata(
     val genre: String? = null,
     val players: String? = null,
     val rating: Float? = null,
+    val metacriticScore: Int? = null,
     val boxArtUrl: String? = null,
     val heroArtUrl: String? = null,
     val clearLogoUrl: String? = null,
-    val screenshotUrl: String? = null
+    val screenshotUrl: String? = null,
+    val videoPreviewUrl: String? = null
 )
 
 data class ExtendedArtworkResult(
@@ -82,13 +84,15 @@ fun ExtendedArtworkResult.mergeOnto(game: GameItem, forceRefresh: Boolean = fals
         heroArtUrl = heroArtUrl,
         clearLogoUrl = clearLogoUrl,
         screenshotUrl = screenshotUrl,
+        videoPreviewUrl = if (forceRefresh) (meta?.videoPreviewUrl ?: game.videoPreviewUrl) else (game.videoPreviewUrl ?: meta?.videoPreviewUrl),
         description = nextDescription,
         releaseYear = if (forceRefresh) (meta?.releaseYear ?: game.releaseYear) else (game.releaseYear ?: meta?.releaseYear),
         developer = game.developer?.takeIf { it.isNotBlank() } ?: meta?.developer,
         publisher = game.publisher?.takeIf { it.isNotBlank() } ?: meta?.publisher,
         genre = game.genre?.takeIf { it.isNotBlank() } ?: meta?.genre,
         players = game.players?.takeIf { it.isNotBlank() } ?: meta?.players,
-        rating = game.rating ?: meta?.rating
+        rating = game.rating ?: meta?.rating,
+        metacriticScore = game.metacriticScore ?: meta?.metacriticScore
     )
 }
 
@@ -256,6 +260,7 @@ object ScreenScraperJsonParser {
         val heroArtUrl = pickMediaUrl(medias, listOf("fanart", "ss"))
         val clearLogoUrl = pickMediaUrl(medias, listOf("wheel-hd", "wheel"))
         val screenshotUrl = pickMediaUrl(medias, listOf("ss", "sstitle"))
+        val videoPreviewUrl = pickMediaUrl(medias, listOf("video-normalized", "video"))
 
         ScrapedGameMetadata(
             synopsis = synopsis,
@@ -268,7 +273,8 @@ object ScreenScraperJsonParser {
             boxArtUrl = boxArtUrl,
             heroArtUrl = heroArtUrl,
             clearLogoUrl = clearLogoUrl,
-            screenshotUrl = screenshotUrl
+            screenshotUrl = screenshotUrl,
+            videoPreviewUrl = videoPreviewUrl
         )
     }.getOrNull()
 

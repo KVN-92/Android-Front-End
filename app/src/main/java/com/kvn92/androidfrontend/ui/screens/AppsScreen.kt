@@ -43,16 +43,20 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Gamepad
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -115,6 +119,10 @@ fun AppsScreen(
     onRefreshClick: () -> Unit = {},
     isTouchOnlyMode: Boolean = false,
     showFloatingPrompts: Boolean = true,
+    showDrawerControls: Boolean = false,
+    onToggleInlineSearch: () -> Unit = {},
+    onInlineSearchQueryChange: (String) -> Unit = {},
+    onCloseDrawer: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val theme = LocalConsoleTheme.current
@@ -164,7 +172,7 @@ fun AppsScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 6.dp)
+                .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 6.dp)
         ) {
             StylizedPageTitle(
                 title = "Apps",
@@ -172,7 +180,7 @@ fun AppsScreen(
                 trailing = if (!uiState.isLoading) {
                     {
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             val count = uiState.filteredApps.size
@@ -182,8 +190,22 @@ fun AppsScreen(
                                     fontFamily = CollectorHudMonoFontFamily,
                                     fontFeatureSettings = "tnum"
                                 ),
-                                color = LauncherColors.TextSecondary
+                                color = LauncherColors.TextSecondary,
+                                modifier = Modifier.padding(end = 4.dp)
                             )
+                            if (showDrawerControls) {
+                                IconButton(
+                                    onClick = onToggleInlineSearch,
+                                    modifier = Modifier.testTag("app_drawer_search_toggle_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Search,
+                                        contentDescription = "Filter apps",
+                                        tint = if (uiState.isInlineSearchActive || uiState.inlineSearchQuery.isNotBlank()) accent else LauncherColors.TextSecondary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
                             if (isTouchOnlyMode) {
                                 IconButton(
                                     onClick = onRefreshClick,
@@ -197,12 +219,74 @@ fun AppsScreen(
                                     )
                                 }
                             }
+                            if (showDrawerControls) {
+                                IconButton(
+                                    onClick = onCloseDrawer,
+                                    modifier = Modifier.testTag("app_drawer_close_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Close app drawer",
+                                        tint = LauncherColors.TextSecondary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 } else {
                     null
                 }
             )
+
+            if (uiState.isInlineSearchActive || uiState.inlineSearchQuery.isNotBlank()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                OutlinedTextField(
+                    value = uiState.inlineSearchQuery,
+                    onValueChange = onInlineSearchQueryChange,
+                    singleLine = true,
+                    placeholder = {
+                        Text(
+                            text = "Filter apps by name or package...",
+                            color = LauncherColors.TextMuted
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = "Search apps",
+                            tint = accent
+                        )
+                    },
+                    trailingIcon = {
+                        if (uiState.inlineSearchQuery.isNotBlank()) {
+                            IconButton(
+                                onClick = { onInlineSearchQueryChange("") },
+                                modifier = Modifier.testTag("app_drawer_clear_search_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Clear app search",
+                                    tint = LauncherColors.TextSecondary
+                                )
+                            }
+                        }
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = accent,
+                        unfocusedBorderColor = accent.copy(alpha = 0.42f),
+                        focusedTextColor = LauncherColors.TextPrimary,
+                        unfocusedTextColor = LauncherColors.TextPrimary,
+                        focusedContainerColor = Color.White.copy(alpha = 0.06f),
+                        unfocusedContainerColor = Color.White.copy(alpha = 0.04f),
+                        cursorColor = accent
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("app_drawer_inline_search_input")
+                )
+            }
         }
 
         BoxWithConstraints(

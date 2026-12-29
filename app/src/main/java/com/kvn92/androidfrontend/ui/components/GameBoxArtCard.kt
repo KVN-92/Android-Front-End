@@ -308,6 +308,10 @@ fun GameBoxArtCard(
                             }
                         }
                     }
+                    ArtworkDebugTagOverlay(
+                        imageKey = if (isHighResPreCached && !highResArtUrl.isNullOrBlank()) highResArtUrl else boxArtUrl,
+                        modifier = Modifier.align(Alignment.TopStart)
+                    )
                 } else {
                     PhysicalMediaFallbackFace(
                         title = labelTitle,

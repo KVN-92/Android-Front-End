@@ -86,6 +86,7 @@ import com.kvn92.androidfrontend.core.system.MultiDiscGrouper
 import com.kvn92.androidfrontend.core.system.SystemStatusSnapshot
 import com.kvn92.androidfrontend.data.model.ActionDrawerTab
 import com.kvn92.androidfrontend.data.model.AppCategoryOverride
+import com.kvn92.androidfrontend.data.model.AppDrawerPresentationState
 import com.kvn92.androidfrontend.data.model.AppLaunchScreen
 import com.kvn92.androidfrontend.data.model.CompanionTrophyFilter
 import com.kvn92.androidfrontend.data.model.DeveloperLogEntry
@@ -98,8 +99,9 @@ import com.kvn92.androidfrontend.data.model.GameTextEditField
 import com.kvn92.androidfrontend.data.model.LaunchIgnitionState
 import com.kvn92.androidfrontend.data.model.LauncherHub
 import com.kvn92.androidfrontend.data.model.LauncherPermissionId
-import com.kvn92.androidfrontend.data.model.LeftBladeTab
+import com.kvn92.androidfrontend.data.model.LibraryFilterOption
 import com.kvn92.androidfrontend.data.model.LibraryLandingSection
+import com.kvn92.androidfrontend.data.model.LibrarySortOption
 import com.kvn92.androidfrontend.data.model.LocalArtSlot
 import com.kvn92.androidfrontend.data.model.PreferredAppScreen
 import com.kvn92.androidfrontend.data.model.LibraryDeckItem
@@ -108,9 +110,13 @@ import com.kvn92.androidfrontend.data.model.ScrapeQueueMode
 import com.kvn92.androidfrontend.data.model.SearchResultItem
 import com.kvn92.androidfrontend.data.model.SettingsPaneFocus
 import com.kvn92.androidfrontend.data.model.SmartCollectionType
+import com.kvn92.androidfrontend.viewmodel.TopPageVisorSoundEvent
+import com.kvn92.androidfrontend.data.model.TopPageVisorState
 import com.kvn92.androidfrontend.data.model.TrophyRoomTab
 import com.kvn92.androidfrontend.ui.audio.ConsoleUiSoundPlayer
 import com.kvn92.androidfrontend.ui.components.AppActionMenuDialog
+import com.kvn92.androidfrontend.ui.components.AppDrawerBottomSwipeTrigger
+import com.kvn92.androidfrontend.ui.components.ArcDsBootRevealOverlay
 import com.kvn92.androidfrontend.ui.components.ConsoleControllerKeyboardPanel
 import com.kvn92.androidfrontend.ui.components.ConsolePlateShapes
 import com.kvn92.androidfrontend.ui.components.AtmosphericBackdrop
@@ -122,15 +128,17 @@ import com.kvn92.androidfrontend.ui.components.GameLaunchErrorDialog
 import com.kvn92.androidfrontend.ui.components.IdleGameHudFormatter
 import com.kvn92.androidfrontend.ui.components.IdleGameSpotlightHud
 import com.kvn92.androidfrontend.ui.components.LaunchIgnitionOverlay
-import com.kvn92.androidfrontend.ui.components.LeftBladeOverlay
 import com.kvn92.androidfrontend.ui.components.LocalIsDualScreenMode
 import com.kvn92.androidfrontend.ui.components.LocalIsTouchOnlyMode
 import com.kvn92.androidfrontend.ui.components.ManageCollectionDialog
 import com.kvn92.androidfrontend.ui.components.NonRaLaunchWarningDialog
 import com.kvn92.androidfrontend.ui.components.PermissionsSetupOverlay
+import com.kvn92.androidfrontend.ui.components.RightQuickSettingsDrawer
 import com.kvn92.androidfrontend.ui.components.RunningEmulatorSwitchDialog
 import com.kvn92.androidfrontend.ui.components.SearchOverlayDialog
 import com.kvn92.androidfrontend.ui.components.ShizukuRebootReminderBanner
+import com.kvn92.androidfrontend.ui.components.SingleScreenAppDrawerOverlay
+import com.kvn92.androidfrontend.ui.components.TopPageVisorOverlay
 import com.kvn92.androidfrontend.ui.components.WhatsNewDialog
 import com.kvn92.androidfrontend.ui.components.consoleClickable
 import kotlinx.coroutines.delay
@@ -155,6 +163,7 @@ import com.kvn92.androidfrontend.viewmodel.EmulatorRailEntry
 import com.kvn92.androidfrontend.viewmodel.buildEmulatorRailEntries
 import com.kvn92.androidfrontend.viewmodel.LibraryUiState
 import com.kvn92.androidfrontend.viewmodel.RetroAchievementsUiState
+import com.kvn92.androidfrontend.viewmodel.RommInstallFilter
 import com.kvn92.androidfrontend.viewmodel.RommLoginSlot
 import com.kvn92.androidfrontend.viewmodel.RommUiState
 import com.kvn92.androidfrontend.viewmodel.ServiceLoginFocusSlot
@@ -167,9 +176,10 @@ class PrimaryShellState(
     val activeHub: LauncherHub,
     val systemStatus: SystemStatusSnapshot,
     val isQuickPanelOpen: Boolean,
-    val leftBladeTab: LeftBladeTab,
-    val leftBladePageFocusedIndex: Int,
     val quickPanelFocusedIndex: Int,
+    val topPageVisorState: TopPageVisorState = TopPageVisorState(),
+    val appDrawerState: AppDrawerPresentationState = AppDrawerPresentationState(),
+    val isBootRevealVisible: Boolean = false,
     val whatsNewDigest: ReleaseSummaryDigest?,
     val whatsNewTab: WhatsNewTab = WhatsNewTab.SUMMARY,
     val whatsNewHistoryIndex: Int = 0,
@@ -203,7 +213,15 @@ class PrimaryShellActions(
     val onDismissSearchOverlay: () -> Unit = {},
     val onOpenSearch: () -> Unit = {},
     val onSelectHub: (LauncherHub) -> Unit,
-    val onSelectLeftBladeTab: (LeftBladeTab) -> Unit,
+    val onSelectHubFromVisorTouch: (LauncherHub) -> Unit = onSelectHub,
+    val onStepVisorFromTouch: (Int) -> Unit = {},
+    val onOpenVisorFromTouch: () -> Unit = {},
+    val onCancelVisor: () -> Unit = {},
+    val onOpenAppDrawer: () -> Unit = {},
+    val onCloseAppDrawer: () -> Unit = {},
+    val onToggleAppDrawerInlineSearch: () -> Unit = {},
+    val onAppDrawerInlineSearchQueryChange: (String) -> Unit = {},
+    val onFinishBootReveal: () -> Unit = {},
     val onOpenQuickPanel: () -> Unit,
     val onDismissQuickPanel: () -> Unit,
     val onToggleAppsFilter: () -> Unit,
@@ -227,6 +245,8 @@ class PrimaryShellActions(
     val onFloatingPromptAction: (String) -> Unit = {},
     val whatsNewScrollEvents: SharedFlow<Int>? = null,
     val whatsNewCommandEvents: SharedFlow<ControllerCommand>? = null,
+    val visorSoundEvents: SharedFlow<TopPageVisorSoundEvent>? = null,
+    val descriptionScrollEvents: SharedFlow<Int>? = null,
     val onShizukuAutoGrantAll: () -> Unit = {},
     val onCancelShizukuReturnClose: () -> Unit = {},
     val onOpenShizukuFromRebootReminder: () -> Unit = {},
@@ -274,7 +294,12 @@ class PrimaryLibraryActions(
     val onSelectDetailIndex: (Int) -> Unit = {},
     val onActivateDetailIndex: (Int) -> Unit = {},
     val onDetailItemLongPress: (Int) -> Unit = {},
-    val onTouchScrollVisibleIndexChanged: (Int) -> Unit = {}
+    val onTouchScrollVisibleIndexChanged: (Int) -> Unit = {},
+    val onOpenQuickSortFilter: () -> Unit = {},
+    val onSelectSortOption: (LibrarySortOption) -> Unit = {},
+    val onSelectFilterOption: (LibraryFilterOption) -> Unit = {},
+    val onResetSortFilter: () -> Unit = {},
+    val onDismissQuickSortFilter: () -> Unit = {}
 )
 
 @Immutable
@@ -357,7 +382,14 @@ class PrimaryRommActions(
     val onSelectDetailIndex: (Int) -> Unit = {},
     val onActivateDetailIndex: (Int) -> Unit = {},
     val onDetailItemLongPress: (Int) -> Unit = {},
-    val onTouchScrollVisibleIndexChanged: (Int) -> Unit = {}
+    val onTouchScrollVisibleIndexChanged: (Int) -> Unit = {},
+    val onOpenQuickSortFilter: () -> Unit = {},
+    val onSelectSortOption: (LibrarySortOption) -> Unit = {},
+    val onSelectInstallFilter: (RommInstallFilter) -> Unit = {},
+    val onResetSortFilter: () -> Unit = {},
+    val onDismissQuickSortFilter: () -> Unit = {},
+    val onActivateActionMenuRow: (Int) -> Unit = {},
+    val onDismissActionMenu: () -> Unit = {}
 )
 
 @Immutable
@@ -418,10 +450,13 @@ class PrimarySettingsActions(
     val onCancelScrapeQueue: () -> Unit = {},
     val onDismissScrapeQueueModal: () -> Unit = {},
     val onDismissCreditsModal: () -> Unit = {},
+    val onDismissControllerShortcutsGuide: () -> Unit = {},
     val onCopyDeveloperLogEntry: (DeveloperLogEntry) -> Unit = {},
     val onCopyAllDeveloperLogs: () -> Unit = {},
     val onCopyPerformanceReport: () -> Unit = {},
     val onExportDeveloperLogs: () -> Unit = {},
+    val onExportFullDiagnosticBundle: () -> Unit = {},
+    val onForceGcAndLeakCheck: () -> Unit = {},
     val onClearDeveloperLogs: () -> Unit = {},
     val onDismissDeveloperLogsModal: () -> Unit = {},
     val onFocusEmulatorConsole: (Int, Boolean) -> Unit = { _, _ -> },
@@ -465,9 +500,10 @@ fun PrimaryLauncherSurface(
     val activeHub = shellState.activeHub
     val systemStatus = shellState.systemStatus
     val isQuickPanelOpen = shellState.isQuickPanelOpen
-    val leftBladeTab = shellState.leftBladeTab
-    val leftBladePageFocusedIndex = shellState.leftBladePageFocusedIndex
     val quickPanelFocusedIndex = shellState.quickPanelFocusedIndex
+    val topPageVisorState = shellState.topPageVisorState
+    val appDrawerState = shellState.appDrawerState
+    val isBootRevealVisible = shellState.isBootRevealVisible
     val whatsNewDigest = shellState.whatsNewDigest
     val whatsNewTab = shellState.whatsNewTab
     val whatsNewHistoryIndex = shellState.whatsNewHistoryIndex
@@ -529,11 +565,11 @@ fun PrimaryLauncherSurface(
 
     var previousHubOrdinal by remember { mutableIntStateOf(activeHub.ordinal) }
     var previousQuickPanelOpen by remember { mutableStateOf(isQuickPanelOpen) }
-    var previousBladeTab by remember { mutableStateOf(leftBladeTab) }
+    var previousAppDrawerOpenState by remember { mutableStateOf(appDrawerState.isOpen) }
     var previousGameDrawerOpen by remember { mutableStateOf(libraryUiState.actionMenuGame != null) }
     var previousGameDrawerTab by remember { mutableStateOf(libraryUiState.actionDrawerTab) }
-    var previousAppDrawerOpen by remember { mutableStateOf(appsUiState.actionMenuApp != null) }
-    var previousAppDrawerTab by remember { mutableStateOf(appsUiState.actionDrawerTab) }
+    var previousAppMenuOpen by remember { mutableStateOf(appsUiState.actionMenuApp != null) }
+    var previousAppMenuTab by remember { mutableStateOf(appsUiState.actionDrawerTab) }
     var previousWhatsNewOpen by remember { mutableStateOf(whatsNewDigest != null) }
     var previousLibraryDetailKey by remember {
         mutableStateOf(
@@ -560,13 +596,16 @@ fun PrimaryLauncherSurface(
         libraryUiState.activeTextEditField != null -> "txtedit:${libraryUiState.textEditFocusedSlot}"
         libraryUiState.showCreateCollectionDialog -> "newcol:${libraryUiState.createCollectionFocusedRow}:${libraryUiState.createCollectionPresetIndex}"
         libraryUiState.discPickerGame != null -> "disc:${libraryUiState.discPickerFocusedIndex}"
+        libraryUiState.showQuickSortFilterDialog -> "libqsf:${libraryUiState.quickSortFilterFocusIndex}"
         libraryUiState.actionMenuGame != null -> "gdrawer:${libraryUiState.actionDrawerTab.name}:${libraryUiState.actionDrawerFocusedIndex}"
+        rommUiState.showQuickSortFilterDialog -> "rommqsf:${rommUiState.quickSortFilterFocusIndex}"
+        rommUiState.actionMenuGame != null -> "rommdrawer:${rommUiState.actionMenuFocusedIndex}"
         libraryUiState.runningEmulatorSwitchPrompt != null -> "switchprompt:${libraryUiState.runningEmulatorSwitchPrompt.focusedActionIndex}"
         libraryUiState.nonRaLaunchWarning != null -> "nonra:${libraryUiState.nonRaLaunchWarning.focusedActionIndex}"
         appsUiState.actionMenuApp != null -> "adrawer:${appsUiState.actionDrawerTab.name}:${appsUiState.actionMenuFocusedIndex}"
-        isQuickPanelOpen -> "blade:${leftBladeTab.name}:${if (leftBladeTab == LeftBladeTab.PAGES) leftBladePageFocusedIndex else quickPanelFocusedIndex}"
+        isQuickPanelOpen -> "quick:$quickPanelFocusedIndex"
+        isSingleScreenMode && appDrawerState.isOpen -> "apps:${appsUiState.paneFocus.name}:${appsUiState.activeFilter}:${appsUiState.focusedIndex}:${appsUiState.alphabetBar.isFocused}"
         activeHub == LauncherHub.LIBRARY -> "lib:${libraryUiState.selectedConsole?.id}:${libraryUiState.selectedSmartCollection?.id}:${libraryUiState.selectedCustomCollection?.id}:${libraryUiState.focusedIndex}:${libraryUiState.alphabetBar.isFocused}"
-        activeHub == LauncherHub.APPS -> "apps:${appsUiState.paneFocus.name}:${appsUiState.activeFilter}:${appsUiState.focusedIndex}:${appsUiState.alphabetBar.isFocused}"
         activeHub == LauncherHub.ROMM -> "romm:${rommUiState.isInDetailView}:${rommUiState.selectedConsole?.id}:${rommUiState.deckFocusedIndex}:${rommUiState.focusedIndex}:${rommUiState.alphabetBar.isFocused}"
         activeHub == LauncherHub.RETRO_ACHIEVEMENTS -> "ra:${raUiState.selectedGame?.gameId}:${raUiState.focusedIndex}:${raUiState.checklistFilter.name}:${raUiState.checklistFocusedIndex}"
         activeHub == LauncherHub.DOWNLOADS -> "dl:${downloadsUiState.paneFocus.name}:${downloadsUiState.selectedCategory.name}:${downloadsUiState.focusedIndex}"
@@ -608,19 +647,29 @@ fun PrimaryLauncherSurface(
             previousGameDrawerTab = libraryUiState.actionDrawerTab
         }
     }
+    LaunchedEffect(shellActions.visorSoundEvents) {
+        val events = shellActions.visorSoundEvents ?: return@LaunchedEffect
+        events.collect { evt ->
+            when (evt) {
+                TopPageVisorSoundEvent.STEP -> soundPlayer.playTick()
+                TopPageVisorSoundEvent.COMMIT -> soundPlayer.playConfirm()
+                TopPageVisorSoundEvent.CANCEL -> soundPlayer.playBack()
+            }
+        }
+    }
     LaunchedEffect(appsUiState.actionMenuApp != null) {
         val open = appsUiState.actionMenuApp != null
-        if (open != previousAppDrawerOpen) {
+        if (open != previousAppMenuOpen) {
             soundPlayer.playSwoosh(rising = open)
-            previousAppDrawerOpen = open
+            previousAppMenuOpen = open
         }
     }
     LaunchedEffect(appsUiState.actionDrawerTab) {
-        if (appsUiState.actionDrawerTab != previousAppDrawerTab) {
+        if (appsUiState.actionDrawerTab != previousAppMenuTab) {
             if (appsUiState.actionMenuApp != null) {
                 soundPlayer.playSwoosh(rising = appsUiState.actionDrawerTab == ActionDrawerTab.DETAILS)
             }
-            previousAppDrawerTab = appsUiState.actionDrawerTab
+            previousAppMenuTab = appsUiState.actionDrawerTab
         }
     }
     LaunchedEffect(isPermissionsChecklistOpen) {
@@ -629,12 +678,10 @@ fun PrimaryLauncherSurface(
             previousPermissionsOpen = isPermissionsChecklistOpen
         }
     }
-    LaunchedEffect(leftBladeTab) {
-        if (leftBladeTab != previousBladeTab) {
-            if (isQuickPanelOpen) {
-                soundPlayer.playSwoosh(rising = leftBladeTab == LeftBladeTab.QUICK_SETTINGS)
-            }
-            previousBladeTab = leftBladeTab
+    LaunchedEffect(appDrawerState.isOpen) {
+        if (appDrawerState.isOpen != previousAppDrawerOpenState) {
+            soundPlayer.playSwoosh(rising = appDrawerState.isOpen)
+            previousAppDrawerOpenState = appDrawerState.isOpen
         }
     }
     LaunchedEffect(whatsNewDigest != null) {
@@ -692,10 +739,15 @@ fun PrimaryLauncherSurface(
         settingsUiState.pendingFolderResetRow != null
     val backdropScrimAlpha = 0.72f
     val hasModalOpen = isQuickPanelOpen ||
+        topPageVisorState.isVisible ||
+        (isSingleScreenMode && appDrawerState.isOpen) ||
         isPermissionsChecklistOpen ||
         isSearchOverlayOpen ||
         whatsNewDigest != null ||
         libraryUiState.actionMenuGame != null ||
+        libraryUiState.showQuickSortFilterDialog ||
+        rommUiState.actionMenuGame != null ||
+        rommUiState.showQuickSortFilterDialog ||
         appsUiState.actionMenuApp != null ||
         libraryUiState.discPickerGame != null ||
         libraryUiState.showCreateCollectionDialog ||
@@ -705,6 +757,7 @@ fun PrimaryLauncherSurface(
         libraryUiState.nonRaLaunchWarning != null ||
         libraryUiState.runningEmulatorSwitchPrompt != null ||
         settingsUiState.hasOpenModal ||
+        settingsUiState.showControllerShortcutsGuide ||
         launchIgnition != null
     // Emulator Profiles is a full-screen workspace (not a popup), so it keeps the idle bottom button glyphs.
     val isEmulatorProfilesPageOpen = activeHub == LauncherHub.SETTINGS &&
@@ -712,8 +765,9 @@ fun PrimaryLauncherSurface(
         settingsUiState.appPickerConsoleId == null &&
         !settingsUiState.showCustomEmulatorDialog
     val promptsBlockedByModal = if (isEmulatorProfilesPageOpen) {
-        hasModalOpen && (isQuickPanelOpen || isPermissionsChecklistOpen || isSearchOverlayOpen ||
-            whatsNewDigest != null || (isSingleScreenMode && keyboardState.isOpen) || launchIgnition != null)
+        hasModalOpen && (isQuickPanelOpen || topPageVisorState.isVisible || (isSingleScreenMode && appDrawerState.isOpen) ||
+            isPermissionsChecklistOpen || isSearchOverlayOpen || whatsNewDigest != null ||
+            (isSingleScreenMode && keyboardState.isOpen) || launchIgnition != null)
     } else {
         hasModalOpen
     }
@@ -891,7 +945,7 @@ fun PrimaryLauncherSurface(
                     settingsUiState.showCreditsModal ||
                     settingsUiState.showScraperQueueModal ||
                     settingsUiState.showScreenRoutingModal
-                val backdropArtUrl = if (isSingleScreenMode && isInGameGridFolder) {
+                val backdropArtUrl = if (isInGameGridFolder) {
                     null
                 } else {
                     activeArtUrl
@@ -966,23 +1020,13 @@ fun PrimaryLauncherSurface(
                             onActivateDetailIndex = libraryActions.onActivateDetailIndex,
                             onDetailItemLongPress = libraryActions.onDetailItemLongPress,
                             onTouchScrollVisibleIndexChanged = libraryActions.onTouchScrollVisibleIndexChanged,
+                            onOpenQuickSortFilter = libraryActions.onOpenQuickSortFilter,
+                            onSelectSortOption = libraryActions.onSelectSortOption,
+                            onSelectFilterOption = libraryActions.onSelectFilterOption,
+                            onResetSortFilter = libraryActions.onResetSortFilter,
+                            onDismissQuickSortFilter = libraryActions.onDismissQuickSortFilter,
+                            descriptionScrollEvents = shellActions.descriptionScrollEvents,
                             isSingleScreenMode = isSingleScreenMode,
-                            isTouchOnlyMode = isTouchOnlyMode,
-                            showFloatingPrompts = effectiveShowFloatingPrompts
-                        )
-                        LauncherHub.APPS -> AppsScreen(
-                            uiState = appsUiState,
-                            onAppClick = appsActions.onItemClick,
-                            onAppLongPress = appsActions.onItemLongPress,
-                            onSelectCategory = appsActions.onSelectCategory,
-                            onSelectAlphabetBucket = appsActions.onSelectAlphabetBucket,
-                            onAppLaunchFromMenu = appsActions.onLaunchFromMenu,
-                            onAppLaunchOnScreen = appsActions.onLaunchOnScreen,
-                            onSetAppPreferredScreen = appsActions.onSetPreferredScreen,
-                            onTogglePinToHome = appsActions.onTogglePinToHome,
-                            onToggleAppInCollection = appsActions.onToggleInCollection,
-                            onDismissAppMenu = appsActions.onDismissMenu,
-                            onRefreshClick = appsActions.onRefresh,
                             isTouchOnlyMode = isTouchOnlyMode,
                             showFloatingPrompts = effectiveShowFloatingPrompts
                         )
@@ -1015,6 +1059,14 @@ fun PrimaryLauncherSurface(
                             onActivateDetailIndex = rommActions.onActivateDetailIndex,
                             onDetailItemLongPress = rommActions.onDetailItemLongPress,
                             onTouchScrollVisibleIndexChanged = rommActions.onTouchScrollVisibleIndexChanged,
+                            onOpenQuickSortFilter = rommActions.onOpenQuickSortFilter,
+                            onSelectSortOption = rommActions.onSelectSortOption,
+                            onSelectInstallFilter = rommActions.onSelectInstallFilter,
+                            onResetSortFilter = rommActions.onResetSortFilter,
+                            onDismissQuickSortFilter = rommActions.onDismissQuickSortFilter,
+                            onActivateActionMenuRow = rommActions.onActivateActionMenuRow,
+                            onDismissActionMenu = rommActions.onDismissActionMenu,
+                            descriptionScrollEvents = shellActions.descriptionScrollEvents,
                             showFloatingPrompts = effectiveShowFloatingPrompts
                         )
                         LauncherHub.RETRO_ACHIEVEMENTS -> RetroAchievementsScreen(
@@ -1078,10 +1130,13 @@ fun PrimaryLauncherSurface(
                             onCancelScrapeQueue = settingsActions.onCancelScrapeQueue,
                             onDismissScrapeQueueModal = settingsActions.onDismissScrapeQueueModal,
                             onDismissCreditsModal = settingsActions.onDismissCreditsModal,
+                            onDismissControllerShortcutsGuide = settingsActions.onDismissControllerShortcutsGuide,
                             onCopyDeveloperLogEntry = settingsActions.onCopyDeveloperLogEntry,
                             onCopyAllDeveloperLogs = settingsActions.onCopyAllDeveloperLogs,
                             onCopyPerformanceReport = settingsActions.onCopyPerformanceReport,
                             onExportDeveloperLogs = settingsActions.onExportDeveloperLogs,
+                            onExportFullDiagnosticBundle = settingsActions.onExportFullDiagnosticBundle,
+                            onForceGcAndLeakCheck = settingsActions.onForceGcAndLeakCheck,
                             onClearDeveloperLogs = settingsActions.onClearDeveloperLogs,
                             onDismissDeveloperLogsModal = settingsActions.onDismissDeveloperLogsModal,
                             onFocusEmulatorConsole = settingsActions.onFocusEmulatorConsole,
@@ -1197,25 +1252,38 @@ fun PrimaryLauncherSurface(
                 }
             }
 
-            if (!hasModalOpen) {
-                val leftBladeBezelWidth = if (isCoverFlowLanding && !isSingleScreenMode) 24.dp else 32.dp
-                Box(
+            if (isSingleScreenMode && !appDrawerState.isOpen && !hasModalOpen) {
+                AppDrawerBottomSwipeTrigger(
+                    onOpenAppDrawer = shellActions.onOpenAppDrawer,
                     modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .fillMaxHeight()
-                        .width(leftBladeBezelWidth)
-                        .pointerInput(isCoverFlowLanding, isSingleScreenMode) {
-                            var dragAccum = 0f
-                            detectHorizontalDragGestures(
-                                onDragStart = { dragAccum = 0f },
-                                onHorizontalDrag = { _, dragAmount -> dragAccum += dragAmount },
-                                onDragEnd = {
-                                    if (dragAccum > 40f) {
-                                        shellActions.onOpenQuickPanel()
-                                    }
-                                }
-                            )
-                        }
+                        .align(Alignment.BottomCenter)
+                        .zIndex(14f)
+                )
+            }
+
+            if (isSingleScreenMode) {
+                SingleScreenAppDrawerOverlay(
+                    visible = appDrawerState.isOpen,
+                    uiState = appsUiState,
+                    onDismiss = shellActions.onCloseAppDrawer,
+                    onToggleInlineSearch = shellActions.onToggleAppDrawerInlineSearch,
+                    onInlineSearchQueryChange = shellActions.onAppDrawerInlineSearchQueryChange,
+                    onAppClick = appsActions.onItemClick,
+                    onAppLongPress = appsActions.onItemLongPress,
+                    onSelectCategory = appsActions.onSelectCategory,
+                    onSelectAlphabetBucket = appsActions.onSelectAlphabetBucket,
+                    onAppLaunchFromMenu = appsActions.onLaunchFromMenu,
+                    onAppLaunchOnScreen = appsActions.onLaunchOnScreen,
+                    onSetAppPreferredScreen = appsActions.onSetPreferredScreen,
+                    onTogglePinToHome = appsActions.onTogglePinToHome,
+                    onToggleAppInCollection = appsActions.onToggleInCollection,
+                    onDismissAppMenu = appsActions.onDismissMenu,
+                    onRefreshClick = appsActions.onRefresh,
+                    isTouchOnlyMode = isTouchOnlyMode,
+                    showFloatingPrompts = promptMode.enabled &&
+                        settingsUiState.preferences.showFloatingPrompts &&
+                        !isTouchOnlyMode,
+                    modifier = Modifier.zIndex(18f)
                 )
             }
 
@@ -1426,73 +1494,38 @@ fun PrimaryLauncherSurface(
                 )
             }
 
-            AnimatedVisibility(
+            RightQuickSettingsDrawer(
                 visible = isQuickPanelOpen,
-                enter = fadeIn(tween(if (reduceMotion) 0 else 150)),
-                exit = fadeOut(tween(if (reduceMotion) 0 else 140))
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.horizontalGradient(
-                                0.0f to Color.Black.copy(alpha = 0.62f),
-                                0.48f to Color.Black.copy(alpha = 0.55f),
-                                1.0f to Color.Black.copy(alpha = 0.20f)
-                            )
-                        )
-                        .consoleClickable(onClick = shellActions.onDismissQuickPanel)
-                )
-            }
+                focusedIndex = quickPanelFocusedIndex,
+                systemStatus = systemStatus,
+                hapticsEnabled = settingsUiState.preferences.hapticsEnabled,
+                onDismiss = shellActions.onDismissQuickPanel,
+                onOpenWifi = shellActions.onOpenWifi,
+                onOpenBluetooth = shellActions.onOpenBluetooth,
+                onToggleMute = shellActions.onToggleMute,
+                onToggleAutoBrightness = shellActions.onToggleAutoBrightness,
+                onToggleHaptics = shellActions.onToggleHaptics,
+                onBrightnessChange = shellActions.onBrightnessChange,
+                onRequestBrightnessPermission = shellActions.onRequestBrightnessPermission,
+                onVolumeChange = shellActions.onVolumeChange,
+                onOpenSystemSettings = shellActions.onOpenSystemSettings,
+                modifier = Modifier.zIndex(22f)
+            )
 
-            AnimatedVisibility(
-                visible = isQuickPanelOpen,
-                enter = if (reduceMotion) fadeIn(tween(0)) else slideInHorizontally(tween(180, easing = FastOutSlowInEasing)) { -it },
-                exit = if (reduceMotion) fadeOut(tween(0)) else slideOutHorizontally(tween(150)) { -it },
-                modifier = Modifier.align(Alignment.CenterStart)
-            ) {
-                LeftBladeOverlay(
-                    activeHub = activeHub,
-                    activeTab = leftBladeTab,
-                    pageFocusedIndex = leftBladePageFocusedIndex,
-                    quickFocusedIndex = quickPanelFocusedIndex,
-                    appsFilter = appsUiState.activeFilter,
-                    systemStatus = systemStatus,
-                    onSelectTab = shellActions.onSelectLeftBladeTab,
-                    onSelectHub = shellActions.onSelectHub,
-                    onDismiss = shellActions.onDismissQuickPanel,
-                    onOpenWifi = shellActions.onOpenWifi,
-                    onOpenBluetooth = shellActions.onOpenBluetooth,
-                    onToggleMute = shellActions.onToggleMute,
-                    onToggleAutoBrightness = shellActions.onToggleAutoBrightness,
-                    onToggleHaptics = shellActions.onToggleHaptics,
-                    onToggleMenuSounds = shellActions.onToggleMenuSounds,
-                    onToggleSwapScreens = shellActions.onToggleSwapScreens,
-                    onOpenSearch = {
-                        shellActions.onDismissQuickPanel()
-                        shellActions.onOpenSearch()
-                    },
-                    onBrightnessChange = shellActions.onBrightnessChange,
-                    onRequestBrightnessPermission = shellActions.onRequestBrightnessPermission,
-                    onVolumeChange = shellActions.onVolumeChange,
-                    onOpenSystemSettings = shellActions.onOpenSystemSettings,
-                    onToggleAppsFilter = shellActions.onToggleAppsFilter,
-                    hapticsEnabled = settingsUiState.preferences.hapticsEnabled,
-                    menuSoundsEnabled = settingsUiState.preferences.uiSfxEnabled &&
-                        settingsUiState.preferences.uiSoundPack != com.kvn92.androidfrontend.data.model.UiSoundPack.MUTED,
-                    swapDisplays = settingsUiState.preferences.swapDisplays,
-                    hasDualScreen = hasDualScreen,
-                    activeDownloadsCount = downloadsUiState.activeCount +
-                        (if (downloadsUiState.artworkQueueState.isRunning) 1 else 0),
-                    permissionsMissingCount = (
-                        settingsUiState.permissionsReadiness.totalCount -
-                            settingsUiState.permissionsReadiness.grantedCount
-                        ).coerceAtLeast(0),
-                    hasAppUpdateAvailable = settingsUiState.hasAppUpdateAvailable,
-                    showClockAndBattery = isSingleScreenMode,
-                    showTouchCloseButton = isTouchOnlyMode
-                )
-            }
+            TopPageVisorOverlay(
+                state = topPageVisorState,
+                activeHub = activeHub,
+                hasActiveDownloadsOrScrape = downloadsUiState.activeCount > 0 ||
+                    downloadsUiState.artworkQueueState.isRunning ||
+                    settingsUiState.scrapeQueueState.isRunning,
+                hasAppUpdateReady = settingsUiState.hasAppUpdateAvailable,
+                onSelectHubTouch = shellActions.onSelectHubFromVisorTouch,
+                onTriggerTouchStep = shellActions.onStepVisorFromTouch,
+                onOpenFromTouch = shellActions.onOpenVisorFromTouch,
+                onCancelTouch = shellActions.onCancelVisor,
+                showAutoHideGrabber = !hasModalOpen || topPageVisorState.isVisible,
+                modifier = Modifier.zIndex(24f)
+            )
 
             if (activeHub != LauncherHub.DOWNLOADS) {
                 com.kvn92.androidfrontend.ui.components.TopEdgeDownloadLightBar(
@@ -1703,6 +1736,17 @@ fun PrimaryLauncherSurface(
                     LaunchIgnitionOverlay(state = ignition)
                 }
             }
+
+            if (isBootRevealVisible) {
+                ArcDsBootRevealOverlay(
+                    isPrimaryDisplay = true,
+                    isDualScreenActive = hasDualScreen,
+                    versionLabel = com.kvn92.androidfrontend.BuildConfig.VERSION_NAME,
+                    reduceMotion = reduceMotion,
+                    onFinished = shellActions.onFinishBootReveal,
+                    modifier = Modifier.zIndex(50f)
+                )
+            }
         }
     }
 }
@@ -1719,142 +1763,164 @@ private fun resolveFloatingPrompts(
     val actions: Map<String, String> = when (activeHub) {
         LauncherHub.LIBRARY -> when {
             libraryUiState.isInDetailView -> mapOf(
-                "LT/RT" to "A–Z",
-                "LB/RB" to "Sort",
-                "L3" to "Search",
-                "START" to "Guide",
-                "Y" to "Fav",
+                "LT/RT" to "Pages",
+                "LB/RB" to "Jump",
+                "SELECT" to "Apps",
+                "L3" to "Sort",
+                "START" to "Quick",
+                "R3" to "Batch",
+                "Y" to "Search",
                 "X" to "Options",
                 "B" to "Back",
                 "A" to "Play"
             )
             libraryUiState.landingSection == LibraryLandingSection.CONTINUE_PLAYING -> mapOf(
-                "L3" to "Search",
-                "START" to "Guide",
-                "Y" to "Fav",
+                "LT/RT" to "Pages",
+                "SELECT" to "Apps",
+                "L3" to "Surprise",
+                "START" to "Quick",
+                "Y" to "Search",
                 "X" to "Options",
                 "A" to "Play"
             )
             else -> buildMap {
-                put("L3", "Search")
-                put("START", "Guide")
-                put("Y", "Surprise")
+                put("LT/RT", "Pages")
+                put("LB/RB", "Jump")
+                put("SELECT", "Apps")
+                put("L3", "Surprise")
+                put("START", "Quick")
+                put("Y", "Search")
                 if (libraryUiState.deckItems.getOrNull(libraryUiState.focusedIndex) is LibraryDeckItem.CustomCollectionFolder) {
                     put("X", "Manage")
                 }
                 put("A", "Open")
             }
         }
-        LauncherHub.APPS -> if (appsUiState.paneFocus == AppsPaneFocus.RAIL) {
-            mapOf(
-                "LB/RB" to "Category",
-                "START" to "Guide",
-                "A" to "Enter"
-            )
-        } else {
-            mapOf(
-                "LT/RT" to "A–Z",
-                "LB/RB" to "Category",
-                "START" to "Guide",
-                "Y" to "Refresh",
-                "X" to "Options",
-                "B" to "Categories",
-                "A" to "Launch"
-            )
-        }
         LauncherHub.ROMM -> when {
             !rommUiState.isConfigured -> mapOf(
-                "START" to "Guide",
+                "LT/RT" to "Pages",
+                "SELECT" to "Apps",
+                "START" to "Quick",
                 "A" to "Select"
             )
             !rommUiState.isInDetailView -> mapOf(
-                "L3" to "Search",
-                "START" to "Guide",
-                "Y" to "Sync",
+                "LT/RT" to "Pages",
+                "LB/RB" to "Jump",
+                "SELECT" to "Apps",
+                "L3" to "Sync",
+                "START" to "Quick",
+                "Y" to "Search",
                 "X" to "Queue",
                 "A" to if (rommUiState.deckItems.isNotEmpty()) "Open" else "Sync"
             )
             rommUiState.isBatchMode -> mapOf(
-                "LB/RB" to "Sort/Filter",
-                "START" to "Guide",
-                "Y" to "Download",
-                "X" to "Done",
+                "LB/RB" to "Jump",
+                "L3" to "Sort",
+                "START" to "Quick",
+                "R3" to "Done",
+                "Y" to "Search",
+                "X" to "Options",
                 "B" to "Cancel",
                 "A" to "Toggle"
             )
             else -> mapOf(
-                "LT/RT" to "A–Z",
-                "LB/RB" to "Sort/Filter",
-                "L3" to "Search",
-                "START" to "Guide",
-                "Y" to "Sync",
-                "X" to "Select",
+                "LT/RT" to "Pages",
+                "LB/RB" to "Jump",
+                "SELECT" to "Apps",
+                "L3" to "Sort",
+                "START" to "Quick",
+                "R3" to "Batch",
+                "Y" to "Search",
+                "X" to "Options",
                 "B" to "Back",
                 "A" to "Queue"
             )
         }
         LauncherHub.RETRO_ACHIEVEMENTS -> when {
             !raUiState.isConfigured -> mapOf(
-                "START" to "Guide",
+                "LT/RT" to "Pages",
+                "SELECT" to "Apps",
+                "START" to "Quick",
                 "A" to "Select"
             )
             raUiState.selectedGame != null -> mapOf(
+                "LT/RT" to "Pages",
                 "LB/RB" to "Filter",
-                "START" to "Guide",
-                "Y" to "Refresh",
+                "SELECT" to "Apps",
+                "L3" to "Refresh",
+                "START" to "Quick",
+                "Y" to "Search",
                 "X" to "Play",
                 "A" to "Pin",
                 "B" to "Back"
             )
             else -> mapOf(
+                "LT/RT" to "Pages",
                 "LB/RB" to "Tab",
-                "START" to "Guide",
-                "Y" to "Refresh",
+                "SELECT" to "Apps",
+                "L3" to "Refresh",
+                "START" to "Quick",
+                "Y" to "Search",
                 "X" to "Play",
                 "A" to "Open"
             )
         }
         LauncherHub.DOWNLOADS -> if (downloadsUiState.paneFocus == DownloadsPaneFocus.RAIL) {
             mapOf(
-                "LB/RB" to "Category",
-                "START" to "Guide",
+                "LT/RT" to "Pages",
+                "LB/RB" to "Tab",
+                "SELECT" to "Apps",
+                "START" to "Quick",
+                "Y" to "Search",
                 "A" to "Enter"
             )
         } else {
             when (downloadsUiState.selectedCategory) {
                 DownloadsCategory.QUEUE -> if (downloadsUiState.queueItems.isEmpty()) {
                     mapOf(
-                        "LB/RB" to "Category",
-                        "START" to "Guide",
-                        "B" to "Categories",
+                        "LT/RT" to "Pages",
+                        "LB/RB" to "Tab",
+                        "SELECT" to "Apps",
+                        "START" to "Quick",
+                        "Y" to "Search",
+                        "B" to "Tabs",
                         "A" to "RomM"
                     )
                 } else {
                     buildMap {
-                        put("LB/RB", "Category")
-                        put("START", "Guide")
+                        put("LT/RT", "Pages")
+                        put("LB/RB", "Tab")
+                        put("SELECT", "Apps")
                         when {
-                            downloadsUiState.completedCount > 0 -> put("Y", "Clear")
-                            downloadsUiState.activeCount > 0 -> put("Y", "Pause")
-                            downloadsUiState.pausedCount > 0 -> put("Y", "Resume")
+                            downloadsUiState.completedCount > 0 -> put("L3", "Clear")
+                            downloadsUiState.activeCount > 0 -> put("L3", "Pause")
+                            downloadsUiState.pausedCount > 0 -> put("L3", "Resume")
                         }
+                        put("START", "Quick")
+                        put("Y", "Search")
                         put("X", "Cancel")
-                        put("B", "Categories")
+                        put("B", "Tabs")
                         put("A", "Toggle")
                     }
                 }
                 DownloadsCategory.UPDATES -> mapOf(
-                    "LB/RB" to "Category",
-                    "START" to "Guide",
-                    "Y" to "Update",
-                    "B" to "Categories",
+                    "LT/RT" to "Pages",
+                    "LB/RB" to "Tab",
+                    "SELECT" to "Apps",
+                    "L3" to "Update",
+                    "START" to "Quick",
+                    "Y" to "Search",
+                    "B" to "Tabs",
                     "A" to "Select"
                 )
                 DownloadsCategory.ARTWORK -> mapOf(
-                    "LB/RB" to "Category",
-                    "START" to "Guide",
-                    "Y" to (if (downloadsUiState.artworkQueueState.isRunning) "Stop" else "Scrape"),
-                    "B" to "Categories",
+                    "LT/RT" to "Pages",
+                    "LB/RB" to "Tab",
+                    "SELECT" to "Apps",
+                    "L3" to (if (downloadsUiState.artworkQueueState.isRunning) "Stop" else "Scrape"),
+                    "START" to "Quick",
+                    "Y" to "Search",
+                    "B" to "Tabs",
                     "A" to "Select"
                 )
             }
@@ -1863,13 +1929,19 @@ private fun resolveFloatingPrompts(
             resolveEmulatorProfilesPrompts(settingsUiState)
         } else if (settingsUiState.paneFocus == SettingsPaneFocus.RAIL) {
             mapOf(
+                "LT/RT" to "Pages",
                 "LB/RB" to "Category",
-                "START" to "Guide",
+                "SELECT" to "Apps",
+                "START" to "Quick",
+                "Y" to "Search",
                 "A" to "Enter"
             )
         } else {
             buildMap {
-                put("START", "Guide")
+                put("LT/RT", "Pages")
+                put("SELECT", "Apps")
+                put("START", "Quick")
+                put("Y", "Search")
                 if (settingsUiState.hasFocusedCustomFolderOverride) {
                     put("X", "Reset")
                 }
@@ -1965,7 +2037,6 @@ private fun resolveActiveAtmosphere(
                 }
             }
         }
-        LauncherHub.APPS -> null to hubStyle
         LauncherHub.ROMM -> {
             val selected = rommUiState.selectedConsole
             when {

@@ -411,6 +411,7 @@ fun WhatsNewDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    ArcDsBrandMark(size = 24.dp)
                     Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(4.dp),

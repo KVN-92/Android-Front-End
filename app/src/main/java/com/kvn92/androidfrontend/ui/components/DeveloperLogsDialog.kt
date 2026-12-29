@@ -3,6 +3,7 @@ package com.kvn92.androidfrontend.ui.components
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,19 +22,25 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Timeline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -48,7 +55,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kvn92.androidfrontend.core.input.ControllerCommand
 import com.kvn92.androidfrontend.data.model.ConsoleThemePack
+import com.kvn92.androidfrontend.data.model.DeveloperLogCategoryClassifier
 import com.kvn92.androidfrontend.data.model.DeveloperLogEntry
+import com.kvn92.androidfrontend.data.model.DeveloperLogFilterCategory
 import com.kvn92.androidfrontend.data.model.DeveloperLogSeverity
 import com.kvn92.androidfrontend.data.model.PerformanceHealthStatus
 import com.kvn92.androidfrontend.data.model.PerformanceTelemetrySnapshot
@@ -68,8 +77,8 @@ private enum class DeveloperDiagnosticsTab(val label: String) {
 /**
  * Full-screen controller-friendly Developer Diagnostics viewer accessible from
  * Settings -> Developer. Includes two tabs:
- * - Issues & Crashes (master-detail viewer with one-press copy)
- * - Live Performance (RAM/PSS, Java/Native heap, GPU memory, CPU %, FrameMetrics GPU/jank)
+ * - Issues & Crashes (filterable 250-entry master-detail viewer with one-press copy)
+ * - Live Performance (RAM/PSS, CPU, GPU FrameMetrics stage breakdown, Power/Thermal, Leak Watchdog)
  */
 @Composable
 fun DeveloperLogsDialog(
@@ -84,6 +93,8 @@ fun DeveloperLogsDialog(
     onClearLogs: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    onExportFullDiagnosticBundle: () -> Unit = {},
+    onForceGcAndLeakCheck: () -> Unit = {},
     subPageCommands: SharedFlow<ControllerCommand>? = null,
     onHapticTick: () -> Unit = {},
     onHapticConfirm: () -> Unit = {},
@@ -100,11 +111,30 @@ fun DeveloperLogsDialog(
     val detailScrollState = rememberScrollState()
     val perfScrollState = rememberScrollState()
     var activeTabIndex by remember { mutableIntStateOf(0) }
-    var focusedIndex by remember(entries.size) { mutableIntStateOf(0) }
+    var selectedCategory by remember { mutableStateOf(DeveloperLogFilterCategory.ALL) }
+
+    val filteredEntries = remember(entries, selectedCategory) {
+        if (selectedCategory == DeveloperLogFilterCategory.ALL) {
+            entries
+        } else {
+            entries.filter { DeveloperLogCategoryClassifier.matches(it, selectedCategory) }
+        }
+    }
+    val categoryCounts = remember(entries) {
+        DeveloperLogFilterCategory.entries.associateWith { cat ->
+            if (cat == DeveloperLogFilterCategory.ALL) {
+                entries.size
+            } else {
+                entries.count { DeveloperLogCategoryClassifier.matches(it, cat) }
+            }
+        }
+    }
+
+    var focusedIndex by remember(filteredEntries.size, selectedCategory) { mutableIntStateOf(0) }
 
     val activeTab = DeveloperDiagnosticsTab.entries.getOrElse(activeTabIndex) { DeveloperDiagnosticsTab.ISSUES }
-    val safeIndex = if (entries.isNotEmpty()) focusedIndex.coerceIn(0, entries.lastIndex) else 0
-    val selectedEntry = entries.getOrNull(safeIndex)
+    val safeIndex = if (filteredEntries.isNotEmpty()) focusedIndex.coerceIn(0, filteredEntries.lastIndex) else 0
+    val selectedEntry = filteredEntries.getOrNull(safeIndex)
 
     KeepListItemVisible(state = listState, focusedIndex = safeIndex)
 
@@ -112,7 +142,7 @@ fun DeveloperLogsDialog(
         detailScrollState.scrollTo(0)
     }
 
-    LaunchedEffect(subPageCommands, entries, activeTab) {
+    LaunchedEffect(subPageCommands, filteredEntries, activeTab, selectedCategory) {
         subPageCommands?.collect { cmd ->
             when (cmd) {
                 ControllerCommand.PREV_HUB -> {
@@ -123,9 +153,27 @@ fun DeveloperLogsDialog(
                     activeTabIndex = (activeTabIndex + 1) % DeveloperDiagnosticsTab.entries.size
                     onHapticTick()
                 }
+                ControllerCommand.TRIGGER_L2 -> {
+                    if (activeTab == DeveloperDiagnosticsTab.ISSUES) {
+                        val cats = DeveloperLogFilterCategory.entries
+                        val idx = cats.indexOf(selectedCategory)
+                        selectedCategory = cats[(idx - 1 + cats.size) % cats.size]
+                        focusedIndex = 0
+                        onHapticTick()
+                    }
+                }
+                ControllerCommand.TRIGGER_R2 -> {
+                    if (activeTab == DeveloperDiagnosticsTab.ISSUES) {
+                        val cats = DeveloperLogFilterCategory.entries
+                        val idx = cats.indexOf(selectedCategory)
+                        selectedCategory = cats[(idx + 1) % cats.size]
+                        focusedIndex = 0
+                        onHapticTick()
+                    }
+                }
                 ControllerCommand.MOVE_UP -> {
                     if (activeTab == DeveloperDiagnosticsTab.ISSUES) {
-                        if (entries.isEmpty() || safeIndex <= 0) {
+                        if (filteredEntries.isEmpty() || safeIndex <= 0) {
                             onHapticBoundary()
                         } else {
                             focusedIndex = safeIndex - 1
@@ -138,7 +186,7 @@ fun DeveloperLogsDialog(
                 }
                 ControllerCommand.MOVE_DOWN -> {
                     if (activeTab == DeveloperDiagnosticsTab.ISSUES) {
-                        if (entries.isEmpty() || safeIndex >= entries.lastIndex) {
+                        if (filteredEntries.isEmpty() || safeIndex >= filteredEntries.lastIndex) {
                             onHapticBoundary()
                         } else {
                             focusedIndex = safeIndex + 1
@@ -166,7 +214,7 @@ fun DeveloperLogsDialog(
                         onHapticConfirm()
                         onCopyPerformanceReport()
                     } else {
-                        entries.getOrNull(safeIndex)?.let { entry ->
+                        filteredEntries.getOrNull(safeIndex)?.let { entry ->
                             onHapticConfirm()
                             onCopyEntry(entry)
                         } ?: onHapticBoundary()
@@ -226,7 +274,7 @@ fun DeveloperLogsDialog(
                         maxLines = 1
                     )
                     Text(
-                        text = "${entries.size} issues • $logFolderDisplay",
+                        text = "${entries.size} / 250 logs • $logFolderDisplay",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontFamily = CollectorHudMonoFontFamily,
                             fontSize = 10.sp
@@ -259,6 +307,15 @@ fun DeveloperLogsDialog(
                     )
                 }
                 DevLogActionButton(
+                    label = "Bundle",
+                    buttonHint = null,
+                    icon = Icons.Rounded.FolderZip,
+                    accent = LauncherColors.FocusCyan,
+                    enabled = true,
+                    onClick = onExportFullDiagnosticBundle,
+                    testTagName = "dev_logs_export_bundle_button"
+                )
+                DevLogActionButton(
                     label = "Write File",
                     buttonHint = null,
                     icon = Icons.Rounded.SaveAlt,
@@ -285,7 +342,7 @@ fun DeveloperLogsDialog(
             }
         }
 
-        // Clean tab strip (zero pill boxes)
+        // Clean tab strip
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -303,6 +360,7 @@ fun DeveloperLogsDialog(
                 }
                 Row(
                     modifier = Modifier
+                        .minimumInteractiveComponentSize()
                         .clip(ConsolePlateShapes.Control)
                         .background(if (selected) accent.copy(alpha = 0.20f) else panelBg)
                         .border(
@@ -314,7 +372,7 @@ fun DeveloperLogsDialog(
                             activeTabIndex = idx
                             onHapticTick()
                         }
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -376,7 +434,15 @@ fun DeveloperLogsDialog(
 
         if (activeTab == DeveloperDiagnosticsTab.ISSUES) {
             IssuesLogTabContent(
-                entries = entries,
+                entries = filteredEntries,
+                totalEntryCount = entries.size,
+                selectedCategory = selectedCategory,
+                categoryCounts = categoryCounts,
+                onSelectCategory = { cat ->
+                    selectedCategory = cat
+                    focusedIndex = 0
+                    onHapticTick()
+                },
                 selectedEntry = selectedEntry,
                 safeIndex = safeIndex,
                 accent = accent,
@@ -399,6 +465,8 @@ fun DeveloperLogsDialog(
                 accent = accent,
                 panelBg = panelBg,
                 scrollState = perfScrollState,
+                onForceGcAndLeakCheck = onForceGcAndLeakCheck,
+                onExportFullDiagnosticBundle = onExportFullDiagnosticBundle,
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
@@ -420,6 +488,7 @@ fun DeveloperLogsDialog(
                 } else {
                     listOf(
                         "LB/RB" to "Tab",
+                        "LT/RT" to "Filter",
                         "A" to "Copy Issue",
                         "Y" to "Copy All",
                         "X" to "Clear",
@@ -434,6 +503,10 @@ fun DeveloperLogsDialog(
 @Composable
 private fun IssuesLogTabContent(
     entries: List<DeveloperLogEntry>,
+    totalEntryCount: Int,
+    selectedCategory: DeveloperLogFilterCategory,
+    categoryCounts: Map<DeveloperLogFilterCategory, Int>,
+    onSelectCategory: (DeveloperLogFilterCategory) -> Unit,
     selectedEntry: DeveloperLogEntry?,
     safeIndex: Int,
     accent: Color,
@@ -446,208 +519,281 @@ private fun IssuesLogTabContent(
     modifier: Modifier = Modifier
 ) {
     val theme = LocalConsoleTheme.current
-    if (entries.isEmpty()) {
-        Box(
-            modifier = modifier
-                .clip(RoundedCornerShape(10.dp))
-                .background(panelBg)
-                .border(1.dp, theme.glassBorder, RoundedCornerShape(10.dp)),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    text = "No crashes, errors, or resource warnings recorded",
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontFamily = CollectorDisplayFontFamily,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = LauncherColors.TextPrimary
-                )
-                Text(
-                    text = "Uncaught crashes, failed launches, RomM errors, and high RAM/CPU/GPU alerts appear here and save to $logFolderDisplay.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = LauncherColors.TextSecondary
-                )
-            }
-        }
-        return
-    }
+    val chipScroll = rememberScrollState()
 
-    Row(
+    Column(
         modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Box(
+        // Scrollable category filter bar (48dp touch targets)
+        Row(
             modifier = Modifier
-                .weight(0.42f)
-                .fillMaxHeight()
-                .clip(RoundedCornerShape(10.dp))
-                .background(panelBg)
-                .border(1.dp, theme.glassBorder, RoundedCornerShape(10.dp))
+                .fillMaxWidth()
+                .horizontalScroll(chipScroll)
+                .testTag("dev_logs_filter_chip_row"),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            LazyColumn(
-                state = listState,
-                contentPadding = PaddingValues(6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                itemsIndexed(entries, key = { _, e -> e.id }) { idx, entry ->
-                    val isFocused = idx == safeIndex
-                    val sevColor = severityColor(entry.severity)
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(ConsolePlateShapes.Control)
-                            .background(if (isFocused) accent.copy(alpha = 0.16f) else Color.Transparent)
-                            .border(
-                                width = if (isFocused) 1.5.dp else 0.75.dp,
-                                color = if (isFocused) accent else theme.glassBorder.copy(alpha = 0.55f),
-                                shape = ConsolePlateShapes.Control
-                            )
-                            .consoleClickable {
-                                if (isFocused) onCopyEntry(entry) else onSelectIndex(idx)
-                            }
-                            .padding(horizontal = 9.dp, vertical = 6.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(ConsolePlateShapes.Badge)
-                                    .background(sevColor.copy(alpha = 0.18f))
-                                    .border(0.75.dp, sevColor.copy(alpha = 0.72f), ConsolePlateShapes.Badge)
-                                    .padding(horizontal = 5.dp, vertical = 1.dp)
-                            ) {
-                                Text(
-                                    text = entry.severity.label,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontFamily = CollectorHudMonoFontFamily,
-                                        fontSize = 8.5.sp,
-                                        fontWeight = FontWeight.ExtraBold
-                                    ),
-                                    color = sevColor
-                                )
-                            }
-                            Text(
-                                text = entry.formattedTime,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = CollectorHudMonoFontFamily,
-                                    fontSize = 8.5.sp
-                                ),
-                                color = LauncherColors.TextMuted,
-                                maxLines = 1
-                            )
-                        }
-                        Text(
-                            text = entry.source,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 10.sp
-                            ),
-                            color = if (isFocused) LauncherColors.TextPrimary else LauncherColors.TextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+            ControllerGlyph(button = "LT/RT")
+            DeveloperLogFilterCategory.entries.forEach { category ->
+                val isSelected = category == selectedCategory
+                val count = categoryCounts[category] ?: 0
+                val chipAccent = when (category) {
+                    DeveloperLogFilterCategory.CRASH -> LauncherColors.StatusRed
+                    DeveloperLogFilterCategory.CPU -> LauncherColors.AccentAmber
+                    DeveloperLogFilterCategory.GPU -> Color(0xFFA855F7)
+                    DeveloperLogFilterCategory.RAM_LEAK -> Color(0xFFF97316)
+                    DeveloperLogFilterCategory.POWER -> Color(0xFFFACC15)
+                    DeveloperLogFilterCategory.TRACES -> LauncherColors.FocusCyan
+                    DeveloperLogFilterCategory.ALL -> accent
+                }
+                Row(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(ConsolePlateShapes.Control)
+                        .background(if (isSelected) chipAccent.copy(alpha = 0.22f) else panelBg)
+                        .border(
+                            width = if (isSelected) 1.5.dp else 0.75.dp,
+                            color = if (isSelected) chipAccent else theme.glassBorder,
+                            shape = ConsolePlateShapes.Control
                         )
-                        Text(
-                            text = entry.summary,
-                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.5.sp, lineHeight = 13.5.sp),
-                            color = LauncherColors.TextSecondary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                        .consoleClickable { onSelectCategory(category) }
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .testTag("dev_logs_filter_${category.name.lowercase(Locale.US)}"),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "${category.label} ($count)",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = CollectorHudMonoFontFamily,
+                            fontSize = 9.5.sp,
+                            fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = if (isSelected) LauncherColors.TextPrimary else LauncherColors.TextSecondary,
+                        maxLines = 1
+                    )
                 }
             }
-            ConsoleLazyColumnScrollbar(
-                state = listState,
-                accentColor = accent,
-                modifier = Modifier.align(Alignment.CenterEnd)
-            )
         }
 
-        selectedEntry?.let { entry ->
-            val sevColor = severityColor(entry.severity)
-            Column(
+        if (entries.isEmpty()) {
+            Box(
                 modifier = Modifier
-                    .weight(0.58f)
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(panelBg)
+                    .border(1.dp, theme.glassBorder, RoundedCornerShape(10.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(horizontal = 24.dp)
+                ) {
+                    Text(
+                        text = if (totalEntryCount == 0) {
+                            "No crashes, spikes, leaks, or traces recorded"
+                        } else {
+                            "No entries matching ${selectedCategory.label}"
+                        },
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontFamily = CollectorDisplayFontFamily,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = LauncherColors.TextPrimary
+                    )
+                    Text(
+                        text = if (totalEntryCount == 0) {
+                            "Uncaught crashes, process OOM kills, CPU/GPU/RAM/Power spikes, leaks, and enabled subsystem traces appear here and save to $logFolderDisplay."
+                        } else {
+                            "Switch filter categories with LT/RT or tap All to view all $totalEntryCount recorded entries."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LauncherColors.TextSecondary
+                    )
+                }
+            }
+            return
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .weight(0.42f)
                     .fillMaxHeight()
                     .clip(RoundedCornerShape(10.dp))
                     .background(panelBg)
                     .border(1.dp, theme.glassBorder, RoundedCornerShape(10.dp))
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                LazyColumn(
+                    state = listState,
+                    contentPadding = PaddingValues(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.fillMaxSize()
                 ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "[${entry.severity.label}] ${entry.source}",
-                            style = MaterialTheme.typography.titleSmall.copy(
-                                fontFamily = CollectorDisplayFontFamily,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = sevColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "${entry.formattedTime} • ${entry.appVersion} • ${entry.deviceInfo}",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = CollectorHudMonoFontFamily,
-                                fontSize = 9.sp
-                            ),
-                            color = LauncherColors.TextMuted,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
+                    itemsIndexed(entries, key = { _, e -> e.id }) { idx, entry ->
+                        val isFocused = idx == safeIndex
+                        val sevColor = severityColor(entry.severity)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(ConsolePlateShapes.Control)
+                                .background(if (isFocused) accent.copy(alpha = 0.16f) else Color.Transparent)
+                                .border(
+                                    width = if (isFocused) 1.5.dp else 0.75.dp,
+                                    color = if (isFocused) accent else theme.glassBorder.copy(alpha = 0.55f),
+                                    shape = ConsolePlateShapes.Control
+                                )
+                                .consoleClickable {
+                                    if (isFocused) onCopyEntry(entry) else onSelectIndex(idx)
+                                }
+                                .padding(horizontal = 9.dp, vertical = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(ConsolePlateShapes.Badge)
+                                        .background(sevColor.copy(alpha = 0.18f))
+                                        .border(0.75.dp, sevColor.copy(alpha = 0.72f), ConsolePlateShapes.Badge)
+                                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                                ) {
+                                    Text(
+                                        text = entry.severity.label,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = CollectorHudMonoFontFamily,
+                                            fontSize = 8.5.sp,
+                                            fontWeight = FontWeight.ExtraBold
+                                        ),
+                                        color = sevColor
+                                    )
+                                }
+                                Text(
+                                    text = entry.formattedTime,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = CollectorHudMonoFontFamily,
+                                        fontSize = 8.5.sp
+                                    ),
+                                    color = LauncherColors.TextMuted,
+                                    maxLines = 1
+                                )
+                            }
+                            Text(
+                                text = entry.source,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.sp
+                                ),
+                                color = if (isFocused) LauncherColors.TextPrimary else LauncherColors.TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = entry.summary,
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.5.sp, lineHeight = 13.5.sp),
+                                color = LauncherColors.TextSecondary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+                ConsoleLazyColumnScrollbar(
+                    state = listState,
+                    accentColor = accent,
+                    modifier = Modifier.align(Alignment.CenterEnd)
+                )
+            }
+
+            selectedEntry?.let { entry ->
+                val sevColor = severityColor(entry.severity)
+                Column(
+                    modifier = Modifier
+                        .weight(0.58f)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(panelBg)
+                        .border(1.dp, theme.glassBorder, RoundedCornerShape(10.dp))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "[${entry.severity.label}] ${entry.source}",
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontFamily = CollectorDisplayFontFamily,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = sevColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${entry.formattedTime} • ${entry.appVersion} • ${entry.deviceInfo}",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = CollectorHudMonoFontFamily,
+                                    fontSize = 9.sp
+                                ),
+                                color = LauncherColors.TextMuted,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        DevLogActionButton(
+                            label = "Copy",
+                            buttonHint = "A",
+                            icon = Icons.Rounded.ContentCopy,
+                            accent = accent,
+                            enabled = true,
+                            onClick = { onCopyEntry(entry) }
                         )
                     }
-                    DevLogActionButton(
-                        label = "Copy",
-                        buttonHint = "A",
-                        icon = Icons.Rounded.ContentCopy,
-                        accent = accent,
-                        enabled = true,
-                        onClick = { onCopyEntry(entry) }
-                    )
-                }
 
-                Text(
-                    text = entry.summary,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = LauncherColors.TextPrimary
-                )
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(Color.Black.copy(alpha = 0.50f))
-                        .border(0.75.dp, theme.glassBorder, RoundedCornerShape(6.dp))
-                        .padding(8.dp)
-                ) {
                     Text(
-                        text = entry.details.ifBlank { "No stack trace or additional details captured." },
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontFamily = CollectorHudMonoFontFamily,
-                            fontSize = 10.sp,
-                            lineHeight = 14.sp
-                        ),
-                        color = LauncherColors.TextSecondary,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(detailScrollState)
+                        text = entry.summary,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = LauncherColors.TextPrimary
                     )
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color.Black.copy(alpha = 0.50f))
+                            .border(0.75.dp, theme.glassBorder, RoundedCornerShape(6.dp))
+                            .padding(8.dp)
+                    ) {
+                        Text(
+                            text = entry.details.ifBlank { "No stack trace or additional details captured." },
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFamily = CollectorHudMonoFontFamily,
+                                fontSize = 10.sp,
+                                lineHeight = 14.sp
+                            ),
+                            color = LauncherColors.TextSecondary,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(detailScrollState)
+                        )
+                    }
                 }
             }
         }
@@ -660,6 +806,8 @@ private fun PerformanceTelemetryTabContent(
     accent: Color,
     panelBg: Color,
     scrollState: androidx.compose.foundation.ScrollState,
+    onForceGcAndLeakCheck: () -> Unit,
+    onExportFullDiagnosticBundle: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val theme = LocalConsoleTheme.current
@@ -675,7 +823,7 @@ private fun PerformanceTelemetryTabContent(
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ConsolePulsingLoader(accentColor = accent, compact = false)
                 Text(
-                    text = "Collecting live RAM, CPU & GPU frame metrics...",
+                    text = "Collecting live RAM, CPU, GPU & power telemetry...",
                     style = MaterialTheme.typography.bodyMedium,
                     color = LauncherColors.TextSecondary
                 )
@@ -685,11 +833,71 @@ private fun PerformanceTelemetryTabContent(
     }
 
     val statusColor = healthColor(latest.health)
+    val profilerModeLabel = when {
+        snapshot.profilerPausedForGameplay -> "PAUSED (GAMEPLAY)"
+        snapshot.profilerActive -> "FAST SPIKE PROFILER (1.5s)"
+        else -> "STANDARD SAMPLER (15s)"
+    }
     Column(
         modifier = modifier
             .verticalScroll(scrollState),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        // Profiler mode + quick diagnostic actions row
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(ConsolePlateShapes.Control)
+                .background(panelBg)
+                .border(1.dp, theme.glassBorder, ConsolePlateShapes.Control)
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(1.dp), modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "PROFILER: $profilerModeLabel",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = CollectorHudMonoFontFamily,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 9.5.sp
+                    ),
+                    color = if (snapshot.profilerActive && !snapshot.profilerPausedForGameplay) accent else LauncherColors.TextSecondary,
+                    maxLines = 1
+                )
+                Text(
+                    text = snapshot.leakCheckSummary ?: "Leak watchdog ready • 250-log rolling retention",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = CollectorHudMonoFontFamily,
+                        fontSize = 9.sp
+                    ),
+                    color = LauncherColors.TextMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                DevLogActionButton(
+                    label = "GC + Leak Check",
+                    buttonHint = null,
+                    icon = Icons.Rounded.CleaningServices,
+                    accent = LauncherColors.StatusGreen,
+                    enabled = true,
+                    onClick = onForceGcAndLeakCheck,
+                    testTagName = "dev_perf_force_gc_button"
+                )
+                DevLogActionButton(
+                    label = "Export Bundle",
+                    buttonHint = null,
+                    icon = Icons.Rounded.FolderZip,
+                    accent = LauncherColors.FocusCyan,
+                    enabled = true,
+                    onClick = onExportFullDiagnosticBundle,
+                    testTagName = "dev_perf_export_bundle_button"
+                )
+            }
+        }
+
         // Active warnings banner
         if (latest.activeWarnings.isNotEmpty()) {
             Column(
@@ -712,14 +920,17 @@ private fun PerformanceTelemetryTabContent(
                 latest.activeWarnings.forEach { warning ->
                     Text(
                         text = "• $warning",
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontFamily = CollectorHudMonoFontFamily,
+                            fontSize = 10.sp
+                        ),
                         color = LauncherColors.TextPrimary
                     )
                 }
             }
         }
 
-        // 3 Resource cards side-by-side
+        // Row 1: 3 Primary Resource cards side-by-side (Memory, CPU, GPU)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -777,7 +988,78 @@ private fun PerformanceTelemetryTabContent(
             )
         }
 
-        // Rolling 5s history table
+        // Row 2: Power/Thermal + FrameMetrics Pipeline Stages & Leak Watchdog
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            val powerAccent = when {
+                latest.thermalStatusCode >= 3 || (!latest.isCharging && latest.powerDrawWatts >= 4.5f) -> LauncherColors.StatusRed
+                latest.thermalStatusCode >= 2 || (!latest.isCharging && latest.powerDrawWatts >= 3.5f) -> LauncherColors.AccentAmber
+                else -> accent
+            }
+            val powerProgress = if (latest.isCharging) {
+                (latest.batteryLevelPct.coerceIn(0, 100) / 100f)
+            } else {
+                (latest.powerDrawWatts / 6f).coerceIn(0f, 1f)
+            }
+            val powerLabel = if (latest.isCharging) {
+                "Charging (${latest.batteryLevelPct.coerceAtLeast(0)}%) • ${f1(latest.batteryTempC)}°C"
+            } else {
+                "${f2(latest.powerDrawWatts)} W • ${f1(latest.batteryTempC)}°C"
+            }
+            TelemetryCard(
+                title = "POWER & THERMAL",
+                icon = Icons.Rounded.BatteryChargingFull,
+                accent = powerAccent,
+                panelBg = panelBg,
+                progress = powerProgress,
+                progressLabel = powerLabel,
+                rows = listOf(
+                    "Power Draw" to "${f2(latest.powerDrawWatts)} W (pk ${f2(snapshot.peakPowerDrawWatts)} W)",
+                    "Current / Volt" to "${f0(latest.batteryCurrentMa)} mA / ${latest.batteryVoltageMv} mV",
+                    "Battery / Rate" to "${latest.batteryLevelPct.coerceAtLeast(0)}% (${f1(latest.drainRatePctPerHr)} %/hr)",
+                    "Battery Temp" to "${f1(latest.batteryTempC)}°C (pk ${f1(snapshot.peakBatteryTempC)}°C)",
+                    "Thermal State" to latest.thermalStatusLabel.removePrefix("THERMAL_STATUS_"),
+                    "Worst Thermal" to snapshot.worstThermalStatusLabel.removePrefix("THERMAL_STATUS_")
+                ),
+                modifier = Modifier.weight(1f)
+            )
+
+            val worst = latest.worstFrameBreakdown
+            val stageAccent = when {
+                !latest.suspectedLeakSummary.isNullOrBlank() -> LauncherColors.StatusRed
+                worst != null && worst.totalMs >= 100f -> LauncherColors.AccentAmber
+                else -> accent
+            }
+            val stageProgress = if (worst != null && worst.deadlineMs > 0f) {
+                (worst.totalMs / (worst.deadlineMs * 3f)).coerceIn(0f, 1f)
+            } else {
+                (latest.avgFrameMs / latest.frameBudgetMs.coerceAtLeast(1f)).coerceIn(0f, 1f)
+            }
+            val stageLabel = worst?.let {
+                "Worst ${f1(it.totalMs)}ms (${it.dominantStage.removeSuffix("_DURATION")})"
+            } ?: "Avg Input ${f1(latest.avgInputMs)} / Draw ${f1(latest.avgDrawMs)}ms"
+            TelemetryCard(
+                title = "FRAME STAGES & LEAKS",
+                icon = Icons.Rounded.Timeline,
+                accent = stageAccent,
+                panelBg = panelBg,
+                progress = stageProgress,
+                progressLabel = stageLabel,
+                rows = listOf(
+                    "IN / ANIM" to "${f1(worst?.inputMs ?: latest.avgInputMs)} / ${f1(worst?.animMs ?: latest.avgAnimMs)} ms",
+                    "LAY / DRW" to "${f1(worst?.layoutMeasureMs ?: latest.avgLayoutMeasureMs)} / ${f1(worst?.drawMs ?: latest.avgDrawMs)} ms",
+                    "SYNC / CMD" to "${f1(worst?.syncMs ?: latest.avgSyncUploadMs)} / ${f1(worst?.commandIssueMs ?: latest.avgCommandIssueMs)} ms",
+                    "SWP / GPU" to "${f1(worst?.swapBuffersMs ?: latest.avgSwapBuffersMs)} / ${f1(worst?.gpuMs ?: latest.avgGpuMs)} ms",
+                    "Leak Slope" to (latest.suspectedLeakSummary?.take(28) ?: "None detected"),
+                    "WeakRef Sweep" to (snapshot.leakCheckSummary?.take(28) ?: "Idle")
+                ),
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        // Rolling history table
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -788,7 +1070,7 @@ private fun PerformanceTelemetryTabContent(
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Text(
-                text = "RECENT SAMPLES (5s FOREGROUND INTERVAL)",
+                text = "RECENT SAMPLES ($profilerModeLabel)",
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontFamily = CollectorHudMonoFontFamily,
                     fontWeight = FontWeight.Bold,
@@ -798,7 +1080,7 @@ private fun PerformanceTelemetryTabContent(
             snapshot.history.take(15).forEach { sample ->
                 val c = healthColor(sample.health)
                 Text(
-                    text = "${sample.formattedTime}  [${sample.health.label.padEnd(10)}]  PSS ${f1(sample.totalPssMb)}MB  Heap ${f0(sample.javaHeapPercent)}%  GPU ${f1(sample.graphicsMemoryMb)}MB  CPU ${f0(sample.cpuCoreUsagePercent)}%  Avg ${f1(sample.avgFrameMs)}ms  Jank ${f0(sample.jankPercent)}%",
+                    text = "${sample.formattedTime}  [${sample.health.label.padEnd(10)}]  PSS ${f1(sample.totalPssMb)}M  Heap ${f0(sample.javaHeapPercent)}%  GPU ${f1(sample.graphicsMemoryMb)}M  CPU ${f0(sample.cpuCoreUsagePercent)}%  Avg ${f1(sample.avgFrameMs)}ms  Jank ${f0(sample.jankPercent)}%  ${f1(sample.powerDrawWatts)}W ${f0(sample.batteryTempC)}C",
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = CollectorHudMonoFontFamily,
                         fontSize = 9.sp
@@ -862,7 +1144,8 @@ private fun TelemetryCard(
                 fontSize = 9.sp
             ),
             color = LauncherColors.TextPrimary,
-            maxLines = 1
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
         rows.forEach { (label, value) ->
             Row(
@@ -899,16 +1182,19 @@ private fun DevLogActionButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector?,
     accent: Color,
     enabled: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    testTagName: String? = null
 ) {
     val effAlpha = if (enabled) 1f else 0.42f
     Row(
         modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .then(if (testTagName != null) Modifier.testTag(testTagName) else Modifier)
             .clip(ConsolePlateShapes.Control)
             .background(accent.copy(alpha = 0.14f * effAlpha))
             .border(1.dp, accent.copy(alpha = 0.58f * effAlpha), ConsolePlateShapes.Control)
             .consoleClickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 9.dp, vertical = 5.dp),
+            .padding(horizontal = 9.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(5.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -946,3 +1232,4 @@ private fun healthColor(status: PerformanceHealthStatus): Color = when (status) 
 
 private fun f0(v: Float): String = String.format(Locale.US, "%.0f", v)
 private fun f1(v: Float): String = String.format(Locale.US, "%.1f", v)
+private fun f2(v: Float): String = String.format(Locale.US, "%.2f", v)

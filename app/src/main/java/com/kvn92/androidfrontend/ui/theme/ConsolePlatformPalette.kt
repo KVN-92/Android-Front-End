@@ -471,6 +471,14 @@ object ConsolePlatformPalette {
         )
     }
 
+    val appDrawerStyle: PlatformVisualStyle = PlatformVisualStyle(
+        key = "hub_apps",
+        primaryAccent = Color(0xFF22C55E),
+        secondaryAccent = Color(0xFF10B981),
+        eraLabel = "APP DRAWER",
+        monogram = "APP"
+    )
+
     fun forHub(hub: LauncherHub): PlatformVisualStyle = when (hub) {
         LauncherHub.LIBRARY -> PlatformVisualStyle(
             key = "hub_library",
@@ -478,13 +486,6 @@ object ConsolePlatformPalette {
             secondaryAccent = Color(0xFF7C3AED),
             eraLabel = "GAME LIBRARY",
             monogram = "LIB"
-        )
-        LauncherHub.APPS -> PlatformVisualStyle(
-            key = "hub_apps",
-            primaryAccent = Color(0xFF22C55E),
-            secondaryAccent = Color(0xFF10B981),
-            eraLabel = "ANDROID APPS",
-            monogram = "APP"
         )
         LauncherHub.ROMM -> PlatformVisualStyle(
             key = "hub_romm",

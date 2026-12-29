@@ -141,13 +141,14 @@ class LauncherPolishAndHandoffTest {
     }
 
     @Test
-    fun leftBladeHubsHaveSixUniqueAccentColors() {
+    fun topPageVisorHubsAndAppDrawerHaveSixUniqueAccentColors() {
         val hubs = LauncherHub.entries
-        assertEquals(6, hubs.size)
-        val primaryColors = hubs.map { ConsolePlatformPalette.forHub(it).primaryAccent }
+        assertEquals(5, hubs.size)
+        val primaryColors = hubs.map { ConsolePlatformPalette.forHub(it).primaryAccent } +
+            ConsolePlatformPalette.appDrawerStyle.primaryAccent
         assertEquals(
-            "Every Left Blade page must have its own distinct accent color",
-            hubs.size,
+            "Every Top Page Visor hub and the dedicated App Drawer must have its own distinct accent color",
+            6,
             primaryColors.toSet().size
         )
     }

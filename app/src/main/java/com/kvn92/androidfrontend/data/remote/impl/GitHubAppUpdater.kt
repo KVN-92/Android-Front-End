@@ -1,17 +1,25 @@
 package com.kvn92.androidfrontend.data.remote.impl
 
 import android.app.ActivityOptions
+import android.app.PendingIntent
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.Display
 import androidx.core.content.FileProvider
 import com.kvn92.androidfrontend.BuildConfig
 import com.kvn92.androidfrontend.core.json.SimpleJson
 import com.kvn92.androidfrontend.core.shizuku.ShizukuController
 import com.kvn92.androidfrontend.core.system.AppStorageManager
+import com.kvn92.androidfrontend.core.system.AppUpdateInstallReceiver
+import com.kvn92.androidfrontend.core.system.AppUpdateNotificationHelper
+import com.kvn92.androidfrontend.core.system.DeveloperTelemetryHub
 import com.kvn92.androidfrontend.data.local.LauncherPreferencesDataSource
 import com.kvn92.androidfrontend.data.remote.AppUpdater
 import com.kvn92.androidfrontend.data.remote.ReleaseUpdateInfo
@@ -19,7 +27,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -202,7 +209,8 @@ class GitHubAppUpdater(
     private val preferencesDataSource: LauncherPreferencesDataSource,
     private val appStorageManager: AppStorageManager,
     private val targetDisplayIdProvider: () -> Int? = { null },
-    private val shizukuController: ShizukuController? = null
+    private val shizukuController: ShizukuController? = null,
+    private val telemetryHub: DeveloperTelemetryHub? = null
 ) : AppUpdater {
 
     private val _flowState = MutableStateFlow<UpdateFlowState>(UpdateFlowState.Idle)
@@ -214,8 +222,42 @@ class GitHubAppUpdater(
     @Volatile
     private var foregroundActivityStarter: ((Intent, Bundle?) -> Unit)? = null
 
+    @Volatile
+    private var secondaryActivityStarter: ((Intent, Bundle?) -> Unit)? = null
+
     fun setForegroundActivityStarter(starter: ((Intent, Bundle?) -> Unit)?) {
         foregroundActivityStarter = starter
+    }
+
+    fun setSecondaryActivityStarter(starter: ((Intent, Bundle?) -> Unit)?) {
+        secondaryActivityStarter = starter
+    }
+
+    fun refreshPermissionState() {
+        val current = _flowState.value
+        if (current is UpdateFlowState.NeedsInstallPermission && canRequestPackageInstalls()) {
+            val staged = File(current.localApkPath)
+            if (staged.exists() && staged.length() > 0L) {
+                _flowState.value = UpdateFlowState.ReadyToInstall(staged.absolutePath, current.versionName)
+                runCatching {
+                    val installIntent = buildActionViewInstallIntent(ensureCacheStagedApk(staged))
+                    AppUpdateNotificationHelper.postUpdateReadyNotification(context, current.versionName, installIntent)
+                }
+            }
+        }
+    }
+
+    fun launchInstallerConfirmationIntent(confirmIntent: Intent): Boolean = runCatching {
+        startInteractiveIntent(confirmIntent)
+        true
+    }.getOrDefault(false)
+
+    fun onPackageInstallerSuccess(versionName: String) {
+        _flowState.value = UpdateFlowState.UpToDate(versionName)
+    }
+
+    fun onPackageInstallerFailure(message: String) {
+        _flowState.value = UpdateFlowState.Error(message)
     }
 
     override suspend fun checkForUpdate(currentVersionCode: Int): Result<ReleaseUpdateInfo?> =
@@ -329,8 +371,10 @@ class GitHubAppUpdater(
             _flowState.value = UpdateFlowState.Downloading(candidateVersion, 0f)
 
             runCatching {
-                val updatesDir = appStorageManager.defaultUpdatesDir()
-                    ?: File(context.cacheDir, "updates").apply { mkdirs() }
+                // Always stage the installable APK in app-private internal cache (`cacheDir/updates`)
+                // so FileProvider serves a direct file descriptor without external FUSE/storage quirks,
+                // while remaining in the path whitelist for Shizuku silent installs too.
+                val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
                 updatesDir.listFiles()?.forEach { runCatching { it.delete() } }
                 val targetFile = File(updatesDir, "ConsoleFrontEnd-update.apk")
 
@@ -382,11 +426,32 @@ class GitHubAppUpdater(
                     }
                 }
 
+                if (!isValidApkArchive(targetFile)) {
+                    targetFile.delete()
+                    error("Downloaded file was not a valid Android APK package.")
+                }
+
+                val hasInstallPermission = canRequestPackageInstalls()
                 val canInstallSilently = shizukuController?.isOperational() == true
-                if (canInstallSilently || canRequestPackageInstalls()) {
+                if (hasInstallPermission || canInstallSilently) {
                     _flowState.value = UpdateFlowState.ReadyToInstall(targetFile.absolutePath, candidateVersion)
+                    if (hasInstallPermission) {
+                        runCatching {
+                            val installIntent = buildActionViewInstallIntent(targetFile)
+                            AppUpdateNotificationHelper.postUpdateReadyNotification(
+                                context = context,
+                                versionName = candidateVersion,
+                                installIntent = installIntent
+                            )
+                        }
+                    }
                 } else {
                     _flowState.value = UpdateFlowState.NeedsInstallPermission(targetFile.absolutePath, candidateVersion)
+                    AppUpdateNotificationHelper.postPermissionNeededNotification(
+                        context = context,
+                        versionName = candidateVersion,
+                        settingsIntent = buildUnknownAppSourcesIntent()
+                    )
                 }
                 targetFile.absolutePath
             }.onFailure { err ->
@@ -401,45 +466,80 @@ class GitHubAppUpdater(
     }.getOrDefault(false)
 
     fun openUnknownAppSourcesSettings(): Boolean = runCatching {
-        val intent = Intent(
-            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-            Uri.parse("package:${context.packageName}")
-        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        startOnPrimaryDisplay(intent)
+        startInteractiveIntent(buildUnknownAppSourcesIntent())
         true
     }.getOrDefault(false)
 
     override suspend fun triggerInstall(localApkPath: String): Result<Unit> = runCatching {
-        val versionName = lastCandidate?.info?.versionName ?: "update"
-        val apkFile = File(localApkPath)
-        require(apkFile.exists() && apkFile.length() > 0L) {
+        val versionName = lastCandidate?.info?.versionName
+            ?: (_flowState.value as? UpdateFlowState.ReadyToInstall)?.versionName
+            ?: (_flowState.value as? UpdateFlowState.NeedsInstallPermission)?.versionName
+            ?: "update"
+        val rawApkFile = File(localApkPath)
+        require(rawApkFile.exists() && rawApkFile.length() > 0L) {
             "Downloaded APK file could not be found."
         }
-        val installedSilently = shizukuController?.installStagedUpdateApkIfEnabled(localApkPath) == true
+        val stagedApkFile = withContext(Dispatchers.IO) {
+            ensureCacheStagedApk(rawApkFile)
+        }
+        val installedSilently = shizukuController?.installStagedUpdateApkIfEnabled(stagedApkFile.absolutePath) == true
         if (installedSilently) {
+            AppUpdateNotificationHelper.postAppUpdatedOpenNotification(context, versionName)
             _flowState.value = UpdateFlowState.UpToDate(versionName)
             return@runCatching
         }
         if (!canRequestPackageInstalls()) {
-            _flowState.value = UpdateFlowState.NeedsInstallPermission(localApkPath, versionName)
-            error("Allow 'Install unknown apps' for Console Front-End, then tap Update again.")
+            _flowState.value = UpdateFlowState.NeedsInstallPermission(stagedApkFile.absolutePath, versionName)
+            AppUpdateNotificationHelper.postPermissionNeededNotification(
+                context = context,
+                versionName = versionName,
+                settingsIntent = buildUnknownAppSourcesIntent()
+            )
+            error("Allow 'Install unknown apps' for ArcDS, then tap Install again.")
         }
 
-        val apkUri = FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
-            apkFile
+        val installIntent = buildActionViewInstallIntent(stagedApkFile)
+        AppUpdateNotificationHelper.postUpdateReadyNotification(
+            context = context,
+            versionName = versionName,
+            installIntent = installIntent
         )
-        val installIntent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(apkUri, "application/vnd.android.package-archive")
-            addFlags(
-                Intent.FLAG_ACTIVITY_NEW_TASK or
-                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION
-            )
+
+        val hasActionViewHandler = queryIntentActivitiesCompat(installIntent).isNotEmpty()
+        var actionViewErr: String? = null
+        val launchedViaActionView = if (hasActionViewHandler) {
+            withContext(Dispatchers.Main.immediate) {
+                runCatching {
+                    startInteractiveIntent(installIntent)
+                    true
+                }.onFailure { err ->
+                    actionViewErr = "${err.javaClass.simpleName}: ${err.message}"
+                }.getOrDefault(false)
+            }
+        } else {
+            actionViewErr = "no_action_view_handler"
+            false
         }
-        withContext(Dispatchers.Main.immediate) {
-            startOnPrimaryDisplay(installIntent)
+        telemetryHub?.traceLaunchIntent(
+            kind = "APP_UPDATE_APK",
+            targetTitle = "ArcDS $versionName",
+            packageName = context.packageName,
+            action = installIntent.action,
+            component = installIntent.component?.flattenToShortString(),
+            uriScheme = installIntent.data?.scheme,
+            uriSummary = installIntent.dataString,
+            flagsHex = "0x${Integer.toHexString(installIntent.flags)}",
+            extrasKeys = installIntent.extras?.keySet()?.toList().orEmpty(),
+            targetDisplayId = targetDisplayIdProvider(),
+            launchPath = if (launchedViaActionView) "ACTION_VIEW_APK" else "PackageInstallerSession_Fallback",
+            succeeded = launchedViaActionView,
+            errorDetail = actionViewErr
+        )
+
+        if (!launchedViaActionView) {
+            withContext(Dispatchers.IO) {
+                commitPackageInstallerSession(stagedApkFile, versionName)
+            }
         }
     }.onFailure { err ->
         if (_flowState.value !is UpdateFlowState.NeedsInstallPermission) {
@@ -449,36 +549,145 @@ class GitHubAppUpdater(
         }
     }
 
-    private fun startOnPrimaryDisplay(intent: Intent) {
-        val targetDisplayId = targetDisplayIdProvider()
-        val optionsBundle = if (targetDisplayId != null) {
+    private fun buildUnknownAppSourcesIntent(): Intent = Intent(
+        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+        Uri.parse("package:${context.packageName}")
+    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    private fun ensureCacheStagedApk(source: File): File {
+        val cacheUpdatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
+        val canonicalSource = runCatching { source.canonicalPath }.getOrDefault(source.absolutePath)
+        val canonicalCacheDir = runCatching { cacheUpdatesDir.canonicalPath }.getOrDefault(cacheUpdatesDir.absolutePath)
+        if (canonicalSource.startsWith(canonicalCacheDir)) {
+            return source
+        }
+        val target = File(cacheUpdatesDir, "ConsoleFrontEnd-update.apk")
+        source.inputStream().use { input ->
+            FileOutputStream(target).use { output ->
+                input.copyTo(output, bufferSize = 32 * 1024)
+                output.flush()
+            }
+        }
+        return target
+    }
+
+    private fun isValidApkArchive(file: File): Boolean = runCatching {
+        if (!file.exists() || file.length() < 1024L) return@runCatching false
+        val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.packageManager.getPackageArchiveInfo(
+                file.absolutePath,
+                PackageManager.PackageInfoFlags.of(0L)
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageArchiveInfo(file.absolutePath, 0)
+        }
+        info != null
+    }.getOrDefault(true)
+
+    private fun buildActionViewInstallIntent(apkFile: File): Intent {
+        val apkUri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            apkFile
+        )
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(apkUri, "application/vnd.android.package-archive")
+            clipData = ClipData.newRawUri(apkFile.name, apkUri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true)
+            putExtra(Intent.EXTRA_INSTALLER_PACKAGE_NAME, context.packageName)
+        }
+        // Explicitly grant URI read access to all resolved package installer handlers so
+        // InstallStaging -> PackageInstallerActivity trampolines never drop read permission.
+        for (resolved in queryIntentActivitiesCompat(intent)) {
+            val pkg = resolved.activityInfo?.packageName ?: continue
             runCatching {
+                context.grantUriPermission(pkg, apkUri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        }
+        return intent
+    }
+
+    private fun queryIntentActivitiesCompat(intent: Intent) = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.packageManager.queryIntentActivities(
+                intent,
+                PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong())
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            context.packageManager.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
+        }
+    }.getOrDefault(emptyList())
+
+    private fun commitPackageInstallerSession(apkFile: File, versionName: String) {
+        val installer = context.packageManager.packageInstaller
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+            setAppPackageName(context.packageName)
+            setSize(apkFile.length())
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
+            }
+        }
+        val sessionId = installer.createSession(params)
+        val session = installer.openSession(sessionId)
+        try {
+            session.openWrite("update.apk", 0L, apkFile.length()).use { out ->
+                apkFile.inputStream().use { input ->
+                    input.copyTo(out, bufferSize = 32 * 1024)
+                }
+                session.fsync(out)
+            }
+            val callbackIntent = Intent(context, AppUpdateInstallReceiver::class.java).apply {
+                putExtra(AppUpdateInstallReceiver.EXTRA_VERSION_NAME, versionName)
+            }
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
+            val pendingIntent = PendingIntent.getBroadcast(context, sessionId, callbackIntent, flags)
+            session.commit(pendingIntent.intentSender)
+        } catch (t: Throwable) {
+            runCatching { session.abandon() }
+            throw t
+        } finally {
+            runCatching { session.close() }
+        }
+    }
+
+    private fun startInteractiveIntent(intent: Intent) {
+        // When MainActivity is already in the foreground on the primary display, do NOT attach
+        // ActivityOptions (setLaunchDisplayId / setLaunchBounds) because translucent system dialogs
+        // like PackageInstallerActivity can be suppressed or dismissed on Android 14/15 OEM ROMs.
+        val primaryStarter = foregroundActivityStarter
+        if (primaryStarter != null) {
+            val started = runCatching {
+                primaryStarter(intent, null)
+                true
+            }.getOrDefault(false)
+            if (started) return
+        }
+
+        // If the user triggered Install from CompanionActivity (Screen 2), route onto the primary
+        // display cleanly (without setLaunchBounds) using that foreground Activity so BAL never blocks it.
+        val secondaryStarter = secondaryActivityStarter
+        if (secondaryStarter != null) {
+            val targetDisplayId = targetDisplayIdProvider() ?: Display.DEFAULT_DISPLAY
+            val displayOptions = runCatching {
                 ActivityOptions.makeBasic().apply {
                     setLaunchDisplayId(targetDisplayId)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                        setLaunchBounds(null)
-                    }
                 }.toBundle()
             }.getOrNull()
-        } else {
-            null
-        }
-
-        val starter = foregroundActivityStarter
-        if (starter != null) {
-            val startedViaActivity = runCatching {
-                starter(intent, optionsBundle)
+            val started = runCatching {
+                secondaryStarter(intent, displayOptions)
                 true
             }.getOrDefault(false)
-            if (startedViaActivity) return
-        }
-
-        if (optionsBundle != null) {
-            val startedWithOptions = runCatching {
-                context.startActivity(intent, optionsBundle)
+            if (started) return
+            val startedPlain = runCatching {
+                secondaryStarter(intent, null)
                 true
             }.getOrDefault(false)
-            if (startedWithOptions) return
+            if (startedPlain) return
         }
 
         context.startActivity(intent)

@@ -20,5 +20,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "ConsoleFrontEnd"
+rootProject.name = "ArcDS"
 include(":app")

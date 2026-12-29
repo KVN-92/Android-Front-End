@@ -8,7 +8,7 @@ import com.kvn92.androidfrontend.core.input.HapticFeedbackController
 import com.kvn92.androidfrontend.core.system.AndroidSystemBridge
 import com.kvn92.androidfrontend.data.model.FocusedItemPreview
 import com.kvn92.androidfrontend.data.model.LauncherHub
-import com.kvn92.androidfrontend.data.model.LeftBladeTab
+import com.kvn92.androidfrontend.data.model.TopPageVisorPhase
 import com.kvn92.androidfrontend.viewmodel.HubInputHandler
 import com.kvn92.androidfrontend.viewmodel.LauncherSessionCoordinator
 import kotlinx.coroutines.CoroutineScope
@@ -47,7 +47,7 @@ class StartupSafetyTest {
     }
 
     @Test
-    fun sessionCoordinator_startsOnLibraryAndSwitchesPagesInExactOrderViaLeftBlade() = runTest {
+    fun sessionCoordinator_startsOnLibraryAndSwitchesPagesInExactOrderViaTopVisor() = runTest {
         val context = ContextWrapper(null)
         val inputRouter = ControllerInputRouter(clockMs = { 100L })
         val haptics = HapticFeedbackController(context)
@@ -66,7 +66,6 @@ class StartupSafetyTest {
                     LauncherHub.LIBRARY,
                     LauncherHub.ROMM,
                     LauncherHub.RETRO_ACHIEVEMENTS,
-                    LauncherHub.APPS,
                     LauncherHub.DOWNLOADS,
                     LauncherHub.SETTINGS
                 ),
@@ -105,27 +104,25 @@ class StartupSafetyTest {
             assertEquals(ControllerCommand.NEXT_HUB, secondaryReceived)
             assertEquals("Library Ready", coordinator.focusedPreview.value?.title)
 
-            // START opens Left Blade on Pages tab with Library focused
+            // START opens Floating Right Quick Settings
             inputRouter.emitVirtual(ControllerCommand.TOGGLE_QUICK_PANEL)
             runCurrent()
             assertTrue(coordinator.isQuickPanelOpen.value)
-            assertEquals(LeftBladeTab.PAGES, coordinator.leftBladeTab.value)
-            assertEquals(LauncherHub.LIBRARY.ordinal, coordinator.leftBladePageFocusedIndex.value)
+            assertEquals(0, coordinator.quickPanelFocusedIndex.value)
 
-            // LT/RT swaps between Pages and Quick Settings blades
+            // RT opens Top Page Visor and steps to RomM while closing Quick Settings
             inputRouter.emitVirtual(ControllerCommand.TRIGGER_R2)
             runCurrent()
-            assertEquals(LeftBladeTab.QUICK_SETTINGS, coordinator.leftBladeTab.value)
-            inputRouter.emitVirtual(ControllerCommand.TRIGGER_L2)
-            runCurrent()
-            assertEquals(LeftBladeTab.PAGES, coordinator.leftBladeTab.value)
+            assertFalse(coordinator.isQuickPanelOpen.value)
+            assertEquals(TopPageVisorPhase.BROWSING, coordinator.topPageVisorState.value.phase)
+            assertEquals(LauncherHub.ROMM, coordinator.topPageVisorState.value.hoveredHub)
 
-            // MOVE_DOWN + CONFIRM selects RomM (2nd page) and closes the Left Blade
+            // D-pad is ignored while Top Page Visor is open; A commits RomM immediately
             inputRouter.emitVirtual(ControllerCommand.MOVE_DOWN)
             inputRouter.emitVirtual(ControllerCommand.CONFIRM)
             runCurrent()
             assertEquals(LauncherHub.ROMM, coordinator.activeHub.value)
-            assertFalse(coordinator.isQuickPanelOpen.value)
+            assertEquals(TopPageVisorPhase.CONFIRMING, coordinator.topPageVisorState.value.phase)
         } finally {
             coordinatorScope.cancel()
         }

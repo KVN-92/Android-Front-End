@@ -1,17 +1,14 @@
 package com.kvn92.androidfrontend.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.BatteryStd
@@ -20,7 +17,6 @@ import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,43 +29,29 @@ import androidx.compose.ui.unit.sp
 import com.kvn92.androidfrontend.data.model.AnimatedBackgroundStyle
 import com.kvn92.androidfrontend.data.model.CompanionSurfaceMode
 import com.kvn92.androidfrontend.data.model.LauncherHub
-import com.kvn92.androidfrontend.data.model.LeftBladeTab
 import com.kvn92.androidfrontend.data.model.LibraryDeckItem
+import com.kvn92.androidfrontend.ui.components.ArcDsBootRevealOverlay
 import com.kvn92.androidfrontend.ui.components.AtmosphericBackdrop
-import com.kvn92.androidfrontend.ui.components.ConsolePlateShapes
-import com.kvn92.androidfrontend.ui.components.ControllerGlyph
-import com.kvn92.androidfrontend.ui.components.QuickSettingsBladeContent
-import com.kvn92.androidfrontend.ui.components.consoleClickable
-import com.kvn92.androidfrontend.ui.theme.CollectorDisplayFontFamily
+import com.kvn92.androidfrontend.ui.components.CompanionAppDrawerSurface
 import com.kvn92.androidfrontend.ui.theme.CollectorHudMonoFontFamily
 import com.kvn92.androidfrontend.ui.theme.ConsolePlatformPalette
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
-import com.kvn92.androidfrontend.ui.theme.LocalConsoleTheme
 import com.kvn92.androidfrontend.viewmodel.AppsFilter
 import com.kvn92.androidfrontend.viewmodel.CompanionUiState
 
-data class CompanionQuickSettingsState(
-    val leftBladeTab: LeftBladeTab = LeftBladeTab.PAGES,
-    val quickFocusedIndex: Int = 0,
-    val appsFilter: AppsFilter = AppsFilter.ALL,
-    val hapticsEnabled: Boolean = true,
-    val menuSoundsEnabled: Boolean = true
-)
-
-data class CompanionQuickSettingsActions(
-    val onFocusPagesOnTop: () -> Unit = {},
-    val onOpenWifi: () -> Unit = {},
-    val onOpenBluetooth: () -> Unit = {},
-    val onToggleMute: () -> Unit = {},
-    val onToggleAutoBrightness: () -> Unit = {},
-    val onToggleHaptics: () -> Unit = {},
-    val onToggleMenuSounds: () -> Unit = {},
-    val onOpenSearch: () -> Unit = {},
-    val onBrightnessChange: (Float) -> Unit = {},
-    val onRequestBrightnessPermission: () -> Unit = {},
-    val onVolumeChange: (Float) -> Unit = {},
-    val onOpenSystemSettings: () -> Unit = {},
-    val onToggleAppsFilter: () -> Unit = {}
+/**
+ * Touch-only actions for the Screen 2 Dedicated App Drawer (SELECT in Dual Screen mode).
+ * Screen 2 remains strictly touch-only while Screen 1 retains full gamepad focus.
+ */
+data class CompanionAppDrawerActions(
+    val onDismiss: () -> Unit = {},
+    val onToggleInlineSearch: () -> Unit = {},
+    val onInlineSearchQueryChange: (String) -> Unit = {},
+    val onAppClick: (Int) -> Unit = {},
+    val onAppLongPress: (Int) -> Unit = {},
+    val onSelectCategory: (AppsFilter, Boolean) -> Unit = { _, _ -> },
+    val onSelectAlphabetBucket: (Char) -> Unit = {},
+    val onRefreshClick: () -> Unit = {}
 )
 
 /**
@@ -78,7 +60,7 @@ data class CompanionQuickSettingsActions(
  * - STEP_ASIDE: steps aside cleanly for dual-screen emulators (DS/3DS/Wii U) or Screen 2 Android apps.
  * - SLEEP_CURTAIN: pure black OLED curtain (tap anywhere to wake; gentle glow pulse on Countdown 00:00).
  * - ACTIVE_GAME_COMPANION: switchable Achievements, Clock & Timer (Stopwatch + 15/30/60m Countdown + Shizuku close), and Sleep.
- * - QUICK_SETTINGS_SPLIT: full-width expanded Quick Settings when Left Blade is open on Top.
+ * - APP_DRAWER: dedicated touch-only App Drawer triggered via SELECT while browsing hubs.
  * - BROWSING_HUB: locked two-screen hub expansions sliding in lockstep with Top Screen.
  */
 @Composable
@@ -88,8 +70,9 @@ fun CompanionScreen(
     browsingContext: CompanionBrowsingContext = CompanionBrowsingContext(),
     browsingActions: CompanionBrowsingActions = CompanionBrowsingActions(),
     activeGameActions: CompanionActiveGameActions = CompanionActiveGameActions(),
-    quickSettingsState: CompanionQuickSettingsState = CompanionQuickSettingsState(),
-    quickSettingsActions: CompanionQuickSettingsActions = CompanionQuickSettingsActions(),
+    appDrawerActions: CompanionAppDrawerActions = CompanionAppDrawerActions(),
+    isBootRevealVisible: Boolean = false,
+    onBootRevealFinished: () -> Unit = {},
     onWakeCompanion: () -> Unit = {},
     onSleepCompanion: () -> Unit = {},
     onCloseRunningEmulator: () -> Unit = {},
@@ -121,8 +104,6 @@ fun CompanionScreen(
         ?: ConsolePlatformPalette.forHub(uiState.activeHub)
     val accent = platformStyle.primaryAccent
 
-    // When Screen 2 is presenting a game detail preview with background art, pass that art
-    // to AtmosphericBackdrop so the animated background automatically yields beneath it.
     val companionGameArtUrl = when {
         uiState.surfaceMode != CompanionSurfaceMode.BROWSING_HUB -> null
         uiState.activeHub == LauncherHub.LIBRARY && browsingContext.libraryState.isInDetailView -> {
@@ -169,14 +150,12 @@ fun CompanionScreen(
             .fillMaxSize()
             .testTag("companion_root_canvas")
     ) {
-        // Mirror the calm single-hue Soft Obsidian Mist (or user-chosen backdrop) smoothly onto Screen 2,
-        // automatically yielding beneath background game art whenever a game preview is active.
         AtmosphericBackdrop(
             artUrl = companionGameArtUrl,
             platformStyle = platformStyle,
             wallpaperUrl = null,
             animatedBackground = animatedBackground,
-            pauseAnimation = uiState.reduceMotion || uiState.surfaceMode == CompanionSurfaceMode.QUICK_SETTINGS_SPLIT,
+            pauseAnimation = uiState.reduceMotion || uiState.surfaceMode == CompanionSurfaceMode.APP_DRAWER,
             modifier = Modifier.fillMaxSize()
         )
 
@@ -192,11 +171,17 @@ fun CompanionScreen(
                     modifier = Modifier.fillMaxSize()
                 )
             }
-            CompanionSurfaceMode.QUICK_SETTINGS_SPLIT -> {
-                CompanionQuickSettingsSplitPane(
-                    uiState = uiState,
-                    quickState = quickSettingsState,
-                    actions = quickSettingsActions,
+            CompanionSurfaceMode.APP_DRAWER -> {
+                CompanionAppDrawerSurface(
+                    uiState = browsingContext.appsState,
+                    onDismiss = appDrawerActions.onDismiss,
+                    onToggleInlineSearch = appDrawerActions.onToggleInlineSearch,
+                    onInlineSearchQueryChange = appDrawerActions.onInlineSearchQueryChange,
+                    onAppClick = appDrawerActions.onAppClick,
+                    onAppLongPress = appDrawerActions.onAppLongPress,
+                    onSelectCategory = appDrawerActions.onSelectCategory,
+                    onSelectAlphabetBucket = appDrawerActions.onSelectAlphabetBucket,
+                    onRefreshClick = appDrawerActions.onRefreshClick,
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -216,166 +201,88 @@ fun CompanionScreen(
             }
         }
 
-        // Quiet top-right vitals bar (top-left intentionally kept blank so theme communicates locked pages)
-        Row(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp)
-                .testTag("companion_minimal_vitals_bar"),
-            horizontalArrangement = Arrangement.End,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        // Quiet top-right vitals bar (hidden while App Drawer uses its own header controls)
+        if (uiState.surfaceMode != CompanionSurfaceMode.APP_DRAWER) {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .testTag("companion_minimal_vitals_bar"),
+                horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Wifi,
-                    contentDescription = "Wi-Fi",
-                    tint = if (status.isWifiConnected) accent else LauncherColors.TextMuted.copy(alpha = 0.45f),
-                    modifier = Modifier.size(15.dp)
-                )
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.Bluetooth,
-                        contentDescription = "Bluetooth",
-                        tint = if (status.isBluetoothEnabled) LauncherColors.FocusCyan else LauncherColors.TextMuted.copy(alpha = 0.45f),
-                        modifier = Modifier.size(15.dp)
-                    )
-                    if (status.isBluetoothEnabled) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .size(4.5.dp)
-                                .clip(CircleShape)
-                                .background(LauncherColors.StatusGreen)
-                        )
-                    }
-                }
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = if (status.isCharging) Icons.Rounded.BatteryChargingFull else Icons.Rounded.BatteryStd,
-                        contentDescription = "Battery",
-                        tint = batteryColor,
+                        imageVector = Icons.Rounded.Wifi,
+                        contentDescription = "Wi-Fi",
+                        tint = if (status.isWifiConnected) accent else LauncherColors.TextMuted.copy(alpha = 0.45f),
                         modifier = Modifier.size(15.dp)
                     )
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Bluetooth,
+                            contentDescription = "Bluetooth",
+                            tint = if (status.isBluetoothEnabled) LauncherColors.FocusCyan else LauncherColors.TextMuted.copy(alpha = 0.45f),
+                            modifier = Modifier.size(15.dp)
+                        )
+                        if (status.isBluetoothEnabled) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .size(4.5.dp)
+                                    .clip(CircleShape)
+                                    .background(LauncherColors.StatusGreen)
+                            )
+                        }
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = if (status.isCharging) Icons.Rounded.BatteryChargingFull else Icons.Rounded.BatteryStd,
+                            contentDescription = "Battery",
+                            tint = batteryColor,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = "${status.batteryPercent}%",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = CollectorHudMonoFontFamily,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium
+                            ),
+                            color = batteryColor,
+                            maxLines = 1
+                        )
+                    }
                     Text(
-                        text = "${status.batteryPercent}%",
+                        text = status.clockText,
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontFamily = CollectorHudMonoFontFamily,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold
                         ),
-                        color = batteryColor,
+                        color = LauncherColors.TextPrimary.copy(alpha = 0.88f),
                         maxLines = 1
                     )
                 }
-                Text(
-                    text = status.clockText,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = CollectorHudMonoFontFamily,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold
-                    ),
-                    color = LauncherColors.TextPrimary.copy(alpha = 0.88f),
-                    maxLines = 1
-                )
             }
         }
-    }
-}
 
-@Composable
-private fun CompanionQuickSettingsSplitPane(
-    uiState: CompanionUiState,
-    quickState: CompanionQuickSettingsState,
-    actions: CompanionQuickSettingsActions,
-    modifier: Modifier = Modifier
-) {
-    val theme = LocalConsoleTheme.current
-    val isFocusedHere = quickState.leftBladeTab == LeftBladeTab.QUICK_SETTINGS
-    val borderColor = if (isFocusedHere) LauncherColors.FocusCyan else theme.glassBorder
-
-    Column(
-        modifier = modifier
-            .padding(start = 18.dp, end = 18.dp, top = 38.dp, bottom = 14.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(theme.glassSurfaceStrong.copy(alpha = 0.84f))
-            .border(width = if (isFocusedHere) 1.6.dp else 1.dp, color = borderColor, shape = RoundedCornerShape(16.dp))
-            .padding(16.dp)
-            .testTag("companion_quick_settings_split_pane"),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "QUICK SETTINGS",
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontFamily = CollectorDisplayFontFamily,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 0.8.sp
-                ),
-                color = if (isFocusedHere) LauncherColors.FocusCyan else LauncherColors.TextPrimary
+        // Coordinated Dual-Screen ArcDS cold-boot reveal (lower pane on Screen 2)
+        if (isBootRevealVisible) {
+            ArcDsBootRevealOverlay(
+                isPrimaryDisplay = false,
+                isDualScreenActive = true,
+                versionLabel = com.kvn92.androidfrontend.BuildConfig.VERSION_NAME,
+                reduceMotion = browsingContext.settingsState.preferences.reduceMotion,
+                onFinished = onBootRevealFinished
             )
-            Row(
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .clip(ConsolePlateShapes.Chip)
-                    .background(
-                        if (isFocusedHere) LauncherColors.FocusCyan.copy(alpha = 0.20f)
-                        else theme.glassSurface
-                    )
-                    .border(
-                        1.dp,
-                        if (isFocusedHere) LauncherColors.FocusCyan.copy(alpha = 0.75f) else theme.glassBorder,
-                        ConsolePlateShapes.Chip
-                    )
-                    .consoleClickable(onClick = actions.onFocusPagesOnTop)
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
-                    .testTag("companion_quick_return_top_button"),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                ControllerGlyph(button = if (isFocusedHere) "LT" else "RT", tint = LauncherColors.FocusCyan, scale = 0.82f)
-                Text(
-                    text = if (isFocusedHere) "Back to Pages on Top" else "Press RT to Control Here",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = if (isFocusedHere) LauncherColors.FocusCyan else LauncherColors.TextSecondary,
-                    maxLines = 1
-                )
-            }
         }
-
-        QuickSettingsBladeContent(
-            activeHub = uiState.activeHub,
-            appsFilter = quickState.appsFilter,
-            systemStatus = uiState.systemStatus,
-            focusedIndex = if (isFocusedHere) quickState.quickFocusedIndex else -1,
-            hapticsEnabled = quickState.hapticsEnabled,
-            menuSoundsEnabled = quickState.menuSoundsEnabled,
-            swapDisplays = false,
-            hasDualScreen = true,
-            onOpenWifi = actions.onOpenWifi,
-            onOpenBluetooth = actions.onOpenBluetooth,
-            onToggleMute = actions.onToggleMute,
-            onToggleAutoBrightness = actions.onToggleAutoBrightness,
-            onToggleHaptics = actions.onToggleHaptics,
-            onToggleMenuSounds = actions.onToggleMenuSounds,
-            onToggleSwapScreens = {},
-            onOpenSearch = actions.onOpenSearch,
-            onBrightnessChange = actions.onBrightnessChange,
-            onRequestBrightnessPermission = actions.onRequestBrightnessPermission,
-            onVolumeChange = actions.onVolumeChange,
-            onOpenSystemSettings = actions.onOpenSystemSettings,
-            onToggleAppsFilter = actions.onToggleAppsFilter,
-            modifier = Modifier.weight(1f)
-        )
     }
 }

@@ -42,6 +42,7 @@ data class GameItem(
     val clearLogoUrl: String? = null,
     val screenshotUrl: String? = null,
     val videoUriOverride: String? = null,
+    val videoPreviewUrl: String? = null,
     val storageSource: String = GameStorageSource.INTERNAL,
     val isStorageOffline: Boolean = false,
     val romMd5Hash: String? = null,
@@ -50,6 +51,7 @@ data class GameItem(
     val genre: String? = null,
     val players: String? = null,
     val rating: Float? = null,
+    val metacriticScore: Int? = null,
     val playStatus: String = GamePlayStatus.NONE.name
 ) {
     val displayTitle: String

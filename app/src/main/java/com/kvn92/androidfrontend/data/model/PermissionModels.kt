@@ -77,11 +77,11 @@ object PermissionsReadinessResolver {
                     tier = PermissionTier.ESSENTIAL,
                     title = "Default Home App",
                     reason = if (isDualScreen) {
-                        "Makes the Home button always return to the launcher and restore the bottom screen."
+                        "Makes the Home button always return to ArcDS and restore the bottom screen."
                     } else {
-                        "Makes the Home button always return directly to Console Front-End."
+                        "Makes the Home button always return directly to ArcDS."
                     },
-                    flipHint = "Select Console Front-End and choose 'Always' so Home brings you back here.",
+                    flipHint = "Select ArcDS and choose 'Always' so Home brings you back here.",
                     granted = isDefaultHome,
                     usesInAppPopup = true
                 )

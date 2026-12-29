@@ -83,6 +83,8 @@ import com.kvn92.androidfrontend.data.model.GameItem
 import com.kvn92.androidfrontend.data.model.LauncherHub
 import com.kvn92.androidfrontend.data.model.LibraryDeckItem
 import com.kvn92.androidfrontend.data.remote.impl.UpdateFlowState
+import com.kvn92.androidfrontend.ui.components.CompanionGameShowcaseData
+import com.kvn92.androidfrontend.ui.components.CompanionGameShowcasePane
 import com.kvn92.androidfrontend.ui.components.ConsoleDetailsCard
 import com.kvn92.androidfrontend.ui.components.ConsoleDetailsCardData
 import com.kvn92.androidfrontend.ui.components.ConsoleHardwareEmblem
@@ -116,7 +118,8 @@ data class CompanionBrowsingContext(
     val settingsState: SettingsUiState = SettingsUiState(),
     val appsState: AppsUiState = AppsUiState(),
     val recentGamesByConsoleId: Map<String, List<GameItem>> = emptyMap(),
-    val focusedPreview: FocusedItemPreview? = null
+    val focusedPreview: FocusedItemPreview? = null,
+    val descriptionScrollEvents: kotlinx.coroutines.flow.SharedFlow<Int>? = null
 )
 
 /**
@@ -177,6 +180,7 @@ fun CompanionBrowsingSurface(
                 recentGamesByConsoleId = context.recentGamesByConsoleId,
                 preview = context.focusedPreview,
                 accent = accent,
+                descriptionScrollEvents = context.descriptionScrollEvents,
                 onLaunchRecentGame = actions.onLaunchRecentGame
             )
             LauncherHub.ROMM -> CompanionRommExpansion(
@@ -186,6 +190,7 @@ fun CompanionBrowsingSurface(
                 continuePlayingGames = context.libraryState.continuePlayingGames,
                 preview = context.focusedPreview,
                 accent = accent,
+                descriptionScrollEvents = context.descriptionScrollEvents,
                 onLaunchRecentGame = actions.onLaunchRecentGame
             )
             LauncherHub.RETRO_ACHIEVEMENTS -> CompanionRaExpansion(
@@ -204,11 +209,6 @@ fun CompanionBrowsingSurface(
             )
             LauncherHub.SETTINGS -> CompanionSettingsExpansion(
                 settingsState = context.settingsState,
-                preview = context.focusedPreview,
-                accent = accent
-            )
-            LauncherHub.APPS -> CompanionAppsExpansion(
-                appsState = context.appsState,
                 preview = context.focusedPreview,
                 accent = accent
             )
@@ -252,6 +252,7 @@ private fun CompanionLibraryExpansion(
     recentGamesByConsoleId: Map<String, List<GameItem>>,
     preview: FocusedItemPreview?,
     accent: Color,
+    descriptionScrollEvents: kotlinx.coroutines.flow.SharedFlow<Int>?,
     onLaunchRecentGame: (GameItem) -> Unit
 ) {
     val inDetail = libraryState.selectedConsole != null ||
@@ -309,25 +310,33 @@ private fun CompanionLibraryExpansion(
         return
     }
     val focusedGame = libraryState.gamesInConsole.getOrNull(libraryState.focusedIndex)
-    CompanionGameArtAndMetadataPane(
-        title = focusedGame?.displayTitle ?: preview?.title ?: "Select a Game",
-        artUrl = focusedGame?.boxArtUrl ?: focusedGame?.heroArtUrl ?: preview?.artUrl,
-        clearLogoUrl = focusedGame?.clearLogoUrl ?: preview?.clearLogoUrl,
-        consoleId = focusedGame?.consoleId ?: libraryState.selectedConsole?.id ?: preview?.consoleId,
-        releaseYear = focusedGame?.releaseYear ?: preview?.releaseYear,
-        studio = focusedGame?.developer?.takeIf { it.isNotBlank() }
-            ?: focusedGame?.publisher?.takeIf { it.isNotBlank() }
-            ?: preview?.developer
-            ?: preview?.publisher,
-        genre = focusedGame?.genre ?: preview?.genre,
-        rating = focusedGame?.rating ?: preview?.rating,
-        playTimeMinutes = focusedGame?.playTimeMinutes ?: preview?.playTimeMinutes ?: 0,
-        discCount = preview?.discCount ?: 1,
-        hasRa = focusedGame?.let { it.id in libraryState.raTrackedGameIds || !it.raGameIdOverride.isNullOrBlank() }
-            ?: !preview?.raGameId.isNullOrBlank(),
-        description = focusedGame?.description?.takeIf { it.isNotBlank() } ?: preview?.description.orEmpty(),
-        downloadItem = null,
-        accent = accent
+    val resolvedVideoUri = focusedGame?.videoUriOverride?.takeIf { it.isNotBlank() }
+        ?: focusedGame?.videoPreviewUrl?.takeIf { it.isNotBlank() }
+        ?: preview?.videoUri
+    CompanionGameShowcasePane(
+        descriptionScrollEvents = descriptionScrollEvents,
+        data = CompanionGameShowcaseData(
+            gameKey = focusedGame?.id ?: preview?.gameId ?: preview?.title ?: "library_empty",
+            title = focusedGame?.displayTitle ?: preview?.title ?: "Select a Game",
+            clearLogoUrl = focusedGame?.clearLogoUrl ?: preview?.clearLogoUrl,
+            videoUri = resolvedVideoUri,
+            screenshotUrl = focusedGame?.screenshotUrl ?: preview?.screenshotUrl,
+            heroArtUrl = focusedGame?.heroArtUrl ?: preview?.heroArtUrl,
+            consoleId = focusedGame?.consoleId ?: libraryState.selectedConsole?.id ?: preview?.consoleId,
+            developer = focusedGame?.developer ?: preview?.developer,
+            publisher = focusedGame?.publisher ?: preview?.publisher,
+            releaseYear = focusedGame?.releaseYear ?: preview?.releaseYear,
+            genre = focusedGame?.genre ?: preview?.genre,
+            metacriticScore = focusedGame?.metacriticScore ?: preview?.metacriticScore,
+            generalRating = focusedGame?.rating ?: preview?.rating,
+            playTimeMinutes = focusedGame?.playTimeMinutes ?: preview?.playTimeMinutes ?: 0,
+            discCount = preview?.discCount ?: 1,
+            hasRa = focusedGame?.let { it.id in libraryState.raTrackedGameIds || !it.raGameIdOverride.isNullOrBlank() }
+                ?: !preview?.raGameId.isNullOrBlank(),
+            description = focusedGame?.description?.takeIf { it.isNotBlank() } ?: preview?.description.orEmpty(),
+            downloadItem = null,
+            accent = accent
+        )
     )
 }
 
@@ -339,6 +348,7 @@ private fun CompanionRommExpansion(
     continuePlayingGames: List<GameItem>,
     preview: FocusedItemPreview?,
     accent: Color,
+    descriptionScrollEvents: kotlinx.coroutines.flow.SharedFlow<Int>?,
     onLaunchRecentGame: (GameItem) -> Unit
 ) {
     if (!rommState.isInDetailView) {
@@ -394,21 +404,32 @@ private fun CompanionRommExpansion(
 
     val focusedGame = rommState.cloudGames.getOrNull(rommState.focusedIndex)
     val queueItem = focusedGame?.let { rommState.queueStatusesByGameId[it.id] }
-    CompanionGameArtAndMetadataPane(
-        title = focusedGame?.displayTitle ?: preview?.title ?: "Cloud ROM",
-        artUrl = focusedGame?.boxArtUrl ?: focusedGame?.heroArtUrl ?: preview?.artUrl,
-        clearLogoUrl = focusedGame?.clearLogoUrl ?: preview?.clearLogoUrl,
-        consoleId = focusedGame?.consoleId ?: rommState.selectedConsole?.id ?: preview?.consoleId,
-        releaseYear = focusedGame?.releaseYear ?: preview?.releaseYear,
-        studio = focusedGame?.developer ?: focusedGame?.publisher ?: preview?.developer,
-        genre = focusedGame?.genre ?: preview?.genre,
-        rating = focusedGame?.rating ?: preview?.rating,
-        playTimeMinutes = focusedGame?.playTimeMinutes ?: 0,
-        discCount = preview?.discCount ?: 1,
-        hasRa = false,
-        description = focusedGame?.description?.takeIf { it.isNotBlank() } ?: preview?.description.orEmpty(),
-        downloadItem = queueItem,
-        accent = accent
+    val resolvedVideoUri = focusedGame?.videoUriOverride?.takeIf { it.isNotBlank() }
+        ?: focusedGame?.videoPreviewUrl?.takeIf { it.isNotBlank() }
+        ?: preview?.videoUri
+    CompanionGameShowcasePane(
+        descriptionScrollEvents = descriptionScrollEvents,
+        data = CompanionGameShowcaseData(
+            gameKey = focusedGame?.id ?: preview?.gameId ?: preview?.title ?: "romm_empty",
+            title = focusedGame?.displayTitle ?: preview?.title ?: "Cloud ROM",
+            clearLogoUrl = focusedGame?.clearLogoUrl ?: preview?.clearLogoUrl,
+            videoUri = resolvedVideoUri,
+            screenshotUrl = focusedGame?.screenshotUrl ?: preview?.screenshotUrl,
+            heroArtUrl = focusedGame?.heroArtUrl ?: preview?.heroArtUrl,
+            consoleId = focusedGame?.consoleId ?: rommState.selectedConsole?.id ?: preview?.consoleId,
+            developer = focusedGame?.developer ?: preview?.developer,
+            publisher = focusedGame?.publisher ?: preview?.publisher,
+            releaseYear = focusedGame?.releaseYear ?: preview?.releaseYear,
+            genre = focusedGame?.genre ?: preview?.genre,
+            metacriticScore = focusedGame?.metacriticScore ?: preview?.metacriticScore,
+            generalRating = focusedGame?.rating ?: preview?.rating,
+            playTimeMinutes = focusedGame?.playTimeMinutes ?: 0,
+            discCount = preview?.discCount ?: 1,
+            hasRa = false,
+            description = focusedGame?.description?.takeIf { it.isNotBlank() } ?: preview?.description.orEmpty(),
+            downloadItem = queueItem,
+            accent = accent
+        )
     )
 }
 
@@ -439,228 +460,7 @@ private fun CompanionCoverFlowExpansion(
     }
 }
 
-@Composable
-private fun CompanionGameArtAndMetadataPane(
-    title: String,
-    artUrl: String?,
-    clearLogoUrl: String?,
-    consoleId: String?,
-    releaseYear: Int?,
-    studio: String?,
-    genre: String?,
-    rating: Float?,
-    playTimeMinutes: Int,
-    discCount: Int,
-    hasRa: Boolean,
-    description: String,
-    downloadItem: DownloadQueueItem?,
-    accent: Color
-) {
-    val theme = LocalConsoleTheme.current
-    val metaParts = remember(releaseYear, studio, genre, rating, playTimeMinutes) {
-        buildList {
-            releaseYear?.takeIf { it > 1950 }?.let { add(it.toString()) }
-            studio?.takeIf { it.isNotBlank() }?.let { add(it) }
-            genre?.takeIf { it.isNotBlank() }?.let { add(it) }
-            rating?.takeIf { it > 0f }?.let { add("★ ${"%.1f".format(it)}") }
-            if (playTimeMinutes > 0) {
-                val hrs = playTimeMinutes / 60
-                val mins = playTimeMinutes % 60
-                add(if (hrs > 0) "${hrs}h ${mins}m" else "${mins}m")
-            }
-        }
-    }
 
-    BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(start = 20.dp, end = 20.dp, top = 40.dp, bottom = 16.dp)
-            .testTag("companion_game_art_metadata_pane")
-    ) {
-        val isCompactWidth = maxWidth < 520.dp
-        val artFraction = if (isCompactWidth) 0.40f else 0.36f
-
-        Row(
-            modifier = Modifier.fillMaxSize(),
-            horizontalArrangement = Arrangement.spacedBy(18.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // Left shadowed natural-ratio Box Art
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(artFraction)
-                    .fillMaxHeight()
-                    .padding(vertical = 4.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                if (!artUrl.isNullOrBlank()) {
-                    AsyncImage(
-                        model = artUrl,
-                        contentDescription = "$title box art",
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .shadow(14.dp, RoundedCornerShape(14.dp), clip = false)
-                            .clip(RoundedCornerShape(14.dp))
-                    )
-                } else {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth(0.86f)
-                            .aspectRatio(0.75f)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(accent.copy(alpha = 0.20f), theme.glassSurfaceStrong)
-                                )
-                            )
-                            .border(1.2.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.Center,
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        if (!consoleId.isNullOrBlank()) {
-                            ConsoleHardwareEmblem(
-                                consoleId = consoleId,
-                                primaryAccent = accent,
-                                modifier = Modifier.size(56.dp)
-                            )
-                        }
-                        Spacer(Modifier.height(10.dp))
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = LauncherColors.TextPrimary,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-
-            // Right Clear Logo + Metadata + Synopsis (+ RomM transfer card if active)
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .padding(vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically)
-            ) {
-                if (!clearLogoUrl.isNullOrBlank()) {
-                    AsyncImage(
-                        model = clearLogoUrl,
-                        contentDescription = "$title logo",
-                        contentScale = ContentScale.Fit,
-                        alignment = Alignment.CenterStart,
-                        modifier = Modifier
-                            .fillMaxWidth(0.82f)
-                            .heightIn(max = 58.dp)
-                    )
-                } else {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.headlineSmall.copy(
-                            fontFamily = CollectorDisplayFontFamily,
-                            fontWeight = FontWeight.ExtraBold
-                        ),
-                        color = LauncherColors.TextPrimary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                if (metaParts.isNotEmpty() || discCount > 1 || hasRa) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        if (metaParts.isNotEmpty()) {
-                            Text(
-                                text = metaParts.joinToString(" • "),
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontFamily = CollectorHudMonoFontFamily,
-                                    fontWeight = FontWeight.Medium
-                                ),
-                                color = accent,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
-                        }
-                        if (discCount > 1) {
-                            CompanionMiniBadge(text = "$discCount DISCS", color = LauncherColors.FocusCyan)
-                        }
-                        if (hasRa) {
-                            CompanionMiniBadge(text = "RA", color = LauncherColors.AccentAmber)
-                        }
-                    }
-                }
-
-                if (description.isNotBlank()) {
-                    Text(
-                        text = description,
-                        style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
-                        color = LauncherColors.TextSecondary,
-                        maxLines = if (downloadItem != null) 3 else 5,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                if (downloadItem != null) {
-                    val pct = (downloadItem.progressFraction * 100f).toInt().coerceIn(0, 100)
-                    val dlColor = when (downloadItem.status) {
-                        DownloadQueueStatus.FAILED -> LauncherColors.StatusRed
-                        DownloadQueueStatus.PAUSED -> LauncherColors.AccentAmber
-                        DownloadQueueStatus.COMPLETED -> LauncherColors.StatusGreen
-                        else -> accent
-                    }
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(theme.glassSurfaceStrong.copy(alpha = 0.85f))
-                            .border(1.dp, dlColor.copy(alpha = 0.50f), RoundedCornerShape(12.dp))
-                            .padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = downloadItem.status.name,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = CollectorHudMonoFontFamily,
-                                    fontWeight = FontWeight.Bold
-                                ),
-                                color = dlColor
-                            )
-                            Text(
-                                text = "$pct%",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = CollectorHudMonoFontFamily,
-                                    fontWeight = FontWeight.Bold
-                                ),
-                                color = LauncherColors.TextPrimary
-                            )
-                        }
-                        LinearProgressIndicator(
-                            progress = { downloadItem.progressFraction.coerceIn(0f, 1f) },
-                            color = dlColor,
-                            trackColor = LauncherColors.Surface,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(5.dp)
-                                .clip(RoundedCornerShape(3.dp))
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
 
 @Composable
 private fun CompanionRaExpansion(
@@ -1151,6 +951,27 @@ private fun CompanionSettingsExpansion(
             }
         }
         Spacer(Modifier.weight(1f))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            com.kvn92.androidfrontend.ui.components.ArcDsWordmark(
+                showTagline = true,
+                emblemSize = 26.dp,
+                titleSize = 15.sp
+            )
+            Text(
+                text = "v${settingsState.versionName}",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = CollectorHudMonoFontFamily,
+                    fontWeight = FontWeight.SemiBold
+                ),
+                color = accent.copy(alpha = 0.85f)
+            )
+        }
     }
 }
 

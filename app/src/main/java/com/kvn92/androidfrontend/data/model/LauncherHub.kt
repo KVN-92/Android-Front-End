@@ -1,14 +1,14 @@
 package com.kvn92.androidfrontend.data.model
 
 /**
- * Top-level launcher navigation hubs shown in the Left Blade menu.
- * Order: Library, RomM, RetroAchievements, Apps, Downloads, Settings.
+ * Top-level ArcDS launcher navigation pages shown in the 5-page Top Page Visor (LT / RT).
+ * Order: Library, RomM, RetroAchievements, Downloads, Settings.
+ * (Android Apps live in the dedicated SELECT App Drawer.)
  */
 enum class LauncherHub(val label: String) {
     LIBRARY("Library"),
     ROMM("RomM"),
     RETRO_ACHIEVEMENTS("RetroAchievements"),
-    APPS("Apps"),
     DOWNLOADS("Downloads"),
     SETTINGS("Settings");
 
@@ -20,5 +20,10 @@ enum class LauncherHub(val label: String) {
     fun next(): LauncherHub {
         val values = entries
         return values[(ordinal + 1) % values.size]
+    }
+
+    companion object {
+        fun fromStored(raw: String?): LauncherHub =
+            entries.firstOrNull { it.name == raw } ?: LIBRARY
     }
 }

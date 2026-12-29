@@ -378,6 +378,20 @@ class RetroAchievementsViewModel(
         }
     }
 
+    override fun onShortcutSlotAction(action: com.kvn92.androidfrontend.data.model.ShortcutSlotAction): Boolean {
+        if (action != com.kvn92.androidfrontend.data.model.ShortcutSlotAction.SMART_CONTEXT) {
+            return false
+        }
+        val state = _uiState.value
+        if (!state.isConfigured) return false
+        if (state.selectedGame != null) {
+            refreshActiveChecklist()
+        } else {
+            refreshProfile()
+        }
+        return true
+    }
+
     override fun onSecondaryAction(command: ControllerCommand) {
         val state = _uiState.value
         if (!state.isConfigured) {
@@ -394,7 +408,6 @@ class RetroAchievementsViewModel(
             when (command) {
                 ControllerCommand.PREV_HUB -> cycleChecklistFilter(forward = false)
                 ControllerCommand.NEXT_HUB -> cycleChecklistFilter(forward = true)
-                ControllerCommand.ACTION_Y -> refreshActiveChecklist()
                 ControllerCommand.ACTION_X -> launchMatchedLocalGame(state.selectedGame.gameId)
                 ControllerCommand.RIGHT_STICK_UP -> onDirectionOrConfirm(ControllerCommand.MOVE_UP)
                 ControllerCommand.RIGHT_STICK_DOWN -> onDirectionOrConfirm(ControllerCommand.MOVE_DOWN)
@@ -406,7 +419,6 @@ class RetroAchievementsViewModel(
         when (command) {
             ControllerCommand.PREV_HUB -> cycleTab(forward = false)
             ControllerCommand.NEXT_HUB -> cycleTab(forward = true)
-            ControllerCommand.ACTION_Y -> refreshProfile()
             ControllerCommand.ACTION_X -> {
                 val game = state.displayedGames.getOrNull(state.focusedIndex)
                 if (game != null) launchMatchedLocalGame(game.gameId) else haptics.boundaryThud()

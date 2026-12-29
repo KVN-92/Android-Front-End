@@ -53,7 +53,7 @@ class UiPass4HubsAndSettingsTest {
         )
 
         val allSections = SettingsCategory.entries.flatMap { it.sections }
-        assertEquals(10, SettingsSubSectionId.entries.size)
+        assertEquals(13, SettingsSubSectionId.entries.size)
         assertEquals(SettingsSubSectionId.entries.size, allSections.size)
         assertTrue(allSections.all { it.rows.isNotEmpty() })
 
@@ -62,13 +62,14 @@ class UiPass4HubsAndSettingsTest {
             listOf(
                 SettingsCategory.APPEARANCE,
                 SettingsCategory.AUDIO_CONTROLS,
-                SettingsCategory.LIBRARY_MEDIA
+                SettingsCategory.LIBRARY_MEDIA,
+                SettingsCategory.DEVELOPER
             ),
             multiSectionCategories
         )
 
         val flattened = SettingsCategory.entries.flatMap { it.rows }
-        assertEquals(36, SettingsRow.entries.size)
+        assertEquals(54, SettingsRow.entries.size)
         assertEquals(SettingsRow.entries.size, flattened.size)
         assertEquals(flattened.size, flattened.toSet().size)
         assertEquals(SettingsRow.entries.toSet(), flattened.toSet())

@@ -32,6 +32,7 @@ import com.kvn92.androidfrontend.data.model.LauncherHub
 import com.kvn92.androidfrontend.data.model.LibraryDeckItem
 import com.kvn92.androidfrontend.data.model.LibrarySortOption
 import com.kvn92.androidfrontend.data.model.RommAuthMode
+import com.kvn92.androidfrontend.data.model.ShortcutSlotAction
 import com.kvn92.androidfrontend.data.remote.impl.BuiltInConsoleCatalog
 import com.kvn92.androidfrontend.data.remote.impl.HttpRommClient
 import com.kvn92.androidfrontend.data.remote.impl.RommDownloadState
@@ -289,7 +290,11 @@ data class RommUiState(
     val rommLoginAuthMode: RommAuthMode = RommAuthMode.ACCOUNT,
     val rommLoginSlot: RommLoginSlot = RommLoginSlot.SERVER_URL,
     val rommLoginActivationPulse: Long = 0L,
-    val rommLoginActivatedSlot: RommLoginSlot? = null
+    val rommLoginActivatedSlot: RommLoginSlot? = null,
+    val showQuickSortFilterDialog: Boolean = false,
+    val quickSortFilterFocusIndex: Int = 0,
+    val actionMenuGame: GameItem? = null,
+    val actionMenuFocusedIndex: Int = 0
 ) {
     val isInDetailView: Boolean
         get() = isViewingAllFolder || selectedConsole != null
@@ -529,11 +534,7 @@ class RommViewModel(
                 detailGames.indexOfFirst { it.id == targetId }.takeIf { it >= 0 }
             }
             val detailAlphabetBar = if (inDetail) {
-                val pageThreshold = if (dualScreenEngine?.state?.value?.activeMode == ActiveScreenMode.SINGLE_LANDSCAPE) {
-                    6
-                } else {
-                    ROMM_ITEMS_PER_PAGE
-                }
+                val pageThreshold = 6
                 AlphabetIndex.buildState(
                     titles = detailGames.map { it.displayTitle },
                     focusedIndex = pendingIdx ?: 0,
@@ -693,9 +694,87 @@ class RommViewModel(
         publishCurrentFocus()
     }
 
+    override fun hasActiveLocalModal(): Boolean {
+        val state = _uiState.value
+        return state.showQuickSortFilterDialog || state.actionMenuGame != null
+    }
+
+    override fun canScrollDescription(): Boolean {
+        val state = _uiState.value
+        return state.isConfigured &&
+            state.isInDetailView &&
+            !hasActiveLocalModal() &&
+            !state.alphabetBar.isFocused &&
+            state.cloudGames.getOrNull(state.focusedIndex) != null
+    }
+
+    override fun onShortcutSlotAction(action: ShortcutSlotAction): Boolean {
+        val state = _uiState.value
+        if (!state.isConfigured || hasActiveLocalModal()) return false
+        return when (action) {
+            ShortcutSlotAction.SMART_CONTEXT -> {
+                if (state.isInDetailView) {
+                    openQuickSortFilterDialog()
+                } else {
+                    syncLibrary()
+                }
+                true
+            }
+            ShortcutSlotAction.BATCH_MULTI_SELECT -> {
+                if (state.isInDetailView) {
+                    toggleBatchMode()
+                } else {
+                    val count = state.deckItems.size
+                    if (count > 0) moveToDeckItem(count - 1, count) else haptics.boundaryThud()
+                }
+                true
+            }
+            ShortcutSlotAction.SORT_AND_FILTER -> {
+                if (state.isInDetailView) {
+                    openQuickSortFilterDialog()
+                } else {
+                    haptics.boundaryThud()
+                }
+                true
+            }
+            ShortcutSlotAction.JUMP_TOP_OR_BOTTOM -> {
+                if (state.isInDetailView) {
+                    val count = state.cloudGames.size
+                    if (count > 0) {
+                        val target = if (state.focusedIndex >= count - 1) 0 else count - 1
+                        updateFocusIndex(target)
+                    } else {
+                        haptics.boundaryThud()
+                    }
+                } else {
+                    val count = state.deckItems.size
+                    if (count > 0) {
+                        val target = if (state.deckFocusedIndex >= count - 1) 0 else count - 1
+                        moveToDeckItem(target, count)
+                    } else {
+                        haptics.boundaryThud()
+                    }
+                }
+                true
+            }
+            ShortcutSlotAction.SURPRISE_ME,
+            ShortcutSlotAction.TOGGLE_FAVORITES_FILTER,
+            ShortcutSlotAction.GLOBAL_SEARCH,
+            ShortcutSlotAction.DISABLED -> false
+        }
+    }
+
     override fun onBack(): Boolean {
         val state = _uiState.value
         if (!state.isConfigured) return false
+        if (state.showQuickSortFilterDialog) {
+            dismissQuickSortFilterDialog()
+            return true
+        }
+        if (state.actionMenuGame != null) {
+            dismissGameActionMenu()
+            return true
+        }
         if (state.isInDetailView && state.alphabetBar.isFocused) {
             setAlphabetBarFocused(false)
             haptics.tick()
@@ -755,6 +834,16 @@ class RommViewModel(
             return
         }
 
+        if (state.showQuickSortFilterDialog) {
+            handleQuickSortFilterCommand(command, state)
+            return
+        }
+        val menuGame = state.actionMenuGame
+        if (menuGame != null) {
+            handleActionMenuCommand(command, state, menuGame)
+            return
+        }
+
         if (!state.isInDetailView) {
             handleLandingInput(state, command)
             return
@@ -781,125 +870,60 @@ class RommViewModel(
             return
         }
 
-        val isSingleScreen = dualScreenEngine?.state?.value?.activeMode == ActiveScreenMode.SINGLE_LANDSCAPE
         val idx = state.focusedIndex
-        if (isSingleScreen) {
-            val handoff = pendingTouchScrollVisibleIndex
-            val isMoveCmd = command == ControllerCommand.MOVE_UP ||
-                command == ControllerCommand.MOVE_DOWN ||
-                command == ControllerCommand.MOVE_LEFT ||
-                command == ControllerCommand.MOVE_RIGHT ||
-                command == ControllerCommand.RIGHT_STICK_UP ||
-                command == ControllerCommand.RIGHT_STICK_DOWN ||
-                command == ControllerCommand.RIGHT_STICK_LEFT ||
-                command == ControllerCommand.RIGHT_STICK_RIGHT
-            if (isMoveCmd && handoff != null && count > 0) {
-                pendingTouchScrollVisibleIndex = null
-                val target = SingleScreenListLogic.resolveFirstVisibleHandoffIndex(
-                    firstVisibleIndex = handoff,
-                    currentFocusedIndex = idx,
-                    totalCount = count
-                )
-                updateFocusIndex(target)
-                if (command != ControllerCommand.MOVE_RIGHT && command != ControllerCommand.RIGHT_STICK_RIGHT) {
-                    return
-                }
-            }
+        val handoff = pendingTouchScrollVisibleIndex
+        val isMoveCmd = command == ControllerCommand.MOVE_UP ||
+            command == ControllerCommand.MOVE_DOWN ||
+            command == ControllerCommand.MOVE_LEFT ||
+            command == ControllerCommand.MOVE_RIGHT ||
+            command == ControllerCommand.RIGHT_STICK_UP ||
+            command == ControllerCommand.RIGHT_STICK_DOWN ||
+            command == ControllerCommand.RIGHT_STICK_LEFT ||
+            command == ControllerCommand.RIGHT_STICK_RIGHT
+        if (isMoveCmd && handoff != null && count > 0) {
             pendingTouchScrollVisibleIndex = null
-            when (command) {
-                ControllerCommand.MOVE_UP,
-                ControllerCommand.RIGHT_STICK_UP -> {
-                    val target = SingleScreenListLogic.stepSingleColumnFocus(
-                        currentIndex = idx,
-                        totalCount = count,
-                        delta = -1,
-                        allowWrap = !isRepeat
-                    )
-                    if (count == 0 || target == idx) haptics.boundaryThud() else updateFocusIndex(target)
-                }
-                ControllerCommand.MOVE_DOWN,
-                ControllerCommand.RIGHT_STICK_DOWN -> {
-                    val target = SingleScreenListLogic.stepSingleColumnFocus(
-                        currentIndex = idx,
-                        totalCount = count,
-                        delta = +1,
-                        allowWrap = !isRepeat
-                    )
-                    if (count == 0 || target == idx) haptics.boundaryThud() else updateFocusIndex(target)
-                }
-                ControllerCommand.MOVE_LEFT,
-                ControllerCommand.RIGHT_STICK_LEFT -> Unit
-                ControllerCommand.MOVE_RIGHT,
-                ControllerCommand.RIGHT_STICK_RIGHT -> {
-                    val currentAlphaBar = _uiState.value.alphabetBar
-                    if (count > 0 && currentAlphaBar.showLetters) {
-                        setAlphabetBarFocused(true)
-                        haptics.confirm()
-                    } else {
-                        haptics.boundaryThud()
-                    }
-                }
-                ControllerCommand.CONFIRM -> {
-                    val game = state.cloudGames.getOrNull(state.focusedIndex)
-                    if (game != null) {
-                        activateCloudGame(state, game)
-                    } else if (state.isConfigured) {
-                        syncLibrary()
-                    } else {
-                        coordinator.selectHub(LauncherHub.SETTINGS)
-                    }
-                }
-                else -> Unit
+            val target = SingleScreenListLogic.resolveFirstVisibleHandoffIndex(
+                firstVisibleIndex = handoff,
+                currentFocusedIndex = idx,
+                totalCount = count
+            )
+            updateFocusIndex(target)
+            if (command != ControllerCommand.MOVE_RIGHT && command != ControllerCommand.RIGHT_STICK_RIGHT) {
+                return
             }
-            return
         }
-
-        val cols = ROMM_COLUMNS
+        pendingTouchScrollVisibleIndex = null
         when (command) {
-            ControllerCommand.MOVE_LEFT,
-            ControllerCommand.RIGHT_STICK_LEFT -> {
-                if (count == 0 || idx <= 0) {
-                    haptics.boundaryThud()
-                } else {
-                    updateFocusIndex(idx - 1)
-                }
-            }
-            ControllerCommand.MOVE_RIGHT,
-            ControllerCommand.RIGHT_STICK_RIGHT -> {
-                val atRowRightEdge = count == 0 || idx >= count - 1 || (idx % cols) == (cols - 1)
-                if (atRowRightEdge) {
-                    if (state.alphabetBar.showLetters) {
-                        setAlphabetBarFocused(true)
-                        haptics.tick()
-                    } else {
-                        haptics.boundaryThud()
-                    }
-                } else {
-                    updateFocusIndex(idx + 1)
-                }
-            }
             ControllerCommand.MOVE_UP,
             ControllerCommand.RIGHT_STICK_UP -> {
-                val target = idx - cols
-                if (count == 0 || target < 0) {
-                    haptics.boundaryThud()
-                } else {
-                    updateFocusIndex(target)
-                }
+                val target = SingleScreenListLogic.stepSingleColumnFocus(
+                    currentIndex = idx,
+                    totalCount = count,
+                    delta = -1,
+                    allowWrap = !isRepeat
+                )
+                if (count == 0 || target == idx) haptics.boundaryThud() else updateFocusIndex(target)
             }
             ControllerCommand.MOVE_DOWN,
             ControllerCommand.RIGHT_STICK_DOWN -> {
-                if (count == 0) {
-                    haptics.boundaryThud()
+                val target = SingleScreenListLogic.stepSingleColumnFocus(
+                    currentIndex = idx,
+                    totalCount = count,
+                    delta = +1,
+                    allowWrap = !isRepeat
+                )
+                if (count == 0 || target == idx) haptics.boundaryThud() else updateFocusIndex(target)
+            }
+            ControllerCommand.MOVE_LEFT,
+            ControllerCommand.RIGHT_STICK_LEFT -> Unit
+            ControllerCommand.MOVE_RIGHT,
+            ControllerCommand.RIGHT_STICK_RIGHT -> {
+                val currentAlphaBar = _uiState.value.alphabetBar
+                if (count > 0 && currentAlphaBar.showLetters) {
+                    setAlphabetBarFocused(true)
+                    haptics.confirm()
                 } else {
-                    val target = idx + cols
-                    if (target < count) {
-                        updateFocusIndex(target)
-                    } else if ((idx / cols) < ((count - 1) / cols)) {
-                        updateFocusIndex(count - 1)
-                    } else {
-                        haptics.boundaryThud()
-                    }
+                    haptics.boundaryThud()
                 }
             }
             ControllerCommand.CONFIRM -> {
@@ -1145,11 +1169,35 @@ class RommViewModel(
             return
         }
 
+        if (state.showQuickSortFilterDialog) {
+            when (command) {
+                ControllerCommand.RIGHT_STICK_UP -> handleQuickSortFilterCommand(ControllerCommand.MOVE_UP, state)
+                ControllerCommand.RIGHT_STICK_DOWN -> handleQuickSortFilterCommand(ControllerCommand.MOVE_DOWN, state)
+                ControllerCommand.RIGHT_STICK_LEFT -> handleQuickSortFilterCommand(ControllerCommand.MOVE_LEFT, state)
+                ControllerCommand.RIGHT_STICK_RIGHT -> handleQuickSortFilterCommand(ControllerCommand.MOVE_RIGHT, state)
+                ControllerCommand.ACTION_Y -> {
+                    dismissQuickSortFilterDialog()
+                    coordinator.requestOpenSearch()
+                }
+                else -> Unit
+            }
+            return
+        }
+
+        val menuGame = state.actionMenuGame
+        if (menuGame != null) {
+            when (command) {
+                ControllerCommand.RIGHT_STICK_UP -> handleActionMenuCommand(ControllerCommand.MOVE_UP, state, menuGame)
+                ControllerCommand.RIGHT_STICK_DOWN -> handleActionMenuCommand(ControllerCommand.MOVE_DOWN, state, menuGame)
+                else -> Unit
+            }
+            return
+        }
+
         if (!state.isInDetailView) {
             val count = state.deckItems.size
             when (command) {
-                ControllerCommand.PREV_HUB,
-                ControllerCommand.TRIGGER_L2 -> {
+                ControllerCommand.PREV_HUB -> {
                     if (count > 1) {
                         val target = com.kvn92.androidfrontend.ui.components.VerticalCarouselMath.stepIndex(
                             currentIndex = state.deckFocusedIndex,
@@ -1161,8 +1209,7 @@ class RommViewModel(
                         haptics.boundaryThud()
                     }
                 }
-                ControllerCommand.NEXT_HUB,
-                ControllerCommand.TRIGGER_R2 -> {
+                ControllerCommand.NEXT_HUB -> {
                     if (count > 1) {
                         val target = com.kvn92.androidfrontend.ui.components.VerticalCarouselMath.stepIndex(
                             currentIndex = state.deckFocusedIndex,
@@ -1174,11 +1221,6 @@ class RommViewModel(
                         haptics.boundaryThud()
                     }
                 }
-                ControllerCommand.LEFT_STICK_CLICK -> coordinator.requestOpenSearch()
-                ControllerCommand.RIGHT_STICK_CLICK -> {
-                    if (count > 0) moveToDeckItem(count - 1, count) else haptics.boundaryThud()
-                }
-                ControllerCommand.ACTION_Y -> syncLibrary()
                 ControllerCommand.ACTION_X -> openDownloads()
                 ControllerCommand.RIGHT_STICK_UP -> onDirectionOrConfirm(ControllerCommand.MOVE_UP)
                 ControllerCommand.RIGHT_STICK_DOWN -> onDirectionOrConfirm(ControllerCommand.MOVE_DOWN)
@@ -1191,35 +1233,199 @@ class RommViewModel(
 
         val count = state.cloudGames.size
         when (command) {
-            ControllerCommand.PREV_HUB -> cycleSort()
-            ControllerCommand.NEXT_HUB -> cycleInstallFilter()
-            ControllerCommand.LEFT_STICK_CLICK -> coordinator.requestOpenSearch()
-            ControllerCommand.ACTION_X -> toggleBatchMode()
-            ControllerCommand.ACTION_Y -> {
-                if (state.isBatchMode && state.selectedGameIds.isNotEmpty()) {
-                    downloadSelectedBatch()
-                } else {
-                    syncLibrary()
-                }
-            }
-            ControllerCommand.TRIGGER_L2 -> {
+            ControllerCommand.PREV_HUB -> {
                 if (state.alphabetBar.showLetters) {
                     stepAlphabetLetter(forward = false, pulseBubble = true)
                 } else if (count > 0) {
                     updateFocusIndex((state.focusedIndex - ROMM_ITEMS_PER_PAGE).coerceAtLeast(0))
+                } else {
+                    haptics.boundaryThud()
                 }
             }
-            ControllerCommand.TRIGGER_R2 -> {
+            ControllerCommand.NEXT_HUB -> {
                 if (state.alphabetBar.showLetters) {
                     stepAlphabetLetter(forward = true, pulseBubble = true)
                 } else if (count > 0) {
                     updateFocusIndex((state.focusedIndex + ROMM_ITEMS_PER_PAGE).coerceAtMost(count - 1))
+                } else {
+                    haptics.boundaryThud()
+                }
+            }
+            ControllerCommand.ACTION_X -> {
+                val game = state.cloudGames.getOrNull(state.focusedIndex)
+                if (game != null) {
+                    openGameActionMenu(game)
+                } else {
+                    haptics.boundaryThud()
                 }
             }
             ControllerCommand.RIGHT_STICK_UP -> onDirectionOrConfirm(ControllerCommand.MOVE_UP, isRepeat)
             ControllerCommand.RIGHT_STICK_DOWN -> onDirectionOrConfirm(ControllerCommand.MOVE_DOWN, isRepeat)
             ControllerCommand.RIGHT_STICK_LEFT -> onDirectionOrConfirm(ControllerCommand.MOVE_LEFT, isRepeat)
             ControllerCommand.RIGHT_STICK_RIGHT -> onDirectionOrConfirm(ControllerCommand.MOVE_RIGHT, isRepeat)
+            else -> Unit
+        }
+    }
+
+    fun openQuickSortFilterDialog() {
+        if (!_uiState.value.isInDetailView) return
+        haptics.confirm()
+        _uiState.update {
+            it.copy(
+                showQuickSortFilterDialog = true,
+                quickSortFilterFocusIndex = 0
+            )
+        }
+    }
+
+    fun dismissQuickSortFilterDialog() {
+        if (!_uiState.value.showQuickSortFilterDialog) return
+        haptics.back()
+        _uiState.update { it.copy(showQuickSortFilterDialog = false) }
+    }
+
+    fun resetSortAndFilter() {
+        setSortOption(LibrarySortOption.TITLE_ASC)
+        setInstallFilter(RommInstallFilter.ALL)
+        coordinator.postMessage("Sort & Filter reset to A–Z • All")
+    }
+
+    fun setSortOption(option: LibrarySortOption) {
+        val allowed = if (option == LibrarySortOption.RELEASE_YEAR) {
+            LibrarySortOption.RELEASE_YEAR
+        } else {
+            LibrarySortOption.TITLE_ASC
+        }
+        haptics.tick()
+        _queryControls.update {
+            it.copy(
+                sortOption = allowed,
+                detailTargetIndex = 0,
+                resetFocusToken = it.resetFocusToken + 1L
+            )
+        }
+        coordinator.postMessage("Sort: ${allowed.label}")
+    }
+
+    fun setInstallFilter(filter: RommInstallFilter) {
+        haptics.tick()
+        _queryControls.update {
+            it.copy(
+                installFilter = filter,
+                detailTargetIndex = 0,
+                resetFocusToken = it.resetFocusToken + 1L
+            )
+        }
+        coordinator.postMessage("Filter: ${filter.label}")
+    }
+
+    private fun handleQuickSortFilterCommand(command: ControllerCommand, state: RommUiState) {
+        val rowCount = 4
+        val idx = state.quickSortFilterFocusIndex.coerceIn(0, rowCount - 1)
+        when (command) {
+            ControllerCommand.MOVE_UP -> {
+                if (idx <= 0) {
+                    haptics.boundaryThud()
+                } else {
+                    haptics.tick()
+                    _uiState.update { it.copy(quickSortFilterFocusIndex = idx - 1) }
+                }
+            }
+            ControllerCommand.MOVE_DOWN -> {
+                if (idx >= rowCount - 1) {
+                    haptics.boundaryThud()
+                } else {
+                    haptics.tick()
+                    _uiState.update { it.copy(quickSortFilterFocusIndex = idx + 1) }
+                }
+            }
+            ControllerCommand.MOVE_LEFT -> when (idx) {
+                0 -> cycleSort()
+                1 -> {
+                    val values = RommInstallFilter.entries
+                    val prev = values[(state.installFilter.ordinal - 1 + values.size) % values.size]
+                    setInstallFilter(prev)
+                }
+                else -> haptics.boundaryThud()
+            }
+            ControllerCommand.MOVE_RIGHT -> when (idx) {
+                0 -> cycleSort()
+                1 -> cycleInstallFilter()
+                else -> haptics.boundaryThud()
+            }
+            ControllerCommand.CONFIRM -> when (idx) {
+                0 -> cycleSort()
+                1 -> cycleInstallFilter()
+                2 -> {
+                    dismissQuickSortFilterDialog()
+                    coordinator.requestOpenSearch()
+                }
+                else -> {
+                    resetSortAndFilter()
+                    dismissQuickSortFilterDialog()
+                }
+            }
+            ControllerCommand.BACK -> dismissQuickSortFilterDialog()
+            else -> Unit
+        }
+    }
+
+    fun openGameActionMenu(game: GameItem) {
+        haptics.confirm()
+        _uiState.update {
+            it.copy(
+                actionMenuGame = game,
+                actionMenuFocusedIndex = 0
+            )
+        }
+    }
+
+    fun dismissGameActionMenu() {
+        if (_uiState.value.actionMenuGame == null) return
+        haptics.back()
+        _uiState.update { it.copy(actionMenuGame = null, actionMenuFocusedIndex = 0) }
+    }
+
+    fun activateActionMenuRow(index: Int) {
+        val state = _uiState.value
+        val game = state.actionMenuGame ?: return
+        dismissGameActionMenu()
+        when (index) {
+            0 -> activateCloudGame(state.copy(isBatchMode = false), game)
+            1 -> {
+                if (state.isBatchMode && state.selectedGameIds.isNotEmpty()) {
+                    downloadSelectedBatch()
+                } else {
+                    toggleBatchMode()
+                }
+            }
+            2 -> syncLibrary()
+            3 -> openDownloads()
+        }
+    }
+
+    private fun handleActionMenuCommand(command: ControllerCommand, state: RommUiState, game: GameItem) {
+        val rowCount = 4
+        val idx = state.actionMenuFocusedIndex.coerceIn(0, rowCount - 1)
+        when (command) {
+            ControllerCommand.MOVE_UP -> {
+                if (idx <= 0) {
+                    haptics.boundaryThud()
+                } else {
+                    haptics.tick()
+                    _uiState.update { it.copy(actionMenuFocusedIndex = idx - 1) }
+                }
+            }
+            ControllerCommand.MOVE_DOWN -> {
+                if (idx >= rowCount - 1) {
+                    haptics.boundaryThud()
+                } else {
+                    haptics.tick()
+                    _uiState.update { it.copy(actionMenuFocusedIndex = idx + 1) }
+                }
+            }
+            ControllerCommand.CONFIRM -> activateActionMenuRow(idx)
+            ControllerCommand.BACK -> dismissGameActionMenu()
             else -> Unit
         }
     }
@@ -1243,29 +1449,13 @@ class RommViewModel(
         } else {
             LibrarySortOption.TITLE_ASC
         }
-        haptics.tick()
-        _queryControls.update {
-            it.copy(
-                sortOption = next,
-                detailTargetIndex = 0,
-                resetFocusToken = it.resetFocusToken + 1L
-            )
-        }
-        coordinator.postMessage("Sort: ${next.label}")
+        setSortOption(next)
     }
 
     fun cycleInstallFilter() {
         val values = RommInstallFilter.entries
         val next = values[(_uiState.value.installFilter.ordinal + 1) % values.size]
-        haptics.tick()
-        _queryControls.update {
-            it.copy(
-                installFilter = next,
-                detailTargetIndex = 0,
-                resetFocusToken = it.resetFocusToken + 1L
-            )
-        }
-        coordinator.postMessage("Filter: ${next.label}")
+        setInstallFilter(next)
     }
 
     fun cycleSystemFilter(forward: Boolean) {
@@ -1652,12 +1842,14 @@ class RommViewModel(
                         consoleId = game.consoleId,
                         clearLogoUrl = game.clearLogoUrl,
                         screenshotUrl = game.screenshotUrl,
-                        videoUri = game.videoUriOverride,
+                        heroArtUrl = game.heroArtUrl,
+                        videoUri = game.videoUriOverride ?: game.videoPreviewUrl,
                         developer = game.developer,
                         publisher = game.publisher,
                         genre = game.genre,
                         players = game.players,
                         rating = game.rating,
+                        metacriticScore = game.metacriticScore,
                         playStatus = game.playStatusEnum,
                         isStorageOffline = game.isStorageOffline,
                         hasGuide = !game.guideUriOverride.isNullOrBlank()

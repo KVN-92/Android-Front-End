@@ -25,6 +25,8 @@ import com.kvn92.androidfrontend.data.model.LayoutDensityPreset
 import com.kvn92.androidfrontend.data.model.RomDownloadTarget
 import com.kvn92.androidfrontend.data.model.RommAuthMode
 import com.kvn92.androidfrontend.data.model.ScreenModePreference
+import com.kvn92.androidfrontend.data.model.ShortcutSlotAction
+import com.kvn92.androidfrontend.data.model.TopPageVisorLogic
 import com.kvn92.androidfrontend.data.model.UiSoundPack
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -117,7 +119,20 @@ data class LauncherPreferences(
     val shizukuSilentSelfUpdate: Boolean = true,
     val shizukuDirectWifiToggle: Boolean = true,
     val shizukuExcludedPackagesJson: String = "[]",
-    val shizukuWasEverAuthorized: Boolean = false
+    val shizukuWasEverAuthorized: Boolean = false,
+    val developerSpikeProfilerEnabled: Boolean = false,
+    val developerTraceInputEnabled: Boolean = false,
+    val developerTraceLaunchEnabled: Boolean = false,
+    val developerTraceNetworkMediaEnabled: Boolean = false,
+    val developerTraceDualScreenEnabled: Boolean = false,
+    val developerTraceVideoEnabled: Boolean = false,
+    val developerOverlayHudEnabled: Boolean = false,
+    val developerOverlayInputFocusEnabled: Boolean = false,
+    val developerOverlayArtworkInfoEnabled: Boolean = false,
+    val developerOverlayDisplayFocusEnabled: Boolean = false,
+    val topBarDwellMs: Long = TopPageVisorLogic.DEFAULT_DWELL_MS,
+    val shortcutL3Action: ShortcutSlotAction = ShortcutSlotAction.SMART_CONTEXT,
+    val shortcutR3Action: ShortcutSlotAction = ShortcutSlotAction.BATCH_MULTI_SELECT
 ) {
     @Suppress("UNCHECKED_CAST")
     fun pinnedAchievementsByGame(): Map<String, Set<String>> {
@@ -229,6 +244,19 @@ class LauncherPreferencesDataSource(context: Context) {
         val SHIZUKU_DIRECT_WIFI_TOGGLE = booleanPreferencesKey("shizuku_direct_wifi_toggle")
         val SHIZUKU_EXCLUDED_PACKAGES_JSON = stringPreferencesKey("shizuku_excluded_packages_json")
         val SHIZUKU_WAS_EVER_AUTHORIZED = booleanPreferencesKey("shizuku_was_ever_authorized")
+        val DEV_SPIKE_PROFILER = booleanPreferencesKey("dev_spike_profiler_enabled")
+        val DEV_TRACE_INPUT = booleanPreferencesKey("dev_trace_input_enabled")
+        val DEV_TRACE_LAUNCH = booleanPreferencesKey("dev_trace_launch_enabled")
+        val DEV_TRACE_NETWORK_MEDIA = booleanPreferencesKey("dev_trace_network_media_enabled")
+        val DEV_TRACE_DUAL_SCREEN = booleanPreferencesKey("dev_trace_dual_screen_enabled")
+        val DEV_TRACE_VIDEO = booleanPreferencesKey("dev_trace_video_enabled")
+        val DEV_OVERLAY_HUD = booleanPreferencesKey("dev_overlay_hud_enabled")
+        val DEV_OVERLAY_INPUT_FOCUS = booleanPreferencesKey("dev_overlay_input_focus_enabled")
+        val DEV_OVERLAY_ARTWORK_INFO = booleanPreferencesKey("dev_overlay_artwork_info_enabled")
+        val DEV_OVERLAY_DISPLAY_FOCUS = booleanPreferencesKey("dev_overlay_display_focus_enabled")
+        val TOP_BAR_DWELL_MS = longPreferencesKey("top_bar_dwell_ms")
+        val SHORTCUT_L3_ACTION = stringPreferencesKey("shortcut_l3_action")
+        val SHORTCUT_R3_ACTION = stringPreferencesKey("shortcut_r3_action")
     }
 
     val preferencesFlow: Flow<LauncherPreferences> = dataStore.data
@@ -361,7 +389,28 @@ class LauncherPreferencesDataSource(context: Context) {
                 shizukuSilentSelfUpdate = prefs[Keys.SHIZUKU_SILENT_SELF_UPDATE] ?: true,
                 shizukuDirectWifiToggle = prefs[Keys.SHIZUKU_DIRECT_WIFI_TOGGLE] ?: true,
                 shizukuExcludedPackagesJson = prefs[Keys.SHIZUKU_EXCLUDED_PACKAGES_JSON] ?: "[]",
-                shizukuWasEverAuthorized = prefs[Keys.SHIZUKU_WAS_EVER_AUTHORIZED] ?: false
+                shizukuWasEverAuthorized = prefs[Keys.SHIZUKU_WAS_EVER_AUTHORIZED] ?: false,
+                developerSpikeProfilerEnabled = prefs[Keys.DEV_SPIKE_PROFILER] ?: false,
+                developerTraceInputEnabled = prefs[Keys.DEV_TRACE_INPUT] ?: false,
+                developerTraceLaunchEnabled = prefs[Keys.DEV_TRACE_LAUNCH] ?: false,
+                developerTraceNetworkMediaEnabled = prefs[Keys.DEV_TRACE_NETWORK_MEDIA] ?: false,
+                developerTraceDualScreenEnabled = prefs[Keys.DEV_TRACE_DUAL_SCREEN] ?: false,
+                developerTraceVideoEnabled = prefs[Keys.DEV_TRACE_VIDEO] ?: false,
+                developerOverlayHudEnabled = prefs[Keys.DEV_OVERLAY_HUD] ?: false,
+                developerOverlayInputFocusEnabled = prefs[Keys.DEV_OVERLAY_INPUT_FOCUS] ?: false,
+                developerOverlayArtworkInfoEnabled = prefs[Keys.DEV_OVERLAY_ARTWORK_INFO] ?: false,
+                developerOverlayDisplayFocusEnabled = prefs[Keys.DEV_OVERLAY_DISPLAY_FOCUS] ?: false,
+                topBarDwellMs = TopPageVisorLogic.sanitizeDwellMs(
+                    prefs[Keys.TOP_BAR_DWELL_MS] ?: TopPageVisorLogic.DEFAULT_DWELL_MS
+                ),
+                shortcutL3Action = ShortcutSlotAction.fromStored(
+                    prefs[Keys.SHORTCUT_L3_ACTION],
+                    ShortcutSlotAction.SMART_CONTEXT
+                ),
+                shortcutR3Action = ShortcutSlotAction.fromStored(
+                    prefs[Keys.SHORTCUT_R3_ACTION],
+                    ShortcutSlotAction.BATCH_MULTI_SELECT
+                )
             )
         }
 
@@ -807,5 +856,57 @@ class LauncherPreferencesDataSource(context: Context) {
             prefs[Keys.SHIZUKU_EXCLUDED_PACKAGES_JSON] = SimpleJson.stringify(existing.toList(), pretty = false)
         }
         return nowExcluded
+    }
+
+    suspend fun setDeveloperSpikeProfilerEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.DEV_SPIKE_PROFILER] = enabled }
+    }
+
+    suspend fun setDeveloperTraceInputEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.DEV_TRACE_INPUT] = enabled }
+    }
+
+    suspend fun setDeveloperTraceLaunchEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.DEV_TRACE_LAUNCH] = enabled }
+    }
+
+    suspend fun setDeveloperTraceNetworkMediaEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.DEV_TRACE_NETWORK_MEDIA] = enabled }
+    }
+
+    suspend fun setDeveloperTraceDualScreenEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.DEV_TRACE_DUAL_SCREEN] = enabled }
+    }
+
+    suspend fun setDeveloperTraceVideoEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.DEV_TRACE_VIDEO] = enabled }
+    }
+
+    suspend fun setDeveloperOverlayHudEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.DEV_OVERLAY_HUD] = enabled }
+    }
+
+    suspend fun setDeveloperOverlayInputFocusEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.DEV_OVERLAY_INPUT_FOCUS] = enabled }
+    }
+
+    suspend fun setDeveloperOverlayArtworkInfoEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.DEV_OVERLAY_ARTWORK_INFO] = enabled }
+    }
+
+    suspend fun setDeveloperOverlayDisplayFocusEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.DEV_OVERLAY_DISPLAY_FOCUS] = enabled }
+    }
+
+    suspend fun setTopBarDwellMs(dwellMs: Long) {
+        dataStore.edit { it[Keys.TOP_BAR_DWELL_MS] = TopPageVisorLogic.sanitizeDwellMs(dwellMs) }
+    }
+
+    suspend fun setShortcutL3Action(action: ShortcutSlotAction) {
+        dataStore.edit { it[Keys.SHORTCUT_L3_ACTION] = action.name }
+    }
+
+    suspend fun setShortcutR3Action(action: ShortcutSlotAction) {
+        dataStore.edit { it[Keys.SHORTCUT_R3_ACTION] = action.name }
     }
 }

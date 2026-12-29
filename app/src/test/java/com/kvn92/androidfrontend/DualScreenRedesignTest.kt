@@ -44,10 +44,10 @@ class DualScreenRedesignTest {
             )
         )
 
-        // SWAP_SCREENS is permanently gone from QuickSettingsGridModel in both single and dual screen
+        // Streamlined QuickSettingsGridModel has exactly 2 sliders + 6 essential tiles (no SWAP_SCREENS)
         for (hub in LauncherHub.entries) {
-            assertFalse(QuickSettingControl.SWAP_SCREENS in QuickSettingsGridModel.buildRows(hub, false).flatten())
-            assertFalse(QuickSettingControl.SWAP_SCREENS in QuickSettingsGridModel.buildRows(hub, true).flatten())
+            assertEquals(8, QuickSettingsGridModel.buildRows(hub, false).flatten().size)
+            assertEquals(8, QuickSettingsGridModel.buildRows(hub, true).flatten().size)
         }
     }
 
@@ -65,7 +65,7 @@ class DualScreenRedesignTest {
 
     @Test
     fun surfaceModeResolver_handlesBrowsingQuickSplitHomeRelockActiveGameSleepAndStepAside() {
-        // 1. Launcher foreground -> BROWSING_HUB or QUICK_SETTINGS_SPLIT
+        // 1. Launcher foreground -> BROWSING_HUB (Quick Settings floats on Screen 1; Screen 2 stays BROWSING_HUB)
         assertEquals(
             CompanionSurfaceMode.BROWSING_HUB,
             CompanionSurfaceModeResolver.resolveMode(
@@ -83,7 +83,7 @@ class DualScreenRedesignTest {
             )
         )
         assertEquals(
-            CompanionSurfaceMode.QUICK_SETTINGS_SPLIT,
+            CompanionSurfaceMode.BROWSING_HUB,
             CompanionSurfaceModeResolver.resolveMode(
                 isLauncherInForeground = true,
                 isQuickPanelOpen = true,
@@ -96,6 +96,23 @@ class DualScreenRedesignTest {
                 isManuallySleeping = false,
                 awakeOverrideForSession = false,
                 autoSleepTimedOut = false
+            )
+        )
+        assertEquals(
+            CompanionSurfaceMode.APP_DRAWER,
+            CompanionSurfaceModeResolver.resolveMode(
+                isLauncherInForeground = true,
+                isQuickPanelOpen = false,
+                hasActiveSession = false,
+                isAndroidAppSession = false,
+                consoleId = null,
+                emulatorPackageName = null,
+                hasExternalAppOnCompanion = false,
+                dimMode = CompanionGameDimMode.COMPANION_VIEW,
+                isManuallySleeping = false,
+                awakeOverrideForSession = false,
+                autoSleepTimedOut = false,
+                isAppDrawerOpen = true
             )
         )
 

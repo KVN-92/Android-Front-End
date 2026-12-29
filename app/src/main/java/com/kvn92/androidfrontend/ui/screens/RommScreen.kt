@@ -89,8 +89,11 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.windowInsetsPadding
 import com.kvn92.androidfrontend.ui.components.SingleScreenListLogic
 import com.kvn92.androidfrontend.ui.components.SingleScreenSplitGameList
+import com.kvn92.androidfrontend.ui.components.SplitLeftPaneMode
 import com.kvn92.androidfrontend.ui.components.TouchOnlyDetailTopBarOverlay
 import com.kvn92.androidfrontend.ui.theme.CollectorHudMonoFontFamily
+import com.kvn92.androidfrontend.ui.components.QuickSortFilterDialog
+import com.kvn92.androidfrontend.ui.components.RommGameActionDrawer
 import com.kvn92.androidfrontend.ui.theme.ConsolePlatformPalette
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
 import com.kvn92.androidfrontend.ui.theme.LocalConsoleTheme
@@ -100,6 +103,7 @@ import com.kvn92.androidfrontend.viewmodel.RommInstallFilter
 import com.kvn92.androidfrontend.viewmodel.RommLoginSlot
 import com.kvn92.androidfrontend.viewmodel.RommUiState
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.SharedFlow
 import java.util.Locale
 
 @Composable
@@ -132,6 +136,14 @@ fun RommScreen(
     onActivateDetailIndex: (Int) -> Unit = {},
     onDetailItemLongPress: (Int) -> Unit = {},
     onTouchScrollVisibleIndexChanged: (Int) -> Unit = {},
+    onOpenQuickSortFilter: () -> Unit = {},
+    onSelectSortOption: (LibrarySortOption) -> Unit = {},
+    onSelectInstallFilter: (RommInstallFilter) -> Unit = {},
+    onResetSortFilter: () -> Unit = {},
+    onDismissQuickSortFilter: () -> Unit = {},
+    onActivateActionMenuRow: (Int) -> Unit = {},
+    onDismissActionMenu: () -> Unit = {},
+    descriptionScrollEvents: SharedFlow<Int>? = null,
     modifier: Modifier = Modifier,
     showFloatingPrompts: Boolean = true
 ) {
@@ -171,85 +183,123 @@ fun RommScreen(
     val reduceMotion = LocalReduceMotion.current
 
     CompositionLocalProvider(LocalPlatformStyle provides activeStyle) {
-        AnimatedContent(
-            targetState = uiState.isInDetailView,
-            transitionSpec = {
-                if (reduceMotion) {
-                    EnterTransition.None togetherWith ExitTransition.None
-                } else if (!initialState && targetState) {
-                    (fadeIn(tween(200)) +
-                        scaleIn(tween(220, easing = FastOutSlowInEasing), initialScale = 0.94f) +
-                        slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { if (isSingleScreenMode) it / 14 else 0 })
-                        .togetherWith(
-                            fadeOut(tween(135)) +
-                                scaleOut(tween(170), targetScale = 1.05f) +
-                                slideOutHorizontally(tween(170)) { if (isSingleScreenMode) -it / 18 else 0 }
-                        )
-                } else {
-                    (fadeIn(tween(180)) +
-                        scaleIn(tween(200, easing = FastOutSlowInEasing), initialScale = 1.05f) +
-                        slideInHorizontally(tween(200, easing = FastOutSlowInEasing)) { if (isSingleScreenMode) -it / 18 else 0 })
-                        .togetherWith(
-                            fadeOut(tween(130)) +
-                                scaleOut(tween(160), targetScale = 0.94f) +
-                                slideOutHorizontally(tween(160)) { if (isSingleScreenMode) it / 14 else 0 }
-                        )
-                }
-            },
-            modifier = modifier
-                .fillMaxSize()
-                .padding(
-                    start = if (uiState.isInDetailView) 10.dp else 0.dp,
-                    end = if (uiState.isInDetailView) 10.dp else 0.dp,
-                    top = if (uiState.isInDetailView) 6.dp else 0.dp,
-                    bottom = when {
-                        uiState.isInDetailView -> 4.dp
-                        isSingleScreenMode && !isTouchOnlyMode && showFloatingPrompts -> 46.dp
-                        else -> 0.dp
+        Box(modifier = modifier.fillMaxSize()) {
+            AnimatedContent(
+                targetState = uiState.isInDetailView,
+                transitionSpec = {
+                    if (reduceMotion) {
+                        EnterTransition.None togetherWith ExitTransition.None
+                    } else if (!initialState && targetState) {
+                        (fadeIn(tween(200)) +
+                            scaleIn(tween(220, easing = FastOutSlowInEasing), initialScale = 0.94f) +
+                            slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { if (isSingleScreenMode) it / 14 else 0 })
+                            .togetherWith(
+                                fadeOut(tween(135)) +
+                                    scaleOut(tween(170), targetScale = 1.05f) +
+                                    slideOutHorizontally(tween(170)) { if (isSingleScreenMode) -it / 18 else 0 }
+                            )
+                    } else {
+                        (fadeIn(tween(180)) +
+                            scaleIn(tween(200, easing = FastOutSlowInEasing), initialScale = 1.05f) +
+                            slideInHorizontally(tween(200, easing = FastOutSlowInEasing)) { if (isSingleScreenMode) -it / 18 else 0 })
+                            .togetherWith(
+                                fadeOut(tween(130)) +
+                                    scaleOut(tween(160), targetScale = 0.94f) +
+                                    slideOutHorizontally(tween(160)) { if (isSingleScreenMode) it / 14 else 0 }
+                            )
                     }
-                ),
-            label = "rommFolderDepthZoom"
-        ) { inDetail ->
-            if (!inDetail) {
-                RommLandingContent(
-                    uiState = uiState,
-                    activeAccent = activeStyle.primaryAccent,
-                    reduceMotion = reduceMotion,
-                    isSingleScreenMode = isSingleScreenMode,
-                    visualDeckIndex = visualDeckIndex,
-                    onVisualDeckIndexChange = { idx ->
-                        visualDeckIndex = idx
-                        onVisualDeckIndexChange(idx)
+                },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(
+                        start = if (uiState.isInDetailView) 10.dp else 0.dp,
+                        end = if (uiState.isInDetailView) 10.dp else 0.dp,
+                        top = if (uiState.isInDetailView) 6.dp else 0.dp,
+                        bottom = if (uiState.isInDetailView) 4.dp else 0.dp
+                    ),
+                label = "rommFolderDepthZoom"
+            ) { inDetail ->
+                if (!inDetail) {
+                    RommLandingContent(
+                        uiState = uiState,
+                        activeAccent = activeStyle.primaryAccent,
+                        reduceMotion = reduceMotion,
+                        isSingleScreenMode = isSingleScreenMode,
+                        showFloatingPrompts = isSingleScreenMode && !isTouchOnlyMode && showFloatingPrompts,
+                        visualDeckIndex = visualDeckIndex,
+                        onVisualDeckIndexChange = { idx ->
+                            visualDeckIndex = idx
+                            onVisualDeckIndexChange(idx)
+                        },
+                        onDeckItemFocus = onDeckItemFocus,
+                        onDeckItemClick = onDeckItemClick,
+                        onSyncClick = onSyncClick
+                    )
+                } else {
+                    RommDetailContent(
+                        uiState = uiState,
+                        activeAccent = activeStyle.primaryAccent,
+                        activeSecondaryAccent = activeStyle.secondaryAccent,
+                        reduceMotion = reduceMotion,
+                        isSingleScreenMode = isSingleScreenMode,
+                        isTouchOnlyMode = isTouchOnlyMode,
+                        showFloatingPrompts = showFloatingPrompts,
+                        onBackToConsoles = onBackToConsoles,
+                        onCycleSort = onCycleSort,
+                        onCycleFilter = onCycleFilter,
+                        onOpenQuickSortFilter = onOpenQuickSortFilter,
+                        onToggleBatchMode = onToggleBatchMode,
+                        onToggleSelectAll = onToggleSelectAll,
+                        onDownloadSelectedBatch = onDownloadSelectedBatch,
+                        onSyncClick = onSyncClick,
+                        onOpenDownloads = onOpenDownloads,
+                        onGameClick = onGameClick,
+                        onSelectDetailIndex = onSelectDetailIndex,
+                        onActivateDetailIndex = onActivateDetailIndex,
+                        onDetailItemLongPress = onDetailItemLongPress,
+                        onTouchScrollVisibleIndexChanged = onTouchScrollVisibleIndexChanged,
+                        onSelectAlphabetBucket = onSelectAlphabetBucket,
+                        onPrioritizeVisibleCovers = onPrioritizeVisibleCovers,
+                        onCheckHighResCached = onCheckHighResCached,
+                        descriptionScrollEvents = descriptionScrollEvents
+                    )
+                }
+            }
+
+            if (uiState.showQuickSortFilterDialog) {
+                QuickSortFilterDialog(
+                    title = "Sort & Filter RomM",
+                    sortLabels = LibrarySortOption.entries.map { it.label },
+                    selectedSortIndex = LibrarySortOption.entries.indexOf(uiState.sortOption).coerceAtLeast(0),
+                    filterLabels = RommInstallFilter.entries.map { it.label },
+                    selectedFilterIndex = RommInstallFilter.entries.indexOf(uiState.installFilter).coerceAtLeast(0),
+                    focusedRowIndex = uiState.quickSortFilterFocusIndex,
+                    onSelectSortIndex = { idx ->
+                        LibrarySortOption.entries.getOrNull(idx)?.let(onSelectSortOption)
                     },
-                    onDeckItemFocus = onDeckItemFocus,
-                    onDeckItemClick = onDeckItemClick,
-                    onSyncClick = onSyncClick
+                    onSelectFilterIndex = { idx ->
+                        RommInstallFilter.entries.getOrNull(idx)?.let(onSelectInstallFilter)
+                    },
+                    onOpenSearch = {
+                        onDismissQuickSortFilter()
+                        onOpenSearch()
+                    },
+                    onResetDefault = onResetSortFilter,
+                    onDismiss = onDismissQuickSortFilter
                 )
-            } else {
-                RommDetailContent(
-                    uiState = uiState,
-                    activeAccent = activeStyle.primaryAccent,
-                    activeSecondaryAccent = activeStyle.secondaryAccent,
-                    reduceMotion = reduceMotion,
-                    isSingleScreenMode = isSingleScreenMode,
-                    isTouchOnlyMode = isTouchOnlyMode,
-                    showFloatingPrompts = showFloatingPrompts,
-                    onBackToConsoles = onBackToConsoles,
-                    onCycleSort = onCycleSort,
-                    onCycleFilter = onCycleFilter,
-                    onToggleBatchMode = onToggleBatchMode,
-                    onToggleSelectAll = onToggleSelectAll,
-                    onDownloadSelectedBatch = onDownloadSelectedBatch,
-                    onSyncClick = onSyncClick,
-                    onOpenDownloads = onOpenDownloads,
-                    onGameClick = onGameClick,
-                    onSelectDetailIndex = onSelectDetailIndex,
-                    onActivateDetailIndex = onActivateDetailIndex,
-                    onDetailItemLongPress = onDetailItemLongPress,
-                    onTouchScrollVisibleIndexChanged = onTouchScrollVisibleIndexChanged,
-                    onSelectAlphabetBucket = onSelectAlphabetBucket,
-                    onPrioritizeVisibleCovers = onPrioritizeVisibleCovers,
-                    onCheckHighResCached = onCheckHighResCached
+            }
+
+            val menuGame = uiState.actionMenuGame
+            if (menuGame != null) {
+                RommGameActionDrawer(
+                    game = menuGame,
+                    queueItem = uiState.queueStatusesByGameId[menuGame.id],
+                    isInstalledLocally = menuGame.id in uiState.locallyInstalledGameIds,
+                    isBatchMode = uiState.isBatchMode,
+                    selectedBatchCount = uiState.selectedGameIds.size,
+                    focusedIndex = uiState.actionMenuFocusedIndex,
+                    onActivateRow = onActivateActionMenuRow,
+                    onDismiss = onDismissActionMenu
                 )
             }
         }
@@ -262,6 +312,7 @@ private fun RommLandingContent(
     activeAccent: Color,
     reduceMotion: Boolean,
     isSingleScreenMode: Boolean,
+    showFloatingPrompts: Boolean,
     visualDeckIndex: Int?,
     onVisualDeckIndexChange: (Int?) -> Unit,
     onDeckItemFocus: (Int) -> Unit,
@@ -314,7 +365,7 @@ private fun RommLandingContent(
                         text = when {
                             uiState.isSyncing -> uiState.statusMessage.ifBlank { "Syncing your RomM server..." }
                             uiState.statusMessage.isNotBlank() -> uiState.statusMessage
-                            else -> "No cloud ROMs synced yet. Press Sync (or Y) to pull your RomM server."
+                            else -> "No cloud ROMs synced yet. Press Sync (or L3) to pull your RomM server."
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = LauncherColors.TextMuted
@@ -347,6 +398,7 @@ private fun RommLandingContent(
                 reduceMotion = reduceMotion,
                 isSingleScreenMode = isSingleScreenMode,
                 isCloudRomm = true,
+                showFloatingPrompts = showFloatingPrompts,
                 onDeckItemFocus = onDeckItemFocus,
                 onDeckItemClick = onDeckItemClick,
                 onVisualCenterIndexChange = onVisualDeckIndexChange,
@@ -368,6 +420,7 @@ private fun RommDetailContent(
     onBackToConsoles: () -> Unit,
     onCycleSort: () -> Unit,
     onCycleFilter: () -> Unit,
+    onOpenQuickSortFilter: () -> Unit,
     onToggleBatchMode: () -> Unit,
     onToggleSelectAll: () -> Unit,
     onDownloadSelectedBatch: () -> Unit,
@@ -380,7 +433,8 @@ private fun RommDetailContent(
     onTouchScrollVisibleIndexChanged: (Int) -> Unit,
     onSelectAlphabetBucket: (Char) -> Unit,
     onPrioritizeVisibleCovers: (Collection<String>) -> Unit = {},
-    onCheckHighResCached: (String?) -> Boolean = { false }
+    onCheckHighResCached: (String?) -> Boolean = { false },
+    descriptionScrollEvents: SharedFlow<Int>? = null
 ) {
     val context = LocalContext.current
     val theme = LocalConsoleTheme.current
@@ -579,7 +633,12 @@ private fun RommDetailContent(
                     )
                 }
             }
-        } else if (isSingleScreenMode) {
+        } else {
+            val leftPaneMode = if (isSingleScreenMode) {
+                SplitLeftPaneMode.SINGLE_SCREEN_5050
+            } else {
+                SplitLeftPaneMode.DUAL_SCREEN_FULL_BOX_ART
+            }
             var topBarVisible by remember(detailKey, isTouchOnlyMode) { mutableStateOf(isTouchOnlyMode) }
             var topBarWakePulse by remember(detailKey) { mutableIntStateOf(0) }
             LaunchedEffect(isTouchOnlyMode, topBarWakePulse, uiState.isBatchMode) {
@@ -630,9 +689,7 @@ private fun RommDetailContent(
                     isRommMode = true,
                     isMultiConsoleFolder = selectedConsole == null,
                     sortFilterChipLabel = sortFilterChipLabel,
-                    onSortFilterChipClick = {
-                        if (!isDefaultFilter) onCycleFilter() else onCycleSort()
-                    },
+                    onSortFilterChipClick = onOpenQuickSortFilter,
                     isBatchMode = uiState.isBatchMode,
                     selectedBatchGameIds = uiState.selectedGameIds,
                     rommInstalledIds = uiState.locallyInstalledGameIds,
@@ -646,8 +703,10 @@ private fun RommDetailContent(
                     onListScrollActivity = wakeTopBar,
                     onLeftPaneTap = wakeTopBar,
                     onPrioritizeVisibleCovers = onPrioritizeVisibleCovers,
-                    topContentPaddingDp = if (isTouchOnlyMode && topBarVisible) 58 else 8,
-                    bottomContentPaddingDp = if (!isTouchOnlyMode && showFloatingPrompts) 52 else 10,
+                    leftPaneMode = leftPaneMode,
+                    topContentPaddingDp = if (isTouchOnlyMode && topBarVisible) 58 else 10,
+                    bottomContentPaddingDp = if (!isTouchOnlyMode && showFloatingPrompts) 52 else 12,
+                    descriptionScrollEvents = descriptionScrollEvents,
                     modifier = Modifier.fillMaxSize()
                 )
 
@@ -669,196 +728,6 @@ private fun RommDetailContent(
                         onInteraction = wakeTopBar,
                         modifier = Modifier.align(Alignment.TopCenter)
                     )
-                }
-            }
-        } else {
-            val showFastScrollOverlay = uiState.alphabetBar.visible &&
-                (uiState.alphabetBar.isFocused || isFastScrollActive)
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-            ) {
-                BoxWithConstraints(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .pointerInput(totalPages, displayPage) {
-                            var dragAccum = 0f
-                            detectVerticalDragGestures(
-                                onDragStart = { dragAccum = 0f },
-                                onVerticalDrag = { _, dragAmount -> dragAccum += dragAmount },
-                                onDragEnd = {
-                                    if (dragAccum < -42f && displayPage < totalPages - 1) {
-                                        skipPageAnimation = reduceMotion
-                                        lastPageChangeMs = SystemClock.uptimeMillis()
-                                        displayPage += 1
-                                    } else if (dragAccum > 42f && displayPage > 0) {
-                                        skipPageAnimation = reduceMotion
-                                        lastPageChangeMs = SystemClock.uptimeMillis()
-                                        displayPage -= 1
-                                    }
-                                }
-                            )
-                        }
-                ) {
-                    val spacingDp = 8f
-                    val innerPaddingDp = 4f
-                    val metrics = GamesGridLayoutMath.computeMetrics(
-                        viewportHeightDp = maxHeight.value,
-                        spacingDp = spacingDp,
-                        innerPaddingDp = innerPaddingDp
-                    )
-
-                    AnimatedContent(
-                        targetState = displayPage,
-                        transitionSpec = {
-                            if (reduceMotion || skipPageAnimation || uiState.alphabetBar.isFocused) {
-                                EnterTransition.None togetherWith ExitTransition.None
-                            } else {
-                                val movingDown = targetState > initialState
-                                (fadeIn(tween(150)) + slideInVertically(tween(180)) { h ->
-                                    if (movingDown) h / 5 else -h / 5
-                                }).togetherWith(
-                                    fadeOut(tween(110)) + slideOutVertically(tween(140)) { h ->
-                                        if (movingDown) -h / 6 else h / 6
-                                    }
-                                )
-                            }
-                        },
-                        modifier = Modifier.fillMaxSize(),
-                        label = "rommPagedGridTransition"
-                    ) { page ->
-                        val startIndex = GamesGridLayoutMath.pageStartIndex(page)
-                        val visibleEnd = (startIndex + GamesGridLayoutMath.ITEMS_PER_PAGE).coerceAtMost(totalGames)
-                        val visibleNeedLowResCount = remember(detailKey, page, totalGames) {
-                            var count = 0
-                            for (i in startIndex until visibleEnd) {
-                                val g = uiState.cloudGames[i]
-                                if (!g.boxArtUrl.isNullOrBlank() &&
-                                    !g.heroArtUrl.isNullOrBlank() &&
-                                    !onCheckHighResCached(g.heroArtUrl)
-                                ) {
-                                    count++
-                                }
-                            }
-                            count
-                        }
-                        val lowResDoneIds = remember(detailKey, page) { mutableStateMapOf<String, Boolean>() }
-                        var allowHighResUpgrade by remember(detailKey, page) {
-                            mutableStateOf(visibleNeedLowResCount == 0)
-                        }
-                        LaunchedEffect(detailKey, page, visibleNeedLowResCount) {
-                            if (visibleNeedLowResCount == 0) {
-                                allowHighResUpgrade = true
-                            } else {
-                                delay(240L)
-                                allowHighResUpgrade = true
-                            }
-                        }
-
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(vertical = innerPaddingDp.dp, horizontal = 2.dp),
-                            verticalArrangement = Arrangement.spacedBy(spacingDp.dp)
-                        ) {
-                            for (row in 0 until rows) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(metrics.tileHeightDp.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(spacingDp.dp)
-                                ) {
-                                    for (col in 0 until columns) {
-                                        val globalIndex = startIndex + row * columns + col
-                                        if (globalIndex < totalGames) {
-                                            val game = uiState.cloudGames[globalIndex]
-                                            val preCached = remember(game.heroArtUrl, page) {
-                                                onCheckHighResCached(game.heroArtUrl)
-                                            }
-                                            GameBoxArtCard(
-                                                game = game,
-                                                focused = !uiState.alphabetBar.isFocused && globalIndex == uiState.focusedIndex,
-                                                onClick = { onGameClick(globalIndex) },
-                                                isBatchSelected = game.id in uiState.selectedGameIds,
-                                                showBatchCheckbox = uiState.isBatchMode,
-                                                artHeight = metrics.artHeightDp.dp,
-                                                footerHeight = metrics.footerHeightDp.dp,
-                                                tileHeight = metrics.tileHeightDp.dp,
-                                                consoleBadgeText = if (selectedConsole == null) {
-                                                    ConsolePlatformPalette.forConsoleId(game.consoleId).monogram
-                                                } else {
-                                                    null
-                                                },
-                                                downloadQueueItem = uiState.queueStatusesByGameId[game.id],
-                                                isInstalledLocally = game.id in uiState.locallyInstalledGameIds,
-                                                highResArtUrl = game.heroArtUrl,
-                                                allowHighResUpgrade = allowHighResUpgrade,
-                                                isHighResPreCached = preCached,
-                                                onLowResLoaded = {
-                                                    lowResDoneIds[game.id] = true
-                                                    if (lowResDoneIds.size >= visibleNeedLowResCount) {
-                                                        allowHighResUpgrade = true
-                                                    }
-                                                },
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                        } else {
-                                            Spacer(modifier = Modifier.weight(1f))
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                if (uiState.alphabetBar.visible && !showFastScrollOverlay) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.CenterEnd)
-                            .fillMaxHeight()
-                            .width(22.dp)
-                            .pointerInput(detailKey) {
-                                detectTapGestures(
-                                    onTap = {
-                                        isFastScrollActive = true
-                                        fastScrollPulse += 1
-                                    }
-                                )
-                            }
-                    )
-                }
-
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = showFastScrollOverlay,
-                    enter = fadeIn(tween(140)) + slideInHorizontally(tween(160)) { it / 2 },
-                    exit = fadeOut(tween(220)) + slideOutHorizontally(tween(200)) { it / 2 },
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .fillMaxHeight()
-                        .padding(vertical = 4.dp, horizontal = 2.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(LauncherColors.Surface.copy(alpha = 0.88f))
-                            .border(1.dp, activeAccent.copy(alpha = 0.34f), RoundedCornerShape(12.dp))
-                            .padding(horizontal = 2.dp, vertical = 2.dp)
-                    ) {
-                        AlphabetFastScrollBar(
-                            state = uiState.alphabetBar,
-                            accentColor = activeAccent,
-                            onSelectBucket = { bucket ->
-                                isFastScrollActive = true
-                                fastScrollPulse += 1
-                                onSelectAlphabetBucket(bucket)
-                            },
-                            modifier = Modifier.fillMaxHeight()
-                        )
-                    }
                 }
             }
         }

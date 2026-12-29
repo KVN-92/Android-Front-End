@@ -56,6 +56,7 @@ data class GameEntity(
     val clearLogoUrl: String? = null,
     val screenshotUrl: String? = null,
     val videoUriOverride: String? = null,
+    val videoPreviewUrl: String? = null,
     val storageSource: String = GameStorageSource.INTERNAL,
     val isStorageOffline: Boolean = false,
     val romMd5Hash: String? = null,
@@ -64,6 +65,7 @@ data class GameEntity(
     val genre: String? = null,
     val players: String? = null,
     val rating: Float? = null,
+    val metacriticScore: Int? = null,
     val playStatus: String = GamePlayStatus.NONE.name
 )
 
@@ -199,6 +201,7 @@ fun GameEntity.toModel(): GameItem = GameItem(
     clearLogoUrl = clearLogoUrl,
     screenshotUrl = screenshotUrl,
     videoUriOverride = videoUriOverride,
+    videoPreviewUrl = videoPreviewUrl,
     storageSource = storageSource,
     isStorageOffline = isStorageOffline,
     romMd5Hash = romMd5Hash,
@@ -207,6 +210,7 @@ fun GameEntity.toModel(): GameItem = GameItem(
     genre = genre,
     players = players,
     rating = rating,
+    metacriticScore = metacriticScore,
     playStatus = playStatus
 )
 
@@ -234,6 +238,7 @@ fun GameItem.toEntity(): GameEntity = GameEntity(
     clearLogoUrl = clearLogoUrl,
     screenshotUrl = screenshotUrl,
     videoUriOverride = videoUriOverride,
+    videoPreviewUrl = videoPreviewUrl,
     storageSource = storageSource,
     isStorageOffline = isStorageOffline,
     romMd5Hash = romMd5Hash,
@@ -242,6 +247,7 @@ fun GameItem.toEntity(): GameEntity = GameEntity(
     genre = genre,
     players = players,
     rating = rating,
+    metacriticScore = metacriticScore,
     playStatus = playStatus
 )
 

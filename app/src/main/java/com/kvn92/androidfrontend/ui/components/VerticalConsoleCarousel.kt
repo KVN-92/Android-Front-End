@@ -93,9 +93,9 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * Orientation of the unified axis-symmetric thick-slab 3D fold console carousel:
- * - [VERTICAL]: Single Screen Mode (full-height 55% left vertical 16:10 3D fold carousel + 45% right centered metadata).
- * - [HORIZONTAL]: Dual Screen Mode Top Screen (full-bleed horizontal 4:3 90°-rotated twin 3D fold carousel).
+ * Orientation of the unified axis-symmetric 7-card curved 3D drum console carousel:
+ * - [VERTICAL]: Single Screen Mode (full-height 55% left vertical 16:10 7-card 3D drum + 45% right details).
+ * - [HORIZONTAL]: Dual Screen Mode Top Screen (full-bleed horizontal 4:3 7-card 3D drum).
  */
 enum class ConsoleCarouselOrientation {
     VERTICAL,
@@ -111,51 +111,77 @@ data class VerticalCarouselSlot(
 )
 
 /**
- * Pure-Kotlin axis-unified 3D fold geometry shared identically by Single-Screen Vertical (`rotationX`, Y translation)
- * and Dual-Screen Horizontal (`rotationY`, X translation):
- * - Circular wrap-around & tight `2.08x` primary-dimension perspective
- * - `±68° -> ±49°` inward/outward 3D fold angles along the active scroll axis
- * - Large focused hero (`1.12x`) shrinking sharply out of focus (`0.68x` at `±1`, `0.52x` at `±2`) so
- *   1 complete upcoming console card on each side sits cleanly inside the full-bleed viewport without cut-off
- * - Collision-free cumulative 3D slab bounding-box spacing (`halfExtent(θ)` & `halfZ(θ)` + perspective
- *   compensation + `10.dp` Z-safety margin + progressive gap)
- * - Heavy bounce-free exponential ease-out settle (`0.115f` per 60Hz frame, `0.0004f` snap)
- * - Continuous float `zIndex = -abs(offset)` and soft `6% / 94%` screen-edge fade stops.
+ * Pure-Kotlin axis-unified 7-card (3 per side) curved 3D drum geometry shared identically by
+ * Single-Screen Vertical (`rotationX`, Y translation) and Dual-Screen Horizontal (`rotationY`, X translation):
+ * - Subtle, natural `3.80x` camera perspective eliminating wide-angle corner distortion
+ * - Oversized 3D frustum bleed padding (`frustumBleedPadPx`) around every card's `RenderNode` so
+ *   perspective-expanded inner corners and extruded beveled walls never touch a layer buffer boundary
+ * - Curved 3D drum tilt progression (`0°` hero -> `±38°` 1st -> `±50°` 2nd -> `±60°` 3rd -> `±65°` outer)
+ * - Sleek medium 3D beveled side wall (`8.5.dp` on `±1`) that tapers cleanly outward (`6.0.dp` on `±2`, `4.0.dp` on `±3`)
+ * - Phase-exact zero-overlap clear air gap (`14.dp`) between center (`0`) and 1st neighbor (`±1`) across all scroll phases
+ * - Generous half-card tucked peeks (`58%` on `±2`, `55%` on `±3`) solved so `±1` and `±2` sit cleanly inside the
+ *   screen while the 3rd outer card (`±3`) bleeds softly across the true physical bezel (`4.5%` edge feather)
+ * - 100% solid opaque resting cards (`-3..+3`, `alpha = 1.0f`) with progressive dark surface shading (`0% -> 50%`).
  * Zero Android/Compose dependencies for direct JVM testing.
  */
 object VerticalCarouselMath {
     const val CARD_ASPECT_RATIO = 16f / 10f
     const val HORIZONTAL_CARD_ASPECT_RATIO = 4f / 3f
-    const val MAX_VISIBLE_OFFSET = 2
 
-    // Calibrated 3D perspective matching ~2.40f * primaryCardSpan (1 Skia/Compose camera unit = 72 px)
-    const val CAMERA_DISTANCE_CARD_HEIGHT_FACTOR = 2.40f
+    // Half-window of 4 slots with 3.88f cutoff renders exact 7 cards (-3..+3) at rest
+    // and smoothly glides incoming/outgoing 4th transition cards in/out from behind ±3.
+    const val MAX_VISIBLE_OFFSET = 4
+    const val VISIBLE_SLOT_CUTOFF = 3.88f
+
+    // Calibrated natural 3.80x perspective (~8-12% inner-edge flare, zero fisheye distortion)
+    const val CAMERA_DISTANCE_CARD_HEIGHT_FACTOR = 3.80f
     const val SKIA_CAMERA_UNIT_PX = 72f
 
-    // Crisp 55° 3D inward/outward fold on ±1 neighbors easing gently to 44° while dissolving
-    const val PEAK_NEIGHBOR_ROTATION_X_DEGREES = 55f
-    const val OUTER_FAN_ROTATION_X_DEGREES = 44f
-    const val MAX_ROTATION_X_DEGREES = 76f
+    // Curved 3D cylindrical drum tilt progression (tilting steeper further out)
+    const val DRUM_ROTATION_1_DEGREES = 38f
+    const val DRUM_ROTATION_2_DEGREES = 50f
+    const val DRUM_ROTATION_3_DEGREES = 60f
+    const val DRUM_ROTATION_OUTER_DEGREES = 65f
+    const val MAX_ROTATION_X_DEGREES = 72f
 
-    // Slightly compact hero + shrunk ±1 neighbors so all 3 fit 100% unclipped inside 88% viewport span
-    const val HERO_SCALE = 1.06f
-    const val NEIGHBOR_SCALE = 0.64f
-    const val OUTER_2_SCALE = 0.48f
-    const val OUTER_3_SCALE = 0.40f
+    // 7-card scale hierarchy keeping the center hero large & commanding
+    const val HERO_SCALE = 1.08f
+    const val NEIGHBOR_SCALE = 0.74f
+    const val OUTER_2_SCALE = 0.60f
+    const val OUTER_3_SCALE = 0.48f
+    const val OUTER_4_SCALE = 0.40f
     const val MIN_OUTER_SCALE = 0.36f
-    const val MAX_SLAB_THICKNESS_DP = 13f
-    const val RESTING_HERO_SLAB_DP = 4.5f
 
-    // Generous 18.dp clear gap between hero & tilted neighbor lips + 88% 3-card safe viewport fit
-    const val Z_SAFETY_MARGIN_DP = 10f
-    const val CENTER_NEIGHBOR_GAP_DP = 18f
-    const val OUTER_QUEUE_GAP_DP = 26f
-    const val SAFE_VIEWPORT_SPAN_FRACTION = 0.88f
-    const val SAFE_CROSS_AXIS_SPAN_FRACTION = 0.86f
+    // Sleek medium 3D bevel wall peaking on ±1 (8.5.dp) and tapering on steeper outer cards
+    const val MAX_SLAB_THICKNESS_DP = 8.5f
+    const val OUTER_2_SLAB_THICKNESS_DP = 6.0f
+    const val OUTER_3_SLAB_THICKNESS_DP = 4.0f
+    const val OUTER_4_SLAB_THICKNESS_DP = 2.5f
+    const val RESTING_HERO_SLAB_DP = 3.0f
+
+    // Guaranteed clear gap around center hero + generous half-card tucked peeks on ±2 and ±3
+    const val Z_SAFETY_MARGIN_DP = 6f
+    const val CENTER_NEIGHBOR_GAP_DP = 14f
+    const val OUTER_QUEUE_GAP_DP = 18f
+    const val OUTER_2_PEEK_FRACTION = 0.58f
+    const val OUTER_3_PEEK_FRACTION = 0.55f
+    const val OUTER_4_PEEK_FRACTION = 0.36f
+
+    // Framing solver targets: ±1 and ±2 sit 100% inside (~84% span) while ±3 bleeds softly across the true bezel (~105% span)
+    const val TARGET_SEVEN_CARD_BLEED_SPAN_FRACTION = 1.05f
+    const val MAX_FIVE_CARD_INNER_SPAN_FRACTION = 0.86f
+    const val SAFE_CROSS_AXIS_SPAN_FRACTION = 0.82f
+
+    // Per-side 3D frustum bleed margin ratio around each card's RenderNode so near corners NEVER clip
+    const val FRUSTUM_BLEED_CARD_FACTOR = 0.28f
+    const val FRUSTUM_BLEED_EXTRA_DP = 12f
 
     // Shadowbox inner hardware parallax & neighbor desaturation bloom
-    const val MAX_INNER_PARALLAX_DP = 7f
-    const val NEIGHBOR_SATURATION = 0.50f
+    const val MAX_INNER_PARALLAX_DP = 6.5f
+    const val NEIGHBOR_1_SATURATION = 0.72f
+    const val NEIGHBOR_2_SATURATION = 0.56f
+    const val NEIGHBOR_3_SATURATION = 0.42f
+    const val NEIGHBOR_SATURATION = NEIGHBOR_3_SATURATION
     const val SATURATION_QUANTIZATION_STEPS = 12
 
     // Heavy exponential ease-out settle feel (zero overshoot bounce)
@@ -163,12 +189,12 @@ object VerticalCarouselMath {
     const val SETTLE_SNAP_EPSILON = 0.0004f
     private const val NANOS_PER_60HZ_FRAME = 16_666_667f
 
-    // Zero-slice outer dissolve (0% opacity by |offset| = 1.55, well before touching screen edges)
-    const val MAX_SHADE_SCRIM_ALPHA = 0.36f
-    const val NEIGHBOR_LAYER_ALPHA = 0.88f
-    const val OUTER_DISSOLVE_OFFSET = 1.55f
-    const val EDGE_FADE_START_STOP = 0.015f
-    const val EDGE_FADE_END_STOP = 0.985f
+    // Solid opaque resting cards (-3..+3) with progressive dark shading + behind-3rd-card dissolve
+    const val SOLID_OPAQUE_MAX_OFFSET = 3.08f
+    const val OUTER_DISSOLVE_OFFSET = 3.82f
+    const val MAX_SHADE_SCRIM_ALPHA = 0.56f
+    const val EDGE_FADE_START_STOP = 0.045f
+    const val EDGE_FADE_END_STOP = 0.955f
     const val VERTICAL_FADE_TOP_STOP = EDGE_FADE_START_STOP
     const val VERTICAL_FADE_BOTTOM_STOP = EDGE_FADE_END_STOP
 
@@ -178,19 +204,11 @@ object VerticalCarouselMath {
         return if (mod < 0) mod + count else mod
     }
 
-    /**
-     * Infinite wrap-around step for D-Pad navigation and shoulder quick-jumps.
-     */
     fun stepIndex(currentIndex: Int, delta: Int, count: Int): Int {
         if (count <= 1) return 0
         return wrapIndex(wrapIndex(currentIndex, count) + delta, count)
     }
 
-    /**
-     * Mode-aware D-Pad / stick step delta for the console landing carousel across Library & RomM:
-     * - Single Screen Mode (`isSingleScreenMode = true`, vertical carousel): Up = `-1`, Down = `+1`.
-     * - Dual Screen Mode (`isSingleScreenMode = false`, horizontal carousel): Left = `-1`, Right = `+1`.
-     */
     fun landingStepDelta(
         command: com.kvn92.androidfrontend.core.input.ControllerCommand,
         isSingleScreenMode: Boolean
@@ -212,10 +230,6 @@ object VerticalCarouselMath {
         }
     }
 
-    /**
-     * Signed shortest circular offset from [visualPosition] to [itemIndex] in `[-count/2, +count/2]`.
-     * Negative values sit above/left of center; positive values sit below/right of center.
-     */
     fun shortestCircularOffset(itemIndex: Int, visualPosition: Float, count: Int): Float {
         if (count <= 1) return 0f
         val safeItem = wrapIndex(itemIndex, count).toFloat()
@@ -229,8 +243,10 @@ object VerticalCarouselMath {
     }
 
     /**
-     * Returns unique visible item slots within ±[maxHalfWindow] around [visualPosition],
-     * preventing duplicate cards when [count] <= 2 * maxHalfWindow + 1.
+     * Returns unique visible item slots around [visualPosition]:
+     * - For catalogs `>= 7`, emits **7 resting cards** (`-3, -2, -1, 0, +1, +2, +3`) at integer rest positions,
+     *   plus the incoming/outgoing transition card (`|offset| <= 3.88f`) during fractional scrolling.
+     * - For smaller catalogs (`< 7`), emits each unique item once without duplication.
      */
     fun visibleSlots(
         visualPosition: Float,
@@ -238,8 +254,8 @@ object VerticalCarouselMath {
         maxHalfWindow: Int = MAX_VISIBLE_OFFSET
     ): List<VerticalCarouselSlot> {
         if (count <= 0) return emptyList()
-        val window = maxHalfWindow.coerceIn(1, 4)
-        val cutoff = window.toFloat() + 0.65f
+        val window = maxHalfWindow.coerceIn(1, 5)
+        val cutoff = minOf(VISIBLE_SLOT_CUTOFF, window.toFloat() + 0.65f)
         if (count <= window * 2 + 1) {
             val result = ArrayList<VerticalCarouselSlot>(count)
             for (i in 0 until count) {
@@ -265,23 +281,41 @@ object VerticalCarouselMath {
         return result
     }
 
-    /**
-     * Camera distance in pixels (`~2.08f * primaryCardSpanPx`) for 3D foreshortening & projection math.
-     */
     fun cameraDistancePx(primaryCardSpanPx: Float): Float =
-        (CAMERA_DISTANCE_CARD_HEIGHT_FACTOR * primaryCardSpanPx).coerceAtLeast(180f)
+        (CAMERA_DISTANCE_CARD_HEIGHT_FACTOR * primaryCardSpanPx).coerceAtLeast(220f)
 
-    /**
-     * Density-scaled Compose `GraphicsLayerScope.cameraDistance` matching `2.08f * primaryCardSpanPx`
-     * without clipping near tilted corners (`1.0f` Compose camera unit = `72f` physical pixels).
-     */
     fun composeCameraDistance(primaryCardSpanPx: Float): Float =
-        (cameraDistancePx(primaryCardSpanPx) / SKIA_CAMERA_UNIT_PX).coerceAtLeast(4f)
+        (cameraDistancePx(primaryCardSpanPx) / SKIA_CAMERA_UNIT_PX).coerceAtLeast(5f)
 
     /**
-     * Exponential ease-out settle step: `pos += (target - pos) * 0.115f` per 60Hz frame until
-     * within `0.0004f`, with zero overshoot bounce and smooth frame-time scaling on 90/120Hz displays.
+     * Per-side transparent 3D frustum bleed padding around a card's `RenderNode` so perspective-magnified
+     * near corners, extruded beveled walls, and drop shadows sit strictly inside positive `(0..paddedSize)` bounds.
      */
+    fun frustumBleedPadPx(
+        cardAxisSpanPx: Float,
+        maxThicknessPx: Float,
+        extraMarginPx: Float
+    ): Float = (cardAxisSpanPx * FRUSTUM_BLEED_CARD_FACTOR + maxThicknessPx + extraMarginPx).coerceAtLeast(24f)
+
+    /**
+     * Maximum cross-axis half-overhang (beyond flat `0.5 * secondarySpan`) produced by 3D perspective flare
+     * at [offset], used to verify frustum bleed containment in unit tests.
+     */
+    fun crossAxisPerspectiveOverhangPx(
+        offset: Float,
+        primaryCardSpanPx: Float,
+        secondaryCardSpanPx: Float,
+        reduceMotion: Boolean = false
+    ): Float {
+        if (reduceMotion) return 0f
+        val safePrimary = primaryCardSpanPx.coerceAtLeast(1f)
+        val camDist = cameraDistancePx(safePrimary)
+        val thetaRad = foldAngleMagnitudeDegrees(abs(offset)) * (PI.toFloat() / 180f)
+        val localHalfZ = 0.5f * safePrimary * sin(thetaRad)
+        val mag = camDist / (camDist - localHalfZ).coerceAtLeast(camDist * 0.45f)
+        return ((mag - 1f).coerceAtLeast(0f)) * 0.5f * secondaryCardSpanPx
+    }
+
     fun stepExponentialSettle(
         currentPos: Float,
         targetPos: Float,
@@ -304,25 +338,29 @@ object VerticalCarouselMath {
         return (dtNanos.toFloat() / NANOS_PER_60HZ_FRAME).coerceIn(0.2f, 3f)
     }
 
+    private fun smoothStep01(t: Float): Float {
+        val c = t.coerceIn(0f, 1f)
+        return c * c * (3f - 2f * c)
+    }
+
+    /**
+     * Monotonic curved 3D drum angle progression:
+     * `0°` (center) -> `38°` (±1) -> `50°` (±2) -> `60°` (±3) -> `65°` (±4).
+     */
     private fun foldAngleMagnitudeDegrees(absOffset: Float): Float {
         if (absOffset < 0.0001f) return 0f
-        val magnitude = if (absOffset <= 1f) {
-            PEAK_NEIGHBOR_ROTATION_X_DEGREES * sin(absOffset * (PI.toFloat() * 0.5f))
-        } else {
-            val t = ((absOffset - 1f) / 2f).coerceIn(0f, 1f)
-            val eased = 1f - (1f - t) * (1f - t)
-            PEAK_NEIGHBOR_ROTATION_X_DEGREES +
-                (OUTER_FAN_ROTATION_X_DEGREES - PEAK_NEIGHBOR_ROTATION_X_DEGREES) * eased
+        val magnitude = when {
+            absOffset <= 1f -> DRUM_ROTATION_1_DEGREES * sin(absOffset * (PI.toFloat() * 0.5f))
+            absOffset <= 2f -> DRUM_ROTATION_1_DEGREES +
+                (DRUM_ROTATION_2_DEGREES - DRUM_ROTATION_1_DEGREES) * smoothStep01(absOffset - 1f)
+            absOffset <= 3f -> DRUM_ROTATION_2_DEGREES +
+                (DRUM_ROTATION_3_DEGREES - DRUM_ROTATION_2_DEGREES) * smoothStep01(absOffset - 2f)
+            else -> DRUM_ROTATION_3_DEGREES +
+                (DRUM_ROTATION_OUTER_DEGREES - DRUM_ROTATION_3_DEGREES) * smoothStep01(absOffset - 3f)
         }
         return magnitude.coerceIn(0f, MAX_ROTATION_X_DEGREES)
     }
 
-    /**
-     * Vertical 3D inward/outward fold angle along X-axis clamped to ±82° (`0°` when [reduceMotion]):
-     * - Above center (`offset < 0`): `+68°` at `-1` (top outer edge folds away `+Z`, bottom inner edge faces camera).
-     * - Below center (`offset > 0`): `-68°` at `+1` (bottom outer edge folds away `+Z`, top inner edge faces camera).
-     * - Outer `±2`/`±3` cards ease back toward `±49°`.
-     */
     fun rotationXDegrees(offset: Float, reduceMotion: Boolean = false): Float {
         val a = abs(offset)
         if (reduceMotion || a < 0.0001f) return 0f
@@ -330,13 +368,6 @@ object VerticalCarouselMath {
         return sign * foldAngleMagnitudeDegrees(a)
     }
 
-    /**
-     * Horizontal 3D inward/outward fold angle along Y-axis for Dual-Screen Mode (`0°` when [reduceMotion]):
-     * Exact 90°-rotated twin of [rotationXDegrees]:
-     * - Left of center (`offset < 0`): `-68°` at `-1` (left outer edge folds away `+Z`, right inner wall faces center).
-     * - Right of center (`offset > 0`): `+68°` at `+1` (right outer edge folds away `+Z`, left inner wall faces center).
-     * - Outer `±2`/`±3` cards ease back toward `±49°`.
-     */
     fun rotationYDegrees(offset: Float, reduceMotion: Boolean = false): Float {
         val a = abs(offset)
         if (reduceMotion || a < 0.0001f) return 0f
@@ -345,8 +376,7 @@ object VerticalCarouselMath {
     }
 
     /**
-     * Large focused hero pop (`1.12f`) shrinking decisively to `0.68f` on immediate `±1` neighbors
-     * and `0.52f` at `±2` so 1 upcoming card on each side fits completely on screen without cut-off.
+     * 7-card scale profile: `1.08f` (0) -> `0.74f` (±1) -> `0.60f` (±2) -> `0.48f` (±3) -> `0.40f` (±4).
      */
     fun scale(offset: Float): Float {
         val a = abs(offset)
@@ -355,15 +385,16 @@ object VerticalCarouselMath {
                 val eased = (1f - cos(a * PI.toFloat())) * 0.5f
                 HERO_SCALE + (NEIGHBOR_SCALE - HERO_SCALE) * eased
             }
-            a <= 2f -> NEIGHBOR_SCALE + (OUTER_2_SCALE - NEIGHBOR_SCALE) * (a - 1f)
-            a <= 3f -> OUTER_2_SCALE + (OUTER_3_SCALE - OUTER_2_SCALE) * (a - 2f)
-            else -> (OUTER_3_SCALE - (a - 3f) * 0.06f).coerceAtLeast(MIN_OUTER_SCALE)
+            a <= 2f -> NEIGHBOR_SCALE + (OUTER_2_SCALE - NEIGHBOR_SCALE) * smoothStep01(a - 1f)
+            a <= 3f -> OUTER_2_SCALE + (OUTER_3_SCALE - OUTER_2_SCALE) * smoothStep01(a - 2f)
+            a <= 4f -> OUTER_3_SCALE + (OUTER_4_SCALE - OUTER_3_SCALE) * smoothStep01(a - 3f)
+            else -> (OUTER_4_SCALE - (a - 4f) * 0.04f).coerceAtLeast(MIN_OUTER_SCALE)
         }
     }
 
     /**
-     * Smooth 3D extruded slab thickness in pixels widening organically as cards tilt away from
-     * center (`0` dynamic extrusion at center, `76%` at ±1, `92%` at ±2, `100%` by ±3; `0` when [reduceMotion]).
+     * Sleek medium 3D beveled side wall peaking at [maxThicknessPx] (`8.5.dp`) on `±1` and
+     * tapering cleanly down to `6.0.dp` on `±2`, `4.0.dp` on `±3`, and `2.5.dp` on `±4`.
      */
     fun slabThicknessPx(
         offset: Float,
@@ -372,13 +403,14 @@ object VerticalCarouselMath {
     ): Float {
         if (reduceMotion || abs(offset) < 0.01f || maxThicknessPx <= 0f) return 0f
         val a = abs(offset)
+        val r2 = OUTER_2_SLAB_THICKNESS_DP / MAX_SLAB_THICKNESS_DP
+        val r3 = OUTER_3_SLAB_THICKNESS_DP / MAX_SLAB_THICKNESS_DP
+        val r4 = OUTER_4_SLAB_THICKNESS_DP / MAX_SLAB_THICKNESS_DP
         val fraction = when {
-            a <= 1f -> {
-                val eased = (1f - cos(a * PI.toFloat())) * 0.5f
-                eased * 0.76f
-            }
-            a <= 2f -> 0.76f + (a - 1f) * 0.16f
-            else -> (0.92f + ((a - 2f).coerceIn(0f, 1f)) * 0.08f).coerceAtMost(1f)
+            a <= 1f -> (1f - cos(a * PI.toFloat())) * 0.5f
+            a <= 2f -> 1f + (r2 - 1f) * smoothStep01(a - 1f)
+            a <= 3f -> r2 + (r3 - r2) * smoothStep01(a - 2f)
+            else -> r3 + (r4 - r3) * smoothStep01(a - 3f)
         }
         return (fraction * maxThicknessPx).coerceIn(0f, maxThicknessPx)
     }
@@ -397,40 +429,10 @@ object VerticalCarouselMath {
     }
 
     /**
-     * Unprojected 3D primary-axis half-extent `halfExtent(θ)` of a tilted thick slab at [offset].
-     */
-    fun slabHalfYPx(
-        offset: Float,
-        cardHeightPx: Float,
-        maxThicknessPx: Float,
-        reduceMotion: Boolean = false
-    ): Float {
-        val safeSpan = cardHeightPx.coerceAtLeast(1f)
-        val s = scale(offset)
-        val tLocal = unscaledEffectiveThicknessPx(offset, maxThicknessPx, reduceMotion)
-        val thetaRad = foldAngleMagnitudeDegrees(if (reduceMotion) 0f else abs(offset)) * (PI.toFloat() / 180f)
-        return s * ((0.5f * safeSpan + tLocal) * cos(thetaRad) + 0.5f * tLocal * sin(thetaRad))
-    }
-
-    /**
-     * Unprojected local 3D Z half-extent `halfZ_local(θ)` of the unscaled inner rotated layer at [offset].
-     */
-    fun slabHalfZPx(
-        offset: Float,
-        cardHeightPx: Float,
-        maxThicknessPx: Float,
-        reduceMotion: Boolean = false
-    ): Float {
-        val safeSpan = cardHeightPx.coerceAtLeast(1f)
-        val tLocal = unscaledEffectiveThicknessPx(offset, maxThicknessPx, reduceMotion)
-        val thetaRad = foldAngleMagnitudeDegrees(if (reduceMotion) 0f else abs(offset)) * (PI.toFloat() / 180f)
-        return 0.5f * safeSpan * sin(thetaRad) + 0.5f * tLocal * cos(thetaRad)
-    }
-
-    /**
      * Exact local-camera + outer-scale projected primary-axis reaches `(towardCenterPx, awayFromCenterPx)`
-     * including the extruded beveled slab wall, drop-shadow margin, and [zSafetyMarginPx] so tilted edges
-     * never touch or overlap the focused hero slab at rest or mid-fold (`±0.5`).
+     * including extruded beveled wall, drop-shadow margin, and [zSafetyMarginPx].
+     * Notice at `offset == 0`, `theta == 0`, so `towardCenter` and `awayFromCenter` meet continuously
+     * without averaging away the near-edge overhang at small offsets (`±0.15..±0.35`).
      */
     fun projectedVerticalReachesPx(
         offset: Float,
@@ -444,38 +446,35 @@ object VerticalCarouselMath {
         val flatHalf = 0.5f * safeSpan * s
         if (reduceMotion) return flatHalf to flatHalf
 
-        // Inner layer rotates unscaled safeSpan against local cameraDistance = 2.40f * safeSpan,
-        // THEN outer layer scales projected coordinates by s.
         val camDistLocal = cameraDistancePx(safeSpan)
         val a = abs(offset)
         val thetaRad = foldAngleMagnitudeDegrees(a) * (PI.toFloat() / 180f)
         val tLocal = unscaledEffectiveThicknessPx(offset, maxThicknessPx, reduceMotion = false)
-        val shadowPadLocal = maxThicknessPx * 0.24f
+        val shadowPadLocal = maxThicknessPx * 0.25f * (a / 0.25f).coerceIn(0f, 1f)
         val safeZ = zSafetyMarginPx.coerceAtLeast(0f)
 
-        val localNearPrimary = (0.5f * safeSpan + tLocal + shadowPadLocal) * cos(thetaRad)
-        val localFarPrimary = (0.5f * safeSpan + shadowPadLocal * 0.5f) * cos(thetaRad)
+        // At offset = 0, resting base lip extends +Y in Vertical / +Y in Horizontal (not along -X/+X),
+        // while dynamic side-wall bevel ramps smoothly with sin(theta).
+        val bevelWeight = (a / 0.18f).coerceIn(0f, 1f)
+        val localNearPrimary = (0.5f * safeSpan + (tLocal + shadowPadLocal) * bevelWeight) * cos(thetaRad)
+        val localFarPrimary = (0.5f * safeSpan + shadowPadLocal * 0.4f * bevelWeight) * cos(thetaRad)
         val localHalfZ = 0.5f * safeSpan * sin(thetaRad)
 
         val nearProjectedLocal = localNearPrimary *
-            (camDistLocal / (camDistLocal - localHalfZ).coerceAtLeast(camDistLocal * 0.38f))
+            (camDistLocal / (camDistLocal - localHalfZ).coerceAtLeast(camDistLocal * 0.42f))
         val farProjectedLocal = localFarPrimary *
             (camDistLocal / (camDistLocal + localHalfZ + safeZ))
 
-        val nearReach = s * nearProjectedLocal
-        val farReach = s * farProjectedLocal
-
-        val w = (a / 0.30f).coerceIn(0f, 1f)
-        val smoothW = w * w * (3f - 2f * w)
         val zClearance = safeZ * sin(thetaRad) * 0.45f
-
-        val towardCenter = flatHalf * (1f - smoothW) + nearReach * smoothW + zClearance
-        val awayFromCenter = flatHalf * (1f - smoothW) + farReach * smoothW + zClearance * 0.5f
+        val towardCenter = s * nearProjectedLocal + zClearance
+        val awayFromCenter = s * farProjectedLocal + zClearance * 0.35f
         return towardCenter to awayFromCenter
     }
 
     /**
      * Positive-direction (`+Y` or `+X`) projected screen reach from card center at [offset].
+     * Never averages `towardCenter` with `awayFromCenter` on `offset < 0`, preserving full near-edge
+     * projection across all sub-phases of `0 <-> ±1`.
      */
     fun projectedReachDownPx(
         offset: Float,
@@ -491,15 +490,7 @@ object VerticalCarouselMath {
             zSafetyMarginPx = zSafetyMarginPx,
             reduceMotion = reduceMotion
         )
-        return when {
-            offset >= 0.35f -> awayFromCenter
-            offset <= -0.35f -> towardCenter
-            else -> {
-                val t = ((offset + 0.35f) / 0.70f).coerceIn(0f, 1f)
-                val s = t * t * (3f - 2f * t)
-                towardCenter * (1f - s) + awayFromCenter * s
-            }
-        }
+        return if (offset < 0f) towardCenter else awayFromCenter
     }
 
     /**
@@ -520,21 +511,53 @@ object VerticalCarouselMath {
     )
 
     /**
-     * Progressive inter-slab clear gap ramping smoothly from [centerGapPx] (`~8.dp` between `0` and `±1`)
-     * up to [outerGapPx] (`~24.dp` for outer slots).
+     * Full collision-free step required between `[offset]` and `[offset + 1]` to maintain [centerGapPx].
      */
-    fun progressiveGapPx(
-        midAbsOffset: Float,
+    private fun clearCenterPairStepPx(
+        offset: Float,
+        cardHeightPx: Float,
+        maxThicknessPx: Float,
+        zSafetyMarginPx: Float,
         centerGapPx: Float,
-        outerGapPx: Float
+        reduceMotion: Boolean
     ): Float {
-        val t = ((midAbsOffset - 0.5f) / 2.0f).coerceIn(0f, 1f)
-        val smooth = t * t * (3f - 2f * t)
-        return centerGapPx + (outerGapPx - centerGapPx) * smooth
+        val forwardCurrent = projectedReachDownPx(offset, cardHeightPx, maxThicknessPx, zSafetyMarginPx, reduceMotion)
+        val backwardNext = projectedReachUpPx(offset + 1f, cardHeightPx, maxThicknessPx, zSafetyMarginPx, reduceMotion)
+        return forwardCurrent + backwardNext + centerGapPx
     }
 
     /**
-     * Required collision-free center-to-center distance between adjacent slots at [offset] and `offset + 1`.
+     * Tucked outer cascade step (`offset >= 1f`) placing card `offset + 1` behind card `offset` so
+     * `peekFraction` of card `offset + 1`'s total projected span extends beyond card `offset`'s outer edge.
+     */
+    private fun tuckedOuterPairStepPx(
+        offset: Float,
+        cardHeightPx: Float,
+        maxThicknessPx: Float,
+        zSafetyMarginPx: Float,
+        reduceMotion: Boolean
+    ): Float {
+        val safeU = offset.coerceAtLeast(1f)
+        val peekFraction = when {
+            safeU <= 1f -> OUTER_2_PEEK_FRACTION
+            safeU <= 2f -> OUTER_2_PEEK_FRACTION +
+                (OUTER_3_PEEK_FRACTION - OUTER_2_PEEK_FRACTION) * smoothStep01(safeU - 1f)
+            else -> OUTER_3_PEEK_FRACTION +
+                (OUTER_4_PEEK_FRACTION - OUTER_3_PEEK_FRACTION) * smoothStep01(safeU - 2f)
+        }
+        val outerReachCurrent = projectedReachDownPx(safeU, cardHeightPx, maxThicknessPx, zSafetyMarginPx, reduceMotion)
+        val innerReachNext = projectedReachUpPx(safeU + 1f, cardHeightPx, maxThicknessPx, zSafetyMarginPx, reduceMotion)
+        val outerReachNext = projectedReachDownPx(safeU + 1f, cardHeightPx, maxThicknessPx, zSafetyMarginPx, reduceMotion)
+        val fullSpanNext = innerReachNext + outerReachNext
+        return (outerReachCurrent + peekFraction * fullSpanNext - outerReachNext).coerceAtLeast(16f)
+    }
+
+    /**
+     * Hybrid center-gap + outer-tuck step between adjacent slots `[offset]` and `[offset + 1]`:
+     * - For `offset in [-1f, 0f]` (the active crossing pair `[-phase, 1 - phase]`): returns the exact
+     *   collision-free envelope guaranteeing `>= centerGapPx` (`14.dp`) at every scroll sub-phase (`00:23` fix).
+     * - For `offset >= 1f` (`[1, 2]`, `[2, 3]`, `[3, 4]`): returns the generous half-card tucked cascade step.
+     * - For `offset in (0f, 1f)`: smoothly transitions from clear-gap spacing into tucked cascade spacing.
      */
     fun pairStepYPx(
         offset: Float,
@@ -542,19 +565,53 @@ object VerticalCarouselMath {
         maxThicknessPx: Float,
         zSafetyMarginPx: Float,
         centerGapPx: Float,
-        outerGapPx: Float,
+        outerGapPx: Float = centerGapPx,
         reduceMotion: Boolean = false
     ): Float {
-        val forwardCurrent = projectedReachDownPx(offset, cardHeightPx, maxThicknessPx, zSafetyMarginPx, reduceMotion)
-        val backwardNext = projectedReachUpPx(offset + 1f, cardHeightPx, maxThicknessPx, zSafetyMarginPx, reduceMotion)
-        val clearGap = progressiveGapPx(abs(offset + 0.5f), centerGapPx, outerGapPx)
-        return forwardCurrent + backwardNext + clearGap
+        // Symmetry: pairStep(-1 - u) == pairStep(u)
+        if (offset < -0.5f) {
+            return pairStepYPx(
+                offset = -1f - offset,
+                cardHeightPx = cardHeightPx,
+                maxThicknessPx = maxThicknessPx,
+                zSafetyMarginPx = zSafetyMarginPx,
+                centerGapPx = centerGapPx,
+                outerGapPx = outerGapPx,
+                reduceMotion = reduceMotion
+            )
+        }
+        if (offset <= 0f) {
+            return clearCenterPairStepPx(
+                offset = offset,
+                cardHeightPx = cardHeightPx,
+                maxThicknessPx = maxThicknessPx,
+                zSafetyMarginPx = zSafetyMarginPx,
+                centerGapPx = centerGapPx,
+                reduceMotion = reduceMotion
+            )
+        }
+        if (offset >= 1f) {
+            return tuckedOuterPairStepPx(
+                offset = offset,
+                cardHeightPx = cardHeightPx,
+                maxThicknessPx = maxThicknessPx,
+                zSafetyMarginPx = zSafetyMarginPx,
+                reduceMotion = reduceMotion
+            )
+        }
+        // Smooth transition u in (0, 1): untucks incoming ±2 into full clear gap by u = 0
+        val clearAt0 = clearCenterPairStepPx(0f, cardHeightPx, maxThicknessPx, zSafetyMarginPx, centerGapPx, reduceMotion)
+        val tuckedAt1 = tuckedOuterPairStepPx(1f, cardHeightPx, maxThicknessPx, zSafetyMarginPx, reduceMotion)
+        val s = smoothStep01(offset)
+        return clearAt0 + (tuckedAt1 - clearAt0) * s
     }
 
     /**
-     * Continuous, odd-symmetric cumulative bounding-box translation (`pos(u + 1) - pos(u) == pairStepYPx(u)`
-     * for all real `u`) guaranteeing zero slab collision at rest, dragging, and mid-fold (`±0.5`) along
-     * either Y (Vertical mode, passing `cardHeightPx`) or X (Horizontal mode, passing `cardWidthPx`).
+     * Continuous, odd-symmetric hybrid drum position (`pos(-u) == -pos(u)`) satisfying:
+     * 1. Exact phase-matched non-overlap across the entire center crossing (`pos(1 - p) - pos(-p) >= clearStep(-p)`
+     *    for all `p in [0, 1]`, eliminating mid-scroll card overlap).
+     * 2. Exact recurrence `pos(u + 1) - pos(u) == pairStepYPx(u)` for all `u >= 0.5f`, cascading `±2` and `±3`
+     *    cleanly behind `±1` and `±2`.
      */
     fun cumulativeTranslationYPx(
         offset: Float,
@@ -562,7 +619,7 @@ object VerticalCarouselMath {
         maxThicknessPx: Float,
         zSafetyMarginPx: Float,
         centerGapPx: Float,
-        outerGapPx: Float,
+        outerGapPx: Float = centerGapPx,
         reduceMotion: Boolean = false
     ): Float {
         val a = abs(offset)
@@ -578,46 +635,41 @@ object VerticalCarouselMath {
                 reduceMotion = reduceMotion
             )
         }
-        val midCenterStep = pairStepYPx(
-            offset = -0.5f,
-            cardHeightPx = cardHeightPx,
-            maxThicknessPx = maxThicknessPx,
-            zSafetyMarginPx = zSafetyMarginPx,
-            centerGapPx = centerGapPx,
-            outerGapPx = outerGapPx,
-            reduceMotion = reduceMotion
-        )
+        // Peak required step across u in [-0.5, 0] ensures pos(p) + pos(1 - p) >= clearCenterPairStep(-p)
+        // for EVERY sub-phase p in [0, 1], not just p = 0.5!
+        val stepMid = clearCenterPairStepPx(-0.5f, cardHeightPx, maxThicknessPx, zSafetyMarginPx, centerGapPx, reduceMotion)
+        val stepQuarter = clearCenterPairStepPx(-0.25f, cardHeightPx, maxThicknessPx, zSafetyMarginPx, centerGapPx, reduceMotion)
+        val stepZero = clearCenterPairStepPx(0f, cardHeightPx, maxThicknessPx, zSafetyMarginPx, centerGapPx, reduceMotion)
+        val safeEnvelopeStep = maxOf(stepMid, stepQuarter, stepZero)
+
         if (offset <= 0.5f) {
-            return midCenterStep * offset
+            return safeEnvelopeStep * offset
         }
         val steps = ceil((offset - 0.5f).toDouble()).toInt().coerceAtLeast(1)
-        val base = offset - steps.toFloat()
-        var acc = midCenterStep * base
+        val base = offset - steps.toFloat() // base in (-0.5, 0.5]
+        var acc = safeEnvelopeStep * base
         for (k in 0 until steps) {
-            acc += pairStepYPx(
-                offset = base + k.toFloat(),
-                cardHeightPx = cardHeightPx,
-                maxThicknessPx = maxThicknessPx,
-                zSafetyMarginPx = zSafetyMarginPx,
-                centerGapPx = centerGapPx,
-                outerGapPx = outerGapPx,
-                reduceMotion = reduceMotion
-            )
+            val u = base + k.toFloat()
+            val step = if (u <= 0f) {
+                maxOf(
+                    safeEnvelopeStep,
+                    pairStepYPx(u, cardHeightPx, maxThicknessPx, zSafetyMarginPx, centerGapPx, outerGapPx, reduceMotion)
+                )
+            } else {
+                pairStepYPx(u, cardHeightPx, maxThicknessPx, zSafetyMarginPx, centerGapPx, outerGapPx, reduceMotion)
+            }
+            acc += step
         }
         return acc
     }
 
-    /**
-     * Horizontal 90°-rotated twin of [cumulativeTranslationYPx] for Dual-Screen Top Screen,
-     * computing collision-free cumulative X translation from [cardWidthPx].
-     */
     fun cumulativeTranslationXPx(
         offset: Float,
         cardWidthPx: Float,
         maxThicknessPx: Float,
         zSafetyMarginPx: Float,
         centerGapPx: Float,
-        outerGapPx: Float,
+        outerGapPx: Float = centerGapPx,
         reduceMotion: Boolean = false
     ): Float = cumulativeTranslationYPx(
         offset = offset,
@@ -629,15 +681,12 @@ object VerticalCarouselMath {
         reduceMotion = reduceMotion
     )
 
-    /**
-     * 1-slot drag pitch matching the center-to-neighbor cumulative step along the active axis.
-     */
     fun dragStepPx(
         primaryCardSpanPx: Float,
         maxThicknessPx: Float,
         zSafetyMarginPx: Float,
         centerGapPx: Float,
-        outerGapPx: Float,
+        outerGapPx: Float = centerGapPx,
         reduceMotion: Boolean = false
     ): Float = cumulativeTranslationYPx(
         offset = 1f,
@@ -654,7 +703,7 @@ object VerticalCarouselMath {
         maxThicknessPx: Float,
         zSafetyMarginPx: Float,
         centerGapPx: Float,
-        outerGapPx: Float,
+        outerGapPx: Float = centerGapPx,
         reduceMotion: Boolean = false
     ): Float = dragStepPx(
         primaryCardSpanPx = cardHeightPx,
@@ -666,92 +715,89 @@ object VerticalCarouselMath {
     )
 
     /**
-     * Crisp opacity for the focused hero (`1.0f`) and `±1` upcoming cards (`0.88f`), dissolving smoothly
-     * to `0.0f` by `|offset| = 1.95f` so only 1 upcoming card per side is visible at rest and outer cards
-     * glide in/out during transitions without ever getting cut in half by viewport edges.
+     * 100% solid opaque (`1.0f`) across all 7 resting cards (`-3..+3`, `|offset| <= 3.08f`) so tucked outer
+     * cards never bleed through translucently or trigger unpadded offscreen clips, dissolving smoothly to
+     * `0.0f` by `|offset| = 3.82f` as the 4th transition card glides behind the 3rd card.
      */
     fun layerAlpha(offset: Float): Float {
         val a = abs(offset)
         return when {
-            a <= 1f -> 1.00f - a * (1.00f - NEIGHBOR_LAYER_ALPHA)
+            a <= SOLID_OPAQUE_MAX_OFFSET -> 1.0f
             a < OUTER_DISSOLVE_OFFSET -> {
-                val t = ((a - 1f) / (OUTER_DISSOLVE_OFFSET - 1f)).coerceIn(0f, 1f)
-                val eased = t * t * (3f - 2f * t)
-                NEIGHBOR_LAYER_ALPHA * (1f - eased)
+                val t = ((a - SOLID_OPAQUE_MAX_OFFSET) /
+                    (OUTER_DISSOLVE_OFFSET - SOLID_OPAQUE_MAX_OFFSET)).coerceIn(0f, 1f)
+                1f - smoothStep01(t)
             }
             else -> 0f
         }.coerceIn(0f, 1f)
     }
 
     /**
-     * Lightened progressive dark scrim capped at `0.38f` so `±1` upcoming cards stay bright and legible.
+     * Progressive dark surface shading over solid opaque slabs (`0.00` hero -> `0.16` ±1 -> `0.34` ±2 -> `0.50` ±3).
      */
     fun shadeScrimAlpha(offset: Float): Float {
         val a = abs(offset)
         return when {
             a <= 1f -> a * 0.16f
-            a <= 2f -> 0.16f + (a - 1f) * 0.14f
-            else -> MAX_SHADE_SCRIM_ALPHA
+            a <= 2f -> 0.16f + (a - 1f) * 0.18f
+            a <= 3f -> 0.34f + (a - 2f) * 0.16f
+            else -> (0.50f + (a - 3f) * 0.08f).coerceAtMost(MAX_SHADE_SCRIM_ALPHA)
         }.coerceIn(0f, MAX_SHADE_SCRIM_ALPHA)
     }
 
-    /**
-     * Dynamic normalized sweep center (`[0.14, 0.86]`) for the specular glint travelling across
-     * the thick 3D rounded slab edges as cards swing into and out of center.
-     */
     fun specularSweepFraction(offset: Float): Float {
-        val clamped = offset.coerceIn(-2.5f, 2.5f)
-        return (0.5f + 0.36f * sin(clamped * (PI.toFloat() * 0.5f))).coerceIn(0.14f, 0.86f)
+        val clamped = offset.coerceIn(-3.5f, 3.5f)
+        return (0.5f + 0.36f * sin(clamped * (PI.toFloat() * 0.38f))).coerceIn(0.14f, 0.86f)
     }
 
-    /**
-     * Specular highlight alpha along the swinging 3D rounded slab edge, peaking mid-fold (`|offset| ~ 0.6..1.1`).
-     */
     fun specularEdgeAlpha(offset: Float, reduceMotion: Boolean = false): Float {
         if (reduceMotion) return 0f
         val a = abs(offset)
         if (a < 0.03f) return 0f
         val rise = (a / 0.55f).coerceIn(0f, 1f)
-        val fall = (1f - ((a - 0.85f).coerceAtLeast(0f) / 2.6f)).coerceIn(0.24f, 1f)
+        val fall = (1f - ((a - 1.0f).coerceAtLeast(0f) / 3.2f)).coerceIn(0.22f, 1f)
         return (0.82f * rise * fall).coerceIn(0f, 0.82f)
     }
 
     /**
-     * Total outer-to-outer pixel span occupied by the 3 visible cards (`-1`, `0`, `+1`) at rest.
+     * Outer-to-outer pixel span occupied by the inner 5 cards (`-2, -1, 0, +1, +2`).
      */
-    fun threeCardTotalSpanPx(
+    fun fiveCardInnerSpanPx(
         primaryCardSpanPx: Float,
         maxThicknessPx: Float,
         zSafetyMarginPx: Float,
         centerGapPx: Float,
-        outerGapPx: Float,
+        outerGapPx: Float = centerGapPx,
         reduceMotion: Boolean = false
     ): Float {
         val safePrimary = primaryCardSpanPx.coerceAtLeast(1f)
-        val neighborCenter = cumulativeTranslationYPx(
-            offset = 1f,
-            cardHeightPx = safePrimary,
-            maxThicknessPx = maxThicknessPx,
-            zSafetyMarginPx = zSafetyMarginPx,
-            centerGapPx = centerGapPx,
-            outerGapPx = outerGapPx,
-            reduceMotion = reduceMotion
-        )
-        val neighborOuterReach = projectedReachDownPx(
-            offset = 1f,
-            cardHeightPx = safePrimary,
-            maxThicknessPx = maxThicknessPx,
-            zSafetyMarginPx = zSafetyMarginPx,
-            reduceMotion = reduceMotion
-        )
-        return 2f * (neighborCenter + neighborOuterReach)
+        val pos2 = cumulativeTranslationYPx(2f, safePrimary, maxThicknessPx, zSafetyMarginPx, centerGapPx, outerGapPx, reduceMotion)
+        val reach2 = projectedReachDownPx(2f, safePrimary, maxThicknessPx, zSafetyMarginPx, reduceMotion)
+        return 2f * (pos2 + reach2)
     }
 
     /**
-     * Solves the exact maximum base primary card span (`cardHeightPx` in Vertical mode, `cardWidthPx`
-     * in Horizontal mode) so all 3 visible cards (`-1`, `0`, `+1`) fit 100% unclipped inside `88%` of
-     * [viewportPrimarySpanPx] AND cross-axis perspective foreshortening fits comfortably inside
-     * [viewportSecondarySpanPx].
+     * Outer-to-outer pixel span occupied by all 7 visible cards (`-3, -2, -1, 0, +1, +2, +3`).
+     */
+    fun sevenCardTotalSpanPx(
+        primaryCardSpanPx: Float,
+        maxThicknessPx: Float,
+        zSafetyMarginPx: Float,
+        centerGapPx: Float,
+        outerGapPx: Float = centerGapPx,
+        reduceMotion: Boolean = false
+    ): Float {
+        val safePrimary = primaryCardSpanPx.coerceAtLeast(1f)
+        val pos3 = cumulativeTranslationYPx(3f, safePrimary, maxThicknessPx, zSafetyMarginPx, centerGapPx, outerGapPx, reduceMotion)
+        val reach3 = projectedReachDownPx(3f, safePrimary, maxThicknessPx, zSafetyMarginPx, reduceMotion)
+        return 2f * (pos3 + reach3)
+    }
+
+    /**
+     * Solves base primary card span (`cardHeightPx` in Vertical mode, `cardWidthPx` in Horizontal mode)
+     * so the inner 5 cards (`-2..+2`) sit 100% inside the screen (`<= 86%` span) while the 3rd outer cards
+     * (`-3` and `+3`) peek out clearly and bleed softly into the true physical screen edges (`<= 105%` span),
+     * keeping the focused center hero card large and prominent.
      */
     fun solvePrimaryCardSpanPx(
         viewportPrimarySpanPx: Float,
@@ -762,35 +808,36 @@ object VerticalCarouselMath {
         maxThicknessPx: Float,
         zSafetyMarginPx: Float,
         centerGapPx: Float,
-        outerGapPx: Float,
+        outerGapPx: Float = centerGapPx,
         reduceMotion: Boolean = false
     ): Float {
-        val targetPrimaryBudget = (viewportPrimarySpanPx * SAFE_VIEWPORT_SPAN_FRACTION).coerceAtLeast(80f)
-        // Cross-axis perspective safety factor (~1.12x) ensures near tilted corners never clip sideways/vertically.
-        val crossPerspectiveFactor = if (reduceMotion) 1.0f else 1.12f
+        val maxSevenBleedBudget = (viewportPrimarySpanPx * TARGET_SEVEN_CARD_BLEED_SPAN_FRACTION).coerceAtLeast(120f)
+        val maxFiveInnerBudget = (viewportPrimarySpanPx * MAX_FIVE_CARD_INNER_SPAN_FRACTION).coerceAtLeast(100f)
+        val crossPerspectiveFactor = if (reduceMotion) 1.0f else 1.10f
         val maxPrimaryFromCrossAxis = (viewportSecondarySpanPx * SAFE_CROSS_AXIS_SPAN_FRACTION) /
             (secondaryPerPrimaryRatio.coerceAtLeast(0.2f) * HERO_SCALE * crossPerspectiveFactor)
 
         val upperCap = minOf(maxPrimaryCapPx, maxPrimaryFromCrossAxis).coerceAtLeast(minPrimaryFloorPx)
         var lo = minPrimaryFloorPx.coerceAtMost(upperCap)
         var hi = upperCap
-        if (threeCardTotalSpanPx(lo, maxThicknessPx, zSafetyMarginPx, centerGapPx, outerGapPx, reduceMotion) >= targetPrimaryBudget) {
-            // Ultra-compact viewport fallback: scale linearly below floor so 3 cards still never clip.
-            val atLo = threeCardTotalSpanPx(lo, maxThicknessPx, zSafetyMarginPx, centerGapPx, outerGapPx, reduceMotion)
-                .coerceAtLeast(1f)
-            return (lo * (targetPrimaryBudget / atLo)).coerceAtLeast(48f)
+
+        fun fitsBudgets(candidate: Float): Boolean {
+            val fiveSpan = fiveCardInnerSpanPx(candidate, maxThicknessPx, zSafetyMarginPx, centerGapPx, outerGapPx, reduceMotion)
+            val sevenSpan = sevenCardTotalSpanPx(candidate, maxThicknessPx, zSafetyMarginPx, centerGapPx, outerGapPx, reduceMotion)
+            return fiveSpan <= maxFiveInnerBudget && sevenSpan <= maxSevenBleedBudget
         }
+
+        if (!fitsBudgets(lo)) {
+            val fiveRatio = maxFiveInnerBudget /
+                fiveCardInnerSpanPx(lo, maxThicknessPx, zSafetyMarginPx, centerGapPx, outerGapPx, reduceMotion).coerceAtLeast(1f)
+            val sevenRatio = maxSevenBleedBudget /
+                sevenCardTotalSpanPx(lo, maxThicknessPx, zSafetyMarginPx, centerGapPx, outerGapPx, reduceMotion).coerceAtLeast(1f)
+            return (lo * minOf(fiveRatio, sevenRatio)).coerceAtLeast(48f)
+        }
+
         repeat(16) {
             val mid = (lo + hi) * 0.5f
-            val span = threeCardTotalSpanPx(
-                primaryCardSpanPx = mid,
-                maxThicknessPx = maxThicknessPx,
-                zSafetyMarginPx = zSafetyMarginPx,
-                centerGapPx = centerGapPx,
-                outerGapPx = outerGapPx,
-                reduceMotion = reduceMotion
-            )
-            if (span <= targetPrimaryBudget) {
+            if (fitsBudgets(mid)) {
                 lo = mid
             } else {
                 hi = mid
@@ -799,34 +846,106 @@ object VerticalCarouselMath {
         return lo.coerceIn(48f, upperCap)
     }
 
-    /**
-     * Subtle inverse shadowbox parallax shift inside each recessed card frame (`±7.dp` max) as slabs fold.
-     */
     fun innerParallaxOffsetPx(
         offset: Float,
         maxParallaxPx: Float,
         reduceMotion: Boolean = false
     ): Float {
         if (reduceMotion || maxParallaxPx <= 0f) return 0f
-        val clamped = offset.coerceIn(-1.5f, 1.5f)
-        return -sin(clamped * (PI.toFloat() * 0.5f)) * maxParallaxPx
+        val clamped = offset.coerceIn(-2.5f, 2.5f)
+        return -sin(clamped * (PI.toFloat() * 0.35f)) * maxParallaxPx
     }
 
     /**
-     * Smooth neighbor-to-hero color saturation bloom (`1.0f` vibrant color at center, `0.50f` on `±1` neighbors).
+     * Progressive color saturation bloom (`1.00f` center -> `0.72f` ±1 -> `0.56f` ±2 -> `0.42f` ±3).
      */
     fun cardSaturation(offset: Float, reduceMotion: Boolean = false): Float {
         if (reduceMotion) return 1f
-        val a = abs(offset).coerceIn(0f, 1f)
-        val eased = (1f - cos(a * PI.toFloat())) * 0.5f
-        return (1f - eased * (1f - NEIGHBOR_SATURATION)).coerceIn(NEIGHBOR_SATURATION, 1f)
+        val a = abs(offset)
+        return when {
+            a <= 1f -> 1f + (NEIGHBOR_1_SATURATION - 1f) * ((1f - cos(a * PI.toFloat())) * 0.5f)
+            a <= 2f -> NEIGHBOR_1_SATURATION + (NEIGHBOR_2_SATURATION - NEIGHBOR_1_SATURATION) * smoothStep01(a - 1f)
+            else -> NEIGHBOR_2_SATURATION + (NEIGHBOR_3_SATURATION - NEIGHBOR_2_SATURATION) * smoothStep01(a - 2f)
+        }.coerceIn(NEIGHBOR_3_SATURATION, 1f)
+    }
+
+    fun zIndexFor(offset: Float): Float = -abs(offset)
+
+    private fun mixColor(a: Color, b: Color, t: Float): Color {
+        val f = t.coerceIn(0f, 1f)
+        return Color(
+            red = (a.red + (b.red - a.red) * f).coerceIn(0f, 1f),
+            green = (a.green + (b.green - a.green) * f).coerceIn(0f, 1f),
+            blue = (a.blue + (b.blue - a.blue) * f).coerceIn(0f, 1f),
+            alpha = 1f
+        )
+    }
+
+    private fun adjustSaturation(color: Color, saturation: Float): Color {
+        val s = saturation.coerceIn(0f, 1.25f)
+        val lum = 0.2126f * color.red + 0.7152f * color.green + 0.0722f * color.blue
+        return Color(
+            red = (lum + (color.red - lum) * s).coerceIn(0f, 1f),
+            green = (lum + (color.green - lum) * s).coerceIn(0f, 1f),
+            blue = (lum + (color.blue - lum) * s).coerceIn(0f, 1f),
+            alpha = 1f
+        )
+    }
+
+    private fun relativeLuminance(color: Color): Float =
+        0.2126f * color.red + 0.7152f * color.green + 0.0722f * color.blue
+
+    /**
+     * Computes a 3-stop opaque rich jewel-tone diagonal gradient `(topLeft, centerCore, bottomRight)`
+     * matching a console's or folder's signature colors at quantized [saturation].
+     * - Softly luminance-caps bright accents (e.g. Game Boy, Arcade, Neo Geo, Wii) so light & dark
+     *   hardware icons pop cleanly without harsh neon glare.
+     * - Enhances cool metallic-slate platforms (e.g. NDS, PS3, NGP) with extra secondary sapphire/cyan
+     *   chroma so they render as rich steel-sapphire jewel glass rather than dull grey.
+     * - Guaranteed 100% opaque (`alpha == 1f`) to preserve zero offscreen corner-clipping bounds.
+     */
+    fun computeJewelCardGradientColors(
+        primaryAccent: Color,
+        secondaryAccent: Color,
+        saturation: Float = 1f
+    ): Triple<Color, Color, Color> {
+        val obsidian = Color(0xFF0A0D16)
+        val pSat = adjustSaturation(primaryAccent, saturation)
+        val sSat = adjustSaturation(secondaryAccent, saturation)
+
+        val pChroma = maxOf(pSat.red, pSat.green, pSat.blue) - minOf(pSat.red, pSat.green, pSat.blue)
+        val pJewel = if (pChroma < 0.22f) mixColor(pSat, sSat, 0.36f) else pSat
+
+        val lum = relativeLuminance(pJewel)
+        val lumScale = if (lum > 0.62f) {
+            0.52f + 0.48f * (0.62f / lum)
+        } else {
+            1.0f
+        }
+
+        val topBase = mixColor(obsidian, pJewel, (0.76f * lumScale).coerceIn(0.45f, 0.80f))
+        val topLeft = mixColor(topBase, Color.White, 0.06f * lumScale)
+
+        val midHue = mixColor(pJewel, sSat, 0.28f)
+        val centerCore = mixColor(obsidian, midHue, (0.56f * lumScale).coerceIn(0.32f, 0.62f))
+
+        val deepHue = mixColor(pJewel, sSat, 0.52f)
+        val bottomRight = mixColor(obsidian, deepHue, (0.33f * lumScale).coerceIn(0.20f, 0.40f))
+
+        return Triple(topLeft, centerCore, bottomRight)
     }
 
     /**
-     * Continuous float `zIndex = -abs(offset)` so center (`0.0`) always stacks highest and adjacent
-     * cards smoothly cross over without integer rounding jumps.
+     * Deep anodized jewel base color for the extruded 3D beveled side wall matching each card's signature gradient.
      */
-    fun zIndexFor(offset: Float): Float = -abs(offset)
+    fun computeJewelBevelBaseColor(
+        primaryAccent: Color,
+        secondaryAccent: Color
+    ): Color {
+        val obsidian = Color(0xFF070910)
+        val blended = mixColor(primaryAccent, secondaryAccent, 0.34f)
+        return mixColor(obsidian, blended, 0.28f)
+    }
 }
 
 private data class VerticalCardContent(
@@ -881,15 +1000,11 @@ private fun resolveVerticalCardContent(item: LibraryDeckItem): VerticalCardConte
 }
 
 /**
- * Tactile 60fps Dual-Orientation 3D Fold Console Carousel (shared identically by Library & RomM Server):
- * - **Single Screen Mode:** Full-height, unclipped Left **55%** 3D vertical fold carousel (`16:10`
- *   soft-cornered thick 3D slabs, `2.08x` tight perspective, `±68° -> ±49°` fold angles, `1.12x` large
- *   focused hero shrinking to `0.68x` on 1-above / 1-below neighbors, collision-free cumulative 3D slab
- *   spacing, continuous float `zIndex = -abs(offset)`, `0.115f` exponential settle, and `6% / 94%`
- *   screen-edge fade) + Right **45%** centered [ConsoleDetailsCard].
- * - **Dual Screen Mode (Screen 1 / Top Screen):** Full-bleed **Horizontal** `4:3` 90°-rotated twin of
- *   the exact same 3D fold carousel (`rotationY`, `2.08x * cardWidth` perspective, `1.12x -> 0.68x`
- *   1-left / 1-right neighbor framing, collision-free cumulative X spacing, and `6% / 94%` left/right fade).
+ * Tactile 60fps Dual-Orientation 7-Card Curved 3D Drum Console Carousel (Library & RomM Server):
+ * - **Single Screen Mode:** Full 100% top-to-bottom height Left **55%** vertical 7-card 3D drum
+ *   (3 above, focused center hero with `14.dp` clear gap, 3 below with soft true-edge bleed on the 3rd card,
+ *   inset clear of bottom-left `[L3] Search`) + Right **45%** [ConsoleDetailsCard] with steady bottom prompt clearance.
+ * - **Dual Screen Mode (Top Screen):** Full-bleed Horizontal `4:3` 7-card 3D drum (3 left, focused center hero, 3 right).
  */
 @Composable
 fun VerticalConsoleCarousel(
@@ -898,6 +1013,7 @@ fun VerticalConsoleCarousel(
     reduceMotion: Boolean,
     isSingleScreenMode: Boolean,
     isCloudRomm: Boolean = false,
+    showFloatingPrompts: Boolean = false,
     recentGamesByConsoleId: Map<String, List<GameItem>> = emptyMap(),
     continuePlayingGames: List<GameItem> = emptyList(),
     onDeckItemFocus: (Int) -> Unit,
@@ -918,8 +1034,6 @@ fun VerticalConsoleCarousel(
         ConsoleCarouselOrientation.HORIZONTAL
     }
 
-    // Separate unwrapped continuous visualPos and targetPos so rapid D-pad presses stack cleanly
-    // along the shortest circular arc with zero wraparound jumps and zero overshoot bounce.
     var visualPos by remember { mutableFloatStateOf(safeFocused.toFloat()) }
     var targetPos by remember { mutableFloatStateOf(safeFocused.toFloat()) }
     var lastItemCount by remember { mutableIntStateOf(items.size) }
@@ -937,7 +1051,6 @@ fun VerticalConsoleCarousel(
         }
     }
 
-    // Advance targetPos relative to current targetPos so rapid D-pad presses stack cleanly.
     LaunchedEffect(safeFocused, items.size) {
         if (isTouchDragging) return@LaunchedEffect
         val flingSlot = explicitFlingTarget
@@ -959,8 +1072,6 @@ fun VerticalConsoleCarousel(
         }
     }
 
-    // Heavy exponential ease-out settle loop: pos += (target - pos) * 0.115f per 60Hz frame
-    // until within 0.0004f, stopping completely once settled for zero idle CPU drain.
     LaunchedEffect(targetPos, isTouchDragging, reduceMotion) {
         if (isTouchDragging) return@LaunchedEffect
         if (reduceMotion) {
@@ -1007,6 +1118,8 @@ fun VerticalConsoleCarousel(
         ConsoleDetailsCardData.fromDeckItem(activeItem, isCloudCollection = isCloudRomm)
     }
 
+    val rightDetailsBottomPadding = if (showFloatingPrompts) 54.dp else 22.dp
+
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
@@ -1024,7 +1137,6 @@ fun VerticalConsoleCarousel(
             Console3DCarouselStage(
                 items = items,
                 wheelPositionProvider = { visualPos },
-                activeVisualIndex = activeVisualIndex,
                 reduceMotion = reduceMotion,
                 orientation = orientation,
                 onDragStart = {
@@ -1067,7 +1179,6 @@ fun VerticalConsoleCarousel(
         }
 
         if (!isSingleScreenMode) {
-            // Dual Screen Mode (Top Screen): Full-bleed Horizontal 3D Fold Carousel (zero outer padding clip).
             Box(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center
@@ -1075,7 +1186,6 @@ fun VerticalConsoleCarousel(
                 stageContent(Modifier.fillMaxSize())
             }
         } else if (isNarrowPortrait) {
-            // Narrow portrait fallback: Full-width vertical 3D fold stage top (55%), centered details below (45%).
             Column(
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -1083,7 +1193,7 @@ fun VerticalConsoleCarousel(
                 stageContent(
                     Modifier
                         .fillMaxWidth()
-                        .weight(0.55f)
+                        .weight(DetailsLogoSizing.PORTRAIT_CAROUSEL_WEIGHT)
                 )
                 ConsoleDetailsCard(
                     data = activeDetails,
@@ -1092,26 +1202,35 @@ fun VerticalConsoleCarousel(
                     isFullScreenShowcase = false,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(0.45f)
-                        .padding(start = 16.dp, end = 16.dp, bottom = 14.dp)
+                        .weight(DetailsLogoSizing.PORTRAIT_DETAILS_WEIGHT)
+                        .padding(start = 16.dp, end = 16.dp, bottom = rightDetailsBottomPadding)
                 )
             }
         } else {
-            // Single Screen Mode (Landscape): Full-height unclipped 55% Left 3D Fold Stage + 45% Right Centered Details.
+            // Single Screen Landscape:
+            // - Left 59% spans 100% FULL top-to-bottom screen height (no 46dp early bottom cutoff wall!),
+            //   with subtle start = 18.dp inset so even the lowest 3rd card stays well to the right of [L3] Search.
+            // - Right 41% isolates steady bottom prompt clearance for the sleeker details column.
             Row(
                 modifier = Modifier.fillMaxSize(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 stageContent(
                     Modifier
-                        .weight(0.55f)
+                        .weight(DetailsLogoSizing.SINGLE_SCREEN_CAROUSEL_WEIGHT)
                         .fillMaxHeight()
+                        .padding(start = 18.dp)
                 )
                 Box(
                     modifier = Modifier
-                        .weight(0.45f)
+                        .weight(DetailsLogoSizing.SINGLE_SCREEN_DETAILS_WEIGHT)
                         .fillMaxHeight()
-                        .padding(start = 6.dp, end = 24.dp, top = 28.dp, bottom = 22.dp),
+                        .padding(
+                            start = 4.dp,
+                            end = 22.dp,
+                            top = 20.dp,
+                            bottom = rightDetailsBottomPadding
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     ConsoleDetailsCard(
@@ -1131,7 +1250,6 @@ fun VerticalConsoleCarousel(
 private fun Console3DCarouselStage(
     items: List<LibraryDeckItem>,
     wheelPositionProvider: () -> Float,
-    activeVisualIndex: Int,
     reduceMotion: Boolean,
     orientation: ConsoleCarouselOrientation,
     onDragStart: () -> Unit,
@@ -1151,7 +1269,8 @@ private fun Console3DCarouselStage(
     val latestOnDragCancel by rememberUpdatedState(onDragCancel)
     val isHorizontal = orientation == ConsoleCarouselOrientation.HORIZONTAL
 
-    // Soft 6% / 94% fade mask along the active scroll axis right at the true viewport edges.
+    // Subtle 4.5% true-bezel edge feather ONLY along the primary scroll axis so the 3rd outer card
+    // bleeds softly into the physical top/bottom or left/right screen edge without touching inner cards.
     val verticalEdgeFadeBrush = remember {
         Brush.verticalGradient(
             0.00f to Color.Transparent,
@@ -1179,6 +1298,7 @@ private fun Console3DCarouselStage(
         val zSafetyMarginPx = with(density) { VerticalCarouselMath.Z_SAFETY_MARGIN_DP.dp.toPx() }
         val centerGapPx = with(density) { VerticalCarouselMath.CENTER_NEIGHBOR_GAP_DP.dp.toPx() }
         val outerGapPx = with(density) { VerticalCarouselMath.OUTER_QUEUE_GAP_DP.dp.toPx() }
+        val extraBleedPx = with(density) { VerticalCarouselMath.FRUSTUM_BLEED_EXTRA_DP.dp.toPx() }
 
         val cardWidth: Dp
         val cardHeight: Dp
@@ -1191,10 +1311,8 @@ private fun Console3DCarouselStage(
         val maxParallaxPx = with(density) { VerticalCarouselMath.MAX_INNER_PARALLAX_DP.dp.toPx() }
 
         if (isHorizontal) {
-            // Dual-Screen Top Display: Solve exact 4:3 card width so all 3 cards (-1, 0, +1) fit 100%
-            // unclipped inside 88% of viewport width with zero top/bottom perspective corner clipping.
             val maxCardWidthCapPx = with(density) { 296.dp.toPx() }
-            val minCardWidthFloorPx = with(density) { 112.dp.toPx() }
+            val minCardWidthFloorPx = with(density) { 104.dp.toPx() }
             cardWidthPx = VerticalCarouselMath.solvePrimaryCardSpanPx(
                 viewportPrimarySpanPx = viewportWidthPx,
                 viewportSecondarySpanPx = viewportHeightPx,
@@ -1219,10 +1337,8 @@ private fun Console3DCarouselStage(
                 reduceMotion = reduceMotion
             )
         } else {
-            // Single-Screen Vertical Stage: Solve exact 16:10 card height so all 3 cards (-1, 0, +1) fit
-            // 100% unclipped inside 88% of viewport height with generous side margin and 18.dp clear gaps.
-            val maxCardHeightCapPx = with(density) { 196.dp.toPx() }
-            val minCardHeightFloorPx = with(density) { 84.dp.toPx() }
+            val maxCardHeightCapPx = with(density) { 188.dp.toPx() }
+            val minCardHeightFloorPx = with(density) { 78.dp.toPx() }
             cardHeightPx = VerticalCarouselMath.solvePrimaryCardSpanPx(
                 viewportPrimarySpanPx = viewportHeightPx,
                 viewportSecondarySpanPx = viewportWidthPx,
@@ -1248,6 +1364,12 @@ private fun Console3DCarouselStage(
             )
         }
 
+        // Oversized per-side 3D frustum bleed margins around every card's RenderNode
+        val bleedXPx = VerticalCarouselMath.frustumBleedPadPx(cardWidthPx, maxThicknessPx, extraBleedPx)
+        val bleedYPx = VerticalCarouselMath.frustumBleedPadPx(cardHeightPx, maxThicknessPx, extraBleedPx)
+        val paddedCardWidth = with(density) { (cardWidthPx + 2f * bleedXPx).toDp() }
+        val paddedCardHeight = with(density) { (cardHeightPx + 2f * bleedYPx).toDp() }
+
         val saturationFilters = remember {
             val steps = VerticalCarouselMath.SATURATION_QUANTIZATION_STEPS
             Array<ColorFilter?>(steps + 1) { step ->
@@ -1261,12 +1383,16 @@ private fun Console3DCarouselStage(
             }
         }
 
-        val visibleSlots = remember(activeVisualIndex, items.size) {
-            VerticalCarouselMath.visibleSlots(
-                visualPosition = activeVisualIndex.toFloat(),
-                count = items.size,
-                maxHalfWindow = VerticalCarouselMath.MAX_VISIBLE_OFFSET
-            )
+        // Track live fractional wheelPos so the incoming 4th transition slot enters smoothly mid-scroll
+        // while resting positions emit the exact 7-card (-3..+3) drum window.
+        val visibleSlots by remember(items.size) {
+            derivedStateOf {
+                VerticalCarouselMath.visibleSlots(
+                    visualPosition = currentWheelPos(),
+                    count = items.size,
+                    maxHalfWindow = VerticalCarouselMath.MAX_VISIBLE_OFFSET
+                )
+            }
         }
 
         val activeEdgeFadeBrush = if (isHorizontal) horizontalEdgeFadeBrush else verticalEdgeFadeBrush
@@ -1274,7 +1400,10 @@ private fun Console3DCarouselStage(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .graphicsLayer {
+                    compositingStrategy = CompositingStrategy.Offscreen
+                    clip = false
+                }
                 .drawWithContent {
                     drawContent()
                     drawRect(
@@ -1365,6 +1494,8 @@ private fun Console3DCarouselStage(
                         wheelPositionProvider = wheelPositionProvider,
                         cardWidthPx = cardWidthPx,
                         cardHeightPx = cardHeightPx,
+                        bleedXPx = bleedXPx,
+                        bleedYPx = bleedYPx,
                         maxThicknessPx = maxThicknessPx,
                         maxParallaxPx = maxParallaxPx,
                         zSafetyMarginPx = zSafetyMarginPx,
@@ -1376,6 +1507,8 @@ private fun Console3DCarouselStage(
                         content = content,
                         cardWidth = cardWidth,
                         cardHeight = cardHeight,
+                        paddedCardWidth = paddedCardWidth,
+                        paddedCardHeight = paddedCardHeight,
                         onClick = { onCardClick(slot.index) },
                         onLongClick = { onCardLongClick(slot.index) }
                     )
@@ -1393,6 +1526,8 @@ private fun Console3DSlabCard(
     wheelPositionProvider: () -> Float,
     cardWidthPx: Float,
     cardHeightPx: Float,
+    bleedXPx: Float,
+    bleedYPx: Float,
     maxThicknessPx: Float,
     maxParallaxPx: Float,
     zSafetyMarginPx: Float,
@@ -1404,6 +1539,8 @@ private fun Console3DSlabCard(
     content: VerticalCardContent,
     cardWidth: Dp,
     cardHeight: Dp,
+    paddedCardWidth: Dp,
+    paddedCardHeight: Dp,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
@@ -1465,35 +1602,36 @@ private fun Console3DSlabCard(
         }
     }
 
-    val shellBrush = remember {
-        Brush.verticalGradient(
-            0.0f to Color(0xFF171820),
-            0.52f to Color(0xFF0B0C10),
-            1.0f to Color(0xFF07080B)
+    val (jewelTopLeft, jewelCenterCore, jewelBottomRight) = remember(accent, secondaryAccent, satStep) {
+        VerticalCarouselMath.computeJewelCardGradientColors(
+            primaryAccent = accent,
+            secondaryAccent = secondaryAccent,
+            saturation = quantizedSat
         )
     }
-    val slabBaseColor = remember { Color(0xFF090B11) }
+    val slabBaseColor = remember(accent, secondaryAccent) {
+        VerticalCarouselMath.computeJewelBevelBaseColor(accent, secondaryAccent)
+    }
     val slabClipPath = remember { Path() }
-    val slabBevelSheenBrush = remember(accent, secondaryAccent, isHorizontal) {
+    val slabBevelSheenBrush = remember(accent, secondaryAccent, slabBaseColor, isHorizontal) {
         if (isHorizontal) {
             Brush.verticalGradient(
-                0.0f to Color(0xFF121520),
-                0.18f to accent.copy(alpha = 0.30f),
-                0.50f to Color(0xFF23283A),
-                0.82f to secondaryAccent.copy(alpha = 0.24f),
-                1.0f to Color(0xFF0E111A)
+                0.0f to slabBaseColor,
+                0.18f to accent.copy(alpha = 0.44f),
+                0.50f to Color.White.copy(alpha = 0.22f),
+                0.82f to secondaryAccent.copy(alpha = 0.34f),
+                1.0f to slabBaseColor
             )
         } else {
             Brush.horizontalGradient(
-                0.0f to Color(0xFF121520),
-                0.18f to accent.copy(alpha = 0.30f),
-                0.50f to Color(0xFF23283A),
-                0.82f to secondaryAccent.copy(alpha = 0.24f),
-                1.0f to Color(0xFF0E111A)
+                0.0f to slabBaseColor,
+                0.18f to accent.copy(alpha = 0.44f),
+                0.50f to Color.White.copy(alpha = 0.22f),
+                0.82f to secondaryAccent.copy(alpha = 0.34f),
+                1.0f to slabBaseColor
             )
         }
     }
-    // Pre-cached zero-allocation specular glint brush translated across the rounded 3D slab edge as it swings
     val specularBandBrush = remember(accent, isHorizontal) {
         if (isHorizontal) {
             Brush.verticalGradient(
@@ -1540,9 +1678,11 @@ private fun Console3DSlabCard(
         )
     }
 
-    // Zero per-frame recomposition:
-    // - Continuous float zIndex = -abs(offset) evaluated every frame in Layout placement.
-    // - Axis-unified cumulative collision-free translation, 1.12 -> 0.68 scale shrink, and clean outer dissolve in graphicsLayer.
+    // UNCLIPPED 3D FRUSTUM-PADDED CONTAINER:
+    // Both this outer positioned Box AND the inner 3D-rotated Box are sized (paddedCardWidth x paddedCardHeight),
+    // enclosing the centered (cardWidth x cardHeight) slab with generous bleed margins on all 4 sides.
+    // Even if an offscreen buffer is allocated during outer-edge fade, 100% of the perspective-expanded
+    // near corners, extruded beveled side walls, and drop shadows lie strictly inside positive buffer bounds!
     Box(
         modifier = Modifier
             .layout { measurable, constraints ->
@@ -1553,8 +1693,7 @@ private fun Console3DSlabCard(
                     placeable.place(0, 0, zIndex = z)
                 }
             }
-            .minimumInteractiveComponentSize()
-            .size(width = cardWidth, height = cardHeight)
+            .size(width = paddedCardWidth, height = paddedCardHeight)
             .graphicsLayer {
                 val offset = VerticalCarouselMath.shortestCircularOffset(index, currentWheelPos(), itemCount)
                 val s = VerticalCarouselMath.scale(offset)
@@ -1589,8 +1728,7 @@ private fun Console3DSlabCard(
             }
             .drawWithCache {
                 val haloCenter = Offset(size.width * 0.5f, size.height * 0.5f)
-                // Contained halo radius so the radial falloff reaches Transparent strictly inside the stage bounds.
-                val haloRadius = (maxOf(size.width, size.height) * 0.58f).coerceAtLeast(1f)
+                val haloRadius = (maxOf(cardWidthPx, cardHeightPx) * 0.62f).coerceAtLeast(1f)
                 val glowBrush = Brush.radialGradient(
                     0.0f to accent.copy(alpha = 0.30f),
                     0.56f to accent.copy(alpha = 0.09f),
@@ -1610,9 +1748,10 @@ private fun Console3DSlabCard(
                         )
                     }
                 }
-            }
+            },
+        contentAlignment = Alignment.Center
     ) {
-        // Unclipped 3D-tilted thick beveled slab wrapper with tight 2.08x primary-span perspective
+        // 3D-Rotated Padded Frustum Layer (shares exact center pivot with the centered card face!)
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -1621,16 +1760,16 @@ private fun Console3DSlabCard(
                     if (isHorizontal) {
                         rotationX = 0f
                         rotationY = VerticalCarouselMath.rotationYDegrees(offset, reduceMotion)
-                        cameraDistance = VerticalCarouselMath.composeCameraDistance(size.width)
+                        cameraDistance = VerticalCarouselMath.composeCameraDistance(cardWidthPx)
                     } else {
                         rotationX = VerticalCarouselMath.rotationXDegrees(offset, reduceMotion)
                         rotationY = 0f
-                        cameraDistance = VerticalCarouselMath.composeCameraDistance(size.height)
+                        cameraDistance = VerticalCarouselMath.composeCameraDistance(cardHeightPx)
                     }
                     clip = false
                 }
                 .drawBehind {
-                    if (size.width <= 1f || size.height <= 1f) return@drawBehind
+                    if (cardWidthPx <= 1f || cardHeightPx <= 1f) return@drawBehind
                     val offset = VerticalCarouselMath.shortestCircularOffset(index, currentWheelPos(), itemCount)
                     val cr = outerCornerDp.toPx()
                     val dynamicThickness = VerticalCarouselMath.slabThicknessPx(
@@ -1646,6 +1785,9 @@ private fun Console3DSlabCard(
                     val effectiveThickness = maxOf(dynamicThickness, restingBaseThickness)
 
                     if (effectiveThickness > 0.4f) {
+                        // Centered card origin inside the padded frustum canvas (strictly positive coordinates!)
+                        val faceLeft = (size.width - cardWidthPx) * 0.5f
+                        val faceTop = (size.height - cardHeightPx) * 0.5f
                         val cornerRad = CornerRadius(cr, cr)
                         val slabTopLeft: Offset
                         val slabSize: Size
@@ -1653,43 +1795,36 @@ private fun Console3DSlabCard(
 
                         if (isHorizontal) {
                             if (abs(offset) < 0.06f) {
-                                slabTopLeft = Offset(0f, 0f)
-                                slabSize = Size(size.width, size.height + effectiveThickness)
-                                shadowTopLeft = Offset(0f, 3.dp.toPx())
+                                slabTopLeft = Offset(faceLeft, faceTop)
+                                slabSize = Size(cardWidthPx, cardHeightPx + effectiveThickness)
+                                shadowTopLeft = Offset(faceLeft, faceTop + 3.dp.toPx())
                             } else {
-                                // Cards left of center (offset < 0, -rotationY) expose their inner right beveled wall;
-                                // cards right of center (offset > 0, +rotationY) expose their inner left beveled wall.
                                 val exposeRightWall = offset <= 0f
-                                val slabLeft = if (exposeRightWall) 0f else -effectiveThickness
-                                slabTopLeft = Offset(slabLeft, 0f)
-                                slabSize = Size(size.width + effectiveThickness, size.height)
+                                val slabLeft = if (exposeRightWall) faceLeft else faceLeft - effectiveThickness
+                                slabTopLeft = Offset(slabLeft, faceTop)
+                                slabSize = Size(cardWidthPx + effectiveThickness, cardHeightPx)
                                 shadowTopLeft = Offset(
-                                    slabLeft + (if (exposeRightWall) 3.dp.toPx() else -3.dp.toPx()),
-                                    2.5.dp.toPx()
+                                    slabLeft + (if (exposeRightWall) 2.5.dp.toPx() else -2.5.dp.toPx()),
+                                    faceTop + 2.dp.toPx()
                                 )
                             }
                         } else {
-                            // Cards above center (offset < 0, +rotationX) expose their bottom beveled lip;
-                            // cards below center (offset > 0, -rotationX) expose their top beveled lip.
                             val exposeBottomLip = offset <= 0f
-                            val slabTop = if (exposeBottomLip) 0f else -effectiveThickness
-                            slabTopLeft = Offset(0f, slabTop)
-                            slabSize = Size(size.width, size.height + effectiveThickness)
+                            val slabTop = if (exposeBottomLip) faceTop else faceTop - effectiveThickness
+                            slabTopLeft = Offset(faceLeft, slabTop)
+                            slabSize = Size(cardWidthPx, cardHeightPx + effectiveThickness)
                             shadowTopLeft = Offset(
-                                0f,
-                                slabTop + (if (exposeBottomLip) 3.dp.toPx() else -2.dp.toPx())
+                                faceLeft,
+                                slabTop + (if (exposeBottomLip) 2.5.dp.toPx() else -2.dp.toPx())
                             )
                         }
 
-                        // Soft drop shadow beneath the thick 3D slab edge
                         drawRoundRect(
-                            color = Color.Black.copy(alpha = 0.46f),
+                            color = Color.Black.copy(alpha = 0.48f),
                             topLeft = shadowTopLeft,
                             size = slabSize,
                             cornerRadius = cornerRad
                         )
-
-                        // Solid dark obsidian slab body + beveled metallic accent sheen
                         drawRoundRect(
                             color = slabBaseColor,
                             topLeft = slabTopLeft,
@@ -1703,7 +1838,6 @@ private fun Console3DSlabCard(
                             cornerRadius = cornerRad
                         )
 
-                        // Dynamic specular highlight sweeping across the thick 3D rounded slab edge in both orientations
                         val specAlpha = VerticalCarouselMath.specularEdgeAlpha(offset, reduceMotion)
                         if (specAlpha > 0.02f) {
                             val sweepCenter = VerticalCarouselMath.specularSweepFraction(offset)
@@ -1739,18 +1873,16 @@ private fun Console3DSlabCard(
                             }
                         }
 
-                        // Lightened depth dim on the slab wall (matching 0.38f scrim cap)
                         val dim = VerticalCarouselMath.shadeScrimAlpha(offset)
                         if (dim > 0.005f) {
                             drawRoundRect(
-                                color = Color.Black.copy(alpha = (dim * 0.92f).coerceAtMost(0.40f)),
+                                color = Color.Black.copy(alpha = (dim * 0.94f).coerceAtMost(0.56f)),
                                 topLeft = slabTopLeft,
                                 size = slabSize,
                                 cornerRadius = cornerRad
                             )
                         }
 
-                        // Crisp beveled outer rim stroke wrapping the thick rounded slab edge
                         val rimAlpha = (0.34f - abs(offset) * 0.045f + specAlpha * 0.16f).coerceIn(0.10f, 0.48f)
                         drawRoundRect(
                             color = Color.White.copy(alpha = rimAlpha),
@@ -1760,25 +1892,54 @@ private fun Console3DSlabCard(
                             style = Stroke(width = 1.dp.toPx())
                         )
                     }
-                }
-                .semantics {
-                    role = Role.Button
-                    contentDescription = "${content.title}, ${content.shortName}"
-                }
-                .combinedClickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onClick,
-                    onLongClick = onLongClick
-                )
-                .testTag("vertical_carousel_card_${content.id}")
+                },
+            contentAlignment = Alignment.Center
         ) {
-            // Rounded front face of the thick 3D slab
+            // Exact (cardWidth x cardHeight) full-bleed jewel-tone diagonal gradient card & touch hit-target
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
+                    .minimumInteractiveComponentSize()
+                    .size(width = cardWidth, height = cardHeight)
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = "${content.title}, ${content.shortName}"
+                    }
                     .clip(outerShape)
-                    .background(shellBrush)
+                    .combinedClickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onClick,
+                        onLongClick = onLongClick
+                    )
+                    .testTag("vertical_carousel_card_${content.id}")
+                    .drawWithCache {
+                        val diagonalJewel = Brush.linearGradient(
+                            0.0f to jewelTopLeft,
+                            0.52f to jewelCenterCore,
+                            1.0f to jewelBottomRight,
+                            start = Offset.Zero,
+                            end = Offset(size.width, size.height)
+                        )
+                        val glassCatchlight = Brush.radialGradient(
+                            0.0f to Color.White.copy(alpha = 0.16f),
+                            0.48f to Color.White.copy(alpha = 0.04f),
+                            1.0f to Color.Transparent,
+                            center = Offset(size.width * 0.18f, size.height * 0.14f),
+                            radius = (maxOf(size.width, size.height) * 0.72f).coerceAtLeast(1f)
+                        )
+                        val iconGroundingShadow = Brush.radialGradient(
+                            0.0f to Color.Black.copy(alpha = 0.28f),
+                            0.56f to Color.Black.copy(alpha = 0.10f),
+                            1.0f to Color.Transparent,
+                            center = Offset(size.width * 0.5f, size.height * 0.52f),
+                            radius = (minOf(size.width, size.height) * 0.56f).coerceAtLeast(1f)
+                        )
+                        onDrawBehind {
+                            drawRect(brush = diagonalJewel)
+                            drawRect(brush = glassCatchlight)
+                            drawRect(brush = iconGroundingShadow)
+                        }
+                    }
                     .drawWithContent {
                         drawContent()
                         val offset = VerticalCarouselMath.shortestCircularOffset(index, currentWheelPos(), itemCount)
@@ -1786,7 +1947,7 @@ private fun Console3DSlabCard(
                         val centerFactor = (1f - absOffset).coerceIn(0f, 1f)
                         val cr = outerCornerDp.toPx()
 
-                        // Lightened progressive depth shade scrim capped at 0.38f so neighbors stay readable
+                        // Solid progressive dark depth shade scrim across the 3 side cards
                         val shadeAlpha = VerticalCarouselMath.shadeScrimAlpha(offset)
                         if (shadeAlpha > 0.005f) {
                             drawRect(
@@ -1796,7 +1957,6 @@ private fun Console3DSlabCard(
                             )
                         }
 
-                        // Dynamic specular ridge highlight sweeping along the exposed 3D bevel seam
                         val specAlpha = VerticalCarouselMath.specularEdgeAlpha(offset, reduceMotion)
                         if (!reduceMotion && absOffset > 0.06f) {
                             val sweepCenter = VerticalCarouselMath.specularSweepFraction(offset)
@@ -1808,7 +1968,7 @@ private fun Console3DSlabCard(
                                         brush = seamHighlightBrush,
                                         start = Offset(seamX, cr * 0.6f),
                                         end = Offset(seamX, size.height - cr * 0.6f),
-                                        strokeWidth = 1.6.dp.toPx(),
+                                        strokeWidth = 1.5.dp.toPx(),
                                         alpha = specAlpha.coerceIn(0.18f, 0.86f)
                                     )
                                 }
@@ -1820,141 +1980,111 @@ private fun Console3DSlabCard(
                                         brush = seamHighlightBrush,
                                         start = Offset(cr * 0.6f, seamY),
                                         end = Offset(size.width - cr * 0.6f, seamY),
-                                        strokeWidth = 1.6.dp.toPx(),
+                                        strokeWidth = 1.5.dp.toPx(),
                                         alpha = specAlpha.coerceIn(0.18f, 0.86f)
                                     )
                                 }
                             }
                         }
 
-                        // Crisp hairline glass border on all cards
+                        // Crisp luminous inner glass rim on every jewel card
                         drawRoundRect(
-                            color = Color.White.copy(alpha = (0.20f - absOffset * 0.025f).coerceIn(0.08f, 0.20f)),
+                            color = Color.White.copy(alpha = (0.28f - absOffset * 0.035f).coerceIn(0.12f, 0.28f)),
                             cornerRadius = CornerRadius(cr),
-                            style = Stroke(width = 1.dp.toPx())
+                            style = Stroke(width = 1.2.dp.toPx())
                         )
 
-                        // Glowing accent border ring exclusively on active centered hero card
                         if (centerFactor > 0.02f) {
                             drawRoundRect(
                                 brush = activeBorderBrush,
-                                alpha = centerFactor * 0.94f,
+                                alpha = centerFactor * 0.96f,
                                 cornerRadius = CornerRadius(cr),
                                 style = Stroke(width = 2.dp.toPx())
                             )
                         }
-                    }
-                    .padding(9.dp)
+                    },
+                contentAlignment = Alignment.Center
             ) {
-                // Recessed #050507 hardware art frame
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .clip(innerShape)
-                        .background(Color(0xFF050507))
-                        .border(1.dp, Color.White.copy(alpha = 0.06f), innerShape),
+                        .graphicsLayer {
+                            val offset = VerticalCarouselMath.shortestCircularOffset(index, currentWheelPos(), itemCount)
+                            val shift = VerticalCarouselMath.innerParallaxOffsetPx(offset, maxParallaxPx, reduceMotion)
+                            if (isHorizontal) {
+                                translationX = shift
+                                translationY = 0f
+                            } else {
+                                translationX = 0f
+                                translationY = shift
+                            }
+                        },
                     contentAlignment = Alignment.Center
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .drawWithCache {
-                                val wash = Brush.radialGradient(
-                                    0.0f to displayAccent.copy(alpha = 0.22f),
-                                    0.62f to displaySecondaryAccent.copy(alpha = 0.08f),
-                                    1.0f to Color.Transparent,
-                                    center = Offset(size.width * 0.5f, size.height * 0.5f),
-                                    radius = (maxOf(size.width, size.height) * 0.62f).coerceAtLeast(1f)
-                                )
-                                onDrawBehind {
-                                    drawRect(brush = wash)
-                                }
-                            }
-                    )
-
-                    // Hardware art wrapper with subtle ±7.dp shadowbox parallax & 50%->100% color bloom
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                val offset = VerticalCarouselMath.shortestCircularOffset(index, currentWheelPos(), itemCount)
-                                val shift = VerticalCarouselMath.innerParallaxOffsetPx(offset, maxParallaxPx, reduceMotion)
-                                if (isHorizontal) {
-                                    translationX = shift
-                                    translationY = 0f
-                                } else {
-                                    translationX = 0f
-                                    translationY = shift
-                                }
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        when {
-                            photoRequest != null -> {
-                                AsyncImage(
-                                    model = photoRequest,
-                                    contentDescription = content.title,
-                                    contentScale = ContentScale.Crop,
-                                    colorFilter = activeSaturationFilter,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                            bundledArtRequest != null -> {
-                                AsyncImage(
-                                    model = bundledArtRequest,
-                                    contentDescription = content.title,
-                                    contentScale = ContentScale.Fit,
-                                    colorFilter = activeSaturationFilter,
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(horizontal = 14.dp, vertical = 10.dp)
-                                )
-                            }
-                            content.consoleId != null -> {
-                                ConsoleHardwareEmblem(
-                                    consoleId = content.consoleId,
-                                    primaryAccent = displayAccent,
-                                    secondaryAccent = displaySecondaryAccent,
-                                    strokeAlpha = 0.94f,
-                                    modifier = Modifier.size(width = cardWidth * 0.56f, height = cardHeight * 0.54f)
-                                )
-                            }
-                            content.silhouette != null -> {
-                                ConsoleSilhouetteEmblem(
-                                    silhouette = content.silhouette,
-                                    primaryAccent = displayAccent,
-                                    secondaryAccent = displaySecondaryAccent,
-                                    strokeAlpha = 0.94f,
-                                    modifier = Modifier.size(width = cardWidth * 0.52f, height = cardHeight * 0.52f)
-                                )
-                            }
-                        }
-                    }
-
-                    // Bottom-right frosted shortName badge
-                    if (content.shortName.isNotBlank()) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(8.dp)
-                                .clip(pillShape)
-                                .background(Color(0xFF0A0A0D).copy(alpha = 0.84f))
-                                .border(1.dp, Color.White.copy(alpha = 0.16f), pillShape)
-                                .padding(horizontal = 9.dp, vertical = 3.dp)
-                        ) {
-                            Text(
-                                text = content.shortName.uppercase(),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = CollectorHudMonoFontFamily,
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 0.8.sp
-                                ),
-                                color = LauncherColors.TextPrimary.copy(alpha = 0.92f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                    when {
+                        photoRequest != null -> {
+                            AsyncImage(
+                                model = photoRequest,
+                                contentDescription = content.title,
+                                contentScale = ContentScale.Crop,
+                                colorFilter = activeSaturationFilter,
+                                modifier = Modifier.fillMaxSize()
                             )
                         }
+                        bundledArtRequest != null -> {
+                            AsyncImage(
+                                model = bundledArtRequest,
+                                contentDescription = content.title,
+                                contentScale = ContentScale.Fit,
+                                colorFilter = activeSaturationFilter,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 20.dp, vertical = 16.dp)
+                            )
+                        }
+                        content.consoleId != null -> {
+                            ConsoleHardwareEmblem(
+                                consoleId = content.consoleId,
+                                primaryAccent = Color.White.copy(alpha = 0.94f),
+                                secondaryAccent = displayAccent,
+                                strokeAlpha = 0.94f,
+                                modifier = Modifier.size(width = cardWidth * 0.56f, height = cardHeight * 0.54f)
+                            )
+                        }
+                        content.silhouette != null -> {
+                            ConsoleSilhouetteEmblem(
+                                silhouette = content.silhouette,
+                                primaryAccent = Color.White.copy(alpha = 0.94f),
+                                secondaryAccent = displayAccent,
+                                strokeAlpha = 0.94f,
+                                modifier = Modifier.size(width = cardWidth * 0.52f, height = cardHeight * 0.52f)
+                            )
+                        }
+                    }
+                }
+
+                if (content.shortName.isNotBlank()) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(11.dp)
+                            .clip(pillShape)
+                            .background(Color(0xFF0A0A0D).copy(alpha = 0.78f))
+                            .border(1.dp, Color.White.copy(alpha = 0.22f), pillShape)
+                            .padding(horizontal = 9.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = content.shortName.uppercase(),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = CollectorHudMonoFontFamily,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.8.sp
+                            ),
+                            color = LauncherColors.TextPrimary.copy(alpha = 0.94f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }

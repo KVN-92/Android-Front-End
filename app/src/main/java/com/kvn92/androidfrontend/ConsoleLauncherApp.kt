@@ -1,10 +1,15 @@
 package com.kvn92.androidfrontend
 
 import android.app.Application
+import android.os.SystemClock
+import coil.EventListener
 import coil.ImageLoader
 import coil.ImageLoaderFactory
+import coil.decode.DataSource
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
+import coil.request.ImageRequest
+import coil.request.SuccessResult
 import com.kvn92.androidfrontend.core.di.AppContainer
 import com.kvn92.androidfrontend.core.system.DeveloperLogRecorder
 
@@ -47,8 +52,47 @@ class ConsoleLauncherApp : Application(), ImageLoaderFactory {
             .respectCacheHeaders(false)
             .crossfade(false)
         if (::container.isInitialized) {
+            val telemetryHub = container.developerTelemetryHub
             builder
                 .okHttpClient { container.coilHttpClient }
+                .eventListenerFactory {
+                    if (!telemetryHub.overlayArtworkInfoEnabled && !telemetryHub.traceNetworkMediaEnabled) {
+                        EventListener.NONE
+                    } else {
+                        object : EventListener {
+                            private var startElapsedMs: Long = 0L
+
+                            override fun onStart(request: ImageRequest) {
+                                startElapsedMs = SystemClock.elapsedRealtime()
+                            }
+
+                            override fun onSuccess(request: ImageRequest, result: SuccessResult) {
+                                if (!telemetryHub.overlayArtworkInfoEnabled && !telemetryHub.traceNetworkMediaEnabled) return
+                                val key = request.data.toString()
+                                val sourceTag = when (result.dataSource) {
+                                    DataSource.MEMORY_CACHE, DataSource.MEMORY -> "MEM"
+                                    DataSource.DISK -> "DISK"
+                                    DataSource.NETWORK -> "NET"
+                                }
+                                val drawable = result.drawable
+                                val w = drawable.intrinsicWidth.coerceAtLeast(0)
+                                val h = drawable.intrinsicHeight.coerceAtLeast(0)
+                                val elapsed = if (startElapsedMs > 0L) {
+                                    (SystemClock.elapsedRealtime() - startElapsedMs).coerceAtLeast(0L)
+                                } else {
+                                    0L
+                                }
+                                telemetryHub.recordArtworkDecode(
+                                    key = key,
+                                    sourceTag = sourceTag,
+                                    widthPx = w,
+                                    heightPx = h,
+                                    decodeMs = elapsed
+                                )
+                            }
+                        }
+                    }
+                }
                 .components {
                     add(container.gridThumbnailInterceptor)
                 }

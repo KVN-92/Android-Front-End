@@ -8,7 +8,7 @@ import com.kvn92.androidfrontend.core.input.HapticFeedbackController
 import com.kvn92.androidfrontend.core.system.AndroidSystemBridge
 import com.kvn92.androidfrontend.data.model.CompanionTab
 import com.kvn92.androidfrontend.data.model.LauncherHub
-import com.kvn92.androidfrontend.data.model.LeftBladeTab
+import com.kvn92.androidfrontend.data.model.TopPageVisorPhase
 import com.kvn92.androidfrontend.data.remote.impl.BuiltInConsoleCatalog
 import com.kvn92.androidfrontend.ui.components.ConsoleBundledArtwork
 import com.kvn92.androidfrontend.viewmodel.LauncherSessionCoordinator
@@ -37,8 +37,8 @@ import org.junit.Test
 class BladeAndArtworkUpgradeTest {
 
     @Test
-    fun quickSettingsGridModel_hasSlidersFirstAndNoOrphanHalfRowsAcrossAllPermutations() {
-        val hubs = listOf(LauncherHub.LIBRARY, LauncherHub.APPS)
+    fun quickSettingsGridModel_hasSlidersFirstAndExact2x3EssentialTiles() {
+        val hubs = listOf(LauncherHub.LIBRARY, LauncherHub.ROMM, LauncherHub.SETTINGS)
         val dualModes = listOf(false, true)
 
         for (hub in hubs) {
@@ -46,34 +46,13 @@ class BladeAndArtworkUpgradeTest {
                 val rows = QuickSettingsGridModel.buildRows(activeHub = hub, hasDualScreen = hasDual)
                 val flat = rows.flatten()
 
+                assertEquals(5, rows.size)
                 assertEquals(listOf(QuickSettingControl.BRIGHTNESS_SLIDER), rows[0])
                 assertEquals(listOf(QuickSettingControl.VOLUME_SLIDER), rows[1])
-
-                val tileRows = rows.drop(2)
-                assertTrue(tileRows.isNotEmpty())
-                for ((idx, row) in tileRows.withIndex()) {
-                    if (row.size == 1) {
-                        assertEquals("Only bottom row may be single-wide", tileRows.lastIndex, idx)
-                        assertEquals(
-                            "Single-wide bottom row must be ANDROID_SETTINGS",
-                            QuickSettingControl.ANDROID_SETTINGS,
-                            row.first()
-                        )
-                    } else {
-                        assertEquals(2, row.size)
-                    }
-                }
-
-                assertFalse(QuickSettingControl.SWAP_SCREENS in flat)
-                assertEquals(hub == LauncherHub.APPS, QuickSettingControl.APPS_FILTER in flat)
-                assertTrue(QuickSettingControl.WIFI in flat)
-                assertTrue(QuickSettingControl.BLUETOOTH in flat)
-                assertTrue(QuickSettingControl.MUTE_AUDIO in flat)
-                assertFalse(QuickSettingControl.AUTO_BRIGHTNESS in flat)
-                assertTrue(QuickSettingControl.HAPTICS in flat)
-                assertTrue(QuickSettingControl.MENU_SOUNDS in flat)
-                assertFalse(QuickSettingControl.SEARCH_GAMES in flat)
-                assertTrue(QuickSettingControl.ANDROID_SETTINGS in flat)
+                assertEquals(listOf(QuickSettingControl.WIFI, QuickSettingControl.BLUETOOTH), rows[2])
+                assertEquals(listOf(QuickSettingControl.MUTE_AUDIO, QuickSettingControl.AUTO_BRIGHTNESS), rows[3])
+                assertEquals(listOf(QuickSettingControl.HAPTICS, QuickSettingControl.ANDROID_SETTINGS), rows[4])
+                assertEquals(8, flat.size)
             }
         }
     }
@@ -81,10 +60,10 @@ class BladeAndArtworkUpgradeTest {
     @Test
     fun quickSettingsGridModel_moveFocusPreservesPreferredColumnAndClampsEdges() {
         val rows = QuickSettingsGridModel.buildRows(
-            activeHub = LauncherHub.APPS,
+            activeHub = LauncherHub.LIBRARY,
             hasDualScreen = true
         )
-        // Row 0: Brightness, Row 1: Volume, Row 2: [WIFI, BT], Row 3: [MUTE, AUTO], ...
+        // Row 0: Brightness, Row 1: Volume, Row 2: [WIFI, BT], Row 3: [MUTE, AUTO], Row 4: [HAPTICS, SETTINGS]
         val (rightTile, colAfterRight) = QuickSettingsGridModel.moveFocus(
             rows = rows,
             currentIndex = 2, // WIFI
@@ -141,33 +120,26 @@ class BladeAndArtworkUpgradeTest {
         )
         assertEquals(2, clampedLeft)
 
-        // APPS hub has 7 tiles so the bottom row is single-wide ANDROID_SETTINGS;
-        // moving down from right column clamps to col 0 and moving up restores col 1.
-        val appsRows = QuickSettingsGridModel.buildRows(
-            activeHub = LauncherHub.APPS,
-            hasDualScreen = true
-        )
-        val lastIdx = appsRows.flatten().lastIndex
-        assertEquals(listOf(QuickSettingControl.ANDROID_SETTINGS), appsRows.last())
-        val (downToSettings, keptCol) = QuickSettingsGridModel.moveFocus(
-            rows = appsRows,
-            currentIndex = lastIdx - 1, // APPS_FILTER (col 1) above single-wide ANDROID_SETTINGS
+        // Down twice from BLUETOOTH lands on ANDROID_SETTINGS (last index = 7)
+        val (downToAuto, colAuto) = QuickSettingsGridModel.moveFocus(
+            rows = rows,
+            currentIndex = 3,
             direction = ControllerCommand.MOVE_DOWN,
             preferredColumn = 1
         )
-        assertEquals(lastIdx, downToSettings)
-        assertEquals(1, keptCol)
-        val (upBackRight, _) = QuickSettingsGridModel.moveFocus(
-            rows = appsRows,
-            currentIndex = downToSettings,
-            direction = ControllerCommand.MOVE_UP,
-            preferredColumn = keptCol
+        assertEquals(5, downToAuto)
+        val (downToSettings, keptCol) = QuickSettingsGridModel.moveFocus(
+            rows = rows,
+            currentIndex = downToAuto,
+            direction = ControllerCommand.MOVE_DOWN,
+            preferredColumn = colAuto
         )
-        assertEquals(lastIdx - 1, upBackRight)
+        assertEquals(7, downToSettings)
+        assertEquals(1, keptCol)
     }
 
     @Test
-    fun sessionCoordinator_bladeSwitchingIsDirectionalAndHomeRestorePreservesCompanionTab() = runTest {
+    fun sessionCoordinator_rightQuickSettingsHandsOffToVisorAndHomeRestorePreservesCompanionTab() = runTest {
         val context = ContextWrapper(null)
         val inputRouter = ControllerInputRouter(clockMs = { 100L })
         val haptics = HapticFeedbackController(context)
@@ -183,50 +155,33 @@ class BladeAndArtworkUpgradeTest {
             coordinator.selectHub(LauncherHub.SETTINGS)
             coordinator.selectCompanionTab(CompanionTab.GUIDES)
 
-            // START always opens on PAGES
+            // START opens Floating Right Quick Settings on index 0
             inputRouter.emitVirtual(ControllerCommand.TOGGLE_QUICK_PANEL)
             runCurrent()
             assertTrue(coordinator.isQuickPanelOpen.value)
-            assertEquals(LeftBladeTab.PAGES, coordinator.leftBladeTab.value)
+            assertEquals(0, coordinator.quickPanelFocusedIndex.value)
 
-            // RT / NEXT_HUB moves PAGES -> QUICK_SETTINGS and does NOT wrap back
+            // RT while Quick Settings is open hands off cleanly to Top Page Visor and closes Quick Settings
             inputRouter.emitVirtual(ControllerCommand.TRIGGER_R2)
             runCurrent()
-            assertEquals(LeftBladeTab.QUICK_SETTINGS, coordinator.leftBladeTab.value)
-            inputRouter.emitVirtual(ControllerCommand.TRIGGER_R2)
-            runCurrent()
-            assertEquals(LeftBladeTab.QUICK_SETTINGS, coordinator.leftBladeTab.value)
-            inputRouter.emitVirtual(ControllerCommand.NEXT_HUB)
-            runCurrent()
-            assertEquals(LeftBladeTab.QUICK_SETTINGS, coordinator.leftBladeTab.value)
+            assertFalse(coordinator.isQuickPanelOpen.value)
+            assertEquals(TopPageVisorPhase.BROWSING, coordinator.topPageVisorState.value.phase)
+            assertEquals(LauncherHub.LIBRARY, coordinator.topPageVisorState.value.hoveredHub)
 
-            // LT / PREV_HUB moves QUICK_SETTINGS -> PAGES and does NOT wrap back
-            inputRouter.emitVirtual(ControllerCommand.TRIGGER_L2)
+            // B cancels Top Page Visor without switching pages
+            inputRouter.emitVirtual(ControllerCommand.BACK)
             runCurrent()
-            assertEquals(LeftBladeTab.PAGES, coordinator.leftBladeTab.value)
-            inputRouter.emitVirtual(ControllerCommand.TRIGGER_L2)
-            runCurrent()
-            assertEquals(LeftBladeTab.PAGES, coordinator.leftBladeTab.value)
-            inputRouter.emitVirtual(ControllerCommand.PREV_HUB)
-            runCurrent()
-            assertEquals(LeftBladeTab.PAGES, coordinator.leftBladeTab.value)
+            assertEquals(TopPageVisorPhase.HIDDEN, coordinator.topPageVisorState.value.phase)
+            assertEquals(LauncherHub.SETTINGS, coordinator.activeHub.value)
 
-            // Directional NEXT_HUB also moves PAGES -> QUICK_SETTINGS
-            inputRouter.emitVirtual(ControllerCommand.NEXT_HUB)
+            // Home restore closes overlays, jumps to Library, preserves companion tab
+            inputRouter.emitVirtual(ControllerCommand.TOGGLE_QUICK_PANEL)
             runCurrent()
-            assertEquals(LeftBladeTab.QUICK_SETTINGS, coordinator.leftBladeTab.value)
-
-            // Home restore closes quick panel, jumps to Library, preserves companion tab
+            assertTrue(coordinator.isQuickPanelOpen.value)
             coordinator.requestHomeRestore("Test Home Press")
             assertFalse(coordinator.isQuickPanelOpen.value)
             assertEquals(LauncherHub.LIBRARY, coordinator.activeHub.value)
             assertEquals(CompanionTab.GUIDES, coordinator.companionTab.value)
-
-            // Re-opening Left Blade always resets to PAGES
-            inputRouter.emitVirtual(ControllerCommand.TOGGLE_QUICK_PANEL)
-            runCurrent()
-            assertTrue(coordinator.isQuickPanelOpen.value)
-            assertEquals(LeftBladeTab.PAGES, coordinator.leftBladeTab.value)
         } finally {
             scope.cancel()
         }

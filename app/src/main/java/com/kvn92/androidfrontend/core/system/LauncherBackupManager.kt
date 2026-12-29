@@ -272,7 +272,7 @@ object LauncherBackupCodec {
     @Suppress("UNCHECKED_CAST")
     fun decode(jsonText: String): Result<LauncherBackupPayload> = runCatching {
         val root = SimpleJson.parse(jsonText) as? Map<String, Any?>
-            ?: error("Selected file is not a valid Console Front-End JSON backup.")
+            ?: error("Selected file is not a valid ArcDS JSON backup.")
 
         val schemaVersion = root.intVal("schemaVersion")
             ?: error("Backup file is missing its schema version.")

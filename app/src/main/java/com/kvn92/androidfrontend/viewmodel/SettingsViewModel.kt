@@ -72,6 +72,8 @@ import com.kvn92.androidfrontend.data.model.RomDownloadTarget
 import com.kvn92.androidfrontend.data.model.ScrapeQueueMode
 import com.kvn92.androidfrontend.data.model.ScreenModePreference
 import com.kvn92.androidfrontend.data.model.SettingsPaneFocus
+import com.kvn92.androidfrontend.data.model.ShortcutSlotAction
+import com.kvn92.androidfrontend.data.model.TopPageVisorLogic
 import com.kvn92.androidfrontend.data.model.UiSoundPack
 import com.kvn92.androidfrontend.data.remote.impl.BuiltInConsoleCatalog
 import com.kvn92.androidfrontend.data.remote.impl.GitHubAppUpdater
@@ -132,7 +134,25 @@ enum class SettingsRow(val title: String) {
     BUTTON_GLYPH_STYLE("Button Glyph Style"),
     SWAP_FACE_BUTTONS("Swap A/B & X/Y Buttons"),
     HAPTICS_INTENSITY("Vibration Strength"),
-    DEVELOPER_VIEW_LOGS("Developer Logs & Performance")
+    TOP_BAR_DWELL_TIME("Top Page Bar Dwell Time"),
+    SHORTCUT_L3("L3 Stick Click Shortcut"),
+    SHORTCUT_R3("R3 Stick Click Shortcut"),
+    CONTROLLER_SHORTCUTS_GUIDE("Controller Shortcuts Guide"),
+    DEVELOPER_VIEW_LOGS("Developer Logs & Performance"),
+    DEV_SPIKE_PROFILER("Spike & Leak Profiler"),
+    DEV_TRACE_INPUT("Gamepad & Focus Trace"),
+    DEV_TRACE_LAUNCH("Launch Intent Inspector"),
+    DEV_TRACE_NETWORK_MEDIA("RomM, Scraper & Artwork Timing"),
+    DEV_TRACE_DUAL_SCREEN("Dual-Screen & Companion Logger"),
+    DEV_TRACE_VIDEO("Video Preview Playback Tracer"),
+    DEV_OVERLAY_HUD("Live Telemetry HUD Pill"),
+    DEV_OVERLAY_INPUT_FOCUS("Input & Focus Overlay"),
+    DEV_OVERLAY_ARTWORK_INFO("Artwork Cache & Size Tags"),
+    DEV_OVERLAY_DISPLAY_FOCUS("Dual-Screen Display & Focus Pill"),
+    DEV_EXPORT_FULL_BUNDLE("Export Full Diagnostic Bundle"),
+    DEV_FORCE_GC_LEAK_CHECK("Force Memory Cleanup & Leak Check"),
+    DEV_SIMULATE_LOW_MEMORY("Test Low-Memory Recovery"),
+    DEV_CLEAR_COIL_RAM_CACHE("Clear In-Memory Artwork & Log Stats")
 }
 
 enum class SettingsSubSectionId {
@@ -145,7 +165,10 @@ enum class SettingsSubSectionId {
     EMULATORS,
     SERVICES,
     SYSTEM,
-    DEVELOPER
+    DEVELOPER,
+    DEVELOPER_TRACERS,
+    DEVELOPER_OVERLAYS,
+    DEVELOPER_MAINTENANCE
 }
 
 enum class EmulatorFilterTab(val label: String) {
@@ -213,7 +236,11 @@ enum class SettingsCategory(
                     SettingsRow.BUTTON_GLYPH_STYLE,
                     SettingsRow.SWAP_FACE_BUTTONS,
                     SettingsRow.FLOATING_PROMPTS,
-                    SettingsRow.HAPTICS_INTENSITY
+                    SettingsRow.HAPTICS_INTENSITY,
+                    SettingsRow.TOP_BAR_DWELL_TIME,
+                    SettingsRow.SHORTCUT_L3,
+                    SettingsRow.SHORTCUT_R3,
+                    SettingsRow.CONTROLLER_SHORTCUTS_GUIDE
                 )
             )
         )
@@ -289,9 +316,41 @@ enum class SettingsCategory(
         sections = listOf(
             SettingsSubSection(
                 id = SettingsSubSectionId.DEVELOPER,
-                title = "Developer Diagnostics",
+                title = "Diagnostics & Profiling",
                 rows = listOf(
-                    SettingsRow.DEVELOPER_VIEW_LOGS
+                    SettingsRow.DEVELOPER_VIEW_LOGS,
+                    SettingsRow.DEV_SPIKE_PROFILER
+                )
+            ),
+            SettingsSubSection(
+                id = SettingsSubSectionId.DEVELOPER_TRACERS,
+                title = "Subsystem Tracers",
+                rows = listOf(
+                    SettingsRow.DEV_TRACE_INPUT,
+                    SettingsRow.DEV_TRACE_LAUNCH,
+                    SettingsRow.DEV_TRACE_NETWORK_MEDIA,
+                    SettingsRow.DEV_TRACE_DUAL_SCREEN,
+                    SettingsRow.DEV_TRACE_VIDEO
+                )
+            ),
+            SettingsSubSection(
+                id = SettingsSubSectionId.DEVELOPER_OVERLAYS,
+                title = "On-Screen Debug Overlays",
+                rows = listOf(
+                    SettingsRow.DEV_OVERLAY_HUD,
+                    SettingsRow.DEV_OVERLAY_INPUT_FOCUS,
+                    SettingsRow.DEV_OVERLAY_ARTWORK_INFO,
+                    SettingsRow.DEV_OVERLAY_DISPLAY_FOCUS
+                )
+            ),
+            SettingsSubSection(
+                id = SettingsSubSectionId.DEVELOPER_MAINTENANCE,
+                title = "Maintenance & Stress Tests",
+                rows = listOf(
+                    SettingsRow.DEV_EXPORT_FULL_BUNDLE,
+                    SettingsRow.DEV_FORCE_GC_LEAK_CHECK,
+                    SettingsRow.DEV_SIMULATE_LOW_MEMORY,
+                    SettingsRow.DEV_CLEAR_COIL_RAM_CACHE
                 )
             )
         )
@@ -446,6 +505,7 @@ data class SettingsUiState(
     val showRaDialog: Boolean = false,
     val showScraperQueueModal: Boolean = false,
     val showCreditsModal: Boolean = false,
+    val showControllerShortcutsGuide: Boolean = false,
     val showDeveloperLogsModal: Boolean = false,
     val showScreenRoutingModal: Boolean = false,
     val developerLogs: List<DeveloperLogEntry> = emptyList(),
@@ -486,8 +546,8 @@ data class SettingsUiState(
     val hasOpenModal: Boolean
         get() = showEmulatorDialog || showCustomEmulatorDialog || appPickerConsoleId != null ||
             showSteamGridKeyDialog || showRommDialog || showRaDialog || showScraperQueueModal ||
-            showCreditsModal || showDeveloperLogsModal || showScreenRoutingModal || showShizukuGuide ||
-            pendingFolderResetRow != null
+            showCreditsModal || showControllerShortcutsGuide || showDeveloperLogsModal ||
+            showScreenRoutingModal || showShizukuGuide || pendingFolderResetRow != null
 
     val hasAppUpdateAvailable: Boolean
         get() = updateState is UpdateFlowState.UpdateAvailable ||
@@ -523,7 +583,13 @@ class SettingsViewModel(
     private val shortcutDao: ShortcutDao? = null,
     private val shizukuController: ShizukuController? = null,
     private val controllerPresenceMonitor: ControllerPresenceMonitor? = null,
-    private val changelogProvider: () -> String
+    private val changelogProvider: () -> String,
+    private val onExportFullDiagnosticBundle: suspend () -> Result<String> = {
+        Result.failure(IllegalStateException("Diagnostic bundle exporter unavailable."))
+    },
+    private val onForceGcAndLeakCheck: suspend () -> String = { "Leak check unavailable." },
+    private val onSimulateLowMemoryTrim: suspend () -> String = { "Low-memory test unavailable." },
+    private val onClearCoilRamCacheAndDumpStats: suspend () -> String = { "Artwork cache reset unavailable." }
 ) : ViewModel(), HubInputHandler {
 
     private val _uiState = MutableStateFlow(
@@ -791,6 +857,25 @@ class SettingsViewModel(
         publishCurrentFocus()
     }
 
+    override fun hasActiveLocalModal(): Boolean = _uiState.value.hasOpenModal
+
+    override fun onShortcutSlotAction(action: ShortcutSlotAction): Boolean {
+        val state = _uiState.value
+        if (state.hasOpenModal) return false
+        if (action == ShortcutSlotAction.JUMP_TOP_OR_BOTTOM && state.paneFocus == SettingsPaneFocus.CONTENT) {
+            val catRows = state.selectedCategory.visibleRows(
+                hasRemovableSdCard = state.storageState.hasRemovableSdCard,
+                hasDualScreen = state.hasDualScreen
+            )
+            if (catRows.isNotEmpty()) {
+                val target = if (state.focusedRow == catRows.last()) catRows.first().ordinal else catRows.last().ordinal
+                jumpTo(target)
+                return true
+            }
+        }
+        return false
+    }
+
     override fun onBack(): Boolean {
         val state = _uiState.value
         if (state.pendingFolderResetRow != null) {
@@ -803,6 +888,10 @@ class SettingsViewModel(
         }
         if (state.showCreditsModal) {
             dismissCreditsModal()
+            return true
+        }
+        if (state.showControllerShortcutsGuide) {
+            dismissControllerShortcutsGuide()
             return true
         }
         if (state.showDeveloperLogsModal) {
@@ -858,8 +947,8 @@ class SettingsViewModel(
         }
         if (state.showCustomEmulatorDialog || state.showSteamGridKeyDialog ||
             state.showRommDialog || state.showRaDialog || state.showScraperQueueModal ||
-            state.showCreditsModal || state.showDeveloperLogsModal || state.showScreenRoutingModal ||
-            state.showShizukuGuide
+            state.showCreditsModal || state.showControllerShortcutsGuide ||
+            state.showDeveloperLogsModal || state.showScreenRoutingModal || state.showShizukuGuide
         ) {
             _subPageCommands.tryEmit(command)
             return
@@ -901,17 +990,6 @@ class SettingsViewModel(
                             }
                             haptics.confirm()
                         }
-                        SettingsCategory.DEVELOPER -> {
-                            _uiState.update {
-                                it.copy(
-                                    showDeveloperLogsModal = true,
-                                    developerLogStatus = "",
-                                    paneFocus = SettingsPaneFocus.RAIL,
-                                    focusedIndex = SettingsRow.DEVELOPER_VIEW_LOGS.ordinal
-                                )
-                            }
-                            haptics.confirm()
-                        }
                         else -> {
                             _uiState.update { current ->
                                 val catRows = current.selectedCategory.visibleRows(
@@ -946,18 +1024,25 @@ class SettingsViewModel(
                             }
                             haptics.confirm()
                         }
-                        SettingsCategory.DEVELOPER -> {
-                            _uiState.update {
-                                it.copy(
-                                    showDeveloperLogsModal = true,
-                                    developerLogStatus = "",
-                                    paneFocus = SettingsPaneFocus.RAIL,
-                                    focusedIndex = SettingsRow.DEVELOPER_VIEW_LOGS.ordinal
+                        else -> {
+                            _uiState.update { current ->
+                                val catRows = current.selectedCategory.visibleRows(
+                                    hasRemovableSdCard = current.storageState.hasRemovableSdCard,
+                                    hasDualScreen = current.hasDualScreen
+                                )
+                                val validIdx = if (current.focusedRow in catRows) {
+                                    current.focusedIndex
+                                } else {
+                                    catRows.first().ordinal
+                                }
+                                current.copy(
+                                    focusedIndex = validIdx,
+                                    paneFocus = SettingsPaneFocus.CONTENT
                                 )
                             }
                             haptics.confirm()
+                            publishCurrentFocus()
                         }
-                        else -> haptics.boundaryThud()
                     }
                 }
                 ControllerCommand.MOVE_LEFT -> haptics.boundaryThud()
@@ -1016,20 +1101,6 @@ class SettingsViewModel(
                         focusedIndex = SettingsRow.EMULATOR_PROFILES.ordinal,
                         paneFocus = SettingsPaneFocus.RAIL
                     )
-                )
-            }
-            haptics.confirm()
-            publishCurrentFocus()
-            return
-        }
-        if (category == SettingsCategory.DEVELOPER && focusContent) {
-            _uiState.update { current ->
-                current.copy(
-                    selectedCategory = category,
-                    focusedIndex = SettingsRow.DEVELOPER_VIEW_LOGS.ordinal,
-                    paneFocus = SettingsPaneFocus.RAIL,
-                    showDeveloperLogsModal = true,
-                    developerLogStatus = ""
                 )
             }
             haptics.confirm()
@@ -1116,6 +1187,9 @@ class SettingsViewModel(
                     setHapticsIntensity(prefs.hapticsIntensity + delta)
                 }
             }
+            SettingsRow.TOP_BAR_DWELL_TIME -> stepTopBarDwellTime(forward)
+            SettingsRow.SHORTCUT_L3 -> cycleShortcutL3Action(forward)
+            SettingsRow.SHORTCUT_R3 -> cycleShortcutR3Action(forward)
             else -> haptics.boundaryThud()
         }
     }
@@ -1150,11 +1224,13 @@ class SettingsViewModel(
         }
         if (state.showCustomEmulatorDialog || state.showSteamGridKeyDialog ||
             state.showRommDialog || state.showRaDialog || state.showScraperQueueModal ||
-            state.showCreditsModal || state.showDeveloperLogsModal
+            state.showCreditsModal || state.showControllerShortcutsGuide || state.showDeveloperLogsModal
         ) {
             when (command) {
                 ControllerCommand.PREV_HUB,
                 ControllerCommand.NEXT_HUB -> _subPageCommands.tryEmit(command)
+                ControllerCommand.TRIGGER_L2,
+                ControllerCommand.TRIGGER_R2,
                 ControllerCommand.ACTION_X,
                 ControllerCommand.ACTION_Y -> if (state.showDeveloperLogsModal) {
                     _subPageCommands.tryEmit(command)
@@ -1197,21 +1273,13 @@ class SettingsViewModel(
         }
         if (state.hasOpenModal) return
 
-        val catRows = state.selectedCategory.visibleRows(
-            hasRemovableSdCard = state.storageState.hasRemovableSdCard,
-            hasDualScreen = state.hasDualScreen
-        )
         when (command) {
             ControllerCommand.RIGHT_STICK_UP -> onDirectionOrConfirm(ControllerCommand.MOVE_UP)
             ControllerCommand.RIGHT_STICK_DOWN -> onDirectionOrConfirm(ControllerCommand.MOVE_DOWN)
             ControllerCommand.RIGHT_STICK_LEFT -> onDirectionOrConfirm(ControllerCommand.MOVE_LEFT)
             ControllerCommand.RIGHT_STICK_RIGHT -> onDirectionOrConfirm(ControllerCommand.MOVE_RIGHT)
-            ControllerCommand.LEFT_STICK_CLICK -> if (state.paneFocus == SettingsPaneFocus.CONTENT) jumpTo(catRows.first().ordinal)
-            ControllerCommand.RIGHT_STICK_CLICK -> if (state.paneFocus == SettingsPaneFocus.CONTENT) jumpTo(catRows.last().ordinal)
             ControllerCommand.PREV_HUB -> cycleCategory(forward = false)
             ControllerCommand.NEXT_HUB -> cycleCategory(forward = true)
-            ControllerCommand.TRIGGER_L2 -> if (state.paneFocus == SettingsPaneFocus.CONTENT) jumpTo(catRows.first().ordinal)
-            ControllerCommand.TRIGGER_R2 -> if (state.paneFocus == SettingsPaneFocus.CONTENT) jumpTo(catRows.last().ordinal)
             ControllerCommand.ACTION_X -> {
                 val focusedRow = state.focusedRow
                 if (state.paneFocus == SettingsPaneFocus.CONTENT && hasCustomFolderOverride(focusedRow)) {
@@ -1220,7 +1288,6 @@ class SettingsViewModel(
                     cycleScreenMode(forward = true)
                 }
             }
-            ControllerCommand.ACTION_Y -> haptics.boundaryThud()
             else -> Unit
         }
     }
@@ -1757,9 +1824,27 @@ class SettingsViewModel(
                     setHapticsIntensity(next)
                 }
             }
+            SettingsRow.TOP_BAR_DWELL_TIME -> stepTopBarDwellTime(forward = true)
+            SettingsRow.SHORTCUT_L3 -> cycleShortcutL3Action(forward = true)
+            SettingsRow.SHORTCUT_R3 -> cycleShortcutR3Action(forward = true)
+            SettingsRow.CONTROLLER_SHORTCUTS_GUIDE -> openControllerShortcutsGuide()
             SettingsRow.DEVELOPER_VIEW_LOGS -> _uiState.update {
                 it.copy(showDeveloperLogsModal = true, developerLogStatus = "")
             }
+            SettingsRow.DEV_SPIKE_PROFILER -> toggleDeveloperSpikeProfiler()
+            SettingsRow.DEV_TRACE_INPUT -> toggleDeveloperTraceInput()
+            SettingsRow.DEV_TRACE_LAUNCH -> toggleDeveloperTraceLaunch()
+            SettingsRow.DEV_TRACE_NETWORK_MEDIA -> toggleDeveloperTraceNetworkMedia()
+            SettingsRow.DEV_TRACE_DUAL_SCREEN -> toggleDeveloperTraceDualScreen()
+            SettingsRow.DEV_TRACE_VIDEO -> toggleDeveloperTraceVideo()
+            SettingsRow.DEV_OVERLAY_HUD -> toggleDeveloperOverlayHud()
+            SettingsRow.DEV_OVERLAY_INPUT_FOCUS -> toggleDeveloperOverlayInputFocus()
+            SettingsRow.DEV_OVERLAY_ARTWORK_INFO -> toggleDeveloperOverlayArtworkInfo()
+            SettingsRow.DEV_OVERLAY_DISPLAY_FOCUS -> toggleDeveloperOverlayDisplayFocus()
+            SettingsRow.DEV_EXPORT_FULL_BUNDLE -> exportFullDiagnosticBundle()
+            SettingsRow.DEV_FORCE_GC_LEAK_CHECK -> forceGcAndLeakCheck()
+            SettingsRow.DEV_SIMULATE_LOW_MEMORY -> simulateLowMemoryTrim()
+            SettingsRow.DEV_CLEAR_COIL_RAM_CACHE -> clearCoilRamCacheAndDumpStats()
         }
         publishCurrentFocus()
     }
@@ -2646,7 +2731,9 @@ class SettingsViewModel(
                         publisher = merged.publisher,
                         genre = merged.genre,
                         players = merged.players,
-                        rating = merged.rating
+                        rating = merged.rating,
+                        videoPreviewUrl = merged.videoPreviewUrl,
+                        metacriticScore = merged.metacriticScore
                     )
                 }
             )
@@ -2742,6 +2829,43 @@ class SettingsViewModel(
         setLayoutDensity(values[next])
     }
 
+    fun stepTopBarDwellTime(forward: Boolean) {
+        val current = _uiState.value.preferences.topBarDwellMs
+        val next = TopPageVisorLogic.nextDwellMs(current, if (forward) 1 else -1)
+        if (next == current) {
+            haptics.boundaryThud()
+            return
+        }
+        viewModelScope.launch { preferencesDataSource.setTopBarDwellMs(next) }
+        haptics.tick()
+        coordinator.postMessage("Top Page Bar dwell: ${TopPageVisorLogic.formatDwellLabel(next)}")
+    }
+
+    fun cycleShortcutL3Action(forward: Boolean) {
+        val next = _uiState.value.preferences.shortcutL3Action.cycle(if (forward) 1 else -1)
+        viewModelScope.launch { preferencesDataSource.setShortcutL3Action(next) }
+        haptics.tick()
+        coordinator.postMessage("L3 Shortcut: ${next.label}")
+    }
+
+    fun cycleShortcutR3Action(forward: Boolean) {
+        val next = _uiState.value.preferences.shortcutR3Action.cycle(if (forward) 1 else -1)
+        viewModelScope.launch { preferencesDataSource.setShortcutR3Action(next) }
+        haptics.tick()
+        coordinator.postMessage("R3 Shortcut: ${next.label}")
+    }
+
+    fun openControllerShortcutsGuide() {
+        haptics.confirm()
+        _uiState.update { it.copy(showControllerShortcutsGuide = true) }
+    }
+
+    fun dismissControllerShortcutsGuide() {
+        if (!_uiState.value.showControllerShortcutsGuide) return
+        haptics.back()
+        _uiState.update { it.copy(showControllerShortcutsGuide = false) }
+    }
+
     fun dismissCreditsModal() {
         _uiState.update { it.copy(showCreditsModal = false) }
     }
@@ -2754,7 +2878,7 @@ class SettingsViewModel(
 
     fun copyDeveloperLogEntry(entry: DeveloperLogEntry) {
         val text = DeveloperLogFormatter.formatSingleForClipboard(entry)
-        val ok = systemBridge.copyToClipboard("Console Front-End Issue", text)
+        val ok = systemBridge.copyToClipboard("ArcDS Issue", text)
         val msg = if (ok) "Copied ${entry.severity.label.lowercase()} log to clipboard." else "Clipboard unavailable."
         _uiState.update { it.copy(developerLogStatus = msg) }
         coordinator.postMessage(msg)
@@ -2786,7 +2910,7 @@ class SettingsViewModel(
             entries = entries,
             logPathDisplay = _uiState.value.developerLogFolderDisplay
         )
-        val ok = systemBridge.copyToClipboard("Console Front-End Logs", text)
+        val ok = systemBridge.copyToClipboard("ArcDS Logs", text)
         val msg = if (ok) "Copied ${entries.size} log(s) to clipboard." else "Clipboard unavailable."
         _uiState.update { it.copy(developerLogStatus = msg) }
         coordinator.postMessage(msg)
@@ -2798,7 +2922,7 @@ class SettingsViewModel(
             snapshot = _uiState.value.performanceSnapshot,
             logPathDisplay = _uiState.value.developerLogFolderDisplay
         )
-        val ok = systemBridge.copyToClipboard("Console Front-End Performance", text)
+        val ok = systemBridge.copyToClipboard("ArcDS Performance", text)
         val msg = if (ok) "Copied performance report to clipboard." else "Clipboard unavailable."
         _uiState.update { it.copy(developerLogStatus = msg) }
         coordinator.postMessage(msg)
@@ -2836,6 +2960,111 @@ class SettingsViewModel(
             developerLogRecorder?.clearAll()
             performanceTelemetryRecorder?.resetSessionStats()
             val msg = "Cleared recorded logs and session peaks."
+            _uiState.update { it.copy(developerLogStatus = msg) }
+            coordinator.postMessage(msg)
+            haptics.confirm()
+        }
+    }
+
+    fun toggleDeveloperSpikeProfiler() {
+        val next = !_uiState.value.preferences.developerSpikeProfilerEnabled
+        viewModelScope.launch { preferencesDataSource.setDeveloperSpikeProfilerEnabled(next) }
+        coordinator.postMessage(if (next) "Spike & Leak Profiler ON (auto-pauses in games)." else "Spike & Leak Profiler OFF.")
+    }
+
+    fun toggleDeveloperTraceInput() {
+        val next = !_uiState.value.preferences.developerTraceInputEnabled
+        viewModelScope.launch { preferencesDataSource.setDeveloperTraceInputEnabled(next) }
+        coordinator.postMessage(if (next) "Gamepad & Focus Trace ON." else "Gamepad & Focus Trace OFF.")
+    }
+
+    fun toggleDeveloperTraceLaunch() {
+        val next = !_uiState.value.preferences.developerTraceLaunchEnabled
+        viewModelScope.launch { preferencesDataSource.setDeveloperTraceLaunchEnabled(next) }
+        coordinator.postMessage(if (next) "Launch Intent Inspector ON." else "Launch Intent Inspector OFF.")
+    }
+
+    fun toggleDeveloperTraceNetworkMedia() {
+        val next = !_uiState.value.preferences.developerTraceNetworkMediaEnabled
+        viewModelScope.launch { preferencesDataSource.setDeveloperTraceNetworkMediaEnabled(next) }
+        coordinator.postMessage(if (next) "RomM, Scraper & Artwork Timing ON." else "RomM, Scraper & Artwork Timing OFF.")
+    }
+
+    fun toggleDeveloperTraceDualScreen() {
+        val next = !_uiState.value.preferences.developerTraceDualScreenEnabled
+        viewModelScope.launch { preferencesDataSource.setDeveloperTraceDualScreenEnabled(next) }
+        coordinator.postMessage(if (next) "Dual-Screen & Companion Logger ON." else "Dual-Screen & Companion Logger OFF.")
+    }
+
+    fun toggleDeveloperTraceVideo() {
+        val next = !_uiState.value.preferences.developerTraceVideoEnabled
+        viewModelScope.launch { preferencesDataSource.setDeveloperTraceVideoEnabled(next) }
+        coordinator.postMessage(if (next) "Video Preview Playback Tracer ON." else "Video Preview Playback Tracer OFF.")
+    }
+
+    fun toggleDeveloperOverlayHud() {
+        val next = !_uiState.value.preferences.developerOverlayHudEnabled
+        viewModelScope.launch { preferencesDataSource.setDeveloperOverlayHudEnabled(next) }
+        coordinator.postMessage(if (next) "Live Telemetry HUD Pill ON." else "Live Telemetry HUD Pill OFF.")
+    }
+
+    fun toggleDeveloperOverlayInputFocus() {
+        val next = !_uiState.value.preferences.developerOverlayInputFocusEnabled
+        viewModelScope.launch { preferencesDataSource.setDeveloperOverlayInputFocusEnabled(next) }
+        coordinator.postMessage(if (next) "Input & Focus Overlay ON." else "Input & Focus Overlay OFF.")
+    }
+
+    fun toggleDeveloperOverlayArtworkInfo() {
+        val next = !_uiState.value.preferences.developerOverlayArtworkInfoEnabled
+        viewModelScope.launch { preferencesDataSource.setDeveloperOverlayArtworkInfoEnabled(next) }
+        coordinator.postMessage(if (next) "Artwork Cache & Size Tags ON." else "Artwork Cache & Size Tags OFF.")
+    }
+
+    fun toggleDeveloperOverlayDisplayFocus() {
+        val next = !_uiState.value.preferences.developerOverlayDisplayFocusEnabled
+        viewModelScope.launch { preferencesDataSource.setDeveloperOverlayDisplayFocusEnabled(next) }
+        coordinator.postMessage(if (next) "Dual-Screen Display & Focus Pill ON." else "Dual-Screen Display & Focus Pill OFF.")
+    }
+
+    fun exportFullDiagnosticBundle() {
+        viewModelScope.launch {
+            val result = onExportFullDiagnosticBundle()
+            val path = result.getOrNull()
+            if (path != null) {
+                val msg = "Diagnostic bundle saved to $path."
+                _uiState.update { it.copy(developerLogStatus = msg) }
+                coordinator.postMessage(msg)
+                haptics.confirm()
+            } else {
+                val msg = result.exceptionOrNull()?.message ?: "Could not export diagnostic bundle."
+                _uiState.update { it.copy(developerLogStatus = msg) }
+                coordinator.postMessage(msg)
+                haptics.boundaryThud()
+            }
+        }
+    }
+
+    fun forceGcAndLeakCheck() {
+        viewModelScope.launch {
+            val msg = onForceGcAndLeakCheck()
+            _uiState.update { it.copy(developerLogStatus = msg) }
+            coordinator.postMessage(msg)
+            haptics.confirm()
+        }
+    }
+
+    fun simulateLowMemoryTrim() {
+        viewModelScope.launch {
+            val msg = onSimulateLowMemoryTrim()
+            _uiState.update { it.copy(developerLogStatus = msg) }
+            coordinator.postMessage(msg)
+            haptics.confirm()
+        }
+    }
+
+    fun clearCoilRamCacheAndDumpStats() {
+        viewModelScope.launch {
+            val msg = onClearCoilRamCacheAndDumpStats()
             _uiState.update { it.copy(developerLogStatus = msg) }
             coordinator.postMessage(msg)
             haptics.confirm()
@@ -3227,23 +3456,21 @@ class SettingsViewModel(
                 is UpdateFlowState.UpdateAvailable -> {
                     appUpdater.downloadUpdateApk(current.info.apkDownloadUrl)
                         .onSuccess { localPath ->
-                            appUpdater.triggerInstall(localPath)
-                                .onFailure {
-                                    if (appUpdater.flowState.value is UpdateFlowState.NeedsInstallPermission) {
-                                        _effects.tryEmit(SettingsUiEffect.OpenUnknownSourcesSettings)
-                                    }
-                                }
+                            triggerInstallWithFeedback(localPath, current.info.versionName)
+                        }
+                        .onFailure { err ->
+                            coordinator.postMessage(err.message ?: "Could not download the update APK.")
                         }
                 }
                 is UpdateFlowState.ReadyToInstall -> {
-                    appUpdater.triggerInstall(current.localApkPath)
+                    triggerInstallWithFeedback(current.localApkPath, current.versionName)
                 }
                 is UpdateFlowState.NeedsInstallPermission -> {
                     if (appUpdater.canRequestPackageInstalls()) {
-                        appUpdater.triggerInstall(current.localApkPath)
+                        triggerInstallWithFeedback(current.localApkPath, current.versionName)
                     } else {
                         _effects.tryEmit(SettingsUiEffect.OpenUnknownSourcesSettings)
-                        coordinator.postMessage("Enable 'Install unknown apps', then press A on Update again.")
+                        coordinator.postMessage("Enable 'Install unknown apps', then tap Install again.")
                     }
                 }
                 is UpdateFlowState.Downloading,
@@ -3264,6 +3491,21 @@ class SettingsViewModel(
                 }
             }
         }
+    }
+
+    private suspend fun triggerInstallWithFeedback(localPath: String, versionName: String) {
+        appUpdater.triggerInstall(localPath)
+            .onSuccess {
+                coordinator.postMessage("Opening Android installer for v$versionName...")
+            }
+            .onFailure { err ->
+                if (appUpdater.flowState.value is UpdateFlowState.NeedsInstallPermission) {
+                    _effects.tryEmit(SettingsUiEffect.OpenUnknownSourcesSettings)
+                    coordinator.postMessage("Enable 'Install unknown apps', then tap Install again.")
+                } else {
+                    coordinator.postMessage(err.message ?: "Could not start the Android installer.")
+                }
+            }
     }
 
     fun openWhatsNew() {
@@ -3464,16 +3706,44 @@ class SettingsViewModel(
                     else -> "Adjust vibration strength for navigation, button presses, and keyboard ($pct%)."
                 }
             }
-            SettingsRow.DEVELOPER_VIEW_LOGS -> {
-                val issueCount = state.developerLogs.size
-                val perf = state.performanceSnapshot.latest
-                val perfSummary = if (perf != null) {
-                    "RAM ${perf.totalPssMb.roundToInt()} MB • GPU ${perf.graphicsMemoryMb.roundToInt()} MB • CPU ${perf.cpuCoreUsagePercent.roundToInt()}%"
-                } else {
-                    "Sampling performance..."
-                }
-                "$issueCount issue(s) logged • $perfSummary. Stored in ${state.developerLogFolderDisplay}."
-            }
+            SettingsRow.TOP_BAR_DWELL_TIME ->
+                "How long the Top Page Visor waits on a focused page icon before switching automatically (${TopPageVisorLogic.formatDwellLabel(state.preferences.topBarDwellMs)}). Press A anytime to switch instantly."
+            SettingsRow.SHORTCUT_L3 ->
+                "Customize Left Stick Click (L3): ${state.preferences.shortcutL3Action.summary}"
+            SettingsRow.SHORTCUT_R3 ->
+                "Customize Right Stick Click (R3): ${state.preferences.shortcutR3Action.summary}"
+            SettingsRow.CONTROLLER_SHORTCUTS_GUIDE ->
+                "Interactive cheat sheet of all ArcDS controller buttons, Top Page Visor, App Drawer, Quick Settings, and your live L3/R3 bindings."
+            SettingsRow.DEVELOPER_VIEW_LOGS ->
+                "Opens your saved crash reports, sudden slowdown logs, and live speed/memory/battery stats so you can view, copy, or share what went wrong."
+            SettingsRow.DEV_SPIKE_PROFILER ->
+                "Watches closely for sudden lag, heavy processor or graphics spikes, overheating, fast battery drain, and memory that keeps climbing instead of clearing. Automatically pauses while you play games so emulators stay full speed."
+            SettingsRow.DEV_TRACE_INPUT ->
+                "Records every controller button press, thumbstick move, and menu highlight jump. Turn this on if a button stops responding or the highlight jumps to the wrong spot."
+            SettingsRow.DEV_TRACE_LAUNCH ->
+                "Writes down the exact launch message sent to an emulator, Android app, or app updater. Turn this on if a game fails to boot or an update refuses to open."
+            SettingsRow.DEV_TRACE_NETWORK_MEDIA ->
+                "Tracks how long server syncs, cover downloads, and box-art loading take, and flags huge images that waste memory. Turn this on if covers load slowly or RomM sync stalls."
+            SettingsRow.DEV_TRACE_DUAL_SCREEN ->
+                "Logs when the second screen connects, switches modes, or loses/steals focus from the top screen. Turn this on if Screen 2 goes blank or steals controller input."
+            SettingsRow.DEV_TRACE_VIDEO ->
+                "Watches the gameplay preview video on Screen 2—recording startup delay, buffering, errors, and when it falls back to a screenshot. Turn this on if preview videos freeze or won't play."
+            SettingsRow.DEV_OVERLAY_HUD ->
+                "Shows a tiny live status pill in the corner with frames per second, processor load, memory used, and battery power draw—flashing briefly whenever a spike gets logged."
+            SettingsRow.DEV_OVERLAY_INPUT_FOCUS ->
+                "Shows a small live tag with the last button you pressed, how fast the app reacted, and which screen item is currently highlighted."
+            SettingsRow.DEV_OVERLAY_ARTWORK_INFO ->
+                "Adds a tiny label on game covers showing where the image came from (fast memory, saved storage, or internet) and its pixel size—highlighting overly huge images."
+            SettingsRow.DEV_OVERLAY_DISPLAY_FOCUS ->
+                "Shows a small label on both the top and bottom screens telling you each screen's ID and which screen currently owns controller focus."
+            SettingsRow.DEV_EXPORT_FULL_BUNDLE ->
+                "Packages all your recent crashes, spike logs, speed stats, and active settings (with passwords and API keys hidden) into one ready-to-share text file in your logs folder."
+            SettingsRow.DEV_FORCE_GC_LEAK_CHECK ->
+                "Asks Android to immediately clean up unused memory and checks if anything is stuck refusing to clear—great for spotting slow memory leaks after browsing lots of consoles."
+            SettingsRow.DEV_SIMULATE_LOW_MEMORY ->
+                "Safely pretends your device is running low on memory so you can see how well the app trims cached artwork without crashing or freezing."
+            SettingsRow.DEV_CLEAR_COIL_RAM_CACHE ->
+                "Clears currently loaded cover images from temporary memory and logs how much space was freed, without deleting any downloaded cover files from storage."
         }
 
         val category = resolveRowCategory(row)
@@ -3520,7 +3790,10 @@ class SettingsViewModel(
         SettingsRow.INPUT_MODE,
         SettingsRow.BUTTON_GLYPH_STYLE,
         SettingsRow.SWAP_FACE_BUTTONS,
-        SettingsRow.HAPTICS_INTENSITY -> true
+        SettingsRow.HAPTICS_INTENSITY,
+        SettingsRow.TOP_BAR_DWELL_TIME,
+        SettingsRow.SHORTCUT_L3,
+        SettingsRow.SHORTCUT_R3 -> true
         SettingsRow.ROM_DOWNLOAD_TARGET -> !state.preferences.secondaryRomFolderUri.isNullOrBlank()
         else -> false
     }
@@ -3589,15 +3862,33 @@ class SettingsViewModel(
                 else -> "$pct%"
             }
         }
+        SettingsRow.TOP_BAR_DWELL_TIME -> TopPageVisorLogic.formatDwellLabel(state.preferences.topBarDwellMs)
+        SettingsRow.SHORTCUT_L3 -> state.preferences.shortcutL3Action.label
+        SettingsRow.SHORTCUT_R3 -> state.preferences.shortcutR3Action.label
+        SettingsRow.CONTROLLER_SHORTCUTS_GUIDE -> "View Guide"
         SettingsRow.DEVELOPER_VIEW_LOGS -> {
             val perfHealth = state.performanceSnapshot.latest?.health ?: PerformanceHealthStatus.OPTIMAL
             val count = state.developerLogs.size
             when {
                 perfHealth != PerformanceHealthStatus.OPTIMAL -> perfHealth.label
-                count > 0 -> "$count Issue${if (count == 1) "" else "s"}"
+                count > 0 -> "$count Logged"
                 else -> "Clean"
             }
         }
+        SettingsRow.DEV_SPIKE_PROFILER -> if (state.preferences.developerSpikeProfilerEnabled) "On" else "Off"
+        SettingsRow.DEV_TRACE_INPUT -> if (state.preferences.developerTraceInputEnabled) "On" else "Off"
+        SettingsRow.DEV_TRACE_LAUNCH -> if (state.preferences.developerTraceLaunchEnabled) "On" else "Off"
+        SettingsRow.DEV_TRACE_NETWORK_MEDIA -> if (state.preferences.developerTraceNetworkMediaEnabled) "On" else "Off"
+        SettingsRow.DEV_TRACE_DUAL_SCREEN -> if (state.preferences.developerTraceDualScreenEnabled) "On" else "Off"
+        SettingsRow.DEV_TRACE_VIDEO -> if (state.preferences.developerTraceVideoEnabled) "On" else "Off"
+        SettingsRow.DEV_OVERLAY_HUD -> if (state.preferences.developerOverlayHudEnabled) "On" else "Off"
+        SettingsRow.DEV_OVERLAY_INPUT_FOCUS -> if (state.preferences.developerOverlayInputFocusEnabled) "On" else "Off"
+        SettingsRow.DEV_OVERLAY_ARTWORK_INFO -> if (state.preferences.developerOverlayArtworkInfoEnabled) "On" else "Off"
+        SettingsRow.DEV_OVERLAY_DISPLAY_FOCUS -> if (state.preferences.developerOverlayDisplayFocusEnabled) "On" else "Off"
+        SettingsRow.DEV_EXPORT_FULL_BUNDLE -> "Export"
+        SettingsRow.DEV_FORCE_GC_LEAK_CHECK -> "Run Check"
+        SettingsRow.DEV_SIMULATE_LOW_MEMORY -> "Run Test"
+        SettingsRow.DEV_CLEAR_COIL_RAM_CACHE -> "Clear RAM"
     }
 
     private fun resolveRowControlHint(

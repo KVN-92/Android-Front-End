@@ -156,7 +156,7 @@ enum class ShizukuPowerFeature(
     ),
     SILENT_SELF_UPDATE(
         title = "Silent GitHub Self-Update Install",
-        subtitle = "Installs verified Console Front-End release updates hands-free with no Android installer popup."
+        subtitle = "Installs verified ArcDS release updates hands-free with no Android installer popup."
     ),
     DIRECT_WIFI_TOGGLE(
         title = "Direct Quick Panel Wi-Fi Toggle",

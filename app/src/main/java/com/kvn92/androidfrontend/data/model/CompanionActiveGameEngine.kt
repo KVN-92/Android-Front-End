@@ -13,10 +13,10 @@ enum class CompanionGameTab(val label: String) {
  * High-level display mode of Screen 2 (Bottom / Companion display).
  */
 enum class CompanionSurfaceMode {
-    /** Locked to Screen 1's active launcher page (Library, RomM, RA, Downloads, Settings, Apps). */
+    /** Locked to Screen 1's active launcher page (Library, RomM, RA, Downloads, Settings). */
     BROWSING_HUB,
-    /** Left Blade is open on Top; Screen 2 expands Quick Settings full-width. */
-    QUICK_SETTINGS_SPLIT,
+    /** Dedicated touch-only App Drawer presented on Screen 2 while browsing hubs on Screen 1. */
+    APP_DRAWER,
     /** Single-screen game is actively running on Top and launcher is in the background. */
     ACTIVE_GAME_COMPANION,
     /** Pure-black OLED sleep curtain during active single-screen gameplay (tap anywhere to wake). */
@@ -27,7 +27,7 @@ enum class CompanionSurfaceMode {
 
 /**
  * Pure-Kotlin state resolver governing how Screen 2 switches between locked launcher pages,
- * Quick Settings Split, Active-Game Companion View, OLED Sleep, and Dual-Screen Step-Aside.
+ * Dual-Screen touch App Drawer, Active-Game Companion View, OLED Sleep, and Dual-Screen Step-Aside.
  */
 object CompanionSurfaceModeResolver {
 
@@ -36,7 +36,7 @@ object CompanionSurfaceModeResolver {
 
     fun resolveMode(
         isLauncherInForeground: Boolean,
-        isQuickPanelOpen: Boolean,
+        isQuickPanelOpen: Boolean = false,
         hasActiveSession: Boolean,
         isAndroidAppSession: Boolean,
         consoleId: String?,
@@ -45,7 +45,8 @@ object CompanionSurfaceModeResolver {
         dimMode: CompanionGameDimMode,
         isManuallySleeping: Boolean,
         awakeOverrideForSession: Boolean,
-        autoSleepTimedOut: Boolean
+        autoSleepTimedOut: Boolean,
+        isAppDrawerOpen: Boolean = false
     ): CompanionSurfaceMode {
         // External app launched on Screen 2 or dual-screen emulator/system always steps aside.
         if (hasExternalAppOnCompanion) {
@@ -59,11 +60,12 @@ object CompanionSurfaceModeResolver {
             return CompanionSurfaceMode.STEP_ASIDE
         }
 
-        // Pressing Home while a game stays alive in the background immediately re-locks Screen 2
-        // to the launcher's current page (or Quick Settings Split when Left Blade is open).
+        // In foreground launcher browsing:
+        // - Top Page Visor and Right-Side Quick Settings live exclusively on Screen 1 (Screen 2 stays clear).
+        // - SELECT opens the touch-only App Drawer on Screen 2 while browsing hubs.
         if (isLauncherInForeground) {
-            return if (isQuickPanelOpen) {
-                CompanionSurfaceMode.QUICK_SETTINGS_SPLIT
+            return if (isAppDrawerOpen) {
+                CompanionSurfaceMode.APP_DRAWER
             } else {
                 CompanionSurfaceMode.BROWSING_HUB
             }

@@ -2,6 +2,7 @@ package com.kvn92.androidfrontend.core.di
 
 import android.content.ComponentCallbacks2
 import android.content.Context
+import android.os.SystemClock
 import coil.imageLoader
 import com.kvn92.androidfrontend.BuildConfig
 import com.kvn92.androidfrontend.core.audio.AmbientBgmController
@@ -19,6 +20,7 @@ import com.kvn92.androidfrontend.core.system.AndroidSystemBridge
 import com.kvn92.androidfrontend.core.system.AppStorageManager
 import com.kvn92.androidfrontend.core.system.ChangelogParser
 import com.kvn92.androidfrontend.core.system.DeveloperLogRecorder
+import com.kvn92.androidfrontend.core.system.DeveloperTelemetryHub
 import com.kvn92.androidfrontend.core.system.EmulatorLauncher
 import com.kvn92.androidfrontend.core.system.EmulatorPresetCatalog
 import com.kvn92.androidfrontend.core.system.GuideDocumentLoader
@@ -98,27 +100,77 @@ class AppContainer(context: Context) {
     val database = LauncherDatabase.create(appContext)
     val preferencesDataSource = LauncherPreferencesDataSource(appContext)
 
-    val httpClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .build()
-
     val consoleCatalog = BuiltInConsoleCatalog()
     val resumeRefreshGate = ResumeRefreshGate()
     val appStorageManager = AppStorageManager(appContext, consoleCatalog)
-    val developerLogRecorder = DeveloperLogRecorder(
+    val developerLogRecorder: DeveloperLogRecorder = DeveloperLogRecorder(
         context = appContext,
         storageManager = appStorageManager,
         contextSummaryProvider = {
-            runCatching { "hub=${sessionCoordinator.activeHub.value.name}" }.getOrDefault("")
+            runCatching {
+                val live = developerTelemetryHub.currentContextSummary()
+                if (live.isNotBlank()) live else "hub=${sessionCoordinator.activeHub.value.name}"
+            }.getOrDefault("")
         }
     ).also { logRecorderForScope = it }
+    val developerTelemetryHub: DeveloperTelemetryHub = DeveloperTelemetryHub(developerLogRecorder)
+
+    val httpClient: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .addInterceptor { chain ->
+            val request = chain.request()
+            if (!developerTelemetryHub.traceNetworkMediaEnabled && !developerTelemetryHub.spikeProfilerEnabled) {
+                return@addInterceptor chain.proceed(request)
+            }
+            val startMs = SystemClock.elapsedRealtime()
+            val host = request.url.host.lowercase()
+            val subsystem = when {
+                host.contains("github") -> "GitHub"
+                host.contains("retroachievements") -> "RetroAchievements"
+                host.contains("screenscraper") -> "ScreenScraper"
+                host.contains("steamgriddb") -> "SteamGridDB"
+                host.contains("thegamesdb") -> "TheGamesDB"
+                else -> "RomM/HTTP"
+            }
+            val endpoint = "${request.url.host}${request.url.encodedPath}"
+            try {
+                val response = chain.proceed(request)
+                val elapsed = (SystemClock.elapsedRealtime() - startMs).coerceAtLeast(0L)
+                developerTelemetryHub.traceNetworkCall(
+                    subsystem = subsystem,
+                    method = request.method,
+                    endpoint = endpoint,
+                    httpCode = response.code,
+                    durationMs = elapsed,
+                    responseBytes = response.body?.contentLength() ?: -1L
+                )
+                response
+            } catch (t: Throwable) {
+                val elapsed = (SystemClock.elapsedRealtime() - startMs).coerceAtLeast(0L)
+                developerTelemetryHub.traceNetworkCall(
+                    subsystem = subsystem,
+                    method = request.method,
+                    endpoint = endpoint,
+                    httpCode = -1,
+                    durationMs = elapsed,
+                    errorDetail = "${t.javaClass.simpleName}: ${t.message}"
+                )
+                throw t
+            }
+        }
+        .build()
+
     val performanceTelemetryRecorder = PerformanceTelemetryRecorder(
         context = appContext,
         storageManager = appStorageManager,
         developerLogRecorder = developerLogRecorder,
+        telemetryHub = developerTelemetryHub,
         contextSummaryProvider = {
-            runCatching { "hub=${sessionCoordinator.activeHub.value.name}" }.getOrDefault("")
+            runCatching {
+                val live = developerTelemetryHub.currentContextSummary()
+                if (live.isNotBlank()) live else "hub=${sessionCoordinator.activeHub.value.name}"
+            }.getOrDefault("")
         },
         coilCacheStatsProvider = {
             val mc = appContext.imageLoader.memoryCache
@@ -139,7 +191,7 @@ class AppContainer(context: Context) {
         romHashCalculator = romHashCalculator,
         onRomHashComputed = { gameId, md5 -> database.gameDao().setRomMd5Hash(gameId, md5) }
     )
-    val dualScreenEngine = DualScreenEngine(appContext)
+    val dualScreenEngine = DualScreenEngine(appContext, telemetryHub = developerTelemetryHub)
     val shizukuController: ShizukuController = ShizukuController(
         context = appContext,
         preferencesDataSource = preferencesDataSource,
@@ -152,7 +204,8 @@ class AppContainer(context: Context) {
         preferencesDataSource = preferencesDataSource,
         appStorageManager = appStorageManager,
         targetDisplayIdProvider = { dualScreenEngine.resolvePrimaryTopDisplayId() },
-        shizukuController = shizukuController
+        shizukuController = shizukuController,
+        telemetryHub = developerTelemetryHub
     )
     val rommClient = HttpRommClient(
         context = appContext,
@@ -213,7 +266,8 @@ class AppContainer(context: Context) {
     val controllerPresenceMonitor = ControllerPresenceMonitor(appContext, appScope)
     val systemBridge: AndroidSystemBridge = AndroidSystemBridge(
         context = appContext,
-        shizukuController = shizukuController
+        shizukuController = shizukuController,
+        telemetryHub = developerTelemetryHub
     )
     val guideDocumentLoader = GuideDocumentLoader(appContext, appStorageManager, preferencesDataSource)
     val videoSnapResolver = VideoSnapResolver(appContext, appStorageManager, preferencesDataSource)
@@ -238,7 +292,8 @@ class AppContainer(context: Context) {
         shizukuController = shizukuController,
         preferencesDataSource = preferencesDataSource,
         externalAppOnSecondaryProvider = { dualScreenEngine.state.value.externalAppOnSecondaryPackage },
-        secondaryDisplayIdProvider = { dualScreenEngine.state.value.secondaryDisplayId }
+        secondaryDisplayIdProvider = { dualScreenEngine.state.value.secondaryDisplayId },
+        telemetryHub = developerTelemetryHub
     )
     val playSessionTracker = PlaySessionTracker(
         gameDao = database.gameDao(),
@@ -264,7 +319,7 @@ class AppContainer(context: Context) {
         onBack = haptics::back,
         onBoundary = haptics::boundaryThud,
         readClipboardText = systemBridge::readClipboardText,
-        writeClipboardText = { text -> systemBridge.copyToClipboard("Console Front-End", text) },
+        writeClipboardText = { text -> systemBridge.copyToClipboard("ArcDS", text) },
         onClipboardHistoryChanged = { items ->
             val encoded = com.kvn92.androidfrontend.viewmodel.KeyboardClipboardStore.encode(items)
             appScope.launch { preferencesDataSource.setKeyboardClipboardJson(encoded) }
@@ -442,6 +497,7 @@ class AppContainer(context: Context) {
 
     fun onLauncherResumed() {
         ambientBgmController.setLauncherResumed(true)
+        performanceTelemetryRecorder.setGameplaySessionActive(false)
         performanceTelemetryRecorder.setForegroundActive(true)
         controllerPresenceMonitor.refreshNow()
         shizukuController.onLauncherResumed(dualScreenEngine.state.value.externalAppOnSecondaryPackage)
@@ -474,6 +530,71 @@ class AppContainer(context: Context) {
         if (aggressive) {
             runCatching { systemBridge.trimCaches() }
         }
+    }
+
+    suspend fun exportFullDiagnosticBundle(): Result<String> {
+        val prefs = preferencesDataSource.preferencesFlow.first()
+        performanceTelemetryRecorder.captureImmediateSample()
+        val perf = performanceTelemetryRecorder.snapshot.value
+        val prefsSummary = com.kvn92.androidfrontend.data.model.DeveloperLogSanitizer.redact(
+            "screenMode=${prefs.screenModePreference} theme=${prefs.themePack} " +
+                "batterySaver=${prefs.batterySaverMode} reduceMotion=${prefs.reduceMotion} " +
+                "rommConfigured=${prefs.rommBaseUrl.isNotBlank()} raConfigured=${prefs.raUsername.isNotBlank()} " +
+                "dualScreenMode=${dualScreenEngine.state.value.activeMode}"
+        )
+        return developerLogRecorder.exportFullDiagnosticBundle(
+            activeFlagsSummary = developerTelemetryHub.activeFlagsSummary(),
+            preferencesSummary = prefsSummary,
+            breadcrumbs = developerTelemetryHub.snapshotBreadcrumbs(24),
+            performanceSnapshot = perf
+        )
+    }
+
+    suspend fun runForceGcAndLeakCheck(): String =
+        performanceTelemetryRecorder.runForceGcAndLeakCheck()
+
+    suspend fun simulateLowMemoryTrim(): String = withContext(Dispatchers.Default) {
+        val before = performanceTelemetryRecorder.captureImmediateSample()
+        val beforeMem = appContext.imageLoader.memoryCache?.size ?: 0
+        withContext(Dispatchers.Main.immediate) {
+            onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
+            performanceTelemetryRecorder.recordTrimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
+        }
+        delay(120L)
+        val after = performanceTelemetryRecorder.captureImmediateSample()
+        val afterMem = appContext.imageLoader.memoryCache?.size ?: 0
+        val freedPss = (before.totalPssMb - after.totalPssMb).coerceAtLeast(0f)
+        val summary = "STRESS_TRIM_LOW pss=${before.totalPssMb.toInt()}->${after.totalPssMb.toInt()}MB coilRam=${beforeMem / 1024}->${afterMem / 1024}KB"
+        val details = buildString {
+            appendLine("trimLevel=TRIM_MEMORY_RUNNING_LOW(${ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW})")
+            appendLine("before.pssMb=${before.totalPssMb} after.pssMb=${after.totalPssMb} deltaFreedMb=$freedPss")
+            appendLine("before.javaHeapMb=${before.javaHeapUsedMb} after.javaHeapMb=${after.javaHeapUsedMb}")
+            appendLine("before.coilMemBytes=$beforeMem after.coilMemBytes=$afterMem")
+            appendLine("context=${developerTelemetryHub.currentContextSummary()}")
+        }.trimEnd()
+        developerLogRecorder.recordInfo("StressTest", summary, details)
+        "Low-memory test ran: RAM ${before.totalPssMb.toInt()} -> ${after.totalPssMb.toInt()} MB."
+    }
+
+    @OptIn(coil.annotation.ExperimentalCoilApi::class)
+    suspend fun clearCoilRamCacheAndDumpStats(): String = withContext(Dispatchers.Default) {
+        val mc = appContext.imageLoader.memoryCache
+        val dc = appContext.imageLoader.diskCache
+        val beforeMemBytes = mc?.size?.toLong() ?: 0L
+        val maxMemBytes = mc?.maxSize?.toLong() ?: 0L
+        val diskBytes = runCatching { dc?.size ?: 0L }.getOrDefault(0L)
+        val diskMaxBytes = runCatching { dc?.maxSize ?: 0L }.getOrDefault(0L)
+        mc?.clear()
+        val afterMemBytes = mc?.size?.toLong() ?: 0L
+        val freedMb = (beforeMemBytes - afterMemBytes).coerceAtLeast(0L) / (1024f * 1024f)
+        val summary = "COIL_RAM_CLEAR freed=${String.format(java.util.Locale.US, "%.1f", freedMb)}MB mem=${beforeMemBytes / 1024}KB->${afterMemBytes / 1024}KB disk=${diskBytes / (1024 * 1024)}MB"
+        val details = buildString {
+            appendLine("coil.memoryCache.beforeBytes=$beforeMemBytes maxBytes=$maxMemBytes afterBytes=$afterMemBytes")
+            appendLine("coil.diskCache.usedBytes=$diskBytes maxBytes=$diskMaxBytes (untouched)")
+            appendLine("context=${developerTelemetryHub.currentContextSummary()}")
+        }.trimEnd()
+        developerLogRecorder.recordInfo("StressTest", summary, details)
+        "Cleared ${String.format(java.util.Locale.US, "%.1f", freedMb)} MB of in-memory artwork (disk cache untouched)."
     }
 
     fun onStorageAccessRefreshed(force: Boolean = false) {
@@ -553,10 +674,27 @@ class AppContainer(context: Context) {
     }
 
     init {
+        developerLogRecorder.setBreadcrumbsProvider { developerTelemetryHub.snapshotBreadcrumbs(12) }
+        developerLogRecorder.importHistoricalProcessExitReasons()
+
         appScope.launch(Dispatchers.IO) {
             runCatching { appStorageManager.ensureAppFoldersCreated() }
         }
         romDownloadQueueManager.initialize()
+
+        appScope.launch {
+            combine(
+                sessionCoordinator.activeHub,
+                sessionCoordinator.focusedPreview
+            ) { hub, preview ->
+                hub.name to (preview?.title ?: "")
+            }.distinctUntilChanged().collect { (hubName, title) ->
+                developerTelemetryHub.updateLiveContext(
+                    screenSummary = "hub=$hubName",
+                    focusSummary = if (title.isNotBlank()) "focus=${title.take(48)}" else ""
+                )
+            }
+        }
 
         appScope.launch {
             consoleKeyboardController.state
@@ -575,6 +713,11 @@ class AppContainer(context: Context) {
                 haptics.enabled = prefs.hapticsEnabled
                 haptics.intensity = prefs.hapticsIntensity
                 inputRouter.swapFaceButtons = prefs.swapFaceButtons
+                sessionCoordinator.updateNavigationPreferences(
+                    topBarDwellMs = prefs.topBarDwellMs,
+                    l3Action = prefs.shortcutL3Action,
+                    r3Action = prefs.shortcutR3Action
+                )
                 controllerPresenceMonitor.updatePreference(prefs.inputModePreference)
                 consoleKeyboardController.setDualThumbMode(prefs.keyboardDualThumbMode)
                 consoleKeyboardController.syncStoredClipboardJson(prefs.keyboardClipboardJson)
@@ -582,6 +725,27 @@ class AppContainer(context: Context) {
                 artworkDiskCache.setCustomArtworkFolderUri(prefs.artworkFolderUri)
                 gridThumbnailCache.setBatterySaverMode(prefs.batterySaverMode)
                 performanceTelemetryRecorder.setBatterySaverMode(prefs.batterySaverMode)
+                developerTelemetryHub.applyPreferences(prefs)
+                performanceTelemetryRecorder.setSpikeProfilerEnabled(prefs.developerSpikeProfilerEnabled)
+                inputRouter.onInputTrace = if (
+                    prefs.developerTraceInputEnabled ||
+                    prefs.developerOverlayInputFocusEnabled ||
+                    prefs.developerSpikeProfilerEnabled
+                ) {
+                    { keyLabel, action, latencyMs ->
+                        val hubName = sessionCoordinator.activeHub.value.name
+                        val focusTitle = sessionCoordinator.focusedPreview.value?.title.orEmpty()
+                        developerTelemetryHub.recordInputEvent(
+                            keyLabel = keyLabel,
+                            action = action,
+                            dispatchLatencyMs = latencyMs,
+                            hub = hubName,
+                            focusTarget = focusTitle
+                        )
+                    }
+                } else {
+                    null
+                }
                 if (prefs.batterySaverMode && !lastBatterySaver) {
                     trimMemoryForBackgroundOrEmulator(aggressive = false)
                 }
@@ -615,7 +779,9 @@ class AppContainer(context: Context) {
 
         appScope.launch {
             playSessionTracker.activeSession.collect { session ->
-                ambientBgmController.setPlaySessionActive(session != null)
+                val isPlaying = session != null
+                ambientBgmController.setPlaySessionActive(isPlaying)
+                performanceTelemetryRecorder.setGameplaySessionActive(isPlaying)
             }
         }
 
@@ -642,6 +808,8 @@ class AppContainer(context: Context) {
         appScope.launch {
             sessionCoordinator.launchIgnition.collect { ignition ->
                 if (ignition != null) {
+                    performanceTelemetryRecorder.setGameplaySessionActive(true)
+                    developerTelemetryHub.recordBreadcrumb("LAUNCH", "ignition=${ignition.title}")
                     ambientBgmController.fadeOutAndPause(durationMs = 320L)
                     trimMemoryForBackgroundOrEmulator(aggressive = false)
                 }
@@ -663,6 +831,12 @@ class AppContainer(context: Context) {
                     preferencesDataSource.setPermissionsSetupCompleted(true)
                 }
             }
+        }
+
+        sessionCoordinator.setCanOpenCompanionAppDrawer {
+            val mode = companionViewModel.uiState.value.surfaceMode
+            mode == com.kvn92.androidfrontend.data.model.CompanionSurfaceMode.BROWSING_HUB ||
+                mode == com.kvn92.androidfrontend.data.model.CompanionSurfaceMode.APP_DRAWER
         }
 
         appScope.launch {

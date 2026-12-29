@@ -153,9 +153,11 @@ class CompanionActivity : ComponentActivity() {
         super.onResume()
         ImmersiveModeController.reapplySystemBarsIfNeeded(window, true)
         container.dualScreenEngine.onCompanionActivityResumed(resolveCurrentDisplayId())
+        container.appUpdater.setSecondaryActivityStarter { intent, options -> startActivity(intent, options) }
     }
 
     override fun onPause() {
+        container.appUpdater.setSecondaryActivityStarter(null)
         container.dualScreenEngine.onCompanionActivityPaused(resolveCurrentDisplayId())
         super.onPause()
     }
@@ -167,12 +169,19 @@ class CompanionActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        container.developerTelemetryHub.updateDualScreenDebugState(
+            event = if (hasFocus) "COMPANION_FOCUS_GAINED" else "COMPANION_FOCUS_LOST",
+            companionDisplayId = resolveCurrentDisplayId(),
+            companionHasFocus = hasFocus,
+            activeModeName = container.dualScreenEngine.state.value.activeMode.name
+        )
         if (hasFocus) {
             ImmersiveModeController.reapplySystemBarsIfNeeded(window, true)
         }
     }
 
     override fun onDestroy() {
+        container.developerTelemetryHub.watchForLeak(this, "CompanionActivity")
         container.dualScreenEngine.onCompanionActivityStopped(resolveCurrentDisplayId())
         container.inputRouter.cancelAxisRepeat()
         super.onDestroy()

@@ -31,7 +31,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CollectionsBookmark
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -66,6 +69,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.size.Precision
 import com.kvn92.androidfrontend.data.model.BuiltInLibraryFolderKind
+import com.kvn92.androidfrontend.data.model.ConsoleLogoVariant
 import com.kvn92.androidfrontend.data.model.FocusedItemPreview
 import com.kvn92.androidfrontend.data.model.GameItem
 import com.kvn92.androidfrontend.data.model.LibraryDeckItem
@@ -75,6 +79,7 @@ import com.kvn92.androidfrontend.ui.theme.CollectorHudMonoFontFamily
 import com.kvn92.androidfrontend.ui.theme.ConsolePlatformPalette
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
 import com.kvn92.androidfrontend.ui.theme.LocalConsoleLogoVariant
+import kotlin.math.sqrt
 
 /**
  * Immutable showcase model shared between Single Screen Mode (Right 45% Vertically Centered Pane)
@@ -257,14 +262,110 @@ data class ConsoleDetailsCardData(
 }
 
 /**
+ * Pure-Kotlin unified optical sizing & layout constants for the Console Details Pane
+ * (Single-Screen right 41% showcase and Dual-Screen Screen 2 showcase).
+ * Ensures all 55 console logos, built-in folders (All Games / Favourites / Recent), and
+ * custom Collections share one cohesive, slightly smaller visual band while promoting
+ * Manufacturer • Release Year • Game Totals for instant legibility.
+ */
+object DetailsLogoSizing {
+    const val SINGLE_SCREEN_CAROUSEL_WEIGHT: Float = 0.59f
+    const val SINGLE_SCREEN_DETAILS_WEIGHT: Float = 0.41f
+    const val PORTRAIT_CAROUSEL_WEIGHT: Float = 0.60f
+    const val PORTRAIT_DETAILS_WEIGHT: Float = 0.40f
+
+    const val SINGLE_SCREEN_SLOT_HEIGHT_DP: Float = 50f
+    const val SINGLE_SCREEN_COMPACT_SLOT_HEIGHT_DP: Float = 42f
+    const val FULL_SCREEN_SLOT_HEIGHT_DP: Float = 60f
+    const val FULL_SCREEN_COMPACT_SLOT_HEIGHT_DP: Float = 48f
+
+    const val SINGLE_SCREEN_DETAILS_MAX_WIDTH_DP: Float = 360f
+    const val FULL_SCREEN_DETAILS_MAX_WIDTH_DP: Float = 440f
+
+    const val SINGLE_SCREEN_META_FONT_SP: Float = 16f
+    const val SINGLE_SCREEN_COMPACT_META_FONT_SP: Float = 14.5f
+    const val FULL_SCREEN_META_FONT_SP: Float = 17.5f
+    const val FULL_SCREEN_COMPACT_META_FONT_SP: Float = 15.5f
+
+    const val SINGLE_SCREEN_SYNOPSIS_FONT_SP: Float = 12.5f
+    const val SINGLE_SCREEN_COMPACT_SYNOPSIS_FONT_SP: Float = 11.5f
+    const val FULL_SCREEN_SYNOPSIS_FONT_SP: Float = 13f
+    const val FULL_SCREEN_COMPACT_SYNOPSIS_FONT_SP: Float = 12f
+
+    const val SINGLE_SCREEN_COLLECTION_ICON_DP: Float = 25f
+    const val SINGLE_SCREEN_COMPACT_COLLECTION_ICON_DP: Float = 21f
+    const val FULL_SCREEN_COLLECTION_ICON_DP: Float = 30f
+    const val FULL_SCREEN_COMPACT_COLLECTION_ICON_DP: Float = 25f
+
+    const val SINGLE_SCREEN_COLLECTION_FONT_SP: Float = 22f
+    const val SINGLE_SCREEN_COMPACT_COLLECTION_FONT_SP: Float = 18f
+    const val FULL_SCREEN_COLLECTION_FONT_SP: Float = 27f
+    const val FULL_SCREEN_COMPACT_COLLECTION_FONT_SP: Float = 22f
+
+    /**
+     * Computes a unified `(widthDp, heightDp)` optical logo box shared identically by
+     * console brand wordmarks AND built-in folder wordmarks (`ALL GAMES`, `FAVOURITES`, `RECENT`).
+     */
+    fun computeBoxDp(
+        aspectRatio: Float,
+        isFullScreenShowcase: Boolean,
+        isCompactHeight: Boolean
+    ): Pair<Float, Float> {
+        val safeAr = aspectRatio.coerceIn(0.8f, 12f)
+        val targetArea: Float
+        val minH: Float
+        val maxH: Float
+        val maxW: Float
+        when {
+            isFullScreenShowcase && isCompactHeight -> {
+                targetArea = 5600f
+                minH = 30f
+                maxH = 42f
+                maxW = 236f
+            }
+            isFullScreenShowcase -> {
+                targetArea = 8200f
+                minH = 36f
+                maxH = 52f
+                maxW = 280f
+            }
+            isCompactHeight -> {
+                targetArea = 4000f
+                minH = 26f
+                maxH = 36f
+                maxW = 194f
+            }
+            else -> {
+                targetArea = 5600f
+                minH = 30f
+                maxH = 44f
+                maxW = 228f
+            }
+        }
+        var h = sqrt(targetArea / safeAr).coerceIn(minH, maxH)
+        var w = h * safeAr
+        if (w > maxW) {
+            w = maxW
+            h = (w / safeAr).coerceAtLeast(minH * 0.82f)
+        }
+        return w to h
+    }
+
+    fun slotHeightDp(isFullScreenShowcase: Boolean, isCompactHeight: Boolean): Float = when {
+        isFullScreenShowcase && isCompactHeight -> FULL_SCREEN_COMPACT_SLOT_HEIGHT_DP
+        isFullScreenShowcase -> FULL_SCREEN_SLOT_HEIGHT_DP
+        isCompactHeight -> SINGLE_SCREEN_COMPACT_SLOT_HEIGHT_DP
+        else -> SINGLE_SCREEN_SLOT_HEIGHT_DP
+    }
+}
+
+/**
  * Frameless OLED Console Details showcase (zero outer box or border):
- * - +25% larger Console Logo supporting Colored / White / Black variants with an automatic radial
- *   OLED contrast halo behind dark-ink Colored or matte-Black wordmarks.
- * - Single Screen Mode (`isFullScreenShowcase = false`, `showRecentPlays = false`): vertically
- *   centered right-pane stack aligned eye-to-eye with the oversized 1.18x hero slab.
- * - Dual Screen Screen 2 (`isFullScreenShowcase = true`): full-screen centered console showcase
- *   with contextual stats line, centered `max 560.dp` readable synopsis column, and compact
- *   tappable Recent Plays shelf below when available.
+ * - Unified compact optical logo scale across all 55 consoles, built-in folders (All Games /
+ *   Favourites / Recent), and custom Collections (matching icon + uppercase name lockup).
+ * - Larger, scannable `Manufacturer • Release Year • Game Totals` metadata line (`16sp / 17.5sp`).
+ * - Sleeker overall details column (`360.dp` Single Screen / `440.dp` Screen 2) keeping the
+ *   7-card jewel-tone console carousel front and center.
  */
 @Composable
 fun ConsoleDetailsCard(
@@ -284,16 +385,16 @@ fun ConsoleDetailsCard(
     ) {
         val isCompactHeight = maxHeight < 340.dp
         val horizontalPadding = when {
-            isFullScreenShowcase && isCompactHeight -> 18.dp
-            isFullScreenShowcase -> 28.dp
-            isCompactHeight -> 10.dp
-            else -> 18.dp
+            isFullScreenShowcase && isCompactHeight -> 16.dp
+            isFullScreenShowcase -> 24.dp
+            isCompactHeight -> 8.dp
+            else -> 12.dp
         }
         val verticalPadding = when {
-            isFullScreenShowcase && isCompactHeight -> 10.dp
-            isFullScreenShowcase -> 18.dp
-            isCompactHeight -> 8.dp
-            else -> 16.dp
+            isFullScreenShowcase && isCompactHeight -> 8.dp
+            isFullScreenShowcase -> 14.dp
+            isCompactHeight -> 6.dp
+            else -> 12.dp
         }
         val showRecentShelf = showRecentPlays &&
             recentGames.isNotEmpty() &&
@@ -323,6 +424,7 @@ fun ConsoleDetailsCard(
             }
             val bundledLogoRes = bundledConsoleLogoRes ?: bundledFolderLogoRes
             val isFolderWordmark = bundledConsoleLogoRes == null && bundledFolderLogoRes != null
+            val isCustomCollectionFolder = active.folderArtKey == "folder_collection" && bundledLogoRes == null
             val customLogoUrl = active.logoUrl?.takeIf { url ->
                 url.isNotBlank() && (
                     bundledLogoRes == null ||
@@ -338,39 +440,22 @@ fun ConsoleDetailsCard(
                 target?.let {
                     ImageRequest.Builder(context)
                         .data(it)
-                        .size(900, 320)
+                        .size(720, 260)
                         .precision(Precision.INEXACT)
                         .crossfade(false)
                         .build()
                 }
             }
 
-            // +25% generous boost over previous sizing on both Single Screen and Screen 2
-            val defaultAr = if (isFolderWordmark) 7.5f else 4.0f
-            val (rawW, rawH) = CoverFlowLogoSizing.computeBoxDp(
+            // Unified slightly smaller optical logo box shared identically by consoles and folders
+            val defaultAr = if (isFolderWordmark) 7.0f else 3.8f
+            val (boxW, boxH) = DetailsLogoSizing.computeBoxDp(
                 aspectRatio = loadedAspectRatio ?: defaultAr,
-                isFolderWordmark = isFolderWordmark
+                isFullScreenShowcase = isFullScreenShowcase,
+                isCompactHeight = isCompactHeight
             )
-            val logoScale = when {
-                isFullScreenShowcase && isCompactHeight -> 1.36f
-                isFullScreenShowcase -> 1.72f
-                isCompactHeight -> 1.20f
-                else -> 1.53f
-            }
-            val maxLogoWidthF = when {
-                isFullScreenShowcase && isCompactHeight -> 340f
-                isFullScreenShowcase -> 420f
-                isCompactHeight -> 310f
-                else -> 380f
-            }
-            val maxLogoHeightF = when {
-                isFullScreenShowcase && isCompactHeight -> 78f
-                isFullScreenShowcase -> 98f
-                isCompactHeight -> 70f
-                else -> 90f
-            }
-            val logoWidth: Dp = (rawW * logoScale).coerceAtMost(maxLogoWidthF).dp
-            val logoHeight: Dp = (rawH * logoScale).coerceIn(34f, maxLogoHeightF).dp
+            val logoWidth: Dp = boxW.dp
+            val logoHeight: Dp = boxH.dp
 
             val logoColorFilter: ColorFilter? = remember(
                 logoVariant,
@@ -396,23 +481,28 @@ fun ConsoleDetailsCard(
                 buildAnnotatedString {
                     leadingParts.forEachIndexed { idx, part ->
                         if (idx > 0) {
-                            withStyle(SpanStyle(color = LauncherColors.TextMuted.copy(alpha = 0.72f))) {
+                            withStyle(SpanStyle(color = LauncherColors.TextMuted.copy(alpha = 0.78f))) {
                                 append("  •  ")
                             }
                         }
-                        withStyle(SpanStyle(color = LauncherColors.TextSecondary.copy(alpha = 0.94f))) {
+                        withStyle(
+                            SpanStyle(
+                                color = LauncherColors.TextPrimary.copy(alpha = 0.94f),
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        ) {
                             append(part)
                         }
                     }
                     if (leadingParts.isNotEmpty()) {
-                        withStyle(SpanStyle(color = LauncherColors.TextMuted.copy(alpha = 0.72f))) {
+                        withStyle(SpanStyle(color = LauncherColors.TextMuted.copy(alpha = 0.78f))) {
                             append("  •  ")
                         }
                     }
                     withStyle(
                         SpanStyle(
                             color = active.accent,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.ExtraBold
                         )
                     ) {
                         append(active.gameCountLabel)
@@ -423,15 +513,15 @@ fun ConsoleDetailsCard(
             val accentDividerBrush = remember(active.accent) {
                 Brush.horizontalGradient(
                     0.0f to Color.Transparent,
-                    0.25f to Color.White.copy(alpha = 0.14f),
-                    0.50f to active.accent.copy(alpha = 0.46f),
-                    0.75f to Color.White.copy(alpha = 0.14f),
+                    0.22f to Color.White.copy(alpha = 0.14f),
+                    0.50f to active.accent.copy(alpha = 0.50f),
+                    0.78f to Color.White.copy(alpha = 0.14f),
                     1.0f to Color.Transparent
                 )
             }
 
             if (!isFullScreenShowcase) {
-                // Single Screen Mode: Pure vertically centered metadata block in the right 45% pane
+                // Single Screen Mode: Sleeker centered metadata block in the right 41% pane
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -440,11 +530,11 @@ fun ConsoleDetailsCard(
                 ) {
                     Column(
                         modifier = Modifier
-                            .widthIn(max = 520.dp)
+                            .widthIn(max = DetailsLogoSizing.SINGLE_SCREEN_DETAILS_MAX_WIDTH_DP.dp)
                             .fillMaxWidth()
                             .verticalScroll(rememberScrollState()),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 8.dp else 11.dp)
+                        verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 6.dp else 8.dp)
                     ) {
                         ConsoleLogoOrTitleHeader(
                             active = active,
@@ -452,6 +542,8 @@ fun ConsoleDetailsCard(
                             logoWidth = logoWidth,
                             logoHeight = logoHeight,
                             logoColorFilter = logoColorFilter,
+                            logoVariant = logoVariant,
+                            isCustomCollectionFolder = isCustomCollectionFolder,
                             isCompactHeight = isCompactHeight,
                             isFullScreenShowcase = false,
                             onAspectRatioLoaded = { loadedAspectRatio = it }
@@ -459,12 +551,16 @@ fun ConsoleDetailsCard(
 
                         Text(
                             text = metadataAnnotated,
-                            style = MaterialTheme.typography.labelLarge.copy(
+                            style = MaterialTheme.typography.titleSmall.copy(
                                 fontFamily = CollectorHudMonoFontFamily,
-                                fontSize = if (isCompactHeight) 12.sp else 13.sp,
-                                lineHeight = 18.sp,
-                                fontWeight = FontWeight.Medium,
-                                letterSpacing = 0.4.sp,
+                                fontSize = if (isCompactHeight) {
+                                    DetailsLogoSizing.SINGLE_SCREEN_COMPACT_META_FONT_SP.sp
+                                } else {
+                                    DetailsLogoSizing.SINGLE_SCREEN_META_FONT_SP.sp
+                                },
+                                lineHeight = if (isCompactHeight) 20.sp else 22.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 0.35.sp,
                                 fontFeatureSettings = "tnum"
                             ),
                             textAlign = TextAlign.Center,
@@ -477,24 +573,28 @@ fun ConsoleDetailsCard(
 
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth(0.72f)
+                                .fillMaxWidth(0.68f)
                                 .height(1.dp)
                                 .background(accentDividerBrush)
                         )
 
                         Box(
                             modifier = Modifier
-                                .widthIn(max = 420.dp)
+                                .widthIn(max = DetailsLogoSizing.SINGLE_SCREEN_DETAILS_MAX_WIDTH_DP.dp)
                                 .fillMaxWidth(),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = active.synopsis,
                                 style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontSize = if (isCompactHeight) 12.5.sp else 13.5.sp,
-                                    lineHeight = if (isCompactHeight) 18.sp else 20.sp
+                                    fontSize = if (isCompactHeight) {
+                                        DetailsLogoSizing.SINGLE_SCREEN_COMPACT_SYNOPSIS_FONT_SP.sp
+                                    } else {
+                                        DetailsLogoSizing.SINGLE_SCREEN_SYNOPSIS_FONT_SP.sp
+                                    },
+                                    lineHeight = if (isCompactHeight) 16.5.sp else 18.sp
                                 ),
-                                color = LauncherColors.TextSecondary.copy(alpha = 0.92f),
+                                color = LauncherColors.TextSecondary.copy(alpha = 0.90f),
                                 textAlign = TextAlign.Start,
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -504,13 +604,13 @@ fun ConsoleDetailsCard(
                     }
                 }
             } else {
-                // Dual Screen Screen 2: Full-screen centered console showcase with stats & recent plays
+                // Dual Screen Screen 2: Compact centered console showcase with larger stats & recent plays
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = horizontalPadding, vertical = verticalPadding),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 8.dp else 12.dp)
+                    verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 7.dp else 10.dp)
                 ) {
                     Box(
                         modifier = Modifier
@@ -520,11 +620,11 @@ fun ConsoleDetailsCard(
                     ) {
                         Column(
                             modifier = Modifier
-                                .widthIn(max = 580.dp)
+                                .widthIn(max = DetailsLogoSizing.FULL_SCREEN_DETAILS_MAX_WIDTH_DP.dp)
                                 .fillMaxWidth()
                                 .verticalScroll(rememberScrollState()),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 7.dp else 10.dp)
+                            verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 6.dp else 8.dp)
                         ) {
                             ConsoleLogoOrTitleHeader(
                                 active = active,
@@ -532,6 +632,8 @@ fun ConsoleDetailsCard(
                                 logoWidth = logoWidth,
                                 logoHeight = logoHeight,
                                 logoColorFilter = logoColorFilter,
+                                logoVariant = logoVariant,
+                                isCustomCollectionFolder = isCustomCollectionFolder,
                                 isCompactHeight = isCompactHeight,
                                 isFullScreenShowcase = true,
                                 onAspectRatioLoaded = { loadedAspectRatio = it }
@@ -539,12 +641,16 @@ fun ConsoleDetailsCard(
 
                             Text(
                                 text = metadataAnnotated,
-                                style = MaterialTheme.typography.labelLarge.copy(
+                                style = MaterialTheme.typography.titleMedium.copy(
                                     fontFamily = CollectorHudMonoFontFamily,
-                                    fontSize = if (isCompactHeight) 12.5.sp else 13.5.sp,
-                                    lineHeight = 18.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    letterSpacing = 0.45.sp,
+                                    fontSize = if (isCompactHeight) {
+                                        DetailsLogoSizing.FULL_SCREEN_COMPACT_META_FONT_SP.sp
+                                    } else {
+                                        DetailsLogoSizing.FULL_SCREEN_META_FONT_SP.sp
+                                    },
+                                    lineHeight = if (isCompactHeight) 21.sp else 24.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = 0.4.sp,
                                     fontFeatureSettings = "tnum"
                                 ),
                                 textAlign = TextAlign.Center,
@@ -561,8 +667,8 @@ fun ConsoleDetailsCard(
                                     text = statsLine,
                                     style = MaterialTheme.typography.labelMedium.copy(
                                         fontFamily = CollectorHudMonoFontFamily,
-                                        fontSize = if (isCompactHeight) 11.sp else 12.sp,
-                                        lineHeight = 16.sp,
+                                        fontSize = if (isCompactHeight) 11.5.sp else 13.sp,
+                                        lineHeight = 17.sp,
                                         fontWeight = FontWeight.Medium,
                                         letterSpacing = 0.35.sp,
                                         fontFeatureSettings = "tnum"
@@ -579,24 +685,28 @@ fun ConsoleDetailsCard(
 
                             Box(
                                 modifier = Modifier
-                                    .fillMaxWidth(0.68f)
+                                    .fillMaxWidth(0.64f)
                                     .height(1.dp)
                                     .background(accentDividerBrush)
                             )
 
                             Box(
                                 modifier = Modifier
-                                    .widthIn(max = 470.dp)
+                                    .widthIn(max = DetailsLogoSizing.FULL_SCREEN_DETAILS_MAX_WIDTH_DP.dp)
                                     .fillMaxWidth(),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = active.synopsis,
                                     style = MaterialTheme.typography.bodyMedium.copy(
-                                        fontSize = if (isCompactHeight) 13.sp else 14.sp,
-                                        lineHeight = if (isCompactHeight) 19.sp else 21.sp
+                                        fontSize = if (isCompactHeight) {
+                                            DetailsLogoSizing.FULL_SCREEN_COMPACT_SYNOPSIS_FONT_SP.sp
+                                        } else {
+                                            DetailsLogoSizing.FULL_SCREEN_SYNOPSIS_FONT_SP.sp
+                                        },
+                                        lineHeight = if (isCompactHeight) 17.5.sp else 19.sp
                                     ),
-                                    color = LauncherColors.TextSecondary.copy(alpha = 0.93f),
+                                    color = LauncherColors.TextSecondary.copy(alpha = 0.92f),
                                     textAlign = TextAlign.Start,
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -610,7 +720,7 @@ fun ConsoleDetailsCard(
                         Column(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier
-                                .widthIn(max = 680.dp)
+                                .widthIn(max = 640.dp)
                                 .fillMaxWidth()
                         ) {
                             HorizontalDivider(
@@ -656,75 +766,114 @@ private fun ConsoleLogoOrTitleHeader(
     logoWidth: Dp,
     logoHeight: Dp,
     logoColorFilter: ColorFilter?,
+    logoVariant: ConsoleLogoVariant,
+    isCustomCollectionFolder: Boolean,
     isCompactHeight: Boolean,
     isFullScreenShowcase: Boolean,
     onAspectRatioLoaded: (Float) -> Unit
 ) {
-    val minBoxHeight = when {
-        isFullScreenShowcase && isCompactHeight -> 58.dp
-        isFullScreenShowcase -> 78.dp
-        isCompactHeight -> 50.dp
-        else -> 68.dp
-    }
-    val maxBoxHeight = when {
-        isFullScreenShowcase && isCompactHeight -> 78.dp
-        isFullScreenShowcase -> 98.dp
-        isCompactHeight -> 70.dp
-        else -> 90.dp
-    }
+    val slotHeight = DetailsLogoSizing.slotHeightDp(isFullScreenShowcase, isCompactHeight).dp
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = minBoxHeight, max = maxBoxHeight),
+            .height(slotHeight),
         contentAlignment = Alignment.Center
     ) {
-        if (activeLogoReq != null) {
-            Box(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                AsyncImage(
-                    model = activeLogoReq,
-                    contentDescription = active.title,
-                    contentScale = ContentScale.Fit,
-                    alignment = Alignment.Center,
-                    colorFilter = logoColorFilter,
-                    onSuccess = { state ->
-                        val s = state.painter.intrinsicSize
-                        if (s.width.isFinite() && s.height.isFinite() && s.width > 1f && s.height > 1f) {
-                            onAspectRatioLoaded(s.width / s.height)
-                        }
-                    },
+        when {
+            activeLogoReq != null -> {
+                Box(
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    AsyncImage(
+                        model = activeLogoReq,
+                        contentDescription = active.title,
+                        contentScale = ContentScale.Fit,
+                        alignment = Alignment.Center,
+                        colorFilter = logoColorFilter,
+                        onSuccess = { state ->
+                            val s = state.painter.intrinsicSize
+                            if (s.width.isFinite() && s.height.isFinite() && s.width > 1f && s.height > 1f) {
+                                onAspectRatioLoaded(s.width / s.height)
+                            }
+                        },
+                        modifier = Modifier
+                            .size(width = logoWidth, height = logoHeight)
+                            .testTag("console_details_logo")
+                    )
+                }
+            }
+            isCustomCollectionFolder -> {
+                val lockupTint = when (logoVariant) {
+                    ConsoleLogoVariant.BLACK -> ConsoleBundledArtwork.STEALTH_GRAPHITE_LOGO_TINT
+                    ConsoleLogoVariant.WHITE -> Color.White
+                    ConsoleLogoVariant.COLORED -> active.accent
+                }
+                val iconSize = when {
+                    isFullScreenShowcase && isCompactHeight -> DetailsLogoSizing.FULL_SCREEN_COMPACT_COLLECTION_ICON_DP.dp
+                    isFullScreenShowcase -> DetailsLogoSizing.FULL_SCREEN_COLLECTION_ICON_DP.dp
+                    isCompactHeight -> DetailsLogoSizing.SINGLE_SCREEN_COMPACT_COLLECTION_ICON_DP.dp
+                    else -> DetailsLogoSizing.SINGLE_SCREEN_COLLECTION_ICON_DP.dp
+                }
+                val titleFontSize = when {
+                    isFullScreenShowcase && isCompactHeight -> DetailsLogoSizing.FULL_SCREEN_COMPACT_COLLECTION_FONT_SP.sp
+                    isFullScreenShowcase -> DetailsLogoSizing.FULL_SCREEN_COLLECTION_FONT_SP.sp
+                    isCompactHeight -> DetailsLogoSizing.SINGLE_SCREEN_COMPACT_COLLECTION_FONT_SP.sp
+                    else -> DetailsLogoSizing.SINGLE_SCREEN_COLLECTION_FONT_SP.sp
+                }
+                Row(
                     modifier = Modifier
-                        .size(width = logoWidth, height = logoHeight)
-                        .testTag("console_details_logo")
+                        .padding(horizontal = 8.dp)
+                        .testTag("console_details_collection_logo"),
+                    horizontalArrangement = Arrangement.spacedBy(9.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CollectionsBookmark,
+                        contentDescription = null,
+                        tint = lockupTint,
+                        modifier = Modifier.size(iconSize)
+                    )
+                    Text(
+                        text = active.title.uppercase(),
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            fontFamily = CollectorDisplayFontFamily,
+                            fontSize = titleFontSize,
+                            lineHeight = (titleFontSize.value + 4f).sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 1.5.sp
+                        ),
+                        color = lockupTint,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            else -> {
+                val fallbackSize = when {
+                    isFullScreenShowcase && isCompactHeight -> 23.sp
+                    isFullScreenShowcase -> 28.sp
+                    isCompactHeight -> 20.sp
+                    else -> 24.sp
+                }
+                Text(
+                    text = active.title,
+                    style = MaterialTheme.typography.headlineSmall.copy(
+                        fontFamily = CollectorDisplayFontFamily,
+                        fontSize = fallbackSize,
+                        lineHeight = (fallbackSize.value + 4f).sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = (-0.2).sp
+                    ),
+                    color = LauncherColors.TextPrimary,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("console_details_title")
                 )
             }
-        } else {
-            Text(
-                text = active.title,
-                style = MaterialTheme.typography.headlineMedium.copy(
-                    fontFamily = CollectorDisplayFontFamily,
-                    fontSize = when {
-                        isFullScreenShowcase && !isCompactHeight -> 40.sp
-                        isCompactHeight -> 28.sp
-                        else -> 36.sp
-                    },
-                    lineHeight = when {
-                        isFullScreenShowcase && !isCompactHeight -> 44.sp
-                        isCompactHeight -> 32.sp
-                        else -> 40.sp
-                    },
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = (-0.5).sp
-                ),
-                color = LauncherColors.TextPrimary,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.testTag("console_details_title")
-            )
         }
     }
 }

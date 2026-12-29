@@ -65,6 +65,7 @@ fun AlphabetFastScrollBar(
     state: AlphabetBarState,
     accentColor: Color,
     onSelectBucket: (Char) -> Unit,
+    onTouchScrubbingChange: (Boolean) -> Unit = {},
     showSideBubble: Boolean = true,
     modifier: Modifier = Modifier
 ) {
@@ -81,6 +82,7 @@ fun AlphabetFastScrollBar(
 
     val currentBucketMap by rememberUpdatedState(state.firstIndexByBucket)
     val currentOnSelect by rememberUpdatedState(onSelectBucket)
+    val currentOnTouchScrubbingChange by rememberUpdatedState(onTouchScrubbingChange)
 
     LaunchedEffect(state.scrollProgress, state.activeBucket, state.jumpPulseToken) {
         if (!hasRendered) {
@@ -172,6 +174,7 @@ fun AlphabetFastScrollBar(
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
                                 isTouchScrubbing = true
+                                currentOnTouchScrubbingChange(true)
                                 var lastBucket: Char? = null
 
                                 fun dispatchAt(y: Float) {
@@ -184,18 +187,22 @@ fun AlphabetFastScrollBar(
                                     }
                                 }
 
-                                dispatchAt(down.position.y)
-                                while (true) {
-                                    val event = awaitPointerEvent()
-                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                    if (!change.pressed) {
+                                try {
+                                    dispatchAt(down.position.y)
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                        if (!change.pressed) {
+                                            change.consume()
+                                            break
+                                        }
+                                        dispatchAt(change.position.y)
                                         change.consume()
-                                        break
                                     }
-                                    dispatchAt(change.position.y)
-                                    change.consume()
+                                } finally {
+                                    isTouchScrubbing = false
+                                    currentOnTouchScrubbingChange(false)
                                 }
-                                isTouchScrubbing = false
                             }
                         }
                 ) {

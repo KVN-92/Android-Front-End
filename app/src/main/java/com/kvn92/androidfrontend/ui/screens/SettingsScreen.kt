@@ -90,13 +90,16 @@ import com.kvn92.androidfrontend.data.model.PerformanceHealthStatus
 import com.kvn92.androidfrontend.data.model.RomDownloadTarget
 import com.kvn92.androidfrontend.data.model.ScrapeQueueMode
 import com.kvn92.androidfrontend.data.model.SettingsPaneFocus
+import com.kvn92.androidfrontend.data.model.TopPageVisorLogic
 import com.kvn92.androidfrontend.data.model.UiSoundPack
 import com.kvn92.androidfrontend.data.remote.impl.UpdateFlowState
+import com.kvn92.androidfrontend.ui.components.ArcDsWordmark
 import com.kvn92.androidfrontend.ui.components.ConsolePlateShapes
 import com.kvn92.androidfrontend.ui.components.ConsoleLazyColumnScrollbar
 import com.kvn92.androidfrontend.ui.components.ConsoleSegmentedBar
 import com.kvn92.androidfrontend.ui.components.ControllerGlyph
 import com.kvn92.androidfrontend.ui.components.ControllerLegendBar
+import com.kvn92.androidfrontend.ui.components.ControllerShortcutsGuideDialog
 import com.kvn92.androidfrontend.ui.components.ArtworkCreditsDialog
 import com.kvn92.androidfrontend.ui.components.DeveloperLogsDialog
 import com.kvn92.androidfrontend.ui.components.FocusFrame
@@ -177,10 +180,13 @@ fun SettingsScreen(
     onCancelScrapeQueue: () -> Unit = {},
     onDismissScrapeQueueModal: () -> Unit = {},
     onDismissCreditsModal: () -> Unit = {},
+    onDismissControllerShortcutsGuide: () -> Unit = {},
     onCopyDeveloperLogEntry: (DeveloperLogEntry) -> Unit = {},
     onCopyAllDeveloperLogs: () -> Unit = {},
     onCopyPerformanceReport: () -> Unit = {},
     onExportDeveloperLogs: () -> Unit = {},
+    onExportFullDiagnosticBundle: () -> Unit = {},
+    onForceGcAndLeakCheck: () -> Unit = {},
     onClearDeveloperLogs: () -> Unit = {},
     onDismissDeveloperLogsModal: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -603,6 +609,36 @@ fun SettingsScreen(
                                     )
                                 }
                             }
+                            if (uiState.selectedCategory == SettingsCategory.SYSTEM) {
+                                item(key = "arcds_system_brand_card") {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(accent.copy(alpha = 0.08f))
+                                            .border(1.dp, accent.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
+                                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                                            .testTag("settings_system_arcds_brand_card"),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        ArcDsWordmark(
+                                            showTagline = true,
+                                            emblemSize = 34.dp,
+                                            titleSize = 20.sp
+                                        )
+                                        Text(
+                                            text = "v${uiState.versionName} (${uiState.versionCode})",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = CollectorHudMonoFontFamily,
+                                                fontWeight = FontWeight.Bold
+                                            ),
+                                            color = accent
+                                        )
+                                    }
+                                }
+                            }
                             if (uiState.selectedCategory == SettingsCategory.DEVELOPER) {
                                 item(key = "developer_live_summary_card") {
                                     DeveloperCategorySummaryCard(
@@ -768,6 +804,21 @@ fun SettingsScreen(
         }
 
         AnimatedVisibility(
+            visible = uiState.showControllerShortcutsGuide,
+            enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(150)),
+            exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(120))
+        ) {
+            ControllerShortcutsGuideDialog(
+                topBarDwellMs = uiState.preferences.topBarDwellMs,
+                shortcutL3 = uiState.preferences.shortcutL3Action,
+                shortcutR3 = uiState.preferences.shortcutR3Action,
+                subPageCommands = subPageCommands,
+                onHapticTick = onSubPageHapticTick,
+                onDismiss = onDismissControllerShortcutsGuide
+            )
+        }
+
+        AnimatedVisibility(
             visible = uiState.showDeveloperLogsModal,
             enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(150)),
             exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(120))
@@ -781,6 +832,8 @@ fun SettingsScreen(
                 onCopyAll = onCopyAllDeveloperLogs,
                 onCopyPerformanceReport = onCopyPerformanceReport,
                 onExportLogs = onExportDeveloperLogs,
+                onExportFullDiagnosticBundle = onExportFullDiagnosticBundle,
+                onForceGcAndLeakCheck = onForceGcAndLeakCheck,
                 onClearLogs = onClearDeveloperLogs,
                 onDismiss = onDismissDeveloperLogsModal,
                 subPageCommands = subPageCommands,
@@ -1052,6 +1105,9 @@ private fun SettingsOptionRow(
         SettingsRow.BUTTON_GLYPH_STYLE,
         SettingsRow.SWAP_FACE_BUTTONS,
         SettingsRow.HAPTICS_INTENSITY,
+        SettingsRow.TOP_BAR_DWELL_TIME,
+        SettingsRow.SHORTCUT_L3,
+        SettingsRow.SHORTCUT_R3,
         SettingsRow.THEME_PACK,
         SettingsRow.ANIMATED_BACKGROUND,
         SettingsRow.CONSOLE_LOGO_VARIANT,
@@ -1719,6 +1775,26 @@ private fun describeSettingsRow(row: SettingsRow, uiState: SettingsUiState): Tri
             uiState.preferences.hapticsEnabled && pct > 0
         )
     }
+    SettingsRow.TOP_BAR_DWELL_TIME -> Triple(
+        TopPageVisorLogic.formatDwellLabel(uiState.preferences.topBarDwellMs),
+        "How long the LT/RT Top Page Visor hovers on a page icon before switching automatically (0.5s to 3.0s). Press A anytime to switch instantly.",
+        true
+    )
+    SettingsRow.SHORTCUT_L3 -> Triple(
+        uiState.preferences.shortcutL3Action.label,
+        "Left Stick Click (L3): ${uiState.preferences.shortcutL3Action.summary}",
+        true
+    )
+    SettingsRow.SHORTCUT_R3 -> Triple(
+        uiState.preferences.shortcutR3Action.label,
+        "Right Stick Click (R3): ${uiState.preferences.shortcutR3Action.summary}",
+        true
+    )
+    SettingsRow.CONTROLLER_SHORTCUTS_GUIDE -> Triple(
+        "View Guide",
+        "Opens an interactive cheat sheet of every ArcDS gamepad button, Top Page Visor, App Drawer, Quick Settings, and your live L3/R3 bindings.",
+        true
+    )
     SettingsRow.DEVELOPER_VIEW_LOGS -> {
         val crashCount = uiState.developerLogs.count { it.severity == DeveloperLogSeverity.CRASH }
         val perf = uiState.performanceSnapshot.latest
@@ -1737,6 +1813,76 @@ private fun describeSettingsRow(row: SettingsRow, uiState: SettingsUiState): Tri
             crashCount == 0 && perf?.health != PerformanceHealthStatus.HIGH
         )
     }
+    SettingsRow.DEV_SPIKE_PROFILER -> Triple(
+        if (uiState.preferences.developerSpikeProfilerEnabled) "On" else "Off",
+        "Watches closely for sudden lag, heavy processor or graphics spikes, overheating, fast battery drain, and memory that keeps climbing. Automatically pauses while playing games.",
+        uiState.preferences.developerSpikeProfilerEnabled
+    )
+    SettingsRow.DEV_TRACE_INPUT -> Triple(
+        if (uiState.preferences.developerTraceInputEnabled) "On" else "Off",
+        "Records every controller button press, thumbstick move, and menu highlight jump to diagnose unresponsive buttons or focus skips.",
+        uiState.preferences.developerTraceInputEnabled
+    )
+    SettingsRow.DEV_TRACE_LAUNCH -> Triple(
+        if (uiState.preferences.developerTraceLaunchEnabled) "On" else "Off",
+        "Writes down the exact launch message sent to an emulator, Android app, or app updater to troubleshoot launch failures.",
+        uiState.preferences.developerTraceLaunchEnabled
+    )
+    SettingsRow.DEV_TRACE_NETWORK_MEDIA -> Triple(
+        if (uiState.preferences.developerTraceNetworkMediaEnabled) "On" else "Off",
+        "Tracks how long server syncs, cover downloads, and box-art loading take, and flags oversized images.",
+        uiState.preferences.developerTraceNetworkMediaEnabled
+    )
+    SettingsRow.DEV_TRACE_DUAL_SCREEN -> Triple(
+        if (uiState.preferences.developerTraceDualScreenEnabled) "On" else "Off",
+        "Logs when the second screen connects, switches modes, or changes input focus.",
+        uiState.preferences.developerTraceDualScreenEnabled
+    )
+    SettingsRow.DEV_TRACE_VIDEO -> Triple(
+        if (uiState.preferences.developerTraceVideoEnabled) "On" else "Off",
+        "Watches gameplay preview video playback on Screen 2—recording startup delay, buffering, errors, and screenshot fallbacks.",
+        uiState.preferences.developerTraceVideoEnabled
+    )
+    SettingsRow.DEV_OVERLAY_HUD -> Triple(
+        if (uiState.preferences.developerOverlayHudEnabled) "On" else "Off",
+        "Shows a compact live telemetry pill with FPS, CPU load, RAM used, and battery draw.",
+        uiState.preferences.developerOverlayHudEnabled
+    )
+    SettingsRow.DEV_OVERLAY_INPUT_FOCUS -> Triple(
+        if (uiState.preferences.developerOverlayInputFocusEnabled) "On" else "Off",
+        "Shows a small live tag with the last button pressed, response latency, and focused item.",
+        uiState.preferences.developerOverlayInputFocusEnabled
+    )
+    SettingsRow.DEV_OVERLAY_ARTWORK_INFO -> Triple(
+        if (uiState.preferences.developerOverlayArtworkInfoEnabled) "On" else "Off",
+        "Adds a small tag on game covers showing image source (RAM, disk, or network) and pixel dimensions.",
+        uiState.preferences.developerOverlayArtworkInfoEnabled
+    )
+    SettingsRow.DEV_OVERLAY_DISPLAY_FOCUS -> Triple(
+        if (uiState.preferences.developerOverlayDisplayFocusEnabled) "On" else "Off",
+        "Shows a small label on both screens displaying display IDs and current input focus ownership.",
+        uiState.preferences.developerOverlayDisplayFocusEnabled
+    )
+    SettingsRow.DEV_EXPORT_FULL_BUNDLE -> Triple(
+        "Export",
+        "Packages recent crashes, spike logs, performance stats, and redacted settings into a shareable diagnostic bundle.",
+        true
+    )
+    SettingsRow.DEV_FORCE_GC_LEAK_CHECK -> Triple(
+        "Run Check",
+        "Requests immediate garbage collection and checks retained memory to spot slow memory leaks.",
+        true
+    )
+    SettingsRow.DEV_SIMULATE_LOW_MEMORY -> Triple(
+        "Run Test",
+        "Safely simulates a low-memory trim signal to verify artwork cache trimming and recovery.",
+        true
+    )
+    SettingsRow.DEV_CLEAR_COIL_RAM_CACHE -> Triple(
+        "Clear RAM",
+        "Clears in-memory cover images and logs freed memory without deleting downloaded artwork on disk.",
+        true
+    )
 }
 
 private fun settingsCategoryIcon(category: SettingsCategory): ImageVector = when (category) {
@@ -1759,7 +1905,10 @@ private fun settingsSubSectionIcon(sectionId: SettingsSubSectionId): ImageVector
     SettingsSubSectionId.EMULATORS -> Icons.Rounded.Memory
     SettingsSubSectionId.SERVICES -> Icons.Rounded.CloudSync
     SettingsSubSectionId.SYSTEM -> Icons.Rounded.SystemUpdate
-    SettingsSubSectionId.DEVELOPER -> Icons.Rounded.BugReport
+    SettingsSubSectionId.DEVELOPER,
+    SettingsSubSectionId.DEVELOPER_TRACERS,
+    SettingsSubSectionId.DEVELOPER_OVERLAYS,
+    SettingsSubSectionId.DEVELOPER_MAINTENANCE -> Icons.Rounded.BugReport
 }
 
 private fun describeUpdateRow(
@@ -1794,7 +1943,7 @@ private fun describeUpdateRow(
     is UpdateFlowState.Verifying -> Triple("Verifying", "Checking SHA-256 signature integrity for v${state.versionName}...", true)
     is UpdateFlowState.NeedsInstallPermission -> Triple(
         "Grant Install",
-        "Enable 'Install unknown apps' for Console Front-End to complete updating to v${state.versionName}.",
+        "Enable 'Install unknown apps' for ArcDS to complete updating to v${state.versionName}.",
         false
     )
     is UpdateFlowState.ReadyToInstall -> Triple(

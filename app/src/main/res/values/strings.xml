@@ -1,4 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Console Front-End</string>
+    <string name="app_name">ArcDS</string>
+    <string name="companion_preview_muted">Preview muted</string>
+    <string name="companion_preview_sound_on">Sound On</string>
+    <string name="companion_preview_tap_sound">Tap for sound</string>
+    <string name="companion_preview_unmute">Unmute video preview</string>
+    <string name="companion_preview_mute">Mute video preview</string>
+    <string name="companion_rating_metacritic">METACRITIC</string>
+    <string name="companion_rating_general">Rating</string>
+    <string name="companion_description_header">ABOUT</string>
+    <string name="companion_description_empty">No description available for this title.</string>
 </resources>

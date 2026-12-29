@@ -207,7 +207,9 @@ data class AppsUiState(
     val actionMenuApp: InstalledAppInfo? = null,
     val actionDrawerTab: ActionDrawerTab = ActionDrawerTab.QUICK,
     val actionMenuFocusedIndex: Int = 0,
-    val alphabetBar: AlphabetBarState = AlphabetBarState()
+    val alphabetBar: AlphabetBarState = AlphabetBarState(),
+    val isInlineSearchActive: Boolean = false,
+    val inlineSearchQuery: String = ""
 )
 
 class AppsViewModel(
@@ -229,8 +231,29 @@ class AppsViewModel(
     private var refreshJob: Job? = null
 
     init {
-        coordinator.registerHandler(LauncherHub.APPS, this)
+        coordinator.registerAppDrawerHandler(this)
         refreshInstalledApps()
+
+        viewModelScope.launch {
+            coordinator.appDrawerState.collect { drawer ->
+                _uiState.update { current ->
+                    val filtered = applyFilter(current.allApps, current.activeFilter, drawer.inlineSearchQuery)
+                    val safeIdx = if (filtered.isNotEmpty()) current.focusedIndex.coerceIn(0, filtered.lastIndex) else 0
+                    current.copy(
+                        isInlineSearchActive = drawer.isInlineSearchActive,
+                        inlineSearchQuery = drawer.inlineSearchQuery,
+                        filteredApps = filtered,
+                        focusedIndex = safeIdx,
+                        alphabetBar = buildAlphabetBar(
+                            apps = filtered,
+                            focusedIndex = safeIdx,
+                            isBarFocused = current.alphabetBar.isFocused && !drawer.isInlineSearchActive,
+                            pulseToken = current.alphabetBar.jumpPulseToken
+                        )
+                    )
+                }
+            }
+        }
 
         emulatorProfileDao?.let { dao ->
             viewModelScope.launch {
@@ -326,7 +349,6 @@ class AppsViewModel(
 
         viewModelScope.launch {
             coordinator.launchFocusedEvents.collect { preview ->
-                if (preview.hub != LauncherHub.APPS) return@collect
                 val target = preview.launchTargetId ?: return@collect
                 if (target.startsWith("app:")) {
                     val pkg = target.removePrefix("app:")
@@ -407,9 +429,6 @@ class AppsViewModel(
                         pulseToken = current.alphabetBar.jumpPulseToken
                     )
                 )
-            }
-            if (coordinator.activeHub.value == LauncherHub.APPS) {
-                publishCurrentFocus()
             }
         }
     }
@@ -605,8 +624,31 @@ class AppsViewModel(
         publishCurrentFocus()
     }
 
+    override fun hasActiveLocalModal(): Boolean = _uiState.value.actionMenuApp != null
+
     override fun onHubActivated() {
-        publishCurrentFocus()
+        // Always open App Drawer on All Apps A-Z from top (Q3).
+        val all = _uiState.value.allApps
+        val filtered = applyFilter(all, AppsFilter.ALL, "")
+        _uiState.update { current ->
+            current.copy(
+                activeFilter = AppsFilter.ALL,
+                paneFocus = AppsPaneFocus.CONTENT,
+                filteredApps = filtered,
+                focusedIndex = 0,
+                actionMenuApp = null,
+                actionDrawerTab = ActionDrawerTab.QUICK,
+                actionMenuFocusedIndex = 0,
+                isInlineSearchActive = false,
+                inlineSearchQuery = "",
+                alphabetBar = buildAlphabetBar(
+                    apps = filtered,
+                    focusedIndex = 0,
+                    isBarFocused = false,
+                    pulseToken = current.alphabetBar.jumpPulseToken
+                )
+            )
+        }
     }
 
     override fun onBack(): Boolean {
@@ -841,6 +883,26 @@ class AppsViewModel(
         }
     }
 
+    override fun onShortcutSlotAction(action: com.kvn92.androidfrontend.data.model.ShortcutSlotAction): Boolean {
+        val state = _uiState.value
+        val count = state.filteredApps.size
+        return when (action) {
+            com.kvn92.androidfrontend.data.model.ShortcutSlotAction.SMART_CONTEXT -> {
+                val app = state.filteredApps.getOrNull(state.focusedIndex) ?: return false
+                togglePinnedToHome(app)
+                true
+            }
+            com.kvn92.androidfrontend.data.model.ShortcutSlotAction.BATCH_MULTI_SELECT,
+            com.kvn92.androidfrontend.data.model.ShortcutSlotAction.JUMP_TOP_OR_BOTTOM -> {
+                if (count == 0) return false
+                val target = if (state.focusedIndex >= count - 1) 0 else count - 1
+                jumpTo(target, count)
+                true
+            }
+            else -> false
+        }
+    }
+
     override fun onSecondaryAction(command: ControllerCommand) {
         val state = _uiState.value
         if (state.actionMenuApp != null) {
@@ -855,7 +917,6 @@ class AppsViewModel(
             }
             return
         }
-        val count = state.filteredApps.size
         when (command) {
             ControllerCommand.RIGHT_STICK_UP -> onDirectionOrConfirm(ControllerCommand.MOVE_UP)
             ControllerCommand.RIGHT_STICK_DOWN -> onDirectionOrConfirm(ControllerCommand.MOVE_DOWN)
@@ -863,32 +924,11 @@ class AppsViewModel(
             ControllerCommand.RIGHT_STICK_RIGHT -> onDirectionOrConfirm(ControllerCommand.MOVE_RIGHT)
             ControllerCommand.PREV_HUB -> cycleFilter(forward = false)
             ControllerCommand.NEXT_HUB -> cycleFilter(forward = true)
-            ControllerCommand.TRIGGER_L2 -> {
-                if (state.alphabetBar.showLetters) {
-                    stepAlphabetLetter(forward = false, pulseBubble = true)
-                } else if (count > 0) {
-                    jumpTo(0, count)
-                }
-            }
-            ControllerCommand.TRIGGER_R2 -> {
-                if (state.alphabetBar.showLetters) {
-                    stepAlphabetLetter(forward = true, pulseBubble = true)
-                } else if (count > 0) {
-                    jumpTo(count - 1, count)
-                }
-            }
-            ControllerCommand.LEFT_STICK_CLICK -> coordinator.requestOpenSearch()
-            ControllerCommand.RIGHT_STICK_CLICK -> jumpTo((count - 1).coerceAtLeast(0), count)
             ControllerCommand.ACTION_X -> {
                 if (state.paneFocus == AppsPaneFocus.CONTENT) {
                     val app = state.filteredApps.getOrNull(state.focusedIndex) ?: return
                     openAppActionMenu(app)
                 }
-            }
-            ControllerCommand.ACTION_Y -> {
-                haptics.confirm()
-                refreshInstalledApps()
-                coordinator.postMessage("Refreshed installed apps.")
             }
             else -> Unit
         }
@@ -965,6 +1005,8 @@ class AppsViewModel(
             targetDisplayId = targetDisplayId
         )
         if (ok) {
+            // Auto-close App Drawer on launch while respecting per-app screen preference (Q7).
+            coordinator.closeAppDrawer(silent = true)
             val launchedOnSecondary = targetDisplayId != null &&
                 targetDisplayId == dualScreenEngine.state.value.secondaryDisplayId
             if (launchedOnSecondary) {
@@ -1063,50 +1105,22 @@ class AppsViewModel(
         jumpPulseToken = pulseToken
     )
 
-    private fun applyFilter(apps: List<InstalledAppInfo>, filter: AppsFilter): List<InstalledAppInfo> =
-        AppsCatalogHelper.filterApps(apps, filter, emulatorPackages)
+    private fun applyFilter(
+        apps: List<InstalledAppInfo>,
+        filter: AppsFilter,
+        query: String = _uiState.value.inlineSearchQuery
+    ): List<InstalledAppInfo> {
+        val base = AppsCatalogHelper.filterApps(apps, filter, emulatorPackages)
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return base
+        return base.filter { app ->
+            app.shortcut.label.contains(trimmed, ignoreCase = true) ||
+                app.shortcut.packageName.contains(trimmed, ignoreCase = true)
+        }
+    }
 
     private fun publishCurrentFocus() {
-        val state = _uiState.value
-        val app = state.filteredApps.getOrNull(state.focusedIndex)
-        coordinator.publishFocusedPreview(
-            if (app != null) {
-                val resolved = state.resolvedCategoriesByPackage[app.shortcut.packageName]
-                    ?: AppsCatalogHelper.resolveCategory(app, emulatorPackages)
-                FocusedItemPreview(
-                    hub = LauncherHub.APPS,
-                    title = app.shortcut.label,
-                    subtitle = if (app.shortcut.isPinnedToHome) {
-                        "Pinned • ${resolved.label}"
-                    } else {
-                        "Installed • ${resolved.label}"
-                    },
-                    description = "Launches directly from Console Front-End on your preferred display.",
-                    badgeText = if (app.shortcut.isPinnedToHome) "PIN" else resolved.label.uppercase().take(5),
-                    playTimeMinutes = app.shortcut.playTimeMinutes,
-                    canLaunch = true,
-                    launchTargetId = "app:${app.shortcut.packageName}",
-                    appPackageName = app.shortcut.packageName
-                )
-            } else {
-                FocusedItemPreview(
-                    hub = LauncherHub.APPS,
-                    title = "Apps",
-                    subtitle = when (state.activeFilter) {
-                        AppsFilter.ALL -> "No launchable apps"
-                        AppsFilter.GAMES -> "No games flagged"
-                        AppsFilter.EMULATORS -> "No emulators installed"
-                        AppsFilter.STREAMING -> "No streaming apps"
-                        AppsFilter.MEDIA -> "No media apps"
-                        AppsFilter.UTILITIES -> "No utility apps"
-                        AppsFilter.SOCIAL -> "No social apps"
-                        AppsFilter.PINNED -> "No pinned apps"
-                    },
-                    description = "Installed Android apps appear here and launch directly from the launcher.",
-                    badgeText = "APPS"
-                )
-            }
-        )
+        // Dedicated App Drawer preserves Screen 1's active hub focusedPreview cleanly.
     }
 
     companion object {

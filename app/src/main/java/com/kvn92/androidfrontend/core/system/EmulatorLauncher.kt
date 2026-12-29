@@ -640,7 +640,8 @@ class EmulatorLauncher(
     private val shizukuController: ShizukuController? = null,
     private val preferencesDataSource: LauncherPreferencesDataSource? = null,
     private val externalAppOnSecondaryProvider: () -> String? = { null },
-    private val secondaryDisplayIdProvider: () -> Int? = { null }
+    private val secondaryDisplayIdProvider: () -> Int? = { null },
+    private val telemetryHub: DeveloperTelemetryHub? = null
 ) {
     private val packageManager = context.packageManager
     private val installedPackageCache = ConcurrentHashMap<String, Boolean>()
@@ -1007,6 +1008,20 @@ class EmulatorLauncher(
                         launchedOnBottomScreen = targetOnBottomScreen,
                         gameId = game.id
                     )
+                    telemetryHub?.traceLaunchIntent(
+                        kind = "EMULATOR_ROM",
+                        targetTitle = "${game.displayTitle} [$launchLabel]",
+                        packageName = targetPackage,
+                        action = intent.action,
+                        component = intent.component?.flattenToShortString(),
+                        uriScheme = intent.data?.scheme ?: resolved.shareableUri.scheme,
+                        uriSummary = intent.dataString ?: resolved.rawFilePath ?: romUriString,
+                        flagsHex = "0x${Integer.toHexString(intent.flags)}",
+                        extrasKeys = intent.extras?.keySet()?.toList().orEmpty(),
+                        targetDisplayId = dispatchedDisplayId ?: targetDisplayId,
+                        launchPath = if (launchedViaShizukuDisplay) "Shizuku:$candidateLabel" else "Activity:$candidateLabel",
+                        succeeded = true
+                    )
                     return EmulatorLaunchResult.Launched(
                         emulatorName = launchLabel,
                         packageName = targetPackage,
@@ -1016,6 +1031,21 @@ class EmulatorLauncher(
                     val err = launchAttempt.exceptionOrNull()
                     val detail = "${err?.javaClass?.simpleName ?: "Error"}: ${err?.message ?: "Rejected by Android"}"
                     Log.w(TAG, "Candidate '$candidateLabel' failed for $launchLabel: $detail")
+                    telemetryHub?.traceLaunchIntent(
+                        kind = "EMULATOR_ROM",
+                        targetTitle = "${game.displayTitle} [$launchLabel]",
+                        packageName = targetPackage,
+                        action = intent.action,
+                        component = intent.component?.flattenToShortString(),
+                        uriScheme = intent.data?.scheme ?: resolved.shareableUri.scheme,
+                        uriSummary = intent.dataString ?: resolved.rawFilePath ?: romUriString,
+                        flagsHex = "0x${Integer.toHexString(intent.flags)}",
+                        extrasKeys = intent.extras?.keySet()?.toList().orEmpty(),
+                        targetDisplayId = targetDisplayId,
+                        launchPath = if (launchedViaShizukuDisplay) "Shizuku:$candidateLabel" else "Activity:$candidateLabel",
+                        succeeded = false,
+                        errorDetail = detail
+                    )
                     attemptDiagnostics.add("$candidateLabel: $detail")
                 }
             }

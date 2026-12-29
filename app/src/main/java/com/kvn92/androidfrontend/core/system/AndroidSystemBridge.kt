@@ -54,7 +54,8 @@ import kotlin.math.roundToInt
  */
 class AndroidSystemBridge(
     private val context: Context,
-    private val shizukuController: com.kvn92.androidfrontend.core.shizuku.ShizukuController? = null
+    private val shizukuController: com.kvn92.androidfrontend.core.shizuku.ShizukuController? = null,
+    private val telemetryHub: DeveloperTelemetryHub? = null
 ) {
     private val packageManager = context.packageManager
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
@@ -257,7 +258,25 @@ class AndroidSystemBridge(
             packageManager.getLaunchIntentForPackage(packageName)?.apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-        } ?: return false
+        }
+        if (intent == null) {
+            telemetryHub?.traceLaunchIntent(
+                kind = "ANDROID_APP",
+                targetTitle = packageName,
+                packageName = packageName,
+                action = Intent.ACTION_MAIN,
+                component = activityName,
+                uriScheme = null,
+                uriSummary = null,
+                flagsHex = "0x0",
+                extrasKeys = emptyList(),
+                targetDisplayId = targetDisplayId,
+                launchPath = "getLaunchIntentForPackage",
+                succeeded = false,
+                errorDetail = "null_launch_intent"
+            )
+            return false
+        }
 
         if (targetDisplayId != null) {
             val launchedOnTarget = runCatching {
@@ -269,13 +288,44 @@ class AndroidSystemBridge(
                 context.startActivity(intent, options.toBundle())
                 true
             }.getOrDefault(false)
-            if (launchedOnTarget) return true
+            if (launchedOnTarget) {
+                telemetryHub?.traceLaunchIntent(
+                    kind = "ANDROID_APP",
+                    targetTitle = packageName,
+                    packageName = packageName,
+                    action = intent.action,
+                    component = intent.component?.flattenToShortString(),
+                    uriScheme = intent.data?.scheme,
+                    uriSummary = intent.dataString,
+                    flagsHex = "0x${Integer.toHexString(intent.flags)}",
+                    extrasKeys = intent.extras?.keySet()?.toList().orEmpty(),
+                    targetDisplayId = targetDisplayId,
+                    launchPath = "ActivityOptions.launchDisplayId",
+                    succeeded = true
+                )
+                return true
+            }
         }
 
-        return runCatching {
+        val fallback = runCatching {
             context.startActivity(intent)
-            true
-        }.getOrDefault(false)
+        }
+        telemetryHub?.traceLaunchIntent(
+            kind = "ANDROID_APP",
+            targetTitle = packageName,
+            packageName = packageName,
+            action = intent.action,
+            component = intent.component?.flattenToShortString(),
+            uriScheme = intent.data?.scheme,
+            uriSummary = intent.dataString,
+            flagsHex = "0x${Integer.toHexString(intent.flags)}",
+            extrasKeys = intent.extras?.keySet()?.toList().orEmpty(),
+            targetDisplayId = targetDisplayId,
+            launchPath = "context.startActivity",
+            succeeded = fallback.isSuccess,
+            errorDetail = fallback.exceptionOrNull()?.let { "${it.javaClass.simpleName}: ${it.message}" }
+        )
+        return fallback.isSuccess
     }
 
     fun setMediaVolumeFraction(fraction: Float) {

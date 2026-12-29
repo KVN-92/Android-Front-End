@@ -92,7 +92,9 @@ class PlaySessionTrackerTest {
             publisher: String?,
             genre: String?,
             players: String?,
-            rating: Float?
+            rating: Float?,
+            videoPreviewUrl: String?,
+            metacriticScore: Int?
         ) = Unit
         override suspend fun restoreExtendedMetadata(
             gameId: String,

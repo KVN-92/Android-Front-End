@@ -556,7 +556,7 @@ class RommClientTest {
             ),
             logPathDisplay = "/ConsoleFrontEnd/logs"
         )
-        assertTrue(report.contains("# Console Front-End Performance Report"))
+        assertTrue(report.contains("# ArcDS Performance Report"))
         assertTrue(report.contains("## Active Warnings"))
         assertTrue(report.contains("High Usage"))
     }
