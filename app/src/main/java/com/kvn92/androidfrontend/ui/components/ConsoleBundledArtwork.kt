@@ -1,20 +1,28 @@
 package com.kvn92.androidfrontend.ui.components
 
 import androidx.annotation.DrawableRes
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import com.kvn92.androidfrontend.R
 import com.kvn92.androidfrontend.data.model.ConsoleLogoVariant
 
 /**
  * Maps all 55 built-in console IDs (including `romm_`-prefixed aliases) to bundled
- * human-crafted studio hardware art, official Colored & White vector-derived wordmarks
- * (ES-DE / Carbon themes, open-source MIT/CC), dark-ink OLED contrast metadata, and
- * monochrome hardware silhouette badges (RetroArch XMB Monochrome, CC BY 4.0).
+ * human-crafted studio hardware art (`ES-DE Linear`), official Colored & White vector-derived
+ * wordmarks (`ES-DE System Logos` — `gitlab.com/es-de/themes/system-logos`, plus Wikimedia Commons
+ * CC BY-SA 4.0 for `switch2`), dark-ink OLED contrast metadata, and monochrome hardware silhouette
+ * badges (`RetroArch XMB Monochrome`, CC BY 4.0).
+ *
+ * Because `ES-DE System Logos` provides `system-logo-color` and `system-logo-white` without a
+ * separate black folder, [ConsoleLogoVariant.BLACK] reuses the white monochrome logos tinted
+ * dynamically via `ColorFilter.tint(Color.Black)`.
  */
 object ConsoleBundledArtwork {
 
     /**
-     * Authentic colored console wordmarks whose primary lettering is >45% dark/black ink,
-     * benefiting from a subtle radial soft-light contrast lift on `#000000` OLED backdrops.
+     * Authentic colored console wordmarks whose lettering includes heavy dark/black or deep-navy
+     * ink strokes, benefiting from a subtle radial soft-light contrast lift on `#000000` OLED.
      */
     private val DARK_INK_COLORED_LOGO_IDS: Set<String> = setOf(
         "3do",
@@ -22,6 +30,7 @@ object ConsoleBundledArtwork {
         "atari7800",
         "atarijaguar",
         "atarilynx",
+        "c64",
         "gb",
         "gbc",
         "msx",
@@ -29,6 +38,7 @@ object ConsoleBundledArtwork {
         "ngpc",
         "pico8",
         "pokemini",
+        "scummvm",
         "sg1000",
         "sms",
         "snes",
@@ -59,8 +69,34 @@ object ConsoleBundledArtwork {
         variant: ConsoleLogoVariant
     ): Boolean = when (variant) {
         ConsoleLogoVariant.BLACK -> true
-        ConsoleLogoVariant.COLORED -> normalizeConsoleId(consoleId) in DARK_INK_COLORED_LOGO_IDS
+        ConsoleLogoVariant.COLORED -> coloredLogoRes(consoleId) != null &&
+            normalizeConsoleId(consoleId) in DARK_INK_COLORED_LOGO_IDS
         ConsoleLogoVariant.WHITE -> false
+    }
+
+    /**
+     * Resolves the Compose [ColorFilter] for the active [ConsoleLogoVariant]:
+     * - [ConsoleLogoVariant.BLACK]: tints the existing white monochrome logo with `ColorFilter.tint(Color.Black)`.
+     * - [ConsoleLogoVariant.WHITE]: tints the monochrome logo crisp pure white (`ColorFilter.tint(Color.White)`).
+     * - [ConsoleLogoVariant.COLORED]: renders the multi-color logo untouched (`null`), tinting
+     *   monochrome built-in folder wordmarks (`ALL GAMES`, `FAVOURITES`, `RECENT`) with [accent].
+     */
+    fun resolveLogoColorFilter(
+        variant: ConsoleLogoVariant,
+        isFolderWordmark: Boolean,
+        hasCustomLogo: Boolean,
+        accent: Color
+    ): ColorFilter? {
+        if (hasCustomLogo) return null
+        return when (variant) {
+            ConsoleLogoVariant.BLACK -> ColorFilter.tint(Color.Black)
+            ConsoleLogoVariant.WHITE -> ColorFilter.tint(Color.White)
+            ConsoleLogoVariant.COLORED -> if (isFolderWordmark) {
+                ColorFilter.tint(accent, BlendMode.SrcIn)
+            } else {
+                null
+            }
+        }
     }
 
     @DrawableRes

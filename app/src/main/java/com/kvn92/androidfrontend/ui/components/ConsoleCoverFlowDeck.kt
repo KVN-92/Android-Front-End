@@ -89,7 +89,9 @@ import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.size.Precision
+import androidx.compose.ui.graphics.drawscope.scale
 import com.kvn92.androidfrontend.data.model.ConsoleHardwareSilhouette
+import com.kvn92.androidfrontend.data.model.ConsoleLogoVariant
 import com.kvn92.androidfrontend.data.model.ConsoleThemePack
 import com.kvn92.androidfrontend.data.model.LibraryDeckItem
 import com.kvn92.androidfrontend.ui.theme.CollectorDisplayFontFamily
@@ -97,6 +99,7 @@ import com.kvn92.androidfrontend.ui.theme.CollectorHudMonoFontFamily
 import com.kvn92.androidfrontend.ui.theme.ConsolePlatformPalette
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
 import com.kvn92.androidfrontend.ui.theme.LocalBatterySaver
+import com.kvn92.androidfrontend.ui.theme.LocalConsoleLogoVariant
 import com.kvn92.androidfrontend.ui.theme.LocalConsoleTheme
 import com.kvn92.androidfrontend.ui.theme.LocalPlatformStyle
 import com.kvn92.androidfrontend.ui.theme.PlatformVisualStyle
@@ -782,8 +785,9 @@ fun ConsoleCoverFlowDeck(
                 label = "coverFlowFocusedMetadata"
             ) { meta ->
                 if (meta != null) {
-                    val bundledConsoleLogoRes = remember(meta.consoleId) {
-                        ConsoleBundledArtwork.logoRes(meta.consoleId)
+                    val logoVariant = LocalConsoleLogoVariant.current
+                    val bundledConsoleLogoRes = remember(meta.consoleId, logoVariant) {
+                        ConsoleBundledArtwork.logoRes(meta.consoleId, logoVariant)
                     }
                     val bundledFolderLogoRes = remember(meta.folderArtKey) {
                         ConsoleBundledArtwork.folderLogoRes(meta.folderArtKey)
@@ -826,6 +830,26 @@ fun ConsoleCoverFlowDeck(
                         aspectRatio = loadedAspectRatio ?: defaultAr,
                         isFolderWordmark = isFolderWordmark
                     )
+                    val logoColorFilter = remember(
+                        logoVariant,
+                        isFolderWordmark,
+                        customLogoUrl,
+                        meta.style.primaryAccent
+                    ) {
+                        ConsoleBundledArtwork.resolveLogoColorFilter(
+                            variant = logoVariant,
+                            isFolderWordmark = isFolderWordmark,
+                            hasCustomLogo = customLogoUrl != null,
+                            accent = meta.style.primaryAccent
+                        )
+                    }
+                    val showDarkInkHalo = remember(meta.consoleId, logoVariant, isFolderWordmark, customLogoUrl) {
+                        customLogoUrl == null && (
+                            logoVariant == ConsoleLogoVariant.BLACK ||
+                                (!isFolderWordmark && ConsoleBundledArtwork.needsDarkInkContrastHalo(meta.consoleId, logoVariant))
+                            )
+                    }
+                    val isFullBlackVariant = customLogoUrl == null && logoVariant == ConsoleLogoVariant.BLACK
 
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -839,18 +863,50 @@ fun ConsoleCoverFlowDeck(
                             contentAlignment = Alignment.Center
                         ) {
                             if (activeLogoReq != null) {
-                                AsyncImage(
-                                    model = activeLogoReq,
-                                    contentDescription = meta.title,
-                                    contentScale = ContentScale.Fit,
-                                    onSuccess = { state ->
-                                        val s = state.painter.intrinsicSize
-                                        if (s.width.isFinite() && s.height.isFinite() && s.width > 1f && s.height > 1f) {
-                                            loadedAspectRatio = s.width / s.height
+                                Box(
+                                    modifier = if (showDarkInkHalo) {
+                                        Modifier.drawBehind {
+                                            if (size.width > 1f && size.height > 1f) {
+                                                val stretchX = (size.width / size.height).coerceIn(1f, 5.5f)
+                                                val baseRadius = size.height * 0.72f
+                                                val coreWhiteAlpha = if (isFullBlackVariant) 0.44f else 0.24f
+                                                val midWhiteAlpha = if (isFullBlackVariant) 0.22f else 0.11f
+                                                val accentAlpha = if (isFullBlackVariant) 0.18f else 0.10f
+                                                scale(scaleX = stretchX, scaleY = 1f, pivot = center) {
+                                                    drawCircle(
+                                                        brush = Brush.radialGradient(
+                                                            0.00f to Color.White.copy(alpha = coreWhiteAlpha),
+                                                            0.45f to Color.White.copy(alpha = midWhiteAlpha),
+                                                            0.76f to meta.style.primaryAccent.copy(alpha = accentAlpha),
+                                                            1.00f to Color.Transparent,
+                                                            center = Offset(center.x, center.y),
+                                                            radius = baseRadius
+                                                        ),
+                                                        radius = baseRadius,
+                                                        center = center
+                                                    )
+                                                }
+                                            }
                                         }
+                                    } else {
+                                        Modifier
                                     },
-                                    modifier = Modifier.size(width = normWidthDp.dp, height = normHeightDp.dp)
-                                )
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    AsyncImage(
+                                        model = activeLogoReq,
+                                        contentDescription = meta.title,
+                                        contentScale = ContentScale.Fit,
+                                        colorFilter = logoColorFilter,
+                                        onSuccess = { state ->
+                                            val s = state.painter.intrinsicSize
+                                            if (s.width.isFinite() && s.height.isFinite() && s.width > 1f && s.height > 1f) {
+                                                loadedAspectRatio = s.width / s.height
+                                            }
+                                        },
+                                        modifier = Modifier.size(width = normWidthDp.dp, height = normHeightDp.dp)
+                                    )
+                                }
                             } else {
                                 Text(
                                     text = meta.title,

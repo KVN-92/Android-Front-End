@@ -4,10 +4,10 @@ Console Front-End bundles curated, human-crafted open-source console artwork and
 
 ## Console Hardware Illustrations & Vector Logos
 
-- **ES-DE Linear Theme (`linear-es-de`)** — Northwestern Software AB, Leon Styhre, and Weestuarty
+- **ES-DE Linear Theme (`linear-es-de`) & ES-DE System Logos (`system-logos`)** — Northwestern Software AB, Leon Styhre, and Weestuarty
   - Based on **ESonline** by Weestuarty (`github.com/Weestuarty/esonline-es-de`)
-  - Repository: `gitlab.com/es-de/emulationstation-de` (`themes/linear-es-de`)
-  - Usage: Studio hardware illustrations (`console_art_*.webp`, cropped to isolate hardware from built-in label text and scaled to WebP) and system vector logos (`console_logo_*.webp`, rendered via `rsvg-convert` to WebP).
+  - Repositories: `gitlab.com/es-de/emulationstation-de` (`themes/linear-es-de`) and `gitlab.com/es-de/themes/system-logos` (`system-logo-color` & `system-logo-white`)
+  - Usage: Studio hardware illustrations (`console_art_*.webp`, cropped to isolate hardware from built-in label text and scaled to WebP), white monochrome system logos (`console_logo_*.webp`), and full-color system logos (`console_logo_color_*.webp`, rendered directly from `system-logo-color` SVGs to lossless WebP).
   - License: **MIT License**
 - **Szymon Kulak** (`es-de-moderntheme-nsoicons`)
   - Repository: `github.com/szymon-kulak/es-de-moderntheme-nsoicons`

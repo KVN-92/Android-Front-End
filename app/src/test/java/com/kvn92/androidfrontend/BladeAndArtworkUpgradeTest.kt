@@ -263,12 +263,23 @@ class BladeAndArtworkUpgradeTest {
 
         for (console in allConsoles) {
             assertNotNull("Missing hardware art for ${console.id}", ConsoleBundledArtwork.hardwareArtRes(console.id))
-            assertNotNull("Missing logo for ${console.id}", ConsoleBundledArtwork.logoRes(console.id))
+            assertNotNull("Missing colored logo for ${console.id}", ConsoleBundledArtwork.coloredLogoRes(console.id))
+            assertNotNull("Missing white logo for ${console.id}", ConsoleBundledArtwork.whiteLogoRes(console.id))
+            for (variant in com.kvn92.androidfrontend.data.model.ConsoleLogoVariant.entries) {
+                assertNotNull("Missing $variant logo for ${console.id}", ConsoleBundledArtwork.logoRes(console.id, variant))
+            }
+            // Black reuses the existing white monochrome drawable tinted black in Compose (zero duplicated black assets)
+            assertEquals(
+                ConsoleBundledArtwork.whiteLogoRes(console.id),
+                ConsoleBundledArtwork.logoRes(console.id, com.kvn92.androidfrontend.data.model.ConsoleLogoVariant.BLACK)
+            )
             assertNotNull("Missing monochrome badge for ${console.id}", ConsoleBundledArtwork.monochromeBadgeRes(console.id))
         }
 
         for (id in listOf("xbox", "xbox360", "switch2", "romm_xbox", "romm_switch2")) {
             assertNotNull("Missing hardware art for $id", ConsoleBundledArtwork.hardwareArtRes(id))
+            assertNotNull("Missing colored logo for $id", ConsoleBundledArtwork.coloredLogoRes(id))
+            assertNotNull("Missing white logo for $id", ConsoleBundledArtwork.whiteLogoRes(id))
             assertNotNull("Missing logo for $id", ConsoleBundledArtwork.logoRes(id))
             assertNotNull("Missing monochrome badge for $id", ConsoleBundledArtwork.monochromeBadgeRes(id))
         }
@@ -280,6 +291,7 @@ class BladeAndArtworkUpgradeTest {
         assertNotNull(ConsoleBundledArtwork.logoRes(" ROMM_3DS "))
         assertNotNull(ConsoleBundledArtwork.monochromeBadgeRes("romm_psx"))
         assertNull(ConsoleBundledArtwork.hardwareArtRes("unknown_system"))
+        assertNull(ConsoleBundledArtwork.coloredLogoRes("unknown_system"))
         assertNull(ConsoleBundledArtwork.logoRes("unknown_system"))
         assertNull(ConsoleBundledArtwork.monochromeBadgeRes("unknown_system"))
     }

@@ -45,7 +45,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -258,8 +257,6 @@ data class ConsoleDetailsCardData(
     }
 }
 
-private val MatteBlackLogoTint = Color(0xFF0A0D12)
-
 /**
  * Frameless OLED Console Details showcase (zero outer box or border):
  * - +25% larger Console Logo supporting Colored / White / Black variants with an automatic radial
@@ -382,19 +379,12 @@ fun ConsoleDetailsCard(
                 customLogoUrl,
                 active.accent
             ) {
-                if (customLogoUrl != null) {
-                    null
-                } else {
-                    when (logoVariant) {
-                        ConsoleLogoVariant.BLACK -> ColorFilter.tint(MatteBlackLogoTint, BlendMode.SrcIn)
-                        ConsoleLogoVariant.COLORED -> if (isFolderWordmark) {
-                            ColorFilter.tint(active.accent, BlendMode.SrcIn)
-                        } else {
-                            null
-                        }
-                        ConsoleLogoVariant.WHITE -> null
-                    }
-                }
+                ConsoleBundledArtwork.resolveLogoColorFilter(
+                    variant = logoVariant,
+                    isFolderWordmark = isFolderWordmark,
+                    hasCustomLogo = customLogoUrl != null,
+                    accent = active.accent
+                )
             }
 
             val showDarkInkHalo = remember(active.consoleId, logoVariant, isFolderWordmark, customLogoUrl) {

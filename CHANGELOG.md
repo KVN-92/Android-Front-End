@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Added
+- **Colored, White & Black console logo variants:** Added **Console Logo Style** (`Colored` / `White` / `Black`, defaulting to `Colored`) under **Settings → Appearance**. Colored wordmarks (`console_logo_color_*.webp`) are pulled directly from the official **ES-DE System Logos** pack (`gitlab.com/es-de/themes/system-logos`, `system-logo-color`, plus Wikimedia Commons for Switch 2) matching our existing white logo pack, while `Black` tints the existing white monochrome logos via `ColorFilter.tint(Color.Black)` without duplicating assets and adds a soft radial OLED contrast halo behind dark-ink wordmarks.
+- **Soft Obsidian Mist background:** Added **Soft Obsidian Mist** (`OBSIDIAN_MIST`) as the new calm global default animated background, rendering a slow ambient-breathing radial mist tinted solely with the focused console's single primary accent hue (no extra violet) and mirrored smoothly across both displays in Dual Screen Mode while keeping all existing background styles selectable in **Settings → Appearance**.
+
+### Changed
+- **Adaptive Single-Screen vertical & Dual-Screen horizontal 3D console carousel (Library & RomM Server):** Unified **Library** and **RomM Server** onto a tactile 60fps 3D console deck that runs as a left-55% vertical `16:10` wheel (`Up`/`Down` D-pad & stick) paired with a right-45% frameless metadata pane in **Single Screen Mode**, and automatically pivots into a full-width horizontal `4:3` concave wraparound 3D arc (`Left`/`Right` D-pad & stick) on Screen 1 paired with a full-screen centered console showcase (logo, metadata, stats, constrained readable synopsis, and Recent Plays) on Screen 2 in **Dual Screen Mode**. Restricted Left Blade touch swipe opening to the far-left bezel (plus the menu button) on horizontal decks so dragging spins the carousel cleanly.
+- **25% larger console wordmarks:** Boosted console logo sizing by **25%** across both Single Screen and Screen 2 console detail showcases.
+- **Animated backgrounds stay behind game art:** Updated `AtmosphericBackdrop` across Primary and Companion displays so animated backgrounds fade out and never draw over active background game artwork.
+
+
 ## [v0.1.0-alpha.43] - 2026-12-28
 
 ### Added
