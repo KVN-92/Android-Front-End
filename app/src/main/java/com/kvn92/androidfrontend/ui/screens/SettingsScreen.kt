@@ -1868,6 +1868,11 @@ private fun describeSettingsRow(row: SettingsRow, uiState: SettingsUiState): Tri
         "Packages recent crashes, spike logs, performance stats, and redacted settings into a shareable diagnostic bundle.",
         true
     )
+    SettingsRow.DEV_FULL_APP_STRESS_TEST -> Triple(
+        "Run 2m Suite",
+        "Live 2-minute visual & backend soak test across every hub, carousel, overlay, DB query burst, and memory trim (safe lock enabled).",
+        true
+    )
     SettingsRow.DEV_FORCE_GC_LEAK_CHECK -> Triple(
         "Run Check",
         "Requests immediate garbage collection and checks retained memory to spot slow memory leaks.",

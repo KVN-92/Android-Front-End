@@ -150,6 +150,7 @@ enum class SettingsRow(val title: String) {
     DEV_OVERLAY_ARTWORK_INFO("Artwork Cache & Size Tags"),
     DEV_OVERLAY_DISPLAY_FOCUS("Dual-Screen Display & Focus Pill"),
     DEV_EXPORT_FULL_BUNDLE("Export Full Diagnostic Bundle"),
+    DEV_FULL_APP_STRESS_TEST("2-Minute Full-App Stress Test"),
     DEV_FORCE_GC_LEAK_CHECK("Force Memory Cleanup & Leak Check"),
     DEV_SIMULATE_LOW_MEMORY("Test Low-Memory Recovery"),
     DEV_CLEAR_COIL_RAM_CACHE("Clear In-Memory Artwork & Log Stats")
@@ -347,6 +348,7 @@ enum class SettingsCategory(
                 id = SettingsSubSectionId.DEVELOPER_MAINTENANCE,
                 title = "Maintenance & Stress Tests",
                 rows = listOf(
+                    SettingsRow.DEV_FULL_APP_STRESS_TEST,
                     SettingsRow.DEV_EXPORT_FULL_BUNDLE,
                     SettingsRow.DEV_FORCE_GC_LEAK_CHECK,
                     SettingsRow.DEV_SIMULATE_LOW_MEMORY,
@@ -589,7 +591,8 @@ class SettingsViewModel(
     },
     private val onForceGcAndLeakCheck: suspend () -> String = { "Leak check unavailable." },
     private val onSimulateLowMemoryTrim: suspend () -> String = { "Low-memory test unavailable." },
-    private val onClearCoilRamCacheAndDumpStats: suspend () -> String = { "Artwork cache reset unavailable." }
+    private val onClearCoilRamCacheAndDumpStats: suspend () -> String = { "Artwork cache reset unavailable." },
+    private val onStartFullAppStressTest: () -> Unit = {}
 ) : ViewModel(), HubInputHandler {
 
     private val _uiState = MutableStateFlow(
@@ -1842,6 +1845,7 @@ class SettingsViewModel(
             SettingsRow.DEV_OVERLAY_ARTWORK_INFO -> toggleDeveloperOverlayArtworkInfo()
             SettingsRow.DEV_OVERLAY_DISPLAY_FOCUS -> toggleDeveloperOverlayDisplayFocus()
             SettingsRow.DEV_EXPORT_FULL_BUNDLE -> exportFullDiagnosticBundle()
+            SettingsRow.DEV_FULL_APP_STRESS_TEST -> startFullAppStressTest()
             SettingsRow.DEV_FORCE_GC_LEAK_CHECK -> forceGcAndLeakCheck()
             SettingsRow.DEV_SIMULATE_LOW_MEMORY -> simulateLowMemoryTrim()
             SettingsRow.DEV_CLEAR_COIL_RAM_CACHE -> clearCoilRamCacheAndDumpStats()
@@ -3071,6 +3075,24 @@ class SettingsViewModel(
         }
     }
 
+    fun startFullAppStressTest() {
+        haptics.confirm()
+        coordinator.postMessage("Starting 2-Minute Full-App Stress Test (Hold B to abort)...")
+        onStartFullAppStressTest()
+    }
+
+    fun openDeveloperDiagnosticsModal() {
+        selectCategory(SettingsCategory.DEVELOPER, focusContent = true)
+        _uiState.update {
+            it.copy(
+                focusedIndex = SettingsRow.DEVELOPER_VIEW_LOGS.ordinal,
+                showDeveloperLogsModal = true,
+                developerLogStatus = ""
+            )
+        }
+        publishCurrentFocus()
+    }
+
     fun setUiSoundPack(pack: UiSoundPack) {
         viewModelScope.launch {
             preferencesDataSource.setUiSoundPack(pack)
@@ -3738,6 +3760,8 @@ class SettingsViewModel(
                 "Shows a small label on both the top and bottom screens telling you each screen's ID and which screen currently owns controller focus."
             SettingsRow.DEV_EXPORT_FULL_BUNDLE ->
                 "Packages all your recent crashes, spike logs, speed stats, and active settings (with passwords and API keys hidden) into one ready-to-share text file in your logs folder."
+            SettingsRow.DEV_FULL_APP_STRESS_TEST ->
+                "Runs a 2-minute live autopilot soak test across every console carousel, game list, overlay, hub, Screen 2 companion, database burst, and memory trim—strictly blocking game launches, deletions, and real downloads."
             SettingsRow.DEV_FORCE_GC_LEAK_CHECK ->
                 "Asks Android to immediately clean up unused memory and checks if anything is stuck refusing to clear—great for spotting slow memory leaks after browsing lots of consoles."
             SettingsRow.DEV_SIMULATE_LOW_MEMORY ->
@@ -3886,6 +3910,7 @@ class SettingsViewModel(
         SettingsRow.DEV_OVERLAY_ARTWORK_INFO -> if (state.preferences.developerOverlayArtworkInfoEnabled) "On" else "Off"
         SettingsRow.DEV_OVERLAY_DISPLAY_FOCUS -> if (state.preferences.developerOverlayDisplayFocusEnabled) "On" else "Off"
         SettingsRow.DEV_EXPORT_FULL_BUNDLE -> "Export"
+        SettingsRow.DEV_FULL_APP_STRESS_TEST -> "Run 2m Suite"
         SettingsRow.DEV_FORCE_GC_LEAK_CHECK -> "Run Check"
         SettingsRow.DEV_SIMULATE_LOW_MEMORY -> "Run Test"
         SettingsRow.DEV_CLEAR_COIL_RAM_CACHE -> "Clear RAM"

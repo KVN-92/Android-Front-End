@@ -17,7 +17,14 @@ import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import android.os.SystemClock
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,11 +40,13 @@ import com.kvn92.androidfrontend.data.model.LibraryDeckItem
 import com.kvn92.androidfrontend.ui.components.ArcDsBootRevealOverlay
 import com.kvn92.androidfrontend.ui.components.AtmosphericBackdrop
 import com.kvn92.androidfrontend.ui.components.CompanionAppDrawerSurface
+import com.kvn92.androidfrontend.ui.components.ConsoleDetailsTransitionLogic
 import com.kvn92.androidfrontend.ui.theme.CollectorHudMonoFontFamily
 import com.kvn92.androidfrontend.ui.theme.ConsolePlatformPalette
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
 import com.kvn92.androidfrontend.viewmodel.AppsFilter
 import com.kvn92.androidfrontend.viewmodel.CompanionUiState
+import kotlinx.coroutines.delay
 
 /**
  * Touch-only actions for the Screen 2 Dedicated App Drawer (SELECT in Dual Screen mode).
@@ -100,7 +109,28 @@ fun CompanionScreen(
         }
         else -> null
     }
-    val platformStyle = focusedConsoleId?.let(ConsolePlatformPalette::forConsoleId)
+    val isBrowsingConsoleDeck = uiState.surfaceMode == CompanionSurfaceMode.BROWSING_HUB && (
+        (uiState.activeHub == LauncherHub.LIBRARY && !browsingContext.libraryState.isInDetailView) ||
+            (uiState.activeHub == LauncherHub.ROMM && !browsingContext.rommState.isInDetailView)
+        )
+    // Sync backdrop console accent with the same adaptive settle cadence used by ConsoleDetailsCard
+    // so rapid console scrolling never thrashes Screen 2's ambient mist colors.
+    var settledConsoleId by remember { mutableStateOf(focusedConsoleId) }
+    var lastConsoleChangeMs by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(focusedConsoleId, isBrowsingConsoleDeck, uiState.reduceMotion) {
+        if (focusedConsoleId == settledConsoleId) return@LaunchedEffect
+        val now = SystemClock.uptimeMillis()
+        val elapsed = if (lastConsoleChangeMs > 0L) now - lastConsoleChangeMs else Long.MAX_VALUE
+        lastConsoleChangeMs = now
+        if (isBrowsingConsoleDeck &&
+            !uiState.reduceMotion &&
+            ConsoleDetailsTransitionLogic.shouldDebounceTransition(elapsed)
+        ) {
+            delay(ConsoleDetailsTransitionLogic.SETTLE_DEBOUNCE_MS)
+        }
+        settledConsoleId = focusedConsoleId
+    }
+    val platformStyle = settledConsoleId?.let(ConsolePlatformPalette::forConsoleId)
         ?: ConsolePlatformPalette.forHub(uiState.activeHub)
     val accent = platformStyle.primaryAccent
 

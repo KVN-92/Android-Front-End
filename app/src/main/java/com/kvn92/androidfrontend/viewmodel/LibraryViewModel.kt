@@ -2576,6 +2576,9 @@ class LibraryViewModel(
     }
 
     fun launchGameFromMenu(game: GameItem) {
+        if (com.kvn92.androidfrontend.data.model.StressTestSafetyGuard.shouldBlock("library_launch_menu:${game.displayTitle}")) {
+            return
+        }
         dismissGameActionMenu()
         activateOrPickDisc(game)
     }
@@ -2674,6 +2677,9 @@ class LibraryViewModel(
     }
 
     fun launchGameById(gameId: String) {
+        if (com.kvn92.androidfrontend.data.model.StressTestSafetyGuard.shouldBlock("library_launch_id:$gameId")) {
+            return
+        }
         val game = allGames.firstOrNull { it.id == gameId } ?: return
         activateOrPickDisc(game)
     }

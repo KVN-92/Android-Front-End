@@ -8,8 +8,12 @@ import com.kvn92.androidfrontend.data.model.ConsoleInfo
 import com.kvn92.androidfrontend.data.model.ConsoleLogoVariant
 import com.kvn92.androidfrontend.data.model.LibraryDeckItem
 import com.kvn92.androidfrontend.data.remote.impl.BuiltInConsoleCatalog
+import com.kvn92.androidfrontend.ui.components.BoxArtFitMath
+import com.kvn92.androidfrontend.ui.components.CarouselKinematicsState
 import com.kvn92.androidfrontend.ui.components.ConsoleBundledArtwork
 import com.kvn92.androidfrontend.ui.components.ConsoleDetailsCardData
+import com.kvn92.androidfrontend.ui.components.ConsoleDetailsTransitionLogic
+import com.kvn92.androidfrontend.ui.components.ConsoleLogoAspectCache
 import com.kvn92.androidfrontend.ui.components.SingleScreenListLogic
 import com.kvn92.androidfrontend.ui.components.SplitRowTapOutcome
 import com.kvn92.androidfrontend.ui.components.VerticalCarouselMath
@@ -487,5 +491,137 @@ class VerticalConsoleCarouselTest {
         assertEquals(-3.5f, AlphabetIndex.fishEyeShiftDp(0, isHighlighted = true), 0.001f)
         assertEquals(-1.8f, AlphabetIndex.fishEyeShiftDp(1, isHighlighted = true), 0.001f)
         assertEquals(0.0f, AlphabetIndex.fishEyeShiftDp(3, isHighlighted = true), 0.001f)
+    }
+
+    @Test
+    fun carouselSettleContinuity_zeroStepJumpsAcrossAllSlots_and_criticallyDampedZeroOvershoot() {
+        val cardSpan = 340f
+        val maxT = 17f
+        val zSafe = 12f
+        val centerGap = 28f
+        val outerGap = 36f
+
+        // 1. Dense sweep across -3.5..+3.5 (especially across ±1.0, ±2.0, ±3.0 where neighbors settle)
+        // must have ZERO step discontinuities on both vertical and horizontal carousels.
+        val step = 0.002f
+        var prevY = VerticalCarouselMath.cumulativeTranslationYPx(-3.5f, cardSpan, maxT, zSafe, centerGap, outerGap)
+        var prevX = VerticalCarouselMath.cumulativeTranslationXPx(-3.5f, cardSpan, maxT, zSafe, centerGap, outerGap)
+        var u = -3.5f + step
+        while (u <= 3.5001f) {
+            val curY = VerticalCarouselMath.cumulativeTranslationYPx(u, cardSpan, maxT, zSafe, centerGap, outerGap)
+            val curX = VerticalCarouselMath.cumulativeTranslationXPx(u, cardSpan, maxT, zSafe, centerGap, outerGap)
+            val dy = abs(curY - prevY)
+            val dx = abs(curX - prevX)
+            assertTrue("Vertical carousel jumped by $dy px at offset=$u", dy < 2.2f)
+            assertTrue("Horizontal carousel jumped by $dx px at offset=$u", dx < 2.2f)
+            assertEquals("Horizontal & vertical physics must match identically at offset=$u", curY, curX, 0.0001f)
+            prevY = curY
+            prevX = curX
+            u += step
+        }
+
+        // 2. Slab thickness smoothly reaches 0 at offset = 0 with zero threshold cliff near 0.01f.
+        assertEquals(0f, VerticalCarouselMath.slabThicknessPx(0f, maxT), 0.0001f)
+        val tLow = VerticalCarouselMath.slabThicknessPx(0.008f, maxT)
+        val tHigh = VerticalCarouselMath.slabThicknessPx(0.012f, maxT)
+        assertTrue("Expected smooth slab thickness across 0.01f (delta=${abs(tHigh - tLow)})", abs(tHigh - tLow) < 0.35f)
+
+        // 3. Critically-damped glide from rest settles cleanly to target with zero overshoot.
+        var state = CarouselKinematicsState(position = 0f, velocity = 0f)
+        val dt = 1f / 60f
+        repeat(120) {
+            state = VerticalCarouselMath.stepCriticallyDampedSettle(
+                currentPos = state.position,
+                currentVelocity = state.velocity,
+                targetPos = 2f,
+                dtSec = dt
+            )
+            assertTrue("Critically-damped glide must never overshoot target 2f (was ${state.position})", state.position <= 2.0001f)
+        }
+        assertEquals(2f, state.position, 0.0005f)
+        assertEquals(0f, state.velocity, 0.0005f)
+
+        // 4. Touch-fling release preserving velocity decelerates seamlessly onto the target slot.
+        var flingState = CarouselKinematicsState(position = 0.25f, velocity = 4.2f)
+        repeat(140) {
+            flingState = VerticalCarouselMath.stepCriticallyDampedSettle(
+                currentPos = flingState.position,
+                currentVelocity = flingState.velocity,
+                targetPos = 1f,
+                dtSec = dt
+            )
+        }
+        assertEquals(1f, flingState.position, 0.0005f)
+        assertEquals(0f, flingState.velocity, 0.0005f)
+    }
+
+    @Test
+    fun multiAspectBoxArtFitMath_keepsEveryCoverShapeStrictlyInsideLeftPane() {
+        assertEquals(12, BoxArtFitMath.SPLIT_PANE_GUTTER_DP)
+
+        val stages = listOf(
+            340f to 240f, // Single-Screen 45% left pane, top 50% art stage
+            340f to 430f, // Dual-Screen 45% left pane, full box art stage above fixed title slot
+            260f to 200f  // Compact handheld split pane
+        )
+        val ratios = listOf(
+            0.68f, // Tall portrait (PS2 / Switch / DVD)
+            1.00f, // Square CD / Game Boy
+            1.42f, // Wide horizontal (SNES / N64)
+            2.10f  // Ultrawide horizontal cartridge box
+        )
+
+        for ((availW, availH) in stages) {
+            for (ratio in ratios) {
+                val bounds = BoxArtFitMath.computeFittedBounds(availW, availH, ratio)
+                assertTrue("Width ${bounds.width} overflowed $availW for ratio=$ratio", bounds.width <= availW + 0.01f)
+                assertTrue("Height ${bounds.height} overflowed $availH for ratio=$ratio", bounds.height <= availH + 0.01f)
+                assertEquals("Aspect ratio must be preserved", ratio, bounds.width / bounds.height, 0.001f)
+                val touchesEdge = abs(bounds.width - availW) < 0.01f || abs(bounds.height - availH) < 0.01f
+                assertTrue("Fitted cover should maximize available stage without clipping", touchesEdge)
+            }
+        }
+
+        // Invalid & extreme aspect ratios clamp safely without NaN or overflow
+        val nanBounds = BoxArtFitMath.computeFittedBounds(300f, 220f, Float.NaN)
+        assertEquals(BoxArtFitMath.DEFAULT_FALLBACK_RATIO, nanBounds.width / nanBounds.height, 0.001f)
+        val extremeWide = BoxArtFitMath.computeFittedBounds(300f, 220f, 8.0f)
+        assertEquals(BoxArtFitMath.MAX_ASPECT_RATIO, extremeWide.width / extremeWide.height, 0.001f)
+        assertTrue(extremeWide.width <= 300.01f)
+    }
+
+    @Test
+    fun consoleDetailsTransitionLogic_directionWrapDebounceNeighborPrewarm_and_logoAspectCache() {
+        // Wrap-aware circular step direction
+        assertEquals(+1, ConsoleDetailsTransitionLogic.shortestArcDirection(2, 3, 12))
+        assertEquals(-1, ConsoleDetailsTransitionLogic.shortestArcDirection(3, 2, 12))
+        assertEquals(+1, ConsoleDetailsTransitionLogic.shortestArcDirection(11, 0, 12))
+        assertEquals(-1, ConsoleDetailsTransitionLogic.shortestArcDirection(0, 11, 12))
+        assertEquals(0, ConsoleDetailsTransitionLogic.shortestArcDirection(4, 4, 12))
+        assertEquals(0, ConsoleDetailsTransitionLogic.shortestArcDirection(0, 0, 1))
+
+        // Adaptive cadence: isolated single taps respond immediately; rapid holds debounce briefly
+        assertTrue(ConsoleDetailsTransitionLogic.shouldDebounceTransition(0L))
+        assertTrue(ConsoleDetailsTransitionLogic.shouldDebounceTransition(60L))
+        assertTrue(ConsoleDetailsTransitionLogic.shouldDebounceTransition(ConsoleDetailsTransitionLogic.RAPID_STEP_THRESHOLD_MS - 1L))
+        assertFalse(ConsoleDetailsTransitionLogic.shouldDebounceTransition(ConsoleDetailsTransitionLogic.RAPID_STEP_THRESHOLD_MS))
+        assertFalse(ConsoleDetailsTransitionLogic.shouldDebounceTransition(400L))
+        assertFalse(ConsoleDetailsTransitionLogic.shouldDebounceTransition(Long.MAX_VALUE))
+
+        // ±2 wrapped neighbor indices for Coil memory pre-warming
+        assertEquals(listOf(1, 9, 2, 8), ConsoleDetailsTransitionLogic.neighborIndices(centerIndex = 0, totalCount = 10, radius = 2))
+        assertEquals(listOf(1), ConsoleDetailsTransitionLogic.neighborIndices(centerIndex = 0, totalCount = 2, radius = 2))
+        assertTrue(ConsoleDetailsTransitionLogic.neighborIndices(centerIndex = 0, totalCount = 1, radius = 2).isEmpty())
+
+        // Logo aspect-ratio cache stores valid ratios and ignores invalid values
+        ConsoleLogoAspectCache.clear()
+        val resKey = ConsoleLogoAspectCache.keyFor(customLogoUrl = null, bundledLogoRes = 42)
+        assertEquals("res:42", resKey)
+        ConsoleLogoAspectCache.put(resKey, 3.25f)
+        assertEquals(3.25f, ConsoleLogoAspectCache.get(resKey)!!, 0.0001f)
+        ConsoleLogoAspectCache.put("bad:nan", Float.NaN)
+        ConsoleLogoAspectCache.put("bad:zero", 0f)
+        assertNull(ConsoleLogoAspectCache.get("bad:nan"))
+        assertNull(ConsoleLogoAspectCache.get("bad:zero"))
     }
 }

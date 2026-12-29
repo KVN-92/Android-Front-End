@@ -1524,6 +1524,8 @@ fun PrimaryLauncherSurface(
                 onOpenFromTouch = shellActions.onOpenVisorFromTouch,
                 onCancelTouch = shellActions.onCancelVisor,
                 showAutoHideGrabber = !hasModalOpen || topPageVisorState.isVisible,
+                activeConsoleAccent = activeStyle.primaryAccent,
+                activeConsoleSecondaryAccent = activeStyle.secondaryAccent,
                 modifier = Modifier.zIndex(24f)
             )
 

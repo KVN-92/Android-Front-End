@@ -822,6 +822,12 @@ class EmulatorLauncher(
         targetDisplayId: Int? = null,
         skipProcessRecycle: Boolean = false
     ): EmulatorLaunchResult {
+        if (com.kvn92.androidfrontend.data.model.StressTestSafetyGuard.shouldBlock("emulator_launch:${game.displayTitle}")) {
+            return EmulatorLaunchResult.Failed(
+                message = "Launch blocked by Stress Test safety lock.",
+                technicalDetail = "StressTestSafetyGuard.isActive=true"
+            )
+        }
         if (game.isStorageOffline) {
             return EmulatorLaunchResult.Failed(
                 message = "${game.displayTitle} is stored on your SD card. Insert the SD card to play.",

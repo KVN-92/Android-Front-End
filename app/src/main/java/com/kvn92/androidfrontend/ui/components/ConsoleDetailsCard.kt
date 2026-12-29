@@ -1,61 +1,54 @@
 package com.kvn92.androidfrontend.ui.components
 
+import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CollectionsBookmark
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -65,13 +58,13 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.Coil
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.size.Precision
 import com.kvn92.androidfrontend.data.model.BuiltInLibraryFolderKind
 import com.kvn92.androidfrontend.data.model.ConsoleLogoVariant
 import com.kvn92.androidfrontend.data.model.FocusedItemPreview
-import com.kvn92.androidfrontend.data.model.GameItem
 import com.kvn92.androidfrontend.data.model.LibraryDeckItem
 import com.kvn92.androidfrontend.data.remote.impl.BuiltInConsoleCatalog
 import com.kvn92.androidfrontend.ui.theme.CollectorDisplayFontFamily
@@ -79,6 +72,10 @@ import com.kvn92.androidfrontend.ui.theme.CollectorHudMonoFontFamily
 import com.kvn92.androidfrontend.ui.theme.ConsolePlatformPalette
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
 import com.kvn92.androidfrontend.ui.theme.LocalConsoleLogoVariant
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.sqrt
 
 /**
@@ -360,25 +357,226 @@ object DetailsLogoSizing {
 }
 
 /**
+ * Axis along which [ConsoleDetailsCard] glides when switching consoles so Screen 2 mirrors
+ * Screen 1's Left/Right horizontal carousel and Single Screen mirrors its Up/Down vertical carousel.
+ */
+enum class ConsoleDetailsTransitionAxis {
+    HORIZONTAL,
+    VERTICAL
+}
+
+/**
+ * Pure-Kotlin transition cadence, circular direction, and neighbor pre-warm helpers for
+ * [ConsoleDetailsCard]. Kept free of Android/Compose imports for fast JVM unit tests.
+ */
+object ConsoleDetailsTransitionLogic {
+    const val RAPID_STEP_THRESHOLD_MS: Long = 135L
+    const val SETTLE_DEBOUNCE_MS: Long = 105L
+    const val ENTER_DURATION_MS: Int = 220
+    const val EXIT_DURATION_MS: Int = 120
+    const val GLIDE_TRAVEL_FRACTION: Float = 0.055f
+    const val EXIT_TRAVEL_FRACTION: Float = 0.042f
+
+    /**
+     * Computes wrap-aware circular travel direction between [previousIndex] and [currentIndex]:
+     * - `+1` when stepping forward (right on horizontal carousel / down on vertical carousel)
+     * - `-1` when stepping backward (left on horizontal carousel / up on vertical carousel)
+     * - `0` when unchanged or invalid
+     */
+    fun shortestArcDirection(previousIndex: Int, currentIndex: Int, totalCount: Int): Int {
+        if (totalCount <= 1 || previousIndex < 0 || currentIndex < 0) return 0
+        val prev = ((previousIndex % totalCount) + totalCount) % totalCount
+        val curr = ((currentIndex % totalCount) + totalCount) % totalCount
+        if (prev == curr) return 0
+        val raw = curr - prev
+        val half = totalCount / 2f
+        val shortest = when {
+            raw > half -> raw - totalCount
+            raw < -half -> raw + totalCount
+            else -> raw
+        }
+        return if (shortest >= 0) 1 else -1
+    }
+
+    /**
+     * Returns `true` when steps arrive rapidly (held D-pad / fast flick), activating a short
+     * settle debounce so skipped consoles never pile up overlapping transitions. Isolated single
+     * taps (`elapsedSinceLastChangeMs >= RAPID_STEP_THRESHOLD_MS`) respond immediately.
+     */
+    fun shouldDebounceTransition(elapsedSinceLastChangeMs: Long): Boolean =
+        elapsedSinceLastChangeMs in 0L until RAPID_STEP_THRESHOLD_MS
+
+    /**
+     * Returns wrapped neighbor indices within `[-radius..+radius]` (excluding [centerIndex])
+     * for background Coil logo pre-warming.
+     */
+    fun neighborIndices(centerIndex: Int, totalCount: Int, radius: Int = 2): List<Int> {
+        if (totalCount <= 1 || radius <= 0) return emptyList()
+        val center = ((centerIndex % totalCount) + totalCount) % totalCount
+        val seen = LinkedHashSet<Int>(radius * 2)
+        for (dist in 1..radius) {
+            val next = (center + dist) % totalCount
+            if (next != center) seen.add(next)
+            val prev = ((center - dist) % totalCount + totalCount) % totalCount
+            if (prev != center) seen.add(prev)
+        }
+        return seen.toList()
+    }
+}
+
+/**
+ * Lightweight in-memory aspect-ratio cache for console & folder wordmark logos so revisiting
+ * (or pre-warming) a console sizes its logo accurately on frame 0 with zero mid-glide resize pop.
+ */
+object ConsoleLogoAspectCache {
+    private const val MAX_ENTRIES = 160
+    private val cache = ConcurrentHashMap<String, Float>()
+
+    fun keyFor(customLogoUrl: String?, bundledLogoRes: Int?): String? = when {
+        !customLogoUrl.isNullOrBlank() -> "url:$customLogoUrl"
+        bundledLogoRes != null -> "res:$bundledLogoRes"
+        else -> null
+    }
+
+    fun get(key: String?): Float? = key?.let { cache[it] }
+
+    fun put(key: String?, aspectRatio: Float) {
+        if (key.isNullOrBlank() || !aspectRatio.isFinite() || aspectRatio <= 0.1f || aspectRatio >= 20f) return
+        if (cache.size >= MAX_ENTRIES && !cache.containsKey(key)) {
+            cache.clear()
+        }
+        cache[key] = aspectRatio
+    }
+
+    fun clear() {
+        cache.clear()
+    }
+}
+
+/**
+ * Silently pre-warms Coil's memory cache and [ConsoleLogoAspectCache] for the `±2` neighboring
+ * deck items around [centerIndex] so the next console glides in at exact size with zero decode hitch.
+ */
+@Composable
+fun PrewarmConsoleDetailsLogos(
+    deckItems: List<LibraryDeckItem>,
+    centerIndex: Int,
+    isCloudCollection: Boolean
+) {
+    val context = LocalContext.current
+    val logoVariant = LocalConsoleLogoVariant.current
+    LaunchedEffect(deckItems, centerIndex, logoVariant, isCloudCollection) {
+        if (deckItems.size <= 1) return@LaunchedEffect
+        val indices = ConsoleDetailsTransitionLogic.neighborIndices(centerIndex, deckItems.size, radius = 2)
+        if (indices.isEmpty()) return@LaunchedEffect
+        withContext(Dispatchers.IO) {
+            val imageLoader = Coil.imageLoader(context)
+            indices.forEach { idx ->
+                val item = deckItems.getOrNull(idx) ?: return@forEach
+                val card = ConsoleDetailsCardData.fromDeckItem(item, isCloudCollection = isCloudCollection)
+                val bundledConsole = ConsoleBundledArtwork.logoRes(card.consoleId, logoVariant)
+                val bundledFolder = ConsoleBundledArtwork.folderLogoRes(card.folderArtKey)
+                val bundledRes = bundledConsole ?: bundledFolder
+                val customUrl = card.logoUrl?.takeIf { url ->
+                    url.isNotBlank() && (
+                        bundledRes == null ||
+                            (!url.startsWith("http://", ignoreCase = true) &&
+                                !url.startsWith("https://", ignoreCase = true))
+                        )
+                }
+                val target: Any = customUrl ?: bundledRes ?: return@forEach
+                val cacheKey = ConsoleLogoAspectCache.keyFor(customUrl, bundledRes)
+                val request = ImageRequest.Builder(context)
+                    .data(target)
+                    .size(720, 260)
+                    .precision(Precision.INEXACT)
+                    .crossfade(false)
+                    .target(
+                        onSuccess = { drawable ->
+                            val w = drawable.intrinsicWidth.toFloat()
+                            val h = drawable.intrinsicHeight.toFloat()
+                            if (w > 1f && h > 1f) {
+                                ConsoleLogoAspectCache.put(cacheKey, w / h)
+                            }
+                        }
+                    )
+                    .build()
+                imageLoader.enqueue(request)
+            }
+        }
+    }
+}
+
+private data class SettledConsoleDetailsFrame(
+    val data: ConsoleDetailsCardData,
+    val direction: Int
+)
+
+/**
  * Frameless OLED Console Details showcase (zero outer box or border):
  * - Unified compact optical logo scale across all 55 consoles, built-in folders (All Games /
  *   Favourites / Recent), and custom Collections (matching icon + uppercase name lockup).
  * - Larger, scannable `Manufacturer • Release Year • Game Totals` metadata line (`16sp / 17.5sp`).
- * - Sleeker overall details column (`360.dp` Single Screen / `440.dp` Screen 2) keeping the
- *   7-card jewel-tone console carousel front and center.
+ * - Axis-matched directional glide (`HORIZONTAL` on Dual-Screen Screen 2, `VERTICAL` on Single Screen),
+ *   adaptive rapid-scroll settle debounce, strict console-ID keying, and cached frame-0 logo aspect ratios.
  */
 @Composable
 fun ConsoleDetailsCard(
     data: ConsoleDetailsCardData,
     reduceMotion: Boolean,
-    recentGames: List<GameItem> = emptyList(),
-    onLaunchRecentGame: ((GameItem) -> Unit)? = null,
-    showRecentPlays: Boolean = true,
     isFullScreenShowcase: Boolean = false,
+    transitionAxis: ConsoleDetailsTransitionAxis = ConsoleDetailsTransitionAxis.VERTICAL,
+    transitionDirection: Int = 1,
+    debounceRapidChanges: Boolean = true,
+    onSettledDataChange: ((ConsoleDetailsCardData) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val logoVariant = LocalConsoleLogoVariant.current
+
+    // Smart adaptive debounce: single deliberate taps glide immediately; rapid flicks / held D-pad
+    // settle briefly (~105ms) and execute one crisp directional glide into the final console.
+    var settledFrame by remember {
+        mutableStateOf(
+            SettledConsoleDetailsFrame(
+                data = data,
+                direction = if (transitionDirection < 0) -1 else 1
+            )
+        )
+    }
+    var lastRequestedId by remember { mutableStateOf(data.id) }
+    var lastChangeUptimeMs by remember { mutableLongStateOf(0L) }
+    var pendingDebounce by remember { mutableStateOf(false) }
+
+    LaunchedEffect(data, transitionDirection, reduceMotion, debounceRapidChanges) {
+        if (data.id == settledFrame.data.id) {
+            // Live metadata refresh (e.g., emulator or playtime update) for the SAME console:
+            // update cleanly in place without re-running any slide transition.
+            settledFrame = settledFrame.copy(data = data)
+            lastRequestedId = data.id
+            pendingDebounce = false
+            onSettledDataChange?.invoke(data)
+            return@LaunchedEffect
+        }
+
+        val now = SystemClock.uptimeMillis()
+        if (data.id != lastRequestedId) {
+            val elapsed = if (lastChangeUptimeMs > 0L) now - lastChangeUptimeMs else Long.MAX_VALUE
+            pendingDebounce = !reduceMotion &&
+                debounceRapidChanges &&
+                ConsoleDetailsTransitionLogic.shouldDebounceTransition(elapsed)
+            lastRequestedId = data.id
+            lastChangeUptimeMs = now
+        }
+
+        val dir = if (transitionDirection < 0) -1 else 1
+        if (pendingDebounce && !reduceMotion && debounceRapidChanges) {
+            delay(ConsoleDetailsTransitionLogic.SETTLE_DEBOUNCE_MS)
+        }
+        pendingDebounce = false
+        settledFrame = SettledConsoleDetailsFrame(data = data, direction = dir)
+        onSettledDataChange?.invoke(data)
+    }
 
     BoxWithConstraints(
         modifier = modifier.testTag("console_details_card")
@@ -396,26 +594,59 @@ fun ConsoleDetailsCard(
             isCompactHeight -> 6.dp
             else -> 12.dp
         }
-        val showRecentShelf = showRecentPlays &&
-            recentGames.isNotEmpty() &&
-            onLaunchRecentGame != null &&
-            maxHeight >= 270.dp
+
+        val glideEasing = remember { CubicBezierEasing(0.22f, 1f, 0.36f, 1f) }
 
         AnimatedContent(
-            targetState = data,
+            targetState = settledFrame,
             transitionSpec = {
                 if (reduceMotion) {
                     EnterTransition.None togetherWith ExitTransition.None
                 } else {
-                    val easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
-                    (fadeIn(tween(250, easing = easing)) + slideInVertically(tween(250, easing = easing)) { it / 16 })
-                        .togetherWith(fadeOut(tween(140)) + slideOutVertically(tween(140)) { -it / 20 })
+                    val dir = if (targetState.direction < 0) -1 else 1
+                    val enterSpec = tween<Float>(
+                        durationMillis = ConsoleDetailsTransitionLogic.ENTER_DURATION_MS,
+                        easing = glideEasing
+                    )
+                    val enterSlideSpec = tween<androidx.compose.ui.unit.IntOffset>(
+                        durationMillis = ConsoleDetailsTransitionLogic.ENTER_DURATION_MS,
+                        easing = glideEasing
+                    )
+                    val exitSpec = tween<Float>(
+                        durationMillis = ConsoleDetailsTransitionLogic.EXIT_DURATION_MS,
+                        easing = glideEasing
+                    )
+                    val exitSlideSpec = tween<androidx.compose.ui.unit.IntOffset>(
+                        durationMillis = ConsoleDetailsTransitionLogic.EXIT_DURATION_MS,
+                        easing = glideEasing
+                    )
+                    val enter = if (transitionAxis == ConsoleDetailsTransitionAxis.HORIZONTAL) {
+                        fadeIn(enterSpec) + slideInHorizontally(enterSlideSpec) { fullWidth ->
+                            (dir * fullWidth * ConsoleDetailsTransitionLogic.GLIDE_TRAVEL_FRACTION).toInt()
+                        }
+                    } else {
+                        fadeIn(enterSpec) + slideInVertically(enterSlideSpec) { fullHeight ->
+                            (dir * fullHeight * ConsoleDetailsTransitionLogic.GLIDE_TRAVEL_FRACTION).toInt()
+                        }
+                    }
+                    val exit = if (transitionAxis == ConsoleDetailsTransitionAxis.HORIZONTAL) {
+                        fadeOut(exitSpec) + slideOutHorizontally(exitSlideSpec) { fullWidth ->
+                            (-dir * fullWidth * ConsoleDetailsTransitionLogic.EXIT_TRAVEL_FRACTION).toInt()
+                        }
+                    } else {
+                        fadeOut(exitSpec) + slideOutVertically(exitSlideSpec) { fullHeight ->
+                            (-dir * fullHeight * ConsoleDetailsTransitionLogic.EXIT_TRAVEL_FRACTION).toInt()
+                        }
+                    }
+                    (enter togetherWith exit).using(SizeTransform(clip = false))
                 }
             },
-            contentKey = { Triple(it.id, it.gameCount, it.statsLineText) },
+            // Key strictly by console/folder identity so live metadata updates never double-slide.
+            contentKey = { it.data.id },
             label = "consoleDetailsFramelessTransition",
             modifier = Modifier.fillMaxSize()
-        ) { active ->
+        ) { frame ->
+            val active = frame.data
             val bundledConsoleLogoRes = remember(active.consoleId, logoVariant) {
                 ConsoleBundledArtwork.logoRes(active.consoleId, logoVariant)
             }
@@ -432,8 +663,11 @@ fun ConsoleDetailsCard(
                             !url.startsWith("https://", ignoreCase = true))
                     )
             }
-            var loadedAspectRatio by remember(customLogoUrl, bundledLogoRes) {
-                mutableStateOf<Float?>(null)
+            val aspectCacheKey = remember(customLogoUrl, bundledLogoRes) {
+                ConsoleLogoAspectCache.keyFor(customLogoUrl, bundledLogoRes)
+            }
+            var loadedAspectRatio by remember(aspectCacheKey) {
+                mutableStateOf(ConsoleLogoAspectCache.get(aspectCacheKey))
             }
             val activeLogoReq = remember(customLogoUrl, bundledLogoRes, context) {
                 val target: Any? = customLogoUrl ?: bundledLogoRes
@@ -520,238 +754,130 @@ fun ConsoleDetailsCard(
                 )
             }
 
-            if (!isFullScreenShowcase) {
-                // Single Screen Mode: Sleeker centered metadata block in the right 41% pane
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = horizontalPadding, vertical = verticalPadding),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .widthIn(max = DetailsLogoSizing.SINGLE_SCREEN_DETAILS_MAX_WIDTH_DP.dp)
-                            .fillMaxWidth()
-                            .verticalScroll(rememberScrollState()),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 6.dp else 8.dp)
-                    ) {
-                        ConsoleLogoOrTitleHeader(
-                            active = active,
-                            activeLogoReq = activeLogoReq,
-                            logoWidth = logoWidth,
-                            logoHeight = logoHeight,
-                            logoColorFilter = logoColorFilter,
-                            logoVariant = logoVariant,
-                            isCustomCollectionFolder = isCustomCollectionFolder,
-                            isCompactHeight = isCompactHeight,
-                            isFullScreenShowcase = false,
-                            onAspectRatioLoaded = { loadedAspectRatio = it }
-                        )
-
-                        Text(
-                            text = metadataAnnotated,
-                            style = MaterialTheme.typography.titleSmall.copy(
-                                fontFamily = CollectorHudMonoFontFamily,
-                                fontSize = if (isCompactHeight) {
-                                    DetailsLogoSizing.SINGLE_SCREEN_COMPACT_META_FONT_SP.sp
-                                } else {
-                                    DetailsLogoSizing.SINGLE_SCREEN_META_FONT_SP.sp
-                                },
-                                lineHeight = if (isCompactHeight) 20.sp else 22.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                letterSpacing = 0.35.sp,
-                                fontFeatureSettings = "tnum"
-                            ),
-                            textAlign = TextAlign.Center,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("console_details_meta_line")
-                        )
-
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(0.68f)
-                                .height(1.dp)
-                                .background(accentDividerBrush)
-                        )
-
-                        Box(
-                            modifier = Modifier
-                                .widthIn(max = DetailsLogoSizing.SINGLE_SCREEN_DETAILS_MAX_WIDTH_DP.dp)
-                                .fillMaxWidth(),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = active.synopsis,
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontSize = if (isCompactHeight) {
-                                        DetailsLogoSizing.SINGLE_SCREEN_COMPACT_SYNOPSIS_FONT_SP.sp
-                                    } else {
-                                        DetailsLogoSizing.SINGLE_SCREEN_SYNOPSIS_FONT_SP.sp
-                                    },
-                                    lineHeight = if (isCompactHeight) 16.5.sp else 18.sp
-                                ),
-                                color = LauncherColors.TextSecondary.copy(alpha = 0.90f),
-                                textAlign = TextAlign.Start,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("console_details_synopsis")
-                            )
-                        }
-                    }
-                }
+            val maxColumnWidthDp = if (isFullScreenShowcase) {
+                DetailsLogoSizing.FULL_SCREEN_DETAILS_MAX_WIDTH_DP.dp
             } else {
-                // Dual Screen Screen 2: Compact centered console showcase with larger stats & recent plays
+                DetailsLogoSizing.SINGLE_SCREEN_DETAILS_MAX_WIDTH_DP.dp
+            }
+
+            // Steady centered showcase stage across both Single Screen and Screen 2 (no Recent Plays jump).
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = horizontalPadding, vertical = verticalPadding),
+                contentAlignment = Alignment.Center
+            ) {
                 Column(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = horizontalPadding, vertical = verticalPadding),
+                        .widthIn(max = maxColumnWidthDp)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 7.dp else 10.dp)
+                    verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 6.dp else 8.dp)
                 ) {
-                    Box(
+                    ConsoleLogoOrTitleHeader(
+                        active = active,
+                        activeLogoReq = activeLogoReq,
+                        logoWidth = logoWidth,
+                        logoHeight = logoHeight,
+                        logoColorFilter = logoColorFilter,
+                        logoVariant = logoVariant,
+                        isCustomCollectionFolder = isCustomCollectionFolder,
+                        isCompactHeight = isCompactHeight,
+                        isFullScreenShowcase = isFullScreenShowcase,
+                        onAspectRatioLoaded = { ratio ->
+                            ConsoleLogoAspectCache.put(aspectCacheKey, ratio)
+                            loadedAspectRatio = ratio
+                        }
+                    )
+
+                    Text(
+                        text = metadataAnnotated,
+                        style = (if (isFullScreenShowcase) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall).copy(
+                            fontFamily = CollectorHudMonoFontFamily,
+                            fontSize = when {
+                                isFullScreenShowcase && isCompactHeight -> DetailsLogoSizing.FULL_SCREEN_COMPACT_META_FONT_SP.sp
+                                isFullScreenShowcase -> DetailsLogoSizing.FULL_SCREEN_META_FONT_SP.sp
+                                isCompactHeight -> DetailsLogoSizing.SINGLE_SCREEN_COMPACT_META_FONT_SP.sp
+                                else -> DetailsLogoSizing.SINGLE_SCREEN_META_FONT_SP.sp
+                            },
+                            lineHeight = when {
+                                isFullScreenShowcase && isCompactHeight -> 21.sp
+                                isFullScreenShowcase -> 24.sp
+                                isCompactHeight -> 20.sp
+                                else -> 22.sp
+                            },
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = if (isFullScreenShowcase) 0.4.sp else 0.35.sp,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .weight(1f),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .widthIn(max = DetailsLogoSizing.FULL_SCREEN_DETAILS_MAX_WIDTH_DP.dp)
-                                .fillMaxWidth()
-                                .verticalScroll(rememberScrollState()),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 6.dp else 8.dp)
-                        ) {
-                            ConsoleLogoOrTitleHeader(
-                                active = active,
-                                activeLogoReq = activeLogoReq,
-                                logoWidth = logoWidth,
-                                logoHeight = logoHeight,
-                                logoColorFilter = logoColorFilter,
-                                logoVariant = logoVariant,
-                                isCustomCollectionFolder = isCustomCollectionFolder,
-                                isCompactHeight = isCompactHeight,
-                                isFullScreenShowcase = true,
-                                onAspectRatioLoaded = { loadedAspectRatio = it }
-                            )
+                            .testTag("console_details_meta_line")
+                    )
 
+                    if (isFullScreenShowcase) {
+                        val statsLine = active.statsLineText
+                        if (!statsLine.isNullOrBlank()) {
                             Text(
-                                text = metadataAnnotated,
-                                style = MaterialTheme.typography.titleMedium.copy(
+                                text = statsLine,
+                                style = MaterialTheme.typography.labelMedium.copy(
                                     fontFamily = CollectorHudMonoFontFamily,
-                                    fontSize = if (isCompactHeight) {
-                                        DetailsLogoSizing.FULL_SCREEN_COMPACT_META_FONT_SP.sp
-                                    } else {
-                                        DetailsLogoSizing.FULL_SCREEN_META_FONT_SP.sp
-                                    },
-                                    lineHeight = if (isCompactHeight) 21.sp else 24.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    letterSpacing = 0.4.sp,
+                                    fontSize = if (isCompactHeight) 11.5.sp else 13.sp,
+                                    lineHeight = 17.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    letterSpacing = 0.35.sp,
                                     fontFeatureSettings = "tnum"
                                 ),
+                                color = LauncherColors.TextMuted.copy(alpha = 0.92f),
                                 textAlign = TextAlign.Center,
-                                maxLines = 2,
+                                maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .testTag("console_details_meta_line")
+                                    .testTag("console_details_stats_line")
                             )
-
-                            val statsLine = active.statsLineText
-                            if (!statsLine.isNullOrBlank()) {
-                                Text(
-                                    text = statsLine,
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontFamily = CollectorHudMonoFontFamily,
-                                        fontSize = if (isCompactHeight) 11.5.sp else 13.sp,
-                                        lineHeight = 17.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        letterSpacing = 0.35.sp,
-                                        fontFeatureSettings = "tnum"
-                                    ),
-                                    color = LauncherColors.TextMuted.copy(alpha = 0.92f),
-                                    textAlign = TextAlign.Center,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("console_details_stats_line")
-                                )
-                            }
-
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(0.64f)
-                                    .height(1.dp)
-                                    .background(accentDividerBrush)
-                            )
-
-                            Box(
-                                modifier = Modifier
-                                    .widthIn(max = DetailsLogoSizing.FULL_SCREEN_DETAILS_MAX_WIDTH_DP.dp)
-                                    .fillMaxWidth(),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = active.synopsis,
-                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                        fontSize = if (isCompactHeight) {
-                                            DetailsLogoSizing.FULL_SCREEN_COMPACT_SYNOPSIS_FONT_SP.sp
-                                        } else {
-                                            DetailsLogoSizing.FULL_SCREEN_SYNOPSIS_FONT_SP.sp
-                                        },
-                                        lineHeight = if (isCompactHeight) 17.5.sp else 19.sp
-                                    ),
-                                    color = LauncherColors.TextSecondary.copy(alpha = 0.92f),
-                                    textAlign = TextAlign.Start,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("console_details_synopsis")
-                                )
-                            }
                         }
                     }
 
-                    if (showRecentShelf) {
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier
-                                .widthIn(max = 640.dp)
-                                .fillMaxWidth()
-                        ) {
-                            HorizontalDivider(
-                                thickness = 1.dp,
-                                color = Color.White.copy(alpha = 0.08f)
-                            )
-                            Text(
-                                text = "RECENT PLAYS",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = CollectorHudMonoFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 1.1.sp
-                                ),
-                                color = LauncherColors.TextMuted
-                            )
-                            LazyRow(
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("console_details_recent_shelf")
-                            ) {
-                                items(recentGames.take(6), key = { it.id }) { game ->
-                                    RecentPlayMiniChip(
-                                        game = game,
-                                        accent = active.accent,
-                                        onClick = { onLaunchRecentGame?.invoke(game) }
-                                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(if (isFullScreenShowcase) 0.64f else 0.68f)
+                            .height(1.dp)
+                            .background(accentDividerBrush)
+                    )
+
+                    Box(
+                        modifier = Modifier
+                            .widthIn(max = maxColumnWidthDp)
+                            .fillMaxWidth(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = active.synopsis,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontSize = when {
+                                    isFullScreenShowcase && isCompactHeight -> DetailsLogoSizing.FULL_SCREEN_COMPACT_SYNOPSIS_FONT_SP.sp
+                                    isFullScreenShowcase -> DetailsLogoSizing.FULL_SCREEN_SYNOPSIS_FONT_SP.sp
+                                    isCompactHeight -> DetailsLogoSizing.SINGLE_SCREEN_COMPACT_SYNOPSIS_FONT_SP.sp
+                                    else -> DetailsLogoSizing.SINGLE_SCREEN_SYNOPSIS_FONT_SP.sp
+                                },
+                                lineHeight = when {
+                                    isFullScreenShowcase && isCompactHeight -> 17.5.sp
+                                    isFullScreenShowcase -> 19.sp
+                                    isCompactHeight -> 16.5.sp
+                                    else -> 18.sp
                                 }
-                            }
-                        }
+                            ),
+                            color = LauncherColors.TextSecondary.copy(alpha = if (isFullScreenShowcase) 0.92f else 0.90f),
+                            textAlign = TextAlign.Start,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("console_details_synopsis")
+                        )
                     }
                 }
             }
@@ -872,80 +998,6 @@ private fun ConsoleLogoOrTitleHeader(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.testTag("console_details_title")
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun RecentPlayMiniChip(
-    game: GameItem,
-    accent: Color,
-    onClick: () -> Unit
-) {
-    val shape = remember { RoundedCornerShape(12.dp) }
-    Row(
-        modifier = Modifier
-            .minimumInteractiveComponentSize()
-            .width(154.dp)
-            .clip(shape)
-            .background(Color.White.copy(alpha = 0.05f))
-            .border(1.dp, Color.White.copy(alpha = 0.10f), shape)
-            .consoleClickable(onClick = onClick)
-            .padding(6.dp)
-            .semantics(mergeDescendants = true) {}
-            .testTag("console_recent_play_${game.id}"),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .height(42.dp)
-                .aspectRatio(0.75f)
-                .clip(RoundedCornerShape(7.dp))
-                .background(Color(0xFF050507)),
-            contentAlignment = Alignment.Center
-        ) {
-            val art = game.boxArtUrl ?: game.heroArtUrl
-            if (!art.isNullOrBlank()) {
-                AsyncImage(
-                    model = art,
-                    contentDescription = game.displayTitle,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                Text(
-                    text = game.displayTitle.take(2).uppercase(),
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = CollectorHudMonoFontFamily,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = accent
-                )
-            }
-        }
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(
-                text = game.displayTitle,
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = LauncherColors.TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (game.playTimeMinutes > 0) {
-                val h = game.playTimeMinutes / 60
-                val m = game.playTimeMinutes % 60
-                val label = if (h > 0) "${h}h ${m}m" else "${m}m"
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = CollectorHudMonoFontFamily),
-                    color = LauncherColors.TextMuted,
-                    maxLines = 1
                 )
             }
         }

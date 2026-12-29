@@ -652,6 +652,9 @@ class LauncherSessionCoordinator(
     }
 
     fun beginLaunchIgnition(state: LaunchIgnitionState) {
+        if (com.kvn92.androidfrontend.data.model.StressTestSafetyGuard.shouldBlock("launch_ignition:${state.title}")) {
+            return
+        }
         keyboardController?.closeKeepingText()
         cancelTopPageVisor(silent = true)
         _isQuickPanelOpen.value = false

@@ -34,6 +34,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -84,10 +85,12 @@ import com.kvn92.androidfrontend.ui.theme.CollectorHudMonoFontFamily
 import com.kvn92.androidfrontend.ui.theme.ConsolePlatformPalette
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
 import com.kvn92.androidfrontend.ui.theme.PlatformVisualStyle
+import kotlinx.coroutines.flow.first
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -108,6 +111,11 @@ enum class ConsoleCarouselOrientation {
 data class VerticalCarouselSlot(
     val index: Int,
     val offset: Float
+)
+
+data class CarouselKinematicsState(
+    val position: Float,
+    val velocity: Float
 )
 
 /**
@@ -184,7 +192,9 @@ object VerticalCarouselMath {
     const val NEIGHBOR_SATURATION = NEIGHBOR_3_SATURATION
     const val SATURATION_QUANTIZATION_STEPS = 12
 
-    // Heavy exponential ease-out settle feel (zero overshoot bounce)
+    // Silky critically-damped glide (zeta = 1.0, zero overshoot bounce, zero stop stutter)
+    const val CRITICALLY_DAMPED_OMEGA = 12.0f
+    const val SETTLE_VELOCITY_EPSILON = 0.002f
     const val SETTLE_LERP_FACTOR = 0.115f
     const val SETTLE_SNAP_EPSILON = 0.0004f
     private const val NANOS_PER_60HZ_FRAME = 16_666_667f
@@ -316,6 +326,41 @@ object VerticalCarouselMath {
         return ((mag - 1f).coerceAtLeast(0f)) * 0.5f * secondaryCardSpanPx
     }
 
+    /**
+     * Exact analytical critically-damped harmonic settle (`zeta = 1.0`, zero overshoot) shared
+     * identically by Horizontal and Vertical 3D console carousels. Preserves incoming touch-fling
+     * and continuous held-scroll velocity cleanly down to exact integer rest.
+     */
+    fun stepCriticallyDampedSettle(
+        currentPos: Float,
+        currentVelocity: Float,
+        targetPos: Float,
+        dtSec: Float,
+        omega: Float = CRITICALLY_DAMPED_OMEGA
+    ): CarouselKinematicsState {
+        val safeDt = dtSec.coerceIn(0.001f, 0.05f)
+        val x0 = currentPos - targetPos
+        if (abs(x0) <= SETTLE_SNAP_EPSILON && abs(currentVelocity) <= SETTLE_VELOCITY_EPSILON) {
+            return CarouselKinematicsState(position = targetPos, velocity = 0f)
+        }
+        // Zero-overshoot velocity envelope for critically damped oscillator:
+        // keep velocity directed toward target within [0, omega * |x0|].
+        val clampedV0 = when {
+            x0 > 0f -> currentVelocity.coerceIn(-omega * x0, 0f)
+            x0 < 0f -> currentVelocity.coerceIn(0f, -omega * x0)
+            else -> 0f
+        }
+        val decay = exp(-omega * safeDt)
+        val c2 = clampedV0 + omega * x0
+        val nextPos = targetPos + (x0 + c2 * safeDt) * decay
+        val nextVel = (clampedV0 - c2 * omega * safeDt) * decay
+        return if (abs(nextPos - targetPos) <= SETTLE_SNAP_EPSILON && abs(nextVel) <= SETTLE_VELOCITY_EPSILON) {
+            CarouselKinematicsState(position = targetPos, velocity = 0f)
+        } else {
+            CarouselKinematicsState(position = nextPos, velocity = nextVel)
+        }
+    }
+
     fun stepExponentialSettle(
         currentPos: Float,
         targetPos: Float,
@@ -338,7 +383,12 @@ object VerticalCarouselMath {
         return (dtNanos.toFloat() / NANOS_PER_60HZ_FRAME).coerceIn(0.2f, 3f)
     }
 
-    private fun smoothStep01(t: Float): Float {
+    fun dtNanosToSeconds(dtNanos: Long): Float {
+        if (dtNanos <= 0L) return 1f / 60f
+        return (dtNanos.toFloat() / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+    }
+
+    internal fun smoothStep01(t: Float): Float {
         val c = t.coerceIn(0f, 1f)
         return c * c * (3f - 2f * c)
     }
@@ -401,8 +451,8 @@ object VerticalCarouselMath {
         maxThicknessPx: Float,
         reduceMotion: Boolean = false
     ): Float {
-        if (reduceMotion || abs(offset) < 0.01f || maxThicknessPx <= 0f) return 0f
         val a = abs(offset)
+        if (reduceMotion || a <= 0f || maxThicknessPx <= 0f) return 0f
         val r2 = OUTER_2_SLAB_THICKNESS_DP / MAX_SLAB_THICKNESS_DP
         val r3 = OUTER_3_SLAB_THICKNESS_DP / MAX_SLAB_THICKNESS_DP
         val r4 = OUTER_4_SLAB_THICKNESS_DP / MAX_SLAB_THICKNESS_DP
@@ -553,11 +603,28 @@ object VerticalCarouselMath {
     }
 
     /**
+     * Peak collision-free center step across `u in [-0.5, 0]`, anchored identically at `u = 0-`
+     * and `u = 0+` so crossing `|offset| = 1.0, 2.0, 3.0` is strictly C1-continuous with zero snap.
+     */
+    private fun safeCenterEnvelopeStepPx(
+        cardHeightPx: Float,
+        maxThicknessPx: Float,
+        zSafetyMarginPx: Float,
+        centerGapPx: Float,
+        reduceMotion: Boolean
+    ): Float {
+        val stepMid = clearCenterPairStepPx(-0.5f, cardHeightPx, maxThicknessPx, zSafetyMarginPx, centerGapPx, reduceMotion)
+        val stepQuarter = clearCenterPairStepPx(-0.25f, cardHeightPx, maxThicknessPx, zSafetyMarginPx, centerGapPx, reduceMotion)
+        val stepZero = clearCenterPairStepPx(0f, cardHeightPx, maxThicknessPx, zSafetyMarginPx, centerGapPx, reduceMotion)
+        return maxOf(stepMid, stepQuarter, stepZero)
+    }
+
+    /**
      * Hybrid center-gap + outer-tuck step between adjacent slots `[offset]` and `[offset + 1]`:
-     * - For `offset in [-1f, 0f]` (the active crossing pair `[-phase, 1 - phase]`): returns the exact
-     *   collision-free envelope guaranteeing `>= centerGapPx` (`14.dp`) at every scroll sub-phase (`00:23` fix).
+     * - For `offset in [-0.5f, 0f]`: returns the exact C1-continuous collision-free envelope
+     *   guaranteeing `>= centerGapPx` (`14.dp`) at every scroll sub-phase with zero step jump.
      * - For `offset >= 1f` (`[1, 2]`, `[2, 3]`, `[3, 4]`): returns the generous half-card tucked cascade step.
-     * - For `offset in (0f, 1f)`: smoothly transitions from clear-gap spacing into tucked cascade spacing.
+     * - For `offset in (0f, 1f)`: smoothly blends from the exact `safeEnvelopeStep` at `0` into `tuckedAt1` at `1`.
      */
     fun pairStepYPx(
         offset: Float,
@@ -580,15 +647,15 @@ object VerticalCarouselMath {
                 reduceMotion = reduceMotion
             )
         }
+        val safeEnvelopeStep = safeCenterEnvelopeStepPx(
+            cardHeightPx = cardHeightPx,
+            maxThicknessPx = maxThicknessPx,
+            zSafetyMarginPx = zSafetyMarginPx,
+            centerGapPx = centerGapPx,
+            reduceMotion = reduceMotion
+        )
         if (offset <= 0f) {
-            return clearCenterPairStepPx(
-                offset = offset,
-                cardHeightPx = cardHeightPx,
-                maxThicknessPx = maxThicknessPx,
-                zSafetyMarginPx = zSafetyMarginPx,
-                centerGapPx = centerGapPx,
-                reduceMotion = reduceMotion
-            )
+            return safeEnvelopeStep
         }
         if (offset >= 1f) {
             return tuckedOuterPairStepPx(
@@ -599,19 +666,19 @@ object VerticalCarouselMath {
                 reduceMotion = reduceMotion
             )
         }
-        // Smooth transition u in (0, 1): untucks incoming ±2 into full clear gap by u = 0
-        val clearAt0 = clearCenterPairStepPx(0f, cardHeightPx, maxThicknessPx, zSafetyMarginPx, centerGapPx, reduceMotion)
+        // C1-smooth transition u in (0, 1): starts identically at safeEnvelopeStep (zero discontinuity at u = 0)
+        // and eases into tuckedAt1 at u = 1 with zero slope at both endpoints.
         val tuckedAt1 = tuckedOuterPairStepPx(1f, cardHeightPx, maxThicknessPx, zSafetyMarginPx, reduceMotion)
         val s = smoothStep01(offset)
-        return clearAt0 + (tuckedAt1 - clearAt0) * s
+        return safeEnvelopeStep + (tuckedAt1 - safeEnvelopeStep) * s
     }
 
     /**
-     * Continuous, odd-symmetric hybrid drum position (`pos(-u) == -pos(u)`) satisfying:
+     * C1-continuous, odd-symmetric hybrid drum position (`pos(-u) == -pos(u)`) satisfying:
      * 1. Exact phase-matched non-overlap across the entire center crossing (`pos(1 - p) - pos(-p) >= clearStep(-p)`
      *    for all `p in [0, 1]`, eliminating mid-scroll card overlap).
-     * 2. Exact recurrence `pos(u + 1) - pos(u) == pairStepYPx(u)` for all `u >= 0.5f`, cascading `±2` and `±3`
-     *    cleanly behind `±1` and `±2`.
+     * 2. Exact recurrence `pos(u + 1) - pos(u) == pairStepYPx(u)` for all `u >= -0.5f`, with zero step
+     *    discontinuity at `offset = 0, ±0.5, ±1.0, ±1.5, ±2.0, ±3.0`.
      */
     fun cumulativeTranslationYPx(
         offset: Float,
@@ -623,7 +690,7 @@ object VerticalCarouselMath {
         reduceMotion: Boolean = false
     ): Float {
         val a = abs(offset)
-        if (a < 0.0001f) return 0f
+        if (a < 0.00001f) return 0f
         if (offset < 0f) {
             return -cumulativeTranslationYPx(
                 offset = -offset,
@@ -635,12 +702,13 @@ object VerticalCarouselMath {
                 reduceMotion = reduceMotion
             )
         }
-        // Peak required step across u in [-0.5, 0] ensures pos(p) + pos(1 - p) >= clearCenterPairStep(-p)
-        // for EVERY sub-phase p in [0, 1], not just p = 0.5!
-        val stepMid = clearCenterPairStepPx(-0.5f, cardHeightPx, maxThicknessPx, zSafetyMarginPx, centerGapPx, reduceMotion)
-        val stepQuarter = clearCenterPairStepPx(-0.25f, cardHeightPx, maxThicknessPx, zSafetyMarginPx, centerGapPx, reduceMotion)
-        val stepZero = clearCenterPairStepPx(0f, cardHeightPx, maxThicknessPx, zSafetyMarginPx, centerGapPx, reduceMotion)
-        val safeEnvelopeStep = maxOf(stepMid, stepQuarter, stepZero)
+        val safeEnvelopeStep = safeCenterEnvelopeStepPx(
+            cardHeightPx = cardHeightPx,
+            maxThicknessPx = maxThicknessPx,
+            zSafetyMarginPx = zSafetyMarginPx,
+            centerGapPx = centerGapPx,
+            reduceMotion = reduceMotion
+        )
 
         if (offset <= 0.5f) {
             return safeEnvelopeStep * offset
@@ -650,15 +718,15 @@ object VerticalCarouselMath {
         var acc = safeEnvelopeStep * base
         for (k in 0 until steps) {
             val u = base + k.toFloat()
-            val step = if (u <= 0f) {
-                maxOf(
-                    safeEnvelopeStep,
-                    pairStepYPx(u, cardHeightPx, maxThicknessPx, zSafetyMarginPx, centerGapPx, outerGapPx, reduceMotion)
-                )
-            } else {
-                pairStepYPx(u, cardHeightPx, maxThicknessPx, zSafetyMarginPx, centerGapPx, outerGapPx, reduceMotion)
-            }
-            acc += step
+            acc += pairStepYPx(
+                offset = u,
+                cardHeightPx = cardHeightPx,
+                maxThicknessPx = maxThicknessPx,
+                zSafetyMarginPx = zSafetyMarginPx,
+                centerGapPx = centerGapPx,
+                outerGapPx = outerGapPx,
+                reduceMotion = reduceMotion
+            )
         }
         return acc
     }
@@ -1035,6 +1103,7 @@ fun VerticalConsoleCarousel(
     }
 
     var visualPos by remember { mutableFloatStateOf(safeFocused.toFloat()) }
+    var visualVelocity by remember { mutableFloatStateOf(0f) }
     var targetPos by remember { mutableFloatStateOf(safeFocused.toFloat()) }
     var lastItemCount by remember { mutableIntStateOf(items.size) }
     var isTouchDragging by remember { mutableStateOf(false) }
@@ -1048,6 +1117,7 @@ fun VerticalConsoleCarousel(
             val resetPos = safeFocused.toFloat()
             targetPos = resetPos
             visualPos = resetPos
+            visualVelocity = 0f
         }
     }
 
@@ -1069,37 +1139,56 @@ fun VerticalConsoleCarousel(
         }
         if (reduceMotion) {
             visualPos = targetPos
+            visualVelocity = 0f
         }
     }
 
-    LaunchedEffect(targetPos, isTouchDragging, reduceMotion) {
+    // Single uninterrupted critically-damped settle loop shared identically by Horizontal and
+    // Vertical carousels: never restarts on held D-pad ticks, preserves touch-fling velocity,
+    // and suspends with zero idle CPU usage once settled onto exact integer rest.
+    LaunchedEffect(isTouchDragging, reduceMotion) {
         if (isTouchDragging) return@LaunchedEffect
         if (reduceMotion) {
             visualPos = targetPos
+            visualVelocity = 0f
             return@LaunchedEffect
         }
-        if (abs(targetPos - visualPos) <= VerticalCarouselMath.SETTLE_SNAP_EPSILON) {
-            visualPos = targetPos
-            return@LaunchedEffect
-        }
-        var lastFrameNanos = 0L
-        while (abs(targetPos - visualPos) > VerticalCarouselMath.SETTLE_SNAP_EPSILON && !isTouchDragging) {
-            withFrameNanos { frameNanos ->
-                val dtFrames = if (lastFrameNanos == 0L) {
-                    1f
-                } else {
-                    VerticalCarouselMath.dtNanosToFrames(frameNanos - lastFrameNanos)
+        while (!isTouchDragging) {
+            if (abs(targetPos - visualPos) <= VerticalCarouselMath.SETTLE_SNAP_EPSILON &&
+                abs(visualVelocity) <= VerticalCarouselMath.SETTLE_VELOCITY_EPSILON
+            ) {
+                visualPos = targetPos
+                visualVelocity = 0f
+                snapshotFlow { targetPos }.first { nextTarget ->
+                    abs(nextTarget - visualPos) > VerticalCarouselMath.SETTLE_SNAP_EPSILON
                 }
-                lastFrameNanos = frameNanos
-                visualPos = VerticalCarouselMath.stepExponentialSettle(
-                    currentPos = visualPos,
-                    targetPos = targetPos,
-                    dtFrames = dtFrames
-                )
             }
-        }
-        if (!isTouchDragging) {
-            visualPos = targetPos
+            var lastFrameNanos = 0L
+            while (!isTouchDragging &&
+                (abs(targetPos - visualPos) > VerticalCarouselMath.SETTLE_SNAP_EPSILON ||
+                    abs(visualVelocity) > VerticalCarouselMath.SETTLE_VELOCITY_EPSILON)
+            ) {
+                withFrameNanos { frameNanos ->
+                    val dtSec = if (lastFrameNanos == 0L) {
+                        1f / 60f
+                    } else {
+                        VerticalCarouselMath.dtNanosToSeconds(frameNanos - lastFrameNanos)
+                    }
+                    lastFrameNanos = frameNanos
+                    val next = VerticalCarouselMath.stepCriticallyDampedSettle(
+                        currentPos = visualPos,
+                        currentVelocity = visualVelocity,
+                        targetPos = targetPos,
+                        dtSec = dtSec
+                    )
+                    visualPos = next.position
+                    visualVelocity = next.velocity
+                }
+            }
+            if (!isTouchDragging) {
+                visualPos = targetPos
+                visualVelocity = 0f
+            }
         }
     }
 
@@ -1111,6 +1200,26 @@ fun VerticalConsoleCarousel(
 
     LaunchedEffect(activeVisualIndex, isTouchDragging) {
         latestOnVisualCenterChange(if (isTouchDragging) activeVisualIndex else null)
+    }
+
+    var lastDetailsIndex by remember(items.size) { mutableIntStateOf(activeVisualIndex) }
+    var detailsDirection by remember { mutableIntStateOf(1) }
+    if (activeVisualIndex != lastDetailsIndex) {
+        val dir = ConsoleDetailsTransitionLogic.shortestArcDirection(
+            previousIndex = lastDetailsIndex,
+            currentIndex = activeVisualIndex,
+            totalCount = items.size
+        )
+        if (dir != 0) detailsDirection = dir
+        lastDetailsIndex = activeVisualIndex
+    }
+
+    if (isSingleScreenMode) {
+        PrewarmConsoleDetailsLogos(
+            deckItems = items,
+            centerIndex = activeVisualIndex,
+            isCloudCollection = isCloudRomm
+        )
     }
 
     val activeItem = items.getOrNull(activeVisualIndex) ?: items[safeFocused]
@@ -1142,16 +1251,18 @@ fun VerticalConsoleCarousel(
                 onDragStart = {
                     isTouchDragging = true
                     explicitFlingTarget = null
+                    visualVelocity = 0f
                     targetPos = visualPos
                 },
                 onDragDeltaPos = { newPos ->
                     visualPos = newPos
                     targetPos = newPos
                 },
-                onDragEnd = { targetSlot ->
+                onDragEnd = { targetSlot, releaseVelocity ->
                     val wrapped = VerticalCarouselMath.wrapIndex(targetSlot, items.size)
                     val targetFloat = targetSlot.toFloat()
                     explicitFlingTarget = targetFloat
+                    visualVelocity = releaseVelocity
                     targetPos = targetFloat
                     isTouchDragging = false
                     latestOnDeckItemFocus(wrapped)
@@ -1159,6 +1270,7 @@ fun VerticalConsoleCarousel(
                 onDragCancel = {
                     val snappedSlot = visualPos.roundToInt()
                     val wrapped = VerticalCarouselMath.wrapIndex(snappedSlot, items.size)
+                    visualVelocity = 0f
                     targetPos = snappedSlot.toFloat()
                     isTouchDragging = false
                     latestOnDeckItemFocus(wrapped)
@@ -1198,8 +1310,10 @@ fun VerticalConsoleCarousel(
                 ConsoleDetailsCard(
                     data = activeDetails,
                     reduceMotion = reduceMotion,
-                    showRecentPlays = false,
                     isFullScreenShowcase = false,
+                    transitionAxis = ConsoleDetailsTransitionAxis.VERTICAL,
+                    transitionDirection = detailsDirection,
+                    debounceRapidChanges = true,
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(DetailsLogoSizing.PORTRAIT_DETAILS_WEIGHT)
@@ -1236,8 +1350,10 @@ fun VerticalConsoleCarousel(
                     ConsoleDetailsCard(
                         data = activeDetails,
                         reduceMotion = reduceMotion,
-                        showRecentPlays = false,
                         isFullScreenShowcase = false,
+                        transitionAxis = ConsoleDetailsTransitionAxis.VERTICAL,
+                        transitionDirection = detailsDirection,
+                        debounceRapidChanges = true,
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -1254,7 +1370,7 @@ private fun Console3DCarouselStage(
     orientation: ConsoleCarouselOrientation,
     onDragStart: () -> Unit,
     onDragDeltaPos: (Float) -> Unit,
-    onDragEnd: (targetSlot: Int) -> Unit,
+    onDragEnd: (targetSlot: Int, releaseVelocity: Float) -> Unit,
     onDragCancel: () -> Unit,
     onCardClick: (Int) -> Unit,
     onCardLongClick: (Int) -> Unit,
@@ -1473,7 +1589,7 @@ private fun Console3DCarouselStage(
                                 val targetSlot = decaySpec
                                     .calculateTargetValue(dragPos, indexVelocity)
                                     .roundToInt()
-                                latestOnDragEnd(targetSlot)
+                                latestOnDragEnd(targetSlot, indexVelocity)
                             }
                         } finally {
                             if (draggingPrimaryAxis && !finished) {
@@ -1777,45 +1893,52 @@ private fun Console3DSlabCard(
                         maxThicknessPx = maxThicknessPx,
                         reduceMotion = reduceMotion
                     )
-                    val restingBaseThickness = if (reduceMotion) {
+                    // Smoothly ramp the subtle grounded resting bottom lip as the card approaches center (offset = 0)
+                    // so neither horizontal nor vertical slabs ever flip walls or jump shadows at stop.
+                    val centerBlend = VerticalCarouselMath.smoothStep01(1f - (abs(offset) / 0.55f).coerceIn(0f, 1f))
+                    val restingBottomLipPx = if (reduceMotion) {
                         0f
                     } else {
-                        VerticalCarouselMath.RESTING_HERO_SLAB_DP.dp.toPx() * (1f - abs(offset).coerceIn(0f, 1f))
+                        VerticalCarouselMath.RESTING_HERO_SLAB_DP.dp.toPx() * centerBlend
                     }
-                    val effectiveThickness = maxOf(dynamicThickness, restingBaseThickness)
+                    val hasVisibleSlab = dynamicThickness > 0.25f || restingBottomLipPx > 0.25f
 
-                    if (effectiveThickness > 0.4f) {
+                    if (hasVisibleSlab) {
                         // Centered card origin inside the padded frustum canvas (strictly positive coordinates!)
                         val faceLeft = (size.width - cardWidthPx) * 0.5f
                         val faceTop = (size.height - cardHeightPx) * 0.5f
                         val cornerRad = CornerRadius(cr, cr)
+                        val directionalBias = -sin((offset.coerceIn(-1f, 1f) * (PI / 2f)).toFloat())
                         val slabTopLeft: Offset
                         val slabSize: Size
                         val shadowTopLeft: Offset
 
                         if (isHorizontal) {
-                            if (abs(offset) < 0.06f) {
-                                slabTopLeft = Offset(faceLeft, faceTop)
-                                slabSize = Size(cardWidthPx, cardHeightPx + effectiveThickness)
-                                shadowTopLeft = Offset(faceLeft, faceTop + 3.dp.toPx())
-                            } else {
-                                val exposeRightWall = offset <= 0f
-                                val slabLeft = if (exposeRightWall) faceLeft else faceLeft - effectiveThickness
-                                slabTopLeft = Offset(slabLeft, faceTop)
-                                slabSize = Size(cardWidthPx + effectiveThickness, cardHeightPx)
-                                shadowTopLeft = Offset(
-                                    slabLeft + (if (exposeRightWall) 2.5.dp.toPx() else -2.5.dp.toPx()),
-                                    faceTop + 2.dp.toPx()
-                                )
-                            }
-                        } else {
-                            val exposeBottomLip = offset <= 0f
-                            val slabTop = if (exposeBottomLip) faceTop else faceTop - effectiveThickness
-                            slabTopLeft = Offset(faceLeft, slabTop)
-                            slabSize = Size(cardWidthPx, cardHeightPx + effectiveThickness)
+                            val rightWallPx = if (offset < 0f) dynamicThickness else 0f
+                            val leftWallPx = if (offset > 0f) dynamicThickness else 0f
+                            val slabLeft = faceLeft - leftWallPx
+                            slabTopLeft = Offset(slabLeft, faceTop)
+                            slabSize = Size(
+                                width = cardWidthPx + leftWallPx + rightWallPx,
+                                height = cardHeightPx + restingBottomLipPx
+                            )
                             shadowTopLeft = Offset(
-                                faceLeft,
-                                slabTop + (if (exposeBottomLip) 2.5.dp.toPx() else -2.dp.toPx())
+                                x = slabLeft + directionalBias * 2.5.dp.toPx(),
+                                y = faceTop + 2.dp.toPx() + 1.dp.toPx() * centerBlend
+                            )
+                        } else {
+                            val bottomDynamicPx = if (offset < 0f) dynamicThickness else 0f
+                            val topDynamicPx = if (offset > 0f) dynamicThickness else 0f
+                            val bottomExtPx = maxOf(bottomDynamicPx, restingBottomLipPx)
+                            val slabTop = faceTop - topDynamicPx
+                            slabTopLeft = Offset(faceLeft, slabTop)
+                            slabSize = Size(
+                                width = cardWidthPx,
+                                height = cardHeightPx + topDynamicPx + bottomExtPx
+                            )
+                            shadowTopLeft = Offset(
+                                x = faceLeft,
+                                y = slabTop + (2.2.dp.toPx() * centerBlend) + (directionalBias * 2.5.dp.toPx())
                             )
                         }
 
@@ -1958,7 +2081,9 @@ private fun Console3DSlabCard(
                         }
 
                         val specAlpha = VerticalCarouselMath.specularEdgeAlpha(offset, reduceMotion)
-                        if (!reduceMotion && absOffset > 0.06f) {
+                        val seamFade = VerticalCarouselMath.smoothStep01(((absOffset - 0.02f) / 0.18f).coerceIn(0f, 1f))
+                        val seamAlpha = (specAlpha * seamFade).coerceIn(0f, 0.86f)
+                        if (!reduceMotion && seamAlpha > 0.01f) {
                             val sweepCenter = VerticalCarouselMath.specularSweepFraction(offset)
                             if (isHorizontal) {
                                 val seamX = if (offset < 0f) size.width - 1.dp.toPx() else 1.dp.toPx()
@@ -1969,7 +2094,7 @@ private fun Console3DSlabCard(
                                         start = Offset(seamX, cr * 0.6f),
                                         end = Offset(seamX, size.height - cr * 0.6f),
                                         strokeWidth = 1.5.dp.toPx(),
-                                        alpha = specAlpha.coerceIn(0.18f, 0.86f)
+                                        alpha = seamAlpha
                                     )
                                 }
                             } else {
@@ -1981,7 +2106,7 @@ private fun Console3DSlabCard(
                                         start = Offset(cr * 0.6f, seamY),
                                         end = Offset(size.width - cr * 0.6f, seamY),
                                         strokeWidth = 1.5.dp.toPx(),
-                                        alpha = specAlpha.coerceIn(0.18f, 0.86f)
+                                        alpha = seamAlpha
                                     )
                                 }
                             }

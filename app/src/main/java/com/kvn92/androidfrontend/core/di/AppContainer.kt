@@ -23,6 +23,7 @@ import com.kvn92.androidfrontend.core.system.DeveloperLogRecorder
 import com.kvn92.androidfrontend.core.system.DeveloperTelemetryHub
 import com.kvn92.androidfrontend.core.system.EmulatorLauncher
 import com.kvn92.androidfrontend.core.system.EmulatorPresetCatalog
+import com.kvn92.androidfrontend.core.system.FullAppStressTestRunner
 import com.kvn92.androidfrontend.core.system.GuideDocumentLoader
 import com.kvn92.androidfrontend.core.system.LauncherBackupManager
 import com.kvn92.androidfrontend.core.system.ObtainiumPackParser
@@ -491,7 +492,38 @@ class AppContainer(context: Context) {
             shortcutDao = database.shortcutDao(),
             shizukuController = shizukuController,
             controllerPresenceMonitor = controllerPresenceMonitor,
-            changelogProvider = { ChangelogParser.readBundledChangelog(appContext) }
+            changelogProvider = { ChangelogParser.readBundledChangelog(appContext) },
+            onExportFullDiagnosticBundle = { exportFullDiagnosticBundle() },
+            onForceGcAndLeakCheck = { runForceGcAndLeakCheck() },
+            onSimulateLowMemoryTrim = { simulateLowMemoryTrim() },
+            onClearCoilRamCacheAndDumpStats = { clearCoilRamCacheAndDumpStats() },
+            onStartFullAppStressTest = { fullAppStressTestRunner.start() }
+        )
+    }
+
+    val fullAppStressTestRunner: FullAppStressTestRunner by lazy {
+        FullAppStressTestRunner(
+            appContext = appContext,
+            appScope = appScope,
+            sessionCoordinator = sessionCoordinator,
+            preferencesDataSource = preferencesDataSource,
+            database = database,
+            dualScreenEngine = dualScreenEngine,
+            performanceTelemetryRecorder = performanceTelemetryRecorder,
+            developerLogRecorder = developerLogRecorder,
+            developerTelemetryHub = developerTelemetryHub,
+            consoleKeyboardController = consoleKeyboardController,
+            libraryViewModelProvider = { libraryViewModel },
+            rommViewModelProvider = { rommViewModel },
+            retroAchievementsViewModelProvider = { retroAchievementsViewModel },
+            downloadsViewModelProvider = { downloadsViewModel },
+            appsViewModelProvider = { appsViewModel },
+            companionViewModelProvider = { companionViewModel },
+            settingsViewModelProvider = { settingsViewModel },
+            simulateLowMemoryTrimAction = { simulateLowMemoryTrim() },
+            clearCoilRamCacheAction = { clearCoilRamCacheAndDumpStats() },
+            runForceGcAndLeakCheckAction = { runForceGcAndLeakCheck() },
+            exportDiagnosticBundleAction = { exportFullDiagnosticBundle() }
         )
     }
 
@@ -504,6 +536,9 @@ class AppContainer(context: Context) {
     }
 
     fun onLauncherPaused() {
+        if (fullAppStressTestRunner.isRunning) {
+            fullAppStressTestRunner.abort("Auto-stopped: app moved to background")
+        }
         ambientBgmController.setLauncherResumed(false)
         performanceTelemetryRecorder.setForegroundActive(false)
         shizukuController.onLauncherPaused()

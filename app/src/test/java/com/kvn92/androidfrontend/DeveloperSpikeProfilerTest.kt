@@ -314,6 +314,7 @@ class DeveloperSpikeProfilerTest {
             SettingsRow.DEV_OVERLAY_INPUT_FOCUS,
             SettingsRow.DEV_OVERLAY_ARTWORK_INFO,
             SettingsRow.DEV_OVERLAY_DISPLAY_FOCUS,
+            SettingsRow.DEV_FULL_APP_STRESS_TEST,
             SettingsRow.DEV_EXPORT_FULL_BUNDLE,
             SettingsRow.DEV_FORCE_GC_LEAK_CHECK,
             SettingsRow.DEV_SIMULATE_LOW_MEMORY,

@@ -70,6 +70,9 @@ class RomDownloadQueueManager(
     }
 
     suspend fun enqueueGame(game: GameItem): Result<DownloadQueueItem> = runCatching {
+        if (com.kvn92.androidfrontend.data.model.StressTestSafetyGuard.shouldBlock("rom_download:${game.displayTitle}")) {
+            error("ROM downloads are disabled while the Stress Test is running.")
+        }
         val rommRef = RommJsonParser.parseCloudRomUri(game.romUri)
             ?: error("${game.displayTitle} is not a RomM cloud game.")
         val prefs = preferencesDataSource.preferencesFlow.first()
@@ -91,6 +94,9 @@ class RomDownloadQueueManager(
     }
 
     suspend fun enqueueGames(games: List<GameItem>): Result<Int> = runCatching {
+        if (com.kvn92.androidfrontend.data.model.StressTestSafetyGuard.shouldBlock("rom_batch_download:${games.size}")) {
+            error("ROM downloads are disabled while the Stress Test is running.")
+        }
         if (games.isEmpty()) return@runCatching 0
         val prefs = preferencesDataSource.preferencesFlow.first()
         val target = appStorageManager.resolveDownloadTarget(

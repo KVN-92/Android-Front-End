@@ -85,12 +85,16 @@ import com.kvn92.androidfrontend.data.model.LibraryDeckItem
 import com.kvn92.androidfrontend.data.remote.impl.UpdateFlowState
 import com.kvn92.androidfrontend.ui.components.CompanionGameShowcaseData
 import com.kvn92.androidfrontend.ui.components.CompanionGameShowcasePane
+import androidx.compose.runtime.mutableIntStateOf
 import com.kvn92.androidfrontend.ui.components.ConsoleDetailsCard
 import com.kvn92.androidfrontend.ui.components.ConsoleDetailsCardData
+import com.kvn92.androidfrontend.ui.components.ConsoleDetailsTransitionAxis
+import com.kvn92.androidfrontend.ui.components.ConsoleDetailsTransitionLogic
 import com.kvn92.androidfrontend.ui.components.ConsoleHardwareEmblem
 import com.kvn92.androidfrontend.ui.components.ConsolePlateShapes
 import com.kvn92.androidfrontend.ui.components.ConsolePulsingLoader
 import com.kvn92.androidfrontend.ui.components.KeepListItemVisible
+import com.kvn92.androidfrontend.ui.components.PrewarmConsoleDetailsLogos
 import com.kvn92.androidfrontend.ui.components.consoleClickable
 import com.kvn92.androidfrontend.ui.theme.CollectorDisplayFontFamily
 import com.kvn92.androidfrontend.ui.theme.CollectorHudMonoFontFamily
@@ -259,8 +263,29 @@ private fun CompanionLibraryExpansion(
         libraryState.selectedSmartCollection != null ||
         libraryState.selectedCustomCollection != null
     if (!inDetail) {
-        val deckItem = libraryState.deckItems.getOrNull(libraryState.focusedIndex)
-            ?: libraryState.deckItems.getOrNull(libraryState.savedConsoleDeckIndex)
+        val deckItems = libraryState.deckItems
+        val effectiveIndex = if (deckItems.getOrNull(libraryState.focusedIndex) != null) {
+            libraryState.focusedIndex
+        } else {
+            libraryState.savedConsoleDeckIndex.coerceIn(0, (deckItems.size - 1).coerceAtLeast(0))
+        }
+        var lastDeckIndex by remember(deckItems.size) { mutableIntStateOf(effectiveIndex) }
+        var travelDirection by remember { mutableIntStateOf(1) }
+        if (effectiveIndex != lastDeckIndex) {
+            val dir = ConsoleDetailsTransitionLogic.shortestArcDirection(
+                previousIndex = lastDeckIndex,
+                currentIndex = effectiveIndex,
+                totalCount = deckItems.size
+            )
+            if (dir != 0) travelDirection = dir
+            lastDeckIndex = effectiveIndex
+        }
+        PrewarmConsoleDetailsLogos(
+            deckItems = deckItems,
+            centerIndex = effectiveIndex,
+            isCloudCollection = false
+        )
+        val deckItem = deckItems.getOrNull(effectiveIndex)
         val baseData = remember(deckItem, preview, accent) {
             if (deckItem != null) {
                 ConsoleDetailsCardData.fromDeckItem(deckItem, isCloudCollection = false)
@@ -289,8 +314,7 @@ private fun CompanionLibraryExpansion(
         }
         CompanionCoverFlowExpansion(
             data = detailsData,
-            recentGames = recents,
-            onLaunchRecentGame = onLaunchRecentGame
+            travelDirection = travelDirection
         )
         return
     }
@@ -352,7 +376,25 @@ private fun CompanionRommExpansion(
     onLaunchRecentGame: (GameItem) -> Unit
 ) {
     if (!rommState.isInDetailView) {
-        val deckItem = rommState.deckItems.getOrNull(rommState.deckFocusedIndex)
+        val deckItems = rommState.deckItems
+        val effectiveIndex = rommState.deckFocusedIndex.coerceIn(0, (deckItems.size - 1).coerceAtLeast(0))
+        var lastDeckIndex by remember(deckItems.size) { mutableIntStateOf(effectiveIndex) }
+        var travelDirection by remember { mutableIntStateOf(1) }
+        if (effectiveIndex != lastDeckIndex) {
+            val dir = ConsoleDetailsTransitionLogic.shortestArcDirection(
+                previousIndex = lastDeckIndex,
+                currentIndex = effectiveIndex,
+                totalCount = deckItems.size
+            )
+            if (dir != 0) travelDirection = dir
+            lastDeckIndex = effectiveIndex
+        }
+        PrewarmConsoleDetailsLogos(
+            deckItems = deckItems,
+            centerIndex = effectiveIndex,
+            isCloudCollection = true
+        )
+        val deckItem = deckItems.getOrNull(effectiveIndex)
         val baseData = remember(deckItem, preview, accent, rommState.totalCloudCount) {
             if (deckItem != null) {
                 ConsoleDetailsCardData.fromDeckItem(deckItem, isCloudCollection = true)
@@ -364,16 +406,6 @@ private fun CompanionRommExpansion(
                     isCloudCollection = true
                 )
             }
-        }
-        val normalizedId = remember(baseData.consoleId) {
-            com.kvn92.androidfrontend.ui.components.ConsoleBundledArtwork
-                .normalizeConsoleId(baseData.consoleId)
-                .takeIf { it.isNotBlank() }
-        }
-        val recents = if (normalizedId != null) {
-            recentGamesByConsoleId[normalizedId].orEmpty()
-        } else {
-            continuePlayingGames.take(6)
         }
         val detailsData = remember(
             baseData,
@@ -396,8 +428,7 @@ private fun CompanionRommExpansion(
         }
         CompanionCoverFlowExpansion(
             data = detailsData,
-            recentGames = recents,
-            onLaunchRecentGame = onLaunchRecentGame.takeIf { recents.isNotEmpty() }
+            travelDirection = travelDirection
         )
         return
     }
@@ -436,8 +467,7 @@ private fun CompanionRommExpansion(
 @Composable
 private fun CompanionCoverFlowExpansion(
     data: ConsoleDetailsCardData,
-    recentGames: List<GameItem>,
-    onLaunchRecentGame: ((GameItem) -> Unit)?
+    travelDirection: Int
 ) {
     val reduceMotion = LocalReduceMotion.current
     Box(
@@ -450,12 +480,11 @@ private fun CompanionCoverFlowExpansion(
         ConsoleDetailsCard(
             data = data,
             reduceMotion = reduceMotion,
-            recentGames = recentGames,
-            onLaunchRecentGame = onLaunchRecentGame,
-            showRecentPlays = true,
             isFullScreenShowcase = true,
-            modifier = Modifier
-                .fillMaxSize()
+            transitionAxis = ConsoleDetailsTransitionAxis.HORIZONTAL,
+            transitionDirection = travelDirection,
+            debounceRapidChanges = true,
+            modifier = Modifier.fillMaxSize()
         )
     }
 }

@@ -248,6 +248,9 @@ class AndroidSystemBridge(
         activityName: String? = null,
         targetDisplayId: Int? = null
     ): Boolean {
+        if (com.kvn92.androidfrontend.data.model.StressTestSafetyGuard.shouldBlock("app_launch:$packageName")) {
+            return false
+        }
         val intent = if (!activityName.isNullOrBlank()) {
             Intent(Intent.ACTION_MAIN).apply {
                 addCategory(Intent.CATEGORY_LAUNCHER)

@@ -49,6 +49,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -98,6 +99,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
@@ -153,6 +155,46 @@ enum class SplitRowTapOutcome {
 enum class SplitLeftPaneMode {
     SINGLE_SCREEN_5050,
     DUAL_SCREEN_FULL_BOX_ART
+}
+
+/**
+ * Exact aspect-preserving fitted dimensions (in dp or px) for a game box cover inside its art stage.
+ */
+data class FittedBoxArtBounds(
+    val width: Float,
+    val height: Float
+)
+
+/**
+ * Pure-Kotlin multi-aspect box-art fitter shared by both Single-Screen and Dual-Screen game lists.
+ * Guarantees every cover shape (tall portrait DVD, square CD/GB, wide horizontal SNES/N64, or ultrawide)
+ * fits strictly inside `(availableWidth x availableHeight)` with zero bleed across the right gutter.
+ */
+object BoxArtFitMath {
+    const val MIN_ASPECT_RATIO: Float = 0.45f
+    const val MAX_ASPECT_RATIO: Float = 2.35f
+    const val DEFAULT_FALLBACK_RATIO: Float = 0.75f
+    const val SPLIT_PANE_GUTTER_DP: Int = 12
+
+    fun computeFittedBounds(
+        availableWidth: Float,
+        availableHeight: Float,
+        aspectRatio: Float
+    ): FittedBoxArtBounds {
+        val safeW = availableWidth.coerceAtLeast(1f)
+        val safeH = availableHeight.coerceAtLeast(1f)
+        val ratio = if (aspectRatio.isFinite() && aspectRatio > 0f) {
+            aspectRatio.coerceIn(MIN_ASPECT_RATIO, MAX_ASPECT_RATIO)
+        } else {
+            DEFAULT_FALLBACK_RATIO
+        }
+        val widthLimitedHeight = safeW / ratio
+        return if (widthLimitedHeight <= safeH) {
+            FittedBoxArtBounds(width = safeW, height = widthLimitedHeight)
+        } else {
+            FittedBoxArtBounds(width = safeH * ratio, height = safeH)
+        }
+    }
 }
 
 /**
@@ -867,47 +909,42 @@ fun SingleScreenSplitGameList(
                     top = topContentPaddingDp.dp,
                     bottom = bottomContentPaddingDp.dp
                 ),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(BoxArtFitMath.SPLIT_PANE_GUTTER_DP.dp)
         ) {
-            // LEFT 45% PANE: Top 50% glass-rimmed shadowed box art + Bottom 50% structured metadata & left-aligned synopsis.
+            // LEFT 45% PANE: Strictly contained multi-aspect box art (+ metadata in Single Screen / fixed title in Dual Screen).
             Box(
                 modifier = Modifier
                     .weight(SingleScreenListLogic.LEFT_PANE_WEIGHT)
                     .fillMaxHeight()
+                    .clipToBounds()
                     .pointerInput(Unit) {
                         detectTapGestures(onTap = { onLeftPaneTap() })
                     }
-                    .padding(start = 10.dp, end = 4.dp)
+                    .padding(start = 10.dp, end = 0.dp)
                     .graphicsLayer {
-                        if (!reduceMotion) {
+                        if (!reduceMotion && (isFastHoldStepping || isUserDraggingList)) {
                             rotationX = previewTiltAnim.value
                             cameraDistance = 15f * density.density
                         }
                     }
                     .testTag("split_left_preview_pane")
             ) {
-                val slideDir = scrollDirection
+                val isActivelyScrolling = isFastHoldStepping || isUserDraggingList
                 AnimatedContent(
                     targetState = debouncedPreviewEntry,
                     transitionSpec = {
-                        if (reduceMotion) {
+                        if (reduceMotion || !isActivelyScrolling) {
+                            // Instant crisp swap on single D-pad taps or direct row clicks
                             EnterTransition.None togetherWith ExitTransition.None
                         } else {
-                            (fadeIn(tween(150, easing = FastOutSlowInEasing)) +
-                                slideInVertically(tween(170, easing = FastOutSlowInEasing)) { h ->
-                                    (slideDir * h * 0.045f).toInt()
-                                })
-                                .togetherWith(
-                                    fadeOut(tween(105)) +
-                                        slideOutVertically(tween(130)) { h ->
-                                            (-slideDir * h * 0.035f).toInt()
-                                        }
-                                )
+                            // Smooth clean crossfade when continuously scrolling through mixed tall/wide covers
+                            fadeIn(tween(150, easing = FastOutSlowInEasing))
+                                .togetherWith(fadeOut(tween(110)))
                         }
                     },
                     contentKey = { it.stableKey },
                     modifier = Modifier.fillMaxSize(),
-                    label = "splitLeftPreviewDirectionalSlide"
+                    label = "splitLeftPreviewSwapOrCrossfade"
                 ) { entry ->
                     when (entry) {
                         is SplitListEntry.GameEntry -> {
@@ -1346,10 +1383,7 @@ private fun GameLeftPreviewPane(
         )
     }
 
-    var boxArtFailed by remember(game.boxArtUrl) { mutableStateOf(false) }
-    var boxArtAspectRatio by remember(game.boxArtUrl) { mutableStateOf<Float?>(null) }
     var clearLogoFailed by remember(game.clearLogoUrl) { mutableStateOf(false) }
-    val hasBoxArt = !game.boxArtUrl.isNullOrBlank() && !boxArtFailed
     val hasClearLogo = !game.clearLogoUrl.isNullOrBlank() && !clearLogoFailed
     val coverShape = RoundedCornerShape(10.dp)
 
@@ -1357,92 +1391,21 @@ private fun GameLeftPreviewPane(
         modifier = Modifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // TOP 50%: Uncropped natural-aspect box art framed with a crisp 1dp glass rim and console-tinted shadow.
-        Box(
+        // TOP 50%: Strictly contained multi-aspect box art vertically centered with a tight 1dp glass rim & shadow.
+        FittedGlassBoxArtStage(
+            game = game,
+            accentColor = accentColor,
+            glassRimBrush = glassRimBrush,
+            coverShape = coverShape,
+            shadowElevationDp = 16,
+            onCoverClick = onCoverClick,
+            onCoverLongClick = onCoverLongClick,
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(SingleScreenListLogic.TOP_ART_WEIGHT)
-                .padding(top = 2.dp, bottom = 6.dp, start = 4.dp, end = 4.dp)
-                .testTag("split_left_top_art_half"),
-            contentAlignment = Alignment.Center
-        ) {
-            if (hasBoxArt) {
-                val frameModifier = if (boxArtAspectRatio != null) {
-                    Modifier
-                        .fillMaxHeight()
-                        .aspectRatio(
-                            ratio = boxArtAspectRatio!!.coerceIn(0.45f, 2.25f),
-                            matchHeightConstraintsFirst = true
-                        )
-                } else {
-                    Modifier.fillMaxSize()
-                }
-                Box(
-                    modifier = frameModifier
-                        .padding(horizontal = 4.dp, vertical = 2.dp)
-                        .then(
-                            if (boxArtAspectRatio != null) {
-                                Modifier
-                                    .shadow(
-                                        elevation = 18.dp,
-                                        shape = coverShape,
-                                        ambientColor = accentColor.copy(alpha = 0.42f),
-                                        spotColor = accentColor.copy(alpha = 0.62f),
-                                        clip = false
-                                    )
-                                    .clip(coverShape)
-                                    .border(1.dp, glassRimBrush, coverShape)
-                            } else {
-                                Modifier.clip(coverShape)
-                            }
-                        )
-                        .combinedClickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = onCoverClick,
-                            onLongClick = onCoverLongClick
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    AsyncImage(
-                        model = ImageRequest.Builder(context)
-                            .data(game.boxArtUrl)
-                            .crossfade(false)
-                            .build(),
-                        contentDescription = game.displayTitle,
-                        contentScale = ContentScale.Fit,
-                        onSuccess = { state ->
-                            val s = state.painter.intrinsicSize
-                            if (s.width.isFinite() && s.height.isFinite() && s.width > 1f && s.height > 1f) {
-                                boxArtAspectRatio = s.width / s.height
-                            }
-                        },
-                        onError = { boxArtFailed = true },
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    ArtworkDebugTagOverlay(
-                        imageKey = game.boxArtUrl,
-                        modifier = Modifier.align(Alignment.TopStart)
-                    )
-                }
-            } else {
-                UnscrapedConsoleArtCard(
-                    consoleId = game.consoleId,
-                    title = game.displayTitle,
-                    accentColor = accentColor,
-                    modifier = Modifier
-                        .fillMaxHeight(0.92f)
-                        .aspectRatio(0.75f, matchHeightConstraintsFirst = true)
-                        .widthIn(max = 220.dp)
-                        .combinedClickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = onCoverClick,
-                            onLongClick = onCoverLongClick
-                        )
-                )
-            }
-        }
+                .padding(top = 2.dp, bottom = 6.dp)
+                .testTag("split_left_top_art_half")
+        )
 
         // BOTTOM 50%: Centered ClearLogo/title, mono metadata, status pills, and left-aligned synopsis column.
         Column(
@@ -1876,60 +1839,141 @@ private fun DualScreenFullBoxArtLeftPane(
         )
     }
 
-    var boxArtFailed by remember(game.boxArtUrl) { mutableStateOf(false) }
-    var boxArtAspectRatio by remember(game.boxArtUrl) { mutableStateOf<Float?>(null) }
     var clearLogoFailed by remember(game.clearLogoUrl) { mutableStateOf(false) }
-    val hasBoxArt = !game.boxArtUrl.isNullOrBlank() && !boxArtFailed
     val hasClearLogo = !game.clearLogoUrl.isNullOrBlank() && !clearLogoFailed
     val coverShape = RoundedCornerShape(12.dp)
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 6.dp, vertical = 4.dp)
+            .padding(horizontal = 4.dp, vertical = 4.dp)
             .testTag("dual_screen_full_box_art_pane"),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Whole uncropped box art taking ~82% of the vertical stage height.
-        Box(
+        // Strictly contained multi-aspect box art vertically centered inside the left pane above the fixed title slot.
+        FittedGlassBoxArtStage(
+            game = game,
+            accentColor = accentColor,
+            glassRimBrush = glassRimBrush,
+            coverShape = coverShape,
+            shadowElevationDp = 18,
+            onCoverClick = onCoverClick,
+            onCoverLongClick = onCoverLongClick,
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .padding(horizontal = 4.dp, vertical = 2.dp)
-                .testTag("dual_screen_whole_box_art"),
-            contentAlignment = Alignment.Center
+                .testTag("dual_screen_whole_box_art")
+        )
+
+        // Fixed-height Clear Logo or title anchor pinned cleanly at the bottom slot regardless of cover aspect ratio.
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(60.dp)
+                .padding(horizontal = 6.dp)
+                .testTag("dual_screen_box_art_title_anchor"),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)
         ) {
-            if (hasBoxArt) {
-                val frameModifier = if (boxArtAspectRatio != null) {
-                    Modifier
-                        .fillMaxHeight()
-                        .aspectRatio(
-                            ratio = boxArtAspectRatio!!.coerceIn(0.45f, 2.25f),
-                            matchHeightConstraintsFirst = true
-                        )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.62f)
+                    .height(1.dp)
+                    .background(dividerBrush)
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentAlignment = Alignment.Center
+            ) {
+                if (hasClearLogo) {
+                    AsyncImage(
+                        model = ImageRequest.Builder(context)
+                            .data(game.clearLogoUrl)
+                            .crossfade(false)
+                            .build(),
+                        contentDescription = game.displayTitle,
+                        contentScale = ContentScale.Fit,
+                        onError = { clearLogoFailed = true },
+                        modifier = Modifier
+                            .fillMaxWidth(0.88f)
+                            .heightIn(min = 24.dp, max = 44.dp)
+                    )
                 } else {
-                    Modifier.fillMaxSize()
+                    Text(
+                        text = game.displayTitle,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontFamily = CollectorDisplayFontFamily,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 0.2.sp
+                        ),
+                        color = LauncherColors.TextPrimary,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Shared multi-aspect box-art stage used identically by both Single-Screen and Dual-Screen game lists.
+ * Computes exact aspect-preserving bounds via [BoxArtFitMath.computeFittedBounds] inside [BoxWithConstraints]
+ * so tall portrait covers, square CD cases, and wide horizontal SNES/N64 boxes all stay strictly inside
+ * the left pane, vertically centered, hugged by a crisp 1dp glass rim and console-tinted drop shadow.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun FittedGlassBoxArtStage(
+    game: GameItem,
+    accentColor: Color,
+    glassRimBrush: Brush,
+    coverShape: RoundedCornerShape,
+    shadowElevationDp: Int,
+    onCoverClick: () -> Unit,
+    onCoverLongClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    var boxArtFailed by remember(game.boxArtUrl) { mutableStateOf(false) }
+    var boxArtAspectRatio by remember(game.boxArtUrl) { mutableStateOf<Float?>(null) }
+    val hasBoxArt = !game.boxArtUrl.isNullOrBlank() && !boxArtFailed
+
+    BoxWithConstraints(
+        modifier = modifier.clipToBounds(),
+        contentAlignment = Alignment.Center
+    ) {
+        // Reserve a slim 6dp perimeter inside the stage so the console-tinted shadow breathes cleanly without clipping
+        // and never encroaches on the 12dp split gutter.
+        val shadowPad = 6.dp
+        val availWidthDp = (maxWidth - shadowPad * 2).coerceAtLeast(32.dp)
+        val availHeightDp = (maxHeight - shadowPad * 2).coerceAtLeast(32.dp)
+
+        if (hasBoxArt) {
+            val ratio = boxArtAspectRatio
+            if (ratio != null) {
+                val fitted = BoxArtFitMath.computeFittedBounds(
+                    availableWidth = availWidthDp.value,
+                    availableHeight = availHeightDp.value,
+                    aspectRatio = ratio
+                )
                 Box(
-                    modifier = frameModifier
-                        .padding(horizontal = 4.dp, vertical = 2.dp)
-                        .then(
-                            if (boxArtAspectRatio != null) {
-                                Modifier
-                                    .shadow(
-                                        elevation = 20.dp,
-                                        shape = coverShape,
-                                        ambientColor = accentColor.copy(alpha = 0.44f),
-                                        spotColor = accentColor.copy(alpha = 0.64f),
-                                        clip = false
-                                    )
-                                    .clip(coverShape)
-                                    .border(1.dp, glassRimBrush, coverShape)
-                            } else {
-                                Modifier.clip(coverShape)
-                            }
+                    modifier = Modifier
+                        .size(width = fitted.width.dp, height = fitted.height.dp)
+                        .shadow(
+                            elevation = shadowElevationDp.dp,
+                            shape = coverShape,
+                            ambientColor = accentColor.copy(alpha = 0.44f),
+                            spotColor = accentColor.copy(alpha = 0.64f),
+                            clip = false
                         )
+                        .clip(coverShape)
+                        .border(1.dp, glassRimBrush, coverShape)
                         .combinedClickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
@@ -1960,67 +2004,56 @@ private fun DualScreenFullBoxArtLeftPane(
                     )
                 }
             } else {
-                UnscrapedConsoleArtCard(
-                    consoleId = game.consoleId,
-                    title = game.displayTitle,
-                    accentColor = accentColor,
+                // First decode frame before intrinsic aspect ratio is known: stay strictly inside availWidth x availHeight.
+                Box(
                     modifier = Modifier
-                        .fillMaxHeight(0.90f)
-                        .aspectRatio(0.74f, matchHeightConstraintsFirst = true)
-                        .widthIn(max = 260.dp)
+                        .sizeIn(maxWidth = availWidthDp, maxHeight = availHeightDp)
+                        .clip(coverShape)
                         .combinedClickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
                             onClick = onCoverClick,
                             onLongClick = onCoverLongClick
-                        )
-                )
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    AsyncImage(
+                        model = ImageRequest.Builder(context)
+                            .data(game.boxArtUrl)
+                            .crossfade(false)
+                            .build(),
+                        contentDescription = game.displayTitle,
+                        contentScale = ContentScale.Fit,
+                        onSuccess = { state ->
+                            val s = state.painter.intrinsicSize
+                            if (s.width.isFinite() && s.height.isFinite() && s.width > 1f && s.height > 1f) {
+                                boxArtAspectRatio = s.width / s.height
+                            }
+                        },
+                        onError = { boxArtFailed = true },
+                        modifier = Modifier.sizeIn(maxWidth = availWidthDp, maxHeight = availHeightDp)
+                    )
+                }
             }
-        }
-
-        // Clean title or clear logo anchor beneath the full box art.
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 2.dp)
-                .testTag("dual_screen_box_art_title_anchor"),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(0.62f)
-                    .height(1.dp)
-                    .background(dividerBrush)
+        } else {
+            val fallbackFitted = BoxArtFitMath.computeFittedBounds(
+                availableWidth = availWidthDp.value.coerceAtMost(240f),
+                availableHeight = availHeightDp.value * 0.92f,
+                aspectRatio = BoxArtFitMath.DEFAULT_FALLBACK_RATIO
             )
-            if (hasClearLogo) {
-                AsyncImage(
-                    model = ImageRequest.Builder(context)
-                        .data(game.clearLogoUrl)
-                        .crossfade(false)
-                        .build(),
-                    contentDescription = game.displayTitle,
-                    contentScale = ContentScale.Fit,
-                    onError = { clearLogoFailed = true },
-                    modifier = Modifier
-                        .fillMaxWidth(0.88f)
-                        .heightIn(min = 26.dp, max = 44.dp)
-                )
-            } else {
-                Text(
-                    text = game.displayTitle,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontFamily = CollectorDisplayFontFamily,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 0.2.sp
-                    ),
-                    color = LauncherColors.TextPrimary,
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
+            UnscrapedConsoleArtCard(
+                consoleId = game.consoleId,
+                title = game.displayTitle,
+                accentColor = accentColor,
+                modifier = Modifier
+                    .size(width = fallbackFitted.width.dp, height = fallbackFitted.height.dp)
+                    .combinedClickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onCoverClick,
+                        onLongClick = onCoverLongClick
+                    )
+            )
         }
     }
 }

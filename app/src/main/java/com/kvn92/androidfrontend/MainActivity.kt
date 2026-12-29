@@ -70,6 +70,7 @@ class MainActivity : ComponentActivity() {
     private var pendingVideoSnapGameId: String? = null
     private var isMediaReceiverRegistered: Boolean = false
     private var homeCompanionWatchdogJob: Job? = null
+    private var stressAbortHoldJob: Job? = null
     @Volatile
     private var lastCompanionReclaimMs: Long = 0L
     @Volatile
@@ -369,7 +370,12 @@ class MainActivity : ComponentActivity() {
 
                 // Never allow Back to finish the Home launcher activity.
                 BackHandler(enabled = true) {
-                    container.inputRouter.emitSystemBack()
+                    when {
+                        container.fullAppStressTestRunner.isScorecardOpen ->
+                            container.fullAppStressTestRunner.dismissScorecard()
+                        container.fullAppStressTestRunner.isRunning -> Unit
+                        else -> container.inputRouter.emitSystemBack()
+                    }
                 }
 
                 LauncherRootScaffold(
@@ -452,6 +458,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        stressAbortHoldJob?.cancel()
+        stressAbortHoldJob = null
+        if (container.fullAppStressTestRunner.isRunning) {
+            container.fullAppStressTestRunner.abort("Auto-stopped: app moved to background")
+        }
         if (isMediaReceiverRegistered) {
             runCatching { unregisterReceiver(sdCardStateReceiver) }
             isMediaReceiverRegistered = false
@@ -537,6 +548,8 @@ class MainActivity : ComponentActivity() {
         container.performanceTelemetryRecorder.detachWindow(window)
         homeCompanionWatchdogJob?.cancel()
         homeCompanionWatchdogJob = null
+        stressAbortHoldJob?.cancel()
+        stressAbortHoldJob = null
         container.emulatorLauncher.notifyHostActivityPaused()
         container.emulatorLauncher.setHostResumedChecker { false }
         container.emulatorLauncher.setForegroundActivityStarter(null)
@@ -590,6 +603,60 @@ class MainActivity : ComponentActivity() {
 
     @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val stressRunner = container.fullAppStressTestRunner
+        if (stressRunner.isRunning) {
+            val isAbortKey = event.keyCode == KeyEvent.KEYCODE_BUTTON_B ||
+                event.keyCode == KeyEvent.KEYCODE_BACK ||
+                event.keyCode == KeyEvent.KEYCODE_ESCAPE ||
+                (container.inputRouter.swapFaceButtons && event.keyCode == KeyEvent.KEYCODE_BUTTON_A)
+            if (isAbortKey) {
+                when (event.action) {
+                    KeyEvent.ACTION_DOWN -> {
+                        if (event.repeatCount == 0 && stressAbortHoldJob?.isActive != true) {
+                            stressAbortHoldJob = lifecycleScope.launch {
+                                val holdMs = 600L
+                                val stepMs = 30L
+                                var elapsed = 0L
+                                while (elapsed < holdMs && stressRunner.isRunning) {
+                                    stressRunner.updateHoldAbortProgress(elapsed.toFloat() / holdMs.toFloat())
+                                    delay(stepMs)
+                                    elapsed += stepMs
+                                }
+                                if (stressRunner.isRunning) {
+                                    stressRunner.updateHoldAbortProgress(1f)
+                                    stressRunner.abort("Aborted via Hold B")
+                                }
+                            }
+                        }
+                    }
+                    KeyEvent.ACTION_UP -> {
+                        stressAbortHoldJob?.cancel()
+                        stressAbortHoldJob = null
+                        stressRunner.updateHoldAbortProgress(0f)
+                    }
+                }
+            }
+            return true
+        }
+        if (stressRunner.isScorecardOpen) {
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                val swapped = container.inputRouter.swapFaceButtons
+                val exportKey = if (swapped) KeyEvent.KEYCODE_BUTTON_Y else KeyEvent.KEYCODE_BUTTON_X
+                val diagKey = if (swapped) KeyEvent.KEYCODE_BUTTON_X else KeyEvent.KEYCODE_BUTTON_Y
+                when (event.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_UP -> stressRunner.emitScorecardScroll(-1)
+                    KeyEvent.KEYCODE_DPAD_DOWN -> stressRunner.emitScorecardScroll(1)
+                    exportKey -> if (event.repeatCount == 0) stressRunner.exportDiagnosticBundleFromScorecard()
+                    diagKey -> if (event.repeatCount == 0) stressRunner.openDiagnosticsFromScorecard()
+                    KeyEvent.KEYCODE_BUTTON_A,
+                    KeyEvent.KEYCODE_BUTTON_B,
+                    KeyEvent.KEYCODE_BACK,
+                    KeyEvent.KEYCODE_ESCAPE,
+                    KeyEvent.KEYCODE_ENTER -> if (event.repeatCount == 0) stressRunner.dismissScorecard()
+                }
+            }
+            return true
+        }
         if (container.inputRouter.onKeyEvent(event, lifecycleScope)) {
             return true
         }
