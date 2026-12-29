@@ -127,8 +127,8 @@ class VerticalConsoleCarouselTest {
         assertEquals(60f, VerticalCarouselMath.rotationYDegrees(3f), 0.01f)
         assertEquals(abs(VerticalCarouselMath.rotationXDegrees(2.4f)), abs(VerticalCarouselMath.rotationYDegrees(2.4f)), 0.001f)
 
-        // 3. 7-card scale hierarchy (1.08 -> 0.74 -> 0.60 -> 0.48 -> 0.40) & outward-tapering 3D bevel wall
-        assertEquals(1.08f, VerticalCarouselMath.scale(0f), 0.001f)
+        // 3. 7-card scale hierarchy (1.28 hero -> 0.74 -> 0.60 -> 0.48 -> 0.40) & outward-tapering 3D bevel wall
+        assertEquals(1.28f, VerticalCarouselMath.scale(0f), 0.001f)
         assertEquals(0.74f, VerticalCarouselMath.scale(1f), 0.001f)
         assertEquals(0.74f, VerticalCarouselMath.scale(-1f), 0.001f)
         assertEquals(0.60f, VerticalCarouselMath.scale(2f), 0.001f)
@@ -373,7 +373,7 @@ class VerticalConsoleCarouselTest {
             totalPlayTimeMinutes = 135
         )
         assertEquals("Super Nintendo", localData.title)
-        assertEquals("Nintendo  •  1990  •  42 Games", localData.metadataLineText)
+        assertEquals("Nintendo • 1990 • 42 Games", localData.metadataLineText)
         assertEquals("Emulator: RetroArch (Snes9x)  •  2h 15m Played", localData.statsLineText)
         assertEquals(BuiltInConsoleCatalog.catalogSynopsisFor("snes"), localData.synopsis)
 
@@ -400,7 +400,7 @@ class VerticalConsoleCarouselTest {
             LibraryDeckItem.ConsoleDeck(rommSyncedSnes),
             isCloudCollection = true
         )
-        assertEquals("Nintendo  •  1990  •  1 Cloud ROM", rommData.metadataLineText)
+        assertEquals("Nintendo • 1990 • 1 Cloud ROM", rommData.metadataLineText)
         assertEquals(BuiltInConsoleCatalog.catalogSynopsisFor("snes"), rommData.synopsis)
 
         val allFolder = ConsoleDetailsCardData.fromDeckItem(
@@ -411,6 +411,20 @@ class VerticalConsoleCarouselTest {
         assertNull(allFolder.statsLineText)
         assertTrue(allFolder.metadataLineText.endsWith("120 Games"))
         assertTrue((allFolder.synopsis?.length ?: 0) in 150..320)
+    }
+
+    @Test
+    fun heroCarouselCard_isSignificantlyLargerWhileUnfocusedCardsKeepExactScales() {
+        assertEquals(1.28f, VerticalCarouselMath.HERO_SCALE, 0.0001f)
+        assertEquals(0.74f, VerticalCarouselMath.NEIGHBOR_SCALE, 0.0001f)
+        assertEquals(0.60f, VerticalCarouselMath.OUTER_2_SCALE, 0.0001f)
+        assertEquals(0.48f, VerticalCarouselMath.OUTER_3_SCALE, 0.0001f)
+        assertEquals(1.28f, VerticalCarouselMath.scale(0f), 0.0001f)
+        assertEquals(0.74f, VerticalCarouselMath.scale(1f), 0.0001f)
+        assertTrue(
+            "Hero scale should be > 1.7x neighbor scale",
+            VerticalCarouselMath.scale(0f) / VerticalCarouselMath.scale(1f) > 1.7f
+        )
     }
 
     @Test

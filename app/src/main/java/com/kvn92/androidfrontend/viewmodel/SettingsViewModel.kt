@@ -134,7 +134,6 @@ enum class SettingsRow(val title: String) {
     BUTTON_GLYPH_STYLE("Button Glyph Style"),
     SWAP_FACE_BUTTONS("Swap A/B & X/Y Buttons"),
     HAPTICS_INTENSITY("Vibration Strength"),
-    TOP_BAR_DWELL_TIME("Top Page Bar Dwell Time"),
     SHORTCUT_L3("L3 Stick Click Shortcut"),
     SHORTCUT_R3("R3 Stick Click Shortcut"),
     CONTROLLER_SHORTCUTS_GUIDE("Controller Shortcuts Guide"),
@@ -238,7 +237,6 @@ enum class SettingsCategory(
                     SettingsRow.SWAP_FACE_BUTTONS,
                     SettingsRow.FLOATING_PROMPTS,
                     SettingsRow.HAPTICS_INTENSITY,
-                    SettingsRow.TOP_BAR_DWELL_TIME,
                     SettingsRow.SHORTCUT_L3,
                     SettingsRow.SHORTCUT_R3,
                     SettingsRow.CONTROLLER_SHORTCUTS_GUIDE
@@ -1190,7 +1188,6 @@ class SettingsViewModel(
                     setHapticsIntensity(prefs.hapticsIntensity + delta)
                 }
             }
-            SettingsRow.TOP_BAR_DWELL_TIME -> stepTopBarDwellTime(forward)
             SettingsRow.SHORTCUT_L3 -> cycleShortcutL3Action(forward)
             SettingsRow.SHORTCUT_R3 -> cycleShortcutR3Action(forward)
             else -> haptics.boundaryThud()
@@ -1283,7 +1280,8 @@ class SettingsViewModel(
             ControllerCommand.RIGHT_STICK_RIGHT -> onDirectionOrConfirm(ControllerCommand.MOVE_RIGHT)
             ControllerCommand.PREV_HUB -> cycleCategory(forward = false)
             ControllerCommand.NEXT_HUB -> cycleCategory(forward = true)
-            ControllerCommand.ACTION_X -> {
+            ControllerCommand.ACTION_X,
+            ControllerCommand.HOLD_ACTION_X -> {
                 val focusedRow = state.focusedRow
                 if (state.paneFocus == SettingsPaneFocus.CONTENT && hasCustomFolderOverride(focusedRow)) {
                     requestResetCustomFolder(focusedRow)
@@ -1827,7 +1825,6 @@ class SettingsViewModel(
                     setHapticsIntensity(next)
                 }
             }
-            SettingsRow.TOP_BAR_DWELL_TIME -> stepTopBarDwellTime(forward = true)
             SettingsRow.SHORTCUT_L3 -> cycleShortcutL3Action(forward = true)
             SettingsRow.SHORTCUT_R3 -> cycleShortcutR3Action(forward = true)
             SettingsRow.CONTROLLER_SHORTCUTS_GUIDE -> openControllerShortcutsGuide()
@@ -3728,14 +3725,12 @@ class SettingsViewModel(
                     else -> "Adjust vibration strength for navigation, button presses, and keyboard ($pct%)."
                 }
             }
-            SettingsRow.TOP_BAR_DWELL_TIME ->
-                "How long the Top Page Visor waits on a focused page icon before switching automatically (${TopPageVisorLogic.formatDwellLabel(state.preferences.topBarDwellMs)}). Press A anytime to switch instantly."
             SettingsRow.SHORTCUT_L3 ->
                 "Customize Left Stick Click (L3): ${state.preferences.shortcutL3Action.summary}"
             SettingsRow.SHORTCUT_R3 ->
                 "Customize Right Stick Click (R3): ${state.preferences.shortcutR3Action.summary}"
             SettingsRow.CONTROLLER_SHORTCUTS_GUIDE ->
-                "Interactive cheat sheet of all ArcDS controller buttons, Top Page Visor, App Drawer, Quick Settings, and your live L3/R3 bindings."
+                "Interactive cheat sheet of all ArcDS controller buttons, START Top Page Bar, SELECT Quick Settings, X/Y Tap & Hold shortcuts, and your live L3/R3 bindings."
             SettingsRow.DEVELOPER_VIEW_LOGS ->
                 "Opens your saved crash reports, sudden slowdown logs, and live speed/memory/battery stats so you can view, copy, or share what went wrong."
             SettingsRow.DEV_SPIKE_PROFILER ->
@@ -3815,7 +3810,6 @@ class SettingsViewModel(
         SettingsRow.BUTTON_GLYPH_STYLE,
         SettingsRow.SWAP_FACE_BUTTONS,
         SettingsRow.HAPTICS_INTENSITY,
-        SettingsRow.TOP_BAR_DWELL_TIME,
         SettingsRow.SHORTCUT_L3,
         SettingsRow.SHORTCUT_R3 -> true
         SettingsRow.ROM_DOWNLOAD_TARGET -> !state.preferences.secondaryRomFolderUri.isNullOrBlank()
@@ -3886,7 +3880,6 @@ class SettingsViewModel(
                 else -> "$pct%"
             }
         }
-        SettingsRow.TOP_BAR_DWELL_TIME -> TopPageVisorLogic.formatDwellLabel(state.preferences.topBarDwellMs)
         SettingsRow.SHORTCUT_L3 -> state.preferences.shortcutL3Action.label
         SettingsRow.SHORTCUT_R3 -> state.preferences.shortcutR3Action.label
         SettingsRow.CONTROLLER_SHORTCUTS_GUIDE -> "View Guide"

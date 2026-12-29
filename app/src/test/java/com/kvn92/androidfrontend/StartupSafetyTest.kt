@@ -104,20 +104,21 @@ class StartupSafetyTest {
             assertEquals(ControllerCommand.NEXT_HUB, secondaryReceived)
             assertEquals("Library Ready", coordinator.focusedPreview.value?.title)
 
-            // START opens Floating Right Quick Settings
-            inputRouter.emitVirtual(ControllerCommand.TOGGLE_QUICK_PANEL)
+            // SELECT opens Floating Right Quick Settings
+            inputRouter.emitVirtual(ControllerCommand.SELECT)
             runCurrent()
             assertTrue(coordinator.isQuickPanelOpen.value)
             assertEquals(0, coordinator.quickPanelFocusedIndex.value)
 
-            // RT opens Top Page Visor and steps to RomM while closing Quick Settings
-            inputRouter.emitVirtual(ControllerCommand.TRIGGER_R2)
+            // START opens 5-Medallion Top Page Bar while closing Quick Settings
+            inputRouter.emitVirtual(ControllerCommand.TOGGLE_QUICK_PANEL)
             runCurrent()
             assertFalse(coordinator.isQuickPanelOpen.value)
             assertEquals(TopPageVisorPhase.BROWSING, coordinator.topPageVisorState.value.phase)
-            assertEquals(LauncherHub.ROMM, coordinator.topPageVisorState.value.hoveredHub)
+            assertEquals(LauncherHub.LIBRARY, coordinator.topPageVisorState.value.hoveredHub)
 
-            // D-pad is ignored while Top Page Visor is open; A commits RomM immediately
+            // D-pad Right steps to RomM; D-pad Down is ignored while open; A commits RomM with quick-spin
+            inputRouter.emitVirtual(ControllerCommand.MOVE_RIGHT)
             inputRouter.emitVirtual(ControllerCommand.MOVE_DOWN)
             inputRouter.emitVirtual(ControllerCommand.CONFIRM)
             runCurrent()

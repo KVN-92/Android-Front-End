@@ -3,6 +3,8 @@ package com.kvn92.androidfrontend
 import android.view.KeyEvent
 import com.kvn92.androidfrontend.core.input.ControllerCommand
 import com.kvn92.androidfrontend.core.input.ControllerInputRouter
+import com.kvn92.androidfrontend.core.input.FaceButtonHoldPolicy
+import com.kvn92.androidfrontend.core.input.FaceButtonReleaseOutcome
 import com.kvn92.androidfrontend.core.input.InputSource
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -240,6 +242,71 @@ class ControllerInputRouterTest {
         testScheduler.advanceTimeBy(500L)
         testScheduler.runCurrent()
         assertEquals(afterDpadHold, received.size)
+        collectJob.cancel()
+    }
+
+    @Test
+    fun faceButtonHoldPolicy_classifiesTapCancelAndHoldThresholdsAccurately() {
+        assertEquals(200L, FaceButtonHoldPolicy.INTENT_DELAY_MS)
+        assertEquals(400L, FaceButtonHoldPolicy.CHARGE_DURATION_MS)
+        assertEquals(600L, FaceButtonHoldPolicy.TOTAL_HOLD_MS)
+
+        assertEquals(FaceButtonReleaseOutcome.TAP, FaceButtonHoldPolicy.resolveRelease(0L, holdAlreadyFired = false))
+        assertEquals(FaceButtonReleaseOutcome.TAP, FaceButtonHoldPolicy.resolveRelease(199L, holdAlreadyFired = false))
+        assertEquals(FaceButtonReleaseOutcome.CANCELLED, FaceButtonHoldPolicy.resolveRelease(200L, holdAlreadyFired = false))
+        assertEquals(FaceButtonReleaseOutcome.CANCELLED, FaceButtonHoldPolicy.resolveRelease(599L, holdAlreadyFired = false))
+        assertEquals(FaceButtonReleaseOutcome.CANCELLED, FaceButtonHoldPolicy.resolveRelease(120L, holdAlreadyFired = false, isCanceled = true))
+        assertEquals(FaceButtonReleaseOutcome.HOLD_ALREADY_FIRED, FaceButtonHoldPolicy.resolveRelease(600L, holdAlreadyFired = true))
+        assertEquals(FaceButtonReleaseOutcome.HOLD_ALREADY_FIRED, FaceButtonHoldPolicy.resolveRelease(1200L, holdAlreadyFired = true))
+
+        assertEquals(ControllerCommand.HOLD_ACTION_X, FaceButtonHoldPolicy.holdVariantOrNull(ControllerCommand.ACTION_X))
+        assertEquals(ControllerCommand.HOLD_ACTION_Y, FaceButtonHoldPolicy.holdVariantOrNull(ControllerCommand.ACTION_Y))
+        assertNull(FaceButtonHoldPolicy.holdVariantOrNull(ControllerCommand.CONFIRM))
+    }
+
+    @Test
+    fun hardwareFaceButtonHold_disambiguatesTapCancelAnd600msHoldAndRespectsBypass() = runTest {
+        val router = ControllerInputRouter(clockMs = { testScheduler.currentTime }).apply {
+            shouldDisambiguateFaceHold = { true }
+        }
+        val received = mutableListOf<ControllerCommand>()
+        val collectJob = async(start = CoroutineStart.UNDISPATCHED) {
+            router.events.collect { received.add(it.command) }
+        }
+
+        // 1. Quick X tap (< 200ms) -> emits ACTION_X on release
+        router.handleKeyCommand(ControllerCommand.ACTION_X, isDown = true, isRelease = false, repeatCount = 0, scope = backgroundScope)
+        testScheduler.advanceTimeBy(120L)
+        testScheduler.runCurrent()
+        assertTrue(received.isEmpty())
+        router.handleKeyCommand(ControllerCommand.ACTION_X, isDown = false, isRelease = true, repeatCount = 0, scope = backgroundScope)
+        testScheduler.runCurrent()
+        assertEquals(listOf(ControllerCommand.ACTION_X), received)
+
+        // 2. Aborted Y hold (released at 350ms, between 200ms and 600ms) -> cancels cleanly with no tap or hold
+        router.handleKeyCommand(ControllerCommand.ACTION_Y, isDown = true, isRelease = false, repeatCount = 0, scope = backgroundScope)
+        testScheduler.advanceTimeBy(350L)
+        testScheduler.runCurrent()
+        router.handleKeyCommand(ControllerCommand.ACTION_Y, isDown = false, isRelease = true, repeatCount = 0, scope = backgroundScope)
+        testScheduler.advanceTimeBy(400L)
+        testScheduler.runCurrent()
+        assertEquals(listOf(ControllerCommand.ACTION_X), received)
+
+        // 3. Full Y hold (>= 600ms) -> auto-fires HOLD_ACTION_Y at 600ms; release does NOT double-fire
+        router.handleKeyCommand(ControllerCommand.ACTION_Y, isDown = true, isRelease = false, repeatCount = 0, scope = backgroundScope)
+        testScheduler.advanceTimeBy(601L)
+        testScheduler.runCurrent()
+        assertEquals(listOf(ControllerCommand.ACTION_X, ControllerCommand.HOLD_ACTION_Y), received)
+        router.handleKeyCommand(ControllerCommand.ACTION_Y, isDown = false, isRelease = true, repeatCount = 0, scope = backgroundScope)
+        testScheduler.runCurrent()
+        assertEquals(listOf(ControllerCommand.ACTION_X, ControllerCommand.HOLD_ACTION_Y), received)
+
+        // 4. Bypass mode (e.g., Console Keyboard or modal open) -> fires ACTION_X immediately on press
+        router.shouldDisambiguateFaceHold = { false }
+        router.handleKeyCommand(ControllerCommand.ACTION_X, isDown = true, isRelease = false, repeatCount = 0, scope = backgroundScope)
+        testScheduler.runCurrent()
+        assertEquals(listOf(ControllerCommand.ACTION_X, ControllerCommand.HOLD_ACTION_Y, ControllerCommand.ACTION_X), received)
+
         collectJob.cancel()
     }
 }

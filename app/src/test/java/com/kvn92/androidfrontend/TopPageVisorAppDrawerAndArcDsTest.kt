@@ -59,50 +59,46 @@ class TopPageVisorAppDrawerAndArcDsTest {
     }
 
     @Test
-    fun topPageVisorLogic_computesStepWrapDwellAndSameHubBeat() {
-        val hidden = TopPageVisorState(
-            phase = TopPageVisorPhase.HIDDEN,
-            hoveredHub = LauncherHub.LIBRARY,
-            activeHubAtOpen = LauncherHub.LIBRARY
-        )
-        // LT from Library wraps seamlessly to Settings
+    fun topPageVisorLogic_opensAtActiveHubStepsWithWrapAndTriggersConfirmSpin() {
+        val opened = TopPageVisorLogic.openAtActiveHub(LauncherHub.LIBRARY)
+        assertEquals(TopPageVisorPhase.BROWSING, opened.phase)
+        assertEquals(LauncherHub.LIBRARY, opened.hoveredHub)
+        assertEquals(0L, opened.dwellDurationMs)
+        assertTrue(opened.isSameAsActiveHub)
+
+        // Left / LT from Library wraps seamlessly to Settings
         val wrappedLeft = TopPageVisorLogic.computeSteppedState(
-            currentState = hidden,
+            currentState = opened,
             activeHub = LauncherHub.LIBRARY,
-            delta = -1,
-            configuredDwellMs = 2000L
+            delta = -1
         )
         assertEquals(TopPageVisorPhase.BROWSING, wrappedLeft.phase)
         assertEquals(LauncherHub.SETTINGS, wrappedLeft.hoveredHub)
         assertEquals(TriggerPulseSide.LEFT, wrappedLeft.triggerPulseSide)
-        assertEquals(2000L, wrappedLeft.dwellDurationMs)
+        assertEquals(0L, wrappedLeft.dwellDurationMs)
         assertFalse(wrappedLeft.isSameAsActiveHub)
 
-        // RT back to Library triggers the short 600ms same-hub beat
+        // Right / RT back to Library stays open (no auto-dwell timeout)
         val backOnActive = TopPageVisorLogic.computeSteppedState(
             currentState = wrappedLeft,
             activeHub = LauncherHub.LIBRARY,
-            delta = 1,
-            configuredDwellMs = 2000L
+            delta = 1
         )
         assertEquals(LauncherHub.LIBRARY, backOnActive.hoveredHub)
         assertEquals(TriggerPulseSide.RIGHT, backOnActive.triggerPulseSide)
         assertTrue(backOnActive.isSameAsActiveHub)
-        assertEquals(TopPageVisorLogic.SAME_HUB_EXIT_DELAY_MS, backOnActive.dwellDurationMs)
+        assertEquals(0L, backOnActive.dwellDurationMs)
+
+        // Confirm triggers the 380ms quick-spin burst
+        val confirming = TopPageVisorLogic.computeConfirmingState(wrappedLeft, LauncherHub.SETTINGS)
+        assertEquals(TopPageVisorPhase.CONFIRMING, confirming.phase)
+        assertEquals(LauncherHub.SETTINGS, confirming.hoveredHub)
+        assertEquals(wrappedLeft.confirmSpinToken + 1, confirming.confirmSpinToken)
+        assertEquals(380L, TopPageVisorLogic.CONFIRM_SPIN_MS)
     }
 
     @Test
-    fun topPageVisorLogic_dwellClampingAndSteppingRespectBounds() {
-        assertEquals(500L, TopPageVisorLogic.sanitizeDwellMs(100L))
-        assertEquals(3000L, TopPageVisorLogic.sanitizeDwellMs(9000L))
-        assertEquals(2000L, TopPageVisorLogic.sanitizeDwellMs(2000L))
-        assertEquals(2500L, TopPageVisorLogic.nextDwellMs(2000L, delta = 1))
-        assertEquals(1500L, TopPageVisorLogic.nextDwellMs(2000L, delta = -1))
-        assertEquals("2.0s", TopPageVisorLogic.formatDwellLabel(2000L))
-    }
-
-    @Test
-    fun sessionCoordinator_visorCommitsAfterDwellAndCancelsOnB() = runTest {
+    fun sessionCoordinator_startBarStepsWithDpadOrTriggersCommitsAfterQuickSpinAndCancelsOnB() = runTest {
         val context = ContextWrapper(null)
         val inputRouter = ControllerInputRouter(clockMs = { 100L })
         val haptics = HapticFeedbackController(context)
@@ -115,32 +111,59 @@ class TopPageVisorAppDrawerAndArcDsTest {
                 systemBridge = bridge,
                 scope = scope
             )
-            coordinator.updateNavigationPreferences(
-                topBarDwellMs = 1000L,
-                l3Action = ShortcutSlotAction.SMART_CONTEXT,
-                r3Action = ShortcutSlotAction.BATCH_MULTI_SELECT
-            )
 
-            // RT opens visor on RomM, does not switch page immediately
+            // LT/RT are inactive when the Top Medallion Bar is closed
             inputRouter.emitVirtual(ControllerCommand.TRIGGER_R2)
             runCurrent()
+            assertEquals(TopPageVisorPhase.HIDDEN, coordinator.topPageVisorState.value.phase)
             assertEquals(LauncherHub.LIBRARY, coordinator.activeHub.value)
+
+            // START opens the 5-medallion bar centered on current hub (Library)
+            inputRouter.emitVirtual(ControllerCommand.TOGGLE_QUICK_PANEL)
+            runCurrent()
+            assertEquals(TopPageVisorPhase.BROWSING, coordinator.topPageVisorState.value.phase)
+            assertEquals(LauncherHub.LIBRARY, coordinator.topPageVisorState.value.hoveredHub)
+
+            // D-pad Right steps to RomM; RT also steps while open to Achievements; Left steps back to RomM
+            inputRouter.emitVirtual(ControllerCommand.MOVE_RIGHT)
+            runCurrent()
+            assertEquals(LauncherHub.ROMM, coordinator.topPageVisorState.value.hoveredHub)
+            inputRouter.emitVirtual(ControllerCommand.TRIGGER_R2)
+            runCurrent()
+            assertEquals(LauncherHub.RETRO_ACHIEVEMENTS, coordinator.topPageVisorState.value.hoveredHub)
+            inputRouter.emitVirtual(ControllerCommand.MOVE_LEFT)
+            runCurrent()
             assertEquals(LauncherHub.ROMM, coordinator.topPageVisorState.value.hoveredHub)
 
-            // Advance 999ms: still browsing Library
-            advanceTimeBy(999L)
+            // Never auto-commits on a dwell timer
+            advanceTimeBy(4_000L)
             runCurrent()
             assertEquals(LauncherHub.LIBRARY, coordinator.activeHub.value)
+            assertEquals(TopPageVisorPhase.BROWSING, coordinator.topPageVisorState.value.phase)
 
-            // Advance past 1000ms dwell: commits RomM into CONFIRMING glow, then hides after 350ms
-            advanceTimeBy(2L)
+            // Pressing A commits RomM, plays the 380ms quick-spin, and closes ONLY after the spin finishes
+            inputRouter.emitVirtual(ControllerCommand.CONFIRM)
             runCurrent()
             assertEquals(LauncherHub.ROMM, coordinator.activeHub.value)
             assertEquals(TopPageVisorPhase.CONFIRMING, coordinator.topPageVisorState.value.phase)
 
-            advanceTimeBy(TopPageVisorLogic.CONFIRM_GLOW_MS + 10L)
+            advanceTimeBy(TopPageVisorLogic.CONFIRM_SPIN_MS - 40L)
+            runCurrent()
+            assertEquals(TopPageVisorPhase.CONFIRMING, coordinator.topPageVisorState.value.phase)
+
+            advanceTimeBy(60L)
             runCurrent()
             assertEquals(TopPageVisorPhase.HIDDEN, coordinator.topPageVisorState.value.phase)
+
+            // START open + B cancels immediately without changing active hub
+            inputRouter.emitVirtual(ControllerCommand.TOGGLE_QUICK_PANEL)
+            runCurrent()
+            inputRouter.emitVirtual(ControllerCommand.MOVE_RIGHT)
+            runCurrent()
+            inputRouter.emitVirtual(ControllerCommand.BACK)
+            runCurrent()
+            assertEquals(TopPageVisorPhase.HIDDEN, coordinator.topPageVisorState.value.phase)
+            assertEquals(LauncherHub.ROMM, coordinator.activeHub.value)
         } finally {
             scope.cancel()
         }
@@ -190,8 +213,8 @@ class TopPageVisorAppDrawerAndArcDsTest {
                 }
             )
 
-            // Open App Drawer via SELECT in Dual-Screen browsing mode
-            inputRouter.emitVirtual(ControllerCommand.SELECT)
+            // Open App Drawer via X tap in Dual-Screen browsing mode
+            inputRouter.emitVirtual(ControllerCommand.ACTION_X)
             runCurrent()
             assertTrue(coordinator.appDrawerState.value.isOpen)
 
@@ -202,14 +225,14 @@ class TopPageVisorAppDrawerAndArcDsTest {
             assertEquals(listOf(ControllerCommand.MOVE_DOWN, ControllerCommand.CONFIRM), libCommands)
             assertTrue(drawerCommands.isEmpty())
 
-            // Pressing SELECT again closes the App Drawer
-            inputRouter.emitVirtual(ControllerCommand.SELECT)
+            // Pressing X tap again closes the App Drawer
+            inputRouter.emitVirtual(ControllerCommand.ACTION_X)
             runCurrent()
             assertFalse(coordinator.appDrawerState.value.isOpen)
 
-            // If Screen 2 is busy (active game / sleep), SELECT refuses to open App Drawer
+            // If Screen 2 is busy (active game / sleep), X tap refuses to open App Drawer
             allowCompanionDrawer = false
-            inputRouter.emitVirtual(ControllerCommand.SELECT)
+            inputRouter.emitVirtual(ControllerCommand.ACTION_X)
             runCurrent()
             assertFalse(coordinator.appDrawerState.value.isOpen)
         } finally {
@@ -261,9 +284,9 @@ class TopPageVisorAppDrawerAndArcDsTest {
             runCurrent()
             assertEquals(listOf(1, -1), scrollSteps)
 
-            // Inside Single-Screen App Drawer, Y toggles inline filter instead of global search
+            // Inside Single-Screen App Drawer (opened via X tap), Y toggles inline filter instead of global search
             coordinator.setHasDualScreen(false)
-            inputRouter.emitVirtual(ControllerCommand.SELECT)
+            inputRouter.emitVirtual(ControllerCommand.ACTION_X)
             runCurrent()
             assertTrue(coordinator.appDrawerState.value.isOpen)
             inputRouter.emitVirtual(ControllerCommand.ACTION_Y)
@@ -321,7 +344,6 @@ class TopPageVisorAppDrawerAndArcDsTest {
     @Test
     fun controlsSettingsAndFavoriteFirstDrawerAreCorrectlyWired() {
         val controlsRows = SettingsCategory.AUDIO_CONTROLS.rows
-        assertTrue(SettingsRow.TOP_BAR_DWELL_TIME in controlsRows)
         assertTrue(SettingsRow.SHORTCUT_L3 in controlsRows)
         assertTrue(SettingsRow.SHORTCUT_R3 in controlsRows)
         assertTrue(SettingsRow.CONTROLLER_SHORTCUTS_GUIDE in controlsRows)

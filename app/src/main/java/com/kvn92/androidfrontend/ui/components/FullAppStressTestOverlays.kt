@@ -13,6 +13,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -39,11 +40,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BugReport
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.IosShare
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -56,8 +56,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -85,14 +89,13 @@ private val StressModalShape = RoundedCornerShape(18.dp)
 fun FullAppStressTestOverlays(
     state: FullAppStressUiState,
     scorecardScrollEvents: SharedFlow<Int>,
-    onAbortClick: () -> Unit,
     onDismissScorecard: () -> Unit,
     onExportBundleClick: () -> Unit,
     onOpenDiagnosticsClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Box(modifier = modifier.fillMaxSize()) {
-        // 1. Compact Floating Live HUD while running
+        // 1. Compact Floating Live HUD while running (strictly non-interactive; Hold B 1.5s only)
         AnimatedVisibility(
             visible = state.isRunning,
             enter = fadeIn(tween(180)) + slideInVertically(tween(220)) { -it / 2 },
@@ -102,10 +105,7 @@ fun FullAppStressTestOverlays(
                 .safeDrawingPadding()
                 .padding(horizontal = 12.dp, vertical = 6.dp)
         ) {
-            FullAppStressFloatingHud(
-                state = state,
-                onAbortClick = onAbortClick
-            )
+            FullAppStressFloatingHud(state = state)
         }
 
         // 2. Sculpted OLED Scorecard Modal on completion or abort
@@ -133,8 +133,7 @@ fun FullAppStressTestOverlays(
 
 @Composable
 private fun FullAppStressFloatingHud(
-    state: FullAppStressUiState,
-    onAbortClick: () -> Unit
+    state: FullAppStressUiState
 ) {
     val pulseTransition = rememberInfiniteTransition(label = "stress_hud_pulse")
     val pulseAlpha by pulseTransition.animateFloat(
@@ -246,46 +245,128 @@ private fun FullAppStressFloatingHud(
                 )
             }
 
-            // 48dp minimum touch target Abort button (also shows Hold B hint)
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = LauncherColors.StatusRed.copy(alpha = 0.18f),
+            // Non-interactive LOCKED • Hold B (1.5s) badge with 360° crimson circular ring fill
+            val holdProgress = state.holdAbortProgress.coerceIn(0f, 1f)
+            val isHoldingAbort = holdProgress > 0.01f
+            val badgeBorderColor = if (isHoldingAbort) {
+                LauncherColors.StatusRed
+            } else {
+                LauncherColors.StatusRed.copy(alpha = 0.55f)
+            }
+            Row(
                 modifier = Modifier
-                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .border(1.dp, LauncherColors.StatusRed.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
-                    .clickable(onClick = onAbortClick)
-                    .testTag("stress_test_abort_button")
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Stop,
-                        contentDescription = "Abort Stress Test",
-                        tint = LauncherColors.StatusRed,
-                        modifier = Modifier.size(15.dp)
+                    .background(
+                        if (isHoldingAbort) {
+                            LauncherColors.StatusRed.copy(alpha = 0.24f)
+                        } else {
+                            LauncherColors.StatusRed.copy(alpha = 0.14f)
+                        }
                     )
-                    Column(horizontalAlignment = Alignment.Start) {
+                    .border(1.dp, badgeBorderColor, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 9.dp, vertical = 5.dp)
+                    .testTag("stress_test_hold_b_badge"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                // Circular B cap surrounded by 360° crimson hold ring
+                Box(
+                    modifier = Modifier.size(28.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val strokePx = 2.8.dp.toPx()
+                        val inset = strokePx / 2f
+                        val arcSize = Size(size.width - strokePx, size.height - strokePx)
+                        val topLeft = Offset(inset, inset)
+                        // Subtle recessed track ring
+                        drawArc(
+                            color = Color(0x40FFFFFF),
+                            startAngle = -90f,
+                            sweepAngle = 360f,
+                            useCenter = false,
+                            topLeft = topLeft,
+                            size = arcSize,
+                            style = Stroke(width = strokePx, cap = StrokeCap.Round)
+                        )
+                        // 360° crimson ring fill while holding B
+                        if (holdProgress > 0.005f) {
+                            drawArc(
+                                color = LauncherColors.StatusRed,
+                                startAngle = -90f,
+                                sweepAngle = 360f * holdProgress,
+                                useCenter = false,
+                                topLeft = topLeft,
+                                size = arcSize,
+                                style = Stroke(width = strokePx, cap = StrokeCap.Round)
+                            )
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(19.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (isHoldingAbort) LauncherColors.StatusRed else Color(0xFF1A2234)
+                            )
+                            .border(
+                                width = 0.75.dp,
+                                color = if (isHoldingAbort) Color.White.copy(alpha = 0.85f) else LauncherColors.StatusRed.copy(alpha = 0.75f),
+                                shape = CircleShape
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
                         Text(
-                            text = "ABORT",
+                            text = "B",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = CollectorHudMonoFontFamily,
+                                fontWeight = FontWeight.Black,
+                                fontSize = 10.sp
+                            ),
+                            color = Color.White,
+                            maxLines = 1
+                        )
+                    }
+                }
+                Column(horizontalAlignment = Alignment.Start) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lock,
+                            contentDescription = "Input locked during stress test",
+                            tint = LauncherColors.StatusRed,
+                            modifier = Modifier.size(10.dp)
+                        )
+                        Text(
+                            text = if (isHoldingAbort) "ABORTING" else "LOCKED",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = CollectorHudMonoFontFamily,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 9.5.sp
+                                fontSize = 9.sp,
+                                letterSpacing = 0.4.sp
                             ),
                             color = LauncherColors.StatusRed,
                             maxLines = 1
                         )
-                        Text(
-                            text = "Hold B",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp),
-                            color = Color(0xFFE2E8F0),
-                            maxLines = 1
-                        )
                     }
+                    val remainingHoldSec = ((1f - holdProgress) * (FullAppStressScoring.HOLD_ABORT_DURATION_MS / 1000f))
+                        .coerceAtLeast(0f)
+                    Text(
+                        text = if (isHoldingAbort) {
+                            String.format(Locale.US, "Hold %.1fs", remainingHoldSec)
+                        } else {
+                            "Hold B (1.5s)"
+                        },
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = CollectorHudMonoFontFamily,
+                            fontSize = 8.5.sp,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = Color(0xFFE2E8F0),
+                        maxLines = 1
+                    )
                 }
             }
         }

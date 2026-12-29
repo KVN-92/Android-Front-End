@@ -155,27 +155,32 @@ class BladeAndArtworkUpgradeTest {
             coordinator.selectHub(LauncherHub.SETTINGS)
             coordinator.selectCompanionTab(CompanionTab.GUIDES)
 
-            // START opens Floating Right Quick Settings on index 0
-            inputRouter.emitVirtual(ControllerCommand.TOGGLE_QUICK_PANEL)
+            // SELECT opens Floating Right Quick Settings on index 0
+            inputRouter.emitVirtual(ControllerCommand.SELECT)
             runCurrent()
             assertTrue(coordinator.isQuickPanelOpen.value)
             assertEquals(0, coordinator.quickPanelFocusedIndex.value)
 
-            // RT while Quick Settings is open hands off cleanly to Top Page Visor and closes Quick Settings
-            inputRouter.emitVirtual(ControllerCommand.TRIGGER_R2)
+            // START while Quick Settings is open hands off cleanly to 5-Medallion Top Page Bar and closes Quick Settings
+            inputRouter.emitVirtual(ControllerCommand.TOGGLE_QUICK_PANEL)
             runCurrent()
             assertFalse(coordinator.isQuickPanelOpen.value)
             assertEquals(TopPageVisorPhase.BROWSING, coordinator.topPageVisorState.value.phase)
+            assertEquals(LauncherHub.SETTINGS, coordinator.topPageVisorState.value.hoveredHub)
+
+            // RT steps from Settings -> Library while Top Page Bar is open
+            inputRouter.emitVirtual(ControllerCommand.TRIGGER_R2)
+            runCurrent()
             assertEquals(LauncherHub.LIBRARY, coordinator.topPageVisorState.value.hoveredHub)
 
-            // B cancels Top Page Visor without switching pages
+            // B cancels Top Page Bar without switching pages
             inputRouter.emitVirtual(ControllerCommand.BACK)
             runCurrent()
             assertEquals(TopPageVisorPhase.HIDDEN, coordinator.topPageVisorState.value.phase)
             assertEquals(LauncherHub.SETTINGS, coordinator.activeHub.value)
 
             // Home restore closes overlays, jumps to Library, preserves companion tab
-            inputRouter.emitVirtual(ControllerCommand.TOGGLE_QUICK_PANEL)
+            inputRouter.emitVirtual(ControllerCommand.SELECT)
             runCurrent()
             assertTrue(coordinator.isQuickPanelOpen.value)
             coordinator.requestHomeRestore("Test Home Press")

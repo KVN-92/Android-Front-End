@@ -555,7 +555,6 @@ fun BoundPrimarySurface(
             com.kvn92.androidfrontend.ui.components.FullAppStressTestOverlays(
                 state = stressTestState,
                 scorecardScrollEvents = container.fullAppStressTestRunner.scorecardScrollEvents,
-                onAbortClick = { container.fullAppStressTestRunner.abort("Aborted via HUD button") },
                 onDismissScorecard = { container.fullAppStressTestRunner.dismissScorecard() },
                 onExportBundleClick = { container.fullAppStressTestRunner.exportDiagnosticBundleFromScorecard() },
                 onOpenDiagnosticsClick = { container.fullAppStressTestRunner.openDiagnosticsFromScorecard() },

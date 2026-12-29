@@ -333,7 +333,8 @@ class DownloadsViewModel(
         when (command) {
             ControllerCommand.PREV_HUB -> cycleCategory(forward = false)
             ControllerCommand.NEXT_HUB -> cycleCategory(forward = true)
-            ControllerCommand.ACTION_X -> {
+            ControllerCommand.ACTION_X,
+            ControllerCommand.HOLD_ACTION_X -> {
                 if (state.paneFocus == DownloadsPaneFocus.CONTENT &&
                     state.selectedCategory == DownloadsCategory.QUEUE
                 ) {

@@ -17,6 +17,8 @@ enum class ControllerCommand {
     BACK,
     ACTION_X,
     ACTION_Y,
+    HOLD_ACTION_X,
+    HOLD_ACTION_Y,
     PREV_HUB,
     NEXT_HUB,
     TRIGGER_L2,

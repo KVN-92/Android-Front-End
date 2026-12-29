@@ -1221,7 +1221,8 @@ class RommViewModel(
                         haptics.boundaryThud()
                     }
                 }
-                ControllerCommand.ACTION_X -> openDownloads()
+                ControllerCommand.ACTION_X,
+                ControllerCommand.HOLD_ACTION_X -> openDownloads()
                 ControllerCommand.RIGHT_STICK_UP -> onDirectionOrConfirm(ControllerCommand.MOVE_UP)
                 ControllerCommand.RIGHT_STICK_DOWN -> onDirectionOrConfirm(ControllerCommand.MOVE_DOWN)
                 ControllerCommand.RIGHT_STICK_LEFT -> onDirectionOrConfirm(ControllerCommand.MOVE_LEFT)
@@ -1251,10 +1252,25 @@ class RommViewModel(
                     haptics.boundaryThud()
                 }
             }
-            ControllerCommand.ACTION_X -> {
+            ControllerCommand.ACTION_X,
+            ControllerCommand.HOLD_ACTION_X -> {
                 val game = state.cloudGames.getOrNull(state.focusedIndex)
                 if (game != null) {
                     openGameActionMenu(game)
+                } else {
+                    haptics.boundaryThud()
+                }
+            }
+            ControllerCommand.HOLD_ACTION_Y -> {
+                val game = state.cloudGames.getOrNull(state.focusedIndex)
+                if (game != null) {
+                    haptics.confirm()
+                    val nextFav = !game.isFavorite
+                    viewModelScope.launch { gameDao.setFavorite(game.id, nextFav) }
+                    coordinator.postMessage(
+                        if (nextFav) "Added ${game.displayTitle} to favorites."
+                        else "Removed ${game.displayTitle} from favorites."
+                    )
                 } else {
                     haptics.boundaryThud()
                 }

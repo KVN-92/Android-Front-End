@@ -1105,7 +1105,6 @@ private fun SettingsOptionRow(
         SettingsRow.BUTTON_GLYPH_STYLE,
         SettingsRow.SWAP_FACE_BUTTONS,
         SettingsRow.HAPTICS_INTENSITY,
-        SettingsRow.TOP_BAR_DWELL_TIME,
         SettingsRow.SHORTCUT_L3,
         SettingsRow.SHORTCUT_R3,
         SettingsRow.THEME_PACK,
@@ -1775,11 +1774,6 @@ private fun describeSettingsRow(row: SettingsRow, uiState: SettingsUiState): Tri
             uiState.preferences.hapticsEnabled && pct > 0
         )
     }
-    SettingsRow.TOP_BAR_DWELL_TIME -> Triple(
-        TopPageVisorLogic.formatDwellLabel(uiState.preferences.topBarDwellMs),
-        "How long the LT/RT Top Page Visor hovers on a page icon before switching automatically (0.5s to 3.0s). Press A anytime to switch instantly.",
-        true
-    )
     SettingsRow.SHORTCUT_L3 -> Triple(
         uiState.preferences.shortcutL3Action.label,
         "Left Stick Click (L3): ${uiState.preferences.shortcutL3Action.summary}",
@@ -1792,7 +1786,7 @@ private fun describeSettingsRow(row: SettingsRow, uiState: SettingsUiState): Tri
     )
     SettingsRow.CONTROLLER_SHORTCUTS_GUIDE -> Triple(
         "View Guide",
-        "Opens an interactive cheat sheet of every ArcDS gamepad button, Top Page Visor, App Drawer, Quick Settings, and your live L3/R3 bindings.",
+        "Opens an interactive cheat sheet of every ArcDS gamepad button, START Top Page Bar, SELECT Quick Settings, X/Y Tap & Hold shortcuts, and your live L3/R3 bindings.",
         true
     )
     SettingsRow.DEVELOPER_VIEW_LOGS -> {

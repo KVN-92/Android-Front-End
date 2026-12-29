@@ -70,7 +70,6 @@ class MainActivity : ComponentActivity() {
     private var pendingVideoSnapGameId: String? = null
     private var isMediaReceiverRegistered: Boolean = false
     private var homeCompanionWatchdogJob: Job? = null
-    private var stressAbortHoldJob: Job? = null
     @Volatile
     private var lastCompanionReclaimMs: Long = 0L
     @Volatile
@@ -395,19 +394,29 @@ class MainActivity : ComponentActivity() {
                         )
                     },
                     onVirtualCommand = { command ->
-                        container.inputRouter.emitVirtual(command)
+                        if (!container.fullAppStressTestRunner.isRunning) {
+                            container.inputRouter.emitVirtual(command)
+                        }
                     },
                     onVirtualCommandPress = { command ->
-                        container.inputRouter.onVirtualButtonPress(command, lifecycleScope)
+                        if (!container.fullAppStressTestRunner.isRunning) {
+                            container.inputRouter.onVirtualButtonPress(command, lifecycleScope)
+                        }
                     },
                     onVirtualCommandRelease = { command ->
-                        container.inputRouter.onVirtualButtonRelease(command)
+                        if (!container.fullAppStressTestRunner.isRunning) {
+                            container.inputRouter.onVirtualButtonRelease(command)
+                        }
                     },
                     onLeftStickChange = { x, y ->
-                        container.inputRouter.updateVirtualLeftStick(x, y, lifecycleScope)
+                        if (!container.fullAppStressTestRunner.isRunning) {
+                            container.inputRouter.updateVirtualLeftStick(x, y, lifecycleScope)
+                        }
                     },
                     onRightStickChange = { x, y ->
-                        container.inputRouter.updateVirtualRightStick(x, y, lifecycleScope)
+                        if (!container.fullAppStressTestRunner.isRunning) {
+                            container.inputRouter.updateVirtualRightStick(x, y, lifecycleScope)
+                        }
                     },
                     swapFaceButtons = themePrefs.swapFaceButtons,
                     modifier = when {
@@ -458,8 +467,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        stressAbortHoldJob?.cancel()
-        stressAbortHoldJob = null
+        container.fullAppStressTestRunner.onAbortKeyUp()
         if (container.fullAppStressTestRunner.isRunning) {
             container.fullAppStressTestRunner.abort("Auto-stopped: app moved to background")
         }
@@ -548,8 +556,7 @@ class MainActivity : ComponentActivity() {
         container.performanceTelemetryRecorder.detachWindow(window)
         homeCompanionWatchdogJob?.cancel()
         homeCompanionWatchdogJob = null
-        stressAbortHoldJob?.cancel()
-        stressAbortHoldJob = null
+        container.fullAppStressTestRunner.onAbortKeyUp()
         container.emulatorLauncher.notifyHostActivityPaused()
         container.emulatorLauncher.setHostResumedChecker { false }
         container.emulatorLauncher.setForegroundActivityStarter(null)
@@ -601,38 +608,26 @@ class MainActivity : ComponentActivity() {
         applyOrientationPolicy()
     }
 
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (container.fullAppStressTestRunner.isRunning) {
+            return true
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
     @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val stressRunner = container.fullAppStressTestRunner
         if (stressRunner.isRunning) {
-            val isAbortKey = event.keyCode == KeyEvent.KEYCODE_BUTTON_B ||
-                event.keyCode == KeyEvent.KEYCODE_BACK ||
-                event.keyCode == KeyEvent.KEYCODE_ESCAPE ||
-                (container.inputRouter.swapFaceButtons && event.keyCode == KeyEvent.KEYCODE_BUTTON_A)
-            if (isAbortKey) {
+            if (stressRunner.isAbortKeyCode(event.keyCode)) {
                 when (event.action) {
                     KeyEvent.ACTION_DOWN -> {
-                        if (event.repeatCount == 0 && stressAbortHoldJob?.isActive != true) {
-                            stressAbortHoldJob = lifecycleScope.launch {
-                                val holdMs = 600L
-                                val stepMs = 30L
-                                var elapsed = 0L
-                                while (elapsed < holdMs && stressRunner.isRunning) {
-                                    stressRunner.updateHoldAbortProgress(elapsed.toFloat() / holdMs.toFloat())
-                                    delay(stepMs)
-                                    elapsed += stepMs
-                                }
-                                if (stressRunner.isRunning) {
-                                    stressRunner.updateHoldAbortProgress(1f)
-                                    stressRunner.abort("Aborted via Hold B")
-                                }
-                            }
+                        if (event.repeatCount == 0) {
+                            stressRunner.onAbortKeyDown()
                         }
                     }
                     KeyEvent.ACTION_UP -> {
-                        stressAbortHoldJob?.cancel()
-                        stressAbortHoldJob = null
-                        stressRunner.updateHoldAbortProgress(0f)
+                        stressRunner.onAbortKeyUp()
                     }
                 }
             }
@@ -672,6 +667,9 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (container.fullAppStressTestRunner.isRunning) {
+            return true
+        }
         if (container.inputRouter.onGenericMotionEvent(event, lifecycleScope)) {
             return true
         }

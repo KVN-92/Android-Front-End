@@ -310,11 +310,26 @@ class LauncherSessionCoordinator(
     val createCollectionRequests: SharedFlow<Unit> = _createCollectionRequests.asSharedFlow()
 
     init {
+        inputRouter.shouldDisambiguateFaceHold = ::shouldDisambiguateFaceHold
         scope.launch {
             inputRouter.events.collect { routed ->
                 handleCommand(routed.command, routed.isRepeat)
             }
         }
+    }
+
+    fun shouldDisambiguateFaceHold(): Boolean {
+        if (_launchIgnition.value != null) return false
+        if (keyboardController?.state?.value?.isOpen == true) return false
+        if (_whatsNewDigest.value != null) return false
+        if (_isPermissionsChecklistOpen.value) return false
+        if (_isSearchOverlayOpen.value) return false
+        if (_topPageVisorState.value.isVisible) return false
+        if (_isQuickPanelOpen.value) return false
+        if (!hasDualScreen && _appDrawerState.value.isOpen) {
+            return appDrawerHandler?.hasActiveLocalModal() != true
+        }
+        return handlers[_activeHub.value]?.hasActiveLocalModal() != true
     }
 
     fun registerHandler(hub: LauncherHub, handler: HubInputHandler) {
@@ -365,62 +380,60 @@ class LauncherSessionCoordinator(
     }
 
     // -------------------------------------------------------------------------
-    // Top Drop-Down Page Visor (LT / RT)
+    // Top Drop-Down 5-Medallion Page Bar (START)
     // -------------------------------------------------------------------------
 
-    fun stepTopPageVisor(delta: Int) {
+    fun openTopPageVisor() {
+        visorDwellJob?.cancel()
+        visorDwellJob = null
         if (_isQuickPanelOpen.value) {
             _isQuickPanelOpen.value = false
         }
         if (!hasDualScreen && _appDrawerState.value.isOpen) {
             closeAppDrawer(silent = true)
         }
+        _topPageVisorState.value = TopPageVisorLogic.openAtActiveHub(
+            activeHub = _activeHub.value,
+            previous = _topPageVisorState.value
+        )
+        haptics.panelSlide(opening = true)
+        _visorSoundEvents.tryEmit(TopPageVisorSoundEvent.STEP)
+    }
+
+    fun toggleTopPageVisor() {
+        if (_topPageVisorState.value.isVisible) {
+            cancelTopPageVisor(silent = false)
+        } else {
+            openTopPageVisor()
+        }
+    }
+
+    fun stepTopPageVisor(delta: Int) {
+        val current = _topPageVisorState.value
+        if (current.phase != TopPageVisorPhase.BROWSING) return
         val next = TopPageVisorLogic.computeSteppedState(
-            currentState = _topPageVisorState.value,
+            currentState = current,
             activeHub = _activeHub.value,
             delta = delta,
-            configuredDwellMs = configuredTopBarDwellMs
+            configuredDwellMs = 0L
         )
         _topPageVisorState.value = next
         haptics.tick()
         _visorSoundEvents.tryEmit(TopPageVisorSoundEvent.STEP)
-        scheduleVisorDwell(next)
     }
 
     fun openTopPageVisorFromTouch() {
-        if (_isQuickPanelOpen.value) _isQuickPanelOpen.value = false
-        if (!hasDualScreen && _appDrawerState.value.isOpen) closeAppDrawer(silent = true)
-        val anchor = _activeHub.value
-        val state = TopPageVisorState(
-            phase = TopPageVisorPhase.BROWSING,
-            hoveredHub = anchor,
-            activeHubAtOpen = anchor,
-            dwellDurationMs = TOUCH_VISOR_IDLE_CLOSE_MS,
-            countdownToken = _topPageVisorState.value.countdownToken + 1L,
-            isSameAsActiveHub = true
-        )
-        _topPageVisorState.value = state
-        haptics.panelSlide(opening = true)
-        scheduleVisorDwell(state)
+        openTopPageVisor()
     }
 
     fun selectHubFromVisorTouch(hub: LauncherHub) {
-        if (hub == _activeHub.value) {
-            cancelTopPageVisor(silent = true)
-            haptics.tick()
-            return
-        }
+        if (_topPageVisorState.value.phase == TopPageVisorPhase.CONFIRMING) return
         commitTopPageVisorHub(hub)
     }
 
     fun commitTopPageVisorImmediate() {
         val current = _topPageVisorState.value
         if (current.phase != TopPageVisorPhase.BROWSING) return
-        if (current.hoveredHub == _activeHub.value) {
-            cancelTopPageVisor(silent = true)
-            haptics.tick()
-            return
-        }
         commitTopPageVisorHub(current.hoveredHub)
     }
 
@@ -432,7 +445,7 @@ class LauncherSessionCoordinator(
             phase = TopPageVisorPhase.HIDDEN,
             hoveredHub = _activeHub.value,
             activeHubAtOpen = _activeHub.value,
-            dwellDurationMs = configuredTopBarDwellMs
+            dwellDurationMs = 0L
         )
         if (wasVisible && !silent) {
             haptics.back()
@@ -440,51 +453,33 @@ class LauncherSessionCoordinator(
         }
     }
 
-    private fun scheduleVisorDwell(state: TopPageVisorState) {
-        visorDwellJob?.cancel()
-        visorDwellJob = scope.launch {
-            delay(state.dwellDurationMs)
-            val latest = _topPageVisorState.value
-            if (latest.phase != TopPageVisorPhase.BROWSING || latest.countdownToken != state.countdownToken) {
-                return@launch
-            }
-            if (latest.isSameAsActiveHub || latest.hoveredHub == _activeHub.value) {
-                _topPageVisorState.value = TopPageVisorState(
-                    phase = TopPageVisorPhase.HIDDEN,
-                    hoveredHub = _activeHub.value,
-                    activeHubAtOpen = _activeHub.value,
-                    dwellDurationMs = configuredTopBarDwellMs
-                )
-            } else {
-                commitTopPageVisorHub(latest.hoveredHub)
-            }
-        }
-    }
-
     private fun commitTopPageVisorHub(target: LauncherHub) {
         visorDwellJob?.cancel()
         keyboardController?.closeKeepingText()
         _isQuickPanelOpen.value = false
+        val hubChanged = _activeHub.value != target
         _activeHub.value = target
         haptics.confirm()
         _visorSoundEvents.tryEmit(TopPageVisorSoundEvent.COMMIT)
-        handlers[target]?.onHubActivated()
+        if (hubChanged) {
+            handlers[target]?.onHubActivated()
+        }
 
-        val confirming = _topPageVisorState.value.copy(
-            phase = TopPageVisorPhase.CONFIRMING,
-            hoveredHub = target,
-            activeHubAtOpen = target,
-            isSameAsActiveHub = false
+        val confirming = TopPageVisorLogic.computeConfirmingState(
+            currentState = _topPageVisorState.value,
+            targetHub = target
         )
         _topPageVisorState.value = confirming
         visorDwellJob = scope.launch {
-            delay(TopPageVisorLogic.CONFIRM_GLOW_MS)
-            if (_topPageVisorState.value.phase == TopPageVisorPhase.CONFIRMING) {
+            delay(TopPageVisorLogic.CONFIRM_SPIN_MS)
+            if (_topPageVisorState.value.phase == TopPageVisorPhase.CONFIRMING &&
+                _topPageVisorState.value.confirmSpinToken == confirming.confirmSpinToken
+            ) {
                 _topPageVisorState.value = TopPageVisorState(
                     phase = TopPageVisorPhase.HIDDEN,
                     hoveredHub = _activeHub.value,
                     activeHubAtOpen = _activeHub.value,
-                    dwellDurationMs = configuredTopBarDwellMs
+                    dwellDurationMs = 0L
                 )
             }
         }
@@ -842,8 +837,8 @@ class LauncherSessionCoordinator(
         _permissionActionRequests.tryEmit(id)
     }
 
-    fun dispatchCommand(command: ControllerCommand) {
-        handleCommand(command, isRepeat = false)
+    fun dispatchCommand(command: ControllerCommand, isRepeat: Boolean = false) {
+        handleCommand(command, isRepeat = isRepeat)
     }
 
     private fun handleCommand(command: ControllerCommand, isRepeat: Boolean = false) {
@@ -888,13 +883,13 @@ class LauncherSessionCoordinator(
             return
         }
 
-        // 3. Top Page Visor (when open: LT/RT steps, A commits immediately, B cancels, D-pad ignored)
+        // 3. START 5-Medallion Top Page Bar (Left/Right or LT/RT steps, A quick-spin confirms, B/START cancels)
         if (_topPageVisorState.value.isVisible) {
             handleTopPageVisorCommand(command, isRepeat)
             return
         }
 
-        // 4. Floating Right-Side Quick Settings Drawer (START)
+        // 4. Floating Right-Side Quick Settings Drawer (SELECT)
         if (_isQuickPanelOpen.value) {
             handleQuickPanelCommand(command, isRepeat)
             return
@@ -910,6 +905,12 @@ class LauncherSessionCoordinator(
                     }
                 }
                 ControllerCommand.TOGGLE_QUICK_PANEL -> {
+                    if (!isRepeat) {
+                        activeHandler.onBack()
+                        openTopPageVisor()
+                    }
+                }
+                ControllerCommand.SELECT -> {
                     if (!isRepeat) {
                         activeHandler.onBack()
                         toggleQuickPanel()
@@ -929,23 +930,35 @@ class LauncherSessionCoordinator(
             return
         }
 
-        // 6. Normal Hub Browsing (and Dual-Screen mode where Screen 2 App Drawer is strictly touch-only)
+        // 6. Normal Hub Browsing (and Dual-Screen mode where Screen 2 App Drawer is touch-only)
         when (command) {
             ControllerCommand.TOGGLE_QUICK_PANEL -> {
-                if (!isRepeat) toggleQuickPanel()
+                if (!isRepeat) toggleTopPageVisor()
             }
             ControllerCommand.SELECT -> {
+                if (!isRepeat) toggleQuickPanel()
+            }
+            ControllerCommand.TRIGGER_L2,
+            ControllerCommand.TRIGGER_R2 -> {
+                // LT / RT only step while the START Top Medallion Page Bar is open.
+                Unit
+            }
+            ControllerCommand.ACTION_X -> {
                 if (!isRepeat) toggleAppDrawer()
             }
-            ControllerCommand.TRIGGER_L2 -> {
-                stepTopPageVisor(delta = -1)
-            }
-            ControllerCommand.TRIGGER_R2 -> {
-                stepTopPageVisor(delta = 1)
+            ControllerCommand.HOLD_ACTION_X -> {
+                if (!isRepeat) {
+                    activeHandler?.onSecondaryAction(ControllerCommand.HOLD_ACTION_X, false)
+                }
             }
             ControllerCommand.ACTION_Y -> {
                 if (!isRepeat) {
                     requestOpenSearch()
+                }
+            }
+            ControllerCommand.HOLD_ACTION_Y -> {
+                if (!isRepeat) {
+                    activeHandler?.onSecondaryAction(ControllerCommand.HOLD_ACTION_Y, false)
                 }
             }
             ControllerCommand.LEFT_STICK_CLICK -> {
@@ -992,7 +1005,6 @@ class LauncherSessionCoordinator(
             ControllerCommand.CONFIRM -> {
                 activeHandler?.onDirectionOrConfirm(command, isRepeat)
             }
-            ControllerCommand.ACTION_X,
             ControllerCommand.RIGHT_STICK_LEFT,
             ControllerCommand.RIGHT_STICK_RIGHT -> {
                 activeHandler?.onSecondaryAction(command, isRepeat)
@@ -1018,28 +1030,37 @@ class LauncherSessionCoordinator(
     }
 
     private fun handleTopPageVisorCommand(command: ControllerCommand, isRepeat: Boolean) {
+        val currentPhase = _topPageVisorState.value.phase
+        if (currentPhase == TopPageVisorPhase.CONFIRMING) {
+            if (!isRepeat && (command == ControllerCommand.BACK || command == ControllerCommand.TOGGLE_QUICK_PANEL)) {
+                cancelTopPageVisor(silent = true)
+            }
+            return
+        }
         when (command) {
+            ControllerCommand.MOVE_LEFT,
             ControllerCommand.TRIGGER_L2 -> stepTopPageVisor(delta = -1)
+            ControllerCommand.MOVE_RIGHT,
             ControllerCommand.TRIGGER_R2 -> stepTopPageVisor(delta = 1)
             ControllerCommand.CONFIRM -> {
                 if (!isRepeat) commitTopPageVisorImmediate()
             }
-            ControllerCommand.BACK -> {
+            ControllerCommand.BACK,
+            ControllerCommand.TOGGLE_QUICK_PANEL -> {
                 if (!isRepeat) cancelTopPageVisor(silent = false)
             }
-            ControllerCommand.TOGGLE_QUICK_PANEL -> {
+            ControllerCommand.SELECT -> {
                 if (!isRepeat) {
                     cancelTopPageVisor(silent = true)
                     setQuickPanelOpen(true)
                 }
             }
-            ControllerCommand.SELECT -> {
+            ControllerCommand.ACTION_X -> {
                 if (!isRepeat) {
                     cancelTopPageVisor(silent = true)
                     toggleAppDrawer()
                 }
             }
-            // D-pad and other buttons are intentionally ignored while Top Page Visor is open
             else -> Unit
         }
     }
@@ -1062,8 +1083,13 @@ class LauncherSessionCoordinator(
         }
 
         when (command) {
-            ControllerCommand.SELECT -> {
+            ControllerCommand.ACTION_X -> {
                 if (!isRepeat) closeAppDrawer()
+            }
+            ControllerCommand.HOLD_ACTION_X -> {
+                if (!isRepeat) {
+                    drawer?.onSecondaryAction(ControllerCommand.HOLD_ACTION_X, false)
+                }
             }
             ControllerCommand.BACK -> {
                 if (!isRepeat) {
@@ -1081,20 +1107,25 @@ class LauncherSessionCoordinator(
                     setAppDrawerInlineSearchActive(!_appDrawerState.value.isInlineSearchActive)
                 }
             }
+            ControllerCommand.HOLD_ACTION_Y -> {
+                if (!isRepeat) {
+                    drawer?.onSecondaryAction(ControllerCommand.HOLD_ACTION_Y, false)
+                }
+            }
             ControllerCommand.TOGGLE_QUICK_PANEL -> {
+                if (!isRepeat) {
+                    closeAppDrawer(silent = true)
+                    openTopPageVisor()
+                }
+            }
+            ControllerCommand.SELECT -> {
                 if (!isRepeat) {
                     closeAppDrawer(silent = true)
                     setQuickPanelOpen(true)
                 }
             }
-            ControllerCommand.TRIGGER_L2 -> {
-                closeAppDrawer(silent = true)
-                stepTopPageVisor(delta = -1)
-            }
-            ControllerCommand.TRIGGER_R2 -> {
-                closeAppDrawer(silent = true)
-                stepTopPageVisor(delta = 1)
-            }
+            ControllerCommand.TRIGGER_L2,
+            ControllerCommand.TRIGGER_R2 -> Unit
             ControllerCommand.LEFT_STICK_CLICK -> {
                 if (!isRepeat) {
                     val handled = drawer?.onShortcutSlotAction(shortcutL3Action) == true
@@ -1116,7 +1147,6 @@ class LauncherSessionCoordinator(
             }
             ControllerCommand.PREV_HUB,
             ControllerCommand.NEXT_HUB,
-            ControllerCommand.ACTION_X,
             ControllerCommand.RIGHT_STICK_UP,
             ControllerCommand.RIGHT_STICK_DOWN,
             ControllerCommand.RIGHT_STICK_LEFT,
@@ -1256,28 +1286,27 @@ class LauncherSessionCoordinator(
 
     private fun handleQuickPanelCommand(command: ControllerCommand, isRepeat: Boolean = false) {
         when (command) {
-            ControllerCommand.TOGGLE_QUICK_PANEL,
+            ControllerCommand.SELECT,
             ControllerCommand.BACK -> {
                 if (!isRepeat) setQuickPanelOpen(false)
                 return
             }
-            ControllerCommand.SELECT -> {
+            ControllerCommand.TOGGLE_QUICK_PANEL -> {
+                if (!isRepeat) {
+                    setQuickPanelOpen(false)
+                    openTopPageVisor()
+                }
+                return
+            }
+            ControllerCommand.ACTION_X -> {
                 if (!isRepeat) {
                     setQuickPanelOpen(false)
                     toggleAppDrawer()
                 }
                 return
             }
-            ControllerCommand.TRIGGER_L2 -> {
-                setQuickPanelOpen(false)
-                stepTopPageVisor(delta = -1)
-                return
-            }
-            ControllerCommand.TRIGGER_R2 -> {
-                setQuickPanelOpen(false)
-                stepTopPageVisor(delta = 1)
-                return
-            }
+            ControllerCommand.TRIGGER_L2,
+            ControllerCommand.TRIGGER_R2 -> return
             else -> Unit
         }
 

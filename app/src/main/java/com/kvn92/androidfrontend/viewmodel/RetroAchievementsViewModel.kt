@@ -408,7 +408,8 @@ class RetroAchievementsViewModel(
             when (command) {
                 ControllerCommand.PREV_HUB -> cycleChecklistFilter(forward = false)
                 ControllerCommand.NEXT_HUB -> cycleChecklistFilter(forward = true)
-                ControllerCommand.ACTION_X -> launchMatchedLocalGame(state.selectedGame.gameId)
+                ControllerCommand.ACTION_X,
+                ControllerCommand.HOLD_ACTION_X -> launchMatchedLocalGame(state.selectedGame.gameId)
                 ControllerCommand.RIGHT_STICK_UP -> onDirectionOrConfirm(ControllerCommand.MOVE_UP)
                 ControllerCommand.RIGHT_STICK_DOWN -> onDirectionOrConfirm(ControllerCommand.MOVE_DOWN)
                 else -> Unit
@@ -419,7 +420,8 @@ class RetroAchievementsViewModel(
         when (command) {
             ControllerCommand.PREV_HUB -> cycleTab(forward = false)
             ControllerCommand.NEXT_HUB -> cycleTab(forward = true)
-            ControllerCommand.ACTION_X -> {
+            ControllerCommand.ACTION_X,
+            ControllerCommand.HOLD_ACTION_X -> {
                 val game = state.displayedGames.getOrNull(state.focusedIndex)
                 if (game != null) launchMatchedLocalGame(game.gameId) else haptics.boundaryThud()
             }

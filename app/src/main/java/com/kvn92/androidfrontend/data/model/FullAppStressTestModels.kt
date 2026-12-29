@@ -51,16 +51,16 @@ enum class StressPhaseId(
     val shortLabel: String,
     val targetDurationMs: Long
 ) {
-    PREFLIGHT(1, "Preflight & Profiler Lock", "Preflight", 5_000L),
-    CONSOLE_CAROUSEL(2, "3D Console Carousel Soak", "Carousel", 20_000L),
-    GAME_LIST_ART_RAIL(3, "Game List, Art & A–Z Rail", "Game List", 20_000L),
-    TOP_VISOR_ALL_HUBS(4, "Top Page Visor & All 5 Hubs", "5 Hubs", 18_000L),
-    APP_DRAWER(5, "Dedicated App Drawer", "Apps", 12_000L),
-    QUICK_PANEL_SEARCH_KB(6, "Quick Panel, Search & Keyboard", "Overlays", 12_000L),
-    DUAL_SCREEN_COMPANION(7, "Dual-Screen Companion Sync", "Screen 2", 10_000L),
-    DATABASE_QUERY_BURST(8, "Room Database Query Burst", "Room DB", 10_000L),
-    COIL_AND_MEMORY_TRIM(9, "Artwork Churn & Low-RAM Trim", "RAM Trim", 8_000L),
-    FINAL_GC_AND_LEAK_CHECK(10, "Force GC, Leak Check & Audit", "GC Audit", 5_000L);
+    PREFLIGHT(1, "Preflight & Input Lockout", "Preflight", 4_000L),
+    CONSOLE_CAROUSEL(2, "Brutal 3D Carousel Torture", "Carousel", 22_000L),
+    GAME_LIST_ART_RAIL(3, "Multi-Console Lists, Rail & Options", "Game Lists", 24_000L),
+    TOP_VISOR_ALL_HUBS(4, "START Medallion Bar & All 5 Hubs", "5 Hubs", 18_000L),
+    APP_DRAWER(5, "X App Drawer, Filter & Options", "Apps", 12_000L),
+    QUICK_PANEL_SEARCH_KB(6, "SELECT Quick Panel & Y Search", "Overlays", 12_000L),
+    DUAL_SCREEN_COMPANION(7, "Dual-Screen Companion Sync", "Screen 2", 8_000L),
+    DATABASE_QUERY_BURST(8, "Parallel Room DB Query Storm", "Room DB", 8_000L),
+    COIL_AND_MEMORY_TRIM(9, "Multi-Cycle Coil & Low-RAM Trim", "RAM Trim", 8_000L),
+    FINAL_GC_AND_LEAK_CHECK(10, "Force GC, Leak Check & Audit", "GC Audit", 4_000L);
 
     companion object {
         val totalTargetDurationMs: Long
@@ -166,6 +166,7 @@ data class FullAppStressUiState(
  * for the 2-Minute Full-App Developer Stress Test.
  */
 object FullAppStressScoring {
+    const val HOLD_ABORT_DURATION_MS = 1_500L
     const val FPS_WARN_THRESHOLD = 48f
     const val FPS_FAIL_THRESHOLD = 32f
     const val JANK_WARN_PERCENT = 15f
@@ -174,6 +175,14 @@ object FullAppStressScoring {
     const val WORST_FRAME_FAIL_MS = 180f
     const val RAM_DELTA_WARN_MB = 85f
     const val RAM_DELTA_FAIL_MB = 170f
+
+    fun computeHoldAbortProgress(
+        heldMs: Long,
+        durationMs: Long = HOLD_ABORT_DURATION_MS
+    ): Float {
+        if (heldMs <= 0L || durationMs <= 0L) return 0f
+        return (heldMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+    }
 
     fun evaluatePhaseGrade(
         avgFps: Float,

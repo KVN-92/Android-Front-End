@@ -1,7 +1,7 @@
 package com.kvn92.androidfrontend.data.model
 
 /**
- * Lifecycle phase of the Top Drop-Down Page Visor (LT / RT).
+ * Lifecycle phase of the START-triggered 5-Medallion Top Page Bar.
  */
 enum class TopPageVisorPhase {
     HIDDEN,
@@ -10,7 +10,7 @@ enum class TopPageVisorPhase {
 }
 
 /**
- * Which shoulder trigger badge should illuminate with a pull-glow pulse.
+ * Which step direction just pulsed in the Top Medallion Page Bar (Left/LT or Right/RT).
  */
 enum class TriggerPulseSide {
     NONE,
@@ -19,7 +19,7 @@ enum class TriggerPulseSide {
 }
 
 /**
- * Immutable UI snapshot driving the Top Drop-Down Page Visor.
+ * Immutable UI snapshot driving the 5-Medallion Spinning Top Page Bar.
  */
 data class TopPageVisorState(
     val phase: TopPageVisorPhase = TopPageVisorPhase.HIDDEN,
@@ -29,6 +29,7 @@ data class TopPageVisorState(
     val countdownToken: Long = 0L,
     val triggerPulseSide: TriggerPulseSide = TriggerPulseSide.NONE,
     val triggerPulseToken: Long = 0L,
+    val confirmSpinToken: Long = 0L,
     val isSameAsActiveHub: Boolean = false
 ) {
     val isVisible: Boolean
@@ -36,14 +37,15 @@ data class TopPageVisorState(
 }
 
 /**
- * Pure-Kotlin state math for the 5-page Top Drop-Down Page Visor.
+ * Pure-Kotlin state math for the START-triggered 5-Medallion Top Page Bar.
  */
 object TopPageVisorLogic {
     const val DEFAULT_DWELL_MS: Long = 2_000L
     const val MIN_DWELL_MS: Long = 500L
     const val MAX_DWELL_MS: Long = 3_000L
     const val SAME_HUB_EXIT_DELAY_MS: Long = 600L
-    const val CONFIRM_GLOW_MS: Long = 350L
+    const val CONFIRM_SPIN_MS: Long = 380L
+    const val CONFIRM_GLOW_MS: Long = CONFIRM_SPIN_MS
 
     val DWELL_OPTIONS_MS: List<Long> = listOf(500L, 1_000L, 1_500L, 2_000L, 2_500L, 3_000L)
 
@@ -70,11 +72,26 @@ object TopPageVisorLogic {
         return hubs[nextIndex]
     }
 
+    fun openAtActiveHub(
+        activeHub: LauncherHub,
+        previous: TopPageVisorState = TopPageVisorState()
+    ): TopPageVisorState = TopPageVisorState(
+        phase = TopPageVisorPhase.BROWSING,
+        hoveredHub = activeHub,
+        activeHubAtOpen = activeHub,
+        dwellDurationMs = 0L,
+        countdownToken = previous.countdownToken + 1L,
+        triggerPulseSide = TriggerPulseSide.NONE,
+        triggerPulseToken = previous.triggerPulseToken,
+        confirmSpinToken = previous.confirmSpinToken,
+        isSameAsActiveHub = true
+    )
+
     fun computeSteppedState(
         currentState: TopPageVisorState,
         activeHub: LauncherHub,
         delta: Int,
-        configuredDwellMs: Long
+        configuredDwellMs: Long = 0L
     ): TopPageVisorState {
         val safeDelta = if (delta >= 0) 1 else -1
         val baseHub = if (currentState.phase == TopPageVisorPhase.HIDDEN) {
@@ -89,22 +106,29 @@ object TopPageVisorLogic {
         }
         val nextHub = stepHub(baseHub, safeDelta)
         val sameAsActive = nextHub == anchorHub
-        val effectiveDwell = if (sameAsActive) {
-            SAME_HUB_EXIT_DELAY_MS
-        } else {
-            sanitizeDwellMs(configuredDwellMs)
-        }
         return TopPageVisorState(
             phase = TopPageVisorPhase.BROWSING,
             hoveredHub = nextHub,
             activeHubAtOpen = anchorHub,
-            dwellDurationMs = effectiveDwell,
+            dwellDurationMs = configuredDwellMs.coerceAtLeast(0L),
             countdownToken = currentState.countdownToken + 1L,
             triggerPulseSide = if (safeDelta < 0) TriggerPulseSide.LEFT else TriggerPulseSide.RIGHT,
             triggerPulseToken = currentState.triggerPulseToken + 1L,
+            confirmSpinToken = currentState.confirmSpinToken,
             isSameAsActiveHub = sameAsActive
         )
     }
+
+    fun computeConfirmingState(
+        currentState: TopPageVisorState,
+        targetHub: LauncherHub
+    ): TopPageVisorState = currentState.copy(
+        phase = TopPageVisorPhase.CONFIRMING,
+        hoveredHub = targetHub,
+        activeHubAtOpen = targetHub,
+        confirmSpinToken = currentState.confirmSpinToken + 1L,
+        isSameAsActiveHub = false
+    )
 }
 
 /**

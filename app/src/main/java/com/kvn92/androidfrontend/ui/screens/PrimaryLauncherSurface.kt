@@ -1765,163 +1765,154 @@ private fun resolveFloatingPrompts(
     val actions: Map<String, String> = when (activeHub) {
         LauncherHub.LIBRARY -> when {
             libraryUiState.isInDetailView -> mapOf(
-                "LT/RT" to "Pages",
                 "LB/RB" to "Jump",
-                "SELECT" to "Apps",
+                "SELECT" to "Quick",
                 "L3" to "Sort",
-                "START" to "Quick",
+                "START" to "Pages",
                 "R3" to "Batch",
                 "Y" to "Search",
-                "X" to "Options",
+                "X" to "Apps",
                 "B" to "Back",
                 "A" to "Play"
             )
             libraryUiState.landingSection == LibraryLandingSection.CONTINUE_PLAYING -> mapOf(
-                "LT/RT" to "Pages",
-                "SELECT" to "Apps",
+                "SELECT" to "Quick",
                 "L3" to "Surprise",
-                "START" to "Quick",
+                "START" to "Pages",
                 "Y" to "Search",
-                "X" to "Options",
+                "X" to "Apps",
                 "A" to "Play"
             )
             else -> buildMap {
-                put("LT/RT", "Pages")
                 put("LB/RB", "Jump")
-                put("SELECT", "Apps")
+                put("SELECT", "Quick")
                 put("L3", "Surprise")
-                put("START", "Quick")
+                put("START", "Pages")
                 put("Y", "Search")
-                if (libraryUiState.deckItems.getOrNull(libraryUiState.focusedIndex) is LibraryDeckItem.CustomCollectionFolder) {
-                    put("X", "Manage")
-                }
+                put("X", "Apps")
                 put("A", "Open")
             }
         }
         LauncherHub.ROMM -> when {
             !rommUiState.isConfigured -> mapOf(
-                "LT/RT" to "Pages",
-                "SELECT" to "Apps",
-                "START" to "Quick",
+                "SELECT" to "Quick",
+                "START" to "Pages",
+                "X" to "Apps",
                 "A" to "Select"
             )
             !rommUiState.isInDetailView -> mapOf(
-                "LT/RT" to "Pages",
                 "LB/RB" to "Jump",
-                "SELECT" to "Apps",
+                "SELECT" to "Quick",
                 "L3" to "Sync",
-                "START" to "Quick",
+                "START" to "Pages",
                 "Y" to "Search",
-                "X" to "Queue",
+                "X" to "Apps",
                 "A" to if (rommUiState.deckItems.isNotEmpty()) "Open" else "Sync"
             )
             rommUiState.isBatchMode -> mapOf(
                 "LB/RB" to "Jump",
+                "SELECT" to "Quick",
                 "L3" to "Sort",
-                "START" to "Quick",
+                "START" to "Pages",
                 "R3" to "Done",
                 "Y" to "Search",
-                "X" to "Options",
+                "X" to "Apps",
                 "B" to "Cancel",
                 "A" to "Toggle"
             )
             else -> mapOf(
-                "LT/RT" to "Pages",
                 "LB/RB" to "Jump",
-                "SELECT" to "Apps",
+                "SELECT" to "Quick",
                 "L3" to "Sort",
-                "START" to "Quick",
+                "START" to "Pages",
                 "R3" to "Batch",
                 "Y" to "Search",
-                "X" to "Options",
+                "X" to "Apps",
                 "B" to "Back",
                 "A" to "Queue"
             )
         }
         LauncherHub.RETRO_ACHIEVEMENTS -> when {
             !raUiState.isConfigured -> mapOf(
-                "LT/RT" to "Pages",
-                "SELECT" to "Apps",
-                "START" to "Quick",
+                "SELECT" to "Quick",
+                "START" to "Pages",
+                "X" to "Apps",
                 "A" to "Select"
             )
             raUiState.selectedGame != null -> mapOf(
-                "LT/RT" to "Pages",
                 "LB/RB" to "Filter",
-                "SELECT" to "Apps",
+                "SELECT" to "Quick",
                 "L3" to "Refresh",
-                "START" to "Quick",
+                "START" to "Pages",
                 "Y" to "Search",
-                "X" to "Play",
+                "X" to "Apps",
                 "A" to "Pin",
                 "B" to "Back"
             )
             else -> mapOf(
-                "LT/RT" to "Pages",
                 "LB/RB" to "Tab",
-                "SELECT" to "Apps",
+                "SELECT" to "Quick",
                 "L3" to "Refresh",
-                "START" to "Quick",
+                "START" to "Pages",
                 "Y" to "Search",
-                "X" to "Play",
+                "X" to "Apps",
                 "A" to "Open"
             )
         }
         LauncherHub.DOWNLOADS -> if (downloadsUiState.paneFocus == DownloadsPaneFocus.RAIL) {
             mapOf(
-                "LT/RT" to "Pages",
                 "LB/RB" to "Tab",
-                "SELECT" to "Apps",
-                "START" to "Quick",
+                "SELECT" to "Quick",
+                "START" to "Pages",
                 "Y" to "Search",
+                "X" to "Apps",
                 "A" to "Enter"
             )
         } else {
             when (downloadsUiState.selectedCategory) {
                 DownloadsCategory.QUEUE -> if (downloadsUiState.queueItems.isEmpty()) {
                     mapOf(
-                        "LT/RT" to "Pages",
                         "LB/RB" to "Tab",
-                        "SELECT" to "Apps",
-                        "START" to "Quick",
+                        "SELECT" to "Quick",
+                        "START" to "Pages",
                         "Y" to "Search",
+                        "X" to "Apps",
                         "B" to "Tabs",
                         "A" to "RomM"
                     )
                 } else {
                     buildMap {
-                        put("LT/RT", "Pages")
                         put("LB/RB", "Tab")
-                        put("SELECT", "Apps")
+                        put("SELECT", "Quick")
                         when {
                             downloadsUiState.completedCount > 0 -> put("L3", "Clear")
                             downloadsUiState.activeCount > 0 -> put("L3", "Pause")
                             downloadsUiState.pausedCount > 0 -> put("L3", "Resume")
                         }
-                        put("START", "Quick")
+                        put("START", "Pages")
                         put("Y", "Search")
-                        put("X", "Cancel")
+                        put("X", "Apps")
                         put("B", "Tabs")
                         put("A", "Toggle")
                     }
                 }
                 DownloadsCategory.UPDATES -> mapOf(
-                    "LT/RT" to "Pages",
                     "LB/RB" to "Tab",
-                    "SELECT" to "Apps",
+                    "SELECT" to "Quick",
                     "L3" to "Update",
-                    "START" to "Quick",
+                    "START" to "Pages",
                     "Y" to "Search",
+                    "X" to "Apps",
                     "B" to "Tabs",
                     "A" to "Select"
                 )
                 DownloadsCategory.ARTWORK -> mapOf(
-                    "LT/RT" to "Pages",
                     "LB/RB" to "Tab",
-                    "SELECT" to "Apps",
+                    "SELECT" to "Quick",
                     "L3" to (if (downloadsUiState.artworkQueueState.isRunning) "Stop" else "Scrape"),
-                    "START" to "Quick",
+                    "START" to "Pages",
                     "Y" to "Search",
+                    "X" to "Apps",
                     "B" to "Tabs",
                     "A" to "Select"
                 )
@@ -1931,22 +1922,19 @@ private fun resolveFloatingPrompts(
             resolveEmulatorProfilesPrompts(settingsUiState)
         } else if (settingsUiState.paneFocus == SettingsPaneFocus.RAIL) {
             mapOf(
-                "LT/RT" to "Pages",
                 "LB/RB" to "Category",
-                "SELECT" to "Apps",
-                "START" to "Quick",
+                "SELECT" to "Quick",
+                "START" to "Pages",
                 "Y" to "Search",
+                "X" to "Apps",
                 "A" to "Enter"
             )
         } else {
             buildMap {
-                put("LT/RT", "Pages")
-                put("SELECT", "Apps")
-                put("START", "Quick")
+                put("SELECT", "Quick")
+                put("START", "Pages")
                 put("Y", "Search")
-                if (settingsUiState.hasFocusedCustomFolderOverride) {
-                    put("X", "Reset")
-                }
+                put("X", "Apps")
                 put("B", "Categories")
                 put("A", "Change")
             }

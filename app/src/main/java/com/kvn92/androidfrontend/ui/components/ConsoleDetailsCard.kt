@@ -1,5 +1,7 @@
 package com.kvn92.androidfrontend.ui.components
 
+import android.graphics.Bitmap
+import android.os.Build
 import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
@@ -36,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -49,7 +52,9 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -62,6 +67,8 @@ import coil.Coil
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.size.Precision
+import coil.size.Size
+import coil.transform.Transformation
 import com.kvn92.androidfrontend.data.model.BuiltInLibraryFolderKind
 import com.kvn92.androidfrontend.data.model.ConsoleLogoVariant
 import com.kvn92.androidfrontend.data.model.FocusedItemPreview
@@ -115,7 +122,7 @@ data class ConsoleDetailsCardData(
             manufacturer?.takeIf { it.isNotBlank() },
             releaseYear?.takeIf { it > 0 }?.toString(),
             gameCountLabel
-        ).joinToString("  •  ")
+        ).joinToString(DetailsLogoSizing.METADATA_SEPARATOR)
 
     /**
      * Secondary contextual console stats line displayed on Screen 2's full-screen showcase
@@ -261,9 +268,10 @@ data class ConsoleDetailsCardData(
 /**
  * Pure-Kotlin unified optical sizing & layout constants for the Console Details Pane
  * (Single-Screen right 41% showcase and Dual-Screen Screen 2 showcase).
- * Ensures all 55 console logos, built-in folders (All Games / Favourites / Recent), and
- * custom Collections share one cohesive, slightly smaller visual band while promoting
- * Manufacturer • Release Year • Game Totals for instant legibility.
+ * Ensures all 55 console logos (after [AlphaTrimTransformation] removes inconsistent PNG canvas
+ * padding), built-in folders (All Games / Favourites / Recent), and custom Collections share
+ * one slightly larger, optically unified visual band with zero stretching, while keeping
+ * `Manufacturer • Release Year • Games` strictly on one line.
  */
 object DetailsLogoSizing {
     const val SINGLE_SCREEN_CAROUSEL_WEIGHT: Float = 0.59f
@@ -271,13 +279,16 @@ object DetailsLogoSizing {
     const val PORTRAIT_CAROUSEL_WEIGHT: Float = 0.60f
     const val PORTRAIT_DETAILS_WEIGHT: Float = 0.40f
 
-    const val SINGLE_SCREEN_SLOT_HEIGHT_DP: Float = 50f
-    const val SINGLE_SCREEN_COMPACT_SLOT_HEIGHT_DP: Float = 42f
-    const val FULL_SCREEN_SLOT_HEIGHT_DP: Float = 60f
-    const val FULL_SCREEN_COMPACT_SLOT_HEIGHT_DP: Float = 48f
+    const val METADATA_SEPARATOR: String = " • "
+    const val MIN_SINGLE_LINE_META_FONT_SP: Float = 11.5f
 
-    const val SINGLE_SCREEN_DETAILS_MAX_WIDTH_DP: Float = 360f
-    const val FULL_SCREEN_DETAILS_MAX_WIDTH_DP: Float = 440f
+    const val SINGLE_SCREEN_SLOT_HEIGHT_DP: Float = 62f
+    const val SINGLE_SCREEN_COMPACT_SLOT_HEIGHT_DP: Float = 52f
+    const val FULL_SCREEN_SLOT_HEIGHT_DP: Float = 74f
+    const val FULL_SCREEN_COMPACT_SLOT_HEIGHT_DP: Float = 58f
+
+    const val SINGLE_SCREEN_DETAILS_MAX_WIDTH_DP: Float = 368f
+    const val FULL_SCREEN_DETAILS_MAX_WIDTH_DP: Float = 456f
 
     const val SINGLE_SCREEN_META_FONT_SP: Float = 16f
     const val SINGLE_SCREEN_COMPACT_META_FONT_SP: Float = 14.5f
@@ -289,19 +300,20 @@ object DetailsLogoSizing {
     const val FULL_SCREEN_SYNOPSIS_FONT_SP: Float = 13f
     const val FULL_SCREEN_COMPACT_SYNOPSIS_FONT_SP: Float = 12f
 
-    const val SINGLE_SCREEN_COLLECTION_ICON_DP: Float = 25f
-    const val SINGLE_SCREEN_COMPACT_COLLECTION_ICON_DP: Float = 21f
-    const val FULL_SCREEN_COLLECTION_ICON_DP: Float = 30f
-    const val FULL_SCREEN_COMPACT_COLLECTION_ICON_DP: Float = 25f
+    const val SINGLE_SCREEN_COLLECTION_ICON_DP: Float = 30f
+    const val SINGLE_SCREEN_COMPACT_COLLECTION_ICON_DP: Float = 25f
+    const val FULL_SCREEN_COLLECTION_ICON_DP: Float = 36f
+    const val FULL_SCREEN_COMPACT_COLLECTION_ICON_DP: Float = 29f
 
-    const val SINGLE_SCREEN_COLLECTION_FONT_SP: Float = 22f
-    const val SINGLE_SCREEN_COMPACT_COLLECTION_FONT_SP: Float = 18f
-    const val FULL_SCREEN_COLLECTION_FONT_SP: Float = 27f
-    const val FULL_SCREEN_COMPACT_COLLECTION_FONT_SP: Float = 22f
+    const val SINGLE_SCREEN_COLLECTION_FONT_SP: Float = 26f
+    const val SINGLE_SCREEN_COMPACT_COLLECTION_FONT_SP: Float = 21f
+    const val FULL_SCREEN_COLLECTION_FONT_SP: Float = 32f
+    const val FULL_SCREEN_COMPACT_COLLECTION_FONT_SP: Float = 26f
 
     /**
      * Computes a unified `(widthDp, heightDp)` optical logo box shared identically by
-     * console brand wordmarks AND built-in folder wordmarks (`ALL GAMES`, `FAVOURITES`, `RECENT`).
+     * trimmed console brand wordmarks AND built-in folder wordmarks (`ALL GAMES`, `FAVOURITES`, `RECENT`).
+     * Always preserves the source aspect ratio via `ContentScale.Fit` (zero stretching).
      */
     fun computeBoxDp(
         aspectRatio: Float,
@@ -315,35 +327,35 @@ object DetailsLogoSizing {
         val maxW: Float
         when {
             isFullScreenShowcase && isCompactHeight -> {
-                targetArea = 5600f
-                minH = 30f
-                maxH = 42f
-                maxW = 236f
+                targetArea = 7800f
+                minH = 38f
+                maxH = 52f
+                maxW = 286f
             }
             isFullScreenShowcase -> {
-                targetArea = 8200f
-                minH = 36f
-                maxH = 52f
-                maxW = 280f
+                targetArea = 11400f
+                minH = 44f
+                maxH = 66f
+                maxW = 340f
             }
             isCompactHeight -> {
-                targetArea = 4000f
-                minH = 26f
-                maxH = 36f
-                maxW = 194f
+                targetArea = 5600f
+                minH = 32f
+                maxH = 46f
+                maxW = 236f
             }
             else -> {
-                targetArea = 5600f
-                minH = 30f
-                maxH = 44f
-                maxW = 228f
+                targetArea = 7800f
+                minH = 38f
+                maxH = 54f
+                maxW = 278f
             }
         }
         var h = sqrt(targetArea / safeAr).coerceIn(minH, maxH)
         var w = h * safeAr
         if (w > maxW) {
             w = maxW
-            h = (w / safeAr).coerceAtLeast(minH * 0.82f)
+            h = (w / safeAr).coerceAtLeast(minH * 0.72f)
         }
         return w to h
     }
@@ -353,6 +365,81 @@ object DetailsLogoSizing {
         isFullScreenShowcase -> FULL_SCREEN_SLOT_HEIGHT_DP
         isCompactHeight -> SINGLE_SCREEN_COMPACT_SLOT_HEIGHT_DP
         else -> SINGLE_SCREEN_SLOT_HEIGHT_DP
+    }
+}
+
+/**
+ * Cached Coil [Transformation] that strips excess transparent outer margins from decoded console
+ * and folder logo bitmaps before `ContentScale.Fit` sizing. Guarantees all 55 console logos have
+ * uniform optical weight (no tiny over-padded logos or oversized tight-cropped logos) with zero
+ * aspect-ratio distortion.
+ */
+object AlphaTrimTransformation : Transformation {
+    private const val ALPHA_THRESHOLD = 10
+    private const val SAFETY_MARGIN_PX = 1
+
+    override val cacheKey: String = "console_logo_alpha_trim_v1"
+
+    override suspend fun transform(input: Bitmap, size: Size): Bitmap {
+        val w = input.width
+        val h = input.height
+        if (w <= 4 || h <= 4) return input
+
+        val isHardware = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            input.config == Bitmap.Config.HARDWARE
+        val needsSoftwareCopy = isHardware || input.config != Bitmap.Config.ARGB_8888
+        val src = if (needsSoftwareCopy) {
+            input.copy(Bitmap.Config.ARGB_8888, false) ?: return input
+        } else {
+            input
+        }
+
+        return try {
+            val pixels = IntArray(w * h)
+            src.getPixels(pixels, 0, w, 0, 0, w, h)
+
+            var minX = w
+            var minY = h
+            var maxX = -1
+            var maxY = -1
+
+            var rowOffset = 0
+            for (y in 0 until h) {
+                for (x in 0 until w) {
+                    val alpha = pixels[rowOffset + x] ushr 24
+                    if (alpha > ALPHA_THRESHOLD) {
+                        if (x < minX) minX = x
+                        if (x > maxX) maxX = x
+                        if (y < minY) minY = y
+                        if (y > maxY) maxY = y
+                    }
+                }
+                rowOffset += w
+            }
+
+            if (maxX < minX || maxY < minY) {
+                return input
+            }
+
+            val left = (minX - SAFETY_MARGIN_PX).coerceAtLeast(0)
+            val top = (minY - SAFETY_MARGIN_PX).coerceAtLeast(0)
+            val right = (maxX + SAFETY_MARGIN_PX).coerceAtMost(w - 1)
+            val bottom = (maxY + SAFETY_MARGIN_PX).coerceAtMost(h - 1)
+
+            val cropW = right - left + 1
+            val cropH = bottom - top + 1
+
+            // Skip cropping if the logo already fills its canvas cleanly (<= 2px outer trim).
+            if (cropW <= 2 || cropH <= 2 || (cropW >= w - 2 && cropH >= h - 2)) {
+                return input
+            }
+
+            Bitmap.createBitmap(src, left, top, cropW, cropH)
+        } finally {
+            if (needsSoftwareCopy && src !== input) {
+                src.recycle()
+            }
+        }
     }
 }
 
@@ -490,6 +577,8 @@ fun PrewarmConsoleDetailsLogos(
                     .data(target)
                     .size(720, 260)
                     .precision(Precision.INEXACT)
+                    .allowHardware(false)
+                    .transformations(AlphaTrimTransformation)
                     .crossfade(false)
                     .target(
                         onSuccess = { drawable ->
@@ -676,6 +765,8 @@ fun ConsoleDetailsCard(
                         .data(it)
                         .size(720, 260)
                         .precision(Precision.INEXACT)
+                        .allowHardware(false)
+                        .transformations(AlphaTrimTransformation)
                         .crossfade(false)
                         .build()
                 }
@@ -716,7 +807,7 @@ fun ConsoleDetailsCard(
                     leadingParts.forEachIndexed { idx, part ->
                         if (idx > 0) {
                             withStyle(SpanStyle(color = LauncherColors.TextMuted.copy(alpha = 0.78f))) {
-                                append("  •  ")
+                                append(DetailsLogoSizing.METADATA_SEPARATOR)
                             }
                         }
                         withStyle(
@@ -730,7 +821,7 @@ fun ConsoleDetailsCard(
                     }
                     if (leadingParts.isNotEmpty()) {
                         withStyle(SpanStyle(color = LauncherColors.TextMuted.copy(alpha = 0.78f))) {
-                            append("  •  ")
+                            append(DetailsLogoSizing.METADATA_SEPARATOR)
                         }
                     }
                     withStyle(
@@ -791,29 +882,22 @@ fun ConsoleDetailsCard(
                         }
                     )
 
-                    Text(
+                    val baseMetaFontSp = when {
+                        isFullScreenShowcase && isCompactHeight -> DetailsLogoSizing.FULL_SCREEN_COMPACT_META_FONT_SP
+                        isFullScreenShowcase -> DetailsLogoSizing.FULL_SCREEN_META_FONT_SP
+                        isCompactHeight -> DetailsLogoSizing.SINGLE_SCREEN_COMPACT_META_FONT_SP
+                        else -> DetailsLogoSizing.SINGLE_SCREEN_META_FONT_SP
+                    }
+                    SingleLineAutoFitMetadataText(
                         text = metadataAnnotated,
-                        style = (if (isFullScreenShowcase) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall).copy(
+                        baseStyle = (if (isFullScreenShowcase) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall).copy(
                             fontFamily = CollectorHudMonoFontFamily,
-                            fontSize = when {
-                                isFullScreenShowcase && isCompactHeight -> DetailsLogoSizing.FULL_SCREEN_COMPACT_META_FONT_SP.sp
-                                isFullScreenShowcase -> DetailsLogoSizing.FULL_SCREEN_META_FONT_SP.sp
-                                isCompactHeight -> DetailsLogoSizing.SINGLE_SCREEN_COMPACT_META_FONT_SP.sp
-                                else -> DetailsLogoSizing.SINGLE_SCREEN_META_FONT_SP.sp
-                            },
-                            lineHeight = when {
-                                isFullScreenShowcase && isCompactHeight -> 21.sp
-                                isFullScreenShowcase -> 24.sp
-                                isCompactHeight -> 20.sp
-                                else -> 22.sp
-                            },
                             fontWeight = FontWeight.SemiBold,
-                            letterSpacing = if (isFullScreenShowcase) 0.4.sp else 0.35.sp,
+                            letterSpacing = if (isFullScreenShowcase) 0.35.sp else 0.28.sp,
                             fontFeatureSettings = "tnum"
                         ),
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
+                        baseFontSizeSp = baseMetaFontSp,
+                        minFontSizeSp = DetailsLogoSizing.MIN_SINGLE_LINE_META_FONT_SP,
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("console_details_meta_line")
@@ -1001,5 +1085,45 @@ private fun ConsoleLogoOrTitleHeader(
                 )
             }
         }
+    }
+}
+
+/**
+ * Guarantees `Manufacturer • Release Year • Games` stays strictly on a single horizontal line across
+ * all 55 consoles and folders by shrinking the font size smoothly in `0.5.sp` steps down to
+ * [minFontSizeSp] whenever the line would otherwise overflow horizontally.
+ */
+@Composable
+private fun SingleLineAutoFitMetadataText(
+    text: AnnotatedString,
+    baseStyle: TextStyle,
+    baseFontSizeSp: Float,
+    minFontSizeSp: Float,
+    modifier: Modifier = Modifier
+) {
+    BoxWithConstraints(
+        modifier = modifier,
+        contentAlignment = Alignment.Center
+    ) {
+        var fontSizeSp by remember(text.text, baseFontSizeSp, maxWidth) {
+            mutableFloatStateOf(baseFontSizeSp)
+        }
+        Text(
+            text = text,
+            style = baseStyle.copy(
+                fontSize = fontSizeSp.sp,
+                lineHeight = (fontSizeSp + 4.5f).sp
+            ),
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            onTextLayout = { layoutResult ->
+                if (layoutResult.hasVisualOverflow && fontSizeSp > minFontSizeSp) {
+                    fontSizeSp = (fontSizeSp - 0.5f).coerceAtLeast(minFontSizeSp)
+                }
+            },
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }

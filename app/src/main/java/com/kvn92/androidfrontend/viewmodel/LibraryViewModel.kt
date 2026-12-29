@@ -1458,7 +1458,8 @@ class LibraryViewModel(
                     haptics.boundaryThud()
                 }
             }
-            ControllerCommand.ACTION_X -> {
+            ControllerCommand.ACTION_X,
+            ControllerCommand.HOLD_ACTION_X -> {
                 if (!state.isInDetailView) {
                     val item = state.deckItems.getOrNull(state.focusedIndex) ?: return
                     if (item is LibraryDeckItem.CustomCollectionFolder) {
@@ -1469,6 +1470,18 @@ class LibraryViewModel(
                 } else {
                     val game = state.gamesInConsole.getOrNull(state.focusedIndex) ?: return
                     openGameActionMenu(game)
+                }
+            }
+            ControllerCommand.HOLD_ACTION_Y -> {
+                if (state.isInDetailView) {
+                    val game = state.gamesInConsole.getOrNull(state.focusedIndex)
+                    if (game != null) {
+                        toggleFavorite(game)
+                    } else {
+                        haptics.boundaryThud()
+                    }
+                } else {
+                    haptics.boundaryThud()
                 }
             }
             else -> Unit

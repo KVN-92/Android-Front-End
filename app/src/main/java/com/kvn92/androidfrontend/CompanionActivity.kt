@@ -114,7 +114,9 @@ class CompanionActivity : ComponentActivity() {
                 consoleLogoVariant = themePrefs.consoleLogoVariant
             ) {
                 BackHandler(enabled = true) {
-                    container.inputRouter.emitSystemBack()
+                    if (!container.fullAppStressTestRunner.isRunning) {
+                        container.inputRouter.emitSystemBack()
+                    }
                 }
 
                 BoundCompanionSurface(
@@ -196,8 +198,31 @@ class CompanionActivity : ComponentActivity() {
         }
     }.getOrDefault(Display.DEFAULT_DISPLAY)
 
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (container.fullAppStressTestRunner.isRunning) {
+            return true
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
     @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val stressRunner = container.fullAppStressTestRunner
+        if (stressRunner.isRunning) {
+            if (stressRunner.isAbortKeyCode(event.keyCode)) {
+                when (event.action) {
+                    KeyEvent.ACTION_DOWN -> {
+                        if (event.repeatCount == 0) {
+                            stressRunner.onAbortKeyDown()
+                        }
+                    }
+                    KeyEvent.ACTION_UP -> {
+                        stressRunner.onAbortKeyUp()
+                    }
+                }
+            }
+            return true
+        }
         if (container.inputRouter.onKeyEvent(event, lifecycleScope)) {
             return true
         }
@@ -213,6 +238,9 @@ class CompanionActivity : ComponentActivity() {
     }
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (container.fullAppStressTestRunner.isRunning) {
+            return true
+        }
         if (container.inputRouter.onGenericMotionEvent(event, lifecycleScope)) {
             return true
         }

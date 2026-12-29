@@ -924,10 +924,26 @@ class AppsViewModel(
             ControllerCommand.RIGHT_STICK_RIGHT -> onDirectionOrConfirm(ControllerCommand.MOVE_RIGHT)
             ControllerCommand.PREV_HUB -> cycleFilter(forward = false)
             ControllerCommand.NEXT_HUB -> cycleFilter(forward = true)
-            ControllerCommand.ACTION_X -> {
+            ControllerCommand.ACTION_X,
+            ControllerCommand.HOLD_ACTION_X -> {
                 if (state.paneFocus == AppsPaneFocus.CONTENT) {
                     val app = state.filteredApps.getOrNull(state.focusedIndex) ?: return
                     openAppActionMenu(app)
+                } else {
+                    haptics.boundaryThud()
+                }
+            }
+            ControllerCommand.HOLD_ACTION_Y -> {
+                if (state.paneFocus == AppsPaneFocus.CONTENT) {
+                    val app = state.filteredApps.getOrNull(state.focusedIndex)
+                    if (app != null) {
+                        haptics.confirm()
+                        togglePinnedToHome(app)
+                    } else {
+                        haptics.boundaryThud()
+                    }
+                } else {
+                    haptics.boundaryThud()
                 }
             }
             else -> Unit

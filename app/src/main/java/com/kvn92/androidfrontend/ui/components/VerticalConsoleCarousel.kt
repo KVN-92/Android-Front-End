@@ -152,8 +152,8 @@ object VerticalCarouselMath {
     const val DRUM_ROTATION_OUTER_DEGREES = 65f
     const val MAX_ROTATION_X_DEGREES = 72f
 
-    // 7-card scale hierarchy keeping the center hero large & commanding
-    const val HERO_SCALE = 1.08f
+    // 7-card scale hierarchy: commanding large center hero (1.28x) while unfocused cards keep their exact size
+    const val HERO_SCALE = 1.28f
     const val NEIGHBOR_SCALE = 0.74f
     const val OUTER_2_SCALE = 0.60f
     const val OUTER_3_SCALE = 0.48f
@@ -175,14 +175,15 @@ object VerticalCarouselMath {
     const val OUTER_3_PEEK_FRACTION = 0.55f
     const val OUTER_4_PEEK_FRACTION = 0.36f
 
-    // Framing solver targets: ±1 and ±2 sit 100% inside (~84% span) while ±3 bleeds softly across the true bezel (~105% span)
-    const val TARGET_SEVEN_CARD_BLEED_SPAN_FRACTION = 1.05f
-    const val MAX_FIVE_CARD_INNER_SPAN_FRACTION = 0.86f
-    const val SAFE_CROSS_AXIS_SPAN_FRACTION = 0.82f
+    // Framing solver targets calibrated for HERO_SCALE = 1.28f so unfocused cards stay the exact same size
+    // while ±1 and ±2 stay cleanly inside (<= 92% span) and ±3 bleeds softly across the bezel (<= 112% span)
+    const val TARGET_SEVEN_CARD_BLEED_SPAN_FRACTION = 1.12f
+    const val MAX_FIVE_CARD_INNER_SPAN_FRACTION = 0.92f
+    const val SAFE_CROSS_AXIS_SPAN_FRACTION = 0.92f
 
     // Per-side 3D frustum bleed margin ratio around each card's RenderNode so near corners NEVER clip
-    const val FRUSTUM_BLEED_CARD_FACTOR = 0.28f
-    const val FRUSTUM_BLEED_EXTRA_DP = 12f
+    const val FRUSTUM_BLEED_CARD_FACTOR = 0.32f
+    const val FRUSTUM_BLEED_EXTRA_DP = 14f
 
     // Shadowbox inner hardware parallax & neighbor desaturation bloom
     const val MAX_INNER_PARALLAX_DP = 6.5f
@@ -426,7 +427,7 @@ object VerticalCarouselMath {
     }
 
     /**
-     * 7-card scale profile: `1.08f` (0) -> `0.74f` (±1) -> `0.60f` (±2) -> `0.48f` (±3) -> `0.40f` (±4).
+     * 7-card scale profile: `1.28f` (0) -> `0.74f` (±1) -> `0.60f` (±2) -> `0.48f` (±3) -> `0.40f` (±4).
      */
     fun scale(offset: Float): Float {
         val a = abs(offset)

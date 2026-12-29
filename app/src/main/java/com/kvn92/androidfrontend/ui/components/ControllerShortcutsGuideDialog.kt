@@ -76,49 +76,47 @@ fun ControllerShortcutsGuideDialog(
     val theme = LocalConsoleTheme.current
     val accent = LocalPlatformStyle.current.primaryAccent
     val isOled = theme.pack == ConsoleThemePack.OLED_PITCH_BLACK
-    val dwellText = TopPageVisorLogic.formatDwellLabel(topBarDwellMs)
-
-    val rows = remember(dwellText, shortcutL3, shortcutR3) {
+    val rows = remember(shortcutL3, shortcutR3) {
         listOf(
             ShortcutGuideRow(
-                buttonToken = "LT/RT",
-                title = "Top Page Visor (5 Hubs)",
-                detail = "Glide down the top bar and step across Library, RomM, Achievements, Downloads, and Settings. Wait $dwellText to switch automatically, press A to switch instantly, or B to cancel."
+                buttonToken = "START",
+                title = "Top Page Bar (5 Spinning Medallions)",
+                detail = "Drop down the 5 obsidian-metal medallions (Library, RomM, Achievements, Downloads, Settings). Use Left/Right or LT/RT to highlight, A to quick-spin & select, or B/START to close."
             ),
             ShortcutGuideRow(
                 buttonToken = "SELECT",
-                title = "Dedicated App Drawer",
-                detail = "Toggle the App Drawer anywhere (glides up full-screen on Single Screen; opens touch-only on Screen 2 in Dual Screen while keeping gamepad on Screen 1)."
-            ),
-            ShortcutGuideRow(
-                buttonToken = "START",
-                title = "Right Quick Settings Drawer",
+                title = "Quick Settings Drawer",
                 detail = "Slide out the frosted Quick Settings panel on Screen 1 for Brightness, Volume, Wi-Fi, Bluetooth, Mute, Auto-Brightness, and Haptics."
             ),
             ShortcutGuideRow(
+                buttonToken = "X",
+                title = "App Drawer • Hold: Options",
+                detail = "Tap X to open or close the dedicated App Drawer. Hold X (0.2s + 0.4s with haptic pulse) to open Game Options, RomM Options, App Options, or Manage Collection."
+            ),
+            ShortcutGuideRow(
                 buttonToken = "Y",
-                title = "Unified Search Everywhere",
-                detail = "Search across local games, RomM cloud titles, and installed Android apps from any hub. Inside the App Drawer, Y toggles the inline app filter bar."
+                title = "Search • Hold: Favorite / Pin",
+                detail = "Tap Y for Unified Search (or inline filter inside App Drawer). Hold Y (0.2s + 0.4s with haptic pulse) to Favorite/Unfavorite the focused game or Pin/Unpin the focused app."
             ),
             ShortcutGuideRow(
                 buttonToken = "A",
                 title = "Instant Launch / Confirm",
-                detail = "Single-press instant launch or open with zero hold delay. Also commits immediately while the Top Page Visor is open."
+                detail = "Single-press instant launch or open with zero hold delay. Inside the Top Page Bar, spins the selected medallion around and switches pages."
             ),
             ShortcutGuideRow(
                 buttonToken = "B",
                 title = "Back / Cancel Overlay",
-                detail = "Close drawers, modals, or game lists. Cancels the Top Page Visor without leaving your current page. Gentle boundary thud at root hubs."
-            ),
-            ShortcutGuideRow(
-                buttonToken = "X",
-                title = "Options & Manage Drawer",
-                detail = "Open Game Options (Favorite on Row 1), RomM Options, App Options, or Manage Collection. Plays matched game in Achievements; cancels item in Downloads."
+                detail = "Close drawers, modals, or game lists. Cancels the Top Page Bar without leaving your current page. Hold B (1.5s) to abort an active Stress Test."
             ),
             ShortcutGuideRow(
                 buttonToken = "LB/RB",
-                title = "Fast Jump & In-Page Tabs",
-                detail = "Jump A–Z letter (or ±8 games) inside Library & RomM folders, ±4 consoles on 3D carousels, and switch sub-tabs in Downloads, Achievements, App Drawer, and Settings."
+                title = "Fast Jump & Drawer Tabs",
+                detail = "Jump A–Z letter (or ±8 games) inside Library & RomM folders, ±4 consoles on 3D carousels, and switch tabs inside drawers, Downloads, Achievements, App Drawer, and Settings."
+            ),
+            ShortcutGuideRow(
+                buttonToken = "LT/RT",
+                title = "Top Page Bar Step (While Open)",
+                detail = "Steps Left and Right across the 5 spinning page medallions while the START Top Page Bar is open. Inactive when the bar is closed."
             ),
             ShortcutGuideRow(
                 buttonToken = "L3",
@@ -133,7 +131,7 @@ fun ControllerShortcutsGuideDialog(
             ShortcutGuideRow(
                 buttonToken = "R-STICK",
                 title = "Scroll Synopsis / Quick Sliders",
-                detail = "Scroll long game descriptions (Single Screen & Screen 2 dossier), fast-step carousels, or adjust Brightness (Up/Down) & Volume (Left/Right) inside Quick Settings."
+                detail = "Scroll long game descriptions (Single Screen & Screen 2 dossier), or adjust Brightness (Up/Down) & Volume (Left/Right) inside Quick Settings."
             )
         )
     }
@@ -340,7 +338,7 @@ fun ControllerShortcutsGuideDialog(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Customize L3, R3 & Dwell Time in Settings → Controls",
+                    text = "Customize L3 & R3 in Settings → Controls",
                     style = MaterialTheme.typography.labelSmall,
                     color = LauncherColors.TextMuted
                 )

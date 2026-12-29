@@ -101,6 +101,42 @@ object NavigationAccelerationCurve {
             (1f - ControllerInputRouter.AXIS_RELEASE_THRESHOLD)).coerceIn(0f, 1f)
 }
 
+enum class FaceButtonReleaseOutcome {
+    TAP,
+    CANCELLED,
+    HOLD_ALREADY_FIRED
+}
+
+/**
+ * Pure-Kotlin two-stage hold disambiguation for X and Y shortcuts:
+ * - Release before [INTENT_DELAY_MS] (200ms) fires the instant tap action.
+ * - Holding past [INTENT_DELAY_MS] enters a [CHARGE_DURATION_MS] (400ms) hold charge window.
+ * - Reaching [TOTAL_HOLD_MS] (600ms) fires the hold action immediately (with haptic feedback downstream).
+ * - Releasing between 200ms and 599ms cancels cleanly without triggering either tap or hold.
+ */
+object FaceButtonHoldPolicy {
+    const val INTENT_DELAY_MS = 200L
+    const val CHARGE_DURATION_MS = 400L
+    const val TOTAL_HOLD_MS = INTENT_DELAY_MS + CHARGE_DURATION_MS
+
+    fun holdVariantOrNull(command: ControllerCommand): ControllerCommand? = when (command) {
+        ControllerCommand.ACTION_X -> ControllerCommand.HOLD_ACTION_X
+        ControllerCommand.ACTION_Y -> ControllerCommand.HOLD_ACTION_Y
+        else -> null
+    }
+
+    fun resolveRelease(
+        elapsedMs: Long,
+        holdAlreadyFired: Boolean,
+        isCanceled: Boolean = false
+    ): FaceButtonReleaseOutcome = when {
+        holdAlreadyFired -> FaceButtonReleaseOutcome.HOLD_ALREADY_FIRED
+        isCanceled -> FaceButtonReleaseOutcome.CANCELLED
+        elapsedMs < INTENT_DELAY_MS -> FaceButtonReleaseOutcome.TAP
+        else -> FaceButtonReleaseOutcome.CANCELLED
+    }
+}
+
 /**
  * Maps physical AYN Thor / gamepad keys, dual analog sticks, hat axes, analog triggers,
  * system Back, and the portrait 1:1 Virtual Controller deck into one unified stream
@@ -137,6 +173,13 @@ class ControllerInputRouter(
     @Volatile
     var keyboardActive: Boolean = false
 
+    /**
+     * When true, X and Y use two-stage Tap (<200ms) vs Hold (200ms + 400ms = 600ms)
+     * disambiguation. Automatically bypassed inside the Console Keyboard and active local modals.
+     */
+    @Volatile
+    var shouldDisambiguateFaceHold: () -> Boolean = { false }
+
     @Volatile
     var onInputTrace: ((keyLabel: String, action: String, latencyMs: Float) -> Unit)? = null
 
@@ -157,6 +200,14 @@ class ControllerInputRouter(
 
     private var activeHeldKeyCommand: ControllerCommand? = null
     private var keyHoldRepeatJob: Job? = null
+
+    private val activeHardwareFaceHoldJobs = mutableMapOf<ControllerCommand, Job>()
+    private val activeHardwareFacePressStartMs = mutableMapOf<ControllerCommand, Long>()
+    private val hardwareFaceHoldFired = mutableSetOf<ControllerCommand>()
+
+    private val activeVirtualFaceHoldJobs = mutableMapOf<ControllerCommand, Job>()
+    private val activeVirtualFacePressStartMs = mutableMapOf<ControllerCommand, Long>()
+    private val virtualFaceHoldFired = mutableSetOf<ControllerCommand>()
 
     private var l2Latched: Boolean = false
     private var l2AxisRepeatJob: Job? = null
@@ -181,14 +232,16 @@ class ControllerInputRouter(
         val trace = onInputTrace
         val t0 = if (trace != null) System.nanoTime() else 0L
         val command = mapKeyCodeToCommand(event.keyCode, swapFaceButtons = swapFaceButtons) ?: return false
-        val isRelease = event.action == KeyEvent.ACTION_UP || (event.flags and KeyEvent.FLAG_CANCELED) != 0
+        val isCanceled = (event.flags and KeyEvent.FLAG_CANCELED) != 0
+        val isRelease = event.action == KeyEvent.ACTION_UP || isCanceled
         val isDown = event.action == KeyEvent.ACTION_DOWN
         val handled = handleKeyCommand(
             command = command,
             isDown = isDown,
             isRelease = isRelease,
             repeatCount = event.repeatCount,
-            scope = scope
+            scope = scope,
+            isCanceled = isCanceled
         )
         if (trace != null && isDown) {
             val latencyMs = (System.nanoTime() - t0) / 1_000_000f
@@ -204,10 +257,29 @@ class ControllerInputRouter(
         isDown: Boolean,
         isRelease: Boolean,
         repeatCount: Int,
-        scope: CoroutineScope? = null
+        scope: CoroutineScope? = null,
+        isCanceled: Boolean = false
     ): Boolean {
+        val holdVariant = FaceButtonHoldPolicy.holdVariantOrNull(command)
         if (isRelease) {
             pulseControllerActivity()
+            if (holdVariant != null && (
+                    activeHardwareFaceHoldJobs.containsKey(command) ||
+                        activeHardwareFacePressStartMs.containsKey(command) ||
+                        hardwareFaceHoldFired.contains(command)
+                    )
+            ) {
+                activeHardwareFaceHoldJobs.remove(command)?.cancel()
+                val alreadyFired = hardwareFaceHoldFired.remove(command)
+                val startedAt = activeHardwareFacePressStartMs.remove(command)
+                if (startedAt != null || alreadyFired) {
+                    val elapsed = if (startedAt != null) (clockMs() - startedAt).coerceAtLeast(0L) else FaceButtonHoldPolicy.TOTAL_HOLD_MS
+                    if (FaceButtonHoldPolicy.resolveRelease(elapsed, alreadyFired, isCanceled) == FaceButtonReleaseOutcome.TAP) {
+                        emitHardware(command, InputSource.HARDWARE_KEY, isRepeat = false)
+                    }
+                    return true
+                }
+            }
             if (activeHeldKeyCommand == command) {
                 keyHoldRepeatJob?.cancel()
                 keyHoldRepeatJob = null
@@ -218,6 +290,23 @@ class ControllerInputRouter(
         }
 
         if (!isDown) return false
+
+        if (holdVariant != null && scope != null && !keyboardActive && shouldDisambiguateFaceHold()) {
+            if (repeatCount > 0) return true
+            activeHardwareFaceHoldJobs.remove(command)?.cancel()
+            hardwareFaceHoldFired.remove(command)
+            activeHardwareFacePressStartMs[command] = clockMs()
+            pulseControllerActivity()
+            activeHardwareFaceHoldJobs[command] = scope.launch {
+                delay(FaceButtonHoldPolicy.INTENT_DELAY_MS)
+                delay(FaceButtonHoldPolicy.CHARGE_DURATION_MS)
+                hardwareFaceHoldFired.add(command)
+                activeHardwareFacePressStartMs.remove(command)
+                activeHardwareFaceHoldJobs.remove(command)
+                emitHardware(holdVariant, InputSource.HARDWARE_KEY, isRepeat = false)
+            }
+            return true
+        }
 
         if (repeatCount > 0) {
             if (!command.isRepeatableOnHold()) return true
@@ -291,6 +380,23 @@ class ControllerInputRouter(
     }
 
     fun onVirtualButtonPress(command: ControllerCommand, scope: CoroutineScope) {
+        val holdVariant = FaceButtonHoldPolicy.holdVariantOrNull(command)
+        if (holdVariant != null && !keyboardActive && shouldDisambiguateFaceHold()) {
+            activeVirtualFaceHoldJobs.remove(command)?.cancel()
+            virtualFaceHoldFired.remove(command)
+            activeVirtualFacePressStartMs[command] = clockMs()
+            pulseControllerActivity()
+            activeVirtualFaceHoldJobs[command] = scope.launch {
+                delay(FaceButtonHoldPolicy.INTENT_DELAY_MS)
+                delay(FaceButtonHoldPolicy.CHARGE_DURATION_MS)
+                virtualFaceHoldFired.add(command)
+                activeVirtualFacePressStartMs.remove(command)
+                activeVirtualFaceHoldJobs.remove(command)
+                emit(holdVariant, InputSource.VIRTUAL_CONTROLLER, isRepeat = false)
+            }
+            return
+        }
+
         virtualHoldRepeatJob?.cancel()
         virtualHoldRepeatJob = null
         activeVirtualHoldCommand = null
@@ -308,8 +414,23 @@ class ControllerInputRouter(
         }
     }
 
-    fun onVirtualButtonRelease(command: ControllerCommand) {
+    fun onVirtualButtonRelease(command: ControllerCommand, isCanceled: Boolean = false) {
         pulseControllerActivity()
+        if (activeVirtualFaceHoldJobs.containsKey(command) ||
+            activeVirtualFacePressStartMs.containsKey(command) ||
+            virtualFaceHoldFired.contains(command)
+        ) {
+            activeVirtualFaceHoldJobs.remove(command)?.cancel()
+            val alreadyFired = virtualFaceHoldFired.remove(command)
+            val startedAt = activeVirtualFacePressStartMs.remove(command)
+            if (startedAt != null && !alreadyFired) {
+                val elapsed = (clockMs() - startedAt).coerceAtLeast(0L)
+                if (FaceButtonHoldPolicy.resolveRelease(elapsed, alreadyFired, isCanceled) == FaceButtonReleaseOutcome.TAP) {
+                    emit(command, InputSource.VIRTUAL_CONTROLLER, isRepeat = false)
+                }
+            }
+            return
+        }
         if (activeVirtualHoldCommand == command) {
             virtualHoldRepeatJob?.cancel()
             virtualHoldRepeatJob = null
@@ -337,6 +458,16 @@ class ControllerInputRouter(
         keyHoldRepeatJob?.cancel()
         keyHoldRepeatJob = null
         activeHeldKeyCommand = null
+
+        activeHardwareFaceHoldJobs.values.forEach { it.cancel() }
+        activeHardwareFaceHoldJobs.clear()
+        activeHardwareFacePressStartMs.clear()
+        hardwareFaceHoldFired.clear()
+
+        activeVirtualFaceHoldJobs.values.forEach { it.cancel() }
+        activeVirtualFaceHoldJobs.clear()
+        activeVirtualFacePressStartMs.clear()
+        virtualFaceHoldFired.clear()
 
         l2AxisRepeatJob?.cancel()
         l2AxisRepeatJob = null

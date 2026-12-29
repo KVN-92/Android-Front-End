@@ -317,9 +317,9 @@ class UiPass2StageAndDrawersTest {
                 scope = coordinatorScope
             )
 
-            // SELECT opens Dedicated App Drawer without switching activeHub
+            // X tap opens Dedicated App Drawer without switching activeHub
             assertEquals(LauncherHub.LIBRARY, coordinator.activeHub.value)
-            inputRouter.emitVirtual(ControllerCommand.SELECT)
+            inputRouter.emitVirtual(ControllerCommand.ACTION_X)
             runCurrent()
             assertEquals(LauncherHub.LIBRARY, coordinator.activeHub.value)
             assertTrue(coordinator.appDrawerState.value.isOpen)
@@ -328,6 +328,14 @@ class UiPass2StageAndDrawersTest {
             inputRouter.emitVirtual(ControllerCommand.BACK)
             runCurrent()
             assertFalse(coordinator.appDrawerState.value.isOpen)
+
+            // SELECT opens Quick Settings Drawer directly and B closes it
+            inputRouter.emitVirtual(ControllerCommand.SELECT)
+            runCurrent()
+            assertTrue(coordinator.isQuickPanelOpen.value)
+            inputRouter.emitVirtual(ControllerCommand.BACK)
+            runCurrent()
+            assertFalse(coordinator.isQuickPanelOpen.value)
 
             // Switch to RomM; root BACK stays on RomM with a gentle boundary thud (no blade pop-open)
             coordinator.selectHub(LauncherHub.ROMM)

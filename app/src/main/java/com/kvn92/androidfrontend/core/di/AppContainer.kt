@@ -506,6 +506,7 @@ class AppContainer(context: Context) {
             appContext = appContext,
             appScope = appScope,
             sessionCoordinator = sessionCoordinator,
+            inputRouter = inputRouter,
             preferencesDataSource = preferencesDataSource,
             database = database,
             dualScreenEngine = dualScreenEngine,

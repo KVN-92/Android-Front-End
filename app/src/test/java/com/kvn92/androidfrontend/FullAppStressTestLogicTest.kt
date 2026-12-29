@@ -218,4 +218,14 @@ class FullAppStressTestLogicTest {
             SettingsCategory.subSectionForRow(SettingsRow.DEV_FULL_APP_STRESS_TEST).id
         )
     }
+
+    @Test
+    fun holdAbortProgress_spansExactly1500msAndClampsSafely() {
+        assertEquals(1_500L, FullAppStressScoring.HOLD_ABORT_DURATION_MS)
+        assertEquals(0f, FullAppStressScoring.computeHoldAbortProgress(0L), 0.0001f)
+        assertEquals(0f, FullAppStressScoring.computeHoldAbortProgress(-100L), 0.0001f)
+        assertEquals(0.5f, FullAppStressScoring.computeHoldAbortProgress(750L), 0.0001f)
+        assertEquals(1.0f, FullAppStressScoring.computeHoldAbortProgress(1_500L), 0.0001f)
+        assertEquals(1.0f, FullAppStressScoring.computeHoldAbortProgress(2_500L), 0.0001f)
+    }
 }
