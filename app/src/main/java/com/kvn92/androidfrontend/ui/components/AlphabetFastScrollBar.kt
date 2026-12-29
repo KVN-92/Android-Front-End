@@ -35,8 +35,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -50,13 +53,15 @@ import kotlinx.coroutines.delay
 
 /**
  * Far-right vertical `# / A–Z` quick-jump rail paired with a slim transparent scrollbar
- * positioned immediately to its right. Dumb Compose component receiving immutable state.
+ * positioned immediately to its right. Always readable at rest and highlighted with a glowing
+ * console-accent frame when focused via D-pad Right or touch scrubbing.
  */
 @Composable
 fun AlphabetFastScrollBar(
     state: AlphabetBarState,
     accentColor: Color,
     onSelectBucket: (Char) -> Unit,
+    showSideBubble: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     if (!state.visible) return
@@ -93,11 +98,16 @@ fun AlphabetFastScrollBar(
         }
     }
 
-    val showBubble = state.showLetters && (state.isFocused || isTouchScrubbing || isJumpPulseActive)
-    val brightTrack = isRecentlyMoving || state.isFocused || isTouchScrubbing
+    val isHighlightedFocus = state.isFocused || isTouchScrubbing
+    val showBubble = showSideBubble &&
+        state.showLetters &&
+        (state.isFocused || isTouchScrubbing || isJumpPulseActive)
+    val brightTrack = isRecentlyMoving || isHighlightedFocus
 
     Box(
-        modifier = modifier.fillMaxHeight()
+        modifier = modifier
+            .fillMaxHeight()
+            .testTag("alphabet_fast_scroll_bar")
     ) {
         Row(
             modifier = Modifier.fillMaxHeight(),
@@ -105,15 +115,51 @@ fun AlphabetFastScrollBar(
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             if (state.showLetters) {
+                val railBackgroundBrush = remember(isHighlightedFocus, accentColor, theme.glassSurface, theme.glassSurfaceStrong) {
+                    if (isHighlightedFocus) {
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                accentColor.copy(alpha = 0.24f),
+                                theme.glassSurfaceStrong.copy(alpha = 0.95f),
+                                accentColor.copy(alpha = 0.20f)
+                            )
+                        )
+                    } else {
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                theme.glassSurfaceStrong.copy(alpha = 0.82f),
+                                theme.glassSurface.copy(alpha = 0.78f),
+                                theme.glassSurfaceStrong.copy(alpha = 0.82f)
+                            )
+                        )
+                    }
+                }
                 BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxHeight()
-                        .width(if (state.isFocused) 23.dp else 20.dp)
+                        .width(if (isHighlightedFocus) 24.dp else 21.dp)
+                        .then(
+                            if (isHighlightedFocus) {
+                                Modifier.shadow(
+                                    elevation = 10.dp,
+                                    shape = ConsolePlateShapes.Chip,
+                                    ambientColor = accentColor.copy(alpha = 0.65f),
+                                    spotColor = accentColor.copy(alpha = 0.80f),
+                                    clip = false
+                                )
+                            } else {
+                                Modifier
+                            }
+                        )
                         .clip(ConsolePlateShapes.Chip)
-                        .background(theme.glassSurface.copy(alpha = if (state.isFocused) 0.90f else 0.52f))
+                        .background(railBackgroundBrush)
                         .border(
-                            width = if (state.isFocused) 1.5.dp else 1.dp,
-                            color = if (state.isFocused) accentColor else theme.glassBorder.copy(alpha = 0.45f),
+                            width = if (isHighlightedFocus) 1.5.dp else 1.dp,
+                            color = if (isHighlightedFocus) {
+                                accentColor
+                            } else {
+                                Color.White.copy(alpha = 0.24f)
+                            },
                             shape = ConsolePlateShapes.Chip
                         )
                         .pointerInput(Unit) {
@@ -147,7 +193,7 @@ fun AlphabetFastScrollBar(
                             }
                         }
                 ) {
-                    val letterSizeSp = (maxHeight.value / 30f).coerceIn(6.5f, 10.5f).sp
+                    val letterSizeSp = (maxHeight.value / 29.5f).coerceIn(7f, 10.8f).sp
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
@@ -158,22 +204,28 @@ fun AlphabetFastScrollBar(
                             val isActive = bucket == state.activeBucket
                             val isAvailable = bucket in state.availableBuckets
                             val textColor = when {
-                                isActive && state.isFocused -> LauncherColors.TextPrimary
-                                isActive -> accentColor
-                                isAvailable -> LauncherColors.TextSecondary.copy(alpha = 0.86f)
-                                else -> LauncherColors.TextMuted.copy(alpha = 0.26f)
+                                isActive -> LauncherColors.TextPrimary
+                                isAvailable && isHighlightedFocus -> LauncherColors.TextPrimary.copy(alpha = 0.96f)
+                                isAvailable -> LauncherColors.TextPrimary.copy(alpha = 0.90f)
+                                isHighlightedFocus -> LauncherColors.TextSecondary.copy(alpha = 0.44f)
+                                else -> LauncherColors.TextSecondary.copy(alpha = 0.36f)
                             }
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxWidth()
-                                    .padding(horizontal = 1.dp)
+                                    .padding(horizontal = 1.5.dp)
                                     .then(
                                         if (isActive) {
                                             Modifier
                                                 .clip(ConsolePlateShapes.Badge)
                                                 .background(
-                                                    accentColor.copy(alpha = if (state.isFocused) 0.42f else 0.24f)
+                                                    accentColor.copy(alpha = if (isHighlightedFocus) 0.56f else 0.34f)
+                                                )
+                                                .border(
+                                                    width = if (isHighlightedFocus) 1.dp else 0.75.dp,
+                                                    color = accentColor.copy(alpha = if (isHighlightedFocus) 0.96f else 0.74f),
+                                                    shape = ConsolePlateShapes.Badge
                                                 )
                                         } else {
                                             Modifier
@@ -186,7 +238,11 @@ fun AlphabetFastScrollBar(
                                     color = textColor,
                                     fontSize = letterSizeSp,
                                     lineHeight = letterSizeSp,
-                                    fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.Medium,
+                                    fontWeight = when {
+                                        isActive -> FontWeight.ExtraBold
+                                        isAvailable -> FontWeight.SemiBold
+                                        else -> FontWeight.Medium
+                                    },
                                     maxLines = 1
                                 )
                             }
@@ -221,10 +277,10 @@ fun AlphabetFastScrollBar(
                     modifier = Modifier
                         .fillMaxSize()
                         .clip(RoundedCornerShape(999.dp))
-                        .background(Color.White.copy(alpha = if (brightTrack) 0.18f else 0.09f))
+                        .background(Color.White.copy(alpha = if (brightTrack) 0.22f else 0.14f))
                         .border(
                             width = 0.5.dp,
-                            color = Color.White.copy(alpha = if (brightTrack) 0.24f else 0.14f),
+                            color = Color.White.copy(alpha = if (brightTrack) 0.30f else 0.18f),
                             shape = RoundedCornerShape(999.dp)
                         )
                 )
@@ -236,12 +292,12 @@ fun AlphabetFastScrollBar(
                         .fillMaxWidth()
                         .height(thumbHeight)
                         .clip(RoundedCornerShape(999.dp))
-                        .background(accentColor.copy(alpha = if (brightTrack) 0.90f else 0.48f))
+                        .background(accentColor.copy(alpha = if (brightTrack) 0.95f else 0.68f))
                 )
             }
         }
 
-        if (state.showLetters) {
+        if (state.showLetters && showSideBubble) {
             BoxWithConstraints(
                 modifier = Modifier
                     .matchParentSize()

@@ -1,18 +1,25 @@
 package com.kvn92.androidfrontend
 
+import androidx.compose.ui.graphics.Color
 import com.kvn92.androidfrontend.core.input.ControllerCommand
+import com.kvn92.androidfrontend.data.model.AlphabetIndex
 import com.kvn92.androidfrontend.data.model.BuiltInLibraryFolderKind
 import com.kvn92.androidfrontend.data.model.ConsoleInfo
 import com.kvn92.androidfrontend.data.model.ConsoleLogoVariant
 import com.kvn92.androidfrontend.data.model.LibraryDeckItem
+import com.kvn92.androidfrontend.data.remote.impl.BuiltInConsoleCatalog
 import com.kvn92.androidfrontend.ui.components.ConsoleBundledArtwork
 import com.kvn92.androidfrontend.ui.components.ConsoleDetailsCardData
+import com.kvn92.androidfrontend.ui.components.SingleScreenListLogic
+import com.kvn92.androidfrontend.ui.components.SplitRowTapOutcome
 import com.kvn92.androidfrontend.ui.components.VerticalCarouselMath
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.abs
 
 class VerticalConsoleCarouselTest {
 
@@ -55,25 +62,25 @@ class VerticalConsoleCarouselTest {
     }
 
     @Test
-    fun visibleSlots_shows4EachSideAndGuardsSmallLists() {
-        assertEquals(4, VerticalCarouselMath.MAX_VISIBLE_OFFSET)
+    fun visibleSlots_shows3EachSideGlideWindowAndGuardsSmallLists() {
+        assertEquals(3, VerticalCarouselMath.MAX_VISIBLE_OFFSET)
 
-        for (count in 1..9) {
+        for (count in 1..7) {
             val slots = VerticalCarouselMath.visibleSlots(visualPosition = 0f, count = count)
             val uniqueIndices = slots.map { it.index }.toSet()
             assertEquals("Expected unique slots for count=$count", slots.size, uniqueIndices.size)
-            assertEquals("Expected all $count items visible when count <= 9", count, slots.size)
+            assertEquals("Expected all $count items in active window when count <= 7", count, slots.size)
         }
 
         val largeSlots = VerticalCarouselMath.visibleSlots(visualPosition = 10f, count = 20)
-        assertEquals(9, largeSlots.size)
-        assertEquals(9, largeSlots.map { it.index }.toSet().size)
-        assertEquals(4, largeSlots.count { it.offset < -0.5f })
-        assertEquals(4, largeSlots.count { it.offset > 0.5f })
+        assertEquals(7, largeSlots.size)
+        assertEquals(7, largeSlots.map { it.index }.toSet().size)
+        assertEquals(3, largeSlots.count { it.offset < -0.5f })
+        assertEquals(3, largeSlots.count { it.offset > 0.5f })
     }
 
     @Test
-    fun verticalFold3D_collisionFreeCumulativeSpacing_exponentialSettle_and_readability() {
+    fun unifiedVerticalAndHorizontalFold3D_collisionFreeCumulativeSpacing_and_1PerSideFraming() {
         assertEquals(16f / 10f, VerticalCarouselMath.CARD_ASPECT_RATIO, 0.001f)
         assertEquals(4f / 3f, VerticalCarouselMath.HORIZONTAL_CARD_ASPECT_RATIO, 0.001f)
 
@@ -82,35 +89,38 @@ class VerticalConsoleCarouselTest {
         assertEquals(-0.49f, VerticalCarouselMath.zIndexFor(0.49f), 0.0001f)
         assertEquals(-0.51f, VerticalCarouselMath.zIndexFor(-0.51f), 0.0001f)
         assertTrue(VerticalCarouselMath.zIndexFor(0.49f) > VerticalCarouselMath.zIndexFor(-0.51f))
-        assertTrue(VerticalCarouselMath.zIndexFor(3f) > VerticalCarouselMath.zIndexFor(-4f))
+        assertTrue(VerticalCarouselMath.zIndexFor(2f) > VerticalCarouselMath.zIndexFor(-3f))
 
-        // 2. Tight perspective (~2.08f * cardHeight) & 3D inward/outward fold angles (±68° -> ±49°)
+        // 2. Tight perspective (~2.08f * primaryCardSpan) & identical ±68° -> ±49° 3D fold in Vertical & Horizontal
         assertEquals(312f, VerticalCarouselMath.cameraDistancePx(150f), 0.001f)
         assertEquals(312f / 72f, VerticalCarouselMath.composeCameraDistance(150f), 0.001f)
 
         assertEquals(0f, VerticalCarouselMath.rotationXDegrees(0f), 0.001f)
         assertEquals(-68f, VerticalCarouselMath.rotationXDegrees(1f), 0.01f)
         assertEquals(68f, VerticalCarouselMath.rotationXDegrees(-1f), 0.01f)
-        // Outer ±2 / ±3 ease back toward ±49° so upcoming consoles stay recognizable
-        val rot2 = kotlin.math.abs(VerticalCarouselMath.rotationXDegrees(2f))
-        val rot3 = kotlin.math.abs(VerticalCarouselMath.rotationXDegrees(3f))
-        assertTrue("Expected |rotX(2)| between 49° and 68°, was $rot2", rot2 > 49f && rot2 < 68f)
+        val rotX2 = abs(VerticalCarouselMath.rotationXDegrees(2f))
+        assertTrue("Expected |rotX(2)| between 49° and 68°, was $rotX2", rotX2 > 49f && rotX2 < 68f)
         assertEquals(-49f, VerticalCarouselMath.rotationXDegrees(3f), 0.01f)
         assertEquals(49f, VerticalCarouselMath.rotationXDegrees(-3f), 0.01f)
 
-        // Concave horizontal wraparound preserved for Dual Screen Top Screen
-        assertEquals(21f, VerticalCarouselMath.rotationYDegrees(-1f), 0.001f)
-        assertEquals(-21f, VerticalCarouselMath.rotationYDegrees(1f), 0.001f)
+        // Dual-Screen Horizontal carousel uses the exact 90°-rotated twin 3D fold profile along rotationY
+        assertEquals(0f, VerticalCarouselMath.rotationYDegrees(0f), 0.001f)
+        assertEquals(-68f, VerticalCarouselMath.rotationYDegrees(-1f), 0.01f)
+        assertEquals(68f, VerticalCarouselMath.rotationYDegrees(1f), 0.01f)
+        assertEquals(abs(VerticalCarouselMath.rotationXDegrees(1.6f)), abs(VerticalCarouselMath.rotationYDegrees(1.6f)), 0.001f)
+        assertEquals(-49f, VerticalCarouselMath.rotationYDegrees(-3f), 0.01f)
+        assertEquals(49f, VerticalCarouselMath.rotationYDegrees(3f), 0.01f)
 
-        // Scale pop (1.04f center -> 0.87f neighbors) & dynamic specular edge sweep
-        assertEquals(1.04f, VerticalCarouselMath.scale(0f), 0.001f)
-        assertEquals(0.87f, VerticalCarouselMath.scale(1f), 0.001f)
-        assertEquals(0.87f, VerticalCarouselMath.scale(-1f), 0.001f)
+        // 3. Large hero pop (1.12f) & decisive out-of-focus shrink (0.68f at ±1, 0.52f at ±2) + specular sweep
+        assertEquals(1.12f, VerticalCarouselMath.scale(0f), 0.001f)
+        assertEquals(0.68f, VerticalCarouselMath.scale(1f), 0.001f)
+        assertEquals(0.68f, VerticalCarouselMath.scale(-1f), 0.001f)
+        assertEquals(0.52f, VerticalCarouselMath.scale(2f), 0.001f)
         assertTrue(VerticalCarouselMath.specularEdgeAlpha(0.75f) > VerticalCarouselMath.specularEdgeAlpha(0f))
         assertTrue(VerticalCarouselMath.specularSweepFraction(0.8f) > 0.5f)
         assertTrue(VerticalCarouselMath.specularSweepFraction(-0.8f) < 0.5f)
 
-        // Heavy exponential ease-out settle (0.115f per 60Hz frame, snap at 0.0004f, zero overshoot)
+        // 4. Heavy exponential ease-out settle (0.115f per 60Hz frame, snap at 0.0004f, zero overshoot)
         val step1 = VerticalCarouselMath.stepExponentialSettle(currentPos = 0f, targetPos = 1f, dtFrames = 1f)
         assertEquals(0.115f, step1, 0.0001f)
         assertEquals(1f, VerticalCarouselMath.stepExponentialSettle(currentPos = 0.9997f, targetPos = 1f, dtFrames = 1f), 0.0001f)
@@ -121,27 +131,32 @@ class VerticalConsoleCarouselTest {
         }
         assertEquals(3f, simPos, 0.0001f)
 
-        // 3. Collision-free cumulative bounding-box spacing across rest, dragging, and mid-fold (±0.5)
-        val cardH = 140f
+        // 5. Collision-free cumulative bounding-box spacing in both Y (Vertical) and X (Horizontal)
+        val cardSpan = 140f
         val maxT = 14f
         val zSafe = 10f
-        val minGap = 7f
-        val maxGap = 26f
-        assertEquals(7f, VerticalCarouselMath.progressiveGapPx(0.5f, minGap, maxGap), 0.001f)
+        val minGap = 8f
+        val maxGap = 24f
+        assertEquals(8f, VerticalCarouselMath.progressiveGapPx(0.5f, minGap, maxGap), 0.001f)
         assertTrue(VerticalCarouselMath.progressiveGapPx(1.5f, minGap, maxGap) in 14f..19f)
-        assertEquals(26f, VerticalCarouselMath.progressiveGapPx(2.5f, minGap, maxGap), 0.001f)
+        assertEquals(24f, VerticalCarouselMath.progressiveGapPx(2.5f, minGap, maxGap), 0.001f)
 
         for (phaseStep in 0..19) {
             val phase = phaseStep * 0.05f
-            for (k in -3..2) {
+            for (k in -2..1) {
                 val uA = k.toFloat() - phase
                 val uB = (k + 1).toFloat() - phase
-                val yA = VerticalCarouselMath.cumulativeTranslationYPx(uA, cardH, maxT, zSafe, minGap, maxGap)
-                val yB = VerticalCarouselMath.cumulativeTranslationYPx(uB, cardH, maxT, zSafe, minGap, maxGap)
-                val bottomA = yA + VerticalCarouselMath.projectedReachDownPx(uA, cardH, maxT, zSafe)
-                val topB = yB - VerticalCarouselMath.projectedReachUpPx(uB, cardH, maxT, zSafe)
-                val clearGap = topB - bottomA
-                val expectedGap = VerticalCarouselMath.progressiveGapPx(kotlin.math.abs(uA + 0.5f), minGap, maxGap)
+                val yA = VerticalCarouselMath.cumulativeTranslationYPx(uA, cardSpan, maxT, zSafe, minGap, maxGap)
+                val yB = VerticalCarouselMath.cumulativeTranslationYPx(uB, cardSpan, maxT, zSafe, minGap, maxGap)
+                val xA = VerticalCarouselMath.cumulativeTranslationXPx(uA, cardSpan, maxT, zSafe, minGap, maxGap)
+                val xB = VerticalCarouselMath.cumulativeTranslationXPx(uB, cardSpan, maxT, zSafe, minGap, maxGap)
+                assertEquals(yA, xA, 0.0001f)
+                assertEquals(yB, xB, 0.0001f)
+
+                val forwardEdgeA = yA + VerticalCarouselMath.projectedReachDownPx(uA, cardSpan, maxT, zSafe)
+                val backwardEdgeB = yB - VerticalCarouselMath.projectedReachUpPx(uB, cardSpan, maxT, zSafe)
+                val clearGap = backwardEdgeB - forwardEdgeA
+                val expectedGap = VerticalCarouselMath.progressiveGapPx(abs(uA + 0.5f), minGap, maxGap)
                 assertEquals(
                     "Expected collision-free clear gap at phase=$phase between $uA and $uB",
                     expectedGap,
@@ -150,18 +165,18 @@ class VerticalConsoleCarouselTest {
                 )
             }
         }
-        val yPos2 = VerticalCarouselMath.cumulativeTranslationYPx(2f, cardH, maxT, zSafe, minGap, maxGap)
-        assertEquals(-yPos2, VerticalCarouselMath.cumulativeTranslationYPx(-2f, cardH, maxT, zSafe, minGap, maxGap), 0.001f)
+        val yPos1 = VerticalCarouselMath.cumulativeTranslationYPx(1f, cardSpan, maxT, zSafe, minGap, maxGap)
+        assertEquals(-yPos1, VerticalCarouselMath.cumulativeTranslationYPx(-1f, cardSpan, maxT, zSafe, minGap, maxGap), 0.001f)
 
-        // Readability: lightened scrim cap (0.38f), readable outer opacity floor (0.32f past 2.35), 8%/92% fade mask
+        // 6. Clean 1-per-side visibility at rest: ±1 at 0.88f alpha, ±2 dissolved cleanly to 0f (zero cut-off), 6%/94% soft edge fade
         assertEquals(0.00f, VerticalCarouselMath.shadeScrimAlpha(0f), 0.001f)
         assertEquals(0.38f, VerticalCarouselMath.shadeScrimAlpha(3f), 0.001f)
-        assertEquals(0.38f, VerticalCarouselMath.shadeScrimAlpha(4f), 0.001f)
         assertEquals(1.00f, VerticalCarouselMath.layerAlpha(0f), 0.001f)
-        assertEquals(0.32f, VerticalCarouselMath.layerAlpha(2.35f), 0.001f)
-        assertEquals(0.32f, VerticalCarouselMath.layerAlpha(4f), 0.001f)
-        assertEquals(0.08f, VerticalCarouselMath.VERTICAL_FADE_TOP_STOP, 0.001f)
-        assertEquals(0.92f, VerticalCarouselMath.VERTICAL_FADE_BOTTOM_STOP, 0.001f)
+        assertEquals(0.88f, VerticalCarouselMath.layerAlpha(1f), 0.001f)
+        assertEquals(0.00f, VerticalCarouselMath.layerAlpha(1.95f), 0.001f)
+        assertEquals(0.00f, VerticalCarouselMath.layerAlpha(2f), 0.001f)
+        assertEquals(0.06f, VerticalCarouselMath.EDGE_FADE_START_STOP, 0.001f)
+        assertEquals(0.94f, VerticalCarouselMath.EDGE_FADE_END_STOP, 0.001f)
 
         // Reduce motion flattens 3D rotation, specular sweep, and slab extrusion
         assertEquals(0f, VerticalCarouselMath.rotationXDegrees(2f, reduceMotion = true), 0.001f)
@@ -171,15 +186,74 @@ class VerticalConsoleCarouselTest {
     }
 
     @Test
-    fun consoleLogoVariantHalo_and_consoleDetailsCardStatsForLibraryAndRomm() {
-        // Black variant always gets OLED contrast halo; White never needs halo; Dark-ink Colored IDs get halo
-        assertTrue(ConsoleBundledArtwork.needsDarkInkContrastHalo("nes", ConsoleLogoVariant.BLACK))
-        assertFalse(ConsoleBundledArtwork.needsDarkInkContrastHalo("snes", ConsoleLogoVariant.WHITE))
-        assertTrue(ConsoleBundledArtwork.needsDarkInkContrastHalo("snes", ConsoleLogoVariant.COLORED))
-        assertTrue(ConsoleBundledArtwork.needsDarkInkContrastHalo("romm_switch", ConsoleLogoVariant.COLORED))
-        assertFalse(ConsoleBundledArtwork.needsDarkInkContrastHalo("nes", ConsoleLogoVariant.COLORED))
+    fun consoleLogoHalosRemovedEverywhere_darkInkPixelLift_and_richCollectorSynopsesForAll55Systems() {
+        // 1. All background lighting halos behind console logos are permanently disabled everywhere
+        for (variant in ConsoleLogoVariant.entries) {
+            assertFalse(ConsoleBundledArtwork.needsDarkInkContrastHalo("nes", variant))
+            assertFalse(ConsoleBundledArtwork.needsDarkInkContrastHalo("gb", variant))
+            assertFalse(ConsoleBundledArtwork.needsDarkInkContrastHalo("gbc", variant))
+            assertFalse(ConsoleBundledArtwork.needsDarkInkContrastHalo("snes", variant))
+            assertFalse(ConsoleBundledArtwork.needsDarkInkContrastHalo("romm_switch", variant))
+        }
 
-        val snes = ConsoleInfo(
+        // 2. Dark-ink Colored wordmarks get pixel-level brightness/saturation lift; Stealth Black uses dark graphite tint
+        assertTrue(ConsoleBundledArtwork.needsDarkInkPixelLift("gb", ConsoleLogoVariant.COLORED))
+        assertTrue(ConsoleBundledArtwork.needsDarkInkPixelLift("gbc", ConsoleLogoVariant.COLORED))
+        assertTrue(ConsoleBundledArtwork.needsDarkInkPixelLift("3do", ConsoleLogoVariant.COLORED))
+        assertTrue(ConsoleBundledArtwork.needsDarkInkPixelLift("c64", ConsoleLogoVariant.COLORED))
+        assertTrue(ConsoleBundledArtwork.needsDarkInkPixelLift("romm_switch", ConsoleLogoVariant.COLORED))
+        assertFalse(ConsoleBundledArtwork.needsDarkInkPixelLift("nes", ConsoleLogoVariant.COLORED))
+        assertFalse(ConsoleBundledArtwork.needsDarkInkPixelLift("psx", ConsoleLogoVariant.COLORED))
+        assertFalse(ConsoleBundledArtwork.needsDarkInkPixelLift("gb", ConsoleLogoVariant.WHITE))
+        assertFalse(ConsoleBundledArtwork.needsDarkInkPixelLift("gb", ConsoleLogoVariant.BLACK))
+
+        assertEquals(Color(0xFF2A2E39), ConsoleBundledArtwork.STEALTH_GRAPHITE_LOGO_TINT)
+        assertNotNull(
+            ConsoleBundledArtwork.resolveLogoColorFilter(
+                variant = ConsoleLogoVariant.BLACK,
+                isFolderWordmark = false,
+                hasCustomLogo = false,
+                accent = Color.Cyan,
+                consoleId = "nes"
+            )
+        )
+        assertNotNull(
+            ConsoleBundledArtwork.resolveLogoColorFilter(
+                variant = ConsoleLogoVariant.COLORED,
+                isFolderWordmark = false,
+                hasCustomLogo = false,
+                accent = Color.Cyan,
+                consoleId = "gbc"
+            )
+        )
+        assertNull(
+            ConsoleBundledArtwork.resolveLogoColorFilter(
+                variant = ConsoleLogoVariant.COLORED,
+                isFolderWordmark = false,
+                hasCustomLogo = false,
+                accent = Color.Cyan,
+                consoleId = "psx"
+            )
+        )
+
+        // 3. All 55 built-in systems have rich 3-to-4 sentence collector synopses
+        val specs = BuiltInConsoleCatalog().allSpecs()
+        assertEquals(55, specs.size)
+        for (spec in specs) {
+            val bio = spec.info.bio.trim()
+            val sentenceCount = bio.split(Regex("[.!?]+(\\s|$)")).count { it.isNotBlank() }
+            assertTrue(
+                "Expected ${spec.info.id} synopsis to be >= 220 chars, was ${bio.length}: $bio",
+                bio.length >= 220
+            )
+            assertTrue(
+                "Expected ${spec.info.id} synopsis to contain 3-5 sentences, found $sentenceCount: $bio",
+                sentenceCount in 3..5
+            )
+        }
+
+        // 4. Stale 1-sentence Room bios & generic RomM placeholders auto-upgrade to rich catalog synopses
+        val staleSnes = ConsoleInfo(
             id = "snes",
             name = "Super Nintendo",
             shortName = "SNES",
@@ -189,7 +263,7 @@ class VerticalConsoleCarouselTest {
             gameCount = 42
         )
         val localData = ConsoleDetailsCardData.fromDeckItem(
-            LibraryDeckItem.ConsoleDeck(snes),
+            LibraryDeckItem.ConsoleDeck(staleSnes),
             isCloudCollection = false
         ).copy(
             defaultEmulatorLabel = "RetroArch (Snes9x)",
@@ -198,10 +272,15 @@ class VerticalConsoleCarouselTest {
         assertEquals("Super Nintendo", localData.title)
         assertEquals("Nintendo  •  1990  •  42 Games", localData.metadataLineText)
         assertEquals("Emulator: RetroArch (Snes9x)  •  2h 15m Played", localData.statsLineText)
-        assertEquals(snes.bio, localData.synopsis)
+        assertEquals(BuiltInConsoleCatalog.catalogSynopsisFor("snes"), localData.synopsis)
 
+        val rommSyncedSnes = staleSnes.copy(
+            id = "romm_snes",
+            gameCount = 1,
+            bio = "Platform synced from your RomM server."
+        )
         val rommData = ConsoleDetailsCardData.fromDeckItem(
-            LibraryDeckItem.ConsoleDeck(snes.copy(gameCount = 1)),
+            LibraryDeckItem.ConsoleDeck(rommSyncedSnes),
             isCloudCollection = true
         ).copy(
             serverHostLabel = "romm.home.arpa:8080",
@@ -210,6 +289,7 @@ class VerticalConsoleCarouselTest {
         )
         assertEquals("Nintendo  •  1990  •  1 Cloud ROM", rommData.metadataLineText)
         assertEquals("romm.home.arpa:8080  •  3 On Device  •  Emulator: Snes9x EX+", rommData.statsLineText)
+        assertEquals(BuiltInConsoleCatalog.catalogSynopsisFor("snes"), rommData.synopsis)
 
         val allFolder = ConsoleDetailsCardData.fromDeckItem(
             LibraryDeckItem.BuiltInFolder(BuiltInLibraryFolderKind.ALL, gameCount = 120),
@@ -219,5 +299,50 @@ class VerticalConsoleCarouselTest {
         assertNull(allFolder.statsLineText)
         assertTrue(allFolder.metadataLineText.endsWith("120 Games"))
         assertFalse(allFolder.metadataLineText.contains("null"))
+        assertTrue((allFolder.synopsis?.length ?: 0) >= 140)
+    }
+
+    @Test
+    fun splitGamesList45_55_locked50_50LeftPane_brightAlphabetRail_and_500msCenterLetterBadge() {
+        assertEquals(0.45f, SingleScreenListLogic.LEFT_PANE_WEIGHT, 0.0001f)
+        assertEquals(0.55f, SingleScreenListLogic.RIGHT_PANE_WEIGHT, 0.0001f)
+        assertEquals(1.0f, SingleScreenListLogic.LEFT_PANE_WEIGHT + SingleScreenListLogic.RIGHT_PANE_WEIGHT, 0.0001f)
+
+        assertEquals(0.50f, SingleScreenListLogic.TOP_ART_WEIGHT, 0.0001f)
+        assertEquals(0.50f, SingleScreenListLogic.BOTTOM_METADATA_WEIGHT, 0.0001f)
+        assertEquals(1.0f, SingleScreenListLogic.TOP_ART_WEIGHT + SingleScreenListLogic.BOTTOM_METADATA_WEIGHT, 0.0001f)
+
+        assertEquals(1.018f, SingleScreenListLogic.ACTIVE_ROW_POP_SCALE, 0.0001f)
+        assertEquals(0.90f, SingleScreenListLogic.RESTING_ALPHABET_RAIL_ALPHA, 0.0001f)
+        assertEquals(500L, SingleScreenListLogic.CENTER_LETTER_HOLD_MS)
+
+        // Touch row tap & single-column focus rules preserved
+        assertEquals(SplitRowTapOutcome.PREVIEW, SingleScreenListLogic.resolveTouchRowTap(selectedIndex = 0, tappedIndex = 2, isBatchMode = false))
+        assertEquals(SplitRowTapOutcome.ACTIVATE, SingleScreenListLogic.resolveTouchRowTap(selectedIndex = 2, tappedIndex = 2, isBatchMode = false))
+        assertEquals(SplitRowTapOutcome.TOGGLE_BATCH, SingleScreenListLogic.resolveTouchRowTap(selectedIndex = 2, tappedIndex = 2, isBatchMode = true))
+
+        // Single-Screen 6-row viewport threshold activates Alphabet Rail for 7+ alphabetically sorted games
+        val eightTitles = listOf("ActRaiser", "Chrono Trigger", "Contra III", "Donkey Kong Country", "EarthBound", "F-Zero", "Super Metroid", "Zelda")
+        val railAtRest = AlphabetIndex.buildState(
+            titles = eightTitles,
+            focusedIndex = 1,
+            itemsPerPage = 6,
+            isAlphabeticalSort = true,
+            isBarFocused = false
+        )
+        assertTrue(railAtRest.visible)
+        assertTrue(railAtRest.showLetters)
+        assertFalse(railAtRest.isFocused)
+        assertEquals('C', railAtRest.activeBucket)
+
+        val railFocusedViaDpadRight = AlphabetIndex.buildState(
+            titles = eightTitles,
+            focusedIndex = 1,
+            itemsPerPage = 6,
+            isAlphabeticalSort = true,
+            isBarFocused = true
+        )
+        assertTrue(railFocusedViaDpadRight.isFocused)
+        assertEquals('D' to 3, AlphabetIndex.nextAvailableBucketIndex(railFocusedViaDpadRight.firstIndexByBucket, 'C', forward = true))
     }
 }

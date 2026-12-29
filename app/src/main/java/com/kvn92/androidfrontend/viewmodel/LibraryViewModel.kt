@@ -68,6 +68,7 @@ import com.kvn92.androidfrontend.data.model.RaHashVerificationStatus
 import com.kvn92.androidfrontend.data.model.RomRaVerificationResult
 import com.kvn92.androidfrontend.data.model.SmartCollectionType
 import com.kvn92.androidfrontend.data.model.buildGameQuickDrawerRows
+import com.kvn92.androidfrontend.data.remote.impl.BuiltInConsoleCatalog
 import com.kvn92.androidfrontend.data.remote.impl.HttpRetroAchievementsClient
 import com.kvn92.androidfrontend.data.remote.impl.HttpRommClient
 import com.kvn92.androidfrontend.data.remote.impl.LayeredArtworkScraper
@@ -605,6 +606,7 @@ class LibraryViewModel(
         }
         if (state.isInDetailView && state.alphabetBar.isFocused) {
             setAlphabetBarFocused(false)
+            haptics.tick()
             return true
         }
         if (state.isBatchMode) {
@@ -675,7 +677,8 @@ class LibraryViewModel(
                 ControllerCommand.MOVE_UP -> stepAlphabetLetter(forward = false, pulseBubble = false)
                 ControllerCommand.MOVE_DOWN -> stepAlphabetLetter(forward = true, pulseBubble = false)
                 ControllerCommand.MOVE_LEFT,
-                ControllerCommand.CONFIRM -> {
+                ControllerCommand.CONFIRM,
+                ControllerCommand.BACK -> {
                     setAlphabetBarFocused(false)
                     haptics.tick()
                 }
@@ -701,7 +704,9 @@ class LibraryViewModel(
                     totalCount = totalCount
                 )
                 moveTo(target, totalCount)
-                return
+                if (command != ControllerCommand.MOVE_RIGHT) {
+                    return
+                }
             }
             pendingTouchScrollVisibleIndex = null
             when (command) {
@@ -722,12 +727,13 @@ class LibraryViewModel(
                     if (target == idx) haptics.boundaryThud() else moveTo(target, totalCount)
                 }
                 ControllerCommand.MOVE_RIGHT -> {
-                    val target = SingleScreenListLogic.stepSingleColumnFocus(
-                        idx,
-                        totalCount,
-                        +SingleScreenListLogic.PAGE_JUMP_COUNT
-                    )
-                    if (target == idx) haptics.boundaryThud() else moveTo(target, totalCount)
+                    val currentAlphaBar = _uiState.value.alphabetBar
+                    if (currentAlphaBar.showLetters) {
+                        setAlphabetBarFocused(true)
+                        haptics.tick()
+                    } else {
+                        haptics.boundaryThud()
+                    }
                 }
                 ControllerCommand.CONFIRM -> {
                     if (idx < state.gamesInConsole.size) {
@@ -3253,10 +3259,15 @@ class LibraryViewModel(
         val titles = ArrayList<String>(games.size + apps.size)
         games.forEach { titles.add(it.displayTitle) }
         apps.forEach { titles.add(it.shortcut.label) }
+        val pageThreshold = if (dualScreenEngine.state.value.activeMode == ActiveScreenMode.SINGLE_LANDSCAPE) {
+            6
+        } else {
+            GamesGridLayoutMath.ITEMS_PER_PAGE
+        }
         return AlphabetIndex.buildState(
             titles = titles,
             focusedIndex = focusedIndex,
-            itemsPerPage = GamesGridLayoutMath.ITEMS_PER_PAGE,
+            itemsPerPage = pageThreshold,
             isAlphabeticalSort = sort == LibrarySortOption.TITLE_ASC,
             isBarFocused = isBarFocused,
             jumpPulseToken = pulseToken
@@ -3491,7 +3502,7 @@ class LibraryViewModel(
                             hub = LauncherHub.LIBRARY,
                             title = c.name,
                             subtitle = "${c.manufacturer} • ${c.releaseYear}",
-                            description = c.bio,
+                            description = BuiltInConsoleCatalog.resolveRichSynopsis(c.id, c.bio) ?: c.bio,
                             badgeText = c.shortName,
                             releaseYear = c.releaseYear,
                             manufacturer = c.manufacturer,

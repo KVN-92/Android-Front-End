@@ -529,10 +529,15 @@ class RommViewModel(
                 detailGames.indexOfFirst { it.id == targetId }.takeIf { it >= 0 }
             }
             val detailAlphabetBar = if (inDetail) {
+                val pageThreshold = if (dualScreenEngine?.state?.value?.activeMode == ActiveScreenMode.SINGLE_LANDSCAPE) {
+                    6
+                } else {
+                    ROMM_ITEMS_PER_PAGE
+                }
                 AlphabetIndex.buildState(
                     titles = detailGames.map { it.displayTitle },
                     focusedIndex = pendingIdx ?: 0,
-                    itemsPerPage = ROMM_ITEMS_PER_PAGE,
+                    itemsPerPage = pageThreshold,
                     isAlphabeticalSort = controls.sortOption == LibrarySortOption.TITLE_ASC,
                     isBarFocused = false
                 )
@@ -693,6 +698,7 @@ class RommViewModel(
         if (!state.isConfigured) return false
         if (state.isInDetailView && state.alphabetBar.isFocused) {
             setAlphabetBarFocused(false)
+            haptics.tick()
             return true
         }
         if (state.isBatchMode) {
@@ -759,7 +765,8 @@ class RommViewModel(
                 ControllerCommand.RIGHT_STICK_DOWN -> stepAlphabetLetter(forward = true, pulseBubble = false)
                 ControllerCommand.MOVE_LEFT,
                 ControllerCommand.RIGHT_STICK_LEFT,
-                ControllerCommand.CONFIRM -> {
+                ControllerCommand.CONFIRM,
+                ControllerCommand.BACK -> {
                     setAlphabetBarFocused(false)
                     haptics.tick()
                 }
@@ -790,7 +797,9 @@ class RommViewModel(
                     totalCount = count
                 )
                 updateFocusIndex(target)
-                return
+                if (command != ControllerCommand.MOVE_RIGHT && command != ControllerCommand.RIGHT_STICK_RIGHT) {
+                    return
+                }
             }
             pendingTouchScrollVisibleIndex = null
             when (command) {
@@ -815,12 +824,13 @@ class RommViewModel(
                 }
                 ControllerCommand.MOVE_RIGHT,
                 ControllerCommand.RIGHT_STICK_RIGHT -> {
-                    val target = SingleScreenListLogic.stepSingleColumnFocus(
-                        idx,
-                        count,
-                        +SingleScreenListLogic.PAGE_JUMP_COUNT
-                    )
-                    if (count == 0 || target == idx) haptics.boundaryThud() else updateFocusIndex(target)
+                    val currentAlphaBar = _uiState.value.alphabetBar
+                    if (count > 0 && currentAlphaBar.showLetters) {
+                        setAlphabetBarFocused(true)
+                        haptics.tick()
+                    } else {
+                        haptics.boundaryThud()
+                    }
                 }
                 ControllerCommand.CONFIRM -> {
                     val game = state.cloudGames.getOrNull(state.focusedIndex)
@@ -1665,7 +1675,7 @@ class RommViewModel(
                         hub = LauncherHub.ROMM,
                         title = c.name,
                         subtitle = "${c.manufacturer} • ${c.gameCount} cloud ROMs",
-                        description = c.bio,
+                        description = BuiltInConsoleCatalog.resolveRichSynopsis(c.id, c.bio) ?: c.bio,
                         badgeText = c.shortName,
                         releaseYear = c.releaseYear,
                         manufacturer = c.manufacturer,

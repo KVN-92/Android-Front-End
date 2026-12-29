@@ -66,10 +66,10 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.size.Precision
 import com.kvn92.androidfrontend.data.model.BuiltInLibraryFolderKind
-import com.kvn92.androidfrontend.data.model.ConsoleLogoVariant
 import com.kvn92.androidfrontend.data.model.FocusedItemPreview
 import com.kvn92.androidfrontend.data.model.GameItem
 import com.kvn92.androidfrontend.data.model.LibraryDeckItem
+import com.kvn92.androidfrontend.data.remote.impl.BuiltInConsoleCatalog
 import com.kvn92.androidfrontend.ui.theme.CollectorDisplayFontFamily
 import com.kvn92.androidfrontend.ui.theme.CollectorHudMonoFontFamily
 import com.kvn92.androidfrontend.ui.theme.ConsolePlatformPalette
@@ -153,6 +153,7 @@ data class ConsoleDetailsCardData(
             is LibraryDeckItem.ConsoleDeck -> {
                 val console = item.console
                 val style = ConsolePlatformPalette.forConsoleId(console.id)
+                val resolvedBio = BuiltInConsoleCatalog.resolveRichSynopsis(console.id, console.bio)
                 ConsoleDetailsCardData(
                     id = item.id,
                     title = console.name,
@@ -160,12 +161,10 @@ data class ConsoleDetailsCardData(
                     releaseYear = console.releaseYear.takeIf { it > 0 },
                     gameCount = console.gameCount.coerceAtLeast(0),
                     isCloudCollection = isCloudCollection,
-                    synopsis = console.bio.ifBlank {
-                        if (isCloudCollection) {
-                            "Browse cloud ROMs synced from your RomM server and queue downloads straight to device storage."
-                        } else {
-                            "Classic gaming platform ready to browse and launch from your local library."
-                        }
+                    synopsis = resolvedBio ?: if (isCloudCollection) {
+                        "Browse cloud ROMs synced from your RomM server across curated hardware shelves. Streamline downloads directly to local storage with per-platform artwork and metadata. Launch installed favorites immediately through your preferred emulators."
+                    } else {
+                        "Classic gaming platform ready to browse and launch from your local library. Pair scraped box art, clear logos, and release metadata with tailored emulator profiles. Jump straight into any title with responsive controller navigation."
                     },
                     consoleId = console.id,
                     folderArtKey = null,
@@ -177,14 +176,14 @@ data class ConsoleDetailsCardData(
                 val style = ConsolePlatformPalette.forConsoleId(item.kind.paletteKey)
                 val synopsis = when (item.kind) {
                     BuiltInLibraryFolderKind.ALL -> if (isCloudCollection) {
-                        "Browse every ROM synced from your self-hosted RomM server across every platform in one unified shelf."
+                        "Every cloud ROM synced from your self-hosted RomM server gathered into one unified shelf. Filter, search, or scrub alphabetically across your entire multi-platform archive. Queue downloads to local storage or launch already-installed titles in a single press."
                     } else {
-                        "Browse every visible game across all consoles and platforms in one unified shelf."
+                        "Every visible ROM and native game across your entire collection gathered into one unified shelf. Scrub alphabetically, filter by genre or play status, and preview high-resolution box art at a glance. Built for effortless discovery across decades of hardware."
                     }
                     BuiltInLibraryFolderKind.RECENT ->
-                        "Your most recently played games across every console, sorted newest first so you can jump straight back in."
+                        "Your latest gaming sessions across every console, automatically ordered from newest to oldest. Pick up an ongoing RPG, arcade run, or handheld campaign right where you left off. Tracks total playtime and last-launched activity automatically."
                     BuiltInLibraryFolderKind.FAVOURITES ->
-                        "Every game you have starred across all consoles, collected into one curated shelf."
+                        "A hand-picked showcase of every title you have starred across all consoles and platforms. Keep timeless all-time classics, daily arcade staples, and comfort replays within instant reach. Curated by you for zero-friction launch sessions."
                 }
                 ConsoleDetailsCardData(
                     id = item.id,
@@ -242,7 +241,7 @@ data class ConsoleDetailsCardData(
                 releaseYear = preview?.releaseYear?.takeIf { it > 0 },
                 gameCount = (preview?.gameCount ?: 0).coerceAtLeast(0),
                 isCloudCollection = preview?.isCloudCollection ?: isCloudCollection,
-                synopsis = preview?.description?.takeIf { it.isNotBlank() }
+                synopsis = BuiltInConsoleCatalog.resolveRichSynopsis(consoleId, preview?.description)
                     ?: if (isCloudCollection) {
                         "Browse server platforms and queue cloud ROMs directly to device storage."
                     } else {
@@ -377,23 +376,17 @@ fun ConsoleDetailsCard(
                 logoVariant,
                 isFolderWordmark,
                 customLogoUrl,
-                active.accent
+                active.accent,
+                active.consoleId
             ) {
                 ConsoleBundledArtwork.resolveLogoColorFilter(
                     variant = logoVariant,
                     isFolderWordmark = isFolderWordmark,
                     hasCustomLogo = customLogoUrl != null,
-                    accent = active.accent
+                    accent = active.accent,
+                    consoleId = active.consoleId
                 )
             }
-
-            val showDarkInkHalo = remember(active.consoleId, logoVariant, isFolderWordmark, customLogoUrl) {
-                customLogoUrl == null && (
-                    logoVariant == ConsoleLogoVariant.BLACK ||
-                        (!isFolderWordmark && ConsoleBundledArtwork.needsDarkInkContrastHalo(active.consoleId, logoVariant))
-                    )
-            }
-            val isFullBlackVariant = customLogoUrl == null && logoVariant == ConsoleLogoVariant.BLACK
 
             val metadataAnnotated = remember(active.manufacturer, active.releaseYear, active.gameCountLabel, active.accent) {
                 val leadingParts = listOfNotNull(
@@ -447,10 +440,11 @@ fun ConsoleDetailsCard(
                 ) {
                     Column(
                         modifier = Modifier
+                            .widthIn(max = 520.dp)
                             .fillMaxWidth()
                             .verticalScroll(rememberScrollState()),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 10.dp else 15.dp)
+                        verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 8.dp else 11.dp)
                     ) {
                         ConsoleLogoOrTitleHeader(
                             active = active,
@@ -458,8 +452,6 @@ fun ConsoleDetailsCard(
                             logoWidth = logoWidth,
                             logoHeight = logoHeight,
                             logoColorFilter = logoColorFilter,
-                            showDarkInkHalo = showDarkInkHalo,
-                            isFullBlackVariant = isFullBlackVariant,
                             isCompactHeight = isCompactHeight,
                             isFullScreenShowcase = false,
                             onAspectRatioLoaded = { loadedAspectRatio = it }
@@ -469,7 +461,7 @@ fun ConsoleDetailsCard(
                             text = metadataAnnotated,
                             style = MaterialTheme.typography.labelLarge.copy(
                                 fontFamily = CollectorHudMonoFontFamily,
-                                fontSize = if (isCompactHeight) 12.sp else 13.5.sp,
+                                fontSize = if (isCompactHeight) 12.sp else 13.sp,
                                 lineHeight = 18.sp,
                                 fontWeight = FontWeight.Medium,
                                 letterSpacing = 0.4.sp,
@@ -492,12 +484,12 @@ fun ConsoleDetailsCard(
 
                         Text(
                             text = active.synopsis,
-                            style = MaterialTheme.typography.bodyLarge.copy(
-                                fontSize = if (isCompactHeight) 14.sp else 15.5.sp,
-                                lineHeight = if (isCompactHeight) 21.sp else 25.sp
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontSize = if (isCompactHeight) 12.5.sp else 13.5.sp,
+                                lineHeight = if (isCompactHeight) 18.sp else 20.sp
                             ),
                             color = LauncherColors.TextSecondary.copy(alpha = 0.92f),
-                            textAlign = TextAlign.Start,
+                            textAlign = TextAlign.Center,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("console_details_synopsis")
@@ -511,7 +503,7 @@ fun ConsoleDetailsCard(
                         .fillMaxSize()
                         .padding(horizontal = horizontalPadding, vertical = verticalPadding),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 10.dp else 14.dp)
+                    verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 8.dp else 12.dp)
                 ) {
                     Box(
                         modifier = Modifier
@@ -521,11 +513,11 @@ fun ConsoleDetailsCard(
                     ) {
                         Column(
                             modifier = Modifier
-                                .widthIn(max = 560.dp)
+                                .widthIn(max = 580.dp)
                                 .fillMaxWidth()
                                 .verticalScroll(rememberScrollState()),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 8.dp else 13.dp)
+                            verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 7.dp else 10.dp)
                         ) {
                             ConsoleLogoOrTitleHeader(
                                 active = active,
@@ -533,8 +525,6 @@ fun ConsoleDetailsCard(
                                 logoWidth = logoWidth,
                                 logoHeight = logoHeight,
                                 logoColorFilter = logoColorFilter,
-                                showDarkInkHalo = showDarkInkHalo,
-                                isFullBlackVariant = isFullBlackVariant,
                                 isCompactHeight = isCompactHeight,
                                 isFullScreenShowcase = true,
                                 onAspectRatioLoaded = { loadedAspectRatio = it }
@@ -544,8 +534,8 @@ fun ConsoleDetailsCard(
                                 text = metadataAnnotated,
                                 style = MaterialTheme.typography.labelLarge.copy(
                                     fontFamily = CollectorHudMonoFontFamily,
-                                    fontSize = if (isCompactHeight) 12.5.sp else 14.sp,
-                                    lineHeight = 19.sp,
+                                    fontSize = if (isCompactHeight) 12.5.sp else 13.5.sp,
+                                    lineHeight = 18.sp,
                                     fontWeight = FontWeight.Medium,
                                     letterSpacing = 0.45.sp,
                                     fontFeatureSettings = "tnum"
@@ -589,12 +579,12 @@ fun ConsoleDetailsCard(
 
                             Text(
                                 text = active.synopsis,
-                                style = MaterialTheme.typography.bodyLarge.copy(
-                                    fontSize = if (isCompactHeight) 14.sp else 15.5.sp,
-                                    lineHeight = if (isCompactHeight) 21.sp else 25.sp
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontSize = if (isCompactHeight) 13.sp else 14.sp,
+                                    lineHeight = if (isCompactHeight) 19.sp else 21.sp
                                 ),
                                 color = LauncherColors.TextSecondary.copy(alpha = 0.93f),
-                                textAlign = TextAlign.Start,
+                                textAlign = TextAlign.Center,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("console_details_synopsis")
@@ -652,23 +642,21 @@ private fun ConsoleLogoOrTitleHeader(
     logoWidth: Dp,
     logoHeight: Dp,
     logoColorFilter: ColorFilter?,
-    showDarkInkHalo: Boolean,
-    isFullBlackVariant: Boolean,
     isCompactHeight: Boolean,
     isFullScreenShowcase: Boolean,
     onAspectRatioLoaded: (Float) -> Unit
 ) {
     val minBoxHeight = when {
-        isFullScreenShowcase && isCompactHeight -> 64.dp
-        isFullScreenShowcase -> 84.dp
-        isCompactHeight -> 54.dp
-        else -> 74.dp
+        isFullScreenShowcase && isCompactHeight -> 58.dp
+        isFullScreenShowcase -> 78.dp
+        isCompactHeight -> 50.dp
+        else -> 68.dp
     }
     val maxBoxHeight = when {
-        isFullScreenShowcase && isCompactHeight -> 84.dp
-        isFullScreenShowcase -> 106.dp
-        isCompactHeight -> 76.dp
-        else -> 98.dp
+        isFullScreenShowcase && isCompactHeight -> 78.dp
+        isFullScreenShowcase -> 98.dp
+        isCompactHeight -> 70.dp
+        else -> 90.dp
     }
 
     Box(
@@ -679,37 +667,7 @@ private fun ConsoleLogoOrTitleHeader(
     ) {
         if (activeLogoReq != null) {
             Box(
-                modifier = Modifier
-                    .then(
-                        if (showDarkInkHalo) {
-                            Modifier.drawBehind {
-                                if (size.width > 1f && size.height > 1f) {
-                                    val stretchX = (size.width / size.height).coerceIn(1f, 5.5f)
-                                    val baseRadius = size.height * 0.72f
-                                    val coreWhiteAlpha = if (isFullBlackVariant) 0.44f else 0.24f
-                                    val midWhiteAlpha = if (isFullBlackVariant) 0.22f else 0.11f
-                                    val accentAlpha = if (isFullBlackVariant) 0.18f else 0.10f
-                                    scale(scaleX = stretchX, scaleY = 1f, pivot = center) {
-                                        drawCircle(
-                                            brush = Brush.radialGradient(
-                                                0.00f to Color.White.copy(alpha = coreWhiteAlpha),
-                                                0.45f to Color.White.copy(alpha = midWhiteAlpha),
-                                                0.76f to active.accent.copy(alpha = accentAlpha),
-                                                1.00f to Color.Transparent,
-                                                center = Offset(center.x, center.y),
-                                                radius = baseRadius
-                                            ),
-                                            radius = baseRadius,
-                                            center = center
-                                        )
-                                    }
-                                }
-                            }
-                        } else {
-                            Modifier
-                        }
-                    )
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
                 contentAlignment = Alignment.Center
             ) {
                 AsyncImage(

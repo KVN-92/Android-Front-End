@@ -21,8 +21,15 @@ import com.kvn92.androidfrontend.data.model.ConsoleLogoVariant
 object ConsoleBundledArtwork {
 
     /**
+     * Stealth dark graphite tint used for [ConsoleLogoVariant.BLACK] so monochrome stealth logos
+     * remain visible against `#000000` OLED surfaces without any radial background halo.
+     */
+    val STEALTH_GRAPHITE_LOGO_TINT: Color = Color(0xFF2A2E39)
+
+    /**
      * Authentic colored console wordmarks whose lettering includes heavy dark/black or deep-navy
-     * ink strokes, benefiting from a subtle radial soft-light contrast lift on `#000000` OLED.
+     * ink strokes, receiving a subtle pixel-level brightness and saturation lift on `#000000` OLED
+     * instead of any background lighting halo.
      */
     private val DARK_INK_COLORED_LOGO_IDS: Set<String> = setOf(
         "3do",
@@ -47,6 +54,27 @@ object ConsoleBundledArtwork {
         "virtualboy"
     )
 
+    internal val DARK_INK_PIXEL_LIFT_MATRIX: androidx.compose.ui.graphics.ColorMatrix by lazy {
+        val saturation = 1.22f
+        val gain = 1.14f
+        val lift = 46f
+        val sr = (1f - saturation) * 0.213f
+        val sg = (1f - saturation) * 0.715f
+        val sb = (1f - saturation) * 0.072f
+        androidx.compose.ui.graphics.ColorMatrix(
+            floatArrayOf(
+                gain * (sr + saturation), gain * sg, gain * sb, 0f, lift,
+                gain * sr, gain * (sg + saturation), gain * sb, 0f, lift,
+                gain * sr, gain * sg, gain * (sb + saturation), 0f, lift,
+                0f, 0f, 0f, 1f, 0f
+            )
+        )
+    }
+
+    private val DARK_INK_PIXEL_LIFT_FILTER: ColorFilter by lazy {
+        ColorFilter.colorMatrix(DARK_INK_PIXEL_LIFT_MATRIX)
+    }
+
     fun normalizeConsoleId(consoleId: String?): String {
         val raw = consoleId?.trim()?.lowercase()?.removePrefix("romm_").orEmpty()
         val compact = raw.replace("-", "").replace("_", "").replace(" ", "")
@@ -61,40 +89,51 @@ object ConsoleBundledArtwork {
     }
 
     /**
-     * Returns true when the selected [variant] needs a soft radial luminous halo behind the logo
-     * to keep dark/black ink crisp against pitch-black `#000000` OLED surfaces.
+     * All background lighting/halos behind console logos are permanently disabled across the UI.
+     * Readability for dark-ink colored logos and stealth black logos is handled directly on logo
+     * pixels via [resolveLogoColorFilter].
      */
     fun needsDarkInkContrastHalo(
         consoleId: String?,
         variant: ConsoleLogoVariant
-    ): Boolean = when (variant) {
-        ConsoleLogoVariant.BLACK -> true
-        ConsoleLogoVariant.COLORED -> coloredLogoRes(consoleId) != null &&
-            normalizeConsoleId(consoleId) in DARK_INK_COLORED_LOGO_IDS
-        ConsoleLogoVariant.WHITE -> false
-    }
+    ): Boolean = false
+
+    /**
+     * Returns true when a bundled [ConsoleLogoVariant.COLORED] wordmark contains dark/black or
+     * deep-navy strokes that receive a subtle pixel-level brightness & saturation lift on OLED.
+     */
+    fun needsDarkInkPixelLift(
+        consoleId: String?,
+        variant: ConsoleLogoVariant
+    ): Boolean = variant == ConsoleLogoVariant.COLORED &&
+        coloredLogoRes(consoleId) != null &&
+        normalizeConsoleId(consoleId) in DARK_INK_COLORED_LOGO_IDS
 
     /**
      * Resolves the Compose [ColorFilter] for the active [ConsoleLogoVariant]:
-     * - [ConsoleLogoVariant.BLACK]: tints the existing white monochrome logo with `ColorFilter.tint(Color.Black)`.
+     * - [ConsoleLogoVariant.BLACK]: tints the monochrome logo in stealth dark graphite
+     *   ([STEALTH_GRAPHITE_LOGO_TINT]) so it stays legible on pitch-black OLED with zero halo.
      * - [ConsoleLogoVariant.WHITE]: tints the monochrome logo crisp pure white (`ColorFilter.tint(Color.White)`).
-     * - [ConsoleLogoVariant.COLORED]: renders the multi-color logo untouched (`null`), tinting
-     *   monochrome built-in folder wordmarks (`ALL GAMES`, `FAVOURITES`, `RECENT`) with [accent].
+     * - [ConsoleLogoVariant.COLORED]: applies [DARK_INK_PIXEL_LIFT_FILTER] to dark-ink colored
+     *   wordmarks (such as Game Boy, Game Boy Color, 3DO, C64, SNES, and Switch), tints monochrome
+     *   folder wordmarks (`ALL GAMES`, `FAVOURITES`, `RECENT`) with [accent], and leaves bright
+     *   multi-color logos untouched (`null`).
      */
     fun resolveLogoColorFilter(
         variant: ConsoleLogoVariant,
         isFolderWordmark: Boolean,
         hasCustomLogo: Boolean,
-        accent: Color
+        accent: Color,
+        consoleId: String? = null
     ): ColorFilter? {
         if (hasCustomLogo) return null
         return when (variant) {
-            ConsoleLogoVariant.BLACK -> ColorFilter.tint(Color.Black)
+            ConsoleLogoVariant.BLACK -> ColorFilter.tint(STEALTH_GRAPHITE_LOGO_TINT)
             ConsoleLogoVariant.WHITE -> ColorFilter.tint(Color.White)
-            ConsoleLogoVariant.COLORED -> if (isFolderWordmark) {
-                ColorFilter.tint(accent, BlendMode.SrcIn)
-            } else {
-                null
+            ConsoleLogoVariant.COLORED -> when {
+                isFolderWordmark -> ColorFilter.tint(accent, BlendMode.SrcIn)
+                needsDarkInkPixelLift(consoleId, variant) -> DARK_INK_PIXEL_LIFT_FILTER
+                else -> null
             }
         }
     }

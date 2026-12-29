@@ -91,9 +91,9 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * Orientation of the unified thick-slab 3D console carousel:
- * - [VERTICAL]: Single Screen Mode (55% left vertical 16:10 3D fold carousel + 45% right vertically centered metadata).
- * - [HORIZONTAL]: Dual Screen Mode Top Screen (full-width horizontal 4:3 concave wraparound 3D arc).
+ * Orientation of the unified axis-symmetric thick-slab 3D fold console carousel:
+ * - [VERTICAL]: Single Screen Mode (full-height 55% left vertical 16:10 3D fold carousel + 45% right centered metadata).
+ * - [HORIZONTAL]: Dual Screen Mode Top Screen (full-bleed horizontal 4:3 90°-rotated twin 3D fold carousel).
  */
 enum class ConsoleCarouselOrientation {
     VERTICAL,
@@ -109,19 +109,24 @@ data class VerticalCarouselSlot(
 )
 
 /**
- * Pure-Kotlin 3D vertical fold geometry, circular wrap-around, tight `2.08x` perspective,
- * `±68° -> ±49°` inward/outward fold angles, collision-free cumulative bounding-box spacing
- * (`halfY(θ)` & `halfZ(θ)` + perspective compensation + `10.dp` Z-safety margin + `7.dp -> 26.dp`
- * progressive gap), exponential ease-out settle (`0.115f` per frame, `0.0004f` snap), continuous
- * float `zIndex = -abs(offset)`, lightened `0.38f` scrim cap, `0.32f` outer opacity floor, and
- * `8% / 92%` vertical fade mask stops. Zero Android/Compose dependencies for direct JVM testing.
+ * Pure-Kotlin axis-unified 3D fold geometry shared identically by Single-Screen Vertical (`rotationX`, Y translation)
+ * and Dual-Screen Horizontal (`rotationY`, X translation):
+ * - Circular wrap-around & tight `2.08x` primary-dimension perspective
+ * - `±68° -> ±49°` inward/outward 3D fold angles along the active scroll axis
+ * - Large focused hero (`1.12x`) shrinking sharply out of focus (`0.68x` at `±1`, `0.52x` at `±2`) so
+ *   1 complete upcoming console card on each side sits cleanly inside the full-bleed viewport without cut-off
+ * - Collision-free cumulative 3D slab bounding-box spacing (`halfExtent(θ)` & `halfZ(θ)` + perspective
+ *   compensation + `10.dp` Z-safety margin + progressive gap)
+ * - Heavy bounce-free exponential ease-out settle (`0.115f` per 60Hz frame, `0.0004f` snap)
+ * - Continuous float `zIndex = -abs(offset)` and soft `6% / 94%` screen-edge fade stops.
+ * Zero Android/Compose dependencies for direct JVM testing.
  */
 object VerticalCarouselMath {
     const val CARD_ASPECT_RATIO = 16f / 10f
     const val HORIZONTAL_CARD_ASPECT_RATIO = 4f / 3f
-    const val MAX_VISIBLE_OFFSET = 4
+    const val MAX_VISIBLE_OFFSET = 3
 
-    // Tight 3D perspective matching ~2.08f * cardHeight (1 Skia/Compose camera unit = 72 px)
+    // Tight 3D perspective matching ~2.08f * primaryCardSpan (1 Skia/Compose camera unit = 72 px)
     const val CAMERA_DISTANCE_CARD_HEIGHT_FACTOR = 2.08f
     const val SKIA_CAMERA_UNIT_PX = 72f
 
@@ -130,32 +135,33 @@ object VerticalCarouselMath {
     const val OUTER_FAN_ROTATION_X_DEGREES = 49f
     const val MAX_ROTATION_X_DEGREES = 82f
 
-    // Horizontal Dual-Screen concave wraparound arc angles
-    const val MAX_ROTATION_Y_DEGREES = 36f
-    const val ROTATION_Y_PER_OFFSET = 21f
-
-    // Scale & 3D slab extrusion constants
-    const val HERO_SCALE = 1.04f
-    const val NEIGHBOR_SCALE = 0.87f
+    // Large focused hero card + pronounced out-of-focus shrink so 1 neighbor per side fits with zero cut-off
+    const val HERO_SCALE = 1.12f
+    const val NEIGHBOR_SCALE = 0.68f
+    const val OUTER_2_SCALE = 0.52f
+    const val OUTER_3_SCALE = 0.44f
+    const val MIN_OUTER_SCALE = 0.38f
     const val MAX_SLAB_THICKNESS_DP = 14f
     const val RESTING_HERO_SLAB_DP = 4.5f
 
     // Collision-free spacing & progressive outer queue fan constants
     const val Z_SAFETY_MARGIN_DP = 10f
-    const val CENTER_NEIGHBOR_GAP_DP = 7f
-    const val OUTER_QUEUE_GAP_DP = 26f
+    const val CENTER_NEIGHBOR_GAP_DP = 8f
+    const val OUTER_QUEUE_GAP_DP = 24f
 
     // Heavy exponential ease-out settle feel (zero overshoot bounce)
     const val SETTLE_LERP_FACTOR = 0.115f
     const val SETTLE_SNAP_EPSILON = 0.0004f
     private const val NANOS_PER_60HZ_FRAME = 16_666_667f
 
-    // Readability & widened vertical fade mask stops
+    // Readability, clean 1-above / 1-below outer dissolve, & soft physical screen-edge fade mask stops
     const val MAX_SHADE_SCRIM_ALPHA = 0.38f
-    const val MIN_OUTER_LAYER_ALPHA = 0.32f
-    const val OUTER_ALPHA_FLOOR_OFFSET = 2.35f
-    const val VERTICAL_FADE_TOP_STOP = 0.08f
-    const val VERTICAL_FADE_BOTTOM_STOP = 0.92f
+    const val NEIGHBOR_LAYER_ALPHA = 0.88f
+    const val OUTER_DISSOLVE_OFFSET = 1.95f
+    const val EDGE_FADE_START_STOP = 0.06f
+    const val EDGE_FADE_END_STOP = 0.94f
+    const val VERTICAL_FADE_TOP_STOP = EDGE_FADE_START_STOP
+    const val VERTICAL_FADE_BOTTOM_STOP = EDGE_FADE_END_STOP
 
     fun wrapIndex(index: Int, count: Int): Int {
         if (count <= 0) return 0
@@ -214,8 +220,8 @@ object VerticalCarouselMath {
     }
 
     /**
-     * Returns unique visible item slots within ±[maxHalfWindow] (default ±4 = 9 cards) around
-     * [visualPosition], preventing duplicate cards when [count] <= 2 * maxHalfWindow + 1.
+     * Returns unique visible item slots within ±[maxHalfWindow] around [visualPosition],
+     * preventing duplicate cards when [count] <= 2 * maxHalfWindow + 1.
      */
     fun visibleSlots(
         visualPosition: Float,
@@ -223,7 +229,7 @@ object VerticalCarouselMath {
         maxHalfWindow: Int = MAX_VISIBLE_OFFSET
     ): List<VerticalCarouselSlot> {
         if (count <= 0) return emptyList()
-        val window = maxHalfWindow.coerceIn(1, MAX_VISIBLE_OFFSET)
+        val window = maxHalfWindow.coerceIn(1, 4)
         val cutoff = window.toFloat() + 0.65f
         if (count <= window * 2 + 1) {
             val result = ArrayList<VerticalCarouselSlot>(count)
@@ -251,17 +257,17 @@ object VerticalCarouselMath {
     }
 
     /**
-     * Camera distance in pixels (`~2.08f * cardHeightPx`) for 3D foreshortening & projection math.
+     * Camera distance in pixels (`~2.08f * primaryCardSpanPx`) for 3D foreshortening & projection math.
      */
-    fun cameraDistancePx(cardHeightPx: Float): Float =
-        (CAMERA_DISTANCE_CARD_HEIGHT_FACTOR * cardHeightPx).coerceAtLeast(180f)
+    fun cameraDistancePx(primaryCardSpanPx: Float): Float =
+        (CAMERA_DISTANCE_CARD_HEIGHT_FACTOR * primaryCardSpanPx).coerceAtLeast(180f)
 
     /**
-     * Density-scaled Compose `GraphicsLayerScope.cameraDistance` matching `2.08f * cardHeightPx`
+     * Density-scaled Compose `GraphicsLayerScope.cameraDistance` matching `2.08f * primaryCardSpanPx`
      * without clipping near tilted corners (`1.0f` Compose camera unit = `72f` physical pixels).
      */
-    fun composeCameraDistance(cardHeightPx: Float): Float =
-        (cameraDistancePx(cardHeightPx) / SKIA_CAMERA_UNIT_PX).coerceAtLeast(4f)
+    fun composeCameraDistance(primaryCardSpanPx: Float): Float =
+        (cameraDistancePx(primaryCardSpanPx) / SKIA_CAMERA_UNIT_PX).coerceAtLeast(4f)
 
     /**
      * Exponential ease-out settle step: `pos += (target - pos) * 0.115f` per 60Hz frame until
@@ -289,40 +295,49 @@ object VerticalCarouselMath {
         return (dtNanos.toFloat() / NANOS_PER_60HZ_FRAME).coerceIn(0.2f, 3f)
     }
 
+    private fun foldAngleMagnitudeDegrees(absOffset: Float): Float {
+        if (absOffset < 0.0001f) return 0f
+        val magnitude = if (absOffset <= 1f) {
+            PEAK_NEIGHBOR_ROTATION_X_DEGREES * sin(absOffset * (PI.toFloat() * 0.5f))
+        } else {
+            val t = ((absOffset - 1f) / 2f).coerceIn(0f, 1f)
+            val eased = 1f - (1f - t) * (1f - t)
+            PEAK_NEIGHBOR_ROTATION_X_DEGREES +
+                (OUTER_FAN_ROTATION_X_DEGREES - PEAK_NEIGHBOR_ROTATION_X_DEGREES) * eased
+        }
+        return magnitude.coerceIn(0f, MAX_ROTATION_X_DEGREES)
+    }
+
     /**
-     * Emphasized 3D inward/outward fold angle along X-axis clamped to ±82° (`0°` when [reduceMotion]):
-     * - `0 -> ±1`: smoothly folds up to `±68°` (`+68°` above center, `-68°` below center) so a
-     *   leaving center card moving downward folds inward/away (`0° -> -68°`) while an incoming top
-     *   card drops into center unfolding flat (`+68° -> 0°`), mirrored symmetrically upward.
-     * - `±1 -> ±3`: eases outer `±2`/`±3` cards back toward `±49°` so upcoming consoles stay
-     *   recognizable instead of turning edge-on.
+     * Vertical 3D inward/outward fold angle along X-axis clamped to ±82° (`0°` when [reduceMotion]):
+     * - Above center (`offset < 0`): `+68°` at `-1` (top outer edge folds away `+Z`, bottom inner edge faces camera).
+     * - Below center (`offset > 0`): `-68°` at `+1` (bottom outer edge folds away `+Z`, top inner edge faces camera).
+     * - Outer `±2`/`±3` cards ease back toward `±49°`.
      */
     fun rotationXDegrees(offset: Float, reduceMotion: Boolean = false): Float {
         val a = abs(offset)
         if (reduceMotion || a < 0.0001f) return 0f
         val sign = if (offset > 0f) -1f else 1f
-        val magnitude = if (a <= 1f) {
-            PEAK_NEIGHBOR_ROTATION_X_DEGREES * sin(a * (PI.toFloat() * 0.5f))
-        } else {
-            val t = ((a - 1f) / 2f).coerceIn(0f, 1f)
-            val eased = 1f - (1f - t) * (1f - t)
-            PEAK_NEIGHBOR_ROTATION_X_DEGREES +
-                (OUTER_FAN_ROTATION_X_DEGREES - PEAK_NEIGHBOR_ROTATION_X_DEGREES) * eased
-        }
-        return (sign * magnitude).coerceIn(-MAX_ROTATION_X_DEGREES, MAX_ROTATION_X_DEGREES)
+        return sign * foldAngleMagnitudeDegrees(a)
     }
 
     /**
-     * Horizontal concave wraparound arc tilt along Y-axis clamped to ±36° (`0°` when [reduceMotion]).
+     * Horizontal 3D inward/outward fold angle along Y-axis for Dual-Screen Mode (`0°` when [reduceMotion]):
+     * Exact 90°-rotated twin of [rotationXDegrees]:
+     * - Left of center (`offset < 0`): `-68°` at `-1` (left outer edge folds away `+Z`, right inner wall faces center).
+     * - Right of center (`offset > 0`): `+68°` at `+1` (right outer edge folds away `+Z`, left inner wall faces center).
+     * - Outer `±2`/`±3` cards ease back toward `±49°`.
      */
     fun rotationYDegrees(offset: Float, reduceMotion: Boolean = false): Float {
-        if (reduceMotion || abs(offset) < 0.0001f) return 0f
-        return (-offset * ROTATION_Y_PER_OFFSET).coerceIn(-MAX_ROTATION_Y_DEGREES, MAX_ROTATION_Y_DEGREES)
+        val a = abs(offset)
+        if (reduceMotion || a < 0.0001f) return 0f
+        val sign = if (offset > 0f) 1f else -1f
+        return sign * foldAngleMagnitudeDegrees(a)
     }
 
     /**
-     * Center pop (`1.04f`) tucking smoothly down to `0.87f` on immediate `±1` neighbors and gently
-     * tapering across outer `±2`/`±3` slots.
+     * Large focused hero pop (`1.12f`) shrinking decisively to `0.68f` on immediate `±1` neighbors
+     * and `0.52f` at `±2` so 1 upcoming card on each side fits completely on screen without cut-off.
      */
     fun scale(offset: Float): Float {
         val a = abs(offset)
@@ -331,15 +346,15 @@ object VerticalCarouselMath {
                 val eased = (1f - cos(a * PI.toFloat())) * 0.5f
                 HERO_SCALE + (NEIGHBOR_SCALE - HERO_SCALE) * eased
             }
-            a <= 2f -> NEIGHBOR_SCALE - (a - 1f) * 0.03f
-            a <= 3f -> 0.84f - (a - 2f) * 0.03f
-            else -> (0.81f - (a - 3f) * 0.03f).coerceAtLeast(0.76f)
+            a <= 2f -> NEIGHBOR_SCALE + (OUTER_2_SCALE - NEIGHBOR_SCALE) * (a - 1f)
+            a <= 3f -> OUTER_2_SCALE + (OUTER_3_SCALE - OUTER_2_SCALE) * (a - 2f)
+            else -> (OUTER_3_SCALE - (a - 3f) * 0.06f).coerceAtLeast(MIN_OUTER_SCALE)
         }
     }
 
     /**
      * Smooth 3D extruded slab thickness in pixels widening organically as cards tilt away from
-     * center (`0` dynamic extrusion at center, `76%` at ±1, `92%` at ±2, `100%` by ±3..±4; `0` when [reduceMotion]).
+     * center (`0` dynamic extrusion at center, `76%` at ±1, `92%` at ±2, `100%` by ±3; `0` when [reduceMotion]).
      */
     fun slabThicknessPx(
         offset: Float,
@@ -373,7 +388,7 @@ object VerticalCarouselMath {
     }
 
     /**
-     * Unprojected 3D Y half-extent `halfY(θ)` of a tilted thick slab at [offset].
+     * Unprojected 3D primary-axis half-extent `halfExtent(θ)` of a tilted thick slab at [offset].
      */
     fun slabHalfYPx(
         offset: Float,
@@ -381,10 +396,10 @@ object VerticalCarouselMath {
         maxThicknessPx: Float,
         reduceMotion: Boolean = false
     ): Float {
-        val h = cardHeightPx.coerceAtLeast(1f) * scale(offset)
+        val span = cardHeightPx.coerceAtLeast(1f) * scale(offset)
         val t = effectiveScaledThicknessPx(offset, maxThicknessPx, reduceMotion)
-        val thetaRad = abs(rotationXDegrees(offset, reduceMotion)) * (PI.toFloat() / 180f)
-        return 0.5f * h * cos(thetaRad) + 0.5f * t * sin(thetaRad)
+        val thetaRad = foldAngleMagnitudeDegrees(if (reduceMotion) 0f else abs(offset)) * (PI.toFloat() / 180f)
+        return 0.5f * span * cos(thetaRad) + 0.5f * t * sin(thetaRad)
     }
 
     /**
@@ -396,15 +411,15 @@ object VerticalCarouselMath {
         maxThicknessPx: Float,
         reduceMotion: Boolean = false
     ): Float {
-        val h = cardHeightPx.coerceAtLeast(1f) * scale(offset)
+        val span = cardHeightPx.coerceAtLeast(1f) * scale(offset)
         val t = effectiveScaledThicknessPx(offset, maxThicknessPx, reduceMotion)
-        val thetaRad = abs(rotationXDegrees(offset, reduceMotion)) * (PI.toFloat() / 180f)
-        return 0.5f * h * sin(thetaRad) + 0.5f * t * cos(thetaRad)
+        val thetaRad = foldAngleMagnitudeDegrees(if (reduceMotion) 0f else abs(offset)) * (PI.toFloat() / 180f)
+        return 0.5f * span * sin(thetaRad) + 0.5f * t * cos(thetaRad)
     }
 
     /**
-     * Perspective-compensated screen Y half-reaches `(towardCenterPx, awayFromCenterPx)` including
-     * the `10.dp` Z-safety margin behind the center card's back face so tilted edges never clip.
+     * Perspective-compensated screen primary-axis half-reaches `(towardCenterPx, awayFromCenterPx)`
+     * including the `10.dp` Z-safety margin behind the center card's back face so tilted edges never clip.
      */
     fun projectedVerticalReachesPx(
         offset: Float,
@@ -413,32 +428,32 @@ object VerticalCarouselMath {
         zSafetyMarginPx: Float,
         reduceMotion: Boolean = false
     ): Pair<Float, Float> {
-        val safeH = cardHeightPx.coerceAtLeast(1f)
+        val safeSpan = cardHeightPx.coerceAtLeast(1f)
         val s = scale(offset)
-        val flatHalf = 0.5f * safeH * s
+        val flatHalf = 0.5f * safeSpan * s
         if (reduceMotion) return flatHalf to flatHalf
 
-        val camDist = cameraDistancePx(safeH)
-        val halfY = slabHalfYPx(offset, safeH, maxThicknessPx, reduceMotion = false)
-        val halfZ = slabHalfZPx(offset, safeH, maxThicknessPx, reduceMotion = false)
+        val camDist = cameraDistancePx(safeSpan)
+        val halfSpan = slabHalfYPx(offset, safeSpan, maxThicknessPx, reduceMotion = false)
+        val halfZ = slabHalfZPx(offset, safeSpan, maxThicknessPx, reduceMotion = false)
         val safeZ = zSafetyMarginPx.coerceAtLeast(0f)
 
-        val nearReach = halfY * (camDist / (camDist - halfZ).coerceAtLeast(camDist * 0.35f))
-        val farReach = halfY * (camDist / (camDist + halfZ + safeZ))
+        val nearReach = halfSpan * (camDist / (camDist - halfZ).coerceAtLeast(camDist * 0.35f))
+        val farReach = halfSpan * (camDist / (camDist + halfZ + safeZ))
 
         val a = abs(offset)
         val w = (a / 0.35f).coerceIn(0f, 1f)
         val smoothW = w * w * (3f - 2f * w)
-        val thetaRad = abs(rotationXDegrees(offset, reduceMotion = false)) * (PI.toFloat() / 180f)
-        val zClearanceY = safeZ * sin(thetaRad) * 0.35f
+        val thetaRad = foldAngleMagnitudeDegrees(a) * (PI.toFloat() / 180f)
+        val zClearance = safeZ * sin(thetaRad) * 0.35f
 
-        val towardCenter = flatHalf * (1f - smoothW) + nearReach * smoothW + zClearanceY
-        val awayFromCenter = flatHalf * (1f - smoothW) + farReach * smoothW + zClearanceY
+        val towardCenter = flatHalf * (1f - smoothW) + nearReach * smoothW + zClearance
+        val awayFromCenter = flatHalf * (1f - smoothW) + farReach * smoothW + zClearance
         return towardCenter to awayFromCenter
     }
 
     /**
-     * Downward (`+Y`) projected screen reach from card center at [offset].
+     * Positive-direction (`+Y` or `+X`) projected screen reach from card center at [offset].
      */
     fun projectedReachDownPx(
         offset: Float,
@@ -466,7 +481,7 @@ object VerticalCarouselMath {
     }
 
     /**
-     * Upward (`-Y`) projected screen reach from card center at [offset] (exact mirror of [projectedReachDownPx]).
+     * Negative-direction (`-Y` or `-X`) projected screen reach from card center at [offset].
      */
     fun projectedReachUpPx(
         offset: Float,
@@ -483,8 +498,8 @@ object VerticalCarouselMath {
     )
 
     /**
-     * Progressive inter-slab clear gap ramping smoothly from [centerGapPx] (`~7.dp` between `0` and `±1`,
-     * midpoint `0.5`) up to [outerGapPx] (`~26.dp` for outer `±2`/`±3` cards, midpoint `2.5`).
+     * Progressive inter-slab clear gap ramping smoothly from [centerGapPx] (`~8.dp` between `0` and `±1`)
+     * up to [outerGapPx] (`~24.dp` for outer slots).
      */
     fun progressiveGapPx(
         midAbsOffset: Float,
@@ -497,7 +512,7 @@ object VerticalCarouselMath {
     }
 
     /**
-     * Required collision-free center-to-center Y distance between adjacent slots at [offset] and `offset + 1`.
+     * Required collision-free center-to-center distance between adjacent slots at [offset] and `offset + 1`.
      */
     fun pairStepYPx(
         offset: Float,
@@ -508,15 +523,16 @@ object VerticalCarouselMath {
         outerGapPx: Float,
         reduceMotion: Boolean = false
     ): Float {
-        val downCurrent = projectedReachDownPx(offset, cardHeightPx, maxThicknessPx, zSafetyMarginPx, reduceMotion)
-        val upNext = projectedReachUpPx(offset + 1f, cardHeightPx, maxThicknessPx, zSafetyMarginPx, reduceMotion)
+        val forwardCurrent = projectedReachDownPx(offset, cardHeightPx, maxThicknessPx, zSafetyMarginPx, reduceMotion)
+        val backwardNext = projectedReachUpPx(offset + 1f, cardHeightPx, maxThicknessPx, zSafetyMarginPx, reduceMotion)
         val clearGap = progressiveGapPx(abs(offset + 0.5f), centerGapPx, outerGapPx)
-        return downCurrent + upNext + clearGap
+        return forwardCurrent + backwardNext + clearGap
     }
 
     /**
-     * Continuous, odd-symmetric cumulative bounding-box Y translation (`y(u + 1) - y(u) == pairStepYPx(u)`
-     * for all real `u`) guaranteeing zero slab collision at rest, dragging, and mid-fold (`±0.5`).
+     * Continuous, odd-symmetric cumulative bounding-box translation (`pos(u + 1) - pos(u) == pairStepYPx(u)`
+     * for all real `u`) guaranteeing zero slab collision at rest, dragging, and mid-fold (`±0.5`) along
+     * either Y (Vertical mode, passing `cardHeightPx`) or X (Horizontal mode, passing `cardWidthPx`).
      */
     fun cumulativeTranslationYPx(
         offset: Float,
@@ -553,7 +569,7 @@ object VerticalCarouselMath {
             return midCenterStep * offset
         }
         val steps = ceil((offset - 0.5f).toDouble()).toInt().coerceAtLeast(1)
-        val base = offset - steps.toFloat() // lies in (-0.5f, +0.5f]
+        val base = offset - steps.toFloat()
         var acc = midCenterStep * base
         for (k in 0 until steps) {
             acc += pairStepYPx(
@@ -570,10 +586,32 @@ object VerticalCarouselMath {
     }
 
     /**
-     * 1-slot vertical drag pitch matching the center-to-neighbor cumulative step.
+     * Horizontal 90°-rotated twin of [cumulativeTranslationYPx] for Dual-Screen Top Screen,
+     * computing collision-free cumulative X translation from [cardWidthPx].
      */
-    fun dragStepYPx(
-        cardHeightPx: Float,
+    fun cumulativeTranslationXPx(
+        offset: Float,
+        cardWidthPx: Float,
+        maxThicknessPx: Float,
+        zSafetyMarginPx: Float,
+        centerGapPx: Float,
+        outerGapPx: Float,
+        reduceMotion: Boolean = false
+    ): Float = cumulativeTranslationYPx(
+        offset = offset,
+        cardHeightPx = cardWidthPx,
+        maxThicknessPx = maxThicknessPx,
+        zSafetyMarginPx = zSafetyMarginPx,
+        centerGapPx = centerGapPx,
+        outerGapPx = outerGapPx,
+        reduceMotion = reduceMotion
+    )
+
+    /**
+     * 1-slot drag pitch matching the center-to-neighbor cumulative step along the active axis.
+     */
+    fun dragStepPx(
+        primaryCardSpanPx: Float,
         maxThicknessPx: Float,
         zSafetyMarginPx: Float,
         centerGapPx: Float,
@@ -581,7 +619,7 @@ object VerticalCarouselMath {
         reduceMotion: Boolean = false
     ): Float = cumulativeTranslationYPx(
         offset = 1f,
-        cardHeightPx = cardHeightPx,
+        cardHeightPx = primaryCardSpanPx,
         maxThicknessPx = maxThicknessPx,
         zSafetyMarginPx = zSafetyMarginPx,
         centerGapPx = centerGapPx,
@@ -589,68 +627,55 @@ object VerticalCarouselMath {
         reduceMotion = reduceMotion
     ).coerceAtLeast(24f)
 
-    /**
-     * Wider horizontal 1-step spacing for Dual Screen Top Screen so 4:3 neighbors peek wide.
-     */
-    fun stepXPx(stageWidthPx: Float, cardWidthPx: Float): Float {
-        val safeStage = stageWidthPx.coerceAtLeast(1f)
-        val safeCard = cardWidthPx.coerceAtLeast(1f)
-        val byStage = safeStage * 0.235f
-        return byStage.coerceIn(safeCard * 0.62f, safeCard * 0.88f)
-    }
+    fun dragStepYPx(
+        cardHeightPx: Float,
+        maxThicknessPx: Float,
+        zSafetyMarginPx: Float,
+        centerGapPx: Float,
+        outerGapPx: Float,
+        reduceMotion: Boolean = false
+    ): Float = dragStepPx(
+        primaryCardSpanPx = cardHeightPx,
+        maxThicknessPx = maxThicknessPx,
+        zSafetyMarginPx = zSafetyMarginPx,
+        centerGapPx = centerGapPx,
+        outerGapPx = outerGapPx,
+        reduceMotion = reduceMotion
+    )
 
     /**
-     * Horizontal spread curve for Dual Screen Top Screen (`|0| -> 0.00`, `|1| -> 1.00`, `|2| -> 1.86`,
-     * `|3| -> 2.60`, `|4| -> 3.24` in `stepXPx` units).
-     */
-    fun translationXPx(offset: Float, stepXPx: Float): Float {
-        val a = abs(offset)
-        if (a < 0.0001f) return 0f
-        val sign = if (offset < 0f) -1f else 1f
-        val units = when {
-            a <= 1f -> a * 1.00f
-            a <= 2f -> 1.00f + (a - 1f) * 0.86f
-            a <= 3f -> 1.86f + (a - 2f) * 0.74f
-            a <= 4f -> 2.60f + (a - 3f) * 0.64f
-            else -> 3.24f + (a - 4f) * 0.54f
-        }
-        return sign * units * stepXPx
-    }
-
-    /**
-     * Readable outer card opacity across the queue, flooring cleanly around `0.32f` past `|offset| = 2.35f`
-     * while the widened `8% / 92%` stage fade mask dissolves outer viewport edges cleanly.
+     * Crisp opacity for the focused hero (`1.0f`) and `±1` upcoming cards (`0.88f`), dissolving smoothly
+     * to `0.0f` by `|offset| = 1.95f` so only 1 upcoming card per side is visible at rest and outer cards
+     * glide in/out during transitions without ever getting cut in half by viewport edges.
      */
     fun layerAlpha(offset: Float): Float {
         val a = abs(offset)
         return when {
-            a <= 1f -> 1.00f - a * 0.14f // 1.00 -> 0.86
-            a <= OUTER_ALPHA_FLOOR_OFFSET -> {
-                val t = ((a - 1f) / (OUTER_ALPHA_FLOOR_OFFSET - 1f)).coerceIn(0f, 1f)
+            a <= 1f -> 1.00f - a * (1.00f - NEIGHBOR_LAYER_ALPHA)
+            a < OUTER_DISSOLVE_OFFSET -> {
+                val t = ((a - 1f) / (OUTER_DISSOLVE_OFFSET - 1f)).coerceIn(0f, 1f)
                 val eased = t * t * (3f - 2f * t)
-                0.86f + (MIN_OUTER_LAYER_ALPHA - 0.86f) * eased
+                NEIGHBOR_LAYER_ALPHA * (1f - eased)
             }
-            else -> MIN_OUTER_LAYER_ALPHA
-        }.coerceIn(MIN_OUTER_LAYER_ALPHA, 1f)
+            else -> 0f
+        }.coerceIn(0f, 1f)
     }
 
     /**
-     * Lightened progressive dark scrim capped at `0.38f` so outer fanned cards remain recognizable:
-     * `0 -> 0.00`, `±1 -> 0.18`, `±2 -> 0.30`, `±3+ -> 0.38`.
+     * Lightened progressive dark scrim capped at `0.38f` so `±1` upcoming cards stay bright and legible.
      */
     fun shadeScrimAlpha(offset: Float): Float {
         val a = abs(offset)
         return when {
-            a <= 1f -> a * 0.18f
-            a <= 2f -> 0.18f + (a - 1f) * 0.12f
-            a <= 3f -> 0.30f + (a - 2f) * 0.08f
+            a <= 1f -> a * 0.16f
+            a <= 2f -> 0.16f + (a - 1f) * 0.14f
             else -> MAX_SHADE_SCRIM_ALPHA
         }.coerceIn(0f, MAX_SHADE_SCRIM_ALPHA)
     }
 
     /**
-     * Dynamic normalized horizontal sweep center (`[0.14, 0.86]`) for the specular glint travelling
-     * across the thick 3D rounded slab edges as cards swing into and out of center.
+     * Dynamic normalized sweep center (`[0.14, 0.86]`) for the specular glint travelling across
+     * the thick 3D rounded slab edges as cards swing into and out of center.
      */
     fun specularSweepFraction(offset: Float): Float {
         val clamped = offset.coerceIn(-2.5f, 2.5f)
@@ -728,14 +753,15 @@ private fun resolveVerticalCardContent(item: LibraryDeckItem): VerticalCardConte
 }
 
 /**
- * Tactile 60fps Dual-Orientation 3D Console Carousel (shared identically by Library & RomM Server):
- * - **Single Screen Mode:** Left **55%** 3D vertical fold carousel (`16:10` soft-cornered thick 3D
- *   slabs, `2.08x` tight perspective, `±68° -> ±49°` fold angles, `1.04x -> 0.87x` scale pop,
- *   collision-free cumulative bounding-box spacing with `7.dp -> 26.dp` fanned outer queue,
- *   continuous float `zIndex = -abs(offset)`, heavy `0.115f` exponential ease-out settle, and
- *   `8% / 92%` top/bottom vertical fade mask) + Right **45%** frameless [ConsoleDetailsCard].
- * - **Dual Screen Mode (Screen 1 / Top Screen):** Full-width **Horizontal** `4:3` concave
- *   wraparound 3D thick-slab arc; Screen 2 renders the full-screen metadata, stats & Recent Plays.
+ * Tactile 60fps Dual-Orientation 3D Fold Console Carousel (shared identically by Library & RomM Server):
+ * - **Single Screen Mode:** Full-height, unclipped Left **55%** 3D vertical fold carousel (`16:10`
+ *   soft-cornered thick 3D slabs, `2.08x` tight perspective, `±68° -> ±49°` fold angles, `1.12x` large
+ *   focused hero shrinking to `0.68x` on 1-above / 1-below neighbors, collision-free cumulative 3D slab
+ *   spacing, continuous float `zIndex = -abs(offset)`, `0.115f` exponential settle, and `6% / 94%`
+ *   screen-edge fade) + Right **45%** centered [ConsoleDetailsCard].
+ * - **Dual Screen Mode (Screen 1 / Top Screen):** Full-bleed **Horizontal** `4:3` 90°-rotated twin of
+ *   the exact same 3D fold carousel (`rotationY`, `2.08x * cardWidth` perspective, `1.12x -> 0.68x`
+ *   1-left / 1-right neighbor framing, collision-free cumulative X spacing, and `6% / 94%` left/right fade).
  */
 @Composable
 fun VerticalConsoleCarousel(
@@ -913,22 +939,18 @@ fun VerticalConsoleCarousel(
         }
 
         if (!isSingleScreenMode) {
-            // Dual Screen Mode (Top Screen): Full-bleed Horizontal 4:3 concave 3D thick-slab arc.
+            // Dual Screen Mode (Top Screen): Full-bleed Horizontal 3D Fold Carousel (zero outer padding clip).
             Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(top = 34.dp, bottom = 12.dp),
+                modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center
             ) {
                 stageContent(Modifier.fillMaxSize())
             }
         } else if (isNarrowPortrait) {
-            // Narrow portrait fallback: Vertical 3D fold carousel top (55%), vertically centered details below (45%).
+            // Narrow portrait fallback: Full-width vertical 3D fold stage top (55%), centered details below (45%).
             Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(start = 16.dp, end = 16.dp, top = 42.dp, bottom = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 stageContent(
                     Modifier
@@ -943,15 +965,13 @@ fun VerticalConsoleCarousel(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(0.45f)
+                        .padding(start = 16.dp, end = 16.dp, bottom = 14.dp)
                 )
             }
         } else {
-            // Single Screen Mode (Landscape): 55% Left Vertical 3D Fold Carousel, 45% Right Vertically Centered Metadata.
+            // Single Screen Mode (Landscape): Full-height unclipped 55% Left 3D Fold Stage + 45% Right Centered Details.
             Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(start = 16.dp, end = 24.dp, top = 32.dp, bottom = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                modifier = Modifier.fillMaxSize(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 stageContent(
@@ -962,7 +982,8 @@ fun VerticalConsoleCarousel(
                 Box(
                     modifier = Modifier
                         .weight(0.45f)
-                        .fillMaxHeight(),
+                        .fillMaxHeight()
+                        .padding(start = 6.dp, end = 24.dp, top = 28.dp, bottom = 22.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     ConsoleDetailsCard(
@@ -1002,12 +1023,20 @@ private fun Console3DCarouselStage(
     val latestOnDragCancel by rememberUpdatedState(onDragCancel)
     val isHorizontal = orientation == ConsoleCarouselOrientation.HORIZONTAL
 
-    // Widened top/bottom vertical fade mask (8% / 92%) so more of the fanned outer queue peeks cleanly.
+    // Soft 6% / 94% fade mask along the active scroll axis right at the true viewport edges.
     val verticalEdgeFadeBrush = remember {
         Brush.verticalGradient(
             0.00f to Color.Transparent,
-            VerticalCarouselMath.VERTICAL_FADE_TOP_STOP to Color.Black,
-            VerticalCarouselMath.VERTICAL_FADE_BOTTOM_STOP to Color.Black,
+            VerticalCarouselMath.EDGE_FADE_START_STOP to Color.Black,
+            VerticalCarouselMath.EDGE_FADE_END_STOP to Color.Black,
+            1.00f to Color.Transparent
+        )
+    }
+    val horizontalEdgeFadeBrush = remember {
+        Brush.horizontalGradient(
+            0.00f to Color.Transparent,
+            VerticalCarouselMath.EDGE_FADE_START_STOP to Color.Black,
+            VerticalCarouselMath.EDGE_FADE_END_STOP to Color.Black,
             1.00f to Color.Transparent
         )
     }
@@ -1018,7 +1047,6 @@ private fun Console3DCarouselStage(
         ),
         contentAlignment = Alignment.Center
     ) {
-        val stageWidthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
         val maxThicknessPx = with(density) { VerticalCarouselMath.MAX_SLAB_THICKNESS_DP.dp.toPx() }
         val zSafetyMarginPx = with(density) { VerticalCarouselMath.Z_SAFETY_MARGIN_DP.dp.toPx() }
         val centerGapPx = with(density) { VerticalCarouselMath.CENTER_NEIGHBOR_GAP_DP.dp.toPx() }
@@ -1026,27 +1054,37 @@ private fun Console3DCarouselStage(
 
         val cardWidth: Dp
         val cardHeight: Dp
+        val cardWidthPx: Float
         val cardHeightPx: Float
         val dragStepPx: Float
-        val horizontalStepXPx: Float
 
         if (isHorizontal) {
-            val maxHeightCap = minOf(maxHeight * 0.66f, 276.dp)
-            val maxWidthCap = minOf(maxWidth * 0.40f, 368.dp)
+            // Large centered 4:3 hero (1.12x) with 1 shrunk (0.68x) upcoming card cleanly visible on left & right,
+            // leaving >= 18% vertical headroom top & bottom so 3D Y-fold foreshortening never clips.
+            val maxHeightCap = minOf(maxHeight * 0.54f, 252.dp)
+            val maxWidthCap = minOf(maxWidth * 0.34f, 336.dp)
             val widthFromHeight = maxHeightCap * VerticalCarouselMath.HORIZONTAL_CARD_ASPECT_RATIO
-            cardWidth = minOf(maxWidthCap, widthFromHeight).coerceIn(156.dp, 368.dp)
+            cardWidth = minOf(maxWidthCap, widthFromHeight).coerceIn(144.dp, 336.dp)
             cardHeight = cardWidth / VerticalCarouselMath.HORIZONTAL_CARD_ASPECT_RATIO
+            cardWidthPx = with(density) { cardWidth.toPx() }.coerceAtLeast(1f)
             cardHeightPx = with(density) { cardHeight.toPx() }.coerceAtLeast(1f)
-            val cardWidthPx = with(density) { cardWidth.toPx() }.coerceAtLeast(1f)
-            horizontalStepXPx = VerticalCarouselMath.stepXPx(stageWidthPx, cardWidthPx)
-            dragStepPx = horizontalStepXPx
+            dragStepPx = VerticalCarouselMath.dragStepPx(
+                primaryCardSpanPx = cardWidthPx,
+                maxThicknessPx = maxThicknessPx,
+                zSafetyMarginPx = zSafetyMarginPx,
+                centerGapPx = centerGapPx,
+                outerGapPx = outerGapPx,
+                reduceMotion = reduceMotion
+            )
         } else {
-            val maxCardWidthByStage = minOf(maxWidth * 0.78f, 356.dp)
-            val maxCardWidthByHeight = (maxHeight * 0.36f) * VerticalCarouselMath.CARD_ASPECT_RATIO
-            cardWidth = minOf(maxCardWidthByStage, maxCardWidthByHeight).coerceIn(156.dp, 356.dp)
+            // Large centered 16:10 hero (1.12x) with >= 11% side margin on both edges (zero side clip!)
+            // and 1 shrunk (0.68x) upcoming card above & 1 below sitting 100% inside the full-height stage.
+            val maxCardWidthByStage = minOf(maxWidth * 0.70f, 328.dp)
+            val maxCardWidthByHeight = (maxHeight * 0.33f) * VerticalCarouselMath.CARD_ASPECT_RATIO
+            cardWidth = minOf(maxCardWidthByStage, maxCardWidthByHeight).coerceIn(144.dp, 328.dp)
             cardHeight = cardWidth / VerticalCarouselMath.CARD_ASPECT_RATIO
+            cardWidthPx = with(density) { cardWidth.toPx() }.coerceAtLeast(1f)
             cardHeightPx = with(density) { cardHeight.toPx() }.coerceAtLeast(1f)
-            horizontalStepXPx = 0f
             dragStepPx = VerticalCarouselMath.dragStepYPx(
                 cardHeightPx = cardHeightPx,
                 maxThicknessPx = maxThicknessPx,
@@ -1065,24 +1103,19 @@ private fun Console3DCarouselStage(
             )
         }
 
-        val fadeMaskModifier = if (isHorizontal) {
-            Modifier
-        } else {
-            Modifier
-                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                .drawWithContent {
-                    drawContent()
-                    drawRect(
-                        brush = verticalEdgeFadeBrush,
-                        blendMode = BlendMode.DstIn
-                    )
-                }
-        }
+        val activeEdgeFadeBrush = if (isHorizontal) horizontalEdgeFadeBrush else verticalEdgeFadeBrush
 
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .then(fadeMaskModifier)
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    drawRect(
+                        brush = activeEdgeFadeBrush,
+                        blendMode = BlendMode.DstIn
+                    )
+                }
                 .pointerInput(items.size, dragStepPx, reduceMotion, isHorizontal) {
                     if (items.size <= 1) return@pointerInput
                     val velocityTracker = VelocityTracker()
@@ -1164,12 +1197,12 @@ private fun Console3DCarouselStage(
                         index = slot.index,
                         itemCount = items.size,
                         wheelPositionProvider = wheelPositionProvider,
+                        cardWidthPx = cardWidthPx,
                         cardHeightPx = cardHeightPx,
                         maxThicknessPx = maxThicknessPx,
                         zSafetyMarginPx = zSafetyMarginPx,
                         centerGapPx = centerGapPx,
                         outerGapPx = outerGapPx,
-                        horizontalStepXPx = horizontalStepXPx,
                         orientation = orientation,
                         reduceMotion = reduceMotion,
                         content = content,
@@ -1190,12 +1223,12 @@ private fun Console3DSlabCard(
     index: Int,
     itemCount: Int,
     wheelPositionProvider: () -> Float,
+    cardWidthPx: Float,
     cardHeightPx: Float,
     maxThicknessPx: Float,
     zSafetyMarginPx: Float,
     centerGapPx: Float,
     outerGapPx: Float,
-    horizontalStepXPx: Float,
     orientation: ConsoleCarouselOrientation,
     reduceMotion: Boolean,
     content: VerticalCardContent,
@@ -1270,22 +1303,32 @@ private fun Console3DSlabCard(
         }
     }
     // Pre-cached zero-allocation specular glint brush translated across the rounded 3D slab edge as it swings
-    val specularBandBrush = remember(accent) {
-        Brush.horizontalGradient(
-            0.00f to Color.Transparent,
-            0.30f to accent.copy(alpha = 0.28f),
-            0.50f to Color.White.copy(alpha = 0.72f),
-            0.70f to accent.copy(alpha = 0.28f),
-            1.00f to Color.Transparent
-        )
+    val specularBandBrush = remember(accent, isHorizontal) {
+        if (isHorizontal) {
+            Brush.verticalGradient(
+                0.00f to Color.Transparent,
+                0.30f to accent.copy(alpha = 0.28f),
+                0.50f to Color.White.copy(alpha = 0.72f),
+                0.70f to accent.copy(alpha = 0.28f),
+                1.00f to Color.Transparent
+            )
+        } else {
+            Brush.horizontalGradient(
+                0.00f to Color.Transparent,
+                0.30f to accent.copy(alpha = 0.28f),
+                0.50f to Color.White.copy(alpha = 0.72f),
+                0.70f to accent.copy(alpha = 0.28f),
+                1.00f to Color.Transparent
+            )
+        }
     }
     val seamHighlightBrush = remember(accent, isHorizontal) {
         if (isHorizontal) {
             Brush.verticalGradient(
                 0.0f to Color.Transparent,
-                0.18f to Color.White.copy(alpha = 0.28f),
-                0.50f to accent.copy(alpha = 0.58f),
-                0.82f to Color.White.copy(alpha = 0.28f),
+                0.22f to Color.White.copy(alpha = 0.34f),
+                0.50f to Color.White.copy(alpha = 0.90f),
+                0.78f to accent.copy(alpha = 0.48f),
                 1.0f to Color.Transparent
             )
         } else {
@@ -1308,7 +1351,7 @@ private fun Console3DSlabCard(
 
     // Zero per-frame recomposition:
     // - Continuous float zIndex = -abs(offset) evaluated every frame in Layout placement.
-    // - Cumulative collision-free Y translation, 1.04 -> 0.87 scale, and 0.32f outer opacity floor in graphicsLayer.
+    // - Axis-unified cumulative collision-free translation, 1.12 -> 0.68 scale shrink, and clean outer dissolve in graphicsLayer.
     Box(
         modifier = Modifier
             .layout { measurable, constraints ->
@@ -1325,7 +1368,15 @@ private fun Console3DSlabCard(
                 val offset = VerticalCarouselMath.shortestCircularOffset(index, currentWheelPos(), itemCount)
                 val s = VerticalCarouselMath.scale(offset)
                 if (isHorizontal) {
-                    translationX = VerticalCarouselMath.translationXPx(offset, horizontalStepXPx)
+                    translationX = VerticalCarouselMath.cumulativeTranslationXPx(
+                        offset = offset,
+                        cardWidthPx = cardWidthPx,
+                        maxThicknessPx = maxThicknessPx,
+                        zSafetyMarginPx = zSafetyMarginPx,
+                        centerGapPx = centerGapPx,
+                        outerGapPx = outerGapPx,
+                        reduceMotion = reduceMotion
+                    )
                     translationY = 0f
                 } else {
                     translationX = 0f
@@ -1347,10 +1398,11 @@ private fun Console3DSlabCard(
             }
             .drawWithCache {
                 val haloCenter = Offset(size.width * 0.5f, size.height * 0.5f)
-                val haloRadius = (maxOf(size.width, size.height) * 0.72f).coerceAtLeast(1f)
+                // Contained halo radius so the radial falloff reaches Transparent strictly inside the stage bounds.
+                val haloRadius = (maxOf(size.width, size.height) * 0.58f).coerceAtLeast(1f)
                 val glowBrush = Brush.radialGradient(
-                    0.0f to accent.copy(alpha = 0.32f),
-                    0.56f to accent.copy(alpha = 0.10f),
+                    0.0f to accent.copy(alpha = 0.30f),
+                    0.56f to accent.copy(alpha = 0.09f),
                     1.0f to Color.Transparent,
                     center = haloCenter,
                     radius = haloRadius
@@ -1369,7 +1421,7 @@ private fun Console3DSlabCard(
                 }
             }
     ) {
-        // Unclipped 3D-tilted thick beveled slab wrapper with tight 2.08x cardHeight perspective
+        // Unclipped 3D-tilted thick beveled slab wrapper with tight 2.08x primary-span perspective
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -1378,7 +1430,7 @@ private fun Console3DSlabCard(
                     if (isHorizontal) {
                         rotationX = 0f
                         rotationY = VerticalCarouselMath.rotationYDegrees(offset, reduceMotion)
-                        cameraDistance = 12f * density
+                        cameraDistance = VerticalCarouselMath.composeCameraDistance(size.width)
                     } else {
                         rotationX = VerticalCarouselMath.rotationXDegrees(offset, reduceMotion)
                         rotationY = 0f
@@ -1409,12 +1461,14 @@ private fun Console3DSlabCard(
                         val shadowTopLeft: Offset
 
                         if (isHorizontal) {
-                            if (abs(offset) < 0.08f) {
+                            if (abs(offset) < 0.06f) {
                                 slabTopLeft = Offset(0f, 0f)
                                 slabSize = Size(size.width, size.height + effectiveThickness)
                                 shadowTopLeft = Offset(0f, 3.dp.toPx())
                             } else {
-                                val exposeRightWall = offset < 0f
+                                // Cards left of center (offset < 0, -rotationY) expose their inner right beveled wall;
+                                // cards right of center (offset > 0, +rotationY) expose their inner left beveled wall.
+                                val exposeRightWall = offset <= 0f
                                 val slabLeft = if (exposeRightWall) 0f else -effectiveThickness
                                 slabTopLeft = Offset(slabLeft, 0f)
                                 slabSize = Size(size.width + effectiveThickness, size.height)
@@ -1458,11 +1512,10 @@ private fun Console3DSlabCard(
                             cornerRadius = cornerRad
                         )
 
-                        // Dynamic specular highlight sweeping across the thick 3D rounded slab edge as it swings
+                        // Dynamic specular highlight sweeping across the thick 3D rounded slab edge in both orientations
                         val specAlpha = VerticalCarouselMath.specularEdgeAlpha(offset, reduceMotion)
-                        if (!isHorizontal && specAlpha > 0.02f) {
+                        if (specAlpha > 0.02f) {
                             val sweepCenter = VerticalCarouselMath.specularSweepFraction(offset)
-                            val shiftX = (sweepCenter - 0.5f) * slabSize.width * 0.90f
                             slabClipPath.reset()
                             slabClipPath.addRoundRect(
                                 RoundRect(
@@ -1471,13 +1524,26 @@ private fun Console3DSlabCard(
                                 )
                             )
                             clipPath(slabClipPath) {
-                                withTransform({ translate(left = shiftX, top = 0f) }) {
-                                    drawRect(
-                                        brush = specularBandBrush,
-                                        topLeft = slabTopLeft,
-                                        size = slabSize,
-                                        alpha = specAlpha * 0.55f
-                                    )
+                                if (isHorizontal) {
+                                    val shiftY = (sweepCenter - 0.5f) * slabSize.height * 0.90f
+                                    withTransform({ translate(left = 0f, top = shiftY) }) {
+                                        drawRect(
+                                            brush = specularBandBrush,
+                                            topLeft = slabTopLeft,
+                                            size = slabSize,
+                                            alpha = specAlpha * 0.55f
+                                        )
+                                    }
+                                } else {
+                                    val shiftX = (sweepCenter - 0.5f) * slabSize.width * 0.90f
+                                    withTransform({ translate(left = shiftX, top = 0f) }) {
+                                        drawRect(
+                                            brush = specularBandBrush,
+                                            topLeft = slabTopLeft,
+                                            size = slabSize,
+                                            alpha = specAlpha * 0.55f
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1529,7 +1595,7 @@ private fun Console3DSlabCard(
                         val centerFactor = (1f - absOffset).coerceIn(0f, 1f)
                         val cr = outerCornerDp.toPx()
 
-                        // Lightened progressive depth shade scrim capped at 0.38f so outer queue stays readable
+                        // Lightened progressive depth shade scrim capped at 0.38f so neighbors stay readable
                         val shadeAlpha = VerticalCarouselMath.shadeScrimAlpha(offset)
                         if (shadeAlpha > 0.005f) {
                             drawRect(
@@ -1542,19 +1608,21 @@ private fun Console3DSlabCard(
                         // Dynamic specular ridge highlight sweeping along the exposed 3D bevel seam
                         val specAlpha = VerticalCarouselMath.specularEdgeAlpha(offset, reduceMotion)
                         if (!reduceMotion && absOffset > 0.06f) {
+                            val sweepCenter = VerticalCarouselMath.specularSweepFraction(offset)
                             if (isHorizontal) {
-                                val seamAlpha = (1f - shadeAlpha * 0.85f).coerceIn(0.18f, 0.84f)
                                 val seamX = if (offset < 0f) size.width - 1.dp.toPx() else 1.dp.toPx()
-                                drawLine(
-                                    brush = seamHighlightBrush,
-                                    start = Offset(seamX, cr),
-                                    end = Offset(seamX, size.height - cr),
-                                    strokeWidth = 1.4.dp.toPx(),
-                                    alpha = seamAlpha
-                                )
+                                val shiftY = (sweepCenter - 0.5f) * size.height * 0.55f
+                                withTransform({ translate(left = 0f, top = shiftY) }) {
+                                    drawLine(
+                                        brush = seamHighlightBrush,
+                                        start = Offset(seamX, cr * 0.6f),
+                                        end = Offset(seamX, size.height - cr * 0.6f),
+                                        strokeWidth = 1.6.dp.toPx(),
+                                        alpha = specAlpha.coerceIn(0.18f, 0.86f)
+                                    )
+                                }
                             } else {
                                 val seamY = if (offset < 0f) size.height - 1.dp.toPx() else 1.dp.toPx()
-                                val sweepCenter = VerticalCarouselMath.specularSweepFraction(offset)
                                 val shiftX = (sweepCenter - 0.5f) * size.width * 0.55f
                                 withTransform({ translate(left = shiftX, top = 0f) }) {
                                     drawLine(
