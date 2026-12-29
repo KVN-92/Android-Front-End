@@ -73,6 +73,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -1069,10 +1070,17 @@ private fun CoverFlowDeckCard(
             .joinToString(", ")
     }
 
-    // Outer layer keeps horizontal position, scale, and neutral black elliptical contact shadow beneath every box.
+    // Outer layer keeps continuous float zIndex = -abs(delta), horizontal position, scale, and contact shadow.
     Box(
         modifier = Modifier
-            .zIndex(zIndexValue)
+            .layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                layout(placeable.width, placeable.height) {
+                    val delta = index - currentDeckPosition()
+                    val z = CoverFlowDeckMath.zIndexFor(delta) - (if (delta > 0f) 1e-5f else 0f)
+                    placeable.place(0, 0, zIndex = z)
+                }
+            }
             .size(width = cardWidth, height = cardHeight)
             .graphicsLayer {
                 val delta = index - currentDeckPosition()

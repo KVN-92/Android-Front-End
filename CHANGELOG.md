@@ -7,9 +7,13 @@
 - **Soft Obsidian Mist background:** Added **Soft Obsidian Mist** (`OBSIDIAN_MIST`) as the new calm global default animated background, rendering a slow ambient-breathing radial mist tinted solely with the focused console's single primary accent hue (no extra violet) and mirrored smoothly across both displays in Dual Screen Mode while keeping all existing background styles selectable in **Settings → Appearance**.
 
 ### Changed
+- **Finalized 3D vertical fold carousel & fanned outer queue:** Upgraded `VerticalConsoleCarousel` with tight `2.08x` perspective, emphasized `±68°` neighbor fold easing back toward `±49°` on outer `±2`/`±3` cards, `1.04x → 0.87x` scale pop, dynamic specular highlight sweeping across the thick 3D rounded edges, heavier `0.115f` exponential ease-out settle with stacked `targetPos` D-pad input, and collision-free cumulative bounding-box Y spacing (`halfY(θ)` & `halfZ(θ)` + perspective compensation + `10.dp` Z-safety margin + progressive `7.dp → 26.dp` outer fan gap), plus lightened `0.38f` scrim dimming, a `0.32f` outer opacity floor, and a widened `8% / 92%` vertical fade mask.
 - **Adaptive Single-Screen vertical & Dual-Screen horizontal 3D console carousel (Library & RomM Server):** Unified **Library** and **RomM Server** onto a tactile 60fps 3D console deck that runs as a left-55% vertical `16:10` wheel (`Up`/`Down` D-pad & stick) paired with a right-45% frameless metadata pane in **Single Screen Mode**, and automatically pivots into a full-width horizontal `4:3` concave wraparound 3D arc (`Left`/`Right` D-pad & stick) on Screen 1 paired with a full-screen centered console showcase (logo, metadata, stats, constrained readable synopsis, and Recent Plays) on Screen 2 in **Dual Screen Mode**. Restricted Left Blade touch swipe opening to the far-left bezel (plus the menu button) on horizontal decks so dragging spins the carousel cleanly.
 - **25% larger console wordmarks:** Boosted console logo sizing by **25%** across both Single Screen and Screen 2 console detail showcases.
 - **Animated backgrounds stay behind game art:** Updated `AtmosphericBackdrop` across Primary and Companion displays so animated backgrounds fade out and never draw over active background game artwork.
+
+### Fixed
+- **Zero down-scroll carousel flicker:** Replaced integer-rounded `zIndex` assignment in `VerticalConsoleCarousel` and `ConsoleCoverFlowDeck` with continuous per-frame float `zIndex = -abs(offset)` during layout placement (zero per-frame recomposition) so adjacent cards never tie or pop out of stacking order at `offset = ±0.5`.
 
 
 ## [v0.1.0-alpha.43] - 2026-12-28
