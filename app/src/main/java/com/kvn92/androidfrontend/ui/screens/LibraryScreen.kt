@@ -69,6 +69,7 @@ import coil.request.ImageRequest
 import coil.size.Precision
 import com.kvn92.androidfrontend.core.system.MultiDiscGrouper
 import com.kvn92.androidfrontend.data.model.ConsoleDecksLayoutMath
+import com.kvn92.androidfrontend.data.model.GameItem
 import com.kvn92.androidfrontend.data.model.GamePlayStatus
 import com.kvn92.androidfrontend.data.model.GamesGridLayoutMath
 import com.kvn92.androidfrontend.data.model.LibraryFilterOption
@@ -76,12 +77,12 @@ import com.kvn92.androidfrontend.data.model.LibraryLandingSection
 import com.kvn92.androidfrontend.data.model.SmartCollectionType
 import com.kvn92.androidfrontend.ui.components.AlphabetFastScrollBar
 import com.kvn92.androidfrontend.ui.components.AppShortcutCard
-import com.kvn92.androidfrontend.ui.components.ConsoleCoverFlowDeck
 import com.kvn92.androidfrontend.ui.components.ConsolePlateShapes
 import com.kvn92.androidfrontend.ui.components.GAME_THUMB_TARGET_HEIGHT
 import com.kvn92.androidfrontend.ui.components.GAME_THUMB_TARGET_WIDTH
 import com.kvn92.androidfrontend.ui.components.GameBoxArtCard
 import com.kvn92.androidfrontend.ui.components.KeepListItemVisible
+import com.kvn92.androidfrontend.ui.components.VerticalConsoleCarousel
 import com.kvn92.androidfrontend.ui.components.consoleClickable
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -128,8 +129,10 @@ fun LibraryScreen(
     showFloatingPrompts: Boolean = true,
     isSingleScreenMode: Boolean = false,
     isTouchOnlyMode: Boolean = false,
+    onDeckItemFocus: (Int) -> Unit = {},
     onDeckItemClick: (Int) -> Unit = {},
     onDeckItemLongPress: (Int) -> Unit = {},
+    onRecentGameClick: (GameItem) -> Unit = {},
     onVisualDeckIndexChange: (Int?) -> Unit = {},
     onPrioritizeVisibleCovers: (Collection<String>) -> Unit = {},
     onSelectDetailIndex: (Int) -> Unit = {},
@@ -178,16 +181,17 @@ fun LibraryScreen(
             if (!inDetail) {
                 LibraryLandingContent(
                     uiState = uiState,
-                    activeAccent = activeStyle.primaryAccent,
                     reduceMotion = reduceMotion,
+                    isSingleScreenMode = isSingleScreenMode,
                     visualDeckIndex = visualDeckIndex,
                     onVisualDeckIndexChange = { idx ->
                         visualDeckIndex = idx
                         onVisualDeckIndexChange(idx)
                     },
+                    onDeckItemFocus = onDeckItemFocus,
                     onDeckItemClick = onDeckItemClick,
                     onDeckItemLongPress = onDeckItemLongPress,
-                    onPullDownSearch = onOpenSearch
+                    onRecentGameClick = onRecentGameClick
                 )
             } else {
                 LibraryDetailContent(
@@ -225,19 +229,23 @@ fun LibraryScreen(
 @Composable
 private fun LibraryLandingContent(
     uiState: LibraryUiState,
-    activeAccent: Color,
     reduceMotion: Boolean,
+    isSingleScreenMode: Boolean,
     visualDeckIndex: Int?,
     onVisualDeckIndexChange: (Int?) -> Unit,
+    onDeckItemFocus: (Int) -> Unit,
     onDeckItemClick: (Int) -> Unit,
     onDeckItemLongPress: (Int) -> Unit,
-    onPullDownSearch: () -> Unit
+    onRecentGameClick: (GameItem) -> Unit
 ) {
     val context = LocalContext.current
     val totalDecks = uiState.deckItems.size
     val displayIndex = (visualDeckIndex ?: uiState.focusedIndex)
         .coerceIn(0, (totalDecks - 1).coerceAtLeast(0))
     val activeDeckId = uiState.deckItems.getOrNull(displayIndex)?.id
+    val recentGamesByConsoleId = remember(uiState.continuePlayingGames) {
+        uiState.continuePlayingGames.groupBy { it.consoleId }
+    }
 
     val batterySaver = LocalBatterySaver.current
     // Pre-warm Page 1's lightweight grid thumbnails after resting 450ms on a console folder (paused in Battery Saver).
@@ -267,7 +275,6 @@ private fun LibraryLandingContent(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // 60fps Full-bleed 3D Cover-Flow Console Folder Deck
         if (uiState.deckItems.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
@@ -277,14 +284,19 @@ private fun LibraryLandingContent(
                 )
             }
         } else {
-            ConsoleCoverFlowDeck(
+            VerticalConsoleCarousel(
                 items = uiState.deckItems,
                 focusedIndex = uiState.focusedIndex,
                 reduceMotion = reduceMotion,
+                isSingleScreenMode = isSingleScreenMode,
+                isCloudRomm = false,
+                recentGamesByConsoleId = recentGamesByConsoleId,
+                continuePlayingGames = uiState.continuePlayingGames,
+                onDeckItemFocus = onDeckItemFocus,
                 onDeckItemClick = onDeckItemClick,
                 onDeckItemLongPress = onDeckItemLongPress,
-                onPullDownSearch = onPullDownSearch,
                 onVisualCenterIndexChange = onVisualDeckIndexChange,
+                onRecentGameClick = onRecentGameClick,
                 modifier = Modifier.fillMaxSize()
             )
         }

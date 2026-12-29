@@ -1107,17 +1107,32 @@ class LibraryViewModel(
 
     private fun handleTopLevelInput(state: LibraryUiState, command: ControllerCommand) {
         val count = state.deckItems.size
-        val cols = ConsoleDecksLayoutMath.COLUMNS
         if (count == 0) {
             if (command != ControllerCommand.CONFIRM) haptics.boundaryThud()
             return
         }
         val idx = state.focusedIndex.coerceIn(0, count - 1)
         when (command) {
-            ControllerCommand.MOVE_LEFT -> moveToDeckItem(idx - 1, count)
-            ControllerCommand.MOVE_RIGHT -> moveToDeckItem(idx + 1, count)
-            ControllerCommand.MOVE_UP -> moveToDeckItem(idx - cols, count)
-            ControllerCommand.MOVE_DOWN -> moveToDeckItem(idx + cols, count)
+            ControllerCommand.MOVE_UP -> {
+                if (count == 1) {
+                    haptics.boundaryThud()
+                } else {
+                    moveToDeckItem(
+                        com.kvn92.androidfrontend.ui.components.VerticalCarouselMath.stepIndex(idx, -1, count),
+                        count
+                    )
+                }
+            }
+            ControllerCommand.MOVE_DOWN -> {
+                if (count == 1) {
+                    haptics.boundaryThud()
+                } else {
+                    moveToDeckItem(
+                        com.kvn92.androidfrontend.ui.components.VerticalCarouselMath.stepIndex(idx, +1, count),
+                        count
+                    )
+                }
+            }
             ControllerCommand.CONFIRM -> activateDeckItem(idx)
             else -> Unit
         }
@@ -1157,6 +1172,14 @@ class LibraryViewModel(
         }
         haptics.tick()
         publishCurrentFocus()
+    }
+
+    fun onDeckItemFocused(index: Int) {
+        val count = _uiState.value.deckItems.size
+        if (count == 0) return
+        val wrapped = com.kvn92.androidfrontend.ui.components.VerticalCarouselMath.wrapIndex(index, count)
+        if (_uiState.value.focusedIndex == wrapped && _uiState.value.savedConsoleDeckIndex == wrapped) return
+        moveToDeckItem(wrapped, count)
     }
 
     private fun activateDeckItem(index: Int) {
@@ -1322,8 +1345,12 @@ class LibraryViewModel(
             ControllerCommand.PREV_HUB -> {
                 if (state.isInDetailView) {
                     cycleSort()
-                } else if (state.deckItems.isNotEmpty()) {
-                    val target = (state.focusedIndex - ConsoleDecksLayoutMath.ITEMS_PER_PAGE).coerceAtLeast(0)
+                } else if (state.deckItems.size > 1) {
+                    val target = com.kvn92.androidfrontend.ui.components.VerticalCarouselMath.stepIndex(
+                        currentIndex = state.focusedIndex,
+                        delta = -4,
+                        count = state.deckItems.size
+                    )
                     moveToDeckItem(target, state.deckItems.size)
                 } else {
                     haptics.boundaryThud()
@@ -1332,9 +1359,12 @@ class LibraryViewModel(
             ControllerCommand.NEXT_HUB -> {
                 if (state.isInDetailView) {
                     cycleFilter()
-                } else if (state.deckItems.isNotEmpty()) {
-                    val target = (state.focusedIndex + ConsoleDecksLayoutMath.ITEMS_PER_PAGE)
-                        .coerceAtMost(state.deckItems.lastIndex)
+                } else if (state.deckItems.size > 1) {
+                    val target = com.kvn92.androidfrontend.ui.components.VerticalCarouselMath.stepIndex(
+                        currentIndex = state.focusedIndex,
+                        delta = 4,
+                        count = state.deckItems.size
+                    )
                     moveToDeckItem(target, state.deckItems.size)
                 } else {
                     haptics.boundaryThud()
@@ -3441,7 +3471,9 @@ class LibraryViewModel(
                                     "Every game you have starred across all consoles."
                             },
                             badgeText = item.kind.badgeText,
-                            canLaunch = false
+                            manufacturer = item.kind.subtitle.ifBlank { "Library Folder" },
+                            canLaunch = false,
+                            gameCount = item.gameCount
                         )
                     }
                     is LibraryDeckItem.CustomCollectionFolder -> {
@@ -3449,9 +3481,11 @@ class LibraryViewModel(
                             hub = LauncherHub.LIBRARY,
                             title = item.collection.name,
                             subtitle = "Custom Collection • ${item.gameCount} items",
-                            description = "Press A to open or X to rename/delete this custom folder.",
+                            description = "Curated custom folder grouping your chosen ROMs and Android games in one dedicated shelf.",
                             badgeText = "LIST",
-                            canLaunch = false
+                            manufacturer = "Custom Collection",
+                            canLaunch = false,
+                            gameCount = item.gameCount
                         )
                     }
                     is LibraryDeckItem.ConsoleDeck -> {
@@ -3469,8 +3503,10 @@ class LibraryViewModel(
                             canLaunch = true,
                             launchTargetId = "console:${c.id}",
                             artUrl = c.photoUrl ?: c.logoUrl,
+                            clearLogoUrl = c.logoUrl,
                             emulatorLabel = defaultEmu,
-                            consoleId = c.id
+                            consoleId = c.id,
+                            gameCount = c.gameCount
                         )
                     }
                     null -> null

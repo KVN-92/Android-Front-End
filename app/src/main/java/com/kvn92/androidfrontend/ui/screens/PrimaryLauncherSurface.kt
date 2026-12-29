@@ -236,8 +236,10 @@ class PrimaryShellActions(
 @Immutable
 class PrimaryLibraryActions(
     val onConsoleClick: (Int) -> Unit,
+    val onDeckItemFocus: (Int) -> Unit = {},
     val onDeckItemClick: (Int) -> Unit = {},
     val onDeckItemLongPress: (Int) -> Unit = {},
+    val onRecentGameClick: (GameItem) -> Unit = {},
     val onContinueGameClick: (Int) -> Unit = {},
     val onSurpriseMeClick: () -> Unit = {},
     val onSmartCollectionClick: (SmartCollectionType) -> Unit = {},
@@ -336,6 +338,7 @@ class PrimaryAppsActions(
 class PrimaryRommActions(
     val onSyncClick: () -> Unit = {},
     val onGameClick: (Int) -> Unit = {},
+    val onDeckItemFocus: (Int) -> Unit = {},
     val onDeckItemClick: (Int) -> Unit = {},
     val onBack: () -> Unit = {},
     val onCycleSort: () -> Unit = {},
@@ -926,8 +929,10 @@ fun PrimaryLauncherSurface(
                         LauncherHub.LIBRARY -> LibraryScreen(
                             uiState = libraryUiState,
                             onConsoleClick = libraryActions.onConsoleClick,
+                            onDeckItemFocus = libraryActions.onDeckItemFocus,
                             onDeckItemClick = libraryActions.onDeckItemClick,
                             onDeckItemLongPress = libraryActions.onDeckItemLongPress,
+                            onRecentGameClick = libraryActions.onRecentGameClick,
                             onVisualDeckIndexChange = { visualLibraryDeckIndex = it },
                             onContinueGameClick = libraryActions.onContinueGameClick,
                             onSurpriseMeClick = libraryActions.onSurpriseMeClick,
@@ -978,6 +983,7 @@ fun PrimaryLauncherSurface(
                             uiState = rommUiState,
                             onSyncClick = rommActions.onSyncClick,
                             onGameClick = rommActions.onGameClick,
+                            onDeckItemFocus = rommActions.onDeckItemFocus,
                             onDeckItemClick = rommActions.onDeckItemClick,
                             onVisualDeckIndexChange = { visualRommDeckIndex = it },
                             onBackToConsoles = rommActions.onBack,

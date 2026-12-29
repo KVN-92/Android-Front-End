@@ -911,10 +911,28 @@ class RommViewModel(
         }
         val idx = state.deckFocusedIndex.coerceIn(0, count - 1)
         when (command) {
-            ControllerCommand.MOVE_LEFT,
-            ControllerCommand.RIGHT_STICK_LEFT -> moveToDeckItem(idx - 1, count)
-            ControllerCommand.MOVE_RIGHT,
-            ControllerCommand.RIGHT_STICK_RIGHT -> moveToDeckItem(idx + 1, count)
+            ControllerCommand.MOVE_UP,
+            ControllerCommand.RIGHT_STICK_UP -> {
+                if (count == 1) {
+                    haptics.boundaryThud()
+                } else {
+                    moveToDeckItem(
+                        com.kvn92.androidfrontend.ui.components.VerticalCarouselMath.stepIndex(idx, -1, count),
+                        count
+                    )
+                }
+            }
+            ControllerCommand.MOVE_DOWN,
+            ControllerCommand.RIGHT_STICK_DOWN -> {
+                if (count == 1) {
+                    haptics.boundaryThud()
+                } else {
+                    moveToDeckItem(
+                        com.kvn92.androidfrontend.ui.components.VerticalCarouselMath.stepIndex(idx, +1, count),
+                        count
+                    )
+                }
+            }
             ControllerCommand.CONFIRM -> activateDeckItem(idx)
             else -> Unit
         }
@@ -928,6 +946,14 @@ class RommViewModel(
         _uiState.update { it.copy(deckFocusedIndex = target, focusedIndex = target) }
         haptics.tick()
         publishCurrentFocus()
+    }
+
+    fun onDeckItemFocused(index: Int) {
+        val count = _uiState.value.deckItems.size
+        if (count == 0) return
+        val wrapped = com.kvn92.androidfrontend.ui.components.VerticalCarouselMath.wrapIndex(index, count)
+        if (_uiState.value.deckFocusedIndex == wrapped) return
+        moveToDeckItem(wrapped, count)
     }
 
     private fun activateDeckItem(index: Int) {
@@ -1109,8 +1135,12 @@ class RommViewModel(
             when (command) {
                 ControllerCommand.PREV_HUB,
                 ControllerCommand.TRIGGER_L2 -> {
-                    if (count > 0) {
-                        val target = (state.deckFocusedIndex - ConsoleDecksLayoutMath.ITEMS_PER_PAGE).coerceAtLeast(0)
+                    if (count > 1) {
+                        val target = com.kvn92.androidfrontend.ui.components.VerticalCarouselMath.stepIndex(
+                            currentIndex = state.deckFocusedIndex,
+                            delta = -4,
+                            count = count
+                        )
                         moveToDeckItem(target, count)
                     } else {
                         haptics.boundaryThud()
@@ -1118,9 +1148,12 @@ class RommViewModel(
                 }
                 ControllerCommand.NEXT_HUB,
                 ControllerCommand.TRIGGER_R2 -> {
-                    if (count > 0) {
-                        val target = (state.deckFocusedIndex + ConsoleDecksLayoutMath.ITEMS_PER_PAGE)
-                            .coerceAtMost(count - 1)
+                    if (count > 1) {
+                        val target = com.kvn92.androidfrontend.ui.components.VerticalCarouselMath.stepIndex(
+                            currentIndex = state.deckFocusedIndex,
+                            delta = 4,
+                            count = count
+                        )
                         moveToDeckItem(target, count)
                     } else {
                         haptics.boundaryThud()
@@ -1132,8 +1165,8 @@ class RommViewModel(
                 }
                 ControllerCommand.ACTION_Y -> syncLibrary()
                 ControllerCommand.ACTION_X -> openDownloads()
-                ControllerCommand.RIGHT_STICK_LEFT -> onDirectionOrConfirm(ControllerCommand.MOVE_LEFT)
-                ControllerCommand.RIGHT_STICK_RIGHT -> onDirectionOrConfirm(ControllerCommand.MOVE_RIGHT)
+                ControllerCommand.RIGHT_STICK_UP -> onDirectionOrConfirm(ControllerCommand.MOVE_UP)
+                ControllerCommand.RIGHT_STICK_DOWN -> onDirectionOrConfirm(ControllerCommand.MOVE_DOWN)
                 else -> Unit
             }
             return
@@ -1623,9 +1656,12 @@ class RommViewModel(
                     hub = LauncherHub.ROMM,
                     title = "All Server Games",
                     subtitle = "${deck.gameCount} cloud ROMs • ${state.serverUrl}",
-                    description = "Browse every ROM synced from your RomM server.",
+                    description = "Browse every ROM synced from your self-hosted RomM server across every platform in one unified shelf.",
                     badgeText = "ALL",
-                    canLaunch = false
+                    manufacturer = "RomM Server",
+                    canLaunch = false,
+                    gameCount = deck.gameCount,
+                    isCloudCollection = true
                 )
                 is LibraryDeckItem.ConsoleDeck -> {
                     val c = deck.console
@@ -1640,7 +1676,10 @@ class RommViewModel(
                         canLaunch = true,
                         launchTargetId = "console:${c.id}",
                         artUrl = c.photoUrl,
-                        consoleId = c.id
+                        clearLogoUrl = c.logoUrl,
+                        consoleId = c.id,
+                        gameCount = c.gameCount,
+                        isCloudCollection = true
                     )
                 }
                 else -> FocusedItemPreview(

@@ -83,6 +83,8 @@ import com.kvn92.androidfrontend.data.model.GameItem
 import com.kvn92.androidfrontend.data.model.LauncherHub
 import com.kvn92.androidfrontend.data.model.LibraryDeckItem
 import com.kvn92.androidfrontend.data.remote.impl.UpdateFlowState
+import com.kvn92.androidfrontend.ui.components.ConsoleDetailsCard
+import com.kvn92.androidfrontend.ui.components.ConsoleDetailsCardData
 import com.kvn92.androidfrontend.ui.components.ConsoleHardwareEmblem
 import com.kvn92.androidfrontend.ui.components.ConsolePlateShapes
 import com.kvn92.androidfrontend.ui.components.ConsolePulsingLoader
@@ -93,6 +95,7 @@ import com.kvn92.androidfrontend.ui.theme.CollectorHudMonoFontFamily
 import com.kvn92.androidfrontend.ui.theme.ConsolePlatformPalette
 import com.kvn92.androidfrontend.ui.theme.LauncherColors
 import com.kvn92.androidfrontend.ui.theme.LocalConsoleTheme
+import com.kvn92.androidfrontend.ui.theme.LocalReduceMotion
 import com.kvn92.androidfrontend.viewmodel.AppsUiState
 import com.kvn92.androidfrontend.viewmodel.DownloadsCategory
 import com.kvn92.androidfrontend.viewmodel.DownloadsUiState
@@ -220,40 +223,29 @@ private fun CompanionLibraryExpansion(
         libraryState.selectedSmartCollection != null ||
         libraryState.selectedCustomCollection != null
     if (!inDetail) {
-        val deckItem = libraryState.deckItems.getOrNull(libraryState.savedConsoleDeckIndex)
-            ?: libraryState.deckItems.getOrNull(libraryState.focusedIndex)
-        val consoleId = when (deckItem) {
-            is LibraryDeckItem.ConsoleDeck -> deckItem.console.id
-            else -> preview?.consoleId
-        }
-        val title = when (deckItem) {
-            is LibraryDeckItem.ConsoleDeck -> deckItem.console.name
-            is LibraryDeckItem.BuiltInFolder -> deckItem.kind.title
-            is LibraryDeckItem.CustomCollectionFolder -> deckItem.collection.name
-            else -> preview?.title ?: "Library"
-        }
-        val subtitle = when (deckItem) {
-            is LibraryDeckItem.ConsoleDeck -> {
-                val count = deckItem.console.gameCount
-                val mfr = deckItem.console.manufacturer.takeIf { it.isNotBlank() }
-                listOfNotNull(mfr, "$count ${if (count == 1) "Game" else "Games"}").joinToString(" • ")
+        val deckItem = libraryState.deckItems.getOrNull(libraryState.focusedIndex)
+            ?: libraryState.deckItems.getOrNull(libraryState.savedConsoleDeckIndex)
+        val detailsData = remember(deckItem, preview, accent) {
+            if (deckItem != null) {
+                ConsoleDetailsCardData.fromDeckItem(deckItem, isCloudCollection = false)
+            } else {
+                ConsoleDetailsCardData.fromFocusedPreview(
+                    preview = preview,
+                    fallbackTitle = "Library",
+                    fallbackAccent = accent,
+                    isCloudCollection = false
+                )
             }
-            is LibraryDeckItem.BuiltInFolder -> "${deckItem.gameCount} Games"
-            is LibraryDeckItem.CustomCollectionFolder -> "${deckItem.gameCount} Items"
-            else -> preview?.subtitle.orEmpty()
         }
+        val consoleId = detailsData.consoleId
         val recents = if (consoleId != null) {
             recentGamesByConsoleId[consoleId].orEmpty()
         } else {
             libraryState.continuePlayingGames.take(6)
         }
         CompanionCoverFlowExpansion(
-            consoleId = consoleId,
-            title = title,
-            subtitle = subtitle,
-            description = preview?.description.orEmpty(),
+            data = detailsData,
             recentGames = recents,
-            accent = accent,
             onLaunchRecentGame = onLaunchRecentGame
         )
         return
@@ -304,24 +296,22 @@ private fun CompanionRommExpansion(
 ) {
     if (!rommState.isInDetailView) {
         val deckItem = rommState.deckItems.getOrNull(rommState.deckFocusedIndex)
-        val consoleId = (deckItem as? LibraryDeckItem.ConsoleDeck)?.console?.id ?: preview?.consoleId
-        val title = when (deckItem) {
-            is LibraryDeckItem.ConsoleDeck -> deckItem.console.name
-            is LibraryDeckItem.BuiltInFolder -> deckItem.kind.title
-            else -> preview?.title ?: "RomM Cloud Library"
-        }
-        val subtitle = when (deckItem) {
-            is LibraryDeckItem.ConsoleDeck -> "${deckItem.console.gameCount} Cloud ROMs"
-            else -> preview?.subtitle ?: "${rommState.totalCloudCount} Cloud ROMs"
+        val detailsData = remember(deckItem, preview, accent, rommState.totalCloudCount) {
+            if (deckItem != null) {
+                ConsoleDetailsCardData.fromDeckItem(deckItem, isCloudCollection = true)
+            } else {
+                ConsoleDetailsCardData.fromFocusedPreview(
+                    preview = preview?.copy(gameCount = preview.gameCount ?: rommState.totalCloudCount),
+                    fallbackTitle = "RomM Cloud Library",
+                    fallbackAccent = accent,
+                    isCloudCollection = true
+                )
+            }
         }
         CompanionCoverFlowExpansion(
-            consoleId = consoleId,
-            title = title,
-            subtitle = subtitle,
-            description = preview?.description.orEmpty().ifBlank { "Browse server platforms and queue ROMs directly to storage." },
+            data = detailsData,
             recentGames = emptyList(),
-            accent = accent,
-            onLaunchRecentGame = {}
+            onLaunchRecentGame = null
         )
         return
     }
@@ -348,161 +338,26 @@ private fun CompanionRommExpansion(
 
 @Composable
 private fun CompanionCoverFlowExpansion(
-    consoleId: String?,
-    title: String,
-    subtitle: String,
-    description: String,
+    data: ConsoleDetailsCardData,
     recentGames: List<GameItem>,
-    accent: Color,
-    onLaunchRecentGame: (GameItem) -> Unit
+    onLaunchRecentGame: ((GameItem) -> Unit)?
 ) {
-    val theme = LocalConsoleTheme.current
-    Column(
+    val reduceMotion = LocalReduceMotion.current
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .padding(start = 20.dp, end = 20.dp, top = 40.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .padding(horizontal = 24.dp, vertical = 20.dp)
+            .testTag("companion_console_details_showcase"),
+        contentAlignment = Alignment.Center
     ) {
-        Row(
+        ConsoleDetailsCard(
+            data = data,
+            reduceMotion = reduceMotion,
+            recentGames = recentGames,
+            onLaunchRecentGame = onLaunchRecentGame,
             modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(theme.glassSurfaceStrong.copy(alpha = 0.72f))
-                .border(1.dp, accent.copy(alpha = 0.36f), RoundedCornerShape(16.dp))
-                .padding(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(72.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(accent.copy(alpha = 0.14f))
-                    .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(14.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                if (!consoleId.isNullOrBlank()) {
-                    ConsoleHardwareEmblem(
-                        consoleId = consoleId,
-                        primaryAccent = accent,
-                        modifier = Modifier.size(50.dp)
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Rounded.Apps,
-                        contentDescription = title,
-                        tint = accent,
-                        modifier = Modifier.size(34.dp)
-                    )
-                }
-            }
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.headlineSmall.copy(
-                        fontFamily = CollectorDisplayFontFamily,
-                        fontWeight = FontWeight.ExtraBold
-                    ),
-                    color = LauncherColors.TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (subtitle.isNotBlank()) {
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontFamily = CollectorHudMonoFontFamily,
-                            fontWeight = FontWeight.SemiBold
-                        ),
-                        color = accent,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                if (description.isNotBlank()) {
-                    Text(
-                        text = description,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = LauncherColors.TextSecondary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
-
-        if (recentGames.isNotEmpty()) {
-            Text(
-                text = "RECENT PLAYS • TAP TO LAUNCH",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontFamily = CollectorHudMonoFontFamily,
-                    letterSpacing = 1.sp,
-                    fontWeight = FontWeight.Bold
-                ),
-                color = LauncherColors.TextMuted
-            )
-            LazyRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .testTag("companion_coverflow_recent_shelf"),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                items(recentGames, key = { it.id }) { game ->
-                    Column(
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .width(106.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(theme.glassSurface.copy(alpha = 0.78f))
-                            .border(1.dp, theme.glassBorder, RoundedCornerShape(12.dp))
-                            .consoleClickable { onLaunchRecentGame(game) }
-                            .padding(8.dp)
-                            .testTag("companion_recent_play_${game.id}"),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(0.75f)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(LauncherColors.BackgroundElevated),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            val art = game.boxArtUrl ?: game.heroArtUrl
-                            if (!art.isNullOrBlank()) {
-                                AsyncImage(
-                                    model = art,
-                                    contentDescription = game.displayTitle,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            } else {
-                                ConsoleHardwareEmblem(
-                                    consoleId = game.consoleId,
-                                    primaryAccent = accent,
-                                    modifier = Modifier.size(34.dp)
-                                )
-                            }
-                        }
-                        Text(
-                            text = game.displayTitle,
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = LauncherColors.TextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-        } else {
-            Spacer(Modifier.weight(1f))
-        }
+                .fillMaxSize()
+        )
     }
 }
 

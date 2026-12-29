@@ -157,8 +157,10 @@ fun BoundPrimarySurface(
     val libraryActions = remember(container) {
         PrimaryLibraryActions(
             onConsoleClick = container.libraryViewModel::onConsoleTapped,
+            onDeckItemFocus = container.libraryViewModel::onDeckItemFocused,
             onDeckItemClick = container.libraryViewModel::onDeckItemTapped,
             onDeckItemLongPress = container.libraryViewModel::onDeckItemLongPress,
+            onRecentGameClick = container.libraryViewModel::launchGameFromMenu,
             onContinueGameClick = container.libraryViewModel::onContinueGameTapped,
             onSurpriseMeClick = container.libraryViewModel::surpriseMe,
             onSmartCollectionClick = container.libraryViewModel::onSmartCollectionTapped,
@@ -260,6 +262,7 @@ fun BoundPrimarySurface(
         PrimaryRommActions(
             onSyncClick = container.rommViewModel::syncLibrary,
             onGameClick = container.rommViewModel::onGameTapped,
+            onDeckItemFocus = container.rommViewModel::onDeckItemFocused,
             onDeckItemClick = container.rommViewModel::onDeckItemTapped,
             onBack = container.rommViewModel::closeDetailView,
             onCycleSort = container.rommViewModel::cycleSort,

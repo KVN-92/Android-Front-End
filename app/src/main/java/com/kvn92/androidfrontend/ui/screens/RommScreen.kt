@@ -70,7 +70,6 @@ import com.kvn92.androidfrontend.data.model.LauncherHub
 import com.kvn92.androidfrontend.data.model.LibraryDeckItem
 import com.kvn92.androidfrontend.data.model.RommAuthMode
 import com.kvn92.androidfrontend.ui.components.AlphabetFastScrollBar
-import com.kvn92.androidfrontend.ui.components.ConsoleCoverFlowDeck
 import com.kvn92.androidfrontend.ui.components.ConsolePlateShapes
 import com.kvn92.androidfrontend.ui.components.ConsolePulsingLoader
 import com.kvn92.androidfrontend.ui.components.ConsoleSegmentedBar
@@ -80,6 +79,7 @@ import com.kvn92.androidfrontend.ui.components.GAME_THUMB_TARGET_HEIGHT
 import com.kvn92.androidfrontend.ui.components.GAME_THUMB_TARGET_WIDTH
 import com.kvn92.androidfrontend.ui.components.GameBoxArtCard
 import com.kvn92.androidfrontend.ui.components.StylizedPageTitle
+import com.kvn92.androidfrontend.ui.components.VerticalConsoleCarousel
 import com.kvn92.androidfrontend.ui.components.consoleClickable
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -105,6 +105,7 @@ fun RommScreen(
     uiState: RommUiState,
     onSyncClick: () -> Unit,
     onGameClick: (Int) -> Unit,
+    onDeckItemFocus: (Int) -> Unit = {},
     onDeckItemClick: (Int) -> Unit = {},
     onVisualDeckIndexChange: (Int?) -> Unit = {},
     onBackToConsoles: () -> Unit = {},
@@ -196,15 +197,15 @@ fun RommScreen(
                     uiState = uiState,
                     activeAccent = activeStyle.primaryAccent,
                     reduceMotion = reduceMotion,
+                    isSingleScreenMode = isSingleScreenMode,
                     visualDeckIndex = visualDeckIndex,
                     onVisualDeckIndexChange = { idx ->
                         visualDeckIndex = idx
                         onVisualDeckIndexChange(idx)
                     },
+                    onDeckItemFocus = onDeckItemFocus,
                     onDeckItemClick = onDeckItemClick,
-                    onPullDownSearch = onOpenSearch,
-                    onSyncClick = onSyncClick,
-                    onOpenDownloads = onOpenDownloads
+                    onSyncClick = onSyncClick
                 )
             } else {
                 RommDetailContent(
@@ -242,15 +243,14 @@ private fun RommLandingContent(
     uiState: RommUiState,
     activeAccent: Color,
     reduceMotion: Boolean,
+    isSingleScreenMode: Boolean,
     visualDeckIndex: Int?,
     onVisualDeckIndexChange: (Int?) -> Unit,
+    onDeckItemFocus: (Int) -> Unit,
     onDeckItemClick: (Int) -> Unit,
-    onPullDownSearch: () -> Unit,
-    onSyncClick: () -> Unit,
-    onOpenDownloads: () -> Unit
+    onSyncClick: () -> Unit
 ) {
     val context = LocalContext.current
-    val theme = LocalConsoleTheme.current
     val totalDecks = uiState.deckItems.size
     val displayIndex = (visualDeckIndex ?: uiState.deckFocusedIndex)
         .coerceIn(0, (totalDecks - 1).coerceAtLeast(0))
@@ -323,12 +323,14 @@ private fun RommLandingContent(
                 }
             }
         } else {
-            ConsoleCoverFlowDeck(
+            VerticalConsoleCarousel(
                 items = uiState.deckItems,
                 focusedIndex = uiState.deckFocusedIndex,
                 reduceMotion = reduceMotion,
+                isSingleScreenMode = isSingleScreenMode,
+                isCloudRomm = true,
+                onDeckItemFocus = onDeckItemFocus,
                 onDeckItemClick = onDeckItemClick,
-                onPullDownSearch = onPullDownSearch,
                 onVisualCenterIndexChange = onVisualDeckIndexChange,
                 modifier = Modifier.fillMaxSize()
             )

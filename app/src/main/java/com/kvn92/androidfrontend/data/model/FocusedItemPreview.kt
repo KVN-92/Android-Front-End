@@ -40,5 +40,7 @@ data class FocusedItemPreview(
     val settingsCategory: String? = null,
     val settingsValue: String? = null,
     val settingsControlHint: String? = null,
-    val settingsCanStep: Boolean = false
+    val settingsCanStep: Boolean = false,
+    val gameCount: Int? = null,
+    val isCloudCollection: Boolean = false
 )
