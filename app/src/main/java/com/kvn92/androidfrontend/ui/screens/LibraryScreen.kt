@@ -74,6 +74,7 @@ import com.kvn92.androidfrontend.data.model.GamePlayStatus
 import com.kvn92.androidfrontend.data.model.GamesGridLayoutMath
 import com.kvn92.androidfrontend.data.model.LibraryFilterOption
 import com.kvn92.androidfrontend.data.model.LibraryLandingSection
+import com.kvn92.androidfrontend.data.model.LibrarySortOption
 import com.kvn92.androidfrontend.data.model.SmartCollectionType
 import com.kvn92.androidfrontend.ui.components.AlphabetFastScrollBar
 import com.kvn92.androidfrontend.ui.components.AppShortcutCard
@@ -89,6 +90,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.windowInsetsPadding
+import com.kvn92.androidfrontend.ui.components.SingleScreenListLogic
 import com.kvn92.androidfrontend.ui.components.SingleScreenSplitGameList
 import com.kvn92.androidfrontend.ui.components.TouchOnlyDetailTopBarOverlay
 import com.kvn92.androidfrontend.ui.theme.CollectorHudMonoFontFamily
@@ -159,13 +161,25 @@ fun LibraryScreen(
                 if (reduceMotion) {
                     EnterTransition.None togetherWith ExitTransition.None
                 } else if (!initialState && targetState) {
-                    // Folder Depth Zoom IN (stepping forward into a Console Deck / Collection)
-                    (fadeIn(tween(190)) + scaleIn(tween(200, easing = FastOutSlowInEasing), initialScale = 0.94f))
-                        .togetherWith(fadeOut(tween(130)) + scaleOut(tween(160), targetScale = 1.05f))
+                    // Choreographed Folder Depth Zoom + Right Wheel Fan IN
+                    (fadeIn(tween(200)) +
+                        scaleIn(tween(220, easing = FastOutSlowInEasing), initialScale = 0.94f) +
+                        slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { if (isSingleScreenMode) it / 14 else 0 })
+                        .togetherWith(
+                            fadeOut(tween(135)) +
+                                scaleOut(tween(170), targetScale = 1.05f) +
+                                slideOutHorizontally(tween(170)) { if (isSingleScreenMode) -it / 18 else 0 }
+                        )
                 } else {
-                    // Folder Depth Zoom OUT (stepping back out to the shelf)
-                    (fadeIn(tween(170)) + scaleIn(tween(180, easing = FastOutSlowInEasing), initialScale = 1.05f))
-                        .togetherWith(fadeOut(tween(120)) + scaleOut(tween(150), targetScale = 0.94f))
+                    // Choreographed Folder Depth Zoom OUT back to Console Shelf
+                    (fadeIn(tween(180)) +
+                        scaleIn(tween(200, easing = FastOutSlowInEasing), initialScale = 1.05f) +
+                        slideInHorizontally(tween(200, easing = FastOutSlowInEasing)) { if (isSingleScreenMode) -it / 18 else 0 })
+                        .togetherWith(
+                            fadeOut(tween(130)) +
+                                scaleOut(tween(160), targetScale = 0.94f) +
+                                slideOutHorizontally(tween(160)) { if (isSingleScreenMode) it / 14 else 0 }
+                        )
                 }
             },
             modifier = modifier
@@ -174,7 +188,11 @@ fun LibraryScreen(
                     start = if (uiState.isInDetailView) 10.dp else 0.dp,
                     end = if (uiState.isInDetailView) 10.dp else 0.dp,
                     top = if (uiState.isInDetailView) 6.dp else 0.dp,
-                    bottom = if (uiState.isInDetailView) 6.dp else 0.dp
+                    bottom = when {
+                        uiState.isInDetailView -> 4.dp
+                        isSingleScreenMode && !isTouchOnlyMode && showFloatingPrompts -> 46.dp
+                        else -> 0.dp
+                    }
                 ),
             label = "libraryFolderDepthZoom"
         ) { inDetail ->
@@ -533,6 +551,20 @@ private fun LibraryDetailContent(
                 ?: "Library"
             val headerSub = "$totalItems ${if (totalItems == 1) "item" else "items"} • ${uiState.sortOption.label} • ${uiState.filterOption.label}"
 
+            val isDefaultSort = uiState.sortOption == LibrarySortOption.TITLE_ASC
+            val isDefaultFilter = uiState.filterOption == LibraryFilterOption.ALL
+            val sortFilterChipLabel = remember(uiState.sortOption, uiState.filterOption) {
+                if (SingleScreenListLogic.shouldShowSortFilterChip(isDefaultSort, isDefaultFilter)) {
+                    when {
+                        !isDefaultSort && !isDefaultFilter -> "${uiState.sortOption.label} • ${uiState.filterOption.label}"
+                        !isDefaultSort -> "Sort: ${uiState.sortOption.label}"
+                        else -> "Filter: ${uiState.filterOption.label}"
+                    }
+                } else {
+                    null
+                }
+            }
+
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -546,6 +578,11 @@ private fun LibraryDetailContent(
                     accentColor = activeAccent,
                     isTouchOnlyMode = isTouchOnlyMode,
                     isRommMode = false,
+                    isMultiConsoleFolder = selectedConsole == null,
+                    sortFilterChipLabel = sortFilterChipLabel,
+                    onSortFilterChipClick = {
+                        if (!isDefaultFilter) onCycleFilter() else onCycleSort()
+                    },
                     isBatchMode = uiState.isBatchMode,
                     selectedBatchGameIds = uiState.selectedBatchGameIds,
                     runningGameIds = uiState.runningGameIds,
@@ -560,7 +597,7 @@ private fun LibraryDetailContent(
                     onLeftPaneTap = wakeTopBar,
                     onPrioritizeVisibleCovers = onPrioritizeVisibleCovers,
                     topContentPaddingDp = if (isTouchOnlyMode && topBarVisible) 58 else 8,
-                    bottomContentPaddingDp = if (!isTouchOnlyMode && showFloatingPrompts) 44 else 14,
+                    bottomContentPaddingDp = if (!isTouchOnlyMode && showFloatingPrompts) 52 else 10,
                     modifier = Modifier.fillMaxSize()
                 )
 

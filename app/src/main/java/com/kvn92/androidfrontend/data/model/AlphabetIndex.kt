@@ -14,15 +14,16 @@ data class AlphabetBarState(
     val activeBucket: Char = 'A',
     val availableBuckets: Set<Char> = emptySet(),
     val firstIndexByBucket: Map<Char, Int> = emptyMap(),
+    val countByBucket: Map<Char, Int> = emptyMap(),
     val scrollProgress: Float = 0f,
     val viewportFraction: Float = 1f,
     val jumpPulseToken: Int = 0
 )
 
 /**
- * Pure-Kotlin alphabet bucketing and sorting helpers (zero Android imports).
- * Ignores leading "The " (case-insensitive) when sorting and bucketing,
- * grouping non-alphabetic titles under `#`.
+ * Pure-Kotlin alphabet bucketing, fish-eye wave magnification, and sorting helpers
+ * (zero Android imports). Ignores leading "The " (case-insensitive) when sorting
+ * and bucketing, grouping non-alphabetic titles under `#`.
  */
 object AlphabetIndex {
     val ALL_BUCKETS: List<Char> = listOf('#') + ('A'..'Z').toList()
@@ -55,6 +56,42 @@ object AlphabetIndex {
         }
     }
 
+    /**
+     * Continuous fish-eye magnification scale for a rail letter at [bucketDistance]
+     * slots from the active letter while the alphabet rail is focused or touch-scrubbed.
+     */
+    fun fishEyeScale(bucketDistance: Float, isHighlighted: Boolean): Float {
+        if (!isHighlighted) return 1.0f
+        val d = abs(bucketDistance)
+        return when {
+            d >= 2.6f -> 1.0f
+            d <= 1.0f -> 1.36f - 0.18f * d
+            d <= 2.0f -> 1.18f - 0.12f * (d - 1.0f)
+            else -> 1.06f - 0.06f * ((d - 2.0f) / 0.6f)
+        }
+    }
+
+    fun fishEyeScale(bucketDistance: Int, isHighlighted: Boolean): Float =
+        fishEyeScale(bucketDistance.toFloat(), isHighlighted)
+
+    /**
+     * Leftward proud shift (negative dp) creating a tactile wave bump toward the list
+     * around the active letter while the alphabet rail is focused or touch-scrubbed.
+     */
+    fun fishEyeShiftDp(bucketDistance: Float, isHighlighted: Boolean): Float {
+        if (!isHighlighted) return 0f
+        val d = abs(bucketDistance)
+        return when {
+            d >= 2.5f -> 0f
+            d <= 1.0f -> -3.5f + 1.7f * d
+            d <= 2.0f -> -1.8f + 1.2f * (d - 1.0f)
+            else -> -0.6f + 0.6f * ((d - 2.0f) / 0.5f)
+        }
+    }
+
+    fun fishEyeShiftDp(bucketDistance: Int, isHighlighted: Boolean): Float =
+        fishEyeShiftDp(bucketDistance.toFloat(), isHighlighted)
+
     fun buildState(
         titles: List<String>,
         focusedIndex: Int,
@@ -67,15 +104,14 @@ object AlphabetIndex {
             return AlphabetBarState(visible = false)
         }
 
-        val firstIndexByBucket = if (isAlphabeticalSort) {
-            LinkedHashMap<Char, Int>().apply {
-                for (i in titles.indices) {
-                    val bucket = bucketForTitle(titles[i])
-                    putIfAbsent(bucket, i)
-                }
+        val firstIndexByBucket = LinkedHashMap<Char, Int>()
+        val countByBucket = LinkedHashMap<Char, Int>()
+        if (isAlphabeticalSort) {
+            for (i in titles.indices) {
+                val bucket = bucketForTitle(titles[i])
+                firstIndexByBucket.putIfAbsent(bucket, i)
+                countByBucket[bucket] = (countByBucket[bucket] ?: 0) + 1
             }
-        } else {
-            emptyMap()
         }
 
         val safeFocus = focusedIndex.coerceIn(0, titles.lastIndex)
@@ -98,6 +134,7 @@ object AlphabetIndex {
             activeBucket = activeBucket,
             availableBuckets = firstIndexByBucket.keys,
             firstIndexByBucket = firstIndexByBucket,
+            countByBucket = countByBucket,
             scrollProgress = scrollProgress,
             viewportFraction = viewportFraction,
             jumpPulseToken = jumpPulseToken

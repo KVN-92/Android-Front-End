@@ -68,6 +68,7 @@ import com.kvn92.androidfrontend.data.model.DownloadQueueItem
 import com.kvn92.androidfrontend.data.model.GamesGridLayoutMath
 import com.kvn92.androidfrontend.data.model.LauncherHub
 import com.kvn92.androidfrontend.data.model.LibraryDeckItem
+import com.kvn92.androidfrontend.data.model.LibrarySortOption
 import com.kvn92.androidfrontend.data.model.RommAuthMode
 import com.kvn92.androidfrontend.ui.components.AlphabetFastScrollBar
 import com.kvn92.androidfrontend.ui.components.ConsolePlateShapes
@@ -86,6 +87,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.windowInsetsPadding
+import com.kvn92.androidfrontend.ui.components.SingleScreenListLogic
 import com.kvn92.androidfrontend.ui.components.SingleScreenSplitGameList
 import com.kvn92.androidfrontend.ui.components.TouchOnlyDetailTopBarOverlay
 import com.kvn92.androidfrontend.ui.theme.CollectorHudMonoFontFamily
@@ -175,11 +177,23 @@ fun RommScreen(
                 if (reduceMotion) {
                     EnterTransition.None togetherWith ExitTransition.None
                 } else if (!initialState && targetState) {
-                    (fadeIn(tween(190)) + scaleIn(tween(200, easing = FastOutSlowInEasing), initialScale = 0.94f))
-                        .togetherWith(fadeOut(tween(130)) + scaleOut(tween(160), targetScale = 1.05f))
+                    (fadeIn(tween(200)) +
+                        scaleIn(tween(220, easing = FastOutSlowInEasing), initialScale = 0.94f) +
+                        slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { if (isSingleScreenMode) it / 14 else 0 })
+                        .togetherWith(
+                            fadeOut(tween(135)) +
+                                scaleOut(tween(170), targetScale = 1.05f) +
+                                slideOutHorizontally(tween(170)) { if (isSingleScreenMode) -it / 18 else 0 }
+                        )
                 } else {
-                    (fadeIn(tween(170)) + scaleIn(tween(180, easing = FastOutSlowInEasing), initialScale = 1.05f))
-                        .togetherWith(fadeOut(tween(120)) + scaleOut(tween(150), targetScale = 0.94f))
+                    (fadeIn(tween(180)) +
+                        scaleIn(tween(200, easing = FastOutSlowInEasing), initialScale = 1.05f) +
+                        slideInHorizontally(tween(200, easing = FastOutSlowInEasing)) { if (isSingleScreenMode) -it / 18 else 0 })
+                        .togetherWith(
+                            fadeOut(tween(130)) +
+                                scaleOut(tween(160), targetScale = 0.94f) +
+                                slideOutHorizontally(tween(160)) { if (isSingleScreenMode) it / 14 else 0 }
+                        )
                 }
             },
             modifier = modifier
@@ -188,7 +202,11 @@ fun RommScreen(
                     start = if (uiState.isInDetailView) 10.dp else 0.dp,
                     end = if (uiState.isInDetailView) 10.dp else 0.dp,
                     top = if (uiState.isInDetailView) 6.dp else 0.dp,
-                    bottom = if (uiState.isInDetailView) 6.dp else 0.dp
+                    bottom = when {
+                        uiState.isInDetailView -> 4.dp
+                        isSingleScreenMode && !isTouchOnlyMode && showFloatingPrompts -> 46.dp
+                        else -> 0.dp
+                    }
                 ),
             label = "rommFolderDepthZoom"
         ) { inDetail ->
@@ -584,6 +602,20 @@ private fun RommDetailContent(
             val headerTitle = selectedConsole?.name ?: "All RomM Games"
             val headerSub = "$totalGames ${if (totalGames == 1) "ROM" else "ROMs"} • ${uiState.sortOption.label} • ${uiState.installFilter.label}"
 
+            val isDefaultSort = uiState.sortOption == LibrarySortOption.TITLE_ASC
+            val isDefaultFilter = uiState.installFilter == RommInstallFilter.ALL
+            val sortFilterChipLabel = remember(uiState.sortOption, uiState.installFilter) {
+                if (SingleScreenListLogic.shouldShowSortFilterChip(isDefaultSort, isDefaultFilter)) {
+                    when {
+                        !isDefaultSort && !isDefaultFilter -> "${uiState.sortOption.label} • ${uiState.installFilter.label}"
+                        !isDefaultSort -> "Sort: ${uiState.sortOption.label}"
+                        else -> "Filter: ${uiState.installFilter.label}"
+                    }
+                } else {
+                    null
+                }
+            }
+
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -596,6 +628,11 @@ private fun RommDetailContent(
                     accentColor = activeAccent,
                     isTouchOnlyMode = isTouchOnlyMode,
                     isRommMode = true,
+                    isMultiConsoleFolder = selectedConsole == null,
+                    sortFilterChipLabel = sortFilterChipLabel,
+                    onSortFilterChipClick = {
+                        if (!isDefaultFilter) onCycleFilter() else onCycleSort()
+                    },
                     isBatchMode = uiState.isBatchMode,
                     selectedBatchGameIds = uiState.selectedGameIds,
                     rommInstalledIds = uiState.locallyInstalledGameIds,
@@ -610,7 +647,7 @@ private fun RommDetailContent(
                     onLeftPaneTap = wakeTopBar,
                     onPrioritizeVisibleCovers = onPrioritizeVisibleCovers,
                     topContentPaddingDp = if (isTouchOnlyMode && topBarVisible) 58 else 8,
-                    bottomContentPaddingDp = if (!isTouchOnlyMode && showFloatingPrompts) 44 else 14,
+                    bottomContentPaddingDp = if (!isTouchOnlyMode && showFloatingPrompts) 52 else 10,
                     modifier = Modifier.fillMaxSize()
                 )
 

@@ -162,9 +162,9 @@ data class ConsoleDetailsCardData(
                     gameCount = console.gameCount.coerceAtLeast(0),
                     isCloudCollection = isCloudCollection,
                     synopsis = resolvedBio ?: if (isCloudCollection) {
-                        "Browse cloud ROMs synced from your RomM server across curated hardware shelves. Streamline downloads directly to local storage with per-platform artwork and metadata. Launch installed favorites immediately through your preferred emulators."
+                        "Cloud ROM shelf synced from your self-hosted RomM server. Download games directly to local storage with per-platform artwork and metadata. Launch installed favorites immediately through your preferred emulators."
                     } else {
-                        "Classic gaming platform ready to browse and launch from your local library. Pair scraped box art, clear logos, and release metadata with tailored emulator profiles. Jump straight into any title with responsive controller navigation."
+                        "Dedicated gaming shelf ready to browse and launch from your local library. Pair scraped box art, clear logos, and release metadata with tailored emulator profiles. Jump straight into any classic with responsive controller navigation."
                     },
                     consoleId = console.id,
                     folderArtKey = null,
@@ -176,14 +176,14 @@ data class ConsoleDetailsCardData(
                 val style = ConsolePlatformPalette.forConsoleId(item.kind.paletteKey)
                 val synopsis = when (item.kind) {
                     BuiltInLibraryFolderKind.ALL -> if (isCloudCollection) {
-                        "Every cloud ROM synced from your self-hosted RomM server gathered into one unified shelf. Filter, search, or scrub alphabetically across your entire multi-platform archive. Queue downloads to local storage or launch already-installed titles in a single press."
+                        "Every cloud ROM synced from your RomM server gathered onto one unified shelf. Filter, search, or scrub alphabetically across your entire multi-platform archive. Queue local downloads or launch installed titles in a single press."
                     } else {
-                        "Every visible ROM and native game across your entire collection gathered into one unified shelf. Scrub alphabetically, filter by genre or play status, and preview high-resolution box art at a glance. Built for effortless discovery across decades of hardware."
+                        "Every visible ROM across your entire collection gathered onto one unified shelf. Scrub alphabetically, filter by genre or play status, and preview uncropped box art at a glance. Built for effortless discovery across decades of gaming hardware."
                     }
                     BuiltInLibraryFolderKind.RECENT ->
-                        "Your latest gaming sessions across every console, automatically ordered from newest to oldest. Pick up an ongoing RPG, arcade run, or handheld campaign right where you left off. Tracks total playtime and last-launched activity automatically."
+                        "Your latest gaming sessions across every console, ordered automatically from newest to oldest. Jump straight back into an ongoing RPG, arcade run, or handheld campaign where you left off. Tracks total playtime and recent launch activity automatically."
                     BuiltInLibraryFolderKind.FAVOURITES ->
-                        "A hand-picked showcase of every title you have starred across all consoles and platforms. Keep timeless all-time classics, daily arcade staples, and comfort replays within instant reach. Curated by you for zero-friction launch sessions."
+                        "A hand-picked showcase of every game you have starred across all consoles. Keep all-time classics, daily arcade staples, and comfort replays within instant reach. Curated by you for zero-friction launch sessions."
                 }
                 ConsoleDetailsCardData(
                     id = item.id,
@@ -212,7 +212,7 @@ data class ConsoleDetailsCardData(
                     releaseYear = null,
                     gameCount = item.gameCount.coerceAtLeast(0),
                     isCloudCollection = false,
-                    synopsis = "Curated custom folder grouping your chosen ROMs and Android games in one dedicated shelf.",
+                    synopsis = "Custom curated folder grouping your chosen ROMs and Android games onto one dedicated shelf. Mix classics across eras, genres, or franchises however you like. Ready to browse and launch in a single press.",
                     consoleId = null,
                     folderArtKey = "folder_collection",
                     logoUrl = null,
@@ -482,18 +482,25 @@ fun ConsoleDetailsCard(
                                 .background(accentDividerBrush)
                         )
 
-                        Text(
-                            text = active.synopsis,
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                fontSize = if (isCompactHeight) 12.5.sp else 13.5.sp,
-                                lineHeight = if (isCompactHeight) 18.sp else 20.sp
-                            ),
-                            color = LauncherColors.TextSecondary.copy(alpha = 0.92f),
-                            textAlign = TextAlign.Center,
+                        Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("console_details_synopsis")
-                        )
+                                .widthIn(max = 420.dp)
+                                .fillMaxWidth(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = active.synopsis,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontSize = if (isCompactHeight) 12.5.sp else 13.5.sp,
+                                    lineHeight = if (isCompactHeight) 18.sp else 20.sp
+                                ),
+                                color = LauncherColors.TextSecondary.copy(alpha = 0.92f),
+                                textAlign = TextAlign.Start,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("console_details_synopsis")
+                            )
+                        }
                     }
                 }
             } else {
@@ -577,18 +584,25 @@ fun ConsoleDetailsCard(
                                     .background(accentDividerBrush)
                             )
 
-                            Text(
-                                text = active.synopsis,
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontSize = if (isCompactHeight) 13.sp else 14.sp,
-                                    lineHeight = if (isCompactHeight) 19.sp else 21.sp
-                                ),
-                                color = LauncherColors.TextSecondary.copy(alpha = 0.93f),
-                                textAlign = TextAlign.Center,
+                            Box(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("console_details_synopsis")
-                            )
+                                    .widthIn(max = 470.dp)
+                                    .fillMaxWidth(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = active.synopsis,
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontSize = if (isCompactHeight) 13.sp else 14.sp,
+                                        lineHeight = if (isCompactHeight) 19.sp else 21.sp
+                                    ),
+                                    color = LauncherColors.TextSecondary.copy(alpha = 0.93f),
+                                    textAlign = TextAlign.Start,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("console_details_synopsis")
+                                )
+                            }
                         }
                     }
 

@@ -622,6 +622,10 @@ class LibraryViewModel(
     }
 
     override fun onDirectionOrConfirm(command: ControllerCommand) {
+        onDirectionOrConfirm(command, isRepeat = false)
+    }
+
+    override fun onDirectionOrConfirm(command: ControllerCommand, isRepeat: Boolean) {
         val state = _uiState.value
         val activeSwitchPrompt = state.runningEmulatorSwitchPrompt
         if (activeSwitchPrompt != null) {
@@ -674,8 +678,8 @@ class LibraryViewModel(
 
         if (state.alphabetBar.isFocused) {
             when (command) {
-                ControllerCommand.MOVE_UP -> stepAlphabetLetter(forward = false, pulseBubble = false)
-                ControllerCommand.MOVE_DOWN -> stepAlphabetLetter(forward = true, pulseBubble = false)
+                ControllerCommand.MOVE_UP -> stepAlphabetLetter(forward = false, pulseBubble = false, strongerDetent = true)
+                ControllerCommand.MOVE_DOWN -> stepAlphabetLetter(forward = true, pulseBubble = false, strongerDetent = true)
                 ControllerCommand.MOVE_LEFT,
                 ControllerCommand.CONFIRM,
                 ControllerCommand.BACK -> {
@@ -711,26 +715,29 @@ class LibraryViewModel(
             pendingTouchScrollVisibleIndex = null
             when (command) {
                 ControllerCommand.MOVE_UP -> {
-                    val target = SingleScreenListLogic.stepSingleColumnFocus(idx, totalCount, -1)
-                    if (target == idx) haptics.boundaryThud() else moveTo(target, totalCount)
-                }
-                ControllerCommand.MOVE_DOWN -> {
-                    val target = SingleScreenListLogic.stepSingleColumnFocus(idx, totalCount, +1)
-                    if (target == idx) haptics.boundaryThud() else moveTo(target, totalCount)
-                }
-                ControllerCommand.MOVE_LEFT -> {
                     val target = SingleScreenListLogic.stepSingleColumnFocus(
-                        idx,
-                        totalCount,
-                        -SingleScreenListLogic.PAGE_JUMP_COUNT
+                        currentIndex = idx,
+                        totalCount = totalCount,
+                        delta = -1,
+                        allowWrap = !isRepeat
                     )
                     if (target == idx) haptics.boundaryThud() else moveTo(target, totalCount)
                 }
+                ControllerCommand.MOVE_DOWN -> {
+                    val target = SingleScreenListLogic.stepSingleColumnFocus(
+                        currentIndex = idx,
+                        totalCount = totalCount,
+                        delta = +1,
+                        allowWrap = !isRepeat
+                    )
+                    if (target == idx) haptics.boundaryThud() else moveTo(target, totalCount)
+                }
+                ControllerCommand.MOVE_LEFT -> Unit
                 ControllerCommand.MOVE_RIGHT -> {
                     val currentAlphaBar = _uiState.value.alphabetBar
                     if (currentAlphaBar.showLetters) {
                         setAlphabetBarFocused(true)
-                        haptics.tick()
+                        haptics.confirm()
                     } else {
                         haptics.boundaryThud()
                     }
@@ -1225,6 +1232,10 @@ class LibraryViewModel(
     }
 
     override fun onSecondaryAction(command: ControllerCommand) {
+        onSecondaryAction(command, isRepeat = false)
+    }
+
+    override fun onSecondaryAction(command: ControllerCommand, isRepeat: Boolean) {
         val state = _uiState.value
         val switchPrompt = state.runningEmulatorSwitchPrompt
         if (switchPrompt != null) {
@@ -1339,10 +1350,10 @@ class LibraryViewModel(
                     if (count > 0) moveToDeckItem(count - 1, count) else haptics.boundaryThud()
                 }
             }
-            ControllerCommand.RIGHT_STICK_UP -> onDirectionOrConfirm(ControllerCommand.MOVE_UP)
-            ControllerCommand.RIGHT_STICK_DOWN -> onDirectionOrConfirm(ControllerCommand.MOVE_DOWN)
-            ControllerCommand.RIGHT_STICK_LEFT -> onDirectionOrConfirm(ControllerCommand.MOVE_LEFT)
-            ControllerCommand.RIGHT_STICK_RIGHT -> onDirectionOrConfirm(ControllerCommand.MOVE_RIGHT)
+            ControllerCommand.RIGHT_STICK_UP -> onDirectionOrConfirm(ControllerCommand.MOVE_UP, isRepeat)
+            ControllerCommand.RIGHT_STICK_DOWN -> onDirectionOrConfirm(ControllerCommand.MOVE_DOWN, isRepeat)
+            ControllerCommand.RIGHT_STICK_LEFT -> onDirectionOrConfirm(ControllerCommand.MOVE_LEFT, isRepeat)
+            ControllerCommand.RIGHT_STICK_RIGHT -> onDirectionOrConfirm(ControllerCommand.MOVE_RIGHT, isRepeat)
             ControllerCommand.PREV_HUB -> {
                 if (state.isInDetailView) {
                     cycleSort()
@@ -3184,7 +3195,7 @@ class LibraryViewModel(
                 )
             )
         }
-        haptics.tick()
+        haptics.confirm()
         publishCurrentFocus()
     }
 
@@ -3216,7 +3227,11 @@ class LibraryViewModel(
         }
     }
 
-    private fun stepAlphabetLetter(forward: Boolean, pulseBubble: Boolean) {
+    private fun stepAlphabetLetter(
+        forward: Boolean,
+        pulseBubble: Boolean,
+        strongerDetent: Boolean = false
+    ) {
         val state = _uiState.value
         val next = AlphabetIndex.nextAvailableBucketIndex(
             firstIndexByBucket = state.alphabetBar.firstIndexByBucket,
@@ -3244,7 +3259,7 @@ class LibraryViewModel(
                 )
             )
         }
-        haptics.tick()
+        if (strongerDetent) haptics.confirm() else haptics.tick()
         publishCurrentFocus()
     }
 

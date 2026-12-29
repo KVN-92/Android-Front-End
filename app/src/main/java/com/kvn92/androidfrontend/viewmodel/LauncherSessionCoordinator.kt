@@ -29,7 +29,9 @@ enum class WhatsNewTab {
 
 interface HubInputHandler {
     fun onDirectionOrConfirm(command: ControllerCommand)
+    fun onDirectionOrConfirm(command: ControllerCommand, isRepeat: Boolean) = onDirectionOrConfirm(command)
     fun onSecondaryAction(command: ControllerCommand) {}
+    fun onSecondaryAction(command: ControllerCommand, isRepeat: Boolean) = onSecondaryAction(command)
     fun onBack(): Boolean = false
     fun onHubActivated() {}
 }
@@ -794,7 +796,7 @@ class LauncherSessionCoordinator(
         when (command) {
             ControllerCommand.PREV_HUB,
             ControllerCommand.NEXT_HUB -> {
-                handlers[_activeHub.value]?.onSecondaryAction(command)
+                handlers[_activeHub.value]?.onSecondaryAction(command, isRepeat)
             }
             ControllerCommand.BACK -> {
                 val handledByHub = handlers[_activeHub.value]?.onBack() == true
@@ -809,7 +811,7 @@ class LauncherSessionCoordinator(
             ControllerCommand.MOVE_LEFT,
             ControllerCommand.MOVE_RIGHT,
             ControllerCommand.CONFIRM -> {
-                handlers[_activeHub.value]?.onDirectionOrConfirm(command)
+                handlers[_activeHub.value]?.onDirectionOrConfirm(command, isRepeat)
             }
             ControllerCommand.ACTION_X,
             ControllerCommand.ACTION_Y,
@@ -821,7 +823,7 @@ class LauncherSessionCoordinator(
             ControllerCommand.RIGHT_STICK_DOWN,
             ControllerCommand.RIGHT_STICK_LEFT,
             ControllerCommand.RIGHT_STICK_RIGHT -> {
-                handlers[_activeHub.value]?.onSecondaryAction(command)
+                handlers[_activeHub.value]?.onSecondaryAction(command, isRepeat)
             }
             ControllerCommand.SELECT,
             ControllerCommand.TOGGLE_QUICK_PANEL,

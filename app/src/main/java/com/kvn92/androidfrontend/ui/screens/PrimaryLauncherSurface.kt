@@ -891,8 +891,13 @@ fun PrimaryLauncherSurface(
                     settingsUiState.showCreditsModal ||
                     settingsUiState.showScraperQueueModal ||
                     settingsUiState.showScreenRoutingModal
+                val backdropArtUrl = if (isSingleScreenMode && isInGameGridFolder) {
+                    null
+                } else {
+                    activeArtUrl
+                }
                 AtmosphericBackdrop(
-                    artUrl = activeArtUrl,
+                    artUrl = backdropArtUrl,
                     platformStyle = activeStyle,
                     wallpaperUrl = null,
                     animatedBackground = settingsUiState.preferences.animatedBackground,
@@ -924,7 +929,9 @@ fun PrimaryLauncherSurface(
                     modifier = Modifier.fillMaxSize(),
                     label = "hubBladeTransition"
                 ) { hub ->
-                    val effectiveShowFloatingPrompts = settingsUiState.preferences.showFloatingPrompts && !isTouchOnlyMode
+                    val effectiveShowFloatingPrompts = promptMode.enabled &&
+                        settingsUiState.preferences.showFloatingPrompts &&
+                        !isTouchOnlyMode
                     when (hub) {
                         LauncherHub.LIBRARY -> LibraryScreen(
                             uiState = libraryUiState,

@@ -2,11 +2,15 @@ package com.kvn92.androidfrontend.ui.components
 
 import android.content.pm.ApplicationInfo
 import android.os.Build
+import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -23,15 +27,16 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
@@ -48,9 +53,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -61,23 +66,28 @@ import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.DiscFull
+import androidx.compose.material.icons.rounded.Downloading
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.PauseCircle
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -88,6 +98,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -108,7 +119,6 @@ import coil.request.ImageRequest
 import com.kvn92.androidfrontend.core.system.InstalledAppInfo
 import com.kvn92.androidfrontend.core.system.MultiDiscGrouper
 import com.kvn92.androidfrontend.data.model.AlphabetBarState
-import com.kvn92.androidfrontend.data.model.AlphabetIndex
 import com.kvn92.androidfrontend.data.model.DownloadQueueItem
 import com.kvn92.androidfrontend.data.model.DownloadQueueStatus
 import com.kvn92.androidfrontend.data.model.GameItem
@@ -120,6 +130,7 @@ import com.kvn92.androidfrontend.ui.theme.LocalReduceMotion
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import java.util.Locale
+import kotlin.math.abs
 
 /**
  * Outcome of tapping a row in the Single Screen 45/55 split game list.
@@ -131,28 +142,209 @@ enum class SplitRowTapOutcome {
 }
 
 /**
- * Pure-Kotlin navigation, tap, layout ratio, and progress rules for Single Screen 1-column game lists.
- * Kept free of Android/Compose imports for fast JVM unit tests.
+ * Pure-Kotlin navigation, C-curve arcade wheel geometry, tap, layout ratio, and progress rules
+ * for Single Screen 1-column game lists. Kept free of Android/Compose imports for fast JVM unit tests.
  */
 object SingleScreenListLogic {
     const val PAGE_JUMP_COUNT: Int = 8
-    const val PREVIEW_DEBOUNCE_MS: Long = 120L
-    const val CENTER_LETTER_HOLD_MS: Long = 500L
+    const val PREVIEW_DEBOUNCE_MS: Long = 95L
+    const val SINGLE_STEP_INSTANT_THRESHOLD_MS: Long = 110L
+    const val CENTER_LETTER_HOLD_MS: Long = 400L
     const val LEFT_PANE_WEIGHT: Float = 0.45f
     const val RIGHT_PANE_WEIGHT: Float = 0.55f
     const val TOP_ART_WEIGHT: Float = 0.50f
     const val BOTTOM_METADATA_WEIGHT: Float = 0.50f
-    const val ACTIVE_ROW_POP_SCALE: Float = 1.018f
+    const val UNIFORM_ROW_HEIGHT_DP: Int = 64
+    const val ROW_SPACING_DP: Int = 6
+    const val ACTIVE_ROW_POP_SCALE: Float = 1.028f
     const val RESTING_ALPHABET_RAIL_ALPHA: Float = 0.90f
 
+    private val CONSOLE_SHORT_PILLS: Map<String, String> = mapOf(
+        "nes" to "NES",
+        "snes" to "SNES",
+        "n64" to "N64",
+        "gc" to "GC",
+        "gamecube" to "GC",
+        "wii" to "WII",
+        "wiiu" to "WIIU",
+        "switch" to "NSW",
+        "switch2" to "NSW2",
+        "gb" to "GB",
+        "gbc" to "GBC",
+        "gba" to "GBA",
+        "nds" to "NDS",
+        "3ds" to "3DS",
+        "psx" to "PS1",
+        "ps1" to "PS1",
+        "ps2" to "PS2",
+        "ps3" to "PS3",
+        "psp" to "PSP",
+        "psvita" to "VITA",
+        "sms" to "SMS",
+        "genesis" to "MD",
+        "megadrive" to "MD",
+        "saturn" to "SAT",
+        "dreamcast" to "DC",
+        "arcade" to "ARC",
+        "fds" to "FDS",
+        "virtualboy" to "VB",
+        "pokemini" to "PKMN",
+        "gamegear" to "GG",
+        "segacd" to "SCD",
+        "sega32x" to "32X",
+        "sg1000" to "SG1K",
+        "pcengine" to "PCE",
+        "pcenginecd" to "PCCD",
+        "neogeo" to "NG",
+        "neogeocd" to "NGCD",
+        "ngp" to "NGP",
+        "ngpc" to "NGPC",
+        "wonderswan" to "WS",
+        "wonderswancolor" to "WSC",
+        "atari2600" to "2600",
+        "atari5200" to "5200",
+        "atari7800" to "7800",
+        "atarilynx" to "LYNX",
+        "atarijaguar" to "JAG",
+        "colecovision" to "CV",
+        "intellivision" to "INTV",
+        "3do" to "3DO",
+        "msx" to "MSX",
+        "c64" to "C64",
+        "amiga" to "AMI",
+        "pico8" to "P8",
+        "dos" to "DOS",
+        "scummvm" to "SCUMM",
+        "windows" to "PC",
+        "xbox" to "XBOX",
+        "xbox360" to "X360"
+    )
+
+    /**
+     * Steps single-column list focus by [delta].
+     * Single taps (`allowWrap = true`, `|delta| == 1`) wrap cleanly between index `0` and `totalCount - 1`,
+     * whereas held fast-scroll repeats (`allowWrap = false`) clamp firmly at boundaries.
+     */
     fun stepSingleColumnFocus(
         currentIndex: Int,
         totalCount: Int,
-        delta: Int
+        delta: Int,
+        allowWrap: Boolean = false
     ): Int {
         if (totalCount <= 0) return 0
         val clampedCurrent = currentIndex.coerceIn(0, totalCount - 1)
+        if (allowWrap && totalCount > 1 && abs(delta) == 1) {
+            val raw = clampedCurrent + delta
+            return when {
+                raw < 0 -> totalCount - 1
+                raw >= totalCount -> 0
+                else -> raw
+            }
+        }
         return (clampedCurrent + delta).coerceIn(0, totalCount - 1)
+    }
+
+    fun isBoundaryWrapStep(previousIndex: Int, currentIndex: Int, totalCount: Int): Boolean =
+        totalCount > 2 && (
+            (previousIndex == 0 && currentIndex == totalCount - 1) ||
+                (previousIndex == totalCount - 1 && currentIndex == 0)
+            )
+
+    /**
+     * Attenuates arcade-wheel curvature on short 2–5 game folders so vertically centered
+     * short lists feel balanced rather than overly bowed.
+     */
+    fun wheelCurveStrength(totalCount: Int): Float = when {
+        totalCount <= 1 -> 0f
+        totalCount == 2 -> 0.30f
+        totalCount == 3 -> 0.46f
+        totalCount == 4 -> 0.62f
+        totalCount == 5 -> 0.78f
+        totalCount == 6 -> 0.90f
+        else -> 1.0f
+    }
+
+    /**
+     * Horizontal `(` C-curve offset in dp for a row at [normalizedY] (`-1f` top .. `0f` center .. `+1f` bottom).
+     * The active center row juts left (`-6.dp`) toward the box art while upper and lower rows bow rightward.
+     */
+    fun wheelArcOffsetDp(
+        normalizedY: Float,
+        isSelected: Boolean,
+        isRailFocused: Boolean,
+        curveStrength: Float = 1f
+    ): Float {
+        val ny = normalizedY.coerceIn(-1.25f, 1.25f)
+        val strength = curveStrength.coerceIn(0f, 1f)
+        val bowRightDp = 22f * strength * (ny * ny)
+        val activeLeftJutDp = when {
+            isSelected && !isRailFocused -> -6.0f
+            isSelected && isRailFocused -> -2.5f
+            else -> 0f
+        }
+        return bowRightDp + activeLeftJutDp
+    }
+
+    /**
+     * Progressive scale taper from center (`1.00f`, or `1.028f` pop when focused) toward top/bottom (`~0.91f`).
+     */
+    fun wheelRowScale(
+        normalizedY: Float,
+        isSelected: Boolean,
+        isRailFocused: Boolean,
+        curveStrength: Float = 1f
+    ): Float {
+        val ny = abs(normalizedY).coerceIn(0f, 1.25f)
+        val strength = curveStrength.coerceIn(0f, 1f)
+        val taper = 1f - 0.085f * strength * (ny * ny).coerceAtMost(1.20f)
+        return when {
+            isSelected && !isRailFocused -> taper.coerceAtLeast(0.985f) * ACTIVE_ROW_POP_SCALE
+            isSelected && isRailFocused -> taper.coerceAtLeast(0.985f) * 1.008f
+            else -> taper.coerceIn(0.89f, 1f)
+        }
+    }
+
+    /**
+     * Progressive depth dimming from `1.0f` at vertical center to `~0.48f` near top/bottom edges.
+     */
+    fun wheelRowAlpha(
+        normalizedY: Float,
+        isSelected: Boolean,
+        curveStrength: Float = 1f
+    ): Float {
+        if (isSelected) return 1f
+        val ny = abs(normalizedY).coerceIn(0f, 1.25f)
+        val strength = curveStrength.coerceIn(0f, 1f)
+        return (1f - 0.48f * strength * (ny * ny).coerceAtMost(1.15f)).coerceIn(0.46f, 1f)
+    }
+
+    /**
+     * Kinetic 3D X-tilt angle (in degrees) driven by rapid held fast-scroll velocity.
+     */
+    fun wheelVelocityTiltDegrees(rowsPerSecond: Float): Float =
+        (rowsPerSecond / 22f).coerceIn(-1f, 1f) * 6.5f
+
+    /**
+     * Center letter + count overlay appears strictly when navigating the right Alphabet Rail
+     * (via D-pad focus/stepping or touch rail scrubbing), never during normal game list scrolling.
+     */
+    fun shouldTriggerCenterLetterBadge(
+        isRailFocused: Boolean,
+        isRailTouchScrub: Boolean
+    ): Boolean = isRailFocused || isRailTouchScrub
+
+    fun formatCenterBadgeCount(count: Int): String =
+        if (count == 1) "1 Game" else "$count Games"
+
+    fun shouldShowSortFilterChip(
+        isDefaultSort: Boolean,
+        isDefaultFilter: Boolean
+    ): Boolean = !isDefaultSort || !isDefaultFilter
+
+    fun resolveConsoleShortPill(consoleId: String): String {
+        val clean = consoleId.trim().lowercase().removePrefix("romm_")
+        if (clean.isEmpty()) return ""
+        return CONSOLE_SHORT_PILLS[clean] ?: clean.uppercase().take(5)
     }
 
     fun resolveTouchRowTap(
@@ -220,7 +412,6 @@ object SingleScreenListLogic {
     fun formatRating(rating: Float?): String? {
         val r = rating ?: return null
         if (r <= 0f) return null
-        // Ratings may arrive on a 0..100 or 0..10 scale; normalize to a clean 0..10 display.
         val scaled = if (r > 10f) r / 10f else r
         return String.format(Locale.US, "★ %.1f", scaled.coerceIn(0f, 10f))
     }
@@ -248,9 +439,8 @@ sealed interface SplitListEntry {
 }
 
 /**
- * Single Screen 42% Box Art & Metadata Left Preview + 58% Smooth Continuous Right List.
- * Shared across Library console folders, Smart/Custom Collections (including mixed Android apps),
- * and RomM server folders in both Touch-Only and Controller/Touch Hybrid modes.
+ * Single Screen 45% Left 50/50 Box Art & Metadata Stage + 55% `(` C-Curved 3D Arcade Wheel.
+ * Shared across Local Library console folders, Smart/Custom Collections, and RomM Server folders.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -261,6 +451,9 @@ fun SingleScreenSplitGameList(
     accentColor: Color,
     isTouchOnlyMode: Boolean,
     isRommMode: Boolean = false,
+    isMultiConsoleFolder: Boolean = false,
+    sortFilterChipLabel: String? = null,
+    onSortFilterChipClick: () -> Unit = {},
     isBatchMode: Boolean = false,
     selectedBatchGameIds: Set<String> = emptySet(),
     runningGameIds: Set<String> = emptySet(),
@@ -276,8 +469,8 @@ fun SingleScreenSplitGameList(
     onListScrollActivity: () -> Unit = {},
     onLeftPaneTap: () -> Unit = {},
     onPrioritizeVisibleCovers: (Collection<String>) -> Unit = {},
-    topContentPaddingDp: Int = 6,
-    bottomContentPaddingDp: Int = 20,
+    topContentPaddingDp: Int = 8,
+    bottomContentPaddingDp: Int = 14,
     modifier: Modifier = Modifier
 ) {
     val entries = remember(games, collectionApps) {
@@ -288,34 +481,133 @@ fun SingleScreenSplitGameList(
     }
     if (entries.isEmpty()) return
 
+    val reduceMotion = LocalReduceMotion.current
+    val density = LocalDensity.current
+    val theme = LocalConsoleTheme.current
+
     val clampedFocusedIndex = focusedIndex.coerceIn(0, entries.lastIndex)
     val selectedEntry = entries[clampedFocusedIndex]
 
-    // Fast 120ms debounced preview update so rapid scrolling or D-pad flicking stays smooth.
-    val reduceMotion = LocalReduceMotion.current
+    // Track scroll direction, step cadence, fast-hold velocity, and gliding pill delta.
+    var previousFocusedIndex by remember(entries.size) { mutableIntStateOf(clampedFocusedIndex) }
+    var lastStepUptimeMs by remember { mutableLongStateOf(0L) }
+    var scrollDirection by remember { mutableIntStateOf(1) }
+    var isFastHoldStepping by remember { mutableStateOf(false) }
+    var measuredRowsPerSecond by remember { mutableFloatStateOf(0f) }
+    var lastStepGlideDelta by remember { mutableIntStateOf(0) }
+
+    val previewTiltAnim = remember { Animatable(0f) }
+    val wrapPulseOffsetAnim = remember { Animatable(0f) }
+
+    // Instant preview swap on single D-pad steps; 95ms smart debounce when holding fast-scroll.
     var debouncedPreviewEntry by remember { mutableStateOf(selectedEntry) }
-    LaunchedEffect(selectedEntry.stableKey, selectedEntry) {
+
+    LaunchedEffect(clampedFocusedIndex, selectedEntry.stableKey, entries.size) {
+        val now = SystemClock.uptimeMillis()
+        val rawDelta = clampedFocusedIndex - previousFocusedIndex
+        val wrapped = SingleScreenListLogic.isBoundaryWrapStep(
+            previousIndex = previousFocusedIndex,
+            currentIndex = clampedFocusedIndex,
+            totalCount = entries.size
+        )
+        if (rawDelta != 0) {
+            val dir = when {
+                wrapped && clampedFocusedIndex == 0 -> 1
+                wrapped && clampedFocusedIndex == entries.lastIndex -> -1
+                rawDelta > 0 -> 1
+                else -> -1
+            }
+            scrollDirection = dir
+            lastStepGlideDelta = if (wrapped) 0 else (previousFocusedIndex - clampedFocusedIndex).coerceIn(-3, 3)
+            val dtMs = if (lastStepUptimeMs > 0L) (now - lastStepUptimeMs).coerceAtLeast(16L) else 250L
+            lastStepUptimeMs = now
+            val fastHold = !wrapped && abs(rawDelta) == 1 && dtMs < SingleScreenListLogic.SINGLE_STEP_INSTANT_THRESHOLD_MS
+            isFastHoldStepping = fastHold
+            if (fastHold) {
+                val instantRps = (rawDelta.toFloat() * 1000f / dtMs.toFloat()).coerceIn(-32f, 32f)
+                measuredRowsPerSecond = measuredRowsPerSecond * 0.45f + instantRps * 0.55f
+            } else {
+                measuredRowsPerSecond = 0f
+            }
+            previousFocusedIndex = clampedFocusedIndex
+
+            if (wrapped && !reduceMotion) {
+                val pulsePx = with(density) { (dir * -12).dp.toPx() }
+                wrapPulseOffsetAnim.snapTo(pulsePx)
+                wrapPulseOffsetAnim.animateTo(
+                    targetValue = 0f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMedium
+                    )
+                )
+            }
+        }
+
         if (debouncedPreviewEntry.stableKey == selectedEntry.stableKey) {
             debouncedPreviewEntry = selectedEntry
-        } else {
-            if (!reduceMotion) {
-                delay(SingleScreenListLogic.PREVIEW_DEBOUNCE_MS)
-            }
+        } else if (reduceMotion || !isFastHoldStepping) {
             debouncedPreviewEntry = selectedEntry
+            if (!reduceMotion && rawDelta != 0) {
+                previewTiltAnim.snapTo(scrollDirection * -3.6f)
+                previewTiltAnim.animateTo(
+                    targetValue = 0f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                )
+            }
+        } else {
+            delay(SingleScreenListLogic.PREVIEW_DEBOUNCE_MS)
+            debouncedPreviewEntry = selectedEntry
+            if (!reduceMotion) {
+                previewTiltAnim.snapTo(scrollDirection * -4.2f)
+                previewTiltAnim.animateTo(
+                    targetValue = 0f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                )
+            }
         }
     }
 
+    // Decay velocity tilt back to 0° smoothly once held scrolling pauses.
+    LaunchedEffect(lastStepUptimeMs) {
+        if (lastStepUptimeMs <= 0L) return@LaunchedEffect
+        delay(130L)
+        measuredRowsPerSecond = 0f
+        isFastHoldStepping = false
+    }
+
+    val targetVelocityTiltDeg = if (reduceMotion) {
+        0f
+    } else {
+        SingleScreenListLogic.wheelVelocityTiltDegrees(measuredRowsPerSecond)
+    }
+    val animatedVelocityTiltDeg by animateFloatAsState(
+        targetValue = targetVelocityTiltDeg,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "wheelVelocityTiltDeg"
+    )
+
     val listState = rememberLazyListState()
     var isUserDraggingList by remember { mutableStateOf(false) }
-    var touchVisibleFirstIndex by remember { mutableIntStateOf(clampedFocusedIndex) }
-    var lastProgrammaticIndex by remember { mutableIntStateOf(-1) }
+    var hasPendingTouchSettle by remember { mutableStateOf(false) }
+    var lastProgrammaticIndex by remember(entries.size) { mutableIntStateOf(-1) }
 
-    // Detect real touch drags on the list (distinct from programmatic D-pad scrolls).
+    // Detect real touch drags on the wheel (distinct from programmatic D-pad scrolls).
     LaunchedEffect(listState.interactionSource) {
         listState.interactionSource.interactions.collect { interaction ->
             when (interaction) {
                 is DragInteraction.Start -> {
                     isUserDraggingList = true
+                    hasPendingTouchSettle = true
                     onListScrollActivity()
                 }
                 is DragInteraction.Stop,
@@ -326,7 +618,7 @@ fun SingleScreenSplitGameList(
         }
     }
 
-    // Track first visible row during touch scroll for Hybrid D-pad handoff, letter badge & cover prioritization.
+    // Track center-nearest visible row during touch scroll, prioritize covers, and magnetically settle on stop.
     LaunchedEffect(listState, entries) {
         snapshotFlow {
             val info = listState.layoutInfo
@@ -337,11 +629,41 @@ fun SingleScreenSplitGameList(
             .distinctUntilChanged()
             .collect { (firstIdx, lastIdx, scrolling) ->
                 val clampedFirst = firstIdx.coerceIn(0, entries.lastIndex)
-                if (scrolling && isUserDraggingList) {
-                    touchVisibleFirstIndex = clampedFirst
-                    onListScrollActivity()
-                    onTouchScrollVisibleIndexChanged(clampedFirst)
+                val info = listState.layoutInfo
+                val usableCenterY = ((info.viewportEndOffset - info.afterContentPadding) / 2).coerceAtLeast(1)
+                val centerNearest = info.visibleItemsInfo.minByOrNull {
+                    abs((it.offset + it.size / 2) - usableCenterY)
                 }
+
+                if (scrolling && (isUserDraggingList || hasPendingTouchSettle)) {
+                    onListScrollActivity()
+                    val handoffIdx = (centerNearest?.index ?: clampedFirst).coerceIn(0, entries.lastIndex)
+                    onTouchScrollVisibleIndexChanged(handoffIdx)
+                } else if (!scrolling && !isUserDraggingList && hasPendingTouchSettle) {
+                    hasPendingTouchSettle = false
+                    val settleTarget = when {
+                        !listState.canScrollBackward -> 0
+                        !listState.canScrollForward -> entries.lastIndex
+                        else -> (centerNearest?.index ?: clampedFirst).coerceIn(0, entries.lastIndex)
+                    }
+                    lastProgrammaticIndex = settleTarget
+                    if (settleTarget != clampedFocusedIndex) {
+                        onSelectIndex(settleTarget)
+                    }
+                    if (!reduceMotion && listState.canScrollBackward && listState.canScrollForward && centerNearest != null) {
+                        val deltaPx = (centerNearest.offset + centerNearest.size / 2) - usableCenterY
+                        if (abs(deltaPx) > 3) {
+                            listState.animateScrollBy(
+                                value = deltaPx.toFloat(),
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = Spring.StiffnessMediumLow
+                                )
+                            )
+                        }
+                    }
+                }
+
                 if (entries.isNotEmpty()) {
                     val safeLast = (lastIdx + 4).coerceAtMost(entries.lastIndex)
                     val urls = buildList {
@@ -358,110 +680,96 @@ fun SingleScreenSplitGameList(
             }
     }
 
-    // Smoothly keep the focused row comfortably framed in the middle band when focus moves via D-pad or A-Z jump.
+    val rowHeightPx = with(density) { SingleScreenListLogic.UNIFORM_ROW_HEIGHT_DP.dp.roundToPx() }
+
+    // Smoothly anchor active row near vertical center of the curved arcade wheel.
     LaunchedEffect(clampedFocusedIndex, entries.size) {
-        if (isUserDraggingList) return@LaunchedEffect
+        if (isUserDraggingList || hasPendingTouchSettle) return@LaunchedEffect
         val layout = listState.layoutInfo
-        val visible = layout.visibleItemsInfo
-        val itemInfo = visible.firstOrNull { it.index == clampedFocusedIndex }
-        val viewportStart = layout.viewportStartOffset
-        val viewportEnd = layout.viewportEndOffset
-        val viewportSpan = (viewportEnd - viewportStart).coerceAtLeast(1)
-        val topComfortMargin = (viewportSpan * 0.22f).toInt().coerceAtLeast(48)
-        val bottomComfortMargin = (viewportSpan * 0.24f).toInt().coerceAtLeast(52)
-        val alreadyComfortablyVisible = itemInfo != null &&
-            itemInfo.offset >= viewportStart + topComfortMargin &&
-            (itemInfo.offset + itemInfo.size) <= viewportEnd - bottomComfortMargin
-        if (!alreadyComfortablyVisible) {
-            val jumpDistance = if (lastProgrammaticIndex >= 0) {
-                kotlin.math.abs(clampedFocusedIndex - lastProgrammaticIndex)
-            } else {
-                Int.MAX_VALUE
-            }
-            val targetOffset = (viewportSpan * 0.34f).toInt().coerceIn(0, 148)
-            if (reduceMotion || jumpDistance > 18 || lastProgrammaticIndex < 0) {
-                listState.scrollToItem(clampedFocusedIndex, -targetOffset)
-            } else {
-                listState.animateScrollToItem(clampedFocusedIndex, -targetOffset)
-            }
+        val usableHeight = (layout.viewportEndOffset - layout.afterContentPadding).coerceAtLeast(rowHeightPx)
+        val desiredOffset = ((usableHeight - rowHeightPx) / 2).coerceAtLeast(0)
+        val wrapped = SingleScreenListLogic.isBoundaryWrapStep(
+            previousIndex = lastProgrammaticIndex,
+            currentIndex = clampedFocusedIndex,
+            totalCount = entries.size
+        )
+        val jumpDistance = if (lastProgrammaticIndex >= 0) {
+            abs(clampedFocusedIndex - lastProgrammaticIndex)
+        } else {
+            Int.MAX_VALUE
         }
         lastProgrammaticIndex = clampedFocusedIndex
-    }
 
-    // Always-readable A-Z rail: bright at rest (~0.90) and full 1.0 glow when focused or scrubbed.
-    var railTouchActive by remember { mutableStateOf(false) }
-    var railRecentlyWoken by remember { mutableStateOf(false) }
-    LaunchedEffect(alphabetBar.isFocused, alphabetBar.jumpPulseToken, railTouchActive) {
-        if (alphabetBar.isFocused || railTouchActive || alphabetBar.jumpPulseToken > 0) {
-            railRecentlyWoken = true
-            if (!alphabetBar.isFocused && !railTouchActive) {
-                delay(1800L)
-                railRecentlyWoken = false
+        if (reduceMotion || wrapped || jumpDistance > 16) {
+            listState.scrollToItem(clampedFocusedIndex, -desiredOffset)
+            return@LaunchedEffect
+        }
+
+        val visibleItem = layout.visibleItemsInfo.firstOrNull { it.index == clampedFocusedIndex }
+        if (visibleItem != null) {
+            val deltaPx = visibleItem.offset - desiredOffset
+            if (abs(deltaPx) > 2) {
+                if (isFastHoldStepping) {
+                    listState.animateScrollBy(
+                        value = deltaPx.toFloat(),
+                        animationSpec = tween(durationMillis = 62, easing = LinearOutSlowInEasing)
+                    )
+                } else {
+                    listState.animateScrollBy(
+                        value = deltaPx.toFloat(),
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMedium
+                        )
+                    )
+                }
             }
         } else {
-            railRecentlyWoken = false
+            if (isFastHoldStepping) {
+                listState.scrollToItem(clampedFocusedIndex, -desiredOffset)
+            } else {
+                listState.animateScrollToItem(clampedFocusedIndex, -desiredOffset)
+            }
         }
     }
+
+    // Always-readable A-Z rail: bright at rest (0.90) and full 1.0 glow when focused or touch-scrubbed.
+    var railTouchActive by remember { mutableStateOf(false) }
     val railAlpha by animateFloatAsState(
-        targetValue = when {
-            alphabetBar.isFocused || railTouchActive || railRecentlyWoken -> 1f
-            else -> SingleScreenListLogic.RESTING_ALPHABET_RAIL_ALPHA
+        targetValue = if (alphabetBar.isFocused || railTouchActive) {
+            1f
+        } else {
+            SingleScreenListLogic.RESTING_ALPHABET_RAIL_ALPHA
         },
-        animationSpec = tween(durationMillis = if (reduceMotion) 0 else 180),
+        animationSpec = tween(durationMillis = if (reduceMotion) 0 else 160),
         label = "splitListAlphabetRailAlpha"
     )
 
-    // Dead-center screen letter badge: triggers on starting-letter change while scrolling or on rail scrub/step, fading after 500ms.
-    val activeLetterSourceIndex = if (isUserDraggingList) {
-        touchVisibleFirstIndex.coerceIn(0, entries.lastIndex)
-    } else {
-        clampedFocusedIndex
-    }
-    val liveLetter = remember(
-        alphabetBar.isFocused,
-        alphabetBar.activeBucket,
-        activeLetterSourceIndex,
-        entries
-    ) {
-        if (alphabetBar.isFocused && alphabetBar.showLetters) {
-            alphabetBar.activeBucket
-        } else {
-            AlphabetIndex.bucketForTitle(entries[activeLetterSourceIndex].displayTitle)
-        }
-    }
-    val letterBadgeEligible = alphabetBar.showLetters || (!alphabetBar.visible && entries.size > 1)
-    var hasInitializedLetter by remember(entries.size) { mutableStateOf(false) }
-    var lastObservedLetter by remember(entries.size) { mutableStateOf(liveLetter) }
-    var lastObservedJumpPulse by remember { mutableIntStateOf(alphabetBar.jumpPulseToken) }
-    var wasRailFocused by remember { mutableStateOf(alphabetBar.isFocused) }
-    var centerBadgeLetter by remember { mutableStateOf(liveLetter) }
+    // Dead-center screen letter + game-count badge:
+    // Triggers ONLY on D-pad Alphabet Rail focus/stepping or touch rail scrubbing (400ms hold after stopping).
+    var wasRailFocused by remember { mutableStateOf(false) }
+    var lastRailActiveBucket by remember { mutableStateOf(alphabetBar.activeBucket) }
+    var centerBadgeLetter by remember { mutableStateOf(alphabetBar.activeBucket) }
     var centerBadgeTriggerSeq by remember { mutableIntStateOf(0) }
     var showCenterLetterBadge by remember { mutableStateOf(false) }
 
-    LaunchedEffect(liveLetter, letterBadgeEligible) {
-        if (!hasInitializedLetter) {
-            hasInitializedLetter = true
-            lastObservedLetter = liveLetter
-            return@LaunchedEffect
-        }
-        if (letterBadgeEligible && liveLetter != lastObservedLetter) {
-            lastObservedLetter = liveLetter
-            centerBadgeLetter = liveLetter
-            centerBadgeTriggerSeq += 1
-        } else {
-            lastObservedLetter = liveLetter
-        }
-    }
-
-    LaunchedEffect(alphabetBar.jumpPulseToken, alphabetBar.isFocused, alphabetBar.activeBucket) {
-        val pulseChanged = alphabetBar.jumpPulseToken != lastObservedJumpPulse
-        val justFocusedRail = alphabetBar.isFocused && !wasRailFocused
-        lastObservedJumpPulse = alphabetBar.jumpPulseToken
-        wasRailFocused = alphabetBar.isFocused
-        if (alphabetBar.showLetters && ((pulseChanged && alphabetBar.jumpPulseToken > 0) || justFocusedRail)) {
+    LaunchedEffect(alphabetBar.isFocused, alphabetBar.activeBucket, alphabetBar.showLetters) {
+        val eligible = alphabetBar.showLetters &&
+            SingleScreenListLogic.shouldTriggerCenterLetterBadge(
+                isRailFocused = alphabetBar.isFocused,
+                isRailTouchScrub = false
+            )
+        if (eligible && (!wasRailFocused || alphabetBar.activeBucket != lastRailActiveBucket)) {
             centerBadgeLetter = alphabetBar.activeBucket
-            lastObservedLetter = alphabetBar.activeBucket
             centerBadgeTriggerSeq += 1
+        }
+        wasRailFocused = alphabetBar.isFocused
+        lastRailActiveBucket = alphabetBar.activeBucket
+        if (!alphabetBar.isFocused && !railTouchActive && showCenterLetterBadge) {
+            delay(SingleScreenListLogic.CENTER_LETTER_HOLD_MS)
+            if (!alphabetBar.isFocused && !railTouchActive) {
+                showCenterLetterBadge = false
+            }
         }
     }
 
@@ -472,26 +780,43 @@ fun SingleScreenSplitGameList(
         showCenterLetterBadge = false
     }
 
+    val centerBadgeCount = alphabetBar.countByBucket[centerBadgeLetter]
+        ?: entries.count {
+            com.kvn92.androidfrontend.data.model.AlphabetIndex.bucketForTitle(it.displayTitle) == centerBadgeLetter
+        }
+
     val listVerticalEdgeFadeBrush = remember {
         Brush.verticalGradient(
             0.00f to Color.Transparent,
-            0.045f to Color.Black,
-            0.955f to Color.Black,
+            0.055f to Color.Black,
+            0.945f to Color.Black,
             1.00f to Color.Transparent
         )
     }
-    val theme = LocalConsoleTheme.current
 
+    val curveStrength = remember(entries.size) {
+        SingleScreenListLogic.wheelCurveStrength(entries.size)
+    }
+    val rowStridePx = with(density) {
+        (SingleScreenListLogic.UNIFORM_ROW_HEIGHT_DP + SingleScreenListLogic.ROW_SPACING_DP).dp.toPx()
+    }
+
+    // Steady top & bottom safe margins prevent any overlap with floating prompts and avoid bounce on idle fade.
     Box(
         modifier = modifier
             .fillMaxSize()
             .testTag("single_screen_split_game_list")
     ) {
         Row(
-            modifier = Modifier.fillMaxSize(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(
+                    top = topContentPaddingDp.dp,
+                    bottom = bottomContentPaddingDp.dp
+                ),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // LEFT 45% PANE: Top 50% uncropped shadowed box art + Bottom 50% structured game metadata.
+            // LEFT 45% PANE: Top 50% glass-rimmed shadowed box art + Bottom 50% structured metadata & left-aligned synopsis.
             Box(
                 modifier = Modifier
                     .weight(SingleScreenListLogic.LEFT_PANE_WEIGHT)
@@ -500,197 +825,308 @@ fun SingleScreenSplitGameList(
                         detectTapGestures(onTap = { onLeftPaneTap() })
                     }
                     .padding(start = 10.dp, end = 4.dp)
+                    .graphicsLayer {
+                        if (!reduceMotion) {
+                            rotationX = previewTiltAnim.value
+                            cameraDistance = 15f * density.density
+                        }
+                    }
                     .testTag("split_left_preview_pane")
             ) {
+                val slideDir = scrollDirection
                 AnimatedContent(
                     targetState = debouncedPreviewEntry,
                     transitionSpec = {
                         if (reduceMotion) {
                             EnterTransition.None togetherWith ExitTransition.None
                         } else {
-                            fadeIn(tween(130)) togetherWith fadeOut(tween(110))
+                            (fadeIn(tween(150, easing = FastOutSlowInEasing)) +
+                                slideInVertically(tween(170, easing = FastOutSlowInEasing)) { h ->
+                                    (slideDir * h * 0.045f).toInt()
+                                })
+                                .togetherWith(
+                                    fadeOut(tween(105)) +
+                                        slideOutVertically(tween(130)) { h ->
+                                            (-slideDir * h * 0.035f).toInt()
+                                        }
+                                )
                         }
                     },
                     contentKey = { it.stableKey },
                     modifier = Modifier.fillMaxSize(),
-                    label = "splitLeftPreviewCrossfade"
+                    label = "splitLeftPreviewDirectionalSlide"
                 ) { entry ->
                     when (entry) {
                         is SplitListEntry.GameEntry -> {
+                            val game = entry.game
+                            val queueItem = if (isRommMode) rommQueueByGameId[game.id] else null
+                            val isDownloaded = isRommMode && (
+                                game.id in rommInstalledIds ||
+                                    queueItem?.status == DownloadQueueStatus.COMPLETED
+                                )
                             GameLeftPreviewPane(
-                                game = entry.game,
+                                game = game,
                                 accentColor = accentColor,
-                                isRaTracked = entry.game.id in raTrackedGameIds,
-                                topContentPaddingDp = topContentPaddingDp,
-                                bottomContentPaddingDp = bottomContentPaddingDp
+                                isRaTracked = game.id in raTrackedGameIds,
+                                isRommMode = isRommMode,
+                                isRommDownloaded = isDownloaded,
+                                rommQueueItem = queueItem,
+                                onCoverClick = {
+                                    onLeftPaneTap()
+                                    onActivateIndex(clampedFocusedIndex)
+                                },
+                                onCoverLongClick = {
+                                    onLeftPaneTap()
+                                    onLongPressIndex(clampedFocusedIndex)
+                                }
                             )
                         }
                         is SplitListEntry.AppEntry -> {
                             AppLeftPreviewPane(
                                 app = entry.app,
                                 accentColor = accentColor,
-                                topContentPaddingDp = topContentPaddingDp,
-                                bottomContentPaddingDp = bottomContentPaddingDp
+                                onIconClick = {
+                                    onLeftPaneTap()
+                                    onActivateIndex(clampedFocusedIndex)
+                                },
+                                onIconLongClick = {
+                                    onLeftPaneTap()
+                                    onLongPressIndex(clampedFocusedIndex)
+                                }
                             )
                         }
                     }
                 }
             }
 
-            // RIGHT 55% PANE: Spring-animated vertical game list with soft edge fade + always-readable A-Z rail.
-            Box(
+            // RIGHT 55% PANE: `(` C-Curved 3D Arcade Wheel + Fish-Eye Alphabet Rail.
+            Column(
                 modifier = Modifier
                     .weight(SingleScreenListLogic.RIGHT_PANE_WEIGHT)
                     .fillMaxHeight()
-                    .testTag("split_right_list_pane")
+                    .testTag("split_right_list_pane"),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                val endRailPadding = if (alphabetBar.visible) 34.dp else 6.dp
-                LazyColumn(
-                    state = listState,
-                    contentPadding = PaddingValues(
-                        top = (topContentPaddingDp + 6).dp,
-                        bottom = (bottomContentPaddingDp + 14).dp,
-                        start = 4.dp,
-                        end = endRailPadding
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            compositingStrategy = CompositingStrategy.Offscreen
-                        }
-                        .drawWithContent {
-                            drawContent()
-                            drawRect(
-                                brush = listVerticalEdgeFadeBrush,
-                                blendMode = BlendMode.DstIn
+                if (!sortFilterChipLabel.isNullOrBlank()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 10.dp, end = if (alphabetBar.visible) 36.dp else 8.dp),
+                        horizontalArrangement = Arrangement.Start,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(accentColor.copy(alpha = 0.16f))
+                                .border(1.dp, accentColor.copy(alpha = 0.48f), RoundedCornerShape(999.dp))
+                                .consoleClickable(onClick = onSortFilterChipClick)
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                                .testTag("split_active_sort_filter_chip")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Tune,
+                                contentDescription = "Active sort or filter",
+                                tint = accentColor,
+                                modifier = Modifier.size(12.dp)
                             )
-                        }
-                        .testTag("split_game_lazy_column")
-                ) {
-                    itemsIndexed(
-                        items = entries,
-                        key = { _, item -> item.stableKey }
-                    ) { index, entry ->
-                        val isSelected = index == clampedFocusedIndex
-                        val rowModifier = Modifier
-                            .animateItem()
-                            .testTag("split_list_row_$index")
-                        when (entry) {
-                            is SplitListEntry.GameEntry -> {
-                                val game = entry.game
-                                val isRunning = !isRommMode && game.id in runningGameIds
-                                val isBatchSelected = game.id in selectedBatchGameIds
-                                val queueItem = if (isRommMode) rommQueueByGameId[game.id] else null
-                                val isDownloaded = isRommMode && (
-                                    game.id in rommInstalledIds ||
-                                        queueItem?.status == DownloadQueueStatus.COMPLETED
-                                    )
-                                SplitGameListRow(
-                                    title = game.displayTitle,
-                                    subtitle = SingleScreenListLogic.formatRowSubtitle(game.releaseYear, game.genre),
-                                    isSelected = isSelected,
-                                    isRailFocused = alphabetBar.isFocused,
-                                    isTouchOnlyMode = isTouchOnlyMode,
-                                    accentColor = accentColor,
-                                    isBatchMode = isBatchMode,
-                                    isBatchChecked = isBatchSelected,
-                                    isRunning = isRunning,
-                                    isFavorite = !isRommMode && game.isFavorite,
-                                    isRommMode = isRommMode,
-                                    isRommDownloaded = isDownloaded,
-                                    rommQueueItem = queueItem,
-                                    onClick = {
-                                        when (
-                                            SingleScreenListLogic.resolveTouchRowTap(
-                                                selectedIndex = clampedFocusedIndex,
-                                                tappedIndex = index,
-                                                isBatchMode = isBatchMode
-                                            )
-                                        ) {
-                                            SplitRowTapOutcome.TOGGLE_BATCH,
-                                            SplitRowTapOutcome.ACTIVATE -> onActivateIndex(index)
-                                            SplitRowTapOutcome.PREVIEW -> onSelectIndex(index)
-                                        }
-                                    },
-                                    onLongClick = { onLongPressIndex(index) },
-                                    modifier = rowModifier
-                                )
-                            }
-                            is SplitListEntry.AppEntry -> {
-                                val app = entry.app
-                                SplitGameListRow(
-                                    title = app.shortcut.label,
-                                    subtitle = resolveAndroidAppCategoryLabel(app.androidCategory),
-                                    isSelected = isSelected,
-                                    isRailFocused = alphabetBar.isFocused,
-                                    isTouchOnlyMode = isTouchOnlyMode,
-                                    accentColor = accentColor,
-                                    isBatchMode = false,
-                                    isBatchChecked = false,
-                                    isRunning = false,
-                                    isFavorite = app.shortcut.isPinnedToHome,
-                                    isRommMode = false,
-                                    isRommDownloaded = false,
-                                    rommQueueItem = null,
-                                    onClick = {
-                                        when (
-                                            SingleScreenListLogic.resolveTouchRowTap(
-                                                selectedIndex = clampedFocusedIndex,
-                                                tappedIndex = index,
-                                                isBatchMode = false
-                                            )
-                                        ) {
-                                            SplitRowTapOutcome.ACTIVATE -> onActivateIndex(index)
-                                            else -> onSelectIndex(index)
-                                        }
-                                    },
-                                    onLongClick = { onLongPressIndex(index) },
-                                    modifier = rowModifier
-                                )
-                            }
+                            Text(
+                                text = sortFilterChipLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = CollectorHudMonoFontFamily,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = LauncherColors.TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
 
-                // Always-readable scrubbable A-Z fast scroll bar along the right edge
-                if (alphabetBar.visible) {
-                    Box(
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                ) {
+                    val paneHeightDp = maxHeight
+                    val endRailPadding = if (alphabetBar.visible) 36.dp else 8.dp
+                    val shortListExtraVerticalPad = remember(entries.size, paneHeightDp) {
+                        if (entries.size <= 5) {
+                            val totalRowsDp = (entries.size * SingleScreenListLogic.UNIFORM_ROW_HEIGHT_DP +
+                                (entries.size - 1).coerceAtLeast(0) * SingleScreenListLogic.ROW_SPACING_DP).dp
+                            ((paneHeightDp - totalRowsDp - 12.dp) / 2f).coerceAtLeast(4.dp)
+                        } else {
+                            6.dp
+                        }
+                    }
+
+                    LazyColumn(
+                        state = listState,
+                        contentPadding = PaddingValues(
+                            top = shortListExtraVerticalPad,
+                            bottom = shortListExtraVerticalPad.coerceAtLeast(10.dp),
+                            start = 10.dp,
+                            end = endRailPadding
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(SingleScreenListLogic.ROW_SPACING_DP.dp),
                         modifier = Modifier
-                            .align(Alignment.CenterEnd)
-                            .fillMaxHeight()
-                            .padding(
-                                top = topContentPaddingDp.dp,
-                                bottom = bottomContentPaddingDp.dp,
-                                end = 2.dp
-                            )
-                            .alpha(railAlpha)
-                    ) {
-                        AlphabetFastScrollBar(
-                            state = alphabetBar,
-                            accentColor = accentColor,
-                            showSideBubble = false,
-                            onSelectBucket = { bucket ->
-                                railTouchActive = true
-                                centerBadgeLetter = bucket
-                                lastObservedLetter = bucket
-                                centerBadgeTriggerSeq += 1
-                                onSelectAlphabetBucket(bucket)
-                                railTouchActive = false
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                compositingStrategy = CompositingStrategy.Offscreen
+                                translationY = wrapPulseOffsetAnim.value
                             }
-                        )
+                            .drawWithContent {
+                                drawContent()
+                                if (entries.size > 5) {
+                                    drawRect(
+                                        brush = listVerticalEdgeFadeBrush,
+                                        blendMode = BlendMode.DstIn
+                                    )
+                                }
+                            }
+                            .testTag("split_game_lazy_column")
+                    ) {
+                        itemsIndexed(
+                            items = entries,
+                            key = { _, item -> item.stableKey }
+                        ) { index, entry ->
+                            val isSelected = index == clampedFocusedIndex
+                            val pillGlideRows = if (isSelected) lastStepGlideDelta else 0
+                            val rowModifier = Modifier.testTag("split_list_row_$index")
+                            when (entry) {
+                                is SplitListEntry.GameEntry -> {
+                                    val game = entry.game
+                                    val isRunning = !isRommMode && game.id in runningGameIds
+                                    val isBatchSelected = game.id in selectedBatchGameIds
+                                    val queueItem = if (isRommMode) rommQueueByGameId[game.id] else null
+                                    val isDownloaded = isRommMode && (
+                                        game.id in rommInstalledIds ||
+                                            queueItem?.status == DownloadQueueStatus.COMPLETED
+                                        )
+                                    val consolePill = if (isMultiConsoleFolder) {
+                                        SingleScreenListLogic.resolveConsoleShortPill(game.consoleId)
+                                            .takeIf { it.isNotBlank() }
+                                    } else {
+                                        null
+                                    }
+                                    CurvedArcadeWheelRow(
+                                        rowIndex = index,
+                                        listState = listState,
+                                        title = game.displayTitle,
+                                        subtitle = SingleScreenListLogic.formatRowSubtitle(game.releaseYear, game.genre),
+                                        consoleShortPill = consolePill,
+                                        isSelected = isSelected,
+                                        isRailFocused = alphabetBar.isFocused,
+                                        isTouchOnlyMode = isTouchOnlyMode,
+                                        accentColor = accentColor,
+                                        curveStrength = curveStrength,
+                                        velocityTiltDeg = animatedVelocityTiltDeg,
+                                        pillGlideStartOffsetPx = pillGlideRows * rowStridePx,
+                                        isBatchMode = isBatchMode,
+                                        isBatchChecked = isBatchSelected,
+                                        isRunning = isRunning,
+                                        isFavorite = !isRommMode && game.isFavorite,
+                                        isRommMode = isRommMode,
+                                        isRommDownloaded = isDownloaded,
+                                        rommQueueItem = queueItem,
+                                        onClick = {
+                                            when (
+                                                SingleScreenListLogic.resolveTouchRowTap(
+                                                    selectedIndex = clampedFocusedIndex,
+                                                    tappedIndex = index,
+                                                    isBatchMode = isBatchMode
+                                                )
+                                            ) {
+                                                SplitRowTapOutcome.TOGGLE_BATCH,
+                                                SplitRowTapOutcome.ACTIVATE -> onActivateIndex(index)
+                                                SplitRowTapOutcome.PREVIEW -> onSelectIndex(index)
+                                            }
+                                        },
+                                        onLongClick = { onLongPressIndex(index) },
+                                        modifier = rowModifier
+                                    )
+                                }
+                                is SplitListEntry.AppEntry -> {
+                                    val app = entry.app
+                                    CurvedArcadeWheelRow(
+                                        rowIndex = index,
+                                        listState = listState,
+                                        title = app.shortcut.label,
+                                        subtitle = resolveAndroidAppCategoryLabel(app.androidCategory),
+                                        consoleShortPill = if (isMultiConsoleFolder) "APP" else null,
+                                        isSelected = isSelected,
+                                        isRailFocused = alphabetBar.isFocused,
+                                        isTouchOnlyMode = isTouchOnlyMode,
+                                        accentColor = accentColor,
+                                        curveStrength = curveStrength,
+                                        velocityTiltDeg = animatedVelocityTiltDeg,
+                                        pillGlideStartOffsetPx = pillGlideRows * rowStridePx,
+                                        isBatchMode = false,
+                                        isBatchChecked = false,
+                                        isRunning = false,
+                                        isFavorite = app.shortcut.isPinnedToHome,
+                                        isRommMode = false,
+                                        isRommDownloaded = false,
+                                        rommQueueItem = null,
+                                        onClick = {
+                                            when (
+                                                SingleScreenListLogic.resolveTouchRowTap(
+                                                    selectedIndex = clampedFocusedIndex,
+                                                    tappedIndex = index,
+                                                    isBatchMode = false
+                                                )
+                                            ) {
+                                                SplitRowTapOutcome.ACTIVATE -> onActivateIndex(index)
+                                                else -> onSelectIndex(index)
+                                            }
+                                        },
+                                        onLongClick = { onLongPressIndex(index) },
+                                        modifier = rowModifier
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Always-readable scrubbable A-Z fish-eye fast scroll bar along the right edge
+                    if (alphabetBar.visible) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .fillMaxHeight()
+                                .padding(top = 2.dp, bottom = 2.dp, end = 2.dp)
+                                .alpha(railAlpha)
+                        ) {
+                            AlphabetFastScrollBar(
+                                state = alphabetBar,
+                                accentColor = accentColor,
+                                showSideBubble = false,
+                                onSelectBucket = { bucket ->
+                                    railTouchActive = true
+                                    centerBadgeLetter = bucket
+                                    centerBadgeTriggerSeq += 1
+                                    onSelectAlphabetBucket(bucket)
+                                    railTouchActive = false
+                                }
+                            )
+                        }
                     }
                 }
             }
         }
 
-        // Dead-center screen letter indicator overlay (holds 500ms on letter change or rail scrub, then fades)
+        // Dead-center screen letter + game count badge (shown strictly during Alphabet Rail focus/scrubbing, 400ms fade)
         AnimatedVisibility(
             visible = showCenterLetterBadge,
             enter = if (reduceMotion) {
                 EnterTransition.None
             } else {
-                fadeIn(tween(110)) + scaleIn(
+                fadeIn(tween(100)) + scaleIn(
                     initialScale = 0.84f,
                     animationSpec = spring(
                         dampingRatio = Spring.DampingRatioMediumBouncy,
@@ -701,19 +1137,21 @@ fun SingleScreenSplitGameList(
             exit = if (reduceMotion) {
                 ExitTransition.None
             } else {
-                fadeOut(tween(180)) + scaleOut(targetScale = 0.90f, animationSpec = tween(180))
+                fadeOut(tween(160)) + scaleOut(targetScale = 0.90f, animationSpec = tween(160))
             },
             modifier = Modifier.align(Alignment.Center)
         ) {
             val badgeShape = RoundedCornerShape(22.dp)
-            Box(
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
                 modifier = Modifier
-                    .size(84.dp)
+                    .widthIn(min = 98.dp)
                     .shadow(
-                        elevation = 20.dp,
+                        elevation = 22.dp,
                         shape = badgeShape,
-                        ambientColor = Color.Black.copy(alpha = 0.82f),
-                        spotColor = accentColor.copy(alpha = 0.55f),
+                        ambientColor = Color.Black.copy(alpha = 0.84f),
+                        spotColor = accentColor.copy(alpha = 0.58f),
                         clip = false
                     )
                     .clip(badgeShape)
@@ -721,23 +1159,36 @@ fun SingleScreenSplitGameList(
                         Brush.radialGradient(
                             colors = listOf(
                                 accentColor.copy(alpha = 0.28f),
-                                theme.glassSurfaceStrong.copy(alpha = 0.95f)
+                                theme.glassSurfaceStrong.copy(alpha = 0.96f)
                             )
                         )
                     )
-                    .border(1.5.dp, accentColor.copy(alpha = 0.90f), badgeShape)
-                    .testTag("split_center_letter_badge"),
-                contentAlignment = Alignment.Center
+                    .border(1.5.dp, accentColor.copy(alpha = 0.92f), badgeShape)
+                    .padding(horizontal = 18.dp, vertical = 10.dp)
+                    .testTag("split_center_letter_badge")
             ) {
                 Text(
                     text = centerBadgeLetter.toString(),
                     style = MaterialTheme.typography.displaySmall.copy(
                         fontFamily = CollectorDisplayFontFamily,
-                        fontSize = 40.sp,
-                        lineHeight = 44.sp,
+                        fontSize = 38.sp,
+                        lineHeight = 42.sp,
                         fontWeight = FontWeight.ExtraBold
                     ),
                     color = LauncherColors.TextPrimary,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1
+                )
+                Text(
+                    text = SingleScreenListLogic.formatCenterBadgeCount(centerBadgeCount),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = CollectorHudMonoFontFamily,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.3.sp,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = accentColor.copy(alpha = 0.94f),
                     textAlign = TextAlign.Center,
                     maxLines = 1
                 )
@@ -746,13 +1197,17 @@ fun SingleScreenSplitGameList(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun GameLeftPreviewPane(
     game: GameItem,
     accentColor: Color,
     isRaTracked: Boolean,
-    topContentPaddingDp: Int,
-    bottomContentPaddingDp: Int
+    isRommMode: Boolean,
+    isRommDownloaded: Boolean,
+    rommQueueItem: DownloadQueueItem?,
+    onCoverClick: () -> Unit,
+    onCoverLongClick: () -> Unit
 ) {
     val context = LocalContext.current
     val discCount = remember(game.discUrisJson) {
@@ -789,51 +1244,91 @@ private fun GameLeftPreviewPane(
             1.0f to Color.Transparent
         )
     }
+    val glassRimBrush = remember(accentColor) {
+        Brush.linearGradient(
+            colors = listOf(
+                Color.White.copy(alpha = 0.36f),
+                Color.White.copy(alpha = 0.14f),
+                accentColor.copy(alpha = 0.44f)
+            )
+        )
+    }
 
     var boxArtFailed by remember(game.boxArtUrl) { mutableStateOf(false) }
+    var boxArtAspectRatio by remember(game.boxArtUrl) { mutableStateOf<Float?>(null) }
     var clearLogoFailed by remember(game.clearLogoUrl) { mutableStateOf(false) }
     val hasBoxArt = !game.boxArtUrl.isNullOrBlank() && !boxArtFailed
     val hasClearLogo = !game.clearLogoUrl.isNullOrBlank() && !clearLogoFailed
+    val coverShape = RoundedCornerShape(10.dp)
 
     Column(
         modifier = Modifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // TOP 50% OF HORIZONTAL SCREEN: Uncropped natural-aspect shadowed box art stage.
+        // TOP 50%: Uncropped natural-aspect box art framed with a crisp 1dp glass rim and console-tinted shadow.
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(SingleScreenListLogic.TOP_ART_WEIGHT)
-                .padding(
-                    top = topContentPaddingDp.dp,
-                    bottom = 6.dp,
-                    start = 4.dp,
-                    end = 4.dp
-                )
+                .padding(top = 2.dp, bottom = 6.dp, start = 4.dp, end = 4.dp)
                 .testTag("split_left_top_art_half"),
             contentAlignment = Alignment.Center
         ) {
             if (hasBoxArt) {
-                AsyncImage(
-                    model = ImageRequest.Builder(context)
-                        .data(game.boxArtUrl)
-                        .crossfade(false)
-                        .build(),
-                    contentDescription = game.displayTitle,
-                    contentScale = ContentScale.Fit,
-                    onError = { boxArtFailed = true },
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 4.dp, vertical = 2.dp)
-                        .shadow(
-                            elevation = 16.dp,
-                            shape = RoundedCornerShape(10.dp),
-                            ambientColor = Color.Black.copy(alpha = 0.74f),
-                            spotColor = Color.Black.copy(alpha = 0.82f),
-                            clip = false
+                val frameModifier = if (boxArtAspectRatio != null) {
+                    Modifier
+                        .fillMaxHeight()
+                        .aspectRatio(
+                            ratio = boxArtAspectRatio!!.coerceIn(0.45f, 2.25f),
+                            matchHeightConstraintsFirst = true
                         )
-                        .clip(RoundedCornerShape(10.dp))
-                )
+                } else {
+                    Modifier.fillMaxSize()
+                }
+                Box(
+                    modifier = frameModifier
+                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                        .then(
+                            if (boxArtAspectRatio != null) {
+                                Modifier
+                                    .shadow(
+                                        elevation = 18.dp,
+                                        shape = coverShape,
+                                        ambientColor = accentColor.copy(alpha = 0.42f),
+                                        spotColor = accentColor.copy(alpha = 0.62f),
+                                        clip = false
+                                    )
+                                    .clip(coverShape)
+                                    .border(1.dp, glassRimBrush, coverShape)
+                            } else {
+                                Modifier.clip(coverShape)
+                            }
+                        )
+                        .combinedClickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onCoverClick,
+                            onLongClick = onCoverLongClick
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    AsyncImage(
+                        model = ImageRequest.Builder(context)
+                            .data(game.boxArtUrl)
+                            .crossfade(false)
+                            .build(),
+                        contentDescription = game.displayTitle,
+                        contentScale = ContentScale.Fit,
+                        onSuccess = { state ->
+                            val s = state.painter.intrinsicSize
+                            if (s.width.isFinite() && s.height.isFinite() && s.width > 1f && s.height > 1f) {
+                                boxArtAspectRatio = s.width / s.height
+                            }
+                        },
+                        onError = { boxArtFailed = true },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
             } else {
                 UnscrapedConsoleArtCard(
                     consoleId = game.consoleId,
@@ -843,24 +1338,25 @@ private fun GameLeftPreviewPane(
                         .fillMaxHeight(0.92f)
                         .aspectRatio(0.75f, matchHeightConstraintsFirst = true)
                         .widthIn(max = 220.dp)
+                        .combinedClickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onCoverClick,
+                            onLongClick = onCoverLongClick
+                        )
                 )
             }
         }
 
-        // BOTTOM 50% OF HORIZONTAL SCREEN: Dedicated structured metadata & synopsis stage.
+        // BOTTOM 50%: Centered ClearLogo/title, mono metadata, status pills, and left-aligned synopsis column.
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(SingleScreenListLogic.BOTTOM_METADATA_WEIGHT)
-                .padding(
-                    top = 4.dp,
-                    bottom = bottomContentPaddingDp.dp,
-                    start = 6.dp,
-                    end = 6.dp
-                )
+                .padding(top = 4.dp, bottom = 2.dp, start = 6.dp, end = 6.dp)
                 .testTag("split_left_bottom_metadata_half"),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.Top)
+            verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.Top)
         ) {
             Box(
                 modifier = Modifier
@@ -869,7 +1365,6 @@ private fun GameLeftPreviewPane(
                     .background(dividerBrush)
             )
 
-            // Clear Logo or bold display title
             if (hasClearLogo) {
                 AsyncImage(
                     model = ImageRequest.Builder(context)
@@ -881,7 +1376,7 @@ private fun GameLeftPreviewPane(
                     onError = { clearLogoFailed = true },
                     modifier = Modifier
                         .fillMaxWidth(0.86f)
-                        .heightIn(min = 24.dp, max = 44.dp)
+                        .heightIn(min = 24.dp, max = 42.dp)
                 )
             } else {
                 Text(
@@ -898,7 +1393,6 @@ private fun GameLeftPreviewPane(
                 )
             }
 
-            // Year • Studio • Genre • ★ Rating • Playtime
             if (metaLine.isNotBlank()) {
                 Text(
                     text = metaLine,
@@ -915,10 +1409,9 @@ private fun GameLeftPreviewPane(
                 )
             }
 
-            // Multi-disc indicator & RetroAchievements badge
-            if (discCount > 1 || isRaTracked) {
+            if (discCount > 1 || isRaTracked || isRommMode) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -936,24 +1429,127 @@ private fun GameLeftPreviewPane(
                             tint = Color(0xFFFFC857)
                         )
                     }
+                    if (isRommMode) {
+                        RommPreviewStatusPill(
+                            isDownloaded = isRommDownloaded,
+                            queueItem = rommQueueItem,
+                            accentColor = accentColor
+                        )
+                    }
                 }
             }
 
-            // Centered synopsis occupying the remaining bottom-half space cleanly
+            // Left-aligned synopsis framed inside a balanced readable column centered beneath the header.
+            // Unscraped local games with no synopsis leave clean open space without placeholder text.
             if (synopsis != null) {
-                Text(
-                    text = synopsis,
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontSize = 12.sp,
-                        lineHeight = 16.5.sp
-                    ),
-                    color = LauncherColors.TextSecondary.copy(alpha = 0.86f),
-                    textAlign = TextAlign.Center,
-                    maxLines = 4,
-                    overflow = TextOverflow.Ellipsis,
+                Box(
                     modifier = Modifier
+                        .widthIn(max = 360.dp)
                         .fillMaxWidth()
-                        .padding(horizontal = 4.dp)
+                        .padding(horizontal = 4.dp),
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    Text(
+                        text = synopsis,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = 12.sp,
+                            lineHeight = 16.5.sp
+                        ),
+                        color = LauncherColors.TextSecondary.copy(alpha = 0.88f),
+                        textAlign = TextAlign.Start,
+                        maxLines = 4,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("split_left_game_synopsis")
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RommPreviewStatusPill(
+    isDownloaded: Boolean,
+    queueItem: DownloadQueueItem?,
+    accentColor: Color
+) {
+    val pillShape = RoundedCornerShape(999.dp)
+    when (queueItem?.status) {
+        DownloadQueueStatus.DOWNLOADING -> {
+            val frac = queueItem.progressFraction.coerceIn(0f, 1f)
+            val pct = (frac * 100f).toInt().coerceIn(0, 100)
+            Box(
+                modifier = Modifier
+                    .clip(pillShape)
+                    .background(accentColor.copy(alpha = 0.14f))
+                    .border(1.dp, accentColor.copy(alpha = 0.55f), pillShape)
+                    .testTag("split_left_romm_status_pill")
+            ) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(frac.coerceAtLeast(0.06f))
+                            .background(accentColor.copy(alpha = 0.26f))
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Downloading,
+                        contentDescription = null,
+                        tint = accentColor,
+                        modifier = Modifier.size(12.dp)
+                    )
+                    Text(
+                        text = "Downloading $pct%",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = CollectorHudMonoFontFamily,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = LauncherColors.TextPrimary,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+        DownloadQueueStatus.PAUSED -> {
+            val pct = (queueItem.progressFraction * 100f).toInt().coerceIn(0, 100)
+            MetadataPillBadge(
+                icon = Icons.Rounded.PauseCircle,
+                text = "Paused $pct%",
+                tint = Color(0xFFFFB74D)
+            )
+        }
+        DownloadQueueStatus.QUEUED -> {
+            MetadataPillBadge(
+                icon = Icons.Rounded.Schedule,
+                text = "Queued",
+                tint = accentColor
+            )
+        }
+        else -> {
+            if (isDownloaded) {
+                MetadataPillBadge(
+                    icon = Icons.Rounded.CheckCircle,
+                    text = "On Device",
+                    tint = Color(0xFF4ADE80)
+                )
+            } else {
+                MetadataPillBadge(
+                    icon = Icons.Rounded.CloudQueue,
+                    text = "Cloud ROM",
+                    tint = LauncherColors.TextSecondary
                 )
             }
         }
@@ -970,7 +1566,13 @@ private fun UnscrapedConsoleArtCard(
     val theme = LocalConsoleTheme.current
     Box(
         modifier = modifier
-            .shadow(14.dp, RoundedCornerShape(12.dp), clip = false)
+            .shadow(
+                elevation = 16.dp,
+                shape = RoundedCornerShape(12.dp),
+                ambientColor = accentColor.copy(alpha = 0.36f),
+                spotColor = accentColor.copy(alpha = 0.52f),
+                clip = false
+            )
             .clip(RoundedCornerShape(12.dp))
             .background(
                 Brush.verticalGradient(
@@ -983,7 +1585,9 @@ private fun UnscrapedConsoleArtCard(
             )
             .border(
                 width = 1.dp,
-                color = accentColor.copy(alpha = 0.36f),
+                brush = Brush.linearGradient(
+                    listOf(Color.White.copy(alpha = 0.32f), accentColor.copy(alpha = 0.42f))
+                ),
                 shape = RoundedCornerShape(12.dp)
             )
             .padding(horizontal = 14.dp, vertical = 14.dp),
@@ -1013,12 +1617,13 @@ private fun UnscrapedConsoleArtCard(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AppLeftPreviewPane(
     app: InstalledAppInfo,
     accentColor: Color,
-    topContentPaddingDp: Int,
-    bottomContentPaddingDp: Int
+    onIconClick: () -> Unit,
+    onIconLongClick: () -> Unit
 ) {
     val category = remember(app.androidCategory) {
         resolveAndroidAppCategoryLabel(app.androidCategory)
@@ -1043,15 +1648,28 @@ private fun AppLeftPreviewPane(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(SingleScreenListLogic.TOP_ART_WEIGHT)
-                .padding(top = topContentPaddingDp.dp, bottom = 6.dp),
+                .padding(top = 2.dp, bottom = 6.dp),
             contentAlignment = Alignment.Center
         ) {
             Box(
                 modifier = Modifier
                     .size(118.dp)
-                    .shadow(14.dp, RoundedCornerShape(24.dp), clip = false)
+                    .shadow(
+                        elevation = 16.dp,
+                        shape = RoundedCornerShape(24.dp),
+                        ambientColor = accentColor.copy(alpha = 0.36f),
+                        spotColor = accentColor.copy(alpha = 0.54f),
+                        clip = false
+                    )
                     .clip(RoundedCornerShape(24.dp))
-                    .background(accentColor.copy(alpha = 0.14f)),
+                    .background(accentColor.copy(alpha = 0.14f))
+                    .border(1.dp, Color.White.copy(alpha = 0.26f), RoundedCornerShape(24.dp))
+                    .combinedClickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onIconClick,
+                        onLongClick = onIconLongClick
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 if (app.icon != null) {
@@ -1078,7 +1696,7 @@ private fun AppLeftPreviewPane(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(SingleScreenListLogic.BOTTOM_METADATA_WEIGHT)
-                .padding(top = 4.dp, bottom = bottomContentPaddingDp.dp, start = 6.dp, end = 6.dp),
+                .padding(top = 4.dp, bottom = 2.dp, start = 6.dp, end = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Top)
         ) {
@@ -1126,7 +1744,7 @@ private fun MetadataPillBadge(
         modifier = Modifier
             .clip(RoundedCornerShape(999.dp))
             .background(tint.copy(alpha = 0.16f))
-            .border(1.dp, tint.copy(alpha = 0.42f), RoundedCornerShape(999.dp))
+            .border(1.dp, tint.copy(alpha = 0.44f), RoundedCornerShape(999.dp))
             .padding(horizontal = 8.dp, vertical = 3.dp)
     ) {
         Icon(
@@ -1148,15 +1766,25 @@ private fun MetadataPillBadge(
     }
 }
 
+/**
+ * Uniform `64.dp` two-line-ready C-curved arcade wheel row with draw-phase 3D arc & depth taper,
+ * spring-gliding neon highlight pill, diagonal specular sheen sweep, and dimmed rail-anchor state.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SplitGameListRow(
+private fun CurvedArcadeWheelRow(
+    rowIndex: Int,
+    listState: LazyListState,
     title: String,
     subtitle: String?,
+    consoleShortPill: String?,
     isSelected: Boolean,
     isRailFocused: Boolean,
     isTouchOnlyMode: Boolean,
     accentColor: Color,
+    curveStrength: Float,
+    velocityTiltDeg: Float,
+    pillGlideStartOffsetPx: Float,
     isBatchMode: Boolean,
     isBatchChecked: Boolean,
     isRunning: Boolean,
@@ -1170,8 +1798,7 @@ private fun SplitGameListRow(
 ) {
     val theme = LocalConsoleTheme.current
     val reduceMotion = LocalReduceMotion.current
-    val density = LocalDensity.current
-    val rowShape = RoundedCornerShape(11.dp)
+    val rowShape = RoundedCornerShape(12.dp)
 
     val rowProgress = remember(rommQueueItem) {
         if (isRommMode) SingleScreenListLogic.computeRommRowProgress(rommQueueItem) else null
@@ -1182,89 +1809,184 @@ private fun SplitGameListRow(
         label = "rommRowProgressSweep"
     )
 
-    val targetScale = when {
-        reduceMotion -> 1f
-        isSelected && !isTouchOnlyMode && !isRailFocused -> SingleScreenListLogic.ACTIVE_ROW_POP_SCALE
-        isSelected && isRailFocused -> 1.006f
-        else -> 1f
-    }
-    val animatedScale by animateFloatAsState(
-        targetValue = targetScale,
-        animationSpec = if (reduceMotion) {
-            tween(0)
-        } else {
-            spring(
-                dampingRatio = Spring.DampingRatioNoBouncy,
-                stiffness = Spring.StiffnessMediumLow
-            )
-        },
-        label = "splitRowFocusScale"
-    )
-    val maxShiftPx = with(density) { 4.dp.toPx() }
-    val targetShiftPx = when {
-        reduceMotion -> 0f
-        isSelected && !isTouchOnlyMode && !isRailFocused -> maxShiftPx
-        else -> 0f
-    }
-    val animatedShiftPx by animateFloatAsState(
-        targetValue = targetShiftPx,
-        animationSpec = if (reduceMotion) {
-            tween(0)
-        } else {
-            spring(
-                dampingRatio = Spring.DampingRatioNoBouncy,
-                stiffness = Spring.StiffnessMediumLow
-            )
-        },
-        label = "splitRowFocusShift"
-    )
+    // Spring-gliding highlight pill offset & diagonal specular sheen when entering selection.
+    val pillGlideY = remember { Animatable(0f) }
+    val sheenProgress = remember { Animatable(1.4f) }
 
-    // Soft highlight in Touch-Only Mode; crisp animated console accent focus border in Hybrid Mode.
-    val targetBgColor = when {
-        isSelected && !isTouchOnlyMode && !isRailFocused -> accentColor.copy(alpha = 0.24f)
-        isSelected && isRailFocused -> accentColor.copy(alpha = 0.14f)
-        isSelected -> accentColor.copy(alpha = 0.16f)
-        isBatchChecked -> accentColor.copy(alpha = 0.12f)
-        else -> theme.glassSurface.copy(alpha = 0.36f)
+    LaunchedEffect(isSelected) {
+        if (isSelected && !reduceMotion) {
+            if (abs(pillGlideStartOffsetPx) > 1f) {
+                pillGlideY.snapTo(pillGlideStartOffsetPx)
+                pillGlideY.animateTo(
+                    targetValue = 0f,
+                    animationSpec = spring(
+                        dampingRatio = 0.86f,
+                        stiffness = 780f
+                    )
+                )
+            } else {
+                pillGlideY.snapTo(0f)
+            }
+        } else {
+            pillGlideY.snapTo(0f)
+        }
     }
-    val targetBorderColor = when {
-        isSelected && !isTouchOnlyMode && !isRailFocused -> accentColor.copy(alpha = 0.94f)
-        isSelected && isRailFocused -> accentColor.copy(alpha = 0.48f)
-        isSelected -> accentColor.copy(alpha = 0.42f)
-        isBatchChecked -> accentColor.copy(alpha = 0.36f)
+
+    LaunchedEffect(isSelected, isRailFocused) {
+        if (isSelected && !isRailFocused && !isTouchOnlyMode && !reduceMotion) {
+            sheenProgress.snapTo(-0.35f)
+            sheenProgress.animateTo(
+                targetValue = 1.35f,
+                animationSpec = tween(durationMillis = 290, easing = FastOutSlowInEasing)
+            )
+        } else {
+            sheenProgress.snapTo(1.4f)
+        }
+    }
+
+    val baseBgColor = when {
+        isBatchChecked && !isSelected -> accentColor.copy(alpha = 0.12f)
+        else -> theme.glassSurface.copy(alpha = 0.34f)
+    }
+    val baseBorderColor = when {
+        isBatchChecked && !isSelected -> accentColor.copy(alpha = 0.36f)
         else -> Color.White.copy(alpha = 0.07f)
     }
-    val rowBgColor by animateColorAsState(
-        targetValue = targetBgColor,
-        animationSpec = tween(durationMillis = if (reduceMotion) 0 else 150),
-        label = "splitRowBgColor"
+
+    val activePillBgTarget = when {
+        isSelected && !isTouchOnlyMode && !isRailFocused -> accentColor.copy(alpha = 0.25f)
+        isSelected && isRailFocused -> accentColor.copy(alpha = 0.13f)
+        isSelected -> accentColor.copy(alpha = 0.17f)
+        else -> Color.Transparent
+    }
+    val activePillBorderTarget = when {
+        isSelected && !isTouchOnlyMode && !isRailFocused -> accentColor.copy(alpha = 0.96f)
+        isSelected && isRailFocused -> accentColor.copy(alpha = 0.45f)
+        isSelected -> accentColor.copy(alpha = 0.46f)
+        else -> Color.Transparent
+    }
+    val activePillBg by animateColorAsState(
+        targetValue = activePillBgTarget,
+        animationSpec = tween(durationMillis = if (reduceMotion) 0 else 130),
+        label = "wheelActivePillBg"
     )
-    val rowBorderColor by animateColorAsState(
-        targetValue = targetBorderColor,
-        animationSpec = tween(durationMillis = if (reduceMotion) 0 else 150),
-        label = "splitRowBorderColor"
+    val activePillBorder by animateColorAsState(
+        targetValue = activePillBorderTarget,
+        animationSpec = tween(durationMillis = if (reduceMotion) 0 else 130),
+        label = "wheelActivePillBorder"
     )
-    val rowBorderWidth = if (isSelected && !isTouchOnlyMode && !isRailFocused) 1.5.dp else 1.dp
 
     Box(
         modifier = modifier
             .fillMaxWidth()
+            .height(SingleScreenListLogic.UNIFORM_ROW_HEIGHT_DP.dp)
             .padding(end = 4.dp)
             .graphicsLayer {
-                scaleX = animatedScale
-                scaleY = animatedScale
-                translationX = animatedShiftPx
+                if (reduceMotion) {
+                    clip = false
+                    return@graphicsLayer
+                }
+                val layout = listState.layoutInfo
+                val usableEnd = (layout.viewportEndOffset - layout.afterContentPadding).coerceAtLeast(1)
+                val halfSpan = (usableEnd / 2f).coerceAtLeast(1f)
+                val itemInfo = layout.visibleItemsInfo.firstOrNull { it.index == rowIndex }
+                val normalizedY = if (itemInfo != null) {
+                    val itemCenter = itemInfo.offset + itemInfo.size / 2f
+                    ((itemCenter - halfSpan) / halfSpan).coerceIn(-1.25f, 1.25f)
+                } else {
+                    0f
+                }
+
+                val arcOffsetPx = SingleScreenListLogic.wheelArcOffsetDp(
+                    normalizedY = normalizedY,
+                    isSelected = isSelected && !isTouchOnlyMode,
+                    isRailFocused = isRailFocused,
+                    curveStrength = curveStrength
+                ) * density
+                val rowScale = SingleScreenListLogic.wheelRowScale(
+                    normalizedY = normalizedY,
+                    isSelected = isSelected && !isTouchOnlyMode,
+                    isRailFocused = isRailFocused,
+                    curveStrength = curveStrength
+                )
+                val rowAlpha = SingleScreenListLogic.wheelRowAlpha(
+                    normalizedY = normalizedY,
+                    isSelected = isSelected,
+                    curveStrength = curveStrength
+                )
+
+                translationX = arcOffsetPx
+                scaleX = rowScale
+                scaleY = rowScale
+                alpha = rowAlpha
+                rotationX = velocityTiltDeg - (normalizedY * 4.5f * curveStrength)
+                cameraDistance = 16f * density
+                clip = false
             }
-            .heightIn(min = 52.dp)
-            .clip(rowShape)
-            .background(rowBgColor)
-            .border(rowBorderWidth, rowBorderColor, rowShape)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick
             )
     ) {
-        // Soft translucent accent progress sweep behind the row text for active RomM downloads
+        // Resting frosted base card
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .clip(rowShape)
+                .background(baseBgColor)
+                .border(1.dp, baseBorderColor, rowShape)
+        )
+
+        // Spring-gliding focus highlight pill + diagonal specular sheen sweep (dimmed anchor when rail is focused)
+        if (isSelected) {
+            val pillBorderWidth = if (!isTouchOnlyMode && !isRailFocused) 1.5.dp else 1.dp
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .graphicsLayer {
+                        translationY = pillGlideY.value
+                        clip = false
+                    }
+                    .then(
+                        if (!isTouchOnlyMode && !isRailFocused) {
+                            Modifier.shadow(
+                                elevation = 10.dp,
+                                shape = rowShape,
+                                ambientColor = accentColor.copy(alpha = 0.36f),
+                                spotColor = accentColor.copy(alpha = 0.55f),
+                                clip = false
+                            )
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .clip(rowShape)
+                    .background(activePillBg)
+                    .border(pillBorderWidth, activePillBorder, rowShape)
+                    .drawWithContent {
+                        drawContent()
+                        val p = sheenProgress.value
+                        if (p in -0.35f..1.30f) {
+                            val bandCenter = size.width * p
+                            val halfBand = size.width * 0.24f
+                            drawRect(
+                                brush = Brush.linearGradient(
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        Color.White.copy(alpha = 0.16f),
+                                        accentColor.copy(alpha = 0.20f),
+                                        Color.Transparent
+                                    ),
+                                    start = Offset(bandCenter - halfBand, 0f),
+                                    end = Offset(bandCenter + halfBand, size.height)
+                                )
+                            )
+                        }
+                    }
+            )
+        }
+
+        // Soft translucent accent progress sweep behind row text for active RomM downloads
         if (rowProgress != null) {
             val isPaused = rommQueueItem?.status == DownloadQueueStatus.PAUSED
             val sweepColor = if (isPaused) {
@@ -1275,6 +1997,7 @@ private fun SplitGameListRow(
             Box(
                 modifier = Modifier
                     .matchParentSize()
+                    .clip(rowShape)
             ) {
                 Box(
                     modifier = Modifier
@@ -1294,8 +2017,8 @@ private fun SplitGameListRow(
 
         Row(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .fillMaxSize()
+                .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -1303,10 +2026,10 @@ private fun SplitGameListRow(
                 Box(
                     modifier = Modifier
                         .width(3.dp)
-                        .height(22.dp)
+                        .height(26.dp)
                         .clip(RoundedCornerShape(999.dp))
                         .background(
-                            accentColor.copy(alpha = if (isRailFocused) 0.52f else 1f)
+                            accentColor.copy(alpha = if (isRailFocused) 0.48f else 1f)
                         )
                 )
             }
@@ -1322,23 +2045,25 @@ private fun SplitGameListRow(
 
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
             ) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.bodyMedium.copy(
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        fontSize = 14.sp
+                        fontSize = 13.5.sp,
+                        lineHeight = 16.5.sp
                     ),
                     color = if (isSelected) LauncherColors.TextPrimary else LauncherColors.TextPrimary.copy(alpha = 0.90f),
-                    maxLines = 1,
+                    maxLines = if (isSelected) 2 else 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 if (!subtitle.isNullOrBlank()) {
                     Text(
                         text = subtitle,
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 11.sp
+                            fontSize = 10.8.sp,
+                            lineHeight = 13.sp
                         ),
                         color = if (isSelected) LauncherColors.TextSecondary else LauncherColors.TextMuted,
                         maxLines = 1,
@@ -1347,11 +2072,41 @@ private fun SplitGameListRow(
                 }
             }
 
-            // Right-side status indicators
+            // Right-side console tag + status indicators
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                if (!consoleShortPill.isNullOrBlank()) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(
+                                if (isSelected) accentColor.copy(alpha = 0.22f)
+                                else Color.White.copy(alpha = 0.08f)
+                            )
+                            .border(
+                                width = 0.75.dp,
+                                color = if (isSelected) accentColor.copy(alpha = 0.58f)
+                                else Color.White.copy(alpha = 0.16f),
+                                shape = RoundedCornerShape(6.dp)
+                            )
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = consoleShortPill,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = CollectorHudMonoFontFamily,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.3.sp
+                            ),
+                            color = if (isSelected) LauncherColors.TextPrimary else LauncherColors.TextSecondary,
+                            maxLines = 1
+                        )
+                    }
+                }
+
                 if (isRunning) {
                     Box(
                         modifier = Modifier
@@ -1471,7 +2226,6 @@ private fun resolveAndroidAppCategoryLabel(category: Int): String {
 /**
  * Compact auto-hiding detail top bar shown ONLY in Single Screen Touch-Only Mode
  * (completely hidden when a physical controller is connected in Hybrid Mode).
- * Auto-hides after 3.5s idle; revealed by list scroll, top-edge tap, or left-pane tap.
  */
 @Composable
 fun TouchOnlyDetailTopBarOverlay(
@@ -1495,7 +2249,6 @@ fun TouchOnlyDetailTopBarOverlay(
     val reduceMotion = LocalReduceMotion.current
 
     Box(modifier = modifier.fillMaxWidth()) {
-        // Subtle 28.dp top-edge hit strip so users can always tap the top edge to wake the hidden bar.
         if (!visible) {
             Box(
                 modifier = Modifier
@@ -1634,4 +2387,3 @@ fun TouchOnlyDetailTopBarOverlay(
         }
     }
 }
-

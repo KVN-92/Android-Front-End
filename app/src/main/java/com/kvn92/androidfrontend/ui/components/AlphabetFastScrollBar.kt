@@ -1,7 +1,9 @@
 package com.kvn92.androidfrontend.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -38,7 +40,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -53,8 +57,8 @@ import kotlinx.coroutines.delay
 
 /**
  * Far-right vertical `# / A–Z` quick-jump rail paired with a slim transparent scrollbar
- * positioned immediately to its right. Always readable at rest and highlighted with a glowing
- * console-accent frame when focused via D-pad Right or touch scrubbing.
+ * positioned immediately to its right. Always readable at rest, and magnifies the active
+ * letter plus its neighbors in a subtle tactile fish-eye wave when focused or touch-scrubbed.
  */
 @Composable
 fun AlphabetFastScrollBar(
@@ -67,6 +71,7 @@ fun AlphabetFastScrollBar(
     if (!state.visible) return
     val theme = LocalConsoleTheme.current
     val reduceMotion = LocalReduceMotion.current
+    val density = LocalDensity.current
 
     var isTouchScrubbing by remember { mutableStateOf(false) }
     var isRecentlyMoving by remember { mutableStateOf(false) }
@@ -104,6 +109,30 @@ fun AlphabetFastScrollBar(
         (state.isFocused || isTouchScrubbing || isJumpPulseActive)
     val brightTrack = isRecentlyMoving || isHighlightedFocus
 
+    // Two lightweight shared floats drive the smooth 27-slot fish-eye wave in draw phase.
+    val targetSlot = AlphabetIndex.bucketIndex(state.activeBucket).toFloat()
+    val animatedActiveSlot = if (reduceMotion) {
+        targetSlot
+    } else {
+        animateFloatAsState(
+            targetValue = targetSlot,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMediumLow
+            ),
+            label = "alphabetFishEyeSlot"
+        ).value
+    }
+    val animatedWaveStrength = if (reduceMotion) {
+        if (isHighlightedFocus) 1f else 0f
+    } else {
+        animateFloatAsState(
+            targetValue = if (isHighlightedFocus) 1f else 0f,
+            animationSpec = tween(durationMillis = 150),
+            label = "alphabetFishEyeStrength"
+        ).value
+    }
+
     Box(
         modifier = modifier
             .fillMaxHeight()
@@ -137,31 +166,8 @@ fun AlphabetFastScrollBar(
                 BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxHeight()
-                        .width(if (isHighlightedFocus) 24.dp else 21.dp)
-                        .then(
-                            if (isHighlightedFocus) {
-                                Modifier.shadow(
-                                    elevation = 10.dp,
-                                    shape = ConsolePlateShapes.Chip,
-                                    ambientColor = accentColor.copy(alpha = 0.65f),
-                                    spotColor = accentColor.copy(alpha = 0.80f),
-                                    clip = false
-                                )
-                            } else {
-                                Modifier
-                            }
-                        )
-                        .clip(ConsolePlateShapes.Chip)
-                        .background(railBackgroundBrush)
-                        .border(
-                            width = if (isHighlightedFocus) 1.5.dp else 1.dp,
-                            color = if (isHighlightedFocus) {
-                                accentColor
-                            } else {
-                                Color.White.copy(alpha = 0.24f)
-                            },
-                            shape = ConsolePlateShapes.Chip
-                        )
+                        .width(if (isHighlightedFocus) 26.dp else 21.dp)
+                        .graphicsLayer { clip = false }
                         .pointerInput(Unit) {
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
@@ -193,14 +199,46 @@ fun AlphabetFastScrollBar(
                             }
                         }
                 ) {
+                    // Clipped rail background/border pill sits behind unclipped fish-eye letters.
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .then(
+                                if (isHighlightedFocus) {
+                                    Modifier.shadow(
+                                        elevation = 10.dp,
+                                        shape = ConsolePlateShapes.Chip,
+                                        ambientColor = accentColor.copy(alpha = 0.65f),
+                                        spotColor = accentColor.copy(alpha = 0.80f),
+                                        clip = false
+                                    )
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .clip(ConsolePlateShapes.Chip)
+                            .background(railBackgroundBrush)
+                            .border(
+                                width = if (isHighlightedFocus) 1.5.dp else 1.dp,
+                                color = if (isHighlightedFocus) {
+                                    accentColor
+                                } else {
+                                    Color.White.copy(alpha = 0.24f)
+                                },
+                                shape = ConsolePlateShapes.Chip
+                            )
+                    )
+
                     val letterSizeSp = (maxHeight.value / 29.5f).coerceIn(7f, 10.8f).sp
+                    val dpPx = density.density
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(vertical = 3.dp),
+                            .padding(vertical = 3.dp)
+                            .graphicsLayer { clip = false },
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        for (bucket in AlphabetIndex.ALL_BUCKETS) {
+                        AlphabetIndex.ALL_BUCKETS.forEachIndexed { slotIdx, bucket ->
                             val isActive = bucket == state.activeBucket
                             val isAvailable = bucket in state.availableBuckets
                             val textColor = when {
@@ -215,16 +253,29 @@ fun AlphabetFastScrollBar(
                                     .weight(1f)
                                     .fillMaxWidth()
                                     .padding(horizontal = 1.5.dp)
+                                    .zIndex(if (isActive) 2f else 1f)
+                                    .graphicsLayer {
+                                        if (animatedWaveStrength > 0.005f) {
+                                            val dist = slotIdx.toFloat() - animatedActiveSlot
+                                            val targetScale = AlphabetIndex.fishEyeScale(dist, isHighlighted = true)
+                                            val scale = 1f + (targetScale - 1f) * animatedWaveStrength
+                                            val shiftPx = AlphabetIndex.fishEyeShiftDp(dist, isHighlighted = true) *
+                                                animatedWaveStrength * dpPx
+                                            scaleX = scale
+                                            scaleY = scale
+                                            translationX = shiftPx
+                                        }
+                                    }
                                     .then(
                                         if (isActive) {
                                             Modifier
                                                 .clip(ConsolePlateShapes.Badge)
                                                 .background(
-                                                    accentColor.copy(alpha = if (isHighlightedFocus) 0.56f else 0.34f)
+                                                    accentColor.copy(alpha = if (isHighlightedFocus) 0.62f else 0.34f)
                                                 )
                                                 .border(
                                                     width = if (isHighlightedFocus) 1.dp else 0.75.dp,
-                                                    color = accentColor.copy(alpha = if (isHighlightedFocus) 0.96f else 0.74f),
+                                                    color = accentColor.copy(alpha = if (isHighlightedFocus) 0.98f else 0.74f),
                                                     shape = ConsolePlateShapes.Badge
                                                 )
                                         } else {
