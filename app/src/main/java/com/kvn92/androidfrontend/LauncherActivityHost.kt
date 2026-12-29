@@ -25,6 +25,7 @@ import com.kvn92.androidfrontend.ui.screens.PrimaryShellActions
 import com.kvn92.androidfrontend.ui.screens.PrimaryShellState
 import com.kvn92.androidfrontend.data.model.AnimatedBackgroundStyle
 import com.kvn92.androidfrontend.data.model.ButtonGlyphStyle
+import com.kvn92.androidfrontend.data.model.ConsoleLogoVariant
 import com.kvn92.androidfrontend.data.model.ConsoleThemePack
 import com.kvn92.androidfrontend.data.model.UiSoundPack
 import com.kvn92.androidfrontend.ui.theme.ConsolePlatformPalette
@@ -36,7 +37,8 @@ internal data class RootThemePreferences(
     val swapFaceButtons: Boolean = false,
     val reduceMotion: Boolean = false,
     val buttonGlyphStyle: ButtonGlyphStyle = ButtonGlyphStyle.AYN,
-    val batterySaverMode: Boolean = false
+    val batterySaverMode: Boolean = false,
+    val consoleLogoVariant: ConsoleLogoVariant = ConsoleLogoVariant.COLORED
 )
 
 private data class CompanionAudioPrefs(
@@ -577,7 +579,7 @@ fun BoundCompanionSurface(
         Box(modifier = modifier.fillMaxSize()) {
             CompanionScreen(
                 uiState = companionState,
-                animatedBackground = AnimatedBackgroundStyle.OFF,
+                animatedBackground = settingsState.preferences.animatedBackground,
                 browsingContext = browsingContext,
                 browsingActions = browsingActions,
                 activeGameActions = activeGameActions,

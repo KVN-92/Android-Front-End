@@ -132,12 +132,41 @@ class RommAuthAndNewSettingsTest {
         assertEquals(5, ButtonGlyphStyle.entries.size)
         assertEquals(ButtonGlyphStyle.AYN, ButtonGlyphStyle.entries.first())
 
-        assertEquals(11, AnimatedBackgroundStyle.entries.size)
+        assertEquals(12, AnimatedBackgroundStyle.entries.size)
         assertEquals(AnimatedBackgroundStyle.THEME_DEFAULT, AnimatedBackgroundStyle.entries.first())
+        assertTrue(AnimatedBackgroundStyle.OBSIDIAN_MIST in AnimatedBackgroundStyle.entries)
         assertTrue(AnimatedBackgroundStyle.FLOATING_CONTROLLERS in AnimatedBackgroundStyle.entries)
+
+        assertEquals(3, com.kvn92.androidfrontend.data.model.ConsoleLogoVariant.entries.size)
+
         val defaults = com.kvn92.androidfrontend.data.local.LauncherPreferences()
         assertEquals(com.kvn92.androidfrontend.data.model.ConsoleThemePack.OLED_PITCH_BLACK, defaults.themePack)
-        assertEquals(AnimatedBackgroundStyle.FLOATING_CONTROLLERS, defaults.animatedBackground)
+        assertEquals(AnimatedBackgroundStyle.OBSIDIAN_MIST, defaults.animatedBackground)
+        assertEquals(
+            com.kvn92.androidfrontend.data.model.ConsoleLogoVariant.COLORED,
+            defaults.consoleLogoVariant
+        )
+
+        // BackdropLayerPolicy resolves OLED THEME_DEFAULT to OBSIDIAN_MIST and strictly suppresses animated backgrounds over game art
+        assertEquals(
+            AnimatedBackgroundStyle.OBSIDIAN_MIST,
+            com.kvn92.androidfrontend.ui.components.BackdropLayerPolicy.resolveStyle(
+                style = AnimatedBackgroundStyle.THEME_DEFAULT,
+                themePack = com.kvn92.androidfrontend.data.model.ConsoleThemePack.OLED_PITCH_BLACK,
+                showSilkWaves = false,
+                showBokehMotes = false
+            )
+        )
+        assertTrue(com.kvn92.androidfrontend.ui.components.BackdropLayerPolicy.shouldShowAnimatedBackground(null))
+        assertTrue(com.kvn92.androidfrontend.ui.components.BackdropLayerPolicy.shouldShowAnimatedBackground("   "))
+        assertFalse(
+            "Animated background must NEVER draw when background game art is active",
+            com.kvn92.androidfrontend.ui.components.BackdropLayerPolicy.shouldShowAnimatedBackground("https://romm.local/hero.jpg")
+        )
+        assertFalse(
+            "Animated background must NEVER draw when local game box/hero art is active",
+            com.kvn92.androidfrontend.ui.components.BackdropLayerPolicy.shouldShowAnimatedBackground("file:///roms/snes/media/zelda.png")
+        )
     }
 
     @Test
@@ -153,6 +182,7 @@ class RommAuthAndNewSettingsTest {
             rommAuthMode = RommAuthMode.API_TOKEN.name,
             raUsername = "raUser",
             animatedBackground = AnimatedBackgroundStyle.AURORA_CURTAINS.name,
+            consoleLogoVariant = com.kvn92.androidfrontend.data.model.ConsoleLogoVariant.BLACK.name,
             buttonGlyphStyle = ButtonGlyphStyle.PLAYSTATION.name,
             keyboardDualThumbMode = true
         )
@@ -170,6 +200,10 @@ class RommAuthAndNewSettingsTest {
 
         val decoded = LauncherBackupCodec.decode(encoded).getOrThrow()
         assertEquals(AnimatedBackgroundStyle.AURORA_CURTAINS.name, decoded.preferences.animatedBackground)
+        assertEquals(
+            com.kvn92.androidfrontend.data.model.ConsoleLogoVariant.BLACK.name,
+            decoded.preferences.consoleLogoVariant
+        )
         assertEquals(ButtonGlyphStyle.PLAYSTATION.name, decoded.preferences.buttonGlyphStyle)
         assertEquals(0.85f, decoded.preferences.hapticsIntensity, 0.001f)
         assertTrue(decoded.preferences.keyboardDualThumbMode)

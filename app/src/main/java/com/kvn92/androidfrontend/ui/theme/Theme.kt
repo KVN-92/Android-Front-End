@@ -10,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import com.kvn92.androidfrontend.data.model.ButtonGlyphStyle
+import com.kvn92.androidfrontend.data.model.ConsoleLogoVariant
 import com.kvn92.androidfrontend.data.model.ConsoleThemePack
 
 @Immutable
@@ -151,6 +152,8 @@ val LocalReduceMotion = staticCompositionLocalOf { false }
 
 val LocalBatterySaver = staticCompositionLocalOf { false }
 
+val LocalConsoleLogoVariant = staticCompositionLocalOf { ConsoleLogoVariant.COLORED }
+
 @Composable
 fun ConsoleLauncherTheme(
     themePack: ConsoleThemePack = ConsoleThemePack.OLED_PITCH_BLACK,
@@ -158,6 +161,7 @@ fun ConsoleLauncherTheme(
     reduceMotion: Boolean = false,
     buttonGlyphStyle: ButtonGlyphStyle = ButtonGlyphStyle.AYN,
     batterySaverMode: Boolean = false,
+    consoleLogoVariant: ConsoleLogoVariant = ConsoleLogoVariant.COLORED,
     content: @Composable () -> Unit
 ) {
     val tokens = remember(themePack) { ConsoleThemeCatalog.forPack(themePack) }
@@ -186,7 +190,8 @@ fun ConsoleLauncherTheme(
         LocalSwapFaceButtons provides swapFaceButtons,
         LocalButtonGlyphStyle provides buttonGlyphStyle,
         LocalReduceMotion provides effectiveReduceMotion,
-        LocalBatterySaver provides batterySaverMode
+        LocalBatterySaver provides batterySaverMode,
+        LocalConsoleLogoVariant provides consoleLogoVariant
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

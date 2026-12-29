@@ -1054,6 +1054,7 @@ private fun SettingsOptionRow(
         SettingsRow.HAPTICS_INTENSITY,
         SettingsRow.THEME_PACK,
         SettingsRow.ANIMATED_BACKGROUND,
+        SettingsRow.CONSOLE_LOGO_VARIANT,
         SettingsRow.FLOATING_PROMPTS,
         SettingsRow.UI_SOUND_PACK,
         SettingsRow.UI_SFX_VOLUME,
@@ -1622,8 +1623,13 @@ private fun describeSettingsRow(row: SettingsRow, uiState: SettingsUiState): Tri
     )
     SettingsRow.ANIMATED_BACKGROUND -> Triple(
         uiState.preferences.animatedBackground.displayName,
-        "${uiState.preferences.animatedBackground.description}. Syncs smoothly to the focused console color on both screens and pauses under Reduce Motion.",
+        "${uiState.preferences.animatedBackground.description}. Syncs smoothly to the focused console color on both screens, yields automatically behind game art, and pauses under Reduce Motion.",
         uiState.preferences.animatedBackground != com.kvn92.androidfrontend.data.model.AnimatedBackgroundStyle.OFF
+    )
+    SettingsRow.CONSOLE_LOGO_VARIANT -> Triple(
+        uiState.preferences.consoleLogoVariant.displayName,
+        "${uiState.preferences.consoleLogoVariant.description}. Switches console logos live across Library, RomM Server, and Screen 2.",
+        true
     )
     SettingsRow.REDUCE_MOTION -> Triple(
         if (uiState.preferences.reduceMotion) "On" else "Off",

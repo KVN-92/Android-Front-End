@@ -2,11 +2,13 @@ package com.kvn92.androidfrontend.ui.components
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,11 +55,37 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
+ * Pure policy helpers governing backdrop style resolution and game-art priority.
+ */
+object BackdropLayerPolicy {
+    fun resolveStyle(
+        style: AnimatedBackgroundStyle,
+        themePack: ConsoleThemePack,
+        showSilkWaves: Boolean,
+        showBokehMotes: Boolean
+    ): AnimatedBackgroundStyle? = when (style) {
+        AnimatedBackgroundStyle.OFF -> null
+        AnimatedBackgroundStyle.THEME_DEFAULT -> when {
+            themePack == ConsoleThemePack.OLED_PITCH_BLACK -> AnimatedBackgroundStyle.OBSIDIAN_MIST
+            showSilkWaves || showBokehMotes -> AnimatedBackgroundStyle.SILK_WAVES
+            else -> null
+        }
+        else -> style
+    }
+
+    /**
+     * Animated/procedural backgrounds must NEVER render over background game artwork.
+     */
+    fun shouldShowAnimatedBackground(resolvedArtUrl: String?): Boolean =
+        resolvedArtUrl.isNullOrBlank()
+}
+
+/**
  * Full-bleed living console backdrop combining:
- * - Crossfaded key art of the focused game/console (with optional custom fallback wallpaper)
- * - Dual radial platform-accent blooms
- * - Independent selectable procedural animated background layer (10 options)
- * - Optional CRT phosphor scanlines and cinema vignette scrim
+ * - Independent selectable procedural animated background layer (drawn strictly beneath game art
+ *   and automatically suppressed/paused whenever background game artwork is active)
+ * - Crossfaded key art of the focused game (with optional custom fallback wallpaper)
+ * - Subtle theme-aware blooms / CRT phosphor scanlines and cinema vignette scrim
  *
  * Respects in-app Reduce Motion and system animator scale (`LocalReduceMotion`).
  */
@@ -67,7 +95,7 @@ fun AtmosphericBackdrop(
     platformStyle: PlatformVisualStyle,
     modifier: Modifier = Modifier,
     wallpaperUrl: String? = null,
-    animatedBackground: AnimatedBackgroundStyle = AnimatedBackgroundStyle.THEME_DEFAULT,
+    animatedBackground: AnimatedBackgroundStyle = AnimatedBackgroundStyle.OBSIDIAN_MIST,
     debounceMs: Long = 120L,
     lowResHint: Boolean = false,
     pauseAnimation: Boolean = false
@@ -111,13 +139,35 @@ fun AtmosphericBackdrop(
     }
 
     val isOled = theme.pack == ConsoleThemePack.OLED_PITCH_BLACK
+    val showAnimatedBg = BackdropLayerPolicy.shouldShowAnimatedBackground(debouncedArt)
+    val animatedBgAlpha by animateFloatAsState(
+        targetValue = if (showAnimatedBg) 1f else 0f,
+        animationSpec = tween(durationMillis = if (reduceMotion) 0 else 220),
+        label = "animatedBackdropYieldAlpha"
+    )
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(theme.background)
     ) {
-        // Crossfading full-bleed focused key artwork or fallback wallpaper (downsampled for 60fps scrolling)
+        // Layer 1 (strictly underneath game art): procedural animated background.
+        // Automatically fades out and pauses whenever background game artwork is active
+        // so animated backgrounds never render over background game art.
+        if (animatedBgAlpha > 0.01f) {
+            AnimatedBackgroundLayer(
+                style = animatedBackground,
+                primaryColor = primaryColor,
+                secondaryColor = secondaryColor,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = animatedBgAlpha },
+                intensityScale = 1.0f,
+                pauseAnimation = pauseAnimation || !showAnimatedBg
+            )
+        }
+
+        // Layer 2 (strictly above animated background): full-bleed focused game artwork
         Crossfade(
             targetState = debouncedArt,
             animationSpec = tween(durationMillis = if (reduceMotion) 0 else 240),
@@ -139,13 +189,13 @@ fun AtmosphericBackdrop(
                     model = request,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    alpha = if (isOled) 0.16f else 0.30f,
+                    alpha = if (isOled) 0.22f else 0.34f,
                     modifier = Modifier.fillMaxSize()
                 )
             }
         }
 
-        // Theme-aware blooms and CRT scanlines cached across draws
+        // Layer 3: Theme-aware blooms (non-OLED) and CRT scanlines cached across draws
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -200,25 +250,16 @@ fun AtmosphericBackdrop(
                 }
         )
 
-        AnimatedBackgroundLayer(
-            style = animatedBackground,
-            primaryColor = primaryColor,
-            secondaryColor = secondaryColor,
-            modifier = Modifier.fillMaxSize(),
-            intensityScale = 1.0f,
-            pauseAnimation = pauseAnimation
-        )
-
-        // Cinema vignette scrim protecting crossbar and shelf readability (cached across draws)
+        // Layer 4: Cinema vignette scrim protecting typography and shelf readability
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .drawWithCache {
                     val vignette = Brush.verticalGradient(
-                        0.0f to theme.background.copy(alpha = if (isOled) 0.56f else 0.80f),
-                        0.18f to theme.background.copy(alpha = if (isOled) 0.16f else 0.28f),
-                        0.55f to theme.background.copy(alpha = if (isOled) 0.22f else 0.42f),
-                        1.0f to theme.background.copy(alpha = if (isOled) 0.72f else 0.92f)
+                        0.0f to theme.background.copy(alpha = if (isOled) 0.52f else 0.78f),
+                        0.18f to theme.background.copy(alpha = if (isOled) 0.12f else 0.24f),
+                        0.55f to theme.background.copy(alpha = if (isOled) 0.18f else 0.38f),
+                        1.0f to theme.background.copy(alpha = if (isOled) 0.68f else 0.90f)
                     )
                     onDrawBehind {
                         drawRect(brush = vignette)
@@ -245,15 +286,12 @@ fun AnimatedBackgroundLayer(
     val reduceMotion = LocalReduceMotion.current
     val batterySaver = LocalBatterySaver.current
 
-    val resolvedStyle = when (style) {
-        AnimatedBackgroundStyle.OFF -> return
-        AnimatedBackgroundStyle.THEME_DEFAULT -> when {
-            theme.pack == ConsoleThemePack.OLED_PITCH_BLACK -> AnimatedBackgroundStyle.FLOATING_CONTROLLERS
-            theme.showSilkWaves || theme.showBokehMotes -> AnimatedBackgroundStyle.SILK_WAVES
-            else -> return
-        }
-        else -> style
-    }
+    val resolvedStyle = BackdropLayerPolicy.resolveStyle(
+        style = style,
+        themePack = theme.pack,
+        showSilkWaves = theme.showSilkWaves,
+        showBokehMotes = theme.showBokehMotes
+    ) ?: return
 
     val safeScale = intensityScale.coerceIn(0.15f, 1.4f)
     val shouldAnimate = !reduceMotion && !batterySaver && !pauseAnimation
@@ -321,6 +359,57 @@ fun AnimatedBackgroundLayer(
         val phase = phaseState.floatValue
 
         when (resolvedStyle) {
+            AnimatedBackgroundStyle.OBSIDIAN_MIST -> {
+                // Serene OLED-native soft obsidian radial mist with slow ambient breathe.
+                // Uses ONLY the focused console's single primary hue (no competing violet wash).
+                val breath = 0.5f + 0.5f * sin(phase * twoPi)
+                val driftX = cos(phase * twoPi) * 0.045f
+                val driftY = sin(phase * twoPi * 0.75f) * 0.032f
+                val maxDim = maxOf(w, h)
+
+                // Subtle deep obsidian inner atmospheric depth over true #000000 edges
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colorStops = arrayOf(
+                            0.0f to Color(0xFF0C1018).copy(alpha = (0.34f * safeScale).coerceAtMost(0.42f)),
+                            0.55f to Color(0xFF06080D).copy(alpha = (0.16f * safeScale).coerceAtMost(0.24f)),
+                            1.0f to Color.Transparent
+                        ),
+                        center = Offset(w * (0.50f + driftX * 0.4f), h * (0.48f + driftY * 0.4f)),
+                        radius = maxDim * 0.78f
+                    )
+                )
+
+                // Primary calm single-hue console mist bloom (whisper-quiet 9%-12% alpha)
+                val primaryMistAlpha = ((0.088f + 0.030f * breath) * safeScale).coerceIn(0.03f, 0.14f)
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colorStops = arrayOf(
+                            0.0f to primaryColor.copy(alpha = primaryMistAlpha),
+                            0.45f to primaryColor.copy(alpha = primaryMistAlpha * 0.42f),
+                            0.80f to primaryColor.copy(alpha = primaryMistAlpha * 0.08f),
+                            1.0f to Color.Transparent
+                        ),
+                        center = Offset(w * (0.46f + driftX), h * (0.44f + driftY)),
+                        radius = maxDim * (0.64f + 0.05f * breath)
+                    )
+                )
+
+                // Secondary subtle counter-drifting veil in the exact same single hue
+                val veilAlpha = ((0.042f + 0.016f * (1f - breath)) * safeScale).coerceIn(0.015f, 0.075f)
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colorStops = arrayOf(
+                            0.0f to primaryColor.copy(alpha = veilAlpha),
+                            0.55f to primaryColor.copy(alpha = veilAlpha * 0.28f),
+                            1.0f to Color.Transparent
+                        ),
+                        center = Offset(w * (0.62f - driftX * 0.85f), h * (0.64f - driftY * 0.85f)),
+                        radius = maxDim * (0.54f + 0.04f * (1f - breath))
+                    )
+                )
+            }
+
             AnimatedBackgroundStyle.SILK_WAVES -> {
                 val waveCount = if (useThemeWaveIntensity) theme.waveCount.coerceAtLeast(2) else 4
                 val waveStrength = (if (useThemeWaveIntensity) theme.waveIntensity else 1.15f) * safeScale

@@ -18,6 +18,7 @@ import com.kvn92.androidfrontend.data.model.AnimatedBackgroundStyle
 import com.kvn92.androidfrontend.data.model.AppLaunchScreen
 import com.kvn92.androidfrontend.data.model.ButtonGlyphStyle
 import com.kvn92.androidfrontend.data.model.CompanionGameDimMode
+import com.kvn92.androidfrontend.data.model.ConsoleLogoVariant
 import com.kvn92.androidfrontend.data.model.ConsoleThemePack
 import com.kvn92.androidfrontend.data.model.FloatingPromptMode
 import com.kvn92.androidfrontend.data.model.LayoutDensityPreset
@@ -68,7 +69,8 @@ data class LauncherPreferences(
     val raApiKey: String = "",
     val lastRaSyncEpochMs: Long = 0L,
     val themePack: ConsoleThemePack = ConsoleThemePack.OLED_PITCH_BLACK,
-    val animatedBackground: AnimatedBackgroundStyle = AnimatedBackgroundStyle.FLOATING_CONTROLLERS,
+    val animatedBackground: AnimatedBackgroundStyle = AnimatedBackgroundStyle.OBSIDIAN_MIST,
+    val consoleLogoVariant: ConsoleLogoVariant = ConsoleLogoVariant.COLORED,
     val uiSoundPack: UiSoundPack = UiSoundPack.OBSIDIAN_TACTILE,
     val uiSfxEnabled: Boolean = true,
     val uiSfxVolume: Float = 0.80f,
@@ -177,6 +179,7 @@ class LauncherPreferencesDataSource(context: Context) {
         val LAST_RA_SYNC_EPOCH_MS = longPreferencesKey("last_ra_sync_epoch_ms")
         val THEME_PACK = stringPreferencesKey("theme_pack")
         val ANIMATED_BACKGROUND = stringPreferencesKey("animated_background")
+        val CONSOLE_LOGO_VARIANT = stringPreferencesKey("console_logo_variant")
         val UI_SOUND_PACK = stringPreferencesKey("ui_sound_pack")
         val UI_SFX_ENABLED = booleanPreferencesKey("ui_sfx_enabled")
         val UI_SFX_VOLUME = floatPreferencesKey("ui_sfx_volume")
@@ -214,6 +217,7 @@ class LauncherPreferencesDataSource(context: Context) {
         val SHOW_LIBRARY_RECENT_FOLDER = booleanPreferencesKey("show_library_recent_folder")
         val SHOW_LIBRARY_FAVOURITES_FOLDER = booleanPreferencesKey("show_library_favourites_folder")
         val OLED_CONTROLLERS_DEFAULT_MIGRATED = booleanPreferencesKey("oled_controllers_default_migrated")
+        val CALM_MIST_DEFAULT_MIGRATED = booleanPreferencesKey("calm_mist_default_migrated")
         val SHIZUKU_ENABLED = booleanPreferencesKey("shizuku_enabled")
         val SHIZUKU_CLOSE_ON_GAME_SWITCH = booleanPreferencesKey("shizuku_close_on_game_switch")
         val SHIZUKU_CLOSE_ON_LAUNCHER_RETURN = booleanPreferencesKey("shizuku_close_on_launcher_return")
@@ -240,7 +244,10 @@ class LauncherPreferencesDataSource(context: Context) {
                 ?: ConsoleThemePack.OLED_PITCH_BLACK
             val bgName = prefs[Keys.ANIMATED_BACKGROUND]
             val parsedBg = AnimatedBackgroundStyle.entries.firstOrNull { it.name == bgName }
-                ?: AnimatedBackgroundStyle.FLOATING_CONTROLLERS
+                ?: AnimatedBackgroundStyle.OBSIDIAN_MIST
+            val logoVariantName = prefs[Keys.CONSOLE_LOGO_VARIANT]
+            val parsedLogoVariant = ConsoleLogoVariant.entries.firstOrNull { it.name == logoVariantName }
+                ?: ConsoleLogoVariant.COLORED
             val soundName = prefs[Keys.UI_SOUND_PACK]
             val parsedSound = UiSoundPack.entries.firstOrNull { it.name == soundName }
                 ?: UiSoundPack.OBSIDIAN_TACTILE
@@ -307,6 +314,7 @@ class LauncherPreferencesDataSource(context: Context) {
                 lastRaSyncEpochMs = prefs[Keys.LAST_RA_SYNC_EPOCH_MS] ?: 0L,
                 themePack = parsedTheme,
                 animatedBackground = parsedBg,
+                consoleLogoVariant = parsedLogoVariant,
                 uiSoundPack = parsedSound,
                 uiSfxEnabled = prefs[Keys.UI_SFX_ENABLED] ?: true,
                 uiSfxVolume = (prefs[Keys.UI_SFX_VOLUME] ?: 0.80f).coerceIn(0f, 1f),
@@ -438,6 +446,10 @@ class LauncherPreferencesDataSource(context: Context) {
 
     suspend fun setAnimatedBackground(style: AnimatedBackgroundStyle) {
         dataStore.edit { it[Keys.ANIMATED_BACKGROUND] = style.name }
+    }
+
+    suspend fun setConsoleLogoVariant(variant: ConsoleLogoVariant) {
+        dataStore.edit { it[Keys.CONSOLE_LOGO_VARIANT] = variant.name }
     }
 
     suspend fun setKeyboardDualThumbMode(enabled: Boolean) {
@@ -723,8 +735,15 @@ class LauncherPreferencesDataSource(context: Context) {
         dataStore.edit { prefs ->
             if (prefs[Keys.OLED_CONTROLLERS_DEFAULT_MIGRATED] != true) {
                 prefs[Keys.THEME_PACK] = ConsoleThemePack.OLED_PITCH_BLACK.name
-                prefs[Keys.ANIMATED_BACKGROUND] = AnimatedBackgroundStyle.FLOATING_CONTROLLERS.name
+                prefs[Keys.ANIMATED_BACKGROUND] = AnimatedBackgroundStyle.OBSIDIAN_MIST.name
                 prefs[Keys.OLED_CONTROLLERS_DEFAULT_MIGRATED] = true
+                prefs[Keys.CALM_MIST_DEFAULT_MIGRATED] = true
+            } else if (prefs[Keys.CALM_MIST_DEFAULT_MIGRATED] != true) {
+                val existingBg = prefs[Keys.ANIMATED_BACKGROUND]
+                if (existingBg == null || existingBg == AnimatedBackgroundStyle.FLOATING_CONTROLLERS.name) {
+                    prefs[Keys.ANIMATED_BACKGROUND] = AnimatedBackgroundStyle.OBSIDIAN_MIST.name
+                }
+                prefs[Keys.CALM_MIST_DEFAULT_MIGRATED] = true
             }
         }
     }

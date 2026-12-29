@@ -910,30 +910,24 @@ class RommViewModel(
             return
         }
         val idx = state.deckFocusedIndex.coerceIn(0, count - 1)
-        when (command) {
-            ControllerCommand.MOVE_UP,
-            ControllerCommand.RIGHT_STICK_UP -> {
+        val activeMode = dualScreenEngine?.state?.value?.activeMode ?: ActiveScreenMode.SINGLE_LANDSCAPE
+        val isSingleScreen = activeMode == ActiveScreenMode.SINGLE_LANDSCAPE
+        val stepDelta = com.kvn92.androidfrontend.ui.components.VerticalCarouselMath.landingStepDelta(
+            command = command,
+            isSingleScreenMode = isSingleScreen
+        )
+        when {
+            stepDelta != null -> {
                 if (count == 1) {
                     haptics.boundaryThud()
                 } else {
                     moveToDeckItem(
-                        com.kvn92.androidfrontend.ui.components.VerticalCarouselMath.stepIndex(idx, -1, count),
+                        com.kvn92.androidfrontend.ui.components.VerticalCarouselMath.stepIndex(idx, stepDelta, count),
                         count
                     )
                 }
             }
-            ControllerCommand.MOVE_DOWN,
-            ControllerCommand.RIGHT_STICK_DOWN -> {
-                if (count == 1) {
-                    haptics.boundaryThud()
-                } else {
-                    moveToDeckItem(
-                        com.kvn92.androidfrontend.ui.components.VerticalCarouselMath.stepIndex(idx, +1, count),
-                        count
-                    )
-                }
-            }
-            ControllerCommand.CONFIRM -> activateDeckItem(idx)
+            command == ControllerCommand.CONFIRM -> activateDeckItem(idx)
             else -> Unit
         }
     }
@@ -1167,6 +1161,8 @@ class RommViewModel(
                 ControllerCommand.ACTION_X -> openDownloads()
                 ControllerCommand.RIGHT_STICK_UP -> onDirectionOrConfirm(ControllerCommand.MOVE_UP)
                 ControllerCommand.RIGHT_STICK_DOWN -> onDirectionOrConfirm(ControllerCommand.MOVE_DOWN)
+                ControllerCommand.RIGHT_STICK_LEFT -> onDirectionOrConfirm(ControllerCommand.MOVE_LEFT)
+                ControllerCommand.RIGHT_STICK_RIGHT -> onDirectionOrConfirm(ControllerCommand.MOVE_RIGHT)
                 else -> Unit
             }
             return

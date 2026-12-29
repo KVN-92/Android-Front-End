@@ -32,7 +32,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kvn92.androidfrontend.data.model.AnimatedBackgroundStyle
 import com.kvn92.androidfrontend.data.model.CompanionSurfaceMode
+import com.kvn92.androidfrontend.data.model.LauncherHub
 import com.kvn92.androidfrontend.data.model.LeftBladeTab
+import com.kvn92.androidfrontend.data.model.LibraryDeckItem
 import com.kvn92.androidfrontend.ui.components.AtmosphericBackdrop
 import com.kvn92.androidfrontend.ui.components.ConsolePlateShapes
 import com.kvn92.androidfrontend.ui.components.ControllerGlyph
@@ -94,8 +96,45 @@ fun CompanionScreen(
     modifier: Modifier = Modifier
 ) {
     val status = uiState.systemStatus
-    val platformStyle = ConsolePlatformPalette.forHub(uiState.activeHub)
+    val focusedConsoleId = when (uiState.activeHub) {
+        LauncherHub.LIBRARY -> {
+            val lib = browsingContext.libraryState
+            if (lib.isInDetailView) {
+                lib.selectedConsole?.id
+                    ?: lib.gamesInConsole.getOrNull(lib.focusedIndex)?.consoleId
+            } else {
+                (lib.deckItems.getOrNull(lib.focusedIndex) as? LibraryDeckItem.ConsoleDeck)?.console?.id
+            }
+        }
+        LauncherHub.ROMM -> {
+            val romm = browsingContext.rommState
+            if (romm.isInDetailView) {
+                romm.selectedConsole?.id
+                    ?: romm.cloudGames.getOrNull(romm.focusedIndex)?.consoleId
+            } else {
+                (romm.deckItems.getOrNull(romm.deckFocusedIndex) as? LibraryDeckItem.ConsoleDeck)?.console?.id
+            }
+        }
+        else -> null
+    }
+    val platformStyle = focusedConsoleId?.let(ConsolePlatformPalette::forConsoleId)
+        ?: ConsolePlatformPalette.forHub(uiState.activeHub)
     val accent = platformStyle.primaryAccent
+
+    // When Screen 2 is presenting a game detail preview with background art, pass that art
+    // to AtmosphericBackdrop so the animated background automatically yields beneath it.
+    val companionGameArtUrl = when {
+        uiState.surfaceMode != CompanionSurfaceMode.BROWSING_HUB -> null
+        uiState.activeHub == LauncherHub.LIBRARY && browsingContext.libraryState.isInDetailView -> {
+            val g = browsingContext.libraryState.gamesInConsole.getOrNull(browsingContext.libraryState.focusedIndex)
+            g?.heroArtUrl?.takeIf { it.isNotBlank() } ?: g?.boxArtUrl?.takeIf { it.isNotBlank() }
+        }
+        uiState.activeHub == LauncherHub.ROMM && browsingContext.rommState.isInDetailView -> {
+            val g = browsingContext.rommState.cloudGames.getOrNull(browsingContext.rommState.focusedIndex)
+            g?.heroArtUrl?.takeIf { it.isNotBlank() } ?: g?.boxArtUrl?.takeIf { it.isNotBlank() }
+        }
+        else -> null
+    }
 
     when (uiState.surfaceMode) {
         CompanionSurfaceMode.STEP_ASIDE -> {
@@ -130,13 +169,14 @@ fun CompanionScreen(
             .fillMaxSize()
             .testTag("companion_root_canvas")
     ) {
-        // Static matching hub theme canvas on Screen 2 (zero extra background animation loop).
+        // Mirror the calm single-hue Soft Obsidian Mist (or user-chosen backdrop) smoothly onto Screen 2,
+        // automatically yielding beneath background game art whenever a game preview is active.
         AtmosphericBackdrop(
-            artUrl = null,
+            artUrl = companionGameArtUrl,
             platformStyle = platformStyle,
             wallpaperUrl = null,
             animatedBackground = animatedBackground,
-            pauseAnimation = true,
+            pauseAnimation = uiState.reduceMotion || uiState.surfaceMode == CompanionSurfaceMode.QUICK_SETTINGS_SPLIT,
             modifier = Modifier.fillMaxSize()
         )
 

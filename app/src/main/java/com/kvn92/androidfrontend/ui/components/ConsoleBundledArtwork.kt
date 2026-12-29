@@ -2,13 +2,40 @@ package com.kvn92.androidfrontend.ui.components
 
 import androidx.annotation.DrawableRes
 import com.kvn92.androidfrontend.R
+import com.kvn92.androidfrontend.data.model.ConsoleLogoVariant
 
 /**
- * Maps all 52 built-in console IDs (including `romm_`-prefixed aliases) to bundled
- * human-crafted studio hardware art, official vector logos (ES-DE Linear / Szymon Kulak, MIT),
- * and monochrome hardware silhouette badges (RetroArch XMB Monochrome, CC BY 4.0).
+ * Maps all 55 built-in console IDs (including `romm_`-prefixed aliases) to bundled
+ * human-crafted studio hardware art, official Colored & White vector-derived wordmarks
+ * (ES-DE / Carbon themes, open-source MIT/CC), dark-ink OLED contrast metadata, and
+ * monochrome hardware silhouette badges (RetroArch XMB Monochrome, CC BY 4.0).
  */
 object ConsoleBundledArtwork {
+
+    /**
+     * Authentic colored console wordmarks whose primary lettering is >45% dark/black ink,
+     * benefiting from a subtle radial soft-light contrast lift on `#000000` OLED backdrops.
+     */
+    private val DARK_INK_COLORED_LOGO_IDS: Set<String> = setOf(
+        "3do",
+        "atari2600",
+        "atari7800",
+        "atarijaguar",
+        "atarilynx",
+        "gb",
+        "gbc",
+        "msx",
+        "neogeocd",
+        "ngpc",
+        "pico8",
+        "pokemini",
+        "sg1000",
+        "sms",
+        "snes",
+        "switch",
+        "switch2",
+        "virtualboy"
+    )
 
     fun normalizeConsoleId(consoleId: String?): String {
         val raw = consoleId?.trim()?.lowercase()?.removePrefix("romm_").orEmpty()
@@ -21,6 +48,19 @@ object ConsoleBundledArtwork {
             "xbox360", "microsoftxbox360", "x360" -> "xbox360"
             else -> raw
         }
+    }
+
+    /**
+     * Returns true when the selected [variant] needs a soft radial luminous halo behind the logo
+     * to keep dark/black ink crisp against pitch-black `#000000` OLED surfaces.
+     */
+    fun needsDarkInkContrastHalo(
+        consoleId: String?,
+        variant: ConsoleLogoVariant
+    ): Boolean = when (variant) {
+        ConsoleLogoVariant.BLACK -> true
+        ConsoleLogoVariant.COLORED -> normalizeConsoleId(consoleId) in DARK_INK_COLORED_LOGO_IDS
+        ConsoleLogoVariant.WHITE -> false
     }
 
     @DrawableRes
@@ -84,7 +124,77 @@ object ConsoleBundledArtwork {
     }
 
     @DrawableRes
-    fun logoRes(consoleId: String?): Int? = when (normalizeConsoleId(consoleId)) {
+    fun logoRes(
+        consoleId: String?,
+        variant: ConsoleLogoVariant = ConsoleLogoVariant.COLORED
+    ): Int? = when (variant) {
+        ConsoleLogoVariant.COLORED -> coloredLogoRes(consoleId) ?: whiteLogoRes(consoleId)
+        ConsoleLogoVariant.WHITE,
+        ConsoleLogoVariant.BLACK -> whiteLogoRes(consoleId)
+    }
+
+    @DrawableRes
+    fun coloredLogoRes(consoleId: String?): Int? = when (normalizeConsoleId(consoleId)) {
+        "nes" -> R.drawable.console_logo_color_nes
+        "snes" -> R.drawable.console_logo_color_snes
+        "n64" -> R.drawable.console_logo_color_n64
+        "gc" -> R.drawable.console_logo_color_gc
+        "wii" -> R.drawable.console_logo_color_wii
+        "wiiu" -> R.drawable.console_logo_color_wiiu
+        "switch" -> R.drawable.console_logo_color_switch
+        "switch2" -> R.drawable.console_logo_color_switch2
+        "gb" -> R.drawable.console_logo_color_gb
+        "gbc" -> R.drawable.console_logo_color_gbc
+        "gba" -> R.drawable.console_logo_color_gba
+        "nds" -> R.drawable.console_logo_color_nds
+        "3ds" -> R.drawable.console_logo_color_3ds
+        "psx" -> R.drawable.console_logo_color_psx
+        "ps2" -> R.drawable.console_logo_color_ps2
+        "psp" -> R.drawable.console_logo_color_psp
+        "sms" -> R.drawable.console_logo_color_sms
+        "genesis" -> R.drawable.console_logo_color_genesis
+        "saturn" -> R.drawable.console_logo_color_saturn
+        "dreamcast" -> R.drawable.console_logo_color_dreamcast
+        "arcade" -> R.drawable.console_logo_color_arcade
+        "psvita" -> R.drawable.console_logo_color_psvita
+        "ps3" -> R.drawable.console_logo_color_ps3
+        "fds" -> R.drawable.console_logo_color_fds
+        "virtualboy" -> R.drawable.console_logo_color_virtualboy
+        "pokemini" -> R.drawable.console_logo_color_pokemini
+        "gamegear" -> R.drawable.console_logo_color_gamegear
+        "segacd" -> R.drawable.console_logo_color_segacd
+        "sega32x" -> R.drawable.console_logo_color_sega32x
+        "sg1000" -> R.drawable.console_logo_color_sg1000
+        "pcengine" -> R.drawable.console_logo_color_pcengine
+        "pcenginecd" -> R.drawable.console_logo_color_pcenginecd
+        "neogeo" -> R.drawable.console_logo_color_neogeo
+        "neogeocd" -> R.drawable.console_logo_color_neogeocd
+        "ngp" -> R.drawable.console_logo_color_ngp
+        "ngpc" -> R.drawable.console_logo_color_ngpc
+        "wonderswan" -> R.drawable.console_logo_color_wonderswan
+        "wonderswancolor" -> R.drawable.console_logo_color_wonderswancolor
+        "atari2600" -> R.drawable.console_logo_color_atari2600
+        "atari5200" -> R.drawable.console_logo_color_atari5200
+        "atari7800" -> R.drawable.console_logo_color_atari7800
+        "atarilynx" -> R.drawable.console_logo_color_atarilynx
+        "atarijaguar" -> R.drawable.console_logo_color_atarijaguar
+        "colecovision" -> R.drawable.console_logo_color_colecovision
+        "intellivision" -> R.drawable.console_logo_color_intellivision
+        "3do" -> R.drawable.console_logo_color_3do
+        "msx" -> R.drawable.console_logo_color_msx
+        "c64" -> R.drawable.console_logo_color_c64
+        "amiga" -> R.drawable.console_logo_color_amiga
+        "pico8" -> R.drawable.console_logo_color_pico8
+        "dos" -> R.drawable.console_logo_color_dos
+        "scummvm" -> R.drawable.console_logo_color_scummvm
+        "windows" -> R.drawable.console_logo_color_windows
+        "xbox" -> R.drawable.console_logo_color_xbox
+        "xbox360" -> R.drawable.console_logo_color_xbox360
+        else -> null
+    }
+
+    @DrawableRes
+    fun whiteLogoRes(consoleId: String?): Int? = when (normalizeConsoleId(consoleId)) {
         "nes" -> R.drawable.console_logo_nes
         "snes" -> R.drawable.console_logo_snes
         "n64" -> R.drawable.console_logo_n64

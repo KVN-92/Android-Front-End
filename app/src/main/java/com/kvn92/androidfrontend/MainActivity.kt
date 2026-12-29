@@ -340,7 +340,8 @@ class MainActivity : ComponentActivity() {
                             swapFaceButtons = prefs.swapFaceButtons,
                             reduceMotion = prefs.reduceMotion,
                             buttonGlyphStyle = prefs.buttonGlyphStyle,
-                            batterySaverMode = prefs.batterySaverMode
+                            batterySaverMode = prefs.batterySaverMode,
+                            consoleLogoVariant = prefs.consoleLogoVariant
                         )
                     }
                     .distinctUntilChanged()
@@ -351,7 +352,8 @@ class MainActivity : ComponentActivity() {
                 swapFaceButtons = themePrefs.swapFaceButtons,
                 reduceMotion = themePrefs.reduceMotion,
                 buttonGlyphStyle = themePrefs.buttonGlyphStyle,
-                batterySaverMode = themePrefs.batterySaverMode
+                batterySaverMode = themePrefs.batterySaverMode,
+                consoleLogoVariant = themePrefs.consoleLogoVariant
             ) {
                 val displayState by container.dualScreenEngine.state.collectAsStateWithLifecycle()
                 var statusBanner by remember { mutableStateOf<String?>(null) }
@@ -594,7 +596,8 @@ class MainActivity : ComponentActivity() {
                                 swapFaceButtons = prefs.swapFaceButtons,
                                 reduceMotion = prefs.reduceMotion,
                                 buttonGlyphStyle = prefs.buttonGlyphStyle,
-                                batterySaverMode = prefs.batterySaverMode
+                                batterySaverMode = prefs.batterySaverMode,
+                                consoleLogoVariant = prefs.consoleLogoVariant
                             )
                         }
                         .distinctUntilChanged()
@@ -605,7 +608,8 @@ class MainActivity : ComponentActivity() {
                     swapFaceButtons = themePrefs.swapFaceButtons,
                     reduceMotion = themePrefs.reduceMotion,
                     buttonGlyphStyle = themePrefs.buttonGlyphStyle,
-                    batterySaverMode = themePrefs.batterySaverMode
+                    batterySaverMode = themePrefs.batterySaverMode,
+                    consoleLogoVariant = themePrefs.consoleLogoVariant
                 ) {
                     BoundCompanionSurface(container = container)
                 }

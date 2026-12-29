@@ -54,6 +54,7 @@ import com.kvn92.androidfrontend.data.model.AppStorageState
 import com.kvn92.androidfrontend.data.model.BulkScrapeQueueState
 import com.kvn92.androidfrontend.data.model.ButtonGlyphStyle
 import com.kvn92.androidfrontend.data.model.CompanionGameDimMode
+import com.kvn92.androidfrontend.data.model.ConsoleLogoVariant
 import com.kvn92.androidfrontend.data.model.ConsoleThemePack
 import com.kvn92.androidfrontend.data.model.DeveloperLogEntry
 import com.kvn92.androidfrontend.data.model.DeveloperLogFormatter
@@ -114,6 +115,7 @@ enum class SettingsRow(val title: String) {
     CLEAR_ARTWORK_CACHE("Clear Offline Artwork Cache"),
     THEME_PACK("Console Theme Pack"),
     ANIMATED_BACKGROUND("Animated Background"),
+    CONSOLE_LOGO_VARIANT("Console Logo Style"),
     REDUCE_MOTION("Reduce Motion"),
     BATTERY_SAVER_MODE("Battery Saver Mode"),
     FLOATING_PROMPTS("Floating Button Prompts"),
@@ -172,6 +174,7 @@ enum class SettingsCategory(
                 rows = listOf(
                     SettingsRow.THEME_PACK,
                     SettingsRow.ANIMATED_BACKGROUND,
+                    SettingsRow.CONSOLE_LOGO_VARIANT,
                     SettingsRow.REDUCE_MOTION,
                     SettingsRow.BATTERY_SAVER_MODE
                 )
@@ -1095,6 +1098,7 @@ class SettingsViewModel(
             SettingsRow.COMPANION_GAME_DIM -> cycleCompanionGameDimMode(forward)
             SettingsRow.THEME_PACK -> cycleThemePack(forward)
             SettingsRow.ANIMATED_BACKGROUND -> cycleAnimatedBackground(forward)
+            SettingsRow.CONSOLE_LOGO_VARIANT -> cycleConsoleLogoVariant(forward)
             SettingsRow.FLOATING_PROMPTS -> cycleFloatingPromptMode(forward)
             SettingsRow.UI_SOUND_PACK -> cycleUiSoundPack(forward)
             SettingsRow.UI_SFX_VOLUME -> setUiSfxVolume(_uiState.value.preferences.uiSfxVolume + delta)
@@ -1723,6 +1727,7 @@ class SettingsViewModel(
             SettingsRow.CLEAR_ARTWORK_CACHE -> clearArtworkCache()
             SettingsRow.THEME_PACK -> cycleThemePack(forward = true)
             SettingsRow.ANIMATED_BACKGROUND -> cycleAnimatedBackground(forward = true)
+            SettingsRow.CONSOLE_LOGO_VARIANT -> cycleConsoleLogoVariant(forward = true)
             SettingsRow.REDUCE_MOTION -> toggleReduceMotion()
             SettingsRow.BATTERY_SAVER_MODE -> toggleBatterySaverMode()
             SettingsRow.FLOATING_PROMPTS -> cycleFloatingPromptMode(forward = true)
@@ -2712,6 +2717,19 @@ class SettingsViewModel(
         setAnimatedBackground(values[next])
     }
 
+    fun setConsoleLogoVariant(variant: ConsoleLogoVariant) {
+        viewModelScope.launch { preferencesDataSource.setConsoleLogoVariant(variant) }
+        haptics.tick()
+        coordinator.postMessage("Console logos: ${variant.displayName}.")
+    }
+
+    private fun cycleConsoleLogoVariant(forward: Boolean) {
+        val values = ConsoleLogoVariant.entries
+        val idx = values.indexOf(_uiState.value.preferences.consoleLogoVariant).coerceAtLeast(0)
+        val next = if (forward) (idx + 1) % values.size else (idx - 1 + values.size) % values.size
+        setConsoleLogoVariant(values[next])
+    }
+
     fun setLayoutDensity(preset: LayoutDensityPreset) {
         viewModelScope.launch { preferencesDataSource.setLayoutDensity(preset) }
         haptics.tick()
@@ -3418,6 +3436,7 @@ class SettingsViewModel(
             SettingsRow.CLEAR_ARTWORK_CACHE -> "Remove downloaded image cache (${state.artworkCacheLabel}); keeps videos, manuals, and custom art."
             SettingsRow.THEME_PACK -> "${state.preferences.themePack.displayName} — ${state.preferences.themePack.tagline}."
             SettingsRow.ANIMATED_BACKGROUND -> "${state.preferences.animatedBackground.displayName} — ${state.preferences.animatedBackground.description}."
+            SettingsRow.CONSOLE_LOGO_VARIANT -> "${state.preferences.consoleLogoVariant.displayName} — ${state.preferences.consoleLogoVariant.description}."
             SettingsRow.UI_SOUND_PACK -> "${state.preferences.uiSoundPack.displayName} — ${state.preferences.uiSoundPack.description}."
             SettingsRow.UI_SFX_VOLUME -> "Independent volume for controller navigation and button sound effects (${(state.preferences.uiSfxVolume * 100).toInt()}%)."
             SettingsRow.AMBIENT_BGM -> if (state.preferences.ambientBgmEnabled) {
@@ -3493,6 +3512,7 @@ class SettingsViewModel(
         SettingsRow.COMPANION_GAME_DIM,
         SettingsRow.THEME_PACK,
         SettingsRow.ANIMATED_BACKGROUND,
+        SettingsRow.CONSOLE_LOGO_VARIANT,
         SettingsRow.FLOATING_PROMPTS,
         SettingsRow.UI_SOUND_PACK,
         SettingsRow.UI_SFX_VOLUME,
@@ -3538,6 +3558,7 @@ class SettingsViewModel(
         SettingsRow.CLEAR_ARTWORK_CACHE -> state.artworkCacheLabel
         SettingsRow.THEME_PACK -> state.preferences.themePack.displayName
         SettingsRow.ANIMATED_BACKGROUND -> state.preferences.animatedBackground.displayName
+        SettingsRow.CONSOLE_LOGO_VARIANT -> state.preferences.consoleLogoVariant.displayName
         SettingsRow.REDUCE_MOTION -> if (state.preferences.reduceMotion) "On" else "Off"
         SettingsRow.BATTERY_SAVER_MODE -> if (state.preferences.batterySaverMode) "On" else "Off"
         SettingsRow.FLOATING_PROMPTS -> state.preferences.floatingPromptMode.label

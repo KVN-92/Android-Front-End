@@ -24,6 +24,7 @@ import com.kvn92.androidfrontend.data.model.AnimatedBackgroundStyle
 import com.kvn92.androidfrontend.data.model.AppLaunchScreen
 import com.kvn92.androidfrontend.data.model.ButtonGlyphStyle
 import com.kvn92.androidfrontend.data.model.CompanionGameDimMode
+import com.kvn92.androidfrontend.data.model.ConsoleLogoVariant
 import com.kvn92.androidfrontend.data.model.ConsoleThemePack
 import com.kvn92.androidfrontend.data.model.FloatingPromptMode
 import com.kvn92.androidfrontend.data.model.GamePlayStatus
@@ -48,8 +49,9 @@ data class BackupPreferencesSnapshot(
     val rommUsername: String = "",
     val rommAuthMode: String = RommAuthMode.ACCOUNT.name,
     val raUsername: String,
-    val themePack: String = ConsoleThemePack.OBSIDIAN_GLASS.name,
-    val animatedBackground: String = AnimatedBackgroundStyle.THEME_DEFAULT.name,
+    val themePack: String = ConsoleThemePack.OLED_PITCH_BLACK.name,
+    val animatedBackground: String = AnimatedBackgroundStyle.OBSIDIAN_MIST.name,
+    val consoleLogoVariant: String = ConsoleLogoVariant.COLORED.name,
     val uiSoundPack: String = UiSoundPack.OBSIDIAN_TACTILE.name,
     val uiSfxVolume: Float = 0.80f,
     val ambientBgmEnabled: Boolean = false,
@@ -181,6 +183,7 @@ object LauncherBackupCodec {
                 "raUsername" to payload.preferences.raUsername,
                 "themePack" to payload.preferences.themePack,
                 "animatedBackground" to payload.preferences.animatedBackground,
+                "consoleLogoVariant" to payload.preferences.consoleLogoVariant,
                 "uiSoundPack" to payload.preferences.uiSoundPack,
                 "uiSfxVolume" to payload.preferences.uiSfxVolume.toDouble(),
                 "ambientBgmEnabled" to payload.preferences.ambientBgmEnabled,
@@ -294,7 +297,9 @@ object LauncherBackupCodec {
             raUsername = prefsObj.str("raUsername").orEmpty(),
             themePack = prefsObj.str("themePack") ?: ConsoleThemePack.OBSIDIAN_GLASS.name,
             animatedBackground = AnimatedBackgroundStyle.entries.firstOrNull { it.name == prefsObj.str("animatedBackground") }?.name
-                ?: AnimatedBackgroundStyle.THEME_DEFAULT.name,
+                ?: AnimatedBackgroundStyle.OBSIDIAN_MIST.name,
+            consoleLogoVariant = ConsoleLogoVariant.entries.firstOrNull { it.name == prefsObj.str("consoleLogoVariant") }?.name
+                ?: ConsoleLogoVariant.COLORED.name,
             uiSoundPack = prefsObj.str("uiSoundPack") ?: UiSoundPack.OBSIDIAN_TACTILE.name,
             uiSfxVolume = (prefsObj.doubleVal("uiSfxVolume")?.toFloat() ?: 0.80f).coerceIn(0f, 1f),
             ambientBgmEnabled = prefsObj.boolVal("ambientBgmEnabled") ?: false,
@@ -505,6 +510,10 @@ class LauncherBackupManager(
                     it.name == payload.preferences.animatedBackground
                 } ?: existingPrefs.animatedBackground
                 preferencesDataSource.setAnimatedBackground(restoredBg)
+                val restoredLogoVariant = ConsoleLogoVariant.entries.firstOrNull {
+                    it.name == payload.preferences.consoleLogoVariant
+                } ?: existingPrefs.consoleLogoVariant
+                preferencesDataSource.setConsoleLogoVariant(restoredLogoVariant)
                 preferencesDataSource.setUiSoundPack(restoredSound)
                 preferencesDataSource.setUiSfxVolume(payload.preferences.uiSfxVolume)
                 preferencesDataSource.setAmbientBgmEnabled(payload.preferences.ambientBgmEnabled)
@@ -744,6 +753,7 @@ class LauncherBackupManager(
                 raUsername = prefs.raUsername,
                 themePack = prefs.themePack.name,
                 animatedBackground = prefs.animatedBackground.name,
+                consoleLogoVariant = prefs.consoleLogoVariant.name,
                 uiSoundPack = prefs.uiSoundPack.name,
                 uiSfxVolume = prefs.uiSfxVolume,
                 ambientBgmEnabled = prefs.ambientBgmEnabled,

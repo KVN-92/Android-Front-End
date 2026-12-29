@@ -1112,28 +1112,23 @@ class LibraryViewModel(
             return
         }
         val idx = state.focusedIndex.coerceIn(0, count - 1)
-        when (command) {
-            ControllerCommand.MOVE_UP -> {
+        val isSingleScreen = dualScreenEngine.state.value.activeMode == ActiveScreenMode.SINGLE_LANDSCAPE
+        val stepDelta = com.kvn92.androidfrontend.ui.components.VerticalCarouselMath.landingStepDelta(
+            command = command,
+            isSingleScreenMode = isSingleScreen
+        )
+        when {
+            stepDelta != null -> {
                 if (count == 1) {
                     haptics.boundaryThud()
                 } else {
                     moveToDeckItem(
-                        com.kvn92.androidfrontend.ui.components.VerticalCarouselMath.stepIndex(idx, -1, count),
+                        com.kvn92.androidfrontend.ui.components.VerticalCarouselMath.stepIndex(idx, stepDelta, count),
                         count
                     )
                 }
             }
-            ControllerCommand.MOVE_DOWN -> {
-                if (count == 1) {
-                    haptics.boundaryThud()
-                } else {
-                    moveToDeckItem(
-                        com.kvn92.androidfrontend.ui.components.VerticalCarouselMath.stepIndex(idx, +1, count),
-                        count
-                    )
-                }
-            }
-            ControllerCommand.CONFIRM -> activateDeckItem(idx)
+            command == ControllerCommand.CONFIRM -> activateDeckItem(idx)
             else -> Unit
         }
     }

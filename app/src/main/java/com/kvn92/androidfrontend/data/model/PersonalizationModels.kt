@@ -42,6 +42,7 @@ enum class ButtonGlyphStyle(val displayName: String, val tagline: String) {
  */
 enum class AnimatedBackgroundStyle(val displayName: String, val description: String) {
     THEME_DEFAULT("Theme Default", "Follows the active theme pack's default backdrop"),
+    OBSIDIAN_MIST("Soft Obsidian Mist", "Calm slow-breathing single-hue obsidian mist over OLED black"),
     OFF("Off (Static)", "Static dark canvas with zero background animation"),
     SILK_WAVES("Silk Waves", "Flowing PS3/PSP XMB-style luminous ribbons"),
     AMBIENT_ORBS("Ambient Orbs", "Slow drifting PS5-style soft glowing light blobs"),
@@ -52,6 +53,15 @@ enum class AnimatedBackgroundStyle(val displayName: String, val description: Str
     FLOATING_CONTROLLERS("Floating Controllers", "Detailed vector PlayStation, Xbox, Nintendo, and Sega controllers drifting in depth"),
     CIRCUIT_PULSE("Circuit Pulse", "Faint motherboard trace lines with soft glowing light pulses"),
     GENTLE_EMBERS("Gentle Embers", "Soft slow-falling light streaks and rising embers")
+}
+
+/**
+ * Console brand logo color treatment selectable under Settings -> Appearance.
+ */
+enum class ConsoleLogoVariant(val displayName: String, val description: String) {
+    COLORED("Colored", "Authentic multi-color official console brand logos"),
+    WHITE("White", "Clean monochrome white wordmarks for high OLED contrast"),
+    BLACK("Black", "Matte-black stealth wordmarks backed by a subtle luminous OLED halo")
 }
 
 /**

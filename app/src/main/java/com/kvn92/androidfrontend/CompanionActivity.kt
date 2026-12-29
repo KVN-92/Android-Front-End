@@ -98,7 +98,8 @@ class CompanionActivity : ComponentActivity() {
                             swapFaceButtons = prefs.swapFaceButtons,
                             reduceMotion = prefs.reduceMotion,
                             buttonGlyphStyle = prefs.buttonGlyphStyle,
-                            batterySaverMode = prefs.batterySaverMode
+                            batterySaverMode = prefs.batterySaverMode,
+                            consoleLogoVariant = prefs.consoleLogoVariant
                         )
                     }
                     .distinctUntilChanged()
@@ -109,7 +110,8 @@ class CompanionActivity : ComponentActivity() {
                 swapFaceButtons = themePrefs.swapFaceButtons,
                 reduceMotion = themePrefs.reduceMotion,
                 buttonGlyphStyle = themePrefs.buttonGlyphStyle,
-                batterySaverMode = themePrefs.batterySaverMode
+                batterySaverMode = themePrefs.batterySaverMode,
+                consoleLogoVariant = themePrefs.consoleLogoVariant
             ) {
                 BackHandler(enabled = true) {
                     container.inputRouter.emitSystemBack()

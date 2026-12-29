@@ -173,6 +173,7 @@ fun CompanionBrowsingSurface(
         when (hub) {
             LauncherHub.LIBRARY -> CompanionLibraryExpansion(
                 libraryState = context.libraryState,
+                settingsState = context.settingsState,
                 recentGamesByConsoleId = context.recentGamesByConsoleId,
                 preview = context.focusedPreview,
                 accent = accent,
@@ -180,8 +181,12 @@ fun CompanionBrowsingSurface(
             )
             LauncherHub.ROMM -> CompanionRommExpansion(
                 rommState = context.rommState,
+                settingsState = context.settingsState,
+                recentGamesByConsoleId = context.recentGamesByConsoleId,
+                continuePlayingGames = context.libraryState.continuePlayingGames,
                 preview = context.focusedPreview,
-                accent = accent
+                accent = accent,
+                onLaunchRecentGame = actions.onLaunchRecentGame
             )
             LauncherHub.RETRO_ACHIEVEMENTS -> CompanionRaExpansion(
                 raState = context.raState,
@@ -211,9 +216,39 @@ fun CompanionBrowsingSurface(
     }
 }
 
+private fun resolveDefaultEmulatorName(
+    consoleId: String?,
+    settingsState: SettingsUiState
+): String? {
+    val normalized = com.kvn92.androidfrontend.ui.components.ConsoleBundledArtwork
+        .normalizeConsoleId(consoleId)
+        .takeIf { it.isNotBlank() } ?: return null
+    return settingsState.consoleEmulatorRows
+        .firstOrNull {
+            com.kvn92.androidfrontend.ui.components.ConsoleBundledArtwork.normalizeConsoleId(it.consoleId) == normalized
+        }
+        ?.selectedEmulatorName
+        ?.takeIf { it.isNotBlank() }
+}
+
+private fun formatCleanServerHost(serverUrl: String): String? {
+    val trimmed = serverUrl.trim()
+    if (trimmed.isBlank()) return null
+    return trimmed
+        .removePrefix("https://")
+        .removePrefix("HTTPS://")
+        .removePrefix("http://")
+        .removePrefix("HTTP://")
+        .trimEnd('/')
+        .substringBefore('/')
+        .trim()
+        .takeIf { it.isNotBlank() }
+}
+
 @Composable
 private fun CompanionLibraryExpansion(
     libraryState: LibraryUiState,
+    settingsState: SettingsUiState,
     recentGamesByConsoleId: Map<String, List<GameItem>>,
     preview: FocusedItemPreview?,
     accent: Color,
@@ -225,7 +260,7 @@ private fun CompanionLibraryExpansion(
     if (!inDetail) {
         val deckItem = libraryState.deckItems.getOrNull(libraryState.focusedIndex)
             ?: libraryState.deckItems.getOrNull(libraryState.savedConsoleDeckIndex)
-        val detailsData = remember(deckItem, preview, accent) {
+        val baseData = remember(deckItem, preview, accent) {
             if (deckItem != null) {
                 ConsoleDetailsCardData.fromDeckItem(deckItem, isCloudCollection = false)
             } else {
@@ -237,11 +272,19 @@ private fun CompanionLibraryExpansion(
                 )
             }
         }
-        val consoleId = detailsData.consoleId
+        val consoleId = baseData.consoleId
         val recents = if (consoleId != null) {
             recentGamesByConsoleId[consoleId].orEmpty()
         } else {
             libraryState.continuePlayingGames.take(6)
+        }
+        val detailsData = remember(baseData, settingsState.consoleEmulatorRows, recents) {
+            val defaultEmu = resolveDefaultEmulatorName(consoleId, settingsState)
+            val playMins = recents.sumOf { it.playTimeMinutes.coerceAtLeast(0) }
+            baseData.copy(
+                defaultEmulatorLabel = defaultEmu,
+                totalPlayTimeMinutes = playMins
+            )
         }
         CompanionCoverFlowExpansion(
             data = detailsData,
@@ -291,12 +334,16 @@ private fun CompanionLibraryExpansion(
 @Composable
 private fun CompanionRommExpansion(
     rommState: RommUiState,
+    settingsState: SettingsUiState,
+    recentGamesByConsoleId: Map<String, List<GameItem>>,
+    continuePlayingGames: List<GameItem>,
     preview: FocusedItemPreview?,
-    accent: Color
+    accent: Color,
+    onLaunchRecentGame: (GameItem) -> Unit
 ) {
     if (!rommState.isInDetailView) {
         val deckItem = rommState.deckItems.getOrNull(rommState.deckFocusedIndex)
-        val detailsData = remember(deckItem, preview, accent, rommState.totalCloudCount) {
+        val baseData = remember(deckItem, preview, accent, rommState.totalCloudCount) {
             if (deckItem != null) {
                 ConsoleDetailsCardData.fromDeckItem(deckItem, isCloudCollection = true)
             } else {
@@ -308,10 +355,39 @@ private fun CompanionRommExpansion(
                 )
             }
         }
+        val normalizedId = remember(baseData.consoleId) {
+            com.kvn92.androidfrontend.ui.components.ConsoleBundledArtwork
+                .normalizeConsoleId(baseData.consoleId)
+                .takeIf { it.isNotBlank() }
+        }
+        val recents = if (normalizedId != null) {
+            recentGamesByConsoleId[normalizedId].orEmpty()
+        } else {
+            continuePlayingGames.take(6)
+        }
+        val detailsData = remember(
+            baseData,
+            rommState.serverUrl,
+            rommState.locallyInstalledGameIds.size,
+            settingsState.consoleEmulatorRows
+        ) {
+            val host = formatCleanServerHost(rommState.serverUrl)
+            val defaultEmu = resolveDefaultEmulatorName(baseData.consoleId, settingsState)
+            val installedCount = if (baseData.consoleId == null) {
+                rommState.locallyInstalledGameIds.size.takeIf { it > 0 }
+            } else {
+                null
+            }
+            baseData.copy(
+                defaultEmulatorLabel = defaultEmu,
+                serverHostLabel = host,
+                installedCount = installedCount
+            )
+        }
         CompanionCoverFlowExpansion(
             data = detailsData,
-            recentGames = emptyList(),
-            onLaunchRecentGame = null
+            recentGames = recents,
+            onLaunchRecentGame = onLaunchRecentGame.takeIf { recents.isNotEmpty() }
         )
         return
     }
@@ -346,7 +422,7 @@ private fun CompanionCoverFlowExpansion(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 24.dp, vertical = 20.dp)
+            .padding(horizontal = 24.dp, vertical = 18.dp)
             .testTag("companion_console_details_showcase"),
         contentAlignment = Alignment.Center
     ) {
@@ -355,6 +431,8 @@ private fun CompanionCoverFlowExpansion(
             reduceMotion = reduceMotion,
             recentGames = recentGames,
             onLaunchRecentGame = onLaunchRecentGame,
+            showRecentPlays = true,
+            isFullScreenShowcase = true,
             modifier = Modifier
                 .fillMaxSize()
         )

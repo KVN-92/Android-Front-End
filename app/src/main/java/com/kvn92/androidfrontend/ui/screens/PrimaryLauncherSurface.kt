@@ -1191,12 +1191,13 @@ fun PrimaryLauncherSurface(
             }
 
             if (!hasModalOpen) {
+                val leftBladeBezelWidth = if (isCoverFlowLanding && !isSingleScreenMode) 24.dp else 32.dp
                 Box(
                     modifier = Modifier
                         .align(Alignment.CenterStart)
                         .fillMaxHeight()
-                        .width(36.dp)
-                        .pointerInput(Unit) {
+                        .width(leftBladeBezelWidth)
+                        .pointerInput(isCoverFlowLanding, isSingleScreenMode) {
                             var dragAccum = 0f
                             detectHorizontalDragGestures(
                                 onDragStart = { dragAccum = 0f },
@@ -1929,45 +1930,59 @@ private fun resolveActiveAtmosphere(
     visualRommDeckIndex: Int? = null
 ): Pair<String?, PlatformVisualStyle> {
     val hubStyle = ConsolePlatformPalette.forHub(activeHub)
-    val artUrl: String? = when (activeHub) {
+    return when (activeHub) {
         LauncherHub.LIBRARY -> {
             val selected = libraryUiState.selectedConsole
             when {
                 selected != null -> {
                     val game = libraryUiState.gamesInConsole.getOrNull(libraryUiState.focusedIndex)
-                    game?.heroArtUrl ?: game?.boxArtUrl ?: selected.photoUrl
+                    val art = game?.heroArtUrl?.takeIf { it.isNotBlank() }
+                        ?: game?.boxArtUrl?.takeIf { it.isNotBlank() }
+                    art to ConsolePlatformPalette.forConsoleId(selected.id)
                 }
                 libraryUiState.isInDetailView -> {
                     val game = libraryUiState.gamesInConsole.getOrNull(libraryUiState.focusedIndex)
-                    game?.heroArtUrl ?: game?.boxArtUrl
+                    val art = game?.heroArtUrl?.takeIf { it.isNotBlank() }
+                        ?: game?.boxArtUrl?.takeIf { it.isNotBlank() }
+                    val style = game?.consoleId?.let(ConsolePlatformPalette::forConsoleId) ?: hubStyle
+                    art to style
                 }
                 else -> {
                     val activeIndex = visualLibraryDeckIndex ?: libraryUiState.focusedIndex
-                    when (val item = libraryUiState.deckItems.getOrNull(activeIndex)) {
-                        is LibraryDeckItem.ConsoleDeck -> item.console.photoUrl
-                        else -> null
+                    val style = when (val item = libraryUiState.deckItems.getOrNull(activeIndex)) {
+                        is LibraryDeckItem.ConsoleDeck -> ConsolePlatformPalette.forConsoleId(item.console.id)
+                        else -> hubStyle
                     }
+                    // Console carousel landing keeps artUrl null so the calm Soft Obsidian Mist shines cleanly.
+                    null to style
                 }
             }
         }
-        LauncherHub.APPS -> null
+        LauncherHub.APPS -> null to hubStyle
         LauncherHub.ROMM -> {
             val selected = rommUiState.selectedConsole
             when {
                 selected != null -> {
                     val game = rommUiState.cloudGames.getOrNull(rommUiState.focusedIndex)
-                    game?.heroArtUrl ?: game?.boxArtUrl ?: selected.photoUrl
+                    val art = game?.heroArtUrl?.takeIf { it.isNotBlank() }
+                        ?: game?.boxArtUrl?.takeIf { it.isNotBlank() }
+                    art to ConsolePlatformPalette.forConsoleId(selected.id)
                 }
                 rommUiState.isInDetailView -> {
                     val game = rommUiState.cloudGames.getOrNull(rommUiState.focusedIndex)
-                    game?.heroArtUrl ?: game?.boxArtUrl
+                    val art = game?.heroArtUrl?.takeIf { it.isNotBlank() }
+                        ?: game?.boxArtUrl?.takeIf { it.isNotBlank() }
+                    val style = game?.consoleId?.let(ConsolePlatformPalette::forConsoleId) ?: hubStyle
+                    art to style
                 }
                 else -> {
                     val activeIndex = visualRommDeckIndex ?: rommUiState.deckFocusedIndex
-                    when (val item = rommUiState.deckItems.getOrNull(activeIndex)) {
-                        is LibraryDeckItem.ConsoleDeck -> item.console.photoUrl
-                        else -> null
+                    val style = when (val item = rommUiState.deckItems.getOrNull(activeIndex)) {
+                        is LibraryDeckItem.ConsoleDeck -> ConsolePlatformPalette.forConsoleId(item.console.id)
+                        else -> hubStyle
                     }
+                    // RomM console carousel landing mirrors Library's calm single-hue Soft Obsidian Mist.
+                    null to style
                 }
             }
         }
@@ -1975,17 +1990,20 @@ private fun resolveActiveAtmosphere(
             val raGame = raUiState.selectedGame
                 ?: raUiState.displayedGames.getOrNull(raUiState.focusedIndex)
                 ?: raUiState.profileFeed?.recentGames?.getOrNull(raUiState.focusedIndex)
-            raGame?.let { raUiState.gameArtByRaId[it.gameId] }
+            val art = raGame?.let { raUiState.gameArtByRaId[it.gameId] }
+            art to hubStyle
         }
-        LauncherHub.DOWNLOADS -> if (downloadsUiState.selectedCategory == DownloadsCategory.QUEUE) {
-            val queueItem = downloadsUiState.queueItems.getOrNull(downloadsUiState.focusedIndex)
-            queueItem?.let { downloadsUiState.gameArtByGameId[it.gameId] }
-        } else {
-            null
+        LauncherHub.DOWNLOADS -> {
+            val art = if (downloadsUiState.selectedCategory == DownloadsCategory.QUEUE) {
+                val queueItem = downloadsUiState.queueItems.getOrNull(downloadsUiState.focusedIndex)
+                queueItem?.let { downloadsUiState.gameArtByGameId[it.gameId] }
+            } else {
+                null
+            }
+            art to hubStyle
         }
-        LauncherHub.SETTINGS -> null
+        LauncherHub.SETTINGS -> null to hubStyle
     }
-    return artUrl to hubStyle
 }
 
 internal enum class ConsoleToastTone {
