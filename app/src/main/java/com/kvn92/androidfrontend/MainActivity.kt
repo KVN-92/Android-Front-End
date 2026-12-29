@@ -74,6 +74,7 @@ class MainActivity : ComponentActivity() {
     private var lastCompanionReclaimMs: Long = 0L
     @Volatile
     private var isActivityResumedInForeground: Boolean = false
+    private var hasCompletedInitialResume: Boolean = false
 
     private val sdCardStateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -460,41 +461,48 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         isActivityResumedInForeground = true
+        val isFirstResume = !hasCompletedInitialResume
+        hasCompletedInitialResume = true
         container.sessionCoordinator.setLauncherInForeground(true)
-        window.decorView.post {
-            if (isActivityResumedInForeground) {
-                container.performanceTelemetryRecorder.attachWindow(window)
-            }
-        }
         container.emulatorLauncher.setHostResumedChecker { isActivityResumedInForeground }
         container.emulatorLauncher.setForegroundActivityStarter { intent, options -> startActivity(intent, options) }
         container.appUpdater.setForegroundActivityStarter { intent, options -> startActivity(intent, options) }
-        container.appUpdater.refreshPermissionState()
-        ImmersiveModeController.reapplySystemBarsIfNeeded(window, immersiveModeEnabled)
-        if (!container.emulatorLauncher.isLaunchHandoffInFlight) {
-            container.onLauncherResumed()
+
+        if (!isFirstResume) {
+            ImmersiveModeController.reapplySystemBarsIfNeeded(window, immersiveModeEnabled)
+            container.dualScreenEngine.updateConfiguration(resources.configuration)
+            applyOrientationPolicy()
         }
-        container.systemBridge.refreshStatus()
-        container.dualScreenEngine.updateConfiguration(resources.configuration)
-        if (container.resumeRefreshGate.shouldRunStorageRefresh(force = false)) {
-            container.onStorageAccessRefreshed(force = false)
-        }
-        if (container.resumeRefreshGate.shouldRunPackageRefresh(force = false)) {
-            container.appsViewModel.refreshInstalledApps()
-            container.refreshEmulatorProfiles()
-        }
-        if (!container.emulatorLauncher.isLaunchHandoffInFlight) {
-            lifecycleScope.launch {
-                val minutes = container.playSessionTracker.finishActiveSessionIfAny()
-                if (minutes > 0) {
-                    container.sessionCoordinator.postMessage("Saved +${minutes}m play time.")
+
+        // Defer non-critical Binder/package/telemetry resume housekeeping until after the first
+        // Choreographer draw so MainActivity's SurfaceSyncGroup commits without stalling.
+        window.decorView.post {
+            if (!isActivityResumedInForeground) return@post
+            container.performanceTelemetryRecorder.attachWindow(window)
+            container.appUpdater.refreshPermissionState()
+            if (!container.emulatorLauncher.isLaunchHandoffInFlight) {
+                container.onLauncherResumed()
+            }
+            container.systemBridge.refreshStatus()
+            if (container.resumeRefreshGate.shouldRunStorageRefresh(force = false)) {
+                container.onStorageAccessRefreshed(force = false)
+            }
+            if (container.resumeRefreshGate.shouldRunPackageRefresh(force = false)) {
+                container.appsViewModel.refreshInstalledApps()
+                container.refreshEmulatorProfiles()
+            }
+            if (!container.emulatorLauncher.isLaunchHandoffInFlight) {
+                lifecycleScope.launch {
+                    val minutes = container.playSessionTracker.finishActiveSessionIfAny()
+                    if (minutes > 0) {
+                        container.sessionCoordinator.postMessage("Saved +${minutes}m play time.")
+                    }
                 }
             }
-        }
-        applyOrientationPolicy()
-        if (container.dualScreenEngine.state.value.activeMode == ActiveScreenMode.REAL_DUAL_DISPLAY) {
-            ensureCompanion("MainActivity Resume", forceRestore = false)
-            schedulePostHomeCompanionVerify("MainActivity Resume")
+            if (container.dualScreenEngine.state.value.activeMode == ActiveScreenMode.REAL_DUAL_DISPLAY) {
+                ensureCompanion("MainActivity Resume", forceRestore = false)
+                schedulePostHomeCompanionVerify("MainActivity Resume")
+            }
         }
     }
 
@@ -512,7 +520,11 @@ class MainActivity : ComponentActivity() {
             activeModeName = container.dualScreenEngine.state.value.activeMode.name
         )
         if (hasFocus) {
-            ImmersiveModeController.reapplySystemBarsIfNeeded(window, immersiveModeEnabled)
+            window.decorView.post {
+                if (hasWindowFocus()) {
+                    ImmersiveModeController.reapplySystemBarsIfNeeded(window, immersiveModeEnabled)
+                }
+            }
         } else {
             container.inputRouter.cancelAxisRepeat()
         }

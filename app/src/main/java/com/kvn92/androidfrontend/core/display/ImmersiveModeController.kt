@@ -3,6 +3,7 @@ package com.kvn92.androidfrontend.core.display
 import android.os.Build
 import android.view.Window
 import android.view.WindowManager
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -34,10 +35,15 @@ object ImmersiveModeController {
 
     /**
      * Re-hides transient system bars (e.g. after returning from another app or regaining window focus)
-     * without re-running setDecorFitsSystemWindows or mutating window attributes.
+     * without re-running setDecorFitsSystemWindows or mutating window attributes, and skips no-op
+     * hide calls when the bars are already hidden to avoid unnecessary SurfaceSyncGroup waits.
      */
     fun reapplySystemBarsIfNeeded(window: Window, enabled: Boolean) {
         if (!enabled) return
+        val rootInsets = ViewCompat.getRootWindowInsets(window.decorView)
+        if (rootInsets != null && !rootInsets.isVisible(WindowInsetsCompat.Type.systemBars())) {
+            return
+        }
         applySystemBarsVisibility(window, enabled = true)
     }
 

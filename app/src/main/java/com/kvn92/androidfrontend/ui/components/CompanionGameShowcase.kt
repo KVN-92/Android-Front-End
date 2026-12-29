@@ -850,39 +850,40 @@ private fun CompanionMetadataDossierColumn(
 ) {
     val context = LocalContext.current
     val theme = LocalConsoleTheme.current
-    var clearLogoFailed by remember(data.gameKey, data.clearLogoUrl) { mutableStateOf(false) }
-    val hasClearLogo = !data.clearLogoUrl.isNullOrBlank() && !clearLogoFailed
-
-    val developerLabel = remember(data.developer, data.publisher) {
-        val dev = data.developer?.trim()?.takeIf { it.isNotEmpty() }
-        val pub = data.publisher?.trim()?.takeIf { it.isNotEmpty() }
-        when {
-            dev != null -> "DEVELOPER" to dev
-            pub != null -> "PUBLISHER" to pub
-            else -> null
-        }
-    }
-    val releaseYearText = remember(data.releaseYear) {
-        data.releaseYear?.takeIf { it > 1950 }?.toString()
-    }
-    val genreText = remember(data.genre) {
-        data.genre?.trim()?.takeIf { it.isNotEmpty() }
-    }
-    val ratingBadge = remember(data.metacriticScore, data.generalRating) {
-        CompanionShowcaseLogic.resolveRatingBadge(
-            metacriticScore = data.metacriticScore,
-            generalRating = data.generalRating
-        )
-    }
-
     AnimatedContent(
-        targetState = data.gameKey,
+        targetState = data,
         transitionSpec = {
             fadeIn(tween(150)).togetherWith(fadeOut(tween(100)))
         },
+        contentKey = { it.gameKey },
         modifier = modifier.testTag("companion_metadata_dossier"),
         label = "companionMetadataCrossfade"
-    ) { _ ->
+    ) { target ->
+        var clearLogoFailed by remember(target.gameKey, target.clearLogoUrl) { mutableStateOf(false) }
+        val hasClearLogo = !target.clearLogoUrl.isNullOrBlank() && !clearLogoFailed
+
+        val developerLabel = remember(target.developer, target.publisher) {
+            val dev = target.developer?.trim()?.takeIf { it.isNotEmpty() }
+            val pub = target.publisher?.trim()?.takeIf { it.isNotEmpty() }
+            when {
+                dev != null -> "DEVELOPER" to dev
+                pub != null -> "PUBLISHER" to pub
+                else -> null
+            }
+        }
+        val releaseYearText = remember(target.releaseYear) {
+            target.releaseYear?.takeIf { it > 1950 }?.toString()
+        }
+        val genreText = remember(target.genre) {
+            target.genre?.trim()?.takeIf { it.isNotEmpty() }
+        }
+        val ratingBadge = remember(target.metacriticScore, target.generalRating) {
+            CompanionShowcaseLogic.resolveRatingBadge(
+                metacriticScore = target.metacriticScore,
+                generalRating = target.generalRating
+            )
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -894,10 +895,10 @@ private fun CompanionMetadataDossierColumn(
             if (hasClearLogo) {
                 AsyncImage(
                     model = ImageRequest.Builder(context)
-                        .data(data.clearLogoUrl)
+                        .data(target.clearLogoUrl)
                         .crossfade(false)
                         .build(),
-                    contentDescription = "${data.title} logo",
+                    contentDescription = "${target.title} logo",
                     contentScale = ContentScale.Fit,
                     alignment = Alignment.CenterStart,
                     onError = { clearLogoFailed = true },
@@ -908,7 +909,7 @@ private fun CompanionMetadataDossierColumn(
                 )
             } else {
                 Text(
-                    text = data.title,
+                    text = target.title,
                     style = MaterialTheme.typography.titleLarge.copy(
                         fontFamily = CollectorDisplayFontFamily,
                         fontWeight = FontWeight.ExtraBold,
@@ -930,21 +931,21 @@ private fun CompanionMetadataDossierColumn(
                     MetadataKeyValueRow(
                         label = developerLabel.first,
                         value = developerLabel.second,
-                        accent = data.accent
+                        accent = target.accent
                     )
                 }
                 if (releaseYearText != null) {
                     MetadataKeyValueRow(
                         label = "RELEASE",
                         value = releaseYearText,
-                        accent = data.accent
+                        accent = target.accent
                     )
                 }
                 if (genreText != null) {
                     MetadataKeyValueRow(
                         label = "GENRE",
                         value = genreText,
-                        accent = data.accent
+                        accent = target.accent
                     )
                 }
             }
@@ -970,13 +971,13 @@ private fun CompanionMetadataDossierColumn(
                     CompanionRatingBadge.None -> Unit
                 }
 
-                if (data.discCount > 1) {
+                if (target.discCount > 1) {
                     ShowcaseMiniTag(
-                        text = "${data.discCount} DISCS",
+                        text = "${target.discCount} DISCS",
                         color = LauncherColors.FocusCyan
                     )
                 }
-                if (data.hasRa) {
+                if (target.hasRa) {
                     ShowcaseMiniTag(
                         text = "RA",
                         color = LauncherColors.AccentAmber
@@ -985,14 +986,14 @@ private fun CompanionMetadataDossierColumn(
             }
 
             // Optional inline RomM download progress card if a transfer is active.
-            val downloadItem = data.downloadItem
+            val downloadItem = target.downloadItem
             if (downloadItem != null) {
                 val pct = (downloadItem.progressFraction * 100f).toInt().coerceIn(0, 100)
                 val dlColor = when (downloadItem.status) {
                     DownloadQueueStatus.FAILED -> LauncherColors.StatusRed
                     DownloadQueueStatus.PAUSED -> LauncherColors.AccentAmber
                     DownloadQueueStatus.COMPLETED -> LauncherColors.StatusGreen
-                    else -> data.accent
+                    else -> target.accent
                 }
                 Column(
                     modifier = Modifier

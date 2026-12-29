@@ -130,19 +130,66 @@ object FloatingControllerVectors {
 
     val COUNT: Int = SPECS.size
 
+    private val pathLock = Any()
     private val cachedPaths: Array<Path?> = arrayOfNulls(SPECS.size)
     private val spriteLock = Any()
+    @Volatile
     private var cachedSpriteBucketWidthPx: Int = 0
     private val cachedSprites: Array<RasterizedControllerSprite?> = arrayOfNulls(SPECS.size)
 
     fun pathForKind(kind: Int): Path {
         val idx = ((kind % COUNT) + COUNT) % COUNT
         cachedPaths[idx]?.let { return it }
-        val parsed = PathParser().parsePathString(SPECS[idx].pathData).toPath().apply {
-            fillType = PathFillType.EvenOdd
+        synchronized(pathLock) {
+            cachedPaths[idx]?.let { return it }
+            val parsed = PathParser().parsePathString(SPECS[idx].pathData).toPath().apply {
+                fillType = PathFillType.EvenOdd
+            }
+            cachedPaths[idx] = parsed
+            return parsed
         }
-        cachedPaths[idx] = parsed
-        return parsed
+    }
+
+    /**
+     * Non-blocking cache read safe to call from Compose Canvas.onDraw on Frame 1.
+     * Returns null until [ensureSpritesPrepared] finishes rasterizing on a background thread.
+     */
+    fun cachedSpriteForKind(kind: Int, desiredMaxWidthPx: Float): RasterizedControllerSprite? {
+        val idx = ((kind % COUNT) + COUNT) % COUNT
+        val bucketWidth = BackgroundFramePacing.quantizeSpriteWidthPx(desiredMaxWidthPx)
+        synchronized(spriteLock) {
+            if (cachedSpriteBucketWidthPx != bucketWidth) return null
+            return cachedSprites[idx]
+        }
+    }
+
+    /**
+     * Pre-parses and pre-rasterizes all controller silhouettes for the quantized width bucket.
+     * Designed to run on Dispatchers.Default so Canvas.onDraw never stalls the UI thread.
+     */
+    fun ensureSpritesPrepared(desiredMaxWidthPx: Float): Boolean {
+        val bucketWidth = BackgroundFramePacing.quantizeSpriteWidthPx(desiredMaxWidthPx)
+        var anyCreated = false
+        for (idx in 0 until COUNT) {
+            val alreadyCached = synchronized(spriteLock) {
+                cachedSpriteBucketWidthPx == bucketWidth && cachedSprites[idx] != null
+            }
+            if (alreadyCached) continue
+            val created = rasterizeSprite(idx, bucketWidth) ?: continue
+            synchronized(spriteLock) {
+                if (cachedSpriteBucketWidthPx != bucketWidth) {
+                    for (i in cachedSprites.indices) {
+                        cachedSprites[i] = null
+                    }
+                    cachedSpriteBucketWidthPx = bucketWidth
+                }
+                if (cachedSprites[idx] == null) {
+                    cachedSprites[idx] = created
+                    anyCreated = true
+                }
+            }
+        }
+        return anyCreated
     }
 
     /**

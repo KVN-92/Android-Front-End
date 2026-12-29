@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,8 +46,10 @@ import com.kvn92.androidfrontend.ui.theme.LocalBatterySaver
 import com.kvn92.androidfrontend.ui.theme.LocalConsoleTheme
 import com.kvn92.androidfrontend.ui.theme.LocalReduceMotion
 import com.kvn92.androidfrontend.ui.theme.PlatformVisualStyle
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -318,7 +321,16 @@ fun AnimatedBackgroundLayer(
 
     val controllerSim = remember { FloatingControllerSimulation(count = FloatingControllerVectors.COUNT) }
     var simFrameNanos by remember { mutableLongStateOf(0L) }
+    var controllerSpritesVersion by remember { mutableIntStateOf(0) }
     val simBounds = remember { FloatArray(2) }
+    LaunchedEffect(isPhysicsControllers, density) {
+        if (!isPhysicsControllers) return@LaunchedEffect
+        val maxDesiredWidthPx = 48f * density
+        withContext(Dispatchers.Default) {
+            FloatingControllerVectors.ensureSpritesPrepared(maxDesiredWidthPx)
+        }
+        controllerSpritesVersion++
+    }
     LaunchedEffect(shouldAnimate, isPhysicsControllers, density) {
         if (!shouldAnimate || !isPhysicsControllers) return@LaunchedEffect
         var lastRenderedNanos = 0L
@@ -625,9 +637,11 @@ fun AnimatedBackgroundLayer(
             }
 
             AnimatedBackgroundStyle.FLOATING_CONTROLLERS -> {
-                // Reading simFrameNanos invalidates only the draw phase at 30 FPS with zero per-frame recompositions.
+                // Reading simFrameNanos & controllerSpritesVersion invalidates only the draw phase at 30 FPS.
                 @Suppress("UNUSED_EXPRESSION")
                 simFrameNanos
+                @Suppress("UNUSED_EXPRESSION")
+                controllerSpritesVersion
                 simBounds[0] = w
                 simBounds[1] = h
                 controllerSim.ensureInitialized(w, h, density)
@@ -635,48 +649,25 @@ fun AnimatedBackgroundLayer(
                 val maxDesiredWidthPx = 48f * density
                 for (i in bodies.indices) {
                     val body = bodies[i]
+                    val sprite = FloatingControllerVectors.cachedSpriteForKind(body.kind, maxDesiredWidthPx)
+                        ?: continue
                     val strokeAlpha = ((0.22f + 0.18f * body.depth) * safeScale).coerceIn(0.16f, 0.46f)
                     val safeWidth = body.widthPx.coerceAtLeast(1f)
-                    val sprite = FloatingControllerVectors.spriteForKind(body.kind, maxDesiredWidthPx)
-                    if (sprite != null) {
-                        val tintFilter = if (body.isPrimaryColor) primaryTintFilter else secondaryTintFilter
-                        val drawScale = safeWidth / sprite.baseWidthPx
-                        val halfBmpW = sprite.bitmap.width * 0.5f
-                        val halfBmpH = sprite.bitmap.height * 0.5f
-                        withTransform({
-                            translate(left = body.x, top = body.y)
-                            rotate(degrees = body.angleDeg, pivot = Offset.Zero)
-                            scale(scaleX = drawScale, scaleY = drawScale, pivot = Offset.Zero)
-                        }) {
-                            drawImage(
-                                image = sprite.bitmap,
-                                topLeft = Offset(-halfBmpW, -halfBmpH),
-                                alpha = strokeAlpha,
-                                colorFilter = tintFilter
-                            )
-                        }
-                    } else {
-                        val color = if (body.isPrimaryColor) primaryColor else secondaryColor
-                        val fillAlpha = ((0.06f + 0.05f * body.depth) * safeScale).coerceIn(0.03f, 0.14f)
-                        val strokeWidthPx = (0.95f + 0.35f * body.depth).dp.toPx()
-                        val vectorPath = FloatingControllerVectors.pathForKind(body.kind)
-                        rotate(degrees = body.angleDeg, pivot = Offset(body.x, body.y)) {
-                            withTransform({
-                                translate(left = body.x, top = body.y)
-                                scale(scaleX = safeWidth, scaleY = safeWidth, pivot = Offset.Zero)
-                            }) {
-                                drawPath(path = vectorPath, color = color.copy(alpha = fillAlpha))
-                                drawPath(
-                                    path = vectorPath,
-                                    color = color.copy(alpha = strokeAlpha),
-                                    style = Stroke(
-                                        width = strokeWidthPx / safeWidth,
-                                        cap = StrokeCap.Round,
-                                        join = StrokeJoin.Round
-                                    )
-                                )
-                            }
-                        }
+                    val tintFilter = if (body.isPrimaryColor) primaryTintFilter else secondaryTintFilter
+                    val drawScale = safeWidth / sprite.baseWidthPx
+                    val halfBmpW = sprite.bitmap.width * 0.5f
+                    val halfBmpH = sprite.bitmap.height * 0.5f
+                    withTransform({
+                        translate(left = body.x, top = body.y)
+                        rotate(degrees = body.angleDeg, pivot = Offset.Zero)
+                        scale(scaleX = drawScale, scaleY = drawScale, pivot = Offset.Zero)
+                    }) {
+                        drawImage(
+                            image = sprite.bitmap,
+                            topLeft = Offset(-halfBmpW, -halfBmpH),
+                            alpha = strokeAlpha,
+                            colorFilter = tintFilter
+                        )
                     }
                 }
             }

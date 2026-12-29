@@ -109,14 +109,14 @@ class ShizukuController(
     }
 
     private val binderReceivedListener = Shizuku.OnBinderReceivedListener {
-        refreshStatus(allowPermissionMark = true)
+        scope.launch { refreshStatus(allowPermissionMark = true) }
     }
 
     private val binderDeadListener = Shizuku.OnBinderDeadListener {
         remoteService = null
         pendingServiceDeferred?.complete(null)
         pendingServiceDeferred = null
-        refreshStatus(allowPermissionMark = false)
+        scope.launch { refreshStatus(allowPermissionMark = false) }
     }
 
     private val permissionResultListener = Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
@@ -126,12 +126,13 @@ class ShizukuController(
                 scope.launch {
                     preferencesDataSource.setShizukuWasEverAuthorized(true)
                     preferencesDataSource.setShizukuEnabled(true)
+                    refreshStatus(allowPermissionMark = true)
                 }
                 onStatusMessage("Shizuku authorized. Background emulator controls are active.")
             } else {
                 onStatusMessage("Shizuku permission was denied. Standard mode remains active.")
+                scope.launch { refreshStatus(allowPermissionMark = false) }
             }
-            refreshStatus(allowPermissionMark = granted)
         }
     }
 
@@ -141,8 +142,10 @@ class ShizukuController(
                 latestPreferences = prefs
             }
         }
-        registerShizukuListenersSafely()
-        refreshStatus(allowPermissionMark = true)
+        scope.launch {
+            registerShizukuListenersSafely()
+            refreshStatus(allowPermissionMark = true)
+        }
     }
 
     private fun registerShizukuListenersSafely() {

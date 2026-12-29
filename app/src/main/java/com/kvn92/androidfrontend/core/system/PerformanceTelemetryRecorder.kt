@@ -64,7 +64,7 @@ class PerformanceTelemetryRecorder(
     private val activityManager = appContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
     private val batteryManager = appContext.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
     private val powerManager = appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
-    private val privateLogsDir = File(appContext.filesDir, AppStorageLayout.SUBDIR_LOGS).apply { mkdirs() }
+    private val privateLogsDir = File(appContext.filesDir, AppStorageLayout.SUBDIR_LOGS)
     private val scope = CoroutineScope(
         SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, _ -> }
     )

@@ -54,13 +54,14 @@ class DeveloperLogRecorder(
         breadcrumbsProvider = provider
     }
     private val appContext = context.applicationContext
-    private val privateLogsDir = File(appContext.filesDir, AppStorageLayout.SUBDIR_LOGS).apply { mkdirs() }
+    private val privateLogsDir = File(appContext.filesDir, AppStorageLayout.SUBDIR_LOGS)
     private val privateJsonFile = File(privateLogsDir, PRIVATE_JSON_FILE_NAME)
     private val lock = Any()
     private val crashHandlerInstalled = AtomicBoolean(false)
     private var previousCrashHandler: Thread.UncaughtExceptionHandler? = null
     private var lastEventSignature: String = ""
     private var lastEventTimeMs: Long = 0L
+    private var clearedSinceInit: Boolean = false
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val ioDispatcher = Dispatchers.IO.limitedParallelism(1)
@@ -73,16 +74,36 @@ class DeveloperLogRecorder(
     @Volatile
     private var cachedExternalLogsDisplayPath: String? = null
 
+    private val _entries = MutableStateFlow<List<DeveloperLogEntry>>(emptyList())
+    val entries: StateFlow<List<DeveloperLogEntry>> = _entries.asStateFlow()
+
     init {
         writerScope.launch {
+            runCatching { if (!privateLogsDir.exists()) privateLogsDir.mkdirs() }
+            val diskEntries = loadEntriesFromDisk()
+            if (diskEntries.isNotEmpty()) {
+                synchronized(lock) {
+                    if (!clearedSinceInit) {
+                        val current = _entries.value
+                        val seenIds = HashSet<String>(current.size + diskEntries.size)
+                        val merged = ArrayList<DeveloperLogEntry>(current.size + diskEntries.size)
+                        current.forEach { entry ->
+                            if (seenIds.add(entry.id)) merged.add(entry)
+                        }
+                        diskEntries.forEach { entry ->
+                            if (seenIds.add(entry.id)) merged.add(entry)
+                        }
+                        _entries.value = merged
+                            .sortedByDescending { it.timestampEpochMs }
+                            .take(MAX_ENTRIES)
+                    }
+                }
+            }
             cachedExternalLogsDisplayPath = runCatching {
                 appContext.getExternalFilesDir(AppStorageLayout.SUBDIR_LOGS)?.absolutePath
             }.getOrNull()
         }
     }
-
-    private val _entries = MutableStateFlow<List<DeveloperLogEntry>>(loadEntriesFromDisk())
-    val entries: StateFlow<List<DeveloperLogEntry>> = _entries.asStateFlow()
 
     private val deviceLabel: String =
         "${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE}, SDK ${Build.VERSION.SDK_INT})"
@@ -299,6 +320,7 @@ class DeveloperLogRecorder(
 
     suspend fun clearAll() = withContext(ioDispatcher) {
         synchronized(lock) {
+            clearedSinceInit = true
             _entries.value = emptyList()
             lastEventSignature = ""
             lastEventTimeMs = 0L
