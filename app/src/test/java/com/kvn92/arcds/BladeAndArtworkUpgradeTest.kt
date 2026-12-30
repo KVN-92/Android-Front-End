@@ -173,8 +173,12 @@ class BladeAndArtworkUpgradeTest {
             runCurrent()
             assertEquals(LauncherHub.LIBRARY, coordinator.leftPagesMenuState.value.hoveredHub)
 
-            // B cancels Left Pages Menu without switching pages
+            // B cancels Left Pages Menu via 1-by-1 left exit without switching pages
             inputRouter.emitVirtual(ControllerCommand.BACK)
+            runCurrent()
+            assertEquals(LeftPagesMenuPhase.EXITING, coordinator.leftPagesMenuState.value.phase)
+            assertEquals(LauncherHub.SETTINGS, coordinator.activeHub.value)
+            testScheduler.advanceTimeBy(com.kvn92.arcds.data.model.LeftPagesMenuLogic.EXIT_TOTAL_MS)
             runCurrent()
             assertEquals(LeftPagesMenuPhase.HIDDEN, coordinator.leftPagesMenuState.value.phase)
             assertEquals(LauncherHub.SETTINGS, coordinator.activeHub.value)

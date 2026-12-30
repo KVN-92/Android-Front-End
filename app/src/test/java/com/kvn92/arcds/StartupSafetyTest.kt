@@ -118,13 +118,23 @@ class StartupSafetyTest {
             assertEquals(LeftPagesMenuPhase.BROWSING, coordinator.leftPagesMenuState.value.phase)
             assertEquals(LauncherHub.LIBRARY, coordinator.leftPagesMenuState.value.hoveredHub)
 
-            // D-Pad Down steps to RomM; D-Pad Right is ignored while open; A commits RomM with confirm glow
+            // D-Pad Down steps to RomM; D-Pad Right is ignored while open; A pulses 2x then switches to RomM & exits 1-by-1
             inputRouter.emitVirtual(ControllerCommand.MOVE_DOWN)
             inputRouter.emitVirtual(ControllerCommand.MOVE_RIGHT)
             inputRouter.emitVirtual(ControllerCommand.CONFIRM)
             runCurrent()
-            assertEquals(LauncherHub.ROMM, coordinator.activeHub.value)
             assertEquals(LeftPagesMenuPhase.CONFIRMING, coordinator.leftPagesMenuState.value.phase)
+            assertEquals(LauncherHub.ROMM, coordinator.leftPagesMenuState.value.hoveredHub)
+            assertEquals(LauncherHub.LIBRARY, coordinator.activeHub.value)
+
+            advanceTimeBy(com.kvn92.arcds.data.model.LeftPagesMenuLogic.CONFIRM_GLOW_MS)
+            runCurrent()
+            assertEquals(LauncherHub.ROMM, coordinator.activeHub.value)
+            assertEquals(LeftPagesMenuPhase.EXITING, coordinator.leftPagesMenuState.value.phase)
+
+            advanceTimeBy(com.kvn92.arcds.data.model.LeftPagesMenuLogic.EXIT_TOTAL_MS)
+            runCurrent()
+            assertEquals(LeftPagesMenuPhase.HIDDEN, coordinator.leftPagesMenuState.value.phase)
         } finally {
             coordinatorScope.cancel()
         }

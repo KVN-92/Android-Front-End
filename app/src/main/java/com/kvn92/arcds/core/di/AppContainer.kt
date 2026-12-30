@@ -764,7 +764,8 @@ class AppContainer(context: Context) {
                 inputRouter.swapFaceButtons = prefs.swapFaceButtons
                 sessionCoordinator.updateNavigationPreferences(
                     l3Action = prefs.shortcutL3Action,
-                    r3Action = prefs.shortcutR3Action
+                    r3Action = prefs.shortcutR3Action,
+                    reduceMotion = prefs.reduceMotion
                 )
                 controllerPresenceMonitor.updatePreference(prefs.inputModePreference)
                 consoleKeyboardController.setDualThumbMode(prefs.keyboardDualThumbMode)

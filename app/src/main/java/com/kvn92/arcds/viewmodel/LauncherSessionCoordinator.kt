@@ -187,6 +187,9 @@ class LauncherSessionCoordinator(
     @Volatile
     private var shortcutR3Action: ShortcutSlotAction = ShortcutSlotAction.BATCH_MULTI_SELECT
 
+    @Volatile
+    private var reduceMotionEnabled: Boolean = false
+
     private val _activeHub = MutableStateFlow(LauncherHub.LIBRARY)
     val activeHub: StateFlow<LauncherHub> = _activeHub.asStateFlow()
 
@@ -329,7 +332,7 @@ class LauncherSessionCoordinator(
         if (_whatsNewDigest.value != null) return false
         if (_isPermissionsChecklistOpen.value) return false
         if (_isSearchOverlayOpen.value) return false
-        if (_leftPagesMenuState.value.isVisible) return false
+        if (_leftPagesMenuState.value.isPresenting) return false
         if (_isQuickPanelOpen.value) return false
         if (!hasDualScreen && _appDrawerState.value.isOpen) {
             return appDrawerHandler?.hasActiveLocalModal() != true
@@ -354,10 +357,12 @@ class LauncherSessionCoordinator(
 
     fun updateNavigationPreferences(
         l3Action: ShortcutSlotAction,
-        r3Action: ShortcutSlotAction
+        r3Action: ShortcutSlotAction,
+        reduceMotion: Boolean = reduceMotionEnabled
     ) {
         shortcutL3Action = l3Action
         shortcutR3Action = r3Action
+        reduceMotionEnabled = reduceMotion
     }
 
     fun finishBootReveal() {
@@ -437,7 +442,7 @@ class LauncherSessionCoordinator(
 
     fun toggleLeftPagesMenu() {
         recordUserActivity()
-        if (_leftPagesMenuState.value.isVisible) {
+        if (_leftPagesMenuState.value.isPresenting) {
             cancelLeftPagesMenu(silent = false)
         } else {
             openLeftPagesMenu()
@@ -470,7 +475,8 @@ class LauncherSessionCoordinator(
     }
 
     fun selectHubFromLeftPagesMenuTouch(hub: LauncherHub) {
-        if (_leftPagesMenuState.value.phase == LeftPagesMenuPhase.CONFIRMING) return
+        val phase = _leftPagesMenuState.value.phase
+        if (phase == LeftPagesMenuPhase.CONFIRMING || phase == LeftPagesMenuPhase.EXITING) return
         commitLeftPagesMenuHub(hub)
     }
 
@@ -481,17 +487,49 @@ class LauncherSessionCoordinator(
     }
 
     fun cancelLeftPagesMenu(silent: Boolean = false) {
+        val current = _leftPagesMenuState.value
+        if (silent || reduceMotionEnabled) {
+            menuConfirmJob?.cancel()
+            menuConfirmJob = null
+            val wasPresenting = current.isPresenting
+            _leftPagesMenuState.value = LeftPagesMenuState(
+                phase = LeftPagesMenuPhase.HIDDEN,
+                hoveredHub = _activeHub.value,
+                activeHubAtOpen = _activeHub.value,
+                confirmGlowToken = current.confirmGlowToken,
+                openGeneration = current.openGeneration,
+                exitGeneration = current.exitGeneration
+            )
+            if (wasPresenting && !silent) {
+                haptics.back()
+                _pagesMenuSoundEvents.tryEmit(LeftPagesMenuSoundEvent.CANCEL)
+            }
+            return
+        }
+
+        if (current.phase == LeftPagesMenuPhase.HIDDEN || current.phase == LeftPagesMenuPhase.EXITING) {
+            return
+        }
         menuConfirmJob?.cancel()
-        menuConfirmJob = null
-        val wasVisible = _leftPagesMenuState.value.isVisible
-        _leftPagesMenuState.value = LeftPagesMenuState(
-            phase = LeftPagesMenuPhase.HIDDEN,
-            hoveredHub = _activeHub.value,
-            activeHubAtOpen = _activeHub.value
+        val exiting = LeftPagesMenuLogic.computeExitingState(
+            currentState = current,
+            restingHub = _activeHub.value
         )
-        if (wasVisible && !silent) {
-            haptics.back()
-            _pagesMenuSoundEvents.tryEmit(LeftPagesMenuSoundEvent.CANCEL)
+        _leftPagesMenuState.value = exiting
+        haptics.back()
+        _pagesMenuSoundEvents.tryEmit(LeftPagesMenuSoundEvent.CANCEL)
+        menuConfirmJob = scope.launch {
+            delay(LeftPagesMenuLogic.EXIT_TOTAL_MS)
+            val latest = _leftPagesMenuState.value
+            if (latest.phase == LeftPagesMenuPhase.EXITING &&
+                latest.exitGeneration == exiting.exitGeneration
+            ) {
+                _leftPagesMenuState.value = latest.copy(
+                    phase = LeftPagesMenuPhase.HIDDEN,
+                    hoveredHub = _activeHub.value,
+                    activeHubAtOpen = _activeHub.value
+                )
+            }
         }
     }
 
@@ -500,26 +538,53 @@ class LauncherSessionCoordinator(
         menuConfirmJob = null
         keyboardController?.closeKeepingText()
         _isQuickPanelOpen.value = false
-
-        // Confirming the already-active page closes smoothly without reloading the hub
-        if (_activeHub.value == target) {
-            _leftPagesMenuState.value = LeftPagesMenuState(
-                phase = LeftPagesMenuPhase.HIDDEN,
-                hoveredHub = target,
-                activeHubAtOpen = target
-            )
-            haptics.panelSlide(opening = false)
-            _pagesMenuSoundEvents.tryEmit(LeftPagesMenuSoundEvent.CANCEL)
-            return
-        }
-
         if (!hasDualScreen && _appDrawerState.value.isOpen) {
             closeAppDrawer(silent = true)
         }
-        _activeHub.value = target
+
+        val isChangingHub = _activeHub.value != target
         haptics.confirm()
         _pagesMenuSoundEvents.tryEmit(LeftPagesMenuSoundEvent.COMMIT)
-        handlers[target]?.onHubActivated()
+
+        if (reduceMotionEnabled) {
+            if (isChangingHub) {
+                _activeHub.value = target
+                handlers[target]?.onHubActivated()
+            }
+            val current = _leftPagesMenuState.value
+            _leftPagesMenuState.value = LeftPagesMenuState(
+                phase = LeftPagesMenuPhase.HIDDEN,
+                hoveredHub = target,
+                activeHubAtOpen = target,
+                confirmGlowToken = current.confirmGlowToken + 1L,
+                openGeneration = current.openGeneration,
+                exitGeneration = current.exitGeneration
+            )
+            return
+        }
+
+        if (!isChangingHub) {
+            val exiting = LeftPagesMenuLogic.computeExitingState(
+                currentState = _leftPagesMenuState.value,
+                restingHub = target
+            )
+            _leftPagesMenuState.value = exiting
+            haptics.panelSlide(opening = false)
+            menuConfirmJob = scope.launch {
+                delay(LeftPagesMenuLogic.EXIT_TOTAL_MS)
+                val afterExit = _leftPagesMenuState.value
+                if (afterExit.phase == LeftPagesMenuPhase.EXITING &&
+                    afterExit.exitGeneration == exiting.exitGeneration
+                ) {
+                    _leftPagesMenuState.value = afterExit.copy(
+                        phase = LeftPagesMenuPhase.HIDDEN,
+                        hoveredHub = _activeHub.value,
+                        activeHubAtOpen = _activeHub.value
+                    )
+                }
+            }
+            return
+        }
 
         val confirming = LeftPagesMenuLogic.computeConfirmingState(
             currentState = _leftPagesMenuState.value,
@@ -527,11 +592,34 @@ class LauncherSessionCoordinator(
         )
         _leftPagesMenuState.value = confirming
         menuConfirmJob = scope.launch {
+            // 1. Two distinct 220ms neon glow pulses (440ms total)
             delay(LeftPagesMenuLogic.CONFIRM_GLOW_MS)
-            if (_leftPagesMenuState.value.phase == LeftPagesMenuPhase.CONFIRMING &&
-                _leftPagesMenuState.value.confirmGlowToken == confirming.confirmGlowToken
+            val afterPulse = _leftPagesMenuState.value
+            if (afterPulse.phase != LeftPagesMenuPhase.CONFIRMING ||
+                afterPulse.confirmGlowToken != confirming.confirmGlowToken
             ) {
-                _leftPagesMenuState.value = LeftPagesMenuState(
+                return@launch
+            }
+
+            // 2. Switch underlying hub right as the double-pulse completes and bars begin exiting left
+            if (_activeHub.value != target) {
+                _activeHub.value = target
+                handlers[target]?.onHubActivated()
+            }
+            val exiting = LeftPagesMenuLogic.computeExitingState(
+                currentState = afterPulse,
+                restingHub = target
+            )
+            _leftPagesMenuState.value = exiting
+            haptics.panelSlide(opening = false)
+
+            // 3. Top-to-bottom 1-by-1 left exit cascade (620ms total)
+            delay(LeftPagesMenuLogic.EXIT_TOTAL_MS)
+            val afterExit = _leftPagesMenuState.value
+            if (afterExit.phase == LeftPagesMenuPhase.EXITING &&
+                afterExit.exitGeneration == exiting.exitGeneration
+            ) {
+                _leftPagesMenuState.value = afterExit.copy(
                     phase = LeftPagesMenuPhase.HIDDEN,
                     hoveredHub = _activeHub.value,
                     activeHubAtOpen = _activeHub.value
@@ -942,8 +1030,8 @@ class LauncherSessionCoordinator(
             return
         }
 
-        // 3. START Left-Side 5-Page Menu (Up/Down steps, A confirms, B/START cancels; blocks all other shortcuts)
-        if (_leftPagesMenuState.value.isVisible) {
+        // 3. START Left-Side 5-Page Menu (Up/Down steps, A confirms, B/START cancels; blocks all other shortcuts while presenting)
+        if (_leftPagesMenuState.value.isPresenting) {
             handleLeftPagesMenuCommand(command, isRepeat)
             return
         }
@@ -1091,7 +1179,7 @@ class LauncherSessionCoordinator(
         val currentPhase = _leftPagesMenuState.value.phase
         if (currentPhase == LeftPagesMenuPhase.CONFIRMING) {
             if (!isRepeat && (command == ControllerCommand.BACK || command == ControllerCommand.TOGGLE_QUICK_PANEL)) {
-                cancelLeftPagesMenu(silent = true)
+                cancelLeftPagesMenu(silent = false)
             }
             return
         }

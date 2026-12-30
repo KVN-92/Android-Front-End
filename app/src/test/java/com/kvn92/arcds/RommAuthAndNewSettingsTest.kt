@@ -140,7 +140,7 @@ class RommAuthAndNewSettingsTest {
         assertEquals(3, com.kvn92.arcds.data.model.ConsoleLogoVariant.entries.size)
 
         val defaults = com.kvn92.arcds.data.local.LauncherPreferences()
-        assertEquals(com.kvn92.arcds.data.model.ConsoleThemePack.OLED_PITCH_BLACK, defaults.themePack)
+        assertEquals(com.kvn92.arcds.data.model.ConsoleThemePack.OBSIDIAN_GLASS, defaults.themePack)
         assertEquals(AnimatedBackgroundStyle.OBSIDIAN_MIST, defaults.animatedBackground)
         assertEquals(
             com.kvn92.arcds.data.model.ConsoleLogoVariant.COLORED,

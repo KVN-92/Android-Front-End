@@ -1,35 +1,53 @@
 package com.kvn92.arcds.data.model
 
+import kotlin.math.PI
+import kotlin.math.cos
+
 /**
  * Lifecycle phase of the START / left-swipe Left-Side 5-Page Menu.
  */
 enum class LeftPagesMenuPhase {
     HIDDEN,
     BROWSING,
-    CONFIRMING
+    CONFIRMING,
+    EXITING
 }
 
 /**
- * Immutable UI snapshot driving the Left-Side 5-Page Cyber-Chamfered Menu.
+ * Immutable UI snapshot driving the Left-Side 5-Page Squared 3D Menu.
  */
 data class LeftPagesMenuState(
     val phase: LeftPagesMenuPhase = LeftPagesMenuPhase.HIDDEN,
     val hoveredHub: LauncherHub = LauncherHub.LIBRARY,
     val activeHubAtOpen: LauncherHub = LauncherHub.LIBRARY,
-    val confirmGlowToken: Long = 0L
+    val confirmGlowToken: Long = 0L,
+    val openGeneration: Long = 0L,
+    val exitGeneration: Long = 0L
 ) {
+    /** True whenever the menu overlay should remain mounted (including 1-by-1 left exit). */
     val isVisible: Boolean
         get() = phase != LeftPagesMenuPhase.HIDDEN
+
+    /** True while the menu is actively open or pulsing confirmation (drives blur & HUD visibility). */
+    val isPresenting: Boolean
+        get() = phase == LeftPagesMenuPhase.BROWSING || phase == LeftPagesMenuPhase.CONFIRMING
 
     val isSameAsActiveHub: Boolean
         get() = hoveredHub == activeHubAtOpen
 }
 
 /**
- * Pure-Kotlin state math and Neon Cyber accent palette for the Left-Side 5-Page Menu.
+ * Pure-Kotlin state math, timing constants, and Neon Cyber accent palette for the Left-Side 5-Page Menu.
  */
 object LeftPagesMenuLogic {
-    const val CONFIRM_GLOW_MS: Long = 220L
+    const val ITEM_STAGGER_MS: Long = 100L
+    const val ITEM_SLIDE_MS: Long = 220L
+    const val INTRO_TOTAL_MS: Long = 620L
+    const val EXIT_TOTAL_MS: Long = 620L
+
+    const val CONFIRM_SINGLE_PULSE_MS: Long = 220L
+    const val CONFIRM_PULSE_COUNT: Int = 2
+    const val CONFIRM_GLOW_MS: Long = CONFIRM_SINGLE_PULSE_MS * CONFIRM_PULSE_COUNT
 
     val ORDERED_HUBS: List<LauncherHub> = listOf(
         LauncherHub.LIBRARY,
@@ -38,6 +56,21 @@ object LeftPagesMenuLogic {
         LauncherHub.DOWNLOADS,
         LauncherHub.SETTINGS
     )
+
+    /**
+     * Maps normalized confirmation progress `0f..1f` across [CONFIRM_GLOW_MS] (`440ms`) into
+     * two distinct `0 -> 1 -> 0` neon glow peaks (`110ms` and `330ms`) separated by a clean `220ms` trough.
+     */
+    fun doublePulseIntensity(progress: Float): Float {
+        val clamped = progress.coerceIn(0f, 1f)
+        return (0.5f - 0.5f * cos(clamped * 2f * CONFIRM_PULSE_COUNT * PI.toFloat())).coerceIn(0f, 1f)
+    }
+
+    /**
+     * Per-item top-to-bottom stagger delay (`0ms, 100ms, 200ms, 300ms, 400ms`) for both intro and outro.
+     */
+    fun staggerDelayMsForIndex(index: Int): Long =
+        index.coerceIn(0, ORDERED_HUBS.lastIndex) * ITEM_STAGGER_MS
 
     fun neonAccentArgb(hub: LauncherHub): Long = when (hub) {
         LauncherHub.LIBRARY -> 0xFF00E5FFL
@@ -70,7 +103,9 @@ object LeftPagesMenuLogic {
         phase = LeftPagesMenuPhase.BROWSING,
         hoveredHub = activeHub,
         activeHubAtOpen = activeHub,
-        confirmGlowToken = previous.confirmGlowToken
+        confirmGlowToken = previous.confirmGlowToken,
+        openGeneration = previous.openGeneration + 1L,
+        exitGeneration = previous.exitGeneration
     )
 
     fun computeSteppedState(
@@ -79,12 +114,16 @@ object LeftPagesMenuLogic {
         delta: Int
     ): LeftPagesMenuState {
         val safeDelta = if (delta >= 0) 1 else -1
-        val baseHub = if (currentState.phase == LeftPagesMenuPhase.HIDDEN) {
+        val baseHub = if (currentState.phase == LeftPagesMenuPhase.HIDDEN ||
+            currentState.phase == LeftPagesMenuPhase.EXITING
+        ) {
             activeHub
         } else {
             currentState.hoveredHub
         }
-        val anchorHub = if (currentState.phase == LeftPagesMenuPhase.HIDDEN) {
+        val anchorHub = if (currentState.phase == LeftPagesMenuPhase.HIDDEN ||
+            currentState.phase == LeftPagesMenuPhase.EXITING
+        ) {
             activeHub
         } else {
             currentState.activeHubAtOpen
@@ -94,7 +133,9 @@ object LeftPagesMenuLogic {
             phase = LeftPagesMenuPhase.BROWSING,
             hoveredHub = nextHub,
             activeHubAtOpen = anchorHub,
-            confirmGlowToken = currentState.confirmGlowToken
+            confirmGlowToken = currentState.confirmGlowToken,
+            openGeneration = currentState.openGeneration.coerceAtLeast(1L),
+            exitGeneration = currentState.exitGeneration
         )
     }
 
@@ -114,8 +155,17 @@ object LeftPagesMenuLogic {
     ): LeftPagesMenuState = currentState.copy(
         phase = LeftPagesMenuPhase.CONFIRMING,
         hoveredHub = targetHub,
-        activeHubAtOpen = targetHub,
         confirmGlowToken = currentState.confirmGlowToken + 1L
+    )
+
+    fun computeExitingState(
+        currentState: LeftPagesMenuState,
+        restingHub: LauncherHub = currentState.hoveredHub
+    ): LeftPagesMenuState = currentState.copy(
+        phase = LeftPagesMenuPhase.EXITING,
+        hoveredHub = restingHub,
+        activeHubAtOpen = restingHub,
+        exitGeneration = currentState.exitGeneration + 1L
     )
 }
 

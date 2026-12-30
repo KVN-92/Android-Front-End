@@ -473,7 +473,7 @@ private fun CompanionCoverFlowExpansion(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 24.dp, vertical = 18.dp)
+            .padding(vertical = 14.dp)
             .testTag("companion_console_details_showcase"),
         contentAlignment = Alignment.Center
     ) {

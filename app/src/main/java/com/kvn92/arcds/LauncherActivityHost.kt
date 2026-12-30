@@ -38,7 +38,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
 internal data class RootThemePreferences(
-    val themePack: ConsoleThemePack = ConsoleThemePack.OLED_PITCH_BLACK,
+    val themePack: ConsoleThemePack = ConsoleThemePack.OBSIDIAN_GLASS,
     val swapFaceButtons: Boolean = false,
     val reduceMotion: Boolean = false,
     val buttonGlyphStyle: ButtonGlyphStyle = ButtonGlyphStyle.AYN,

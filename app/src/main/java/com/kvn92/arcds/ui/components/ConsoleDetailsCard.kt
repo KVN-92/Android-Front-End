@@ -274,41 +274,43 @@ data class ConsoleDetailsCardData(
  * `Manufacturer • Release Year • Games` strictly on one line.
  */
 object DetailsLogoSizing {
-    const val SINGLE_SCREEN_CAROUSEL_WEIGHT: Float = 0.59f
-    const val SINGLE_SCREEN_DETAILS_WEIGHT: Float = 0.41f
+    const val SINGLE_SCREEN_CAROUSEL_WEIGHT: Float = 0.62f
+    const val SINGLE_SCREEN_DETAILS_WEIGHT: Float = 0.38f
     const val PORTRAIT_CAROUSEL_WEIGHT: Float = 0.60f
     const val PORTRAIT_DETAILS_WEIGHT: Float = 0.40f
+
+    const val FULL_SCREEN_WIDTH_FRACTION: Float = 0.75f
 
     const val METADATA_SEPARATOR: String = " • "
     const val MIN_SINGLE_LINE_META_FONT_SP: Float = 11.5f
 
     const val SINGLE_SCREEN_SLOT_HEIGHT_DP: Float = 62f
     const val SINGLE_SCREEN_COMPACT_SLOT_HEIGHT_DP: Float = 52f
-    const val FULL_SCREEN_SLOT_HEIGHT_DP: Float = 74f
-    const val FULL_SCREEN_COMPACT_SLOT_HEIGHT_DP: Float = 58f
+    const val FULL_SCREEN_SLOT_HEIGHT_DP: Float = 102f
+    const val FULL_SCREEN_COMPACT_SLOT_HEIGHT_DP: Float = 78f
 
     const val SINGLE_SCREEN_DETAILS_MAX_WIDTH_DP: Float = 368f
-    const val FULL_SCREEN_DETAILS_MAX_WIDTH_DP: Float = 456f
+    const val FULL_SCREEN_DETAILS_MAX_WIDTH_DP: Float = 860f
 
     const val SINGLE_SCREEN_META_FONT_SP: Float = 16f
     const val SINGLE_SCREEN_COMPACT_META_FONT_SP: Float = 14.5f
-    const val FULL_SCREEN_META_FONT_SP: Float = 17.5f
-    const val FULL_SCREEN_COMPACT_META_FONT_SP: Float = 15.5f
+    const val FULL_SCREEN_META_FONT_SP: Float = 20.5f
+    const val FULL_SCREEN_COMPACT_META_FONT_SP: Float = 18f
 
     const val SINGLE_SCREEN_SYNOPSIS_FONT_SP: Float = 12.5f
     const val SINGLE_SCREEN_COMPACT_SYNOPSIS_FONT_SP: Float = 11.5f
-    const val FULL_SCREEN_SYNOPSIS_FONT_SP: Float = 13f
-    const val FULL_SCREEN_COMPACT_SYNOPSIS_FONT_SP: Float = 12f
+    const val FULL_SCREEN_SYNOPSIS_FONT_SP: Float = 15.5f
+    const val FULL_SCREEN_COMPACT_SYNOPSIS_FONT_SP: Float = 14f
 
     const val SINGLE_SCREEN_COLLECTION_ICON_DP: Float = 30f
     const val SINGLE_SCREEN_COMPACT_COLLECTION_ICON_DP: Float = 25f
-    const val FULL_SCREEN_COLLECTION_ICON_DP: Float = 36f
-    const val FULL_SCREEN_COMPACT_COLLECTION_ICON_DP: Float = 29f
+    const val FULL_SCREEN_COLLECTION_ICON_DP: Float = 46f
+    const val FULL_SCREEN_COMPACT_COLLECTION_ICON_DP: Float = 36f
 
     const val SINGLE_SCREEN_COLLECTION_FONT_SP: Float = 26f
     const val SINGLE_SCREEN_COMPACT_COLLECTION_FONT_SP: Float = 21f
-    const val FULL_SCREEN_COLLECTION_FONT_SP: Float = 32f
-    const val FULL_SCREEN_COMPACT_COLLECTION_FONT_SP: Float = 26f
+    const val FULL_SCREEN_COLLECTION_FONT_SP: Float = 38f
+    const val FULL_SCREEN_COMPACT_COLLECTION_FONT_SP: Float = 30f
 
     /**
      * Computes a unified `(widthDp, heightDp)` optical logo box shared identically by
@@ -327,16 +329,16 @@ object DetailsLogoSizing {
         val maxW: Float
         when {
             isFullScreenShowcase && isCompactHeight -> {
-                targetArea = 7800f
-                minH = 38f
-                maxH = 52f
-                maxW = 286f
+                targetArea = 14400f
+                minH = 48f
+                maxH = 70f
+                maxW = 386f
             }
             isFullScreenShowcase -> {
-                targetArea = 11400f
-                minH = 44f
-                maxH = 66f
-                maxW = 340f
+                targetArea = 21200f
+                minH = 58f
+                maxH = 90f
+                maxW = 468f
             }
             isCompactHeight -> {
                 targetArea = 5600f
@@ -763,7 +765,7 @@ fun ConsoleDetailsCard(
                 target?.let {
                     ImageRequest.Builder(context)
                         .data(it)
-                        .size(720, 260)
+                        .size(960, 340)
                         .precision(Precision.INEXACT)
                         .allowHardware(false)
                         .transformations(AlphaTrimTransformation)
@@ -851,20 +853,37 @@ fun ConsoleDetailsCard(
                 DetailsLogoSizing.SINGLE_SCREEN_DETAILS_MAX_WIDTH_DP.dp
             }
 
-            // Steady centered showcase stage across both Single Screen and Screen 2 (no Recent Plays jump).
+            val columnWidthModifier = if (isFullScreenShowcase) {
+                Modifier
+                    .fillMaxWidth(DetailsLogoSizing.FULL_SCREEN_WIDTH_FRACTION)
+                    .widthIn(max = maxColumnWidthDp)
+            } else {
+                Modifier
+                    .widthIn(max = maxColumnWidthDp)
+                    .fillMaxWidth()
+            }
+
+            // Steady centered showcase stage across both Single Screen and Screen 2 (75% width on Dual Screen).
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = horizontalPadding, vertical = verticalPadding),
+                    .padding(
+                        horizontal = if (isFullScreenShowcase) 0.dp else horizontalPadding,
+                        vertical = verticalPadding
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 Column(
-                    modifier = Modifier
-                        .widthIn(max = maxColumnWidthDp)
-                        .fillMaxWidth()
+                    modifier = columnWidthModifier
                         .verticalScroll(rememberScrollState()),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 6.dp else 8.dp)
+                    verticalArrangement = Arrangement.spacedBy(
+                        when {
+                            isFullScreenShowcase && !isCompactHeight -> 11.dp
+                            isCompactHeight -> 6.dp
+                            else -> 8.dp
+                        }
+                    )
                 ) {
                     ConsoleLogoOrTitleHeader(
                         active = active,
@@ -893,7 +912,7 @@ fun ConsoleDetailsCard(
                         baseStyle = (if (isFullScreenShowcase) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall).copy(
                             fontFamily = CollectorHudMonoFontFamily,
                             fontWeight = FontWeight.SemiBold,
-                            letterSpacing = if (isFullScreenShowcase) 0.35.sp else 0.28.sp,
+                            letterSpacing = if (isFullScreenShowcase) 0.42.sp else 0.28.sp,
                             fontFeatureSettings = "tnum"
                         ),
                         baseFontSizeSp = baseMetaFontSp,
@@ -910,13 +929,13 @@ fun ConsoleDetailsCard(
                                 text = statsLine,
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontFamily = CollectorHudMonoFontFamily,
-                                    fontSize = if (isCompactHeight) 11.5.sp else 13.sp,
-                                    lineHeight = 17.sp,
+                                    fontSize = if (isCompactHeight) 13.5.sp else 15.sp,
+                                    lineHeight = 20.sp,
                                     fontWeight = FontWeight.Medium,
-                                    letterSpacing = 0.35.sp,
+                                    letterSpacing = 0.40.sp,
                                     fontFeatureSettings = "tnum"
                                 ),
-                                color = LauncherColors.TextMuted.copy(alpha = 0.92f),
+                                color = LauncherColors.TextMuted.copy(alpha = 0.94f),
                                 textAlign = TextAlign.Center,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -929,15 +948,13 @@ fun ConsoleDetailsCard(
 
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(if (isFullScreenShowcase) 0.64f else 0.68f)
+                            .fillMaxWidth(if (isFullScreenShowcase) 0.72f else 0.68f)
                             .height(1.dp)
                             .background(accentDividerBrush)
                     )
 
                     Box(
-                        modifier = Modifier
-                            .widthIn(max = maxColumnWidthDp)
-                            .fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth(),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -950,13 +967,13 @@ fun ConsoleDetailsCard(
                                     else -> DetailsLogoSizing.SINGLE_SCREEN_SYNOPSIS_FONT_SP.sp
                                 },
                                 lineHeight = when {
-                                    isFullScreenShowcase && isCompactHeight -> 17.5.sp
-                                    isFullScreenShowcase -> 19.sp
+                                    isFullScreenShowcase && isCompactHeight -> 20.5.sp
+                                    isFullScreenShowcase -> 23.sp
                                     isCompactHeight -> 16.5.sp
                                     else -> 18.sp
                                 }
                             ),
-                            color = LauncherColors.TextSecondary.copy(alpha = if (isFullScreenShowcase) 0.92f else 0.90f),
+                            color = LauncherColors.TextSecondary.copy(alpha = if (isFullScreenShowcase) 0.95f else 0.90f),
                             textAlign = TextAlign.Start,
                             modifier = Modifier
                                 .fillMaxWidth()

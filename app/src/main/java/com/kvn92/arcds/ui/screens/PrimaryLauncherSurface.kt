@@ -893,11 +893,47 @@ fun PrimaryLauncherSurface(
         LocalIsTouchOnlyMode provides isTouchOnlyMode,
         LocalIsDualScreenMode provides hasDualScreen
     ) {
+        val canLiveBlurStage = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
+            !reduceMotion &&
+            !settingsUiState.preferences.batterySaverMode
+        val stageMenuBlurDp by animateDpAsState(
+            targetValue = if (canLiveBlurStage && leftPagesMenuState.isPresenting) 22.dp else 0.dp,
+            animationSpec = if (reduceMotion) {
+                androidx.compose.animation.core.snap()
+            } else {
+                tween(
+                    durationMillis = if (leftPagesMenuState.isPresenting) 260 else 480,
+                    easing = FastOutSlowInEasing
+                )
+            },
+            label = "primaryStageMenuBlur"
+        )
+        val menuPromptHideAlpha by animateFloatAsState(
+            targetValue = if (leftPagesMenuState.isPresenting) 0f else 1f,
+            animationSpec = if (reduceMotion) {
+                androidx.compose.animation.core.snap()
+            } else {
+                tween(
+                    durationMillis = if (leftPagesMenuState.isPresenting) 160 else 320,
+                    easing = FastOutSlowInEasing
+                )
+            },
+            label = "menuPromptHideAlpha"
+        )
+
         Box(
             modifier = modifier.fillMaxSize()
         ) {
             Box(
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(
+                        if (stageMenuBlurDp > 0.25.dp) {
+                            Modifier.blur(stageMenuBlurDp)
+                        } else {
+                            Modifier
+                        }
+                    )
             ) {
                 val isBackdropOccluded = activeHub == LauncherHub.SETTINGS ||
                     hasModalOpen ||
@@ -960,7 +996,6 @@ fun PrimaryLauncherSurface(
                         Modifier
                             .fillMaxSize()
                             .statusBarsPadding()
-                            .padding(top = 46.dp)
                     }
                     Box(modifier = hubContainerModifier) {
                         when (hub) {
@@ -1168,7 +1203,8 @@ fun PrimaryLauncherSurface(
                     }
                 }
 
-                if (promptAlpha > 0.005f) {
+                val effectivePromptAlpha = promptAlpha * menuPromptHideAlpha
+                if (effectivePromptAlpha > 0.005f) {
                     val (leftPrompts, rightPrompts) = resolveFloatingPrompts(
                         activeHub = activeHub,
                         libraryUiState = libraryUiState,
@@ -1185,7 +1221,7 @@ fun PrimaryLauncherSurface(
                                 .fillMaxWidth()
                                 .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
                                 .graphicsLayer {
-                                    alpha = promptAlpha
+                                    alpha = effectivePromptAlpha
                                     translationY = promptDriftPx
                                 }
                         ) {
@@ -1463,6 +1499,7 @@ fun PrimaryLauncherSurface(
             LeftPagesMenuOverlay(
                 state = leftPagesMenuState,
                 activeHub = activeHub,
+                systemStatus = systemStatus,
                 hasActiveDownloadsOrScrape = downloadsUiState.activeCount > 0 ||
                     downloadsUiState.artworkQueueState.isRunning ||
                     settingsUiState.scrapeQueueState.isRunning,
@@ -1477,26 +1514,6 @@ fun PrimaryLauncherSurface(
                 onCancelTouch = shellActions.onCancelLeftPagesMenu,
                 modifier = Modifier.zIndex(24f)
             )
-
-            val showPermanentCornerHud = !isBootRevealVisible &&
-                launchIgnition == null &&
-                !isPermissionsChecklistOpen &&
-                whatsNewDigest == null &&
-                !(isSingleScreenMode && appDrawerState.isOpen)
-            if (showPermanentCornerHud) {
-                val hudAccent = if (leftPagesMenuState.isVisible) {
-                    LeftPagesNeonPalette.accentForHub(leftPagesMenuState.hoveredHub)
-                } else {
-                    activeStyle.primaryAccent
-                }
-                FloatingCornerHud(
-                    systemStatus = systemStatus,
-                    accentColor = hudAccent,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .zIndex(24.5f)
-                )
-            }
 
             if (activeHub != LauncherHub.DOWNLOADS) {
                 com.kvn92.arcds.ui.components.TopEdgeDownloadLightBar(

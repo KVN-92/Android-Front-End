@@ -27,7 +27,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -50,7 +53,13 @@ import com.kvn92.arcds.viewmodel.CompanionUiState
 import kotlinx.coroutines.delay
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
@@ -122,7 +131,7 @@ fun CompanionScreen(
     }
     // Live ambient color morph: when Left Pages Menu is open on Screen 1, morph Screen 2 live to hovered hub's
     // neon cyber accent; during console carousel scrolling, morph smoothly live without debounce lag.
-    val platformStyle = if (leftPagesMenuState.isVisible) {
+    val platformStyle = if (leftPagesMenuState.isPresenting) {
         LeftPagesNeonPalette.platformStyleForHub(leftPagesMenuState.hoveredHub)
     } else {
         focusedConsoleId?.let(ConsolePlatformPalette::forConsoleId)
@@ -171,48 +180,114 @@ fun CompanionScreen(
         else -> LauncherColors.TextPrimary.copy(alpha = 0.85f)
     }
 
+    val isAppDrawerOpen = uiState.surfaceMode == CompanionSurfaceMode.APP_DRAWER
+    val showActiveGameBase = uiState.surfaceMode == CompanionSurfaceMode.ACTIVE_GAME_COMPANION ||
+        (isAppDrawerOpen && uiState.activeGameTitle != null)
+
+    val canLiveBlurCompanion = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
+        !uiState.reduceMotion &&
+        !browsingContext.settingsState.preferences.batterySaverMode
+    val companionMenuBlurDp by animateDpAsState(
+        targetValue = if (canLiveBlurCompanion && leftPagesMenuState.isPresenting) 16.dp else 0.dp,
+        animationSpec = if (uiState.reduceMotion) {
+            snap()
+        } else {
+            tween(
+                durationMillis = if (leftPagesMenuState.isPresenting) 260 else 480,
+                easing = FastOutSlowInEasing
+            )
+        },
+        label = "companionStageMenuBlur"
+    )
+    val companionMenuTintProgress by animateFloatAsState(
+        targetValue = if (leftPagesMenuState.isPresenting) 1f else 0f,
+        animationSpec = if (uiState.reduceMotion) {
+            snap()
+        } else {
+            tween(
+                durationMillis = if (leftPagesMenuState.isPresenting) 260 else 480,
+                easing = FastOutSlowInEasing
+            )
+        },
+        label = "companionMenuTintProgress"
+    )
+    val hoveredMenuNeon by animateColorAsState(
+        targetValue = LeftPagesNeonPalette.accentForHub(leftPagesMenuState.hoveredHub),
+        animationSpec = if (uiState.reduceMotion) snap() else spring(stiffness = Spring.StiffnessLow),
+        label = "companionHoveredMenuNeon"
+    )
+
     Box(
         modifier = modifier
             .fillMaxSize()
             .testTag("companion_root_canvas")
     ) {
-        AtmosphericBackdrop(
-            artUrl = companionGameArtUrl,
-            platformStyle = platformStyle,
-            wallpaperUrl = null,
-            animatedBackground = animatedBackground,
-            pauseAnimation = uiState.reduceMotion || uiState.surfaceMode == CompanionSurfaceMode.APP_DRAWER,
-            modifier = Modifier.fillMaxSize()
-        )
-
-        val isAppDrawerOpen = uiState.surfaceMode == CompanionSurfaceMode.APP_DRAWER
-        val showActiveGameBase = uiState.surfaceMode == CompanionSurfaceMode.ACTIVE_GAME_COMPANION ||
-            (isAppDrawerOpen && uiState.activeGameTitle != null)
-
-        if (showActiveGameBase) {
-            CompanionActiveGameSurface(
-                uiState = uiState,
-                accent = accent,
-                actions = activeGameActions.copy(
-                    onCloseRunningEmulator = onCloseRunningEmulator,
-                    onSleepCompanion = onSleepCompanion
-                ),
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(
+                    if (companionMenuBlurDp > 0.25.dp) {
+                        Modifier.blur(companionMenuBlurDp)
+                    } else {
+                        Modifier
+                    }
+                )
+        ) {
+            AtmosphericBackdrop(
+                artUrl = companionGameArtUrl,
+                platformStyle = platformStyle,
+                wallpaperUrl = null,
+                animatedBackground = animatedBackground,
+                pauseAnimation = uiState.reduceMotion || uiState.surfaceMode == CompanionSurfaceMode.APP_DRAWER,
                 modifier = Modifier.fillMaxSize()
             )
-        } else {
-            CompanionBrowsingSurface(
-                activeHub = uiState.activeHub,
-                context = browsingContext.copy(
-                    recentGamesByConsoleId = uiState.recentGamesByConsoleId,
-                    focusedPreview = uiState.focusedPreview
-                ),
-                actions = browsingActions,
-                reduceMotion = uiState.reduceMotion,
-                modifier = Modifier.fillMaxSize()
+
+            if (showActiveGameBase) {
+                CompanionActiveGameSurface(
+                    uiState = uiState,
+                    accent = accent,
+                    actions = activeGameActions.copy(
+                        onCloseRunningEmulator = onCloseRunningEmulator,
+                        onSleepCompanion = onSleepCompanion
+                    ),
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                CompanionBrowsingSurface(
+                    activeHub = uiState.activeHub,
+                    context = browsingContext.copy(
+                        recentGamesByConsoleId = uiState.recentGamesByConsoleId,
+                        focusedPreview = uiState.focusedPreview
+                    ),
+                    actions = browsingActions,
+                    reduceMotion = uiState.reduceMotion,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
+
+        // Synchronized soft hovered-neon glass frost when Pages Menu is open on Screen 1
+        if (companionMenuTintProgress > 0.005f) {
+            val baseFrostAlpha = (if (canLiveBlurCompanion) 0.12f else 0.32f) * companionMenuTintProgress
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xFF060A12).copy(alpha = baseFrostAlpha))
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                hoveredMenuNeon.copy(alpha = 0.18f * companionMenuTintProgress),
+                                Color.Transparent
+                            ),
+                            center = Offset(480f, 360f),
+                            radius = 960f
+                        )
+                    )
+                    .testTag("companion_pages_menu_frost")
             )
         }
 
-        if (!isAppDrawerOpen && uiState.surfaceMode == CompanionSurfaceMode.BROWSING_HUB) {
+        if (!isAppDrawerOpen && !leftPagesMenuState.isPresenting && uiState.surfaceMode == CompanionSurfaceMode.BROWSING_HUB) {
             AppDrawerBottomSwipeTrigger(
                 onOpenAppDrawer = appDrawerActions.onOpen,
                 modifier = Modifier
@@ -221,14 +296,14 @@ fun CompanionScreen(
             )
         }
 
-        //Quiet top-right vitals bar (sits beneath the sliding App Drawer sheet)
-        if (!isAppDrawerOpen) {
+        // Active-Gameplay-Only compact top-right clock & battery (completely hidden during launcher browsing)
+        if (showActiveGameBase && !isAppDrawerOpen) {
             Row(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 10.dp)
-                    .testTag("companion_minimal_vitals_bar"),
+                    .testTag("companion_active_game_vitals_bar"),
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -236,44 +311,21 @@ fun CompanionScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Wifi,
-                        contentDescription = "Wi-Fi",
-                        tint = if (status.isWifiConnected) accent else LauncherColors.TextMuted.copy(alpha = 0.45f),
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Bluetooth,
-                            contentDescription = "Bluetooth",
-                            tint = if (status.isBluetoothEnabled) LauncherColors.FocusCyan else LauncherColors.TextMuted.copy(alpha = 0.45f),
-                            modifier = Modifier.size(15.dp)
-                        )
-                        if (status.isBluetoothEnabled) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .size(4.5.dp)
-                                    .clip(CircleShape)
-                                    .background(LauncherColors.StatusGreen)
-                            )
-                        }
-                    }
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
                             imageVector = if (status.isCharging) Icons.Rounded.BatteryChargingFull else Icons.Rounded.BatteryStd,
                             contentDescription = "Battery",
                             tint = batteryColor,
-                            modifier = Modifier.size(15.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                         Text(
                             text = "${status.batteryPercent}%",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = CollectorHudMonoFontFamily,
-                                fontSize = 11.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium
                             ),
                             color = batteryColor,
@@ -284,10 +336,10 @@ fun CompanionScreen(
                         text = status.clockText,
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontFamily = CollectorHudMonoFontFamily,
-                            fontSize = 11.5.sp,
+                            fontSize = 12.5.sp,
                             fontWeight = FontWeight.SemiBold
                         ),
-                        color = LauncherColors.TextPrimary.copy(alpha = 0.88f),
+                        color = LauncherColors.TextPrimary.copy(alpha = 0.90f),
                         maxLines = 1
                     )
                 }

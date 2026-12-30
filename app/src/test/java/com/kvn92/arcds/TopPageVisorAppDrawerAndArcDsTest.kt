@@ -93,16 +93,34 @@ class TopPageVisorAppDrawerAndArcDsTest {
         assertEquals(LauncherHub.LIBRARY, backOnActive.hoveredHub)
         assertTrue(backOnActive.isSameAsActiveHub)
 
-        // Confirm on a new hub triggers the 220ms accent glow pulse
+        // Confirm on a new hub triggers the 2x 220ms (440ms) double-pulse accent glow before 620ms 1-by-1 exit
         val confirming = LeftPagesMenuLogic.computeConfirmingState(wrappedUp, LauncherHub.SETTINGS)
         assertEquals(LeftPagesMenuPhase.CONFIRMING, confirming.phase)
         assertEquals(LauncherHub.SETTINGS, confirming.hoveredHub)
         assertEquals(wrappedUp.confirmGlowToken + 1L, confirming.confirmGlowToken)
-        assertEquals(220L, LeftPagesMenuLogic.CONFIRM_GLOW_MS)
+        assertEquals(220L, LeftPagesMenuLogic.CONFIRM_SINGLE_PULSE_MS)
+        assertEquals(2, LeftPagesMenuLogic.CONFIRM_PULSE_COUNT)
+        assertEquals(440L, LeftPagesMenuLogic.CONFIRM_GLOW_MS)
+        assertEquals(100L, LeftPagesMenuLogic.ITEM_STAGGER_MS)
+        assertEquals(620L, LeftPagesMenuLogic.INTRO_TOTAL_MS)
+        assertEquals(620L, LeftPagesMenuLogic.EXIT_TOTAL_MS)
+
+        // Double-pulse waveform peaks cleanly twice (at 0.25 and 0.75) with a distinct valley at 0.50
+        assertEquals(0f, LeftPagesMenuLogic.doublePulseIntensity(0f), 0.001f)
+        assertEquals(1f, LeftPagesMenuLogic.doublePulseIntensity(0.25f), 0.001f)
+        assertEquals(0f, LeftPagesMenuLogic.doublePulseIntensity(0.50f), 0.001f)
+        assertEquals(1f, LeftPagesMenuLogic.doublePulseIntensity(0.75f), 0.001f)
+        assertEquals(0f, LeftPagesMenuLogic.doublePulseIntensity(1.00f), 0.001f)
+
+        val exiting = LeftPagesMenuLogic.computeExitingState(confirming, restingHub = LauncherHub.SETTINGS)
+        assertEquals(LeftPagesMenuPhase.EXITING, exiting.phase)
+        assertTrue(exiting.isVisible)
+        assertFalse(exiting.isPresenting)
+        assertEquals(confirming.exitGeneration + 1L, exiting.exitGeneration)
     }
 
     @Test
-    fun sessionCoordinator_leftPagesMenuStepsWithDpadUpDownOnlyBlocksTriggersAndShortcutsAndPulsesOnNewHub() = runTest {
+    fun sessionCoordinator_leftPagesMenuStepsImmediatelyPulsesTwiceSwitchesHubAndExitsOneByOne() = runTest {
         val context = ContextWrapper(null)
         val inputRouter = ControllerInputRouter(clockMs = { 100L })
         val haptics = HapticFeedbackController(context)
@@ -122,13 +140,13 @@ class TopPageVisorAppDrawerAndArcDsTest {
             assertEquals(LeftPagesMenuPhase.HIDDEN, coordinator.leftPagesMenuState.value.phase)
             assertEquals(LauncherHub.LIBRARY, coordinator.activeHub.value)
 
-            // START opens the Left Pages Menu focused on current hub (Library)
+            // START opens the Left Pages Menu focused on current hub (Library) and responds immediately during intro
             inputRouter.emitVirtual(ControllerCommand.TOGGLE_QUICK_PANEL)
             runCurrent()
             assertEquals(LeftPagesMenuPhase.BROWSING, coordinator.leftPagesMenuState.value.phase)
             assertEquals(LauncherHub.LIBRARY, coordinator.leftPagesMenuState.value.hoveredHub)
 
-            // D-Pad Down steps to RomM; L2/R2, Left/Right, SELECT, X, Y are strictly blocked while open
+            // D-Pad Down steps immediately to RomM without waiting for 620ms intro; triggers/shortcuts stay blocked
             inputRouter.emitVirtual(ControllerCommand.MOVE_DOWN)
             runCurrent()
             assertEquals(LauncherHub.ROMM, coordinator.leftPagesMenuState.value.hoveredHub)
@@ -150,36 +168,50 @@ class TopPageVisorAppDrawerAndArcDsTest {
             assertEquals(LauncherHub.LIBRARY, coordinator.activeHub.value)
             assertEquals(LeftPagesMenuPhase.BROWSING, coordinator.leftPagesMenuState.value.phase)
 
-            // Pressing A on a new page commits RomM, plays the 220ms confirm glow pulse, then closes
+            // Pressing A on a new page pulses 2 times (440ms) BEFORE switching activeHub, then exits 1-by-1 (620ms)
             inputRouter.emitVirtual(ControllerCommand.CONFIRM)
             runCurrent()
-            assertEquals(LauncherHub.ROMM, coordinator.activeHub.value)
             assertEquals(LeftPagesMenuPhase.CONFIRMING, coordinator.leftPagesMenuState.value.phase)
+            assertEquals(LauncherHub.LIBRARY, coordinator.activeHub.value)
 
             advanceTimeBy(LeftPagesMenuLogic.CONFIRM_GLOW_MS - 40L)
             runCurrent()
             assertEquals(LeftPagesMenuPhase.CONFIRMING, coordinator.leftPagesMenuState.value.phase)
+            assertEquals(LauncherHub.LIBRARY, coordinator.activeHub.value)
 
+            // After 440ms double-pulse finishes, underlying hub switches to ROMM as bars exit left 1-by-1
             advanceTimeBy(60L)
+            runCurrent()
+            assertEquals(LauncherHub.ROMM, coordinator.activeHub.value)
+            assertEquals(LeftPagesMenuPhase.EXITING, coordinator.leftPagesMenuState.value.phase)
+
+            advanceTimeBy(LeftPagesMenuLogic.EXIT_TOTAL_MS)
             runCurrent()
             assertEquals(LeftPagesMenuPhase.HIDDEN, coordinator.leftPagesMenuState.value.phase)
 
-            // Confirming the already-active page (RomM) closes smoothly and immediately without reload
+            // Confirming the already-active page (RomM) exits smoothly 1-by-1 to the left without reloading hub
             inputRouter.emitVirtual(ControllerCommand.TOGGLE_QUICK_PANEL)
             runCurrent()
             assertEquals(LeftPagesMenuPhase.BROWSING, coordinator.leftPagesMenuState.value.phase)
             inputRouter.emitVirtual(ControllerCommand.CONFIRM)
             runCurrent()
-            assertEquals(LeftPagesMenuPhase.HIDDEN, coordinator.leftPagesMenuState.value.phase)
+            assertEquals(LeftPagesMenuPhase.EXITING, coordinator.leftPagesMenuState.value.phase)
             assertEquals(LauncherHub.ROMM, coordinator.activeHub.value)
+            advanceTimeBy(LeftPagesMenuLogic.EXIT_TOTAL_MS)
+            runCurrent()
+            assertEquals(LeftPagesMenuPhase.HIDDEN, coordinator.leftPagesMenuState.value.phase)
 
-            // START open + Up + B cancels immediately without changing active hub
+            // START open + Up + B also exits 1-by-1 to the left without changing active hub
             inputRouter.emitVirtual(ControllerCommand.TOGGLE_QUICK_PANEL)
             runCurrent()
             inputRouter.emitVirtual(ControllerCommand.MOVE_UP)
             runCurrent()
             assertEquals(LauncherHub.LIBRARY, coordinator.leftPagesMenuState.value.hoveredHub)
             inputRouter.emitVirtual(ControllerCommand.BACK)
+            runCurrent()
+            assertEquals(LeftPagesMenuPhase.EXITING, coordinator.leftPagesMenuState.value.phase)
+            assertEquals(LauncherHub.ROMM, coordinator.activeHub.value)
+            advanceTimeBy(LeftPagesMenuLogic.EXIT_TOTAL_MS)
             runCurrent()
             assertEquals(LeftPagesMenuPhase.HIDDEN, coordinator.leftPagesMenuState.value.phase)
             assertEquals(LauncherHub.ROMM, coordinator.activeHub.value)

@@ -142,7 +142,7 @@ object ConsoleThemeCatalog {
 }
 
 val LocalConsoleTheme = staticCompositionLocalOf {
-    ConsoleThemeCatalog.forPack(ConsoleThemePack.OLED_PITCH_BLACK)
+    ConsoleThemeCatalog.forPack(ConsoleThemePack.OBSIDIAN_GLASS)
 }
 
 val LocalSwapFaceButtons = staticCompositionLocalOf { false }
@@ -159,7 +159,7 @@ val LocalPerformanceConfig = staticCompositionLocalOf { EffectiveOptimizationCon
 
 @Composable
 fun ArcDsTheme(
-    themePack: ConsoleThemePack = ConsoleThemePack.OLED_PITCH_BLACK,
+    themePack: ConsoleThemePack = ConsoleThemePack.OBSIDIAN_GLASS,
     swapFaceButtons: Boolean = false,
     reduceMotion: Boolean = false,
     buttonGlyphStyle: ButtonGlyphStyle = ButtonGlyphStyle.AYN,

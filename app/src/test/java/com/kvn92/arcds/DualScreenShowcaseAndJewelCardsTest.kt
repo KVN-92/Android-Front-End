@@ -43,6 +43,9 @@ class DualScreenShowcaseAndJewelCardsTest {
             "Full-screen showcase logo slot should be slightly taller than single-screen",
             DetailsLogoSizing.FULL_SCREEN_SLOT_HEIGHT_DP > DetailsLogoSizing.SINGLE_SCREEN_SLOT_HEIGHT_DP
         )
+        assertEquals(0.75f, DetailsLogoSizing.FULL_SCREEN_WIDTH_FRACTION, 0.001f)
+        assertEquals(0.62f, DetailsLogoSizing.SINGLE_SCREEN_CAROUSEL_WEIGHT, 0.001f)
+        assertEquals(0.38f, DetailsLogoSizing.SINGLE_SCREEN_DETAILS_WEIGHT, 0.001f)
         assertEquals(
             1.0f,
             DetailsLogoSizing.SINGLE_SCREEN_CAROUSEL_WEIGHT + DetailsLogoSizing.SINGLE_SCREEN_DETAILS_WEIGHT,

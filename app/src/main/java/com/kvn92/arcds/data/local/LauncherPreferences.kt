@@ -76,7 +76,7 @@ data class LauncherPreferences(
     val raUsername: String = "",
     val raApiKey: String = "",
     val lastRaSyncEpochMs: Long = 0L,
-    val themePack: ConsoleThemePack = ConsoleThemePack.OLED_PITCH_BLACK,
+    val themePack: ConsoleThemePack = ConsoleThemePack.OBSIDIAN_GLASS,
     val animatedBackground: AnimatedBackgroundStyle = AnimatedBackgroundStyle.OBSIDIAN_MIST,
     val consoleLogoVariant: ConsoleLogoVariant = ConsoleLogoVariant.COLORED,
     val uiSoundPack: UiSoundPack = UiSoundPack.OBSIDIAN_TACTILE,
@@ -269,6 +269,7 @@ class LauncherPreferencesDataSource(context: Context) {
         val SHOW_LIBRARY_FAVOURITES_FOLDER = booleanPreferencesKey("show_library_favourites_folder")
         val OLED_CONTROLLERS_DEFAULT_MIGRATED = booleanPreferencesKey("oled_controllers_default_migrated")
         val CALM_MIST_DEFAULT_MIGRATED = booleanPreferencesKey("calm_mist_default_migrated")
+        val BRIGHT_CONSOLE_WASH_DEFAULT_MIGRATED = booleanPreferencesKey("bright_console_wash_default_migrated")
         val SHIZUKU_ENABLED = booleanPreferencesKey("shizuku_enabled")
         val SHIZUKU_CLOSE_ON_GAME_SWITCH = booleanPreferencesKey("shizuku_close_on_game_switch")
         val SHIZUKU_CLOSE_ON_LAUNCHER_RETURN = booleanPreferencesKey("shizuku_close_on_launcher_return")
@@ -309,7 +310,7 @@ class LauncherPreferencesDataSource(context: Context) {
                 ?: ScreenModePreference.AUTO
             val themeName = prefs[Keys.THEME_PACK]
             val parsedTheme = ConsoleThemePack.entries.firstOrNull { it.name == themeName }
-                ?: ConsoleThemePack.OLED_PITCH_BLACK
+                ?: ConsoleThemePack.OBSIDIAN_GLASS
             val bgName = prefs[Keys.ANIMATED_BACKGROUND]
             val parsedBg = AnimatedBackgroundStyle.entries.firstOrNull { it.name == bgName }
                 ?: AnimatedBackgroundStyle.OBSIDIAN_MIST
@@ -831,16 +832,27 @@ class LauncherPreferencesDataSource(context: Context) {
     suspend fun applyOledControllersDefaultIfNeeded() {
         dataStore.edit { prefs ->
             if (prefs[Keys.OLED_CONTROLLERS_DEFAULT_MIGRATED] != true) {
-                prefs[Keys.THEME_PACK] = ConsoleThemePack.OLED_PITCH_BLACK.name
+                prefs[Keys.THEME_PACK] = ConsoleThemePack.OBSIDIAN_GLASS.name
                 prefs[Keys.ANIMATED_BACKGROUND] = AnimatedBackgroundStyle.OBSIDIAN_MIST.name
                 prefs[Keys.OLED_CONTROLLERS_DEFAULT_MIGRATED] = true
                 prefs[Keys.CALM_MIST_DEFAULT_MIGRATED] = true
-            } else if (prefs[Keys.CALM_MIST_DEFAULT_MIGRATED] != true) {
-                val existingBg = prefs[Keys.ANIMATED_BACKGROUND]
-                if (existingBg == null || existingBg == AnimatedBackgroundStyle.FLOATING_CONTROLLERS.name) {
-                    prefs[Keys.ANIMATED_BACKGROUND] = AnimatedBackgroundStyle.OBSIDIAN_MIST.name
+                prefs[Keys.BRIGHT_CONSOLE_WASH_DEFAULT_MIGRATED] = true
+            } else {
+                if (prefs[Keys.CALM_MIST_DEFAULT_MIGRATED] != true) {
+                    val existingBg = prefs[Keys.ANIMATED_BACKGROUND]
+                    if (existingBg == null || existingBg == AnimatedBackgroundStyle.FLOATING_CONTROLLERS.name) {
+                        prefs[Keys.ANIMATED_BACKGROUND] = AnimatedBackgroundStyle.OBSIDIAN_MIST.name
+                    }
+                    prefs[Keys.CALM_MIST_DEFAULT_MIGRATED] = true
                 }
-                prefs[Keys.CALM_MIST_DEFAULT_MIGRATED] = true
+                if (prefs[Keys.BRIGHT_CONSOLE_WASH_DEFAULT_MIGRATED] != true) {
+                    if (prefs[Keys.THEME_PACK] == ConsoleThemePack.OLED_PITCH_BLACK.name ||
+                        prefs[Keys.THEME_PACK] == null
+                    ) {
+                        prefs[Keys.THEME_PACK] = ConsoleThemePack.OBSIDIAN_GLASS.name
+                    }
+                    prefs[Keys.BRIGHT_CONSOLE_WASH_DEFAULT_MIGRATED] = true
+                }
             }
         }
     }

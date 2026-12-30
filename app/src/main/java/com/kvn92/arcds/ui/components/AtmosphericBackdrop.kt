@@ -161,6 +161,41 @@ fun AtmosphericBackdrop(
             .fillMaxSize()
             .background(theme.background)
     ) {
+        // Layer 0 (Non-OLED themes): Rich ~45% brightness dual-accent console color wash
+        if (!isOled) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawWithCache {
+                        val w = size.width
+                        val h = size.height
+                        val washScale = theme.bloomAlphaMultiplier.coerceIn(0.65f, 1.25f)
+                        val baseWash = Brush.linearGradient(
+                            colors = listOf(
+                                primaryColor.copy(alpha = (0.42f * washScale).coerceAtMost(0.52f)),
+                                primaryColor.copy(alpha = (0.28f * washScale).coerceAtMost(0.38f)),
+                                secondaryColor.copy(alpha = (0.36f * washScale).coerceAtMost(0.46f))
+                            ),
+                            start = Offset(0f, 0f),
+                            end = Offset(w, h)
+                        )
+                        val stageGlow = Brush.radialGradient(
+                            colors = listOf(
+                                primaryColor.copy(alpha = (0.34f * washScale).coerceAtMost(0.44f)),
+                                secondaryColor.copy(alpha = (0.16f * washScale).coerceAtMost(0.24f)),
+                                Color.Transparent
+                            ),
+                            center = Offset(w * 0.50f, h * 0.46f),
+                            radius = maxOf(w, h) * 0.72f
+                        )
+                        onDrawBehind {
+                            drawRect(brush = baseWash)
+                            drawRect(brush = stageGlow)
+                        }
+                    }
+            )
+        }
+
         // Layer 1 (strictly underneath game art): procedural animated background.
         // Automatically fades out and pauses whenever background game artwork is active
         // so animated backgrounds never render over background game art.
@@ -172,7 +207,7 @@ fun AtmosphericBackdrop(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer { alpha = animatedBgAlpha },
-                intensityScale = 1.0f,
+                intensityScale = if (isOled) 1.0f else 1.25f,
                 pauseAnimation = pauseAnimation || !showAnimatedBg
             )
         }
@@ -199,7 +234,7 @@ fun AtmosphericBackdrop(
                     model = request,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    alpha = if (isOled) 0.22f else 0.34f,
+                    alpha = if (isOled) 0.22f else 0.46f,
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -217,9 +252,9 @@ fun AtmosphericBackdrop(
                     val drawOledCenterGlow = w > 0f && h > 0f && isOled && debouncedArt.isNullOrBlank() && perfConfig.backdropBloomsEnabled
                     val centerBloom = when {
                         drawBlooms -> Brush.radialGradient(
-                            colors = listOf(primaryColor.copy(alpha = (0.20f * bloomScale).coerceAtMost(0.34f)), Color.Transparent),
-                            center = Offset(w * 0.50f, h * 0.42f),
-                            radius = w * 0.54f
+                            colors = listOf(primaryColor.copy(alpha = (0.30f * bloomScale).coerceAtMost(0.45f)), Color.Transparent),
+                            center = Offset(w * 0.50f, h * 0.44f),
+                            radius = w * 0.62f
                         )
                         drawOledCenterGlow -> Brush.radialGradient(
                             colors = listOf(primaryColor.copy(alpha = 0.14f), Color.Transparent),
@@ -230,21 +265,21 @@ fun AtmosphericBackdrop(
                     }
                     val topRightBloom = if (drawBlooms) {
                         Brush.radialGradient(
-                            colors = listOf(primaryColor.copy(alpha = (0.24f * bloomScale).coerceAtMost(0.45f)), Color.Transparent),
+                            colors = listOf(primaryColor.copy(alpha = (0.34f * bloomScale).coerceAtMost(0.48f)), Color.Transparent),
                             center = Offset(w * 0.84f, h * 0.16f),
-                            radius = w * 0.62f
+                            radius = w * 0.66f
                         )
                     } else null
                     val bottomLeftBloom = if (drawBlooms) {
                         Brush.radialGradient(
-                            colors = listOf(secondaryColor.copy(alpha = (0.18f * bloomScale).coerceAtMost(0.36f)), Color.Transparent),
+                            colors = listOf(secondaryColor.copy(alpha = (0.28f * bloomScale).coerceAtMost(0.42f)), Color.Transparent),
                             center = Offset(w * 0.14f, h * 0.88f),
-                            radius = w * 0.58f
+                            radius = w * 0.62f
                         )
                     } else null
                     val spacing = 4.dp.toPx()
                     val strokeWidth = 1.dp.toPx()
-                    val lineColor = Color.Black.copy(alpha = 0.18f)
+                    val lineColor = Color.Black.copy(alpha = 0.16f)
                     val drawScanlines = w > 0f && h > 0f && theme.showScanlines
 
                     onDrawBehind {
@@ -267,16 +302,16 @@ fun AtmosphericBackdrop(
                 }
         )
 
-        // Layer 4: Cinema vignette scrim protecting typography and shelf readability
+        // Layer 4: Gentle edge frame vignette (bright & open in non-OLED so ~45% color wash stays vivid)
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .drawWithCache {
                     val vignette = Brush.verticalGradient(
-                        0.0f to theme.background.copy(alpha = if (isOled) 0.52f else 0.78f),
-                        0.18f to theme.background.copy(alpha = if (isOled) 0.12f else 0.24f),
-                        0.55f to theme.background.copy(alpha = if (isOled) 0.18f else 0.38f),
-                        1.0f to theme.background.copy(alpha = if (isOled) 0.68f else 0.90f)
+                        0.0f to theme.background.copy(alpha = if (isOled) 0.52f else 0.26f),
+                        0.20f to theme.background.copy(alpha = if (isOled) 0.12f else 0.05f),
+                        0.65f to theme.background.copy(alpha = if (isOled) 0.18f else 0.11f),
+                        1.0f to theme.background.copy(alpha = if (isOled) 0.68f else 0.38f)
                     )
                     onDrawBehind {
                         drawRect(brush = vignette)
@@ -465,21 +500,28 @@ fun AnimatedBackgroundLayer(
                 val driftY = sin(phase * twoPi * 0.75f) * 0.032f
                 val maxDim = maxOf(w, h)
 
-                val coreRadius = maxDim * 0.78f
-                withTransform({
-                    translate(left = w * (0.50f + driftX * 0.4f), top = h * (0.48f + driftY * 0.4f))
-                    scale(scaleX = coreRadius, scaleY = coreRadius, pivot = Offset.Zero)
-                }) {
-                    drawCircle(
-                        brush = obsidianCoreBrush,
-                        radius = 1f,
-                        center = Offset.Zero
-                    )
+                val isOledMist = theme.pack == ConsoleThemePack.OLED_PITCH_BLACK
+                if (isOledMist) {
+                    val coreRadius = maxDim * 0.78f
+                    withTransform({
+                        translate(left = w * (0.50f + driftX * 0.4f), top = h * (0.48f + driftY * 0.4f))
+                        scale(scaleX = coreRadius, scaleY = coreRadius, pivot = Offset.Zero)
+                    }) {
+                        drawCircle(
+                            brush = obsidianCoreBrush,
+                            radius = 1f,
+                            center = Offset.Zero
+                        )
+                    }
                 }
 
-                // Primary calm single-hue console mist bloom (whisper-quiet 9%-12% alpha)
-                val primaryMistAlpha = ((0.088f + 0.030f * breath) * safeScale).coerceIn(0.03f, 0.14f)
-                val mistRadius = maxDim * (0.64f + 0.05f * breath)
+                // Luminous console mist bloom in standard themes; whisper-quiet in optional OLED Pitch Black
+                val primaryMistAlpha = if (isOledMist) {
+                    ((0.088f + 0.030f * breath) * safeScale).coerceIn(0.03f, 0.14f)
+                } else {
+                    ((0.22f + 0.07f * breath) * safeScale).coerceIn(0.14f, 0.36f)
+                }
+                val mistRadius = maxDim * (0.68f + 0.05f * breath)
                 withTransform({
                     translate(left = w * (0.46f + driftX), top = h * (0.44f + driftY))
                     scale(scaleX = mistRadius, scaleY = mistRadius, pivot = Offset.Zero)
@@ -492,15 +534,18 @@ fun AnimatedBackgroundLayer(
                     )
                 }
 
-                // Secondary subtle counter-drifting veil in the exact same single hue
-                val veilAlpha = ((0.042f + 0.016f * (1f - breath)) * safeScale).coerceIn(0.015f, 0.075f)
-                val veilRadius = maxDim * (0.54f + 0.04f * (1f - breath))
+                val veilAlpha = if (isOledMist) {
+                    ((0.042f + 0.016f * (1f - breath)) * safeScale).coerceIn(0.015f, 0.075f)
+                } else {
+                    ((0.15f + 0.05f * (1f - breath)) * safeScale).coerceIn(0.08f, 0.26f)
+                }
+                val veilRadius = maxDim * (0.58f + 0.04f * (1f - breath))
                 withTransform({
                     translate(left = w * (0.62f - driftX * 0.85f), top = h * (0.64f - driftY * 0.85f))
                     scale(scaleX = veilRadius, scaleY = veilRadius, pivot = Offset.Zero)
                 }) {
                     drawCircle(
-                        brush = primaryVeilUnitBrush,
+                        brush = if (isOledMist) primaryVeilUnitBrush else orbSecondaryUnitBrush,
                         radius = 1f,
                         center = Offset.Zero,
                         alpha = veilAlpha
