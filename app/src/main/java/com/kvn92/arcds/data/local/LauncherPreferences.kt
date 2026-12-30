@@ -1,0 +1,986 @@
+package com.kvn92.arcds.data.local
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.kvn92.arcds.core.input.InputModePreference
+import com.kvn92.arcds.core.json.SimpleJson
+import com.kvn92.arcds.core.system.EmulatorOptimizationMode
+import com.kvn92.arcds.core.system.OptimizationProfileMode
+import com.kvn92.arcds.core.system.RefreshRateLockMode
+import com.kvn92.arcds.core.system.WallpaperPerformanceMode
+import com.kvn92.arcds.data.model.AnimatedBackgroundStyle
+import com.kvn92.arcds.data.model.AppLaunchScreen
+import com.kvn92.arcds.data.model.ButtonGlyphStyle
+import com.kvn92.arcds.data.model.CompanionGameDimMode
+import com.kvn92.arcds.data.model.ConsoleLogoVariant
+import com.kvn92.arcds.data.model.ConsoleThemePack
+import com.kvn92.arcds.data.model.FloatingPromptMode
+import com.kvn92.arcds.data.model.LayoutDensityPreset
+import com.kvn92.arcds.data.model.RomDownloadTarget
+import com.kvn92.arcds.data.model.RommAuthMode
+import com.kvn92.arcds.data.model.ScreenModePreference
+import com.kvn92.arcds.data.model.ShortcutSlotAction
+import com.kvn92.arcds.data.model.TopPageVisorLogic
+import com.kvn92.arcds.data.model.UiSoundPack
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.map
+import java.io.File
+import java.io.IOException
+
+const val ARCDS_PREFS_STORE_NAME = "arcds_settings"
+const val LEGACY_PREFS_STORE_NAME = "launcher_settings"
+
+private val Context.launcherDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = ARCDS_PREFS_STORE_NAME
+)
+
+/**
+ * Immutable snapshot of launcher preferences persisted in DataStore.
+ */
+data class LauncherPreferences(
+    val screenModePreference: ScreenModePreference = ScreenModePreference.AUTO,
+    val swapDisplays: Boolean = false,
+    val hapticsEnabled: Boolean = true,
+    val hapticsIntensity: Float = 0.70f,
+    val romRootFolderUri: String? = null,
+    val secondaryRomFolderUri: String? = null,
+    val romDownloadTarget: RomDownloadTarget = RomDownloadTarget.INTERNAL,
+    val artworkFolderUri: String? = null,
+    val overlayPromptDismissed: Boolean = false,
+    val lastSeenVersionCode: Int = 0,
+    val lastSeenChangelogVersion: String = "",
+    val autoCheckUpdatesEnabled: Boolean = true,
+    val includePrereleases: Boolean = true,
+    val steamGridDbApiKey: String = "",
+    val screenScraperUsername: String = "",
+    val screenScraperPassword: String = "",
+    val screenScraperDevId: String = "",
+    val screenScraperDevPassword: String = "",
+    val lastRomScanEpochMs: Long = 0L,
+    val lastUpdateCheckEpochMs: Long = 0L,
+    val rommBaseUrl: String = "",
+    val rommUsername: String = "",
+    val rommPassword: String = "",
+    val rommApiToken: String = "",
+    val rommAuthMode: RommAuthMode = RommAuthMode.ACCOUNT,
+    val lastRommSyncEpochMs: Long = 0L,
+    val raUsername: String = "",
+    val raApiKey: String = "",
+    val lastRaSyncEpochMs: Long = 0L,
+    val themePack: ConsoleThemePack = ConsoleThemePack.OLED_PITCH_BLACK,
+    val animatedBackground: AnimatedBackgroundStyle = AnimatedBackgroundStyle.OBSIDIAN_MIST,
+    val consoleLogoVariant: ConsoleLogoVariant = ConsoleLogoVariant.COLORED,
+    val uiSoundPack: UiSoundPack = UiSoundPack.OBSIDIAN_TACTILE,
+    val uiSfxEnabled: Boolean = true,
+    val uiSfxVolume: Float = 0.80f,
+    val ambientBgmEnabled: Boolean = false,
+    val ambientBgmVolume: Float = 0.35f,
+    val ambientBgmFolderUri: String? = null,
+    val layoutDensity: LayoutDensityPreset = LayoutDensityPreset.BALANCED,
+    val customWallpaperUri: String? = null,
+    val saveFolderEntriesJson: String = "[]",
+    val bundleSavesWithBackup: Boolean = true,
+    val immersiveModeEnabled: Boolean = true,
+    val defaultAppLaunchScreen: AppLaunchScreen = AppLaunchScreen.TOP_PRIMARY,
+    val defaultEmulatorLaunchScreen: AppLaunchScreen = AppLaunchScreen.TOP_PRIMARY,
+    val companionGameDimMode: CompanionGameDimMode = CompanionGameDimMode.COMPANION_VIEW,
+    val buttonGlyphStyle: ButtonGlyphStyle = ButtonGlyphStyle.AYN,
+    val inputModePreference: InputModePreference = InputModePreference.AUTO,
+    val swapFaceButtons: Boolean = false,
+    val reduceMotion: Boolean = false,
+    val batterySaverMode: Boolean = false,
+    val keyboardDualThumbMode: Boolean = false,
+    val keyboardClipboardJson: String = "",
+    val showFloatingPrompts: Boolean = true,
+    val floatingPromptMode: FloatingPromptMode = if (showFloatingPrompts) FloatingPromptMode.IDLE_500MS else FloatingPromptMode.OFF,
+    val permissionsSetupCompleted: Boolean = false,
+    val bluetoothPermissionAsked: Boolean = false,
+    val notificationsPermissionAsked: Boolean = false,
+    val emulatorOptimizationMode: EmulatorOptimizationMode = EmulatorOptimizationMode.RETRO_ACHIEVEMENTS,
+    val obtainiumPackSnapshotJson: String = "",
+    val obtainiumPackReleaseTag: String = "",
+    val obtainiumPackLastSyncedMs: Long = 0L,
+    val pinnedRaAchievementsJson: String = "{}",
+    val skippedNonRaWarningGameIdsJson: String = "[]",
+    val companionSpoilerGuardEnabled: Boolean = false,
+    val showLibraryAllFolder: Boolean = true,
+    val showLibraryRecentFolder: Boolean = true,
+    val showLibraryFavouritesFolder: Boolean = true,
+    val shizukuEnabled: Boolean = true,
+    val shizukuCloseOnGameSwitch: Boolean = true,
+    val shizukuCloseOnLauncherReturn: Boolean = true,
+    val shizukuLiveProcessCheck: Boolean = true,
+    val shizukuHeavy3dRamClear: Boolean = true,
+    val shizukuDualScreenForceLaunch: Boolean = true,
+    val shizukuGameModePerformance: Boolean = true,
+    val shizukuSilentSelfUpdate: Boolean = true,
+    val shizukuDirectWifiToggle: Boolean = true,
+    val shizukuExcludedPackagesJson: String = "[]",
+    val shizukuWasEverAuthorized: Boolean = false,
+    val developerSpikeProfilerEnabled: Boolean = false,
+    val developerTraceInputEnabled: Boolean = false,
+    val developerTraceLaunchEnabled: Boolean = false,
+    val developerTraceNetworkMediaEnabled: Boolean = false,
+    val developerTraceDualScreenEnabled: Boolean = false,
+    val developerTraceVideoEnabled: Boolean = false,
+    val developerOverlayHudEnabled: Boolean = false,
+    val developerOverlayInputFocusEnabled: Boolean = false,
+    val developerOverlayArtworkInfoEnabled: Boolean = false,
+    val developerOverlayDisplayFocusEnabled: Boolean = false,
+    val topBarDwellMs: Long = TopPageVisorLogic.DEFAULT_DWELL_MS,
+    val shortcutL3Action: ShortcutSlotAction = ShortcutSlotAction.SMART_CONTEXT,
+    val shortcutR3Action: ShortcutSlotAction = ShortcutSlotAction.BATCH_MULTI_SELECT,
+    val optimizationProfileMode: OptimizationProfileMode = OptimizationProfileMode.AUTO,
+    val wallpaperPerformanceMode: WallpaperPerformanceMode = WallpaperPerformanceMode.AUTO,
+    val refreshRateLockMode: RefreshRateLockMode = RefreshRateLockMode.AUTO_60_PLUS,
+    val seamlessAutoCloseEmulatorsOnSwitch: Boolean = false,
+    val lastAppliedOptimizationPatchVersion: Int = 0
+) {
+    @Suppress("UNCHECKED_CAST")
+    fun pinnedAchievementsByGame(): Map<String, Set<String>> {
+        if (pinnedRaAchievementsJson.isBlank() || pinnedRaAchievementsJson == "{}") return emptyMap()
+        val parsed = runCatching { SimpleJson.parse(pinnedRaAchievementsJson) as? Map<String, Any?> }.getOrNull()
+            ?: return emptyMap()
+        return parsed.mapValues { (_, v) ->
+            (v as? List<*>)?.mapNotNull { it?.toString()?.takeIf(String::isNotBlank) }?.toSet().orEmpty()
+        }.filterValues { it.isNotEmpty() }
+    }
+
+    fun skippedNonRaWarningGameIds(): Set<String> {
+        if (skippedNonRaWarningGameIdsJson.isBlank() || skippedNonRaWarningGameIdsJson == "[]") return emptySet()
+        val parsed = runCatching { SimpleJson.parse(skippedNonRaWarningGameIdsJson) as? List<*> }.getOrNull()
+            ?: return emptySet()
+        return parsed.mapNotNull { it?.toString()?.takeIf(String::isNotBlank) }.toSet()
+    }
+
+    fun shizukuExcludedPackages(): Set<String> {
+        if (shizukuExcludedPackagesJson.isBlank() || shizukuExcludedPackagesJson == "[]") return emptySet()
+        val parsed = runCatching { SimpleJson.parse(shizukuExcludedPackagesJson) as? List<*> }.getOrNull()
+            ?: return emptySet()
+        return parsed.mapNotNull { it?.toString()?.trim()?.lowercase()?.takeIf(String::isNotBlank) }.toSet()
+    }
+}
+
+class LauncherPreferencesDataSource(context: Context) {
+    private val appContext = context.applicationContext
+
+    init {
+        migrateLegacyPreferencesIfNeeded(appContext)
+    }
+
+    private val dataStore = appContext.launcherDataStore
+
+    companion object {
+        private val migrationLock = Any()
+
+        fun migrateLegacyPreferencesIfNeeded(context: Context): Boolean = synchronized(migrationLock) {
+            val appCtx = context.applicationContext
+            val dsDir = File(appCtx.filesDir, "datastore")
+            val legacyFile = File(dsDir, "$LEGACY_PREFS_STORE_NAME.preferences_pb")
+            val newFile = File(dsDir, "$ARCDS_PREFS_STORE_NAME.preferences_pb")
+            if (newFile.exists() || !legacyFile.exists()) return@synchronized false
+
+            dsDir.mkdirs()
+            runCatching {
+                if (legacyFile.renameTo(newFile)) return@runCatching true
+                legacyFile.copyTo(newFile, overwrite = false)
+                legacyFile.delete()
+                true
+            }.getOrDefault(false)
+        }
+    }
+
+    private object Keys {
+        val SCREEN_MODE = stringPreferencesKey("screen_mode_preference")
+        val SWAP_DISPLAYS = booleanPreferencesKey("swap_displays")
+        val HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
+        val HAPTICS_INTENSITY = floatPreferencesKey("haptics_intensity")
+        val ROM_ROOT_FOLDER_URI = stringPreferencesKey("rom_root_folder_uri")
+        val SECONDARY_ROM_FOLDER_URI = stringPreferencesKey("secondary_rom_folder_uri")
+        val ROM_DOWNLOAD_TARGET = stringPreferencesKey("rom_download_target")
+        val ARTWORK_FOLDER_URI = stringPreferencesKey("artwork_folder_uri")
+        val OVERLAY_PROMPT_DISMISSED = booleanPreferencesKey("overlay_prompt_dismissed")
+        val LAST_SEEN_VERSION_CODE = intPreferencesKey("last_seen_version_code")
+        val LAST_SEEN_CHANGELOG_VERSION = stringPreferencesKey("last_seen_changelog_version")
+        val AUTO_CHECK_UPDATES_ENABLED = booleanPreferencesKey("auto_check_updates_enabled")
+        val INCLUDE_PRERELEASES = booleanPreferencesKey("include_prereleases")
+        val STEAMGRIDDB_API_KEY = stringPreferencesKey("steamgriddb_api_key")
+        val SCREENSCRAPER_USERNAME = stringPreferencesKey("screenscraper_username")
+        val SCREENSCRAPER_PASSWORD = stringPreferencesKey("screenscraper_password")
+        val SCREENSCRAPER_DEV_ID = stringPreferencesKey("screenscraper_dev_id")
+        val SCREENSCRAPER_DEV_PASSWORD = stringPreferencesKey("screenscraper_dev_password")
+        val LAST_ROM_SCAN_EPOCH_MS = longPreferencesKey("last_rom_scan_epoch_ms")
+        val LAST_UPDATE_CHECK_EPOCH_MS = longPreferencesKey("last_update_check_epoch_ms")
+        val ROMM_BASE_URL = stringPreferencesKey("romm_base_url")
+        val ROMM_USERNAME = stringPreferencesKey("romm_username")
+        val ROMM_PASSWORD = stringPreferencesKey("romm_password")
+        val ROMM_API_TOKEN = stringPreferencesKey("romm_api_token")
+        val ROMM_AUTH_MODE = stringPreferencesKey("romm_auth_mode")
+        val LAST_ROMM_SYNC_EPOCH_MS = longPreferencesKey("last_romm_sync_epoch_ms")
+        val RA_USERNAME = stringPreferencesKey("ra_username")
+        val RA_API_KEY = stringPreferencesKey("ra_api_key")
+        val LAST_RA_SYNC_EPOCH_MS = longPreferencesKey("last_ra_sync_epoch_ms")
+        val THEME_PACK = stringPreferencesKey("theme_pack")
+        val ANIMATED_BACKGROUND = stringPreferencesKey("animated_background")
+        val CONSOLE_LOGO_VARIANT = stringPreferencesKey("console_logo_variant")
+        val UI_SOUND_PACK = stringPreferencesKey("ui_sound_pack")
+        val UI_SFX_ENABLED = booleanPreferencesKey("ui_sfx_enabled")
+        val UI_SFX_VOLUME = floatPreferencesKey("ui_sfx_volume")
+        val AMBIENT_BGM_ENABLED = booleanPreferencesKey("ambient_bgm_enabled")
+        val AMBIENT_BGM_VOLUME = floatPreferencesKey("ambient_bgm_volume")
+        val AMBIENT_BGM_FOLDER_URI = stringPreferencesKey("ambient_bgm_folder_uri")
+        val LAYOUT_DENSITY = stringPreferencesKey("layout_density")
+        val CUSTOM_WALLPAPER_URI = stringPreferencesKey("custom_wallpaper_uri")
+        val SAVE_FOLDER_ENTRIES_JSON = stringPreferencesKey("save_folder_entries_json")
+        val BUNDLE_SAVES_WITH_BACKUP = booleanPreferencesKey("bundle_saves_with_backup")
+        val IMMERSIVE_MODE_ENABLED = booleanPreferencesKey("immersive_mode_enabled")
+        val DEFAULT_APP_LAUNCH_SCREEN = stringPreferencesKey("default_app_launch_screen")
+        val DEFAULT_EMULATOR_LAUNCH_SCREEN = stringPreferencesKey("default_emulator_launch_screen")
+        val COMPANION_GAME_DIM_MODE = stringPreferencesKey("companion_game_dim_mode")
+        val BUTTON_GLYPH_STYLE = stringPreferencesKey("button_glyph_style")
+        val INPUT_MODE_PREFERENCE = stringPreferencesKey("input_mode_preference")
+        val SWAP_FACE_BUTTONS = booleanPreferencesKey("swap_face_buttons")
+        val REDUCE_MOTION = booleanPreferencesKey("reduce_motion")
+        val BATTERY_SAVER_MODE = booleanPreferencesKey("battery_saver_mode")
+        val KEYBOARD_DUAL_THUMB_MODE = booleanPreferencesKey("keyboard_dual_thumb_mode")
+        val KEYBOARD_CLIPBOARD_JSON = stringPreferencesKey("keyboard_clipboard_json")
+        val SHOW_FLOATING_PROMPTS = booleanPreferencesKey("show_floating_prompts")
+        val FLOATING_PROMPT_MODE = stringPreferencesKey("floating_prompt_mode")
+        val PERMISSIONS_SETUP_COMPLETED = booleanPreferencesKey("permissions_setup_completed")
+        val BLUETOOTH_PERMISSION_ASKED = booleanPreferencesKey("bluetooth_permission_asked")
+        val NOTIFICATIONS_PERMISSION_ASKED = booleanPreferencesKey("notifications_permission_asked")
+        val EMULATOR_OPTIMIZATION_MODE = stringPreferencesKey("emulator_optimization_mode")
+        val OBTAINIUM_PACK_SNAPSHOT_JSON = stringPreferencesKey("obtainium_pack_snapshot_json")
+        val OBTAINIUM_PACK_RELEASE_TAG = stringPreferencesKey("obtainium_pack_release_tag")
+        val OBTAINIUM_PACK_LAST_SYNCED_MS = longPreferencesKey("obtainium_pack_last_synced_ms")
+        val PINNED_RA_ACHIEVEMENTS_JSON = stringPreferencesKey("pinned_ra_achievements_json")
+        val SKIPPED_NON_RA_WARNING_GAME_IDS_JSON = stringPreferencesKey("skipped_non_ra_warning_game_ids_json")
+        val COMPANION_SPOILER_GUARD_ENABLED = booleanPreferencesKey("companion_spoiler_guard_enabled")
+        val SHOW_LIBRARY_ALL_FOLDER = booleanPreferencesKey("show_library_all_folder")
+        val SHOW_LIBRARY_RECENT_FOLDER = booleanPreferencesKey("show_library_recent_folder")
+        val SHOW_LIBRARY_FAVOURITES_FOLDER = booleanPreferencesKey("show_library_favourites_folder")
+        val OLED_CONTROLLERS_DEFAULT_MIGRATED = booleanPreferencesKey("oled_controllers_default_migrated")
+        val CALM_MIST_DEFAULT_MIGRATED = booleanPreferencesKey("calm_mist_default_migrated")
+        val SHIZUKU_ENABLED = booleanPreferencesKey("shizuku_enabled")
+        val SHIZUKU_CLOSE_ON_GAME_SWITCH = booleanPreferencesKey("shizuku_close_on_game_switch")
+        val SHIZUKU_CLOSE_ON_LAUNCHER_RETURN = booleanPreferencesKey("shizuku_close_on_launcher_return")
+        val SHIZUKU_LIVE_PROCESS_CHECK = booleanPreferencesKey("shizuku_live_process_check")
+        val SHIZUKU_HEAVY_3D_RAM_CLEAR = booleanPreferencesKey("shizuku_heavy_3d_ram_clear")
+        val SHIZUKU_DUAL_SCREEN_FORCE_LAUNCH = booleanPreferencesKey("shizuku_dual_screen_force_launch")
+        val SHIZUKU_GAME_MODE_PERFORMANCE = booleanPreferencesKey("shizuku_game_mode_performance")
+        val SHIZUKU_SILENT_SELF_UPDATE = booleanPreferencesKey("shizuku_silent_self_update")
+        val SHIZUKU_DIRECT_WIFI_TOGGLE = booleanPreferencesKey("shizuku_direct_wifi_toggle")
+        val SHIZUKU_EXCLUDED_PACKAGES_JSON = stringPreferencesKey("shizuku_excluded_packages_json")
+        val SHIZUKU_WAS_EVER_AUTHORIZED = booleanPreferencesKey("shizuku_was_ever_authorized")
+        val DEV_SPIKE_PROFILER = booleanPreferencesKey("dev_spike_profiler_enabled")
+        val DEV_TRACE_INPUT = booleanPreferencesKey("dev_trace_input_enabled")
+        val DEV_TRACE_LAUNCH = booleanPreferencesKey("dev_trace_launch_enabled")
+        val DEV_TRACE_NETWORK_MEDIA = booleanPreferencesKey("dev_trace_network_media_enabled")
+        val DEV_TRACE_DUAL_SCREEN = booleanPreferencesKey("dev_trace_dual_screen_enabled")
+        val DEV_TRACE_VIDEO = booleanPreferencesKey("dev_trace_video_enabled")
+        val DEV_OVERLAY_HUD = booleanPreferencesKey("dev_overlay_hud_enabled")
+        val DEV_OVERLAY_INPUT_FOCUS = booleanPreferencesKey("dev_overlay_input_focus_enabled")
+        val DEV_OVERLAY_ARTWORK_INFO = booleanPreferencesKey("dev_overlay_artwork_info_enabled")
+        val DEV_OVERLAY_DISPLAY_FOCUS = booleanPreferencesKey("dev_overlay_display_focus_enabled")
+        val TOP_BAR_DWELL_MS = longPreferencesKey("top_bar_dwell_ms")
+        val SHORTCUT_L3_ACTION = stringPreferencesKey("shortcut_l3_action")
+        val SHORTCUT_R3_ACTION = stringPreferencesKey("shortcut_r3_action")
+        val OPTIMIZATION_PROFILE_MODE = stringPreferencesKey("optimization_profile_mode")
+        val WALLPAPER_PERFORMANCE_MODE = stringPreferencesKey("wallpaper_performance_mode")
+        val REFRESH_RATE_LOCK_MODE = stringPreferencesKey("refresh_rate_lock_mode")
+        val SEAMLESS_AUTO_CLOSE_EMULATORS = booleanPreferencesKey("seamless_auto_close_emulators")
+        val LAST_APPLIED_OPT_PATCH_VERSION = intPreferencesKey("last_applied_opt_patch_version")
+    }
+
+    val preferencesFlow: Flow<LauncherPreferences> = dataStore.data
+        .catch { exception ->
+            if (exception is IOException) emit(emptyPreferences()) else throw exception
+        }
+        .map { prefs ->
+            val modeName = prefs[Keys.SCREEN_MODE]
+            val parsedMode = ScreenModePreference.entries.firstOrNull { it.name == modeName }
+                ?: ScreenModePreference.AUTO
+            val themeName = prefs[Keys.THEME_PACK]
+            val parsedTheme = ConsoleThemePack.entries.firstOrNull { it.name == themeName }
+                ?: ConsoleThemePack.OLED_PITCH_BLACK
+            val bgName = prefs[Keys.ANIMATED_BACKGROUND]
+            val parsedBg = AnimatedBackgroundStyle.entries.firstOrNull { it.name == bgName }
+                ?: AnimatedBackgroundStyle.OBSIDIAN_MIST
+            val logoVariantName = prefs[Keys.CONSOLE_LOGO_VARIANT]
+            val parsedLogoVariant = ConsoleLogoVariant.entries.firstOrNull { it.name == logoVariantName }
+                ?: ConsoleLogoVariant.COLORED
+            val soundName = prefs[Keys.UI_SOUND_PACK]
+            val parsedSound = UiSoundPack.entries.firstOrNull { it.name == soundName }
+                ?: UiSoundPack.OBSIDIAN_TACTILE
+            val glyphName = prefs[Keys.BUTTON_GLYPH_STYLE]
+            val parsedGlyph = ButtonGlyphStyle.entries.firstOrNull { it.name == glyphName }
+                ?: ButtonGlyphStyle.AYN
+            val densityName = prefs[Keys.LAYOUT_DENSITY]
+            val parsedDensity = LayoutDensityPreset.entries.firstOrNull { it.name == densityName }
+                ?: LayoutDensityPreset.BALANCED
+            val downloadTargetName = prefs[Keys.ROM_DOWNLOAD_TARGET]
+            val parsedDownloadTarget = RomDownloadTarget.entries.firstOrNull { it.name == downloadTargetName }
+                ?: RomDownloadTarget.INTERNAL
+            val appScreenName = prefs[Keys.DEFAULT_APP_LAUNCH_SCREEN]
+            val parsedAppScreen = AppLaunchScreen.entries.firstOrNull { it.name == appScreenName }
+                ?: AppLaunchScreen.TOP_PRIMARY
+            val emuScreenName = prefs[Keys.DEFAULT_EMULATOR_LAUNCH_SCREEN]
+            val parsedEmuScreen = AppLaunchScreen.entries.firstOrNull { it.name == emuScreenName }
+                ?: AppLaunchScreen.TOP_PRIMARY
+            val dimModeName = prefs[Keys.COMPANION_GAME_DIM_MODE]
+            val parsedDimMode = CompanionGameDimMode.fromStored(dimModeName)
+            val parsedPromptMode = FloatingPromptMode.fromStored(
+                name = prefs[Keys.FLOATING_PROMPT_MODE],
+                legacyEnabled = prefs[Keys.SHOW_FLOATING_PROMPTS]
+            )
+            val savedRommToken = prefs[Keys.ROMM_API_TOKEN] ?: ""
+            val savedRommUsername = prefs[Keys.ROMM_USERNAME] ?: ""
+            val savedRommAuthMode = prefs[Keys.ROMM_AUTH_MODE]?.let { raw ->
+                RommAuthMode.entries.firstOrNull { it.name == raw }
+            } ?: if (savedRommToken.isNotBlank() && savedRommUsername.isBlank()) {
+                RommAuthMode.API_TOKEN
+            } else {
+                RommAuthMode.ACCOUNT
+            }
+
+            LauncherPreferences(
+                screenModePreference = parsedMode,
+                swapDisplays = prefs[Keys.SWAP_DISPLAYS] ?: false,
+                hapticsEnabled = prefs[Keys.HAPTICS_ENABLED] ?: true,
+                hapticsIntensity = (prefs[Keys.HAPTICS_INTENSITY] ?: 0.70f).coerceIn(0f, 1f),
+                romRootFolderUri = prefs[Keys.ROM_ROOT_FOLDER_URI],
+                secondaryRomFolderUri = prefs[Keys.SECONDARY_ROM_FOLDER_URI],
+                romDownloadTarget = parsedDownloadTarget,
+                artworkFolderUri = prefs[Keys.ARTWORK_FOLDER_URI],
+                overlayPromptDismissed = prefs[Keys.OVERLAY_PROMPT_DISMISSED] ?: false,
+                lastSeenVersionCode = prefs[Keys.LAST_SEEN_VERSION_CODE] ?: 0,
+                lastSeenChangelogVersion = prefs[Keys.LAST_SEEN_CHANGELOG_VERSION] ?: "",
+                autoCheckUpdatesEnabled = prefs[Keys.AUTO_CHECK_UPDATES_ENABLED] ?: true,
+                includePrereleases = prefs[Keys.INCLUDE_PRERELEASES] ?: true,
+                steamGridDbApiKey = prefs[Keys.STEAMGRIDDB_API_KEY] ?: "",
+                screenScraperUsername = prefs[Keys.SCREENSCRAPER_USERNAME] ?: "",
+                screenScraperPassword = prefs[Keys.SCREENSCRAPER_PASSWORD] ?: "",
+                screenScraperDevId = prefs[Keys.SCREENSCRAPER_DEV_ID] ?: "",
+                screenScraperDevPassword = prefs[Keys.SCREENSCRAPER_DEV_PASSWORD] ?: "",
+                lastRomScanEpochMs = prefs[Keys.LAST_ROM_SCAN_EPOCH_MS] ?: 0L,
+                lastUpdateCheckEpochMs = prefs[Keys.LAST_UPDATE_CHECK_EPOCH_MS] ?: 0L,
+                rommBaseUrl = prefs[Keys.ROMM_BASE_URL] ?: "",
+                rommUsername = savedRommUsername,
+                rommPassword = prefs[Keys.ROMM_PASSWORD] ?: "",
+                rommApiToken = savedRommToken,
+                rommAuthMode = savedRommAuthMode,
+                lastRommSyncEpochMs = prefs[Keys.LAST_ROMM_SYNC_EPOCH_MS] ?: 0L,
+                raUsername = prefs[Keys.RA_USERNAME] ?: "",
+                raApiKey = prefs[Keys.RA_API_KEY] ?: "",
+                lastRaSyncEpochMs = prefs[Keys.LAST_RA_SYNC_EPOCH_MS] ?: 0L,
+                themePack = parsedTheme,
+                animatedBackground = parsedBg,
+                consoleLogoVariant = parsedLogoVariant,
+                uiSoundPack = parsedSound,
+                uiSfxEnabled = prefs[Keys.UI_SFX_ENABLED] ?: true,
+                uiSfxVolume = (prefs[Keys.UI_SFX_VOLUME] ?: 0.80f).coerceIn(0f, 1f),
+                ambientBgmEnabled = prefs[Keys.AMBIENT_BGM_ENABLED] ?: false,
+                ambientBgmVolume = (prefs[Keys.AMBIENT_BGM_VOLUME] ?: 0.35f).coerceIn(0f, 1f),
+                ambientBgmFolderUri = prefs[Keys.AMBIENT_BGM_FOLDER_URI],
+                layoutDensity = parsedDensity,
+                customWallpaperUri = prefs[Keys.CUSTOM_WALLPAPER_URI],
+                saveFolderEntriesJson = prefs[Keys.SAVE_FOLDER_ENTRIES_JSON] ?: "[]",
+                bundleSavesWithBackup = prefs[Keys.BUNDLE_SAVES_WITH_BACKUP] ?: true,
+                immersiveModeEnabled = prefs[Keys.IMMERSIVE_MODE_ENABLED] ?: true,
+                defaultAppLaunchScreen = parsedAppScreen,
+                defaultEmulatorLaunchScreen = parsedEmuScreen,
+                companionGameDimMode = parsedDimMode,
+                buttonGlyphStyle = parsedGlyph,
+                inputModePreference = InputModePreference.fromStored(prefs[Keys.INPUT_MODE_PREFERENCE]),
+                swapFaceButtons = prefs[Keys.SWAP_FACE_BUTTONS] ?: false,
+                reduceMotion = prefs[Keys.REDUCE_MOTION] ?: false,
+                batterySaverMode = prefs[Keys.BATTERY_SAVER_MODE] ?: false,
+                keyboardDualThumbMode = prefs[Keys.KEYBOARD_DUAL_THUMB_MODE] ?: false,
+                keyboardClipboardJson = prefs[Keys.KEYBOARD_CLIPBOARD_JSON] ?: "",
+                showFloatingPrompts = parsedPromptMode.enabled,
+                floatingPromptMode = parsedPromptMode,
+                permissionsSetupCompleted = prefs[Keys.PERMISSIONS_SETUP_COMPLETED] ?: false,
+                bluetoothPermissionAsked = prefs[Keys.BLUETOOTH_PERMISSION_ASKED] ?: false,
+                notificationsPermissionAsked = prefs[Keys.NOTIFICATIONS_PERMISSION_ASKED] ?: false,
+                emulatorOptimizationMode = EmulatorOptimizationMode.fromStored(prefs[Keys.EMULATOR_OPTIMIZATION_MODE]),
+                obtainiumPackSnapshotJson = prefs[Keys.OBTAINIUM_PACK_SNAPSHOT_JSON] ?: "",
+                obtainiumPackReleaseTag = prefs[Keys.OBTAINIUM_PACK_RELEASE_TAG] ?: "",
+                obtainiumPackLastSyncedMs = prefs[Keys.OBTAINIUM_PACK_LAST_SYNCED_MS] ?: 0L,
+                pinnedRaAchievementsJson = prefs[Keys.PINNED_RA_ACHIEVEMENTS_JSON] ?: "{}",
+                skippedNonRaWarningGameIdsJson = prefs[Keys.SKIPPED_NON_RA_WARNING_GAME_IDS_JSON] ?: "[]",
+                companionSpoilerGuardEnabled = prefs[Keys.COMPANION_SPOILER_GUARD_ENABLED] ?: false,
+                showLibraryAllFolder = prefs[Keys.SHOW_LIBRARY_ALL_FOLDER] ?: true,
+                showLibraryRecentFolder = prefs[Keys.SHOW_LIBRARY_RECENT_FOLDER] ?: true,
+                showLibraryFavouritesFolder = prefs[Keys.SHOW_LIBRARY_FAVOURITES_FOLDER] ?: true,
+                shizukuEnabled = prefs[Keys.SHIZUKU_ENABLED] ?: true,
+                shizukuCloseOnGameSwitch = prefs[Keys.SHIZUKU_CLOSE_ON_GAME_SWITCH] ?: true,
+                shizukuCloseOnLauncherReturn = prefs[Keys.SHIZUKU_CLOSE_ON_LAUNCHER_RETURN] ?: true,
+                shizukuLiveProcessCheck = prefs[Keys.SHIZUKU_LIVE_PROCESS_CHECK] ?: true,
+                shizukuHeavy3dRamClear = prefs[Keys.SHIZUKU_HEAVY_3D_RAM_CLEAR] ?: true,
+                shizukuDualScreenForceLaunch = prefs[Keys.SHIZUKU_DUAL_SCREEN_FORCE_LAUNCH] ?: true,
+                shizukuGameModePerformance = prefs[Keys.SHIZUKU_GAME_MODE_PERFORMANCE] ?: true,
+                shizukuSilentSelfUpdate = prefs[Keys.SHIZUKU_SILENT_SELF_UPDATE] ?: true,
+                shizukuDirectWifiToggle = prefs[Keys.SHIZUKU_DIRECT_WIFI_TOGGLE] ?: true,
+                shizukuExcludedPackagesJson = prefs[Keys.SHIZUKU_EXCLUDED_PACKAGES_JSON] ?: "[]",
+                shizukuWasEverAuthorized = prefs[Keys.SHIZUKU_WAS_EVER_AUTHORIZED] ?: false,
+                developerSpikeProfilerEnabled = prefs[Keys.DEV_SPIKE_PROFILER] ?: false,
+                developerTraceInputEnabled = prefs[Keys.DEV_TRACE_INPUT] ?: false,
+                developerTraceLaunchEnabled = prefs[Keys.DEV_TRACE_LAUNCH] ?: false,
+                developerTraceNetworkMediaEnabled = prefs[Keys.DEV_TRACE_NETWORK_MEDIA] ?: false,
+                developerTraceDualScreenEnabled = prefs[Keys.DEV_TRACE_DUAL_SCREEN] ?: false,
+                developerTraceVideoEnabled = prefs[Keys.DEV_TRACE_VIDEO] ?: false,
+                developerOverlayHudEnabled = prefs[Keys.DEV_OVERLAY_HUD] ?: false,
+                developerOverlayInputFocusEnabled = prefs[Keys.DEV_OVERLAY_INPUT_FOCUS] ?: false,
+                developerOverlayArtworkInfoEnabled = prefs[Keys.DEV_OVERLAY_ARTWORK_INFO] ?: false,
+                developerOverlayDisplayFocusEnabled = prefs[Keys.DEV_OVERLAY_DISPLAY_FOCUS] ?: false,
+                topBarDwellMs = TopPageVisorLogic.sanitizeDwellMs(
+                    prefs[Keys.TOP_BAR_DWELL_MS] ?: TopPageVisorLogic.DEFAULT_DWELL_MS
+                ),
+                shortcutL3Action = ShortcutSlotAction.fromStored(
+                    prefs[Keys.SHORTCUT_L3_ACTION],
+                    ShortcutSlotAction.SMART_CONTEXT
+                ),
+                shortcutR3Action = ShortcutSlotAction.fromStored(
+                    prefs[Keys.SHORTCUT_R3_ACTION],
+                    ShortcutSlotAction.BATCH_MULTI_SELECT
+                ),
+                optimizationProfileMode = OptimizationProfileMode.fromStored(
+                    prefs[Keys.OPTIMIZATION_PROFILE_MODE]
+                ),
+                wallpaperPerformanceMode = WallpaperPerformanceMode.fromStored(
+                    prefs[Keys.WALLPAPER_PERFORMANCE_MODE]
+                ),
+                refreshRateLockMode = RefreshRateLockMode.fromStored(
+                    prefs[Keys.REFRESH_RATE_LOCK_MODE]
+                ),
+                seamlessAutoCloseEmulatorsOnSwitch = prefs[Keys.SEAMLESS_AUTO_CLOSE_EMULATORS] ?: false,
+                lastAppliedOptimizationPatchVersion = prefs[Keys.LAST_APPLIED_OPT_PATCH_VERSION] ?: 0
+            )
+        }
+
+    suspend fun setScreenModePreference(mode: ScreenModePreference) {
+        dataStore.edit { it[Keys.SCREEN_MODE] = mode.name }
+    }
+
+    suspend fun setSwapDisplays(enabled: Boolean) {
+        dataStore.edit { it[Keys.SWAP_DISPLAYS] = enabled }
+    }
+
+    suspend fun setImmersiveModeEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.IMMERSIVE_MODE_ENABLED] = enabled }
+    }
+
+    suspend fun setDefaultAppLaunchScreen(screen: AppLaunchScreen) {
+        dataStore.edit { it[Keys.DEFAULT_APP_LAUNCH_SCREEN] = screen.name }
+    }
+
+    suspend fun setDefaultEmulatorLaunchScreen(screen: AppLaunchScreen) {
+        dataStore.edit { it[Keys.DEFAULT_EMULATOR_LAUNCH_SCREEN] = screen.name }
+    }
+
+    suspend fun setCompanionGameDimMode(mode: CompanionGameDimMode) {
+        dataStore.edit { it[Keys.COMPANION_GAME_DIM_MODE] = mode.name }
+    }
+
+    suspend fun setSwapFaceButtons(enabled: Boolean) {
+        dataStore.edit { it[Keys.SWAP_FACE_BUTTONS] = enabled }
+    }
+
+    suspend fun setReduceMotion(enabled: Boolean) {
+        dataStore.edit { it[Keys.REDUCE_MOTION] = enabled }
+    }
+
+    suspend fun setBatterySaverMode(enabled: Boolean) {
+        dataStore.edit { it[Keys.BATTERY_SAVER_MODE] = enabled }
+    }
+
+    suspend fun setShowFloatingPrompts(enabled: Boolean) {
+        dataStore.edit {
+            val mode = if (enabled) FloatingPromptMode.IDLE_500MS else FloatingPromptMode.OFF
+            it[Keys.SHOW_FLOATING_PROMPTS] = enabled
+            it[Keys.FLOATING_PROMPT_MODE] = mode.name
+        }
+    }
+
+    suspend fun setFloatingPromptMode(mode: FloatingPromptMode) {
+        dataStore.edit {
+            it[Keys.FLOATING_PROMPT_MODE] = mode.name
+            it[Keys.SHOW_FLOATING_PROMPTS] = mode.enabled
+        }
+    }
+
+    suspend fun setPermissionsSetupCompleted(completed: Boolean) {
+        dataStore.edit { it[Keys.PERMISSIONS_SETUP_COMPLETED] = completed }
+    }
+
+    suspend fun setBluetoothPermissionAsked(asked: Boolean) {
+        dataStore.edit { it[Keys.BLUETOOTH_PERMISSION_ASKED] = asked }
+    }
+
+    suspend fun setNotificationsPermissionAsked(asked: Boolean) {
+        dataStore.edit { it[Keys.NOTIFICATIONS_PERMISSION_ASKED] = asked }
+    }
+
+    suspend fun setHapticsEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.HAPTICS_ENABLED] = enabled }
+    }
+
+    suspend fun setHapticsIntensity(intensity: Float) {
+        dataStore.edit { it[Keys.HAPTICS_INTENSITY] = intensity.coerceIn(0f, 1f) }
+    }
+
+    suspend fun setButtonGlyphStyle(style: ButtonGlyphStyle) {
+        dataStore.edit { it[Keys.BUTTON_GLYPH_STYLE] = style.name }
+    }
+
+    suspend fun setInputModePreference(mode: InputModePreference) {
+        dataStore.edit { it[Keys.INPUT_MODE_PREFERENCE] = mode.name }
+    }
+
+    suspend fun setAnimatedBackground(style: AnimatedBackgroundStyle) {
+        dataStore.edit { it[Keys.ANIMATED_BACKGROUND] = style.name }
+    }
+
+    suspend fun setConsoleLogoVariant(variant: ConsoleLogoVariant) {
+        dataStore.edit { it[Keys.CONSOLE_LOGO_VARIANT] = variant.name }
+    }
+
+    suspend fun setKeyboardDualThumbMode(enabled: Boolean) {
+        dataStore.edit { it[Keys.KEYBOARD_DUAL_THUMB_MODE] = enabled }
+    }
+
+    suspend fun setKeyboardClipboardJson(json: String) {
+        dataStore.edit {
+            if (json.isBlank()) {
+                it.remove(Keys.KEYBOARD_CLIPBOARD_JSON)
+            } else {
+                it[Keys.KEYBOARD_CLIPBOARD_JSON] = json
+            }
+        }
+    }
+
+    suspend fun setRomRootFolderUri(uri: String?) {
+        dataStore.edit {
+            if (uri.isNullOrBlank()) {
+                it.remove(Keys.ROM_ROOT_FOLDER_URI)
+            } else {
+                it[Keys.ROM_ROOT_FOLDER_URI] = uri
+            }
+        }
+    }
+
+    suspend fun setSecondaryRomFolderUri(uri: String?) {
+        dataStore.edit {
+            if (uri.isNullOrBlank()) {
+                it.remove(Keys.SECONDARY_ROM_FOLDER_URI)
+            } else {
+                it[Keys.SECONDARY_ROM_FOLDER_URI] = uri
+            }
+        }
+    }
+
+    suspend fun setRomDownloadTarget(target: RomDownloadTarget) {
+        dataStore.edit { it[Keys.ROM_DOWNLOAD_TARGET] = target.name }
+    }
+
+    suspend fun setArtworkFolderUri(uri: String?) {
+        dataStore.edit {
+            if (uri.isNullOrBlank()) {
+                it.remove(Keys.ARTWORK_FOLDER_URI)
+            } else {
+                it[Keys.ARTWORK_FOLDER_URI] = uri
+            }
+        }
+    }
+
+    suspend fun setOverlayPromptDismissed(dismissed: Boolean) {
+        dataStore.edit { it[Keys.OVERLAY_PROMPT_DISMISSED] = dismissed }
+    }
+
+    suspend fun markVersionSeen(versionCode: Int, versionName: String) {
+        dataStore.edit {
+            it[Keys.LAST_SEEN_VERSION_CODE] = versionCode
+            it[Keys.LAST_SEEN_CHANGELOG_VERSION] = versionName
+        }
+    }
+
+    suspend fun setAutoCheckUpdatesEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.AUTO_CHECK_UPDATES_ENABLED] = enabled }
+    }
+
+    suspend fun setIncludePrereleases(enabled: Boolean) {
+        dataStore.edit { it[Keys.INCLUDE_PRERELEASES] = enabled }
+    }
+
+    suspend fun setSteamGridDbApiKey(apiKey: String) {
+        val trimmed = apiKey.trim()
+        dataStore.edit {
+            if (trimmed.isEmpty()) {
+                it.remove(Keys.STEAMGRIDDB_API_KEY)
+            } else {
+                it[Keys.STEAMGRIDDB_API_KEY] = trimmed
+            }
+        }
+    }
+
+    suspend fun setLastRomScanEpochMs(timestampMs: Long) {
+        dataStore.edit { it[Keys.LAST_ROM_SCAN_EPOCH_MS] = timestampMs }
+    }
+
+    suspend fun setLastUpdateCheckEpochMs(timestampMs: Long) {
+        dataStore.edit { it[Keys.LAST_UPDATE_CHECK_EPOCH_MS] = timestampMs }
+    }
+
+    suspend fun setRommConfig(baseUrl: String, apiToken: String) {
+        val cleanUrl = baseUrl.trim()
+        val cleanToken = apiToken.trim()
+        dataStore.edit {
+            if (cleanUrl.isEmpty()) it.remove(Keys.ROMM_BASE_URL) else it[Keys.ROMM_BASE_URL] = cleanUrl
+            if (cleanToken.isEmpty()) it.remove(Keys.ROMM_API_TOKEN) else it[Keys.ROMM_API_TOKEN] = cleanToken
+            if (cleanToken.isNotEmpty()) {
+                it[Keys.ROMM_AUTH_MODE] = RommAuthMode.API_TOKEN.name
+            }
+        }
+    }
+
+    suspend fun setRommConfig(
+        baseUrl: String,
+        username: String,
+        password: String,
+        apiToken: String,
+        authMode: RommAuthMode
+    ) {
+        val cleanUrl = baseUrl.trim()
+        val cleanUser = username.trim()
+        val cleanPass = password
+        val cleanToken = apiToken.trim()
+        dataStore.edit {
+            if (cleanUrl.isEmpty()) it.remove(Keys.ROMM_BASE_URL) else it[Keys.ROMM_BASE_URL] = cleanUrl
+            if (cleanUser.isEmpty()) it.remove(Keys.ROMM_USERNAME) else it[Keys.ROMM_USERNAME] = cleanUser
+            if (cleanPass.isEmpty()) it.remove(Keys.ROMM_PASSWORD) else it[Keys.ROMM_PASSWORD] = cleanPass
+            if (cleanToken.isEmpty()) it.remove(Keys.ROMM_API_TOKEN) else it[Keys.ROMM_API_TOKEN] = cleanToken
+            it[Keys.ROMM_AUTH_MODE] = authMode.name
+        }
+    }
+
+    suspend fun setLastRommSyncEpochMs(timestampMs: Long) {
+        dataStore.edit { it[Keys.LAST_ROMM_SYNC_EPOCH_MS] = timestampMs }
+    }
+
+    suspend fun setRetroAchievementsConfig(username: String, apiKey: String) {
+        val cleanUser = username.trim()
+        val cleanKey = apiKey.trim()
+        dataStore.edit {
+            if (cleanUser.isEmpty()) it.remove(Keys.RA_USERNAME) else it[Keys.RA_USERNAME] = cleanUser
+            if (cleanKey.isEmpty()) it.remove(Keys.RA_API_KEY) else it[Keys.RA_API_KEY] = cleanKey
+        }
+    }
+
+    suspend fun setLastRaSyncEpochMs(timestampMs: Long) {
+        dataStore.edit { it[Keys.LAST_RA_SYNC_EPOCH_MS] = timestampMs }
+    }
+
+    suspend fun setThemePack(themePack: ConsoleThemePack) {
+        dataStore.edit { it[Keys.THEME_PACK] = themePack.name }
+    }
+
+    suspend fun setUiSoundPack(soundPack: UiSoundPack) {
+        dataStore.edit { it[Keys.UI_SOUND_PACK] = soundPack.name }
+    }
+
+    suspend fun setUiSfxEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.UI_SFX_ENABLED] = enabled }
+    }
+
+    suspend fun setUiSfxVolume(volume: Float) {
+        dataStore.edit { it[Keys.UI_SFX_VOLUME] = volume.coerceIn(0f, 1f) }
+    }
+
+    suspend fun setAmbientBgmEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.AMBIENT_BGM_ENABLED] = enabled }
+    }
+
+    suspend fun setAmbientBgmVolume(volume: Float) {
+        dataStore.edit { it[Keys.AMBIENT_BGM_VOLUME] = volume.coerceIn(0f, 1f) }
+    }
+
+    suspend fun setAmbientBgmFolderUri(uri: String?) {
+        dataStore.edit {
+            if (uri.isNullOrBlank()) {
+                it.remove(Keys.AMBIENT_BGM_FOLDER_URI)
+            } else {
+                it[Keys.AMBIENT_BGM_FOLDER_URI] = uri
+            }
+        }
+    }
+
+    suspend fun setLayoutDensity(preset: LayoutDensityPreset) {
+        dataStore.edit { it[Keys.LAYOUT_DENSITY] = preset.name }
+    }
+
+    suspend fun setScreenScraperConfig(
+        username: String,
+        password: String,
+        devId: String,
+        devPassword: String
+    ) {
+        val cleanUser = username.trim()
+        val cleanPass = password.trim()
+        val cleanDevId = devId.trim()
+        val cleanDevPass = devPassword.trim()
+        dataStore.edit {
+            if (cleanUser.isEmpty()) it.remove(Keys.SCREENSCRAPER_USERNAME) else it[Keys.SCREENSCRAPER_USERNAME] = cleanUser
+            if (cleanPass.isEmpty()) it.remove(Keys.SCREENSCRAPER_PASSWORD) else it[Keys.SCREENSCRAPER_PASSWORD] = cleanPass
+            if (cleanDevId.isEmpty()) it.remove(Keys.SCREENSCRAPER_DEV_ID) else it[Keys.SCREENSCRAPER_DEV_ID] = cleanDevId
+            if (cleanDevPass.isEmpty()) it.remove(Keys.SCREENSCRAPER_DEV_PASSWORD) else it[Keys.SCREENSCRAPER_DEV_PASSWORD] = cleanDevPass
+        }
+    }
+
+    suspend fun setCustomWallpaperUri(uri: String?) {
+        dataStore.edit {
+            if (uri.isNullOrBlank()) {
+                it.remove(Keys.CUSTOM_WALLPAPER_URI)
+            } else {
+                it[Keys.CUSTOM_WALLPAPER_URI] = uri
+            }
+        }
+    }
+
+    suspend fun setSaveFolderEntriesJson(json: String) {
+        dataStore.edit { it[Keys.SAVE_FOLDER_ENTRIES_JSON] = json.ifBlank { "[]" } }
+    }
+
+    suspend fun setBundleSavesWithBackup(enabled: Boolean) {
+        dataStore.edit { it[Keys.BUNDLE_SAVES_WITH_BACKUP] = enabled }
+    }
+
+    suspend fun setEmulatorOptimizationMode(mode: EmulatorOptimizationMode) {
+        dataStore.edit { it[Keys.EMULATOR_OPTIMIZATION_MODE] = mode.name }
+    }
+
+    suspend fun saveObtainiumPackSnapshot(rawJson: String, releaseTag: String, syncedAtMs: Long) {
+        dataStore.edit {
+            it[Keys.OBTAINIUM_PACK_SNAPSHOT_JSON] = rawJson
+            it[Keys.OBTAINIUM_PACK_RELEASE_TAG] = releaseTag
+            it[Keys.OBTAINIUM_PACK_LAST_SYNCED_MS] = syncedAtMs
+        }
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    suspend fun togglePinnedRaAchievement(raGameId: String, achievementId: String): Boolean {
+        val cleanGame = raGameId.trim()
+        val cleanAch = achievementId.trim()
+        if (cleanGame.isEmpty() || cleanAch.isEmpty()) return false
+        var nowPinned = false
+        dataStore.edit { prefs ->
+            val currentRaw = prefs[Keys.PINNED_RA_ACHIEVEMENTS_JSON] ?: "{}"
+            val parsed = runCatching { SimpleJson.parse(currentRaw) as? Map<String, Any?> }.getOrNull().orEmpty()
+            val mutableMap = LinkedHashMap<String, MutableList<String>>()
+            for ((k, v) in parsed) {
+                val list = (v as? List<*>)?.mapNotNull { it?.toString()?.takeIf(String::isNotBlank) }
+                    ?.toMutableList() ?: mutableListOf()
+                if (list.isNotEmpty()) mutableMap[k] = list
+            }
+            val target = mutableMap.getOrPut(cleanGame) { mutableListOf() }
+            if (cleanAch in target) {
+                target.remove(cleanAch)
+                nowPinned = false
+            } else {
+                target.add(cleanAch)
+                nowPinned = true
+            }
+            if (target.isEmpty()) mutableMap.remove(cleanGame)
+            prefs[Keys.PINNED_RA_ACHIEVEMENTS_JSON] = SimpleJson.stringify(mutableMap, pretty = false)
+        }
+        return nowPinned
+    }
+
+    suspend fun addSkippedNonRaWarningGameId(gameId: String) {
+        val clean = gameId.trim()
+        if (clean.isEmpty()) return
+        dataStore.edit { prefs ->
+            val currentRaw = prefs[Keys.SKIPPED_NON_RA_WARNING_GAME_IDS_JSON] ?: "[]"
+            val existing = runCatching { SimpleJson.parse(currentRaw) as? List<*> }.getOrNull()
+                ?.mapNotNull { it?.toString()?.takeIf(String::isNotBlank) }
+                ?.toMutableSet() ?: LinkedHashSet()
+            existing.add(clean)
+            prefs[Keys.SKIPPED_NON_RA_WARNING_GAME_IDS_JSON] = SimpleJson.stringify(existing.toList(), pretty = false)
+        }
+    }
+
+    suspend fun setCompanionSpoilerGuardEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.COMPANION_SPOILER_GUARD_ENABLED] = enabled }
+    }
+
+    suspend fun setShowLibraryAllFolder(enabled: Boolean) {
+        dataStore.edit { it[Keys.SHOW_LIBRARY_ALL_FOLDER] = enabled }
+    }
+
+    suspend fun setShowLibraryRecentFolder(enabled: Boolean) {
+        dataStore.edit { it[Keys.SHOW_LIBRARY_RECENT_FOLDER] = enabled }
+    }
+
+    suspend fun setShowLibraryFavouritesFolder(enabled: Boolean) {
+        dataStore.edit { it[Keys.SHOW_LIBRARY_FAVOURITES_FOLDER] = enabled }
+    }
+
+    suspend fun applyOledControllersDefaultIfNeeded() {
+        dataStore.edit { prefs ->
+            if (prefs[Keys.OLED_CONTROLLERS_DEFAULT_MIGRATED] != true) {
+                prefs[Keys.THEME_PACK] = ConsoleThemePack.OLED_PITCH_BLACK.name
+                prefs[Keys.ANIMATED_BACKGROUND] = AnimatedBackgroundStyle.OBSIDIAN_MIST.name
+                prefs[Keys.OLED_CONTROLLERS_DEFAULT_MIGRATED] = true
+                prefs[Keys.CALM_MIST_DEFAULT_MIGRATED] = true
+            } else if (prefs[Keys.CALM_MIST_DEFAULT_MIGRATED] != true) {
+                val existingBg = prefs[Keys.ANIMATED_BACKGROUND]
+                if (existingBg == null || existingBg == AnimatedBackgroundStyle.FLOATING_CONTROLLERS.name) {
+                    prefs[Keys.ANIMATED_BACKGROUND] = AnimatedBackgroundStyle.OBSIDIAN_MIST.name
+                }
+                prefs[Keys.CALM_MIST_DEFAULT_MIGRATED] = true
+            }
+        }
+    }
+
+    suspend fun setShizukuEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.SHIZUKU_ENABLED] = enabled }
+    }
+
+    suspend fun setShizukuCloseOnGameSwitch(enabled: Boolean) {
+        dataStore.edit { it[Keys.SHIZUKU_CLOSE_ON_GAME_SWITCH] = enabled }
+    }
+
+    suspend fun setShizukuCloseOnLauncherReturn(enabled: Boolean) {
+        dataStore.edit { it[Keys.SHIZUKU_CLOSE_ON_LAUNCHER_RETURN] = enabled }
+    }
+
+    suspend fun setShizukuLiveProcessCheck(enabled: Boolean) {
+        dataStore.edit { it[Keys.SHIZUKU_LIVE_PROCESS_CHECK] = enabled }
+    }
+
+    suspend fun setShizukuHeavy3dRamClear(enabled: Boolean) {
+        dataStore.edit { it[Keys.SHIZUKU_HEAVY_3D_RAM_CLEAR] = enabled }
+    }
+
+    suspend fun setShizukuDualScreenForceLaunch(enabled: Boolean) {
+        dataStore.edit { it[Keys.SHIZUKU_DUAL_SCREEN_FORCE_LAUNCH] = enabled }
+    }
+
+    suspend fun setShizukuGameModePerformance(enabled: Boolean) {
+        dataStore.edit { it[Keys.SHIZUKU_GAME_MODE_PERFORMANCE] = enabled }
+    }
+
+    suspend fun setShizukuSilentSelfUpdate(enabled: Boolean) {
+        dataStore.edit { it[Keys.SHIZUKU_SILENT_SELF_UPDATE] = enabled }
+    }
+
+    suspend fun setShizukuDirectWifiToggle(enabled: Boolean) {
+        dataStore.edit { it[Keys.SHIZUKU_DIRECT_WIFI_TOGGLE] = enabled }
+    }
+
+    suspend fun setShizukuWasEverAuthorized(authorized: Boolean) {
+        dataStore.edit { it[Keys.SHIZUKU_WAS_EVER_AUTHORIZED] = authorized }
+    }
+
+    suspend fun toggleShizukuExcludedPackage(packageName: String): Boolean {
+        val clean = packageName.trim().lowercase()
+        if (clean.isEmpty()) return false
+        var nowExcluded = false
+        dataStore.edit { prefs ->
+            val currentRaw = prefs[Keys.SHIZUKU_EXCLUDED_PACKAGES_JSON] ?: "[]"
+            val existing = runCatching { SimpleJson.parse(currentRaw) as? List<*> }.getOrNull()
+                ?.mapNotNull { it?.toString()?.trim()?.lowercase()?.takeIf(String::isNotBlank) }
+                ?.toMutableSet() ?: LinkedHashSet()
+            if (clean in existing) {
+                existing.remove(clean)
+                nowExcluded = false
+            } else {
+                existing.add(clean)
+                nowExcluded = true
+            }
+            prefs[Keys.SHIZUKU_EXCLUDED_PACKAGES_JSON] = SimpleJson.stringify(existing.toList(), pretty = false)
+        }
+        return nowExcluded
+    }
+
+    suspend fun setDeveloperSpikeProfilerEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.DEV_SPIKE_PROFILER] = enabled }
+    }
+
+    suspend fun setDeveloperTraceInputEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.DEV_TRACE_INPUT] = enabled }
+    }
+
+    suspend fun setDeveloperTraceLaunchEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.DEV_TRACE_LAUNCH] = enabled }
+    }
+
+    suspend fun setDeveloperTraceNetworkMediaEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.DEV_TRACE_NETWORK_MEDIA] = enabled }
+    }
+
+    suspend fun setDeveloperTraceDualScreenEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.DEV_TRACE_DUAL_SCREEN] = enabled }
+    }
+
+    suspend fun setDeveloperTraceVideoEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.DEV_TRACE_VIDEO] = enabled }
+    }
+
+    suspend fun setDeveloperOverlayHudEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.DEV_OVERLAY_HUD] = enabled }
+    }
+
+    suspend fun setDeveloperOverlayInputFocusEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.DEV_OVERLAY_INPUT_FOCUS] = enabled }
+    }
+
+    suspend fun setDeveloperOverlayArtworkInfoEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.DEV_OVERLAY_ARTWORK_INFO] = enabled }
+    }
+
+    suspend fun setDeveloperOverlayDisplayFocusEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.DEV_OVERLAY_DISPLAY_FOCUS] = enabled }
+    }
+
+    suspend fun setTopBarDwellMs(dwellMs: Long) {
+        dataStore.edit { it[Keys.TOP_BAR_DWELL_MS] = TopPageVisorLogic.sanitizeDwellMs(dwellMs) }
+    }
+
+    suspend fun setShortcutL3Action(action: ShortcutSlotAction) {
+        dataStore.edit { it[Keys.SHORTCUT_L3_ACTION] = action.name }
+    }
+
+    suspend fun setShortcutR3Action(action: ShortcutSlotAction) {
+        dataStore.edit { it[Keys.SHORTCUT_R3_ACTION] = action.name }
+    }
+
+    suspend fun setOptimizationProfileMode(mode: OptimizationProfileMode) {
+        dataStore.edit { it[Keys.OPTIMIZATION_PROFILE_MODE] = mode.name }
+    }
+
+    suspend fun setWallpaperPerformanceMode(mode: WallpaperPerformanceMode) {
+        dataStore.edit { it[Keys.WALLPAPER_PERFORMANCE_MODE] = mode.name }
+    }
+
+    suspend fun setRefreshRateLockMode(mode: RefreshRateLockMode) {
+        dataStore.edit { it[Keys.REFRESH_RATE_LOCK_MODE] = mode.name }
+    }
+
+    suspend fun setSeamlessAutoCloseEmulatorsOnSwitch(enabled: Boolean) {
+        dataStore.edit { it[Keys.SEAMLESS_AUTO_CLOSE_EMULATORS] = enabled }
+    }
+
+    suspend fun markOptimizationPatchApplied(patchVersion: Int) {
+        dataStore.edit { it[Keys.LAST_APPLIED_OPT_PATCH_VERSION] = patchVersion }
+    }
+}

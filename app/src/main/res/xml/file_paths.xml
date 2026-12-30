@@ -4,8 +4,8 @@
         name="apk_updates"
         path="updates/" />
     <external-path
-        name="console_frontend_root"
-        path="ConsoleFrontEnd/" />
+        name="arcds_root"
+        path="ArcDS/" />
     <external-path
         name="external_storage_root"
         path="." />

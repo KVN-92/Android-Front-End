@@ -67,7 +67,7 @@ jobs:
           fi
           VERSION_NAME="${TAG_NAME#v}"
           VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))
-          APK_NAME="ConsoleFrontEnd-${TAG_NAME}.apk"
+          APK_NAME="ArcDS-${TAG_NAME}.apk"
 
           echo "tag_name=${TAG_NAME}" >> "$GITHUB_OUTPUT"
           echo "prev_tag=${PREV_TAG}" >> "$GITHUB_OUTPUT"
@@ -189,7 +189,7 @@ jobs:
 
           - **Version:** \`${VERSION_NAME}\`
           - **Version Code:** \`${VERSION_CODE}\`
-          - **Package ID:** \`com.kvn92.androidfrontend\`
+          - **Package ID:** \`com.kvn92.arcds\`
           - **SHA-256:** \`${SHA256}\`
           EOF
 

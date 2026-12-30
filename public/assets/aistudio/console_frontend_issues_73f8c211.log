@@ -1,0 +1,936 @@
+# ArcDS Diagnostics
+- logDir=`/ConsoleFrontEnd/logs`
+- entryCount=250 crashCount=0
+
+
+### [WARN] Spike:Power — P95_FRAME_SPIKE p95Ms=35.4 budgetMs=16.7
+- time=2026-12-29 20:13:08 epochMs=1798593188961
+- app=v0.1.0-alpha.56 (build 159)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=LIBRARY | focus=Sega Genesis / Mega Drive
+bucket=power health=ELEVATED context=hub=LIBRARY | focus=Sega Genesis / Mega Drive
+trigger=P95_FRAME_SPIKE p95Ms=35.4 budgetMs=16.7
+violations:
+  - P95_FRAME_SPIKE p95Ms=35.4 budgetMs=16.7
+  - POWER_DRAW_ELEVATED powerW=4.10W currentMa=1070mA
+mem: pss=337.1MB java=42.7/512.0MB(8%) native=175.2MB gfx=92.2MB coil=20.4/112.6MB availSys=9467.4MB
+cpu: corePct=59% totalPct=7% cores=8 threads=48
+gpu: hz=60 frames=855 avg=13.1ms p95=35.4ms max=64.3ms jank=0.8% stages[in=0.0 anim=0.8 lay=0.2 drw=0.3 sync=0.3 cmd=4.3 swp=0.8 gpu=5.5]
+worstFrame: dominant=LAYOUT_MEASURE_DURATION total=64.3ms deadline=27.7ms [input=0.0 anim=10.1 layout=39.3 draw=0.1 sync=0.1 cmd=0.5 swap=0.3 gpu=7.6]
+pwr: watts=4.10W currentMa=1070mA voltageMv=3826mV tempC=26.0C level=51% drain=0.0%/hr charging=false thermal=THERMAL_STATUS_NONE(0)
+
+breadcrumbs(count=12, oldest->newest):
+  [19:45:56.607] STRESS_PHASE: 7/10 DUAL_SCREEN_COMPANION
+  [19:46:04.657] STRESS_PHASE: 8/10 DATABASE_QUERY_BURST
+  [19:46:12.535] STRESS_PHASE: 9/10 COIL_AND_MEMORY_TRIM
+  [19:46:20.585] STRESS_PHASE: 10/10 FINAL_GC_AND_LEAK_CHECK
+  [19:46:24.649] STRESS_TEST: END_RESTORED_STATE
+  [19:47:00.945] INPUT: key=MOVE_UP action=HARDWARE_AXIS latency=1.4ms hub=SETTINGS
+  [19:47:01.295] INPUT: key=MOVE_DOWN action=HARDWARE_AXIS latency=1.0ms hub=SETTINGS
+  [19:47:01.581] INPUT: key=BUTTON_A action=KEY_DOWN(CONFIRM) latency=1.2ms hub=SETTINGS
+  [19:47:01.950] INPUT: key=MOVE_DOWN action=HARDWARE_AXIS latency=1.4ms hub=SETTINGS
+  [19:47:02.844] INPUT: key=BUTTON_A action=KEY_DOWN(CONFIRM) latency=1.6ms hub=SETTINGS
+  [19:47:03.315] INPUT: key=MOVE_DOWN action=HARDWARE_AXIS latency=1.3ms hub=SETTINGS
+  [19:47:03.661] INPUT: key=BUTTON_A action=KEY_DOWN(CONFIRM) latency=1.2ms hub=SETTINGS
+
+# ArcDS Performance Report
+- logDir=`/ConsoleFrontEnd/logs`
+- health=Elevated (ELEVATED) alerts=55 profilerActive=false pausedForGameplay=false
+- sampleTime=20:13:08 context=hub=LIBRARY | focus=Sega Genesis / Mega Drive
+
+## Active Warnings
+- P95_FRAME_SPIKE p95Ms=35.4 budgetMs=16.7
+- POWER_DRAW_ELEVATED powerW=4.10W currentMa=1070mA
+
+## Memory & RAM
+- totalPssMb=337.1 peakPssMb=483.9
+- javaHeapMb=42.7/512.0 (8%, peak=26%)
+- nativeHeapMb=175.2
+- summary.graphicsMb=92.2 peakGraphicsMb=127.3
+- coilMemCacheMb=20.4/112.6
+- sysAvailRamMb=9467.4/15255.1 lowMemory=false
+- leakWatchdog=LEAK_SLOPE metric=javaHeapUsedMb windows=5 start=43.9MB end=105.2MB delta=+61.3MB slope=+15.3MB/win
+
+## CPU & Threads
+- cpuCorePct=59% cpuTotalPct=7% cores=8 peakCorePct=167%
+- activeThreads=48
+
+## GPU & FrameMetrics Pipeline
+- refreshHz=60 budgetMs=16.7 frames=855/47839
+- frameMs avg=13.1 p95=35.4 max=64.3 worstSession=1528.5
+- stagesAvgMs input=0.0 anim=0.8 layout=0.2 draw=0.3 sync=0.3 cmd=4.3 swap=0.8 gpu=5.5
+- worstFrame=dominant=LAYOUT_MEASURE_DURATION total=64.3ms deadline=27.7ms [input=0.0 anim=10.1 layout=39.3 draw=0.1 sync=0.1 cmd=0.5 swap=0.3 gpu=7.6]
+- jankPct=0.8% (7/855, worst=100.0%, totalJanky=532) estFps=56.9
+
+## Power & Thermal
+- powerW=4.10W peakW=6.66W currentMa=1070mA voltageMv=3826mV charging=false
+- batteryLevelPct=51% drainRatePctPerHr=0.0%/hr tempC=26.0C peakTempC=26.0C
+- thermalStatus=THERMAL_STATUS_NONE worstThermal=THERMAL_STATUS_NONE
+
+## Recent Samples (newest first)
+- `20:13:08` [ELEVATED] pss=337.1M heap=8% gfx=92.2M cpu=59% frame=13.1/35.4ms jank=1% pwr=4.10W temp=26.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=Sega Genesis / Mega Drive
+- `20:12:53` [HIGH] pss=386.0M heap=12% gfx=76.3M cpu=124% frame=21.3/40.4ms jank=2% pwr=2.62W temp=26.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=Favourites
+- `19:57:13` [OPTIMAL] pss=386.0M heap=20% gfx=76.3M cpu=62% frame=15.6/19.0ms jank=0% pwr=2.23W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:56:58` [OPTIMAL] pss=367.2M heap=19% gfx=76.7M cpu=62% frame=15.6/19.1ms jank=0% pwr=2.24W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:56:43` [OPTIMAL] pss=367.2M heap=17% gfx=76.7M cpu=63% frame=15.8/18.8ms jank=0% pwr=2.05W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:56:28` [OPTIMAL] pss=348.2M heap=15% gfx=77.0M cpu=62% frame=15.4/19.4ms jank=0% pwr=2.06W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:56:13` [OPTIMAL] pss=348.2M heap=14% gfx=77.0M cpu=62% frame=23.0/17.7ms jank=1% pwr=2.16W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:55:58` [ELEVATED] pss=322.8M heap=11% gfx=76.8M cpu=62% frame=29.1/31.3ms jank=0% pwr=2.04W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:55:43` [ELEVATED] pss=322.8M heap=10% gfx=76.8M cpu=61% frame=29.0/31.3ms jank=0% pwr=2.03W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:55:28` [OPTIMAL] pss=404.0M heap=8% gfx=76.6M cpu=62% frame=15.9/30.0ms jank=1% pwr=2.79W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:55:13` [OPTIMAL] pss=404.0M heap=23% gfx=76.6M cpu=62% frame=15.7/19.3ms jank=0% pwr=2.06W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:54:58` [OPTIMAL] pss=384.6M heap=22% gfx=76.6M cpu=62% frame=15.5/18.8ms jank=0% pwr=1.99W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:54:43` [OPTIMAL] pss=384.6M heap=20% gfx=76.6M cpu=63% frame=15.7/19.6ms jank=0% pwr=2.03W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:54:28` [OPTIMAL] pss=367.0M heap=19% gfx=77.1M cpu=62% frame=15.5/19.3ms jank=0% pwr=2.47W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:54:13` [OPTIMAL] pss=367.0M heap=17% gfx=77.1M cpu=62% frame=15.5/18.1ms jank=1% pwr=2.05W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+```
+
+### [ERROR] Spike:RAM — CPU_ELEVATED corePct=124% totalPct=16% threads=48
+- time=2026-12-29 20:12:53 epochMs=1798593173915
+- app=v0.1.0-alpha.56 (build 159)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=LIBRARY | focus=Favourites
+bucket=ram health=HIGH context=hub=LIBRARY | focus=Favourites
+trigger=CPU_ELEVATED corePct=124% totalPct=16% threads=48
+violations:
+  - CPU_ELEVATED corePct=124% totalPct=16% threads=48
+  - P95_FRAME_SPIKE p95Ms=40.4 budgetMs=16.7
+  - FROZEN_FRAME maxMs=362.6 dominant=COMMAND_ISSUE_DURATION total=362.6ms deadline=183.3ms [input=0.0 anim=0.2 layout=0.0 draw=0.1 sync=0.1 cmd=215.2 swap=0.4 gpu=3.0]
+mem: pss=386.0MB java=59.4/512.0MB(12%) native=179.9MB gfx=76.3MB coil=20.4/112.6MB availSys=9426.1MB
+cpu: corePct=124% totalPct=16% cores=8 threads=48
+gpu: hz=60 frames=856 avg=21.3ms p95=40.4ms max=362.6ms jank=1.9% stages[in=0.0 anim=1.4 lay=0.7 drw=0.6 sync=0.2 cmd=7.1 swp=0.7 gpu=6.5]
+worstFrame: dominant=COMMAND_ISSUE_DURATION total=362.6ms deadline=183.3ms [input=0.0 anim=0.2 layout=0.0 draw=0.1 sync=0.1 cmd=215.2 swap=0.4 gpu=3.0]
+pwr: watts=2.62W currentMa=684mA voltageMv=3826mV tempC=26.0C level=51% drain=0.0%/hr charging=false thermal=THERMAL_STATUS_NONE(0)
+
+breadcrumbs(count=12, oldest->newest):
+  [19:45:56.607] STRESS_PHASE: 7/10 DUAL_SCREEN_COMPANION
+  [19:46:04.657] STRESS_PHASE: 8/10 DATABASE_QUERY_BURST
+  [19:46:12.535] STRESS_PHASE: 9/10 COIL_AND_MEMORY_TRIM
+  [19:46:20.585] STRESS_PHASE: 10/10 FINAL_GC_AND_LEAK_CHECK
+  [19:46:24.649] STRESS_TEST: END_RESTORED_STATE
+  [19:47:00.945] INPUT: key=MOVE_UP action=HARDWARE_AXIS latency=1.4ms hub=SETTINGS
+  [19:47:01.295] INPUT: key=MOVE_DOWN action=HARDWARE_AXIS latency=1.0ms hub=SETTINGS
+  [19:47:01.581] INPUT: key=BUTTON_A action=KEY_DOWN(CONFIRM) latency=1.2ms hub=SETTINGS
+  [19:47:01.950] INPUT: key=MOVE_DOWN action=HARDWARE_AXIS latency=1.4ms hub=SETTINGS
+  [19:47:02.844] INPUT: key=BUTTON_A action=KEY_DOWN(CONFIRM) latency=1.6ms hub=SETTINGS
+  [19:47:03.315] INPUT: key=MOVE_DOWN action=HARDWARE_AXIS latency=1.3ms hub=SETTINGS
+  [19:47:03.661] INPUT: key=BUTTON_A action=KEY_DOWN(CONFIRM) latency=1.2ms hub=SETTINGS
+
+# ArcDS Performance Report
+- logDir=`/ConsoleFrontEnd/logs`
+- health=High Usage (HIGH) alerts=54 profilerActive=false pausedForGameplay=false
+- sampleTime=20:12:53 context=hub=LIBRARY | focus=Favourites
+
+## Active Warnings
+- CPU_ELEVATED corePct=124% totalPct=16% threads=48
+- P95_FRAME_SPIKE p95Ms=40.4 budgetMs=16.7
+- FROZEN_FRAME maxMs=362.6 dominant=COMMAND_ISSUE_DURATION total=362.6ms deadline=183.3ms [input=0.0 anim=0.2 layout=0.0 draw=0.1 sync=0.1 cmd=215.2 swap=0.4 gpu=3.0]
+
+## Memory & RAM
+- totalPssMb=386.0 peakPssMb=483.9
+- javaHeapMb=59.4/512.0 (12%, peak=26%)
+- nativeHeapMb=179.9
+- summary.graphicsMb=76.3 peakGraphicsMb=127.3
+- coilMemCacheMb=20.4/112.6
+- sysAvailRamMb=9426.1/15255.1 lowMemory=false
+- leakWatchdog=LEAK_SLOPE metric=javaHeapUsedMb windows=5 start=43.9MB end=105.2MB delta=+61.3MB slope=+15.3MB/win
+
+## CPU & Threads
+- cpuCorePct=124% cpuTotalPct=16% cores=8 peakCorePct=167%
+- activeThreads=48
+
+## GPU & FrameMetrics Pipeline
+- refreshHz=60 budgetMs=16.7 frames=856/46984
+- frameMs avg=21.3 p95=40.4 max=362.6 worstSession=1528.5
+- stagesAvgMs input=0.0 anim=1.4 layout=0.7 draw=0.6 sync=0.2 cmd=7.1 swap=0.7 gpu=6.5
+- worstFrame=dominant=COMMAND_ISSUE_DURATION total=362.6ms deadline=183.3ms [input=0.0 anim=0.2 layout=0.0 draw=0.1 sync=0.1 cmd=215.2 swap=0.4 gpu=3.0]
+- jankPct=1.9% (16/856, worst=100.0%, totalJanky=525) estFps=60.0
+
+## Power & Thermal
+- powerW=2.62W peakW=6.66W currentMa=684mA voltageMv=3826mV charging=false
+- batteryLevelPct=51% drainRatePctPerHr=0.0%/hr tempC=26.0C peakTempC=26.0C
+- thermalStatus=THERMAL_STATUS_NONE worstThermal=THERMAL_STATUS_NONE
+
+## Recent Samples (newest first)
+- `20:12:53` [HIGH] pss=386.0M heap=12% gfx=76.3M cpu=124% frame=21.3/40.4ms jank=2% pwr=2.62W temp=26.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=Favourites
+- `19:57:13` [OPTIMAL] pss=386.0M heap=20% gfx=76.3M cpu=62% frame=15.6/19.0ms jank=0% pwr=2.23W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:56:58` [OPTIMAL] pss=367.2M heap=19% gfx=76.7M cpu=62% frame=15.6/19.1ms jank=0% pwr=2.24W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:56:43` [OPTIMAL] pss=367.2M heap=17% gfx=76.7M cpu=63% frame=15.8/18.8ms jank=0% pwr=2.05W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:56:28` [OPTIMAL] pss=348.2M heap=15% gfx=77.0M cpu=62% frame=15.4/19.4ms jank=0% pwr=2.06W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:56:13` [OPTIMAL] pss=348.2M heap=14% gfx=77.0M cpu=62% frame=23.0/17.7ms jank=1% pwr=2.16W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:55:58` [ELEVATED] pss=322.8M heap=11% gfx=76.8M cpu=62% frame=29.1/31.3ms jank=0% pwr=2.04W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:55:43` [ELEVATED] pss=322.8M heap=10% gfx=76.8M cpu=61% frame=29.0/31.3ms jank=0% pwr=2.03W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:55:28` [OPTIMAL] pss=404.0M heap=8% gfx=76.6M cpu=62% frame=15.9/30.0ms jank=1% pwr=2.79W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:55:13` [OPTIMAL] pss=404.0M heap=23% gfx=76.6M cpu=62% frame=15.7/19.3ms jank=0% pwr=2.06W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:54:58` [OPTIMAL] pss=384.6M heap=22% gfx=76.6M cpu=62% frame=15.5/18.8ms jank=0% pwr=1.99W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:54:43` [OPTIMAL] pss=384.6M heap=20% gfx=76.6M cpu=63% frame=15.7/19.6ms jank=0% pwr=2.03W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:54:28` [OPTIMAL] pss=367.0M heap=19% gfx=77.1M cpu=62% frame=15.5/19.3ms jank=0% pwr=2.47W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:54:13` [OPTIMAL] pss=367.0M heap=17% gfx=77.1M cpu=62% frame=15.5/18.1ms jank=1% pwr=2.05W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:53:58` [OPTIMAL] pss=346.6M heap=15% gfx=76.2M cpu=63% frame=15.6/19.0ms jank=0% pwr=2.07W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+```
+
+### [WARN] Spike:GPU — P95_FRAME_SPIKE p95Ms=31.3 budgetMs=16.7
+- time=2026-12-29 19:55:58 epochMs=1798592158614
+- app=v0.1.0-alpha.56 (build 159)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=LIBRARY | focus=PlayStation 2
+bucket=jank health=ELEVATED context=hub=LIBRARY | focus=PlayStation 2
+trigger=P95_FRAME_SPIKE p95Ms=31.3 budgetMs=16.7
+violations:
+  - P95_FRAME_SPIKE p95Ms=31.3 budgetMs=16.7
+mem: pss=322.8MB java=57.4/512.0MB(11%) native=170.0MB gfx=76.8MB coil=18.6/112.6MB availSys=9267.4MB
+cpu: corePct=62% totalPct=8% cores=8 threads=43
+gpu: hz=60 frames=893 avg=29.1ms p95=31.3ms max=49.3ms jank=0.2% stages[in=0.0 anim=0.4 lay=7.7 drw=0.2 sync=0.2 cmd=12.0 swp=0.9 gpu=5.2]
+worstFrame: dominant=COMMAND_ISSUE_DURATION total=49.3ms deadline=32.6ms [input=0.0 anim=0.4 layout=4.8 draw=0.2 sync=0.1 cmd=36.7 swap=0.8 gpu=5.2]
+pwr: watts=2.04W currentMa=537mA voltageMv=3795mV tempC=25.0C level=51% drain=0.0%/hr charging=false thermal=THERMAL_STATUS_NONE(0)
+
+breadcrumbs(count=12, oldest->newest):
+  [19:45:56.607] STRESS_PHASE: 7/10 DUAL_SCREEN_COMPANION
+  [19:46:04.657] STRESS_PHASE: 8/10 DATABASE_QUERY_BURST
+  [19:46:12.535] STRESS_PHASE: 9/10 COIL_AND_MEMORY_TRIM
+  [19:46:20.585] STRESS_PHASE: 10/10 FINAL_GC_AND_LEAK_CHECK
+  [19:46:24.649] STRESS_TEST: END_RESTORED_STATE
+  [19:47:00.945] INPUT: key=MOVE_UP action=HARDWARE_AXIS latency=1.4ms hub=SETTINGS
+  [19:47:01.295] INPUT: key=MOVE_DOWN action=HARDWARE_AXIS latency=1.0ms hub=SETTINGS
+  [19:47:01.581] INPUT: key=BUTTON_A action=KEY_DOWN(CONFIRM) latency=1.2ms hub=SETTINGS
+  [19:47:01.950] INPUT: key=MOVE_DOWN action=HARDWARE_AXIS latency=1.4ms hub=SETTINGS
+  [19:47:02.844] INPUT: key=BUTTON_A action=KEY_DOWN(CONFIRM) latency=1.6ms hub=SETTINGS
+  [19:47:03.315] INPUT: key=MOVE_DOWN action=HARDWARE_AXIS latency=1.3ms hub=SETTINGS
+  [19:47:03.661] INPUT: key=BUTTON_A action=KEY_DOWN(CONFIRM) latency=1.2ms hub=SETTINGS
+
+# ArcDS Performance Report
+- logDir=`/ConsoleFrontEnd/logs`
+- health=Elevated (ELEVATED) alerts=53 profilerActive=false pausedForGameplay=false
+- sampleTime=19:55:58 context=hub=LIBRARY | focus=PlayStation 2
+
+## Active Warnings
+- P95_FRAME_SPIKE p95Ms=31.3 budgetMs=16.7
+
+## Memory & RAM
+- totalPssMb=322.8 peakPssMb=483.9
+- javaHeapMb=57.4/512.0 (11%, peak=26%)
+- nativeHeapMb=170.0
+- summary.graphicsMb=76.8 peakGraphicsMb=127.3
+- coilMemCacheMb=18.6/112.6
+- sysAvailRamMb=9267.4/15255.1 lowMemory=false
+- leakWatchdog=LEAK_SLOPE metric=javaHeapUsedMb windows=5 start=43.9MB end=105.2MB delta=+61.3MB slope=+15.3MB/win
+
+## CPU & Threads
+- cpuCorePct=62% cpuTotalPct=8% cores=8 peakCorePct=167%
+- activeThreads=43
+
+## GPU & FrameMetrics Pipeline
+- refreshHz=60 budgetMs=16.7 frames=893/41656
+- frameMs avg=29.1 p95=31.3 max=49.3 worstSession=1528.5
+- stagesAvgMs input=0.0 anim=0.4 layout=7.7 draw=0.2 sync=0.2 cmd=12.0 swap=0.9 gpu=5.2
+- worstFrame=dominant=COMMAND_ISSUE_DURATION total=49.3ms deadline=32.6ms [input=0.0 anim=0.4 layout=4.8 draw=0.2 sync=0.1 cmd=36.7 swap=0.8 gpu=5.2]
+- jankPct=0.2% (2/893, worst=100.0%, totalJanky=490) estFps=59.4
+
+## Power & Thermal
+- powerW=2.04W peakW=6.66W currentMa=537mA voltageMv=3795mV charging=false
+- batteryLevelPct=51% drainRatePctPerHr=0.0%/hr tempC=25.0C peakTempC=25.0C
+- thermalStatus=THERMAL_STATUS_NONE worstThermal=THERMAL_STATUS_NONE
+
+## Recent Samples (newest first)
+- `19:55:58` [ELEVATED] pss=322.8M heap=11% gfx=76.8M cpu=62% frame=29.1/31.3ms jank=0% pwr=2.04W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:55:43` [ELEVATED] pss=322.8M heap=10% gfx=76.8M cpu=61% frame=29.0/31.3ms jank=0% pwr=2.03W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:55:28` [OPTIMAL] pss=404.0M heap=8% gfx=76.6M cpu=62% frame=15.9/30.0ms jank=1% pwr=2.79W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:55:13` [OPTIMAL] pss=404.0M heap=23% gfx=76.6M cpu=62% frame=15.7/19.3ms jank=0% pwr=2.06W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:54:58` [OPTIMAL] pss=384.6M heap=22% gfx=76.6M cpu=62% frame=15.5/18.8ms jank=0% pwr=1.99W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:54:43` [OPTIMAL] pss=384.6M heap=20% gfx=76.6M cpu=63% frame=15.7/19.6ms jank=0% pwr=2.03W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:54:28` [OPTIMAL] pss=367.0M heap=19% gfx=77.1M cpu=62% frame=15.5/19.3ms jank=0% pwr=2.47W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:54:13` [OPTIMAL] pss=367.0M heap=17% gfx=77.1M cpu=62% frame=15.5/18.1ms jank=1% pwr=2.05W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:53:58` [OPTIMAL] pss=346.6M heap=15% gfx=76.2M cpu=63% frame=15.6/19.0ms jank=0% pwr=2.07W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:53:43` [OPTIMAL] pss=346.6M heap=14% gfx=76.2M cpu=62% frame=15.7/19.6ms jank=0% pwr=2.47W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:53:28` [OPTIMAL] pss=327.8M heap=12% gfx=76.6M cpu=63% frame=15.7/19.1ms jank=0% pwr=2.16W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:53:13` [OPTIMAL] pss=327.8M heap=11% gfx=76.6M cpu=62% frame=15.5/18.5ms jank=1% pwr=2.14W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:52:58` [OPTIMAL] pss=308.4M heap=9% gfx=76.7M cpu=63% frame=20.7/19.2ms jank=0% pwr=2.23W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:52:43` [OPTIMAL] pss=308.4M heap=7% gfx=76.7M cpu=62% frame=15.5/19.5ms jank=0% pwr=2.51W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:52:28` [OPTIMAL] pss=425.4M heap=26% gfx=81.5M cpu=63% frame=15.8/18.8ms jank=0% pwr=2.16W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+```
+
+### [WARN] Spike:RAM — P95_FRAME_SPIKE p95Ms=31.0 budgetMs=16.7
+- time=2026-12-29 19:51:13 epochMs=1798591873250
+- app=v0.1.0-alpha.56 (build 159)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=LIBRARY | focus=PlayStation 2
+bucket=ram health=ELEVATED context=hub=LIBRARY | focus=PlayStation 2
+trigger=P95_FRAME_SPIKE p95Ms=31.0 budgetMs=16.7
+violations:
+  - P95_FRAME_SPIKE p95Ms=31.0 budgetMs=16.7
+mem: pss=381.3MB java=86.8/512.0MB(17%) native=187.3MB gfx=80.7MB coil=18.6/112.6MB availSys=9274.7MB
+cpu: corePct=61% totalPct=8% cores=8 threads=45
+gpu: hz=60 frames=895 avg=28.9ms p95=31.0ms max=39.2ms jank=0.1% stages[in=0.0 anim=0.4 lay=7.4 drw=0.2 sync=0.2 cmd=12.1 swp=0.9 gpu=5.2]
+worstFrame: dominant=COMMAND_ISSUE_DURATION total=39.2ms deadline=42.7ms [input=0.0 anim=0.4 layout=4.3 draw=0.2 sync=0.1 cmd=27.1 swap=2.1 gpu=5.8]
+pwr: watts=2.53W currentMa=665mA voltageMv=3811mV tempC=25.0C level=52% drain=0.0%/hr charging=false thermal=THERMAL_STATUS_NONE(0)
+
+breadcrumbs(count=12, oldest->newest):
+  [19:45:56.607] STRESS_PHASE: 7/10 DUAL_SCREEN_COMPANION
+  [19:46:04.657] STRESS_PHASE: 8/10 DATABASE_QUERY_BURST
+  [19:46:12.535] STRESS_PHASE: 9/10 COIL_AND_MEMORY_TRIM
+  [19:46:20.585] STRESS_PHASE: 10/10 FINAL_GC_AND_LEAK_CHECK
+  [19:46:24.649] STRESS_TEST: END_RESTORED_STATE
+  [19:47:00.945] INPUT: key=MOVE_UP action=HARDWARE_AXIS latency=1.4ms hub=SETTINGS
+  [19:47:01.295] INPUT: key=MOVE_DOWN action=HARDWARE_AXIS latency=1.0ms hub=SETTINGS
+  [19:47:01.581] INPUT: key=BUTTON_A action=KEY_DOWN(CONFIRM) latency=1.2ms hub=SETTINGS
+  [19:47:01.950] INPUT: key=MOVE_DOWN action=HARDWARE_AXIS latency=1.4ms hub=SETTINGS
+  [19:47:02.844] INPUT: key=BUTTON_A action=KEY_DOWN(CONFIRM) latency=1.6ms hub=SETTINGS
+  [19:47:03.315] INPUT: key=MOVE_DOWN action=HARDWARE_AXIS latency=1.3ms hub=SETTINGS
+  [19:47:03.661] INPUT: key=BUTTON_A action=KEY_DOWN(CONFIRM) latency=1.2ms hub=SETTINGS
+
+# ArcDS Performance Report
+- logDir=`/ConsoleFrontEnd/logs`
+- health=Elevated (ELEVATED) alerts=52 profilerActive=false pausedForGameplay=false
+- sampleTime=19:51:13 context=hub=LIBRARY | focus=PlayStation 2
+
+## Active Warnings
+- P95_FRAME_SPIKE p95Ms=31.0 budgetMs=16.7
+
+## Memory & RAM
+- totalPssMb=381.3 peakPssMb=483.9
+- javaHeapMb=86.8/512.0 (17%, peak=26%)
+- nativeHeapMb=187.3
+- summary.graphicsMb=80.7 peakGraphicsMb=127.3
+- coilMemCacheMb=18.6/112.6
+- sysAvailRamMb=9274.7/15255.1 lowMemory=false
+- leakWatchdog=LEAK_SLOPE metric=javaHeapUsedMb windows=5 start=43.9MB end=105.2MB delta=+61.3MB slope=+15.3MB/win
+
+## CPU & Threads
+- cpuCorePct=61% cpuTotalPct=8% cores=8 peakCorePct=167%
+- activeThreads=45
+
+## GPU & FrameMetrics Pipeline
+- refreshHz=60 budgetMs=16.7 frames=895/24672
+- frameMs avg=28.9 p95=31.0 max=39.2 worstSession=1528.5
+- stagesAvgMs input=0.0 anim=0.4 layout=7.4 draw=0.2 sync=0.2 cmd=12.1 swap=0.9 gpu=5.2
+- worstFrame=dominant=COMMAND_ISSUE_DURATION total=39.2ms deadline=42.7ms [input=0.0 anim=0.4 layout=4.3 draw=0.2 sync=0.1 cmd=27.1 swap=2.1 gpu=5.8]
+- jankPct=0.1% (1/895, worst=100.0%, totalJanky=424) estFps=59.6
+
+## Power & Thermal
+- powerW=2.53W peakW=6.66W currentMa=665mA voltageMv=3811mV charging=false
+- batteryLevelPct=52% drainRatePctPerHr=0.0%/hr tempC=25.0C peakTempC=25.0C
+- thermalStatus=THERMAL_STATUS_NONE worstThermal=THERMAL_STATUS_NONE
+
+## Recent Samples (newest first)
+- `19:51:13` [ELEVATED] pss=381.3M heap=17% gfx=80.7M cpu=61% frame=28.9/31.0ms jank=0% pwr=2.53W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:50:58` [ELEVATED] pss=357.4M heap=15% gfx=80.9M cpu=62% frame=29.0/31.2ms jank=0% pwr=2.60W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:50:43` [ELEVATED] pss=357.4M heap=13% gfx=80.9M cpu=58% frame=28.7/30.7ms jank=0% pwr=2.33W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:50:28` [ELEVATED] pss=425.0M heap=11% gfx=81.3M cpu=61% frame=28.9/31.4ms jank=0% pwr=2.07W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:50:13` [ELEVATED] pss=425.0M heap=25% gfx=81.3M cpu=61% frame=29.0/31.0ms jank=0% pwr=2.50W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:49:58` [ELEVATED] pss=398.7M heap=23% gfx=80.8M cpu=63% frame=29.0/30.9ms jank=0% pwr=2.04W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:49:43` [ELEVATED] pss=398.7M heap=21% gfx=80.8M cpu=61% frame=28.9/31.5ms jank=0% pwr=2.31W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:49:28` [ELEVATED] pss=373.4M heap=18% gfx=80.6M cpu=63% frame=29.1/31.5ms jank=0% pwr=2.12W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:49:13` [ELEVATED] pss=373.4M heap=16% gfx=80.6M cpu=61% frame=29.0/30.9ms jank=0% pwr=1.98W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:48:58` [ELEVATED] pss=349.6M heap=14% gfx=81.1M cpu=61% frame=29.0/31.1ms jank=0% pwr=2.10W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:48:42` [ELEVATED] pss=349.6M heap=12% gfx=81.1M cpu=61% frame=22.4/32.1ms jank=0% pwr=2.23W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:48:27` [OPTIMAL] pss=403.2M heap=24% gfx=81.4M cpu=63% frame=15.6/19.1ms jank=0% pwr=2.14W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:48:12` [OPTIMAL] pss=403.2M heap=22% gfx=81.4M cpu=62% frame=15.5/18.9ms jank=1% pwr=2.11W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:47:57` [OPTIMAL] pss=412.7M heap=21% gfx=91.5M cpu=80% frame=17.2/19.1ms jank=1% pwr=1.98W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:47:42` [ELEVATED] pss=412.7M heap=20% gfx=91.5M cpu=77% frame=16.5/31.3ms jank=1% pwr=3.21W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=Super Nintendo
+```
+
+### [WARN] Spike:GPU — P95_FRAME_SPIKE p95Ms=30.7 budgetMs=16.7
+- time=2026-12-29 19:50:43 epochMs=1798591843204
+- app=v0.1.0-alpha.56 (build 159)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=LIBRARY | focus=PlayStation 2
+bucket=jank health=ELEVATED context=hub=LIBRARY | focus=PlayStation 2
+trigger=P95_FRAME_SPIKE p95Ms=30.7 budgetMs=16.7
+violations:
+  - P95_FRAME_SPIKE p95Ms=30.7 budgetMs=16.7
+mem: pss=357.4MB java=65.0/512.0MB(13%) native=184.3MB gfx=80.9MB coil=18.6/112.6MB availSys=9305.0MB
+cpu: corePct=58% totalPct=7% cores=8 threads=45
+gpu: hz=60 frames=895 avg=28.7ms p95=30.7ms max=48.5ms jank=0.2% stages[in=0.0 anim=0.5 lay=7.1 drw=0.2 sync=0.2 cmd=12.3 swp=0.9 gpu=5.2]
+worstFrame: dominant=COMMAND_ISSUE_DURATION total=48.5ms deadline=31.0ms [input=0.0 anim=0.3 layout=7.2 draw=0.2 sync=0.2 cmd=32.5 swap=0.8 gpu=5.2]
+pwr: watts=2.33W currentMa=611mA voltageMv=3811mV tempC=25.0C level=52% drain=0.0%/hr charging=false thermal=THERMAL_STATUS_NONE(0)
+
+breadcrumbs(count=12, oldest->newest):
+  [19:45:56.607] STRESS_PHASE: 7/10 DUAL_SCREEN_COMPANION
+  [19:46:04.657] STRESS_PHASE: 8/10 DATABASE_QUERY_BURST
+  [19:46:12.535] STRESS_PHASE: 9/10 COIL_AND_MEMORY_TRIM
+  [19:46:20.585] STRESS_PHASE: 10/10 FINAL_GC_AND_LEAK_CHECK
+  [19:46:24.649] STRESS_TEST: END_RESTORED_STATE
+  [19:47:00.945] INPUT: key=MOVE_UP action=HARDWARE_AXIS latency=1.4ms hub=SETTINGS
+  [19:47:01.295] INPUT: key=MOVE_DOWN action=HARDWARE_AXIS latency=1.0ms hub=SETTINGS
+  [19:47:01.581] INPUT: key=BUTTON_A action=KEY_DOWN(CONFIRM) latency=1.2ms hub=SETTINGS
+  [19:47:01.950] INPUT: key=MOVE_DOWN action=HARDWARE_AXIS latency=1.4ms hub=SETTINGS
+  [19:47:02.844] INPUT: key=BUTTON_A action=KEY_DOWN(CONFIRM) latency=1.6ms hub=SETTINGS
+  [19:47:03.315] INPUT: key=MOVE_DOWN action=HARDWARE_AXIS latency=1.3ms hub=SETTINGS
+  [19:47:03.661] INPUT: key=BUTTON_A action=KEY_DOWN(CONFIRM) latency=1.2ms hub=SETTINGS
+
+# ArcDS Performance Report
+- logDir=`/ConsoleFrontEnd/logs`
+- health=Elevated (ELEVATED) alerts=51 profilerActive=false pausedForGameplay=false
+- sampleTime=19:50:43 context=hub=LIBRARY | focus=PlayStation 2
+
+## Active Warnings
+- P95_FRAME_SPIKE p95Ms=30.7 budgetMs=16.7
+
+## Memory & RAM
+- totalPssMb=357.4 peakPssMb=483.9
+- javaHeapMb=65.0/512.0 (13%, peak=26%)
+- nativeHeapMb=184.3
+- summary.graphicsMb=80.9 peakGraphicsMb=127.3
+- coilMemCacheMb=18.6/112.6
+- sysAvailRamMb=9305.0/15255.1 lowMemory=false
+- leakWatchdog=LEAK_SLOPE metric=javaHeapUsedMb windows=5 start=43.9MB end=105.2MB delta=+61.3MB slope=+15.3MB/win
+
+## CPU & Threads
+- cpuCorePct=58% cpuTotalPct=7% cores=8 peakCorePct=167%
+- activeThreads=45
+
+## GPU & FrameMetrics Pipeline
+- refreshHz=60 budgetMs=16.7 frames=895/22883
+- frameMs avg=28.7 p95=30.7 max=48.5 worstSession=1528.5
+- stagesAvgMs input=0.0 anim=0.5 layout=7.1 draw=0.2 sync=0.2 cmd=12.3 swap=0.9 gpu=5.2
+- worstFrame=dominant=COMMAND_ISSUE_DURATION total=48.5ms deadline=31.0ms [input=0.0 anim=0.3 layout=7.2 draw=0.2 sync=0.2 cmd=32.5 swap=0.8 gpu=5.2]
+- jankPct=0.2% (2/895, worst=100.0%, totalJanky=423) estFps=59.6
+
+## Power & Thermal
+- powerW=2.33W peakW=6.66W currentMa=611mA voltageMv=3811mV charging=false
+- batteryLevelPct=52% drainRatePctPerHr=0.0%/hr tempC=25.0C peakTempC=25.0C
+- thermalStatus=THERMAL_STATUS_NONE worstThermal=THERMAL_STATUS_NONE
+
+## Recent Samples (newest first)
+- `19:50:43` [ELEVATED] pss=357.4M heap=13% gfx=80.9M cpu=58% frame=28.7/30.7ms jank=0% pwr=2.33W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:50:28` [ELEVATED] pss=425.0M heap=11% gfx=81.3M cpu=61% frame=28.9/31.4ms jank=0% pwr=2.07W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:50:13` [ELEVATED] pss=425.0M heap=25% gfx=81.3M cpu=61% frame=29.0/31.0ms jank=0% pwr=2.50W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:49:58` [ELEVATED] pss=398.7M heap=23% gfx=80.8M cpu=63% frame=29.0/30.9ms jank=0% pwr=2.04W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:49:43` [ELEVATED] pss=398.7M heap=21% gfx=80.8M cpu=61% frame=28.9/31.5ms jank=0% pwr=2.31W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:49:28` [ELEVATED] pss=373.4M heap=18% gfx=80.6M cpu=63% frame=29.1/31.5ms jank=0% pwr=2.12W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:49:13` [ELEVATED] pss=373.4M heap=16% gfx=80.6M cpu=61% frame=29.0/30.9ms jank=0% pwr=1.98W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:48:58` [ELEVATED] pss=349.6M heap=14% gfx=81.1M cpu=61% frame=29.0/31.1ms jank=0% pwr=2.10W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:48:42` [ELEVATED] pss=349.6M heap=12% gfx=81.1M cpu=61% frame=22.4/32.1ms jank=0% pwr=2.23W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:48:27` [OPTIMAL] pss=403.2M heap=24% gfx=81.4M cpu=63% frame=15.6/19.1ms jank=0% pwr=2.14W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:48:12` [OPTIMAL] pss=403.2M heap=22% gfx=81.4M cpu=62% frame=15.5/18.9ms jank=1% pwr=2.11W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:47:57` [OPTIMAL] pss=412.7M heap=21% gfx=91.5M cpu=80% frame=17.2/19.1ms jank=1% pwr=1.98W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:47:42` [ELEVATED] pss=412.7M heap=20% gfx=91.5M cpu=77% frame=16.5/31.3ms jank=1% pwr=3.21W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=Super Nintendo
+- `19:47:27` [OPTIMAL] pss=317.4M heap=12% gfx=68.3M cpu=61% frame=15.7/17.0ms jank=2% pwr=2.46W temp=25.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Console Theme Pack
+- `19:47:12` [ELEVATED] pss=317.4M heap=11% gfx=68.3M cpu=118% frame=14.9/22.3ms jank=4% pwr=2.09W temp=25.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Force Memory Cleanup & Leak Check
+```
+
+### [WARN] Spike:RAM — P95_FRAME_SPIKE p95Ms=31.0 budgetMs=16.7
+- time=2026-12-29 19:50:13 epochMs=1798591813161
+- app=v0.1.0-alpha.56 (build 159)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=LIBRARY | focus=PlayStation 2
+bucket=ram health=ELEVATED context=hub=LIBRARY | focus=PlayStation 2
+trigger=P95_FRAME_SPIKE p95Ms=31.0 budgetMs=16.7
+violations:
+  - P95_FRAME_SPIKE p95Ms=31.0 budgetMs=16.7
+mem: pss=425.0MB java=127.3/512.0MB(25%) native=191.1MB gfx=81.3MB coil=18.6/112.6MB availSys=9239.0MB
+cpu: corePct=61% totalPct=8% cores=8 threads=45
+gpu: hz=60 frames=895 avg=29.0ms p95=31.0ms max=36.8ms jank=0.2% stages[in=0.0 anim=0.5 lay=7.5 drw=0.2 sync=0.2 cmd=12.1 swp=0.9 gpu=5.2]
+worstFrame: dominant=LAYOUT_MEASURE_DURATION total=36.8ms deadline=39.7ms [input=0.0 anim=0.4 layout=6.8 draw=0.2 sync=0.3 cmd=3.6 swap=1.6 gpu=6.3]
+pwr: watts=2.50W currentMa=656mA voltageMv=3811mV tempC=25.0C level=52% drain=0.0%/hr charging=false thermal=THERMAL_STATUS_NONE(0)
+
+breadcrumbs(count=12, oldest->newest):
+  [19:45:56.607] STRESS_PHASE: 7/10 DUAL_SCREEN_COMPANION
+  [19:46:04.657] STRESS_PHASE: 8/10 DATABASE_QUERY_BURST
+  [19:46:12.535] STRESS_PHASE: 9/10 COIL_AND_MEMORY_TRIM
+  [19:46:20.585] STRESS_PHASE: 10/10 FINAL_GC_AND_LEAK_CHECK
+  [19:46:24.649] STRESS_TEST: END_RESTORED_STATE
+  [19:47:00.945] INPUT: key=MOVE_UP action=HARDWARE_AXIS latency=1.4ms hub=SETTINGS
+  [19:47:01.295] INPUT: key=MOVE_DOWN action=HARDWARE_AXIS latency=1.0ms hub=SETTINGS
+  [19:47:01.581] INPUT: key=BUTTON_A action=KEY_DOWN(CONFIRM) latency=1.2ms hub=SETTINGS
+  [19:47:01.950] INPUT: key=MOVE_DOWN action=HARDWARE_AXIS latency=1.4ms hub=SETTINGS
+  [19:47:02.844] INPUT: key=BUTTON_A action=KEY_DOWN(CONFIRM) latency=1.6ms hub=SETTINGS
+  [19:47:03.315] INPUT: key=MOVE_DOWN action=HARDWARE_AXIS latency=1.3ms hub=SETTINGS
+  [19:47:03.661] INPUT: key=BUTTON_A action=KEY_DOWN(CONFIRM) latency=1.2ms hub=SETTINGS
+
+# ArcDS Performance Report
+- logDir=`/ConsoleFrontEnd/logs`
+- health=Elevated (ELEVATED) alerts=50 profilerActive=false pausedForGameplay=false
+- sampleTime=19:50:13 context=hub=LIBRARY | focus=PlayStation 2
+
+## Active Warnings
+- P95_FRAME_SPIKE p95Ms=31.0 budgetMs=16.7
+
+## Memory & RAM
+- totalPssMb=425.0 peakPssMb=483.9
+- javaHeapMb=127.3/512.0 (25%, peak=26%)
+- nativeHeapMb=191.1
+- summary.graphicsMb=81.3 peakGraphicsMb=127.3
+- coilMemCacheMb=18.6/112.6
+- sysAvailRamMb=9239.0/15255.1 lowMemory=false
+- leakWatchdog=LEAK_SLOPE metric=javaHeapUsedMb windows=5 start=43.9MB end=105.2MB delta=+61.3MB slope=+15.3MB/win
+
+## CPU & Threads
+- cpuCorePct=61% cpuTotalPct=8% cores=8 peakCorePct=167%
+- activeThreads=45
+
+## GPU & FrameMetrics Pipeline
+- refreshHz=60 budgetMs=16.7 frames=895/21095
+- frameMs avg=29.0 p95=31.0 max=36.8 worstSession=1528.5
+- stagesAvgMs input=0.0 anim=0.5 layout=7.5 draw=0.2 sync=0.2 cmd=12.1 swap=0.9 gpu=5.2
+- worstFrame=dominant=LAYOUT_MEASURE_DURATION total=36.8ms deadline=39.7ms [input=0.0 anim=0.4 layout=6.8 draw=0.2 sync=0.3 cmd=3.6 swap=1.6 gpu=6.3]
+- jankPct=0.2% (2/895, worst=100.0%, totalJanky=418) estFps=59.6
+
+## Power & Thermal
+- powerW=2.50W peakW=6.66W currentMa=656mA voltageMv=3811mV charging=false
+- batteryLevelPct=52% drainRatePctPerHr=0.0%/hr tempC=25.0C peakTempC=25.0C
+- thermalStatus=THERMAL_STATUS_NONE worstThermal=THERMAL_STATUS_NONE
+
+## Recent Samples (newest first)
+- `19:50:13` [ELEVATED] pss=425.0M heap=25% gfx=81.3M cpu=61% frame=29.0/31.0ms jank=0% pwr=2.50W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:49:58` [ELEVATED] pss=398.7M heap=23% gfx=80.8M cpu=63% frame=29.0/30.9ms jank=0% pwr=2.04W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:49:43` [ELEVATED] pss=398.7M heap=21% gfx=80.8M cpu=61% frame=28.9/31.5ms jank=0% pwr=2.31W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:49:28` [ELEVATED] pss=373.4M heap=18% gfx=80.6M cpu=63% frame=29.1/31.5ms jank=0% pwr=2.12W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:49:13` [ELEVATED] pss=373.4M heap=16% gfx=80.6M cpu=61% frame=29.0/30.9ms jank=0% pwr=1.98W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:48:58` [ELEVATED] pss=349.6M heap=14% gfx=81.1M cpu=61% frame=29.0/31.1ms jank=0% pwr=2.10W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:48:42` [ELEVATED] pss=349.6M heap=12% gfx=81.1M cpu=61% frame=22.4/32.1ms jank=0% pwr=2.23W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:48:27` [OPTIMAL] pss=403.2M heap=24% gfx=81.4M cpu=63% frame=15.6/19.1ms jank=0% pwr=2.14W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:48:12` [OPTIMAL] pss=403.2M heap=22% gfx=81.4M cpu=62% frame=15.5/18.9ms jank=1% pwr=2.11W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:47:57` [OPTIMAL] pss=412.7M heap=21% gfx=91.5M cpu=80% frame=17.2/19.1ms jank=1% pwr=1.98W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:47:42` [ELEVATED] pss=412.7M heap=20% gfx=91.5M cpu=77% frame=16.5/31.3ms jank=1% pwr=3.21W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=Super Nintendo
+- `19:47:27` [OPTIMAL] pss=317.4M heap=12% gfx=68.3M cpu=61% frame=15.7/17.0ms jank=2% pwr=2.46W temp=25.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Console Theme Pack
+- `19:47:12` [ELEVATED] pss=317.4M heap=11% gfx=68.3M cpu=118% frame=14.9/22.3ms jank=4% pwr=2.09W temp=25.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Force Memory Cleanup & Leak Check
+- `19:47:01` [OPTIMAL] pss=294.4M heap=19% gfx=70.7M cpu=76% frame=14.7/25.8ms jank=1% pwr=2.67W temp=25.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+- `19:47:00` [ELEVATED] pss=294.4M heap=11% gfx=70.7M cpu=43% frame=18.4/32.3ms jank=13% pwr=2.25W temp=25.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+```
+
+### [WARN] Spike:RAM — P95_FRAME_SPIKE p95Ms=31.5 budgetMs=16.7
+- time=2026-12-29 19:49:43 epochMs=1798591783110
+- app=v0.1.0-alpha.56 (build 159)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=LIBRARY | focus=PlayStation 2
+bucket=ram health=ELEVATED context=hub=LIBRARY | focus=PlayStation 2
+trigger=P95_FRAME_SPIKE p95Ms=31.5 budgetMs=16.7
+violations:
+  - P95_FRAME_SPIKE p95Ms=31.5 budgetMs=16.7
+mem: pss=398.7MB java=105.5/512.0MB(21%) native=186.5MB gfx=80.8MB coil=18.6/112.6MB availSys=9276.4MB
+cpu: corePct=61% totalPct=8% cores=8 threads=45
+gpu: hz=60 frames=895 avg=28.9ms p95=31.5ms max=39.2ms jank=0.1% stages[in=0.0 anim=0.5 lay=7.4 drw=0.2 sync=0.2 cmd=12.2 swp=0.9 gpu=5.2]
+worstFrame: dominant=COMMAND_ISSUE_DURATION total=39.2ms deadline=31.9ms [input=0.0 anim=0.3 layout=6.7 draw=0.1 sync=0.2 cmd=24.6 swap=0.5 gpu=5.1]
+pwr: watts=2.31W currentMa=607mA voltageMv=3811mV tempC=25.0C level=52% drain=0.0%/hr charging=false thermal=THERMAL_STATUS_NONE(0)
+
+breadcrumbs(count=12, oldest->newest):
+  [19:45:56.607] STRESS_PHASE: 7/10 DUAL_SCREEN_COMPANION
+  [19:46:04.657] STRESS_PHASE: 8/10 DATABASE_QUERY_BURST
+  [19:46:12.535] STRESS_PHASE: 9/10 COIL_AND_MEMORY_TRIM
+  [19:46:20.585] STRESS_PHASE: 10/10 FINAL_GC_AND_LEAK_CHECK
+  [19:46:24.649] STRESS_TEST: END_RESTORED_STATE
+  [19:47:00.945] INPUT: key=MOVE_UP action=HARDWARE_AXIS latency=1.4ms hub=SETTINGS
+  [19:47:01.295] INPUT: key=MOVE_DOWN action=HARDWARE_AXIS latency=1.0ms hub=SETTINGS
+  [19:47:01.581] INPUT: key=BUTTON_A action=KEY_DOWN(CONFIRM) latency=1.2ms hub=SETTINGS
+  [19:47:01.950] INPUT: key=MOVE_DOWN action=HARDWARE_AXIS latency=1.4ms hub=SETTINGS
+  [19:47:02.844] INPUT: key=BUTTON_A action=KEY_DOWN(CONFIRM) latency=1.6ms hub=SETTINGS
+  [19:47:03.315] INPUT: key=MOVE_DOWN action=HARDWARE_AXIS latency=1.3ms hub=SETTINGS
+  [19:47:03.661] INPUT: key=BUTTON_A action=KEY_DOWN(CONFIRM) latency=1.2ms hub=SETTINGS
+
+# ArcDS Performance Report
+- logDir=`/ConsoleFrontEnd/logs`
+- health=Elevated (ELEVATED) alerts=49 profilerActive=false pausedForGameplay=false
+- sampleTime=19:49:43 context=hub=LIBRARY | focus=PlayStation 2
+
+## Active Warnings
+- P95_FRAME_SPIKE p95Ms=31.5 budgetMs=16.7
+
+## Memory & RAM
+- totalPssMb=398.7 peakPssMb=483.9
+- javaHeapMb=105.5/512.0 (21%, peak=26%)
+- nativeHeapMb=186.5
+- summary.graphicsMb=80.8 peakGraphicsMb=127.3
+- coilMemCacheMb=18.6/112.6
+- sysAvailRamMb=9276.4/15255.1 lowMemory=false
+- leakWatchdog=LEAK_SLOPE metric=javaHeapUsedMb windows=5 start=43.9MB end=105.2MB delta=+61.3MB slope=+15.3MB/win
+
+## CPU & Threads
+- cpuCorePct=61% cpuTotalPct=8% cores=8 peakCorePct=167%
+- activeThreads=45
+
+## GPU & FrameMetrics Pipeline
+- refreshHz=60 budgetMs=16.7 frames=895/19306
+- frameMs avg=28.9 p95=31.5 max=39.2 worstSession=1528.5
+- stagesAvgMs input=0.0 anim=0.5 layout=7.4 draw=0.2 sync=0.2 cmd=12.2 swap=0.9 gpu=5.2
+- worstFrame=dominant=COMMAND_ISSUE_DURATION total=39.2ms deadline=31.9ms [input=0.0 anim=0.3 layout=6.7 draw=0.1 sync=0.2 cmd=24.6 swap=0.5 gpu=5.1]
+- jankPct=0.1% (1/895, worst=100.0%, totalJanky=416) estFps=59.6
+
+## Power & Thermal
+- powerW=2.31W peakW=6.66W currentMa=607mA voltageMv=3811mV charging=false
+- batteryLevelPct=52% drainRatePctPerHr=0.0%/hr tempC=25.0C peakTempC=25.0C
+- thermalStatus=THERMAL_STATUS_NONE worstThermal=THERMAL_STATUS_NONE
+
+## Recent Samples (newest first)
+- `19:49:43` [ELEVATED] pss=398.7M heap=21% gfx=80.8M cpu=61% frame=28.9/31.5ms jank=0% pwr=2.31W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:49:28` [ELEVATED] pss=373.4M heap=18% gfx=80.6M cpu=63% frame=29.1/31.5ms jank=0% pwr=2.12W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:49:13` [ELEVATED] pss=373.4M heap=16% gfx=80.6M cpu=61% frame=29.0/30.9ms jank=0% pwr=1.98W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:48:58` [ELEVATED] pss=349.6M heap=14% gfx=81.1M cpu=61% frame=29.0/31.1ms jank=0% pwr=2.10W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:48:42` [ELEVATED] pss=349.6M heap=12% gfx=81.1M cpu=61% frame=22.4/32.1ms jank=0% pwr=2.23W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:48:27` [OPTIMAL] pss=403.2M heap=24% gfx=81.4M cpu=63% frame=15.6/19.1ms jank=0% pwr=2.14W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:48:12` [OPTIMAL] pss=403.2M heap=22% gfx=81.4M cpu=62% frame=15.5/18.9ms jank=1% pwr=2.11W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:47:57` [OPTIMAL] pss=412.7M heap=21% gfx=91.5M cpu=80% frame=17.2/19.1ms jank=1% pwr=1.98W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:47:42` [ELEVATED] pss=412.7M heap=20% gfx=91.5M cpu=77% frame=16.5/31.3ms jank=1% pwr=3.21W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=Super Nintendo
+- `19:47:27` [OPTIMAL] pss=317.4M heap=12% gfx=68.3M cpu=61% frame=15.7/17.0ms jank=2% pwr=2.46W temp=25.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Console Theme Pack
+- `19:47:12` [ELEVATED] pss=317.4M heap=11% gfx=68.3M cpu=118% frame=14.9/22.3ms jank=4% pwr=2.09W temp=25.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Force Memory Cleanup & Leak Check
+- `19:47:01` [OPTIMAL] pss=294.4M heap=19% gfx=70.7M cpu=76% frame=14.7/25.8ms jank=1% pwr=2.67W temp=25.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+- `19:47:00` [ELEVATED] pss=294.4M heap=11% gfx=70.7M cpu=43% frame=18.4/32.3ms jank=13% pwr=2.25W temp=25.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+- `19:46:58` [OPTIMAL] pss=294.4M heap=10% gfx=70.7M cpu=40% frame=30.7/30.7ms jank=100% pwr=1.82W temp=25.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+- `19:46:57` [OPTIMAL] pss=294.4M heap=10% gfx=70.7M cpu=43% frame=46.9/46.9ms jank=100% pwr=1.72W temp=25.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+```
+
+### [WARN] Spike:GPU — P95_FRAME_SPIKE p95Ms=31.5 budgetMs=16.7
+- time=2026-12-29 19:49:28 epochMs=1798591768070
+- app=v0.1.0-alpha.56 (build 159)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=LIBRARY | focus=PlayStation 2
+bucket=jank health=ELEVATED context=hub=LIBRARY | focus=PlayStation 2
+trigger=P95_FRAME_SPIKE p95Ms=31.5 budgetMs=16.7
+violations:
+  - P95_FRAME_SPIKE p95Ms=31.5 budgetMs=16.7
+mem: pss=373.4MB java=92.0/512.0MB(18%) native=182.4MB gfx=80.6MB coil=18.6/112.6MB availSys=9292.4MB
+cpu: corePct=63% totalPct=8% cores=8 threads=45
+gpu: hz=60 frames=893 avg=29.1ms p95=31.5ms max=48.7ms jank=0.2% stages[in=0.0 anim=0.5 lay=7.6 drw=0.2 sync=0.2 cmd=12.1 swp=0.9 gpu=5.2]
+worstFrame: dominant=COMMAND_ISSUE_DURATION total=48.7ms deadline=31.0ms [input=0.0 anim=0.5 layout=6.7 draw=0.2 sync=0.2 cmd=32.6 swap=1.3 gpu=5.2]
+pwr: watts=2.12W currentMa=557mA voltageMv=3811mV tempC=25.0C level=52% drain=0.0%/hr charging=false thermal=THERMAL_STATUS_NONE(0)
+
+breadcrumbs(count=12, oldest->newest):
+  [19:45:56.607] STRESS_PHASE: 7/10 DUAL_SCREEN_COMPANION
+  [19:46:04.657] STRESS_PHASE: 8/10 DATABASE_QUERY_BURST
+  [19:46:12.535] STRESS_PHASE: 9/10 COIL_AND_MEMORY_TRIM
+  [19:46:20.585] STRESS_PHASE: 10/10 FINAL_GC_AND_LEAK_CHECK
+  [19:46:24.649] STRESS_TEST: END_RESTORED_STATE
+  [19:47:00.945] INPUT: key=MOVE_UP action=HARDWARE_AXIS latency=1.4ms hub=SETTINGS
+  [19:47:01.295] INPUT: key=MOVE_DOWN action=HARDWARE_AXIS latency=1.0ms hub=SETTINGS
+  [19:47:01.581] INPUT: key=BUTTON_A action=KEY_DOWN(CONFIRM) latency=1.2ms hub=SETTINGS
+  [19:47:01.950] INPUT: key=MOVE_DOWN action=HARDWARE_AXIS latency=1.4ms hub=SETTINGS
+  [19:47:02.844] INPUT: key=BUTTON_A action=KEY_DOWN(CONFIRM) latency=1.6ms hub=SETTINGS
+  [19:47:03.315] INPUT: key=MOVE_DOWN action=HARDWARE_AXIS latency=1.3ms hub=SETTINGS
+  [19:47:03.661] INPUT: key=BUTTON_A action=KEY_DOWN(CONFIRM) latency=1.2ms hub=SETTINGS
+
+# ArcDS Performance Report
+- logDir=`/ConsoleFrontEnd/logs`
+- health=Elevated (ELEVATED) alerts=48 profilerActive=false pausedForGameplay=false
+- sampleTime=19:49:28 context=hub=LIBRARY | focus=PlayStation 2
+
+## Active Warnings
+- P95_FRAME_SPIKE p95Ms=31.5 budgetMs=16.7
+
+## Memory & RAM
+- totalPssMb=373.4 peakPssMb=483.9
+- javaHeapMb=92.0/512.0 (18%, peak=26%)
+- nativeHeapMb=182.4
+- summary.graphicsMb=80.6 peakGraphicsMb=127.3
+- coilMemCacheMb=18.6/112.6
+- sysAvailRamMb=9292.4/15255.1 lowMemory=false
+- leakWatchdog=LEAK_SLOPE metric=javaHeapUsedMb windows=5 start=43.9MB end=105.2MB delta=+61.3MB slope=+15.3MB/win
+
+## CPU & Threads
+- cpuCorePct=63% cpuTotalPct=8% cores=8 peakCorePct=167%
+- activeThreads=45
+
+## GPU & FrameMetrics Pipeline
+- refreshHz=60 budgetMs=16.7 frames=893/18411
+- frameMs avg=29.1 p95=31.5 max=48.7 worstSession=1528.5
+- stagesAvgMs input=0.0 anim=0.5 layout=7.6 draw=0.2 sync=0.2 cmd=12.1 swap=0.9 gpu=5.2
+- worstFrame=dominant=COMMAND_ISSUE_DURATION total=48.7ms deadline=31.0ms [input=0.0 anim=0.5 layout=6.7 draw=0.2 sync=0.2 cmd=32.6 swap=1.3 gpu=5.2]
+- jankPct=0.2% (2/893, worst=100.0%, totalJanky=415) estFps=59.4
+
+## Power & Thermal
+- powerW=2.12W peakW=6.66W currentMa=557mA voltageMv=3811mV charging=false
+- batteryLevelPct=52% drainRatePctPerHr=0.0%/hr tempC=25.0C peakTempC=25.0C
+- thermalStatus=THERMAL_STATUS_NONE worstThermal=THERMAL_STATUS_NONE
+
+## Recent Samples (newest first)
+- `19:49:28` [ELEVATED] pss=373.4M heap=18% gfx=80.6M cpu=63% frame=29.1/31.5ms jank=0% pwr=2.12W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:49:13` [ELEVATED] pss=373.4M heap=16% gfx=80.6M cpu=61% frame=29.0/30.9ms jank=0% pwr=1.98W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:48:58` [ELEVATED] pss=349.6M heap=14% gfx=81.1M cpu=61% frame=29.0/31.1ms jank=0% pwr=2.10W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:48:42` [ELEVATED] pss=349.6M heap=12% gfx=81.1M cpu=61% frame=22.4/32.1ms jank=0% pwr=2.23W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:48:27` [OPTIMAL] pss=403.2M heap=24% gfx=81.4M cpu=63% frame=15.6/19.1ms jank=0% pwr=2.14W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:48:12` [OPTIMAL] pss=403.2M heap=22% gfx=81.4M cpu=62% frame=15.5/18.9ms jank=1% pwr=2.11W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:47:57` [OPTIMAL] pss=412.7M heap=21% gfx=91.5M cpu=80% frame=17.2/19.1ms jank=1% pwr=1.98W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:47:42` [ELEVATED] pss=412.7M heap=20% gfx=91.5M cpu=77% frame=16.5/31.3ms jank=1% pwr=3.21W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=Super Nintendo
+- `19:47:27` [OPTIMAL] pss=317.4M heap=12% gfx=68.3M cpu=61% frame=15.7/17.0ms jank=2% pwr=2.46W temp=25.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Console Theme Pack
+- `19:47:12` [ELEVATED] pss=317.4M heap=11% gfx=68.3M cpu=118% frame=14.9/22.3ms jank=4% pwr=2.09W temp=25.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Force Memory Cleanup & Leak Check
+- `19:47:01` [OPTIMAL] pss=294.4M heap=19% gfx=70.7M cpu=76% frame=14.7/25.8ms jank=1% pwr=2.67W temp=25.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+- `19:47:00` [ELEVATED] pss=294.4M heap=11% gfx=70.7M cpu=43% frame=18.4/32.3ms jank=13% pwr=2.25W temp=25.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+- `19:46:58` [OPTIMAL] pss=294.4M heap=10% gfx=70.7M cpu=40% frame=30.7/30.7ms jank=100% pwr=1.82W temp=25.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+- `19:46:57` [OPTIMAL] pss=294.4M heap=10% gfx=70.7M cpu=43% frame=46.9/46.9ms jank=100% pwr=1.72W temp=25.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+- `19:46:55` [OPTIMAL] pss=283.9M heap=10% gfx=69.1M cpu=35% frame=29.1/33.9ms jank=50% pwr=2.19W temp=25.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+```
+
+### [WARN] Spike:GPU — P95_FRAME_SPIKE p95Ms=31.1 budgetMs=16.7
+- time=2026-12-29 19:48:58 epochMs=1798591738020
+- app=v0.1.0-alpha.56 (build 159)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=LIBRARY | focus=PlayStation 2
+bucket=jank health=ELEVATED context=hub=LIBRARY | focus=PlayStation 2
+trigger=P95_FRAME_SPIKE p95Ms=31.1 budgetMs=16.7
+violations:
+  - P95_FRAME_SPIKE p95Ms=31.1 budgetMs=16.7
+mem: pss=349.6MB java=70.3/512.0MB(14%) native=179.8MB gfx=81.1MB coil=18.6/112.6MB availSys=9286.2MB
+cpu: corePct=61% totalPct=8% cores=8 threads=45
+gpu: hz=60 frames=893 avg=29.0ms p95=31.1ms max=44.2ms jank=0.3% stages[in=0.0 anim=0.5 lay=7.4 drw=0.2 sync=0.2 cmd=12.2 swp=0.9 gpu=5.2]
+worstFrame: dominant=COMMAND_ISSUE_DURATION total=44.2ms deadline=30.6ms [input=0.0 anim=0.4 layout=7.5 draw=0.2 sync=0.2 cmd=27.7 swap=0.8 gpu=5.2]
+pwr: watts=2.10W currentMa=552mA voltageMv=3811mV tempC=25.0C level=52% drain=0.0%/hr charging=false thermal=THERMAL_STATUS_NONE(0)
+
+breadcrumbs(count=12, oldest->newest):
+  [19:45:56.607] STRESS_PHASE: 7/10 DUAL_SCREEN_COMPANION
+  [19:46:04.657] STRESS_PHASE: 8/10 DATABASE_QUERY_BURST
+  [19:46:12.535] STRESS_PHASE: 9/10 COIL_AND_MEMORY_TRIM
+  [19:46:20.585] STRESS_PHASE: 10/10 FINAL_GC_AND_LEAK_CHECK
+  [19:46:24.649] STRESS_TEST: END_RESTORED_STATE
+  [19:47:00.945] INPUT: key=MOVE_UP action=HARDWARE_AXIS latency=1.4ms hub=SETTINGS
+  [19:47:01.295] INPUT: key=MOVE_DOWN action=HARDWARE_AXIS latency=1.0ms hub=SETTINGS
+  [19:47:01.581] INPUT: key=BUTTON_A action=KEY_DOWN(CONFIRM) latency=1.2ms hub=SETTINGS
+  [19:47:01.950] INPUT: key=MOVE_DOWN action=HARDWARE_AXIS latency=1.4ms hub=SETTINGS
+  [19:47:02.844] INPUT: key=BUTTON_A action=KEY_DOWN(CONFIRM) latency=1.6ms hub=SETTINGS
+  [19:47:03.315] INPUT: key=MOVE_DOWN action=HARDWARE_AXIS latency=1.3ms hub=SETTINGS
+  [19:47:03.661] INPUT: key=BUTTON_A action=KEY_DOWN(CONFIRM) latency=1.2ms hub=SETTINGS
+
+# ArcDS Performance Report
+- logDir=`/ConsoleFrontEnd/logs`
+- health=Elevated (ELEVATED) alerts=47 profilerActive=false pausedForGameplay=false
+- sampleTime=19:48:58 context=hub=LIBRARY | focus=PlayStation 2
+
+## Active Warnings
+- P95_FRAME_SPIKE p95Ms=31.1 budgetMs=16.7
+
+## Memory & RAM
+- totalPssMb=349.6 peakPssMb=483.9
+- javaHeapMb=70.3/512.0 (14%, peak=26%)
+- nativeHeapMb=179.8
+- summary.graphicsMb=81.1 peakGraphicsMb=127.3
+- coilMemCacheMb=18.6/112.6
+- sysAvailRamMb=9286.2/15255.1 lowMemory=false
+- leakWatchdog=LEAK_SLOPE metric=javaHeapUsedMb windows=5 start=43.9MB end=105.2MB delta=+61.3MB slope=+15.3MB/win
+
+## CPU & Threads
+- cpuCorePct=61% cpuTotalPct=8% cores=8 peakCorePct=167%
+- activeThreads=45
+
+## GPU & FrameMetrics Pipeline
+- refreshHz=60 budgetMs=16.7 frames=893/16622
+- frameMs avg=29.0 p95=31.1 max=44.2 worstSession=1528.5
+- stagesAvgMs input=0.0 anim=0.5 layout=7.4 draw=0.2 sync=0.2 cmd=12.2 swap=0.9 gpu=5.2
+- worstFrame=dominant=COMMAND_ISSUE_DURATION total=44.2ms deadline=30.6ms [input=0.0 anim=0.4 layout=7.5 draw=0.2 sync=0.2 cmd=27.7 swap=0.8 gpu=5.2]
+- jankPct=0.3% (3/893, worst=100.0%, totalJanky=410) estFps=59.4
+
+## Power & Thermal
+- powerW=2.10W peakW=6.66W currentMa=552mA voltageMv=3811mV charging=false
+- batteryLevelPct=52% drainRatePctPerHr=0.0%/hr tempC=25.0C peakTempC=25.0C
+- thermalStatus=THERMAL_STATUS_NONE worstThermal=THERMAL_STATUS_NONE
+
+## Recent Samples (newest first)
+- `19:48:58` [ELEVATED] pss=349.6M heap=14% gfx=81.1M cpu=61% frame=29.0/31.1ms jank=0% pwr=2.10W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:48:42` [ELEVATED] pss=349.6M heap=12% gfx=81.1M cpu=61% frame=22.4/32.1ms jank=0% pwr=2.23W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:48:27` [OPTIMAL] pss=403.2M heap=24% gfx=81.4M cpu=63% frame=15.6/19.1ms jank=0% pwr=2.14W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:48:12` [OPTIMAL] pss=403.2M heap=22% gfx=81.4M cpu=62% frame=15.5/18.9ms jank=1% pwr=2.11W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:47:57` [OPTIMAL] pss=412.7M heap=21% gfx=91.5M cpu=80% frame=17.2/19.1ms jank=1% pwr=1.98W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:47:42` [ELEVATED] pss=412.7M heap=20% gfx=91.5M cpu=77% frame=16.5/31.3ms jank=1% pwr=3.21W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=Super Nintendo
+- `19:47:27` [OPTIMAL] pss=317.4M heap=12% gfx=68.3M cpu=61% frame=15.7/17.0ms jank=2% pwr=2.46W temp=25.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Console Theme Pack
+- `19:47:12` [ELEVATED] pss=317.4M heap=11% gfx=68.3M cpu=118% frame=14.9/22.3ms jank=4% pwr=2.09W temp=25.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Force Memory Cleanup & Leak Check
+- `19:47:01` [OPTIMAL] pss=294.4M heap=19% gfx=70.7M cpu=76% frame=14.7/25.8ms jank=1% pwr=2.67W temp=25.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+- `19:47:00` [ELEVATED] pss=294.4M heap=11% gfx=70.7M cpu=43% frame=18.4/32.3ms jank=13% pwr=2.25W temp=25.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+- `19:46:58` [OPTIMAL] pss=294.4M heap=10% gfx=70.7M cpu=40% frame=30.7/30.7ms jank=100% pwr=1.82W temp=25.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+- `19:46:57` [OPTIMAL] pss=294.4M heap=10% gfx=70.7M cpu=43% frame=46.9/46.9ms jank=100% pwr=1.72W temp=25.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+- `19:46:55` [OPTIMAL] pss=283.9M heap=10% gfx=69.1M cpu=35% frame=29.1/33.9ms jank=50% pwr=2.19W temp=25.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+- `19:46:54` [OPTIMAL] pss=283.9M heap=9% gfx=69.1M cpu=34% frame=37.2/41.8ms jank=50% pwr=1.84W temp=25.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+- `19:46:52` [OPTIMAL] pss=283.9M heap=9% gfx=69.1M cpu=39% frame=17.1/18.3ms jank=0% pwr=1.85W temp=25.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+```
+
+### [INFO] Trace:Input — INPUT key=BUTTON_A action=KEY_DOWN(CONFIRM) latencyMs=1.2 hub=SETTINGS
+- time=2026-12-29 19:47:03 epochMs=1798591623661
+- app=v0.1.0-alpha.56 (build 159)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Gamepad & Focus Trace
+key=BUTTON_A action=KEY_DOWN(CONFIRM) dispatchLatencyMs=1.16
+hub=SETTINGS focusTarget=Gamepad & Focus Trace
+context=hub=SETTINGS | focus=Gamepad & Focus Trace
+```
+
+### [INFO] Trace:Input — INPUT key=MOVE_DOWN action=HARDWARE_AXIS latencyMs=1.3 hub=SETTINGS
+- time=2026-12-29 19:47:03 epochMs=1798591623315
+- app=v0.1.0-alpha.56 (build 159)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Gamepad & Focus Trace
+key=MOVE_DOWN action=HARDWARE_AXIS dispatchLatencyMs=1.26
+hub=SETTINGS focusTarget=Gamepad & Focus Trace
+context=hub=SETTINGS | focus=Gamepad & Focus Trace
+```
+
+### [INFO] Trace:Input — INPUT key=BUTTON_A action=KEY_DOWN(CONFIRM) latencyMs=1.6 hub=SETTINGS
+- time=2026-12-29 19:47:02 epochMs=1798591622845
+- app=v0.1.0-alpha.56 (build 159)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Spike & Leak Profiler
+key=BUTTON_A action=KEY_DOWN(CONFIRM) dispatchLatencyMs=1.60
+hub=SETTINGS focusTarget=Spike & Leak Profiler
+context=hub=SETTINGS | focus=Spike & Leak Profiler
+```
+
+### [INFO] Trace:Input — INPUT key=MOVE_DOWN action=HARDWARE_AXIS latencyMs=1.4 hub=SETTINGS
+- time=2026-12-29 19:47:01 epochMs=1798591621951
+- app=v0.1.0-alpha.56 (build 159)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Spike & Leak Profiler
+key=MOVE_DOWN action=HARDWARE_AXIS dispatchLatencyMs=1.36
+hub=SETTINGS focusTarget=Spike & Leak Profiler
+context=hub=SETTINGS | focus=Spike & Leak Profiler
+```
+
+### [INFO] Trace:Input — INPUT key=BUTTON_A action=KEY_DOWN(CONFIRM) latencyMs=1.2 hub=SETTINGS
+- time=2026-12-29 19:47:01 epochMs=1798591621581
+- app=v0.1.0-alpha.56 (build 159)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Developer Logs & Performance
+key=BUTTON_A action=KEY_DOWN(CONFIRM) dispatchLatencyMs=1.24
+hub=SETTINGS focusTarget=Developer Logs & Performance
+context=hub=SETTINGS | focus=Developer Logs & Performance
+```
+
+### [INFO] Trace:Input — INPUT key=MOVE_DOWN action=HARDWARE_AXIS latencyMs=1.0 hub=SETTINGS
+- time=2026-12-29 19:47:01 epochMs=1798591621296
+- app=v0.1.0-alpha.56 (build 159)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Developer Logs & Performance
+key=MOVE_DOWN action=HARDWARE_AXIS dispatchLatencyMs=1.01
+hub=SETTINGS focusTarget=Developer Logs & Performance
+context=hub=SETTINGS | focus=Developer Logs & Performance
+```
+
+### [INFO] Trace:Input — INPUT key=MOVE_UP action=HARDWARE_AXIS latencyMs=1.4 hub=SETTINGS
+- time=2026-12-29 19:47:00 epochMs=1798591620945
+- app=v0.1.0-alpha.56 (build 159)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Device Optimization Profile
+key=MOVE_UP action=HARDWARE_AXIS dispatchLatencyMs=1.42
+hub=SETTINGS focusTarget=Device Optimization Profile
+context=hub=SETTINGS | focus=Device Optimization Profile
+```
+
+### [WARN] Spike:GPU — P95_FRAME_SPIKE p95Ms=32.3 budgetMs=16.7
+- time=2026-12-29 19:47:00 epochMs=1798591620220
+- app=v0.1.0-alpha.56 (build 159)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Developer Logs & Performance
+bucket=jank health=ELEVATED context=hub=SETTINGS | focus=Developer Logs & Performance
+trigger=P95_FRAME_SPIKE p95Ms=32.3 budgetMs=16.7
+violations:
+  - P95_FRAME_SPIKE p95Ms=32.3 budgetMs=16.7
+mem: pss=294.4MB java=57.7/512.0MB(11%) native=146.7MB gfx=70.7MB coil=0.7/112.6MB availSys=9296.1MB
+cpu: corePct=43% totalPct=5% cores=8 threads=49
+gpu: hz=60 frames=24 avg=18.4ms p95=32.3ms max=43.8ms jank=12.5% stages[in=0.0 anim=1.7 lay=1.0 drw=0.4 sync=0.3 cmd=3.6 swp=0.7 gpu=6.5]
+worstFrame: dominant=COMMAND_ISSUE_DURATION total=43.8ms deadline=33.3ms [input=0.0 anim=0.6 layout=0.0 draw=0.1 sync=0.6 cmd=11.6 swap=1.2 gpu=7.8]
+pwr: watts=2.25W currentMa=591mA voltageMv=3811mV tempC=25.0C level=52% drain=0.0%/hr charging=false thermal=THERMAL_STATUS_NONE(0)
+
+breadcrumbs(count=12, oldest->newest):
+  [19:44:50.939] STRESS_PHASE: 3/10 GAME_LIST_ART_RAIL
+  [19:45:14.548] STRESS_PHASE: 4/10 TOP_VISOR_ALL_HUBS
+  [19:45:15.855] NET: RomM/HTTP GET http=200 300ms
+  [19:45:16.884] NET: RetroAchievements GET http=200 298ms
+  [19:45:17.999] NET: RetroAchievements GET http=200 198ms
+  [19:45:32.593] STRESS_PHASE: 5/10 APP_DRAWER
+  [19:45:44.559] STRESS_PHASE: 6/10 QUICK_PANEL_SEARCH_KB
+  [19:45:56.607] STRESS_PHASE: 7/10 DUAL_SCREEN_COMPANION
+  [19:46:04.657] STRESS_PHASE: 8/10 DATABASE_QUERY_BURST
+  [19:46:12.535] STRESS_PHASE: 9/10 COIL_AND_MEMORY_TRIM
+  [19:46:20.585] STRESS_PHASE: 10/10 FINAL_GC_AND_LEAK_CHECK
+  [19:46:24.649] STRESS_TEST: END_RESTORED_STATE
+
+activeAppThreads(captured=1, totalJvmThreads=56):
+  thread='main' id=2 state=RUNNABLE prio=5
+    at L.v.c(Unknown Source:874)
+    at L.v.n(Unknown Source:22)
+    at L.v.v(Unknown Source:74)
+    at L.C0.q(Unknown Source:67)
+    at L.B0.invokeSuspend(Unknown Source:247)
+    at d2.a.resumeWith(Unknown Source:7)
+    at t2.I.run(Unknown Source:106)
+    at w0.X.D(Unknown Source:23)
+    at w0.W.run(Unknown Source:2)
+    at android.os.Handler.handleCallback(Handler.java:942)
+    at android.os.Handler.dispatchMessage(Handler.java:99)
+    at android.os.Looper.loopOnce(Looper.java:201)
+    at android.os.Looper.loop(Looper.java:288)
+    at android.app.ActivityThread.main(ActivityThread.java:8195)
+    at java.lang.reflect.Method.invoke(Native Method)
+    at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:548)
+    at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:942)
+
+# ArcDS Performance Report
+- logDir=`/ConsoleFrontEnd/logs`
+- health=Elevated (ELEVATED) alerts=46 profilerActive=true pausedForGameplay=false
+- sampleTime=19:47:00 context=hub=SETTINGS | focus=Developer Logs & Performance
+
+## Active Warnings
+- P95_FRAME_SPIKE p95Ms=32.3 budgetMs=16.7
+
+## Memory & RAM
+- totalPssMb=294.4 peakPssMb=483.9
+- javaHeapMb=57.7/512.0 (11%, peak=26%)
+- nativeHeapMb=146.7
+- summary.graphicsMb=70.7 peakGraphicsMb=127.3
+- coilMemCacheMb=0.7/112.6
+- sysAvailRamMb=9296.1/15255.1 lowMemory=false
+- leakWatchdog=LEAK_SLOPE metric=javaHeapUsedMb windows=5 start=43.9MB end=105.2MB delta=+61.3MB slope=+15.3MB/win
+
+## CPU & Threads
+- cpuCorePct=43% cpuTotalPct=5% cores=8 peakCorePct=167%
+- activeThreads=49
+
+## GPU & FrameMetrics Pipeline
+- refreshHz=60 budgetMs=16.7 frames=24/10128
+- frameMs avg=18.4 p95=32.3 max=43.8 worstSession=1528.5
+- stagesAvgMs input=0.0 anim=1.7 layout=1.0 draw=0.4 sync=0.3 cmd=3.6 swap=0.7 gpu=6.5
+- worstFrame=dominant=COMMAND_ISSUE_DURATION total=43.8ms deadline=33.3ms [input=0.0 anim=0.6 layout=0.0 draw=0.1 sync=0.6 cmd=11.6 swap=1.2 gpu=7.8]
+- jankPct=12.5% (3/24, worst=100.0%, totalJanky=355) estFps=15.9
+
+## Power & Thermal
+- powerW=2.25W peakW=6.66W currentMa=591mA voltageMv=3811mV charging=false
+- batteryLevelPct=52% drainRatePctPerHr=0.0%/hr tempC=25.0C peakTempC=25.0C
+- thermalStatus=THERMAL_STATUS_NONE worstThermal=THERMAL_STATUS_NONE
+
+## Recent Samples (newest first)
+- `19:47:00` [ELEVATED] pss=294.4M heap=11% gfx=70.7M cpu=43% frame=18.4/32.3ms jank=13% pwr=2.25W temp=25.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+- `19:46:58` [OPTIMAL] pss=294.4M heap=10% gfx=70.7M cpu=40% frame=30.7/30.7ms jank=100% pwr=1.82W temp=25.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+- `19:46:57` [OPTIMAL] pss=294.4M heap=10% gfx=70.7M cpu=43% frame=46.9/46.9ms jank=100% pwr=1.72W temp=25.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+- `19:46:55` [OPTIMAL] pss=283.9M heap=10% gfx=69.1M cpu=35% frame=29.1/33.9ms jank=50% pwr=2.19W temp=25.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+- `19:46:54` [OPTIMAL] pss=283.9M heap=9% gfx=69.1M cpu=34% frame=37.2/41.8ms jank=50% pwr=1.84W temp=25.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+- `19:46:52` [OPTIMAL] pss=283.9M heap=9% gfx=69.1M cpu=39% frame=17.1/18.3ms jank=0% pwr=1.85W temp=25.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+- `19:46:51` [OPTIMAL] pss=283.9M heap=8% gfx=69.1M cpu=36% frame=16.9/21.4ms jank=50% pwr=2.11W temp=25.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+- `19:46:49` [OPTIMAL] pss=297.2M heap=8% gfx=69.5M cpu=45% frame=14.8/17.3ms jank=4% pwr=1.74W temp=25.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+- `19:46:48` [HIGH] pss=297.2M heap=21% gfx=69.5M cpu=39% frame=14.4/18.4ms jank=0% pwr=1.79W temp=25.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+- `19:46:46` [OPTIMAL] pss=297.2M heap=17% gfx=69.5M cpu=60% frame=17.4/27.6ms jank=5% pwr=2.40W temp=25.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+- `19:46:45` [OPTIMAL] pss=297.2M heap=10% gfx=69.5M cpu=41% frame=16.7/27.1ms jank=3% pwr=2.22W temp=25.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+- `19:46:43` [OPTIMAL] pss=345.5M heap=9% gfx=69.5M cpu=38% frame=34.2/39.3ms jank=50% pwr=1.80W temp=25.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+- `19:46:42` [OPTIMAL] pss=345.5M heap=9% gfx=69.5M cpu=58% frame=16.7/19.5ms jank=0% pwr=1.86W temp=25.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+- `19:46:40` [ELEVATED] pss=345.5M heap=20% gfx=69.5M cpu=100% frame=24.8/47.0ms jank=7% pwr=2.52W temp=25.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+- `19:46:40` [ELEVATED] pss=339.3M heap=19% gfx=68.8M cpu=40% frame=15.8/34.6ms jank=5% pwr=2.25W temp=25.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+```
+
+...(truncated at clipboard limit; full bundle written to /ConsoleFrontEnd/logs)

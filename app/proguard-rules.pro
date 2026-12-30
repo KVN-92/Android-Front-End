@@ -5,8 +5,8 @@
 # Room database entities, DAOs, and generated implementations
 -keep class * extends androidx.room.RoomDatabase { *; }
 -keep @androidx.room.Entity class * { *; }
--keep interface com.kvn92.androidfrontend.data.local.dao.** { *; }
--keep class com.kvn92.androidfrontend.data.local.dao.** { *; }
+-keep interface com.kvn92.arcds.data.local.dao.** { *; }
+-keep class com.kvn92.arcds.data.local.dao.** { *; }
 -keep class androidx.room.** { *; }
 -dontwarn androidx.room.**
 
@@ -31,9 +31,9 @@
 # Shizuku API, Provider, and Remote UserService (AIDL)
 -keep class rikka.shizuku.** { *; }
 -dontwarn rikka.shizuku.**
--keep class com.kvn92.androidfrontend.core.shizuku.IEmulatorControlService { *; }
--keep class com.kvn92.androidfrontend.core.shizuku.IEmulatorControlService$** { *; }
--keep class com.kvn92.androidfrontend.core.shizuku.ShizukuEmulatorControlService {
+-keep class com.kvn92.arcds.core.shizuku.IEmulatorControlService { *; }
+-keep class com.kvn92.arcds.core.shizuku.IEmulatorControlService$** { *; }
+-keep class com.kvn92.arcds.core.shizuku.ShizukuEmulatorControlService {
     public <init>(...);
     *;
 }

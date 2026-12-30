@@ -1,0 +1,50 @@
+# ArcDS Performance Report
+- logDir=`/ConsoleFrontEnd/logs`
+- health=Elevated (ELEVATED) alerts=55 profilerActive=false pausedForGameplay=false
+- sampleTime=20:13:08 context=hub=LIBRARY | focus=Sega Genesis / Mega Drive
+
+## Active Warnings
+- P95_FRAME_SPIKE p95Ms=35.4 budgetMs=16.7
+- POWER_DRAW_ELEVATED powerW=4.10W currentMa=1070mA
+
+## Memory & RAM
+- totalPssMb=337.1 peakPssMb=483.9
+- javaHeapMb=42.7/512.0 (8%, peak=26%)
+- nativeHeapMb=175.2
+- summary.graphicsMb=92.2 peakGraphicsMb=127.3
+- coilMemCacheMb=20.4/112.6
+- sysAvailRamMb=9467.4/15255.1 lowMemory=false
+- leakWatchdog=LEAK_SLOPE metric=javaHeapUsedMb windows=5 start=43.9MB end=105.2MB delta=+61.3MB slope=+15.3MB/win
+
+## CPU & Threads
+- cpuCorePct=59% cpuTotalPct=7% cores=8 peakCorePct=167%
+- activeThreads=48
+
+## GPU & FrameMetrics Pipeline
+- refreshHz=60 budgetMs=16.7 frames=855/47839
+- frameMs avg=13.1 p95=35.4 max=64.3 worstSession=1528.5
+- stagesAvgMs input=0.0 anim=0.8 layout=0.2 draw=0.3 sync=0.3 cmd=4.3 swap=0.8 gpu=5.5
+- worstFrame=dominant=LAYOUT_MEASURE_DURATION total=64.3ms deadline=27.7ms [input=0.0 anim=10.1 layout=39.3 draw=0.1 sync=0.1 cmd=0.5 swap=0.3 gpu=7.6]
+- jankPct=0.8% (7/855, worst=100.0%, totalJanky=532) estFps=56.9
+
+## Power & Thermal
+- powerW=4.10W peakW=6.66W currentMa=1070mA voltageMv=3826mV charging=false
+- batteryLevelPct=51% drainRatePctPerHr=0.0%/hr tempC=26.0C peakTempC=26.0C
+- thermalStatus=THERMAL_STATUS_NONE worstThermal=THERMAL_STATUS_NONE
+
+## Recent Samples (newest first)
+- `20:13:08` [ELEVATED] pss=337.1M heap=8% gfx=92.2M cpu=59% frame=13.1/35.4ms jank=1% pwr=4.10W temp=26.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=Sega Genesis / Mega Drive
+- `20:12:53` [HIGH] pss=386.0M heap=12% gfx=76.3M cpu=124% frame=21.3/40.4ms jank=2% pwr=2.62W temp=26.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=Favourites
+- `19:57:13` [OPTIMAL] pss=386.0M heap=20% gfx=76.3M cpu=62% frame=15.6/19.0ms jank=0% pwr=2.23W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:56:58` [OPTIMAL] pss=367.2M heap=19% gfx=76.7M cpu=62% frame=15.6/19.1ms jank=0% pwr=2.24W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:56:43` [OPTIMAL] pss=367.2M heap=17% gfx=76.7M cpu=63% frame=15.8/18.8ms jank=0% pwr=2.05W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:56:28` [OPTIMAL] pss=348.2M heap=15% gfx=77.0M cpu=62% frame=15.4/19.4ms jank=0% pwr=2.06W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:56:13` [OPTIMAL] pss=348.2M heap=14% gfx=77.0M cpu=62% frame=23.0/17.7ms jank=1% pwr=2.16W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:55:58` [ELEVATED] pss=322.8M heap=11% gfx=76.8M cpu=62% frame=29.1/31.3ms jank=0% pwr=2.04W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:55:43` [ELEVATED] pss=322.8M heap=10% gfx=76.8M cpu=61% frame=29.0/31.3ms jank=0% pwr=2.03W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:55:28` [OPTIMAL] pss=404.0M heap=8% gfx=76.6M cpu=62% frame=15.9/30.0ms jank=1% pwr=2.79W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:55:13` [OPTIMAL] pss=404.0M heap=23% gfx=76.6M cpu=62% frame=15.7/19.3ms jank=0% pwr=2.06W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:54:58` [OPTIMAL] pss=384.6M heap=22% gfx=76.6M cpu=62% frame=15.5/18.8ms jank=0% pwr=1.99W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:54:43` [OPTIMAL] pss=384.6M heap=20% gfx=76.6M cpu=63% frame=15.7/19.6ms jank=0% pwr=2.03W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:54:28` [OPTIMAL] pss=367.0M heap=19% gfx=77.1M cpu=62% frame=15.5/19.3ms jank=0% pwr=2.47W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2
+- `19:54:13` [OPTIMAL] pss=367.0M heap=17% gfx=77.1M cpu=62% frame=15.5/18.1ms jank=1% pwr=2.05W temp=25.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=PlayStation 2

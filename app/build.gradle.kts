@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "com.kvn92.androidfrontend"
+    namespace = "com.kvn92.arcds"
     compileSdk = 35
 
     val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
@@ -18,7 +18,7 @@ android {
         ?: "0.1.0-alpha.1"
 
     defaultConfig {
-        applicationId = "com.kvn92.androidfrontend"
+        applicationId = "com.kvn92.arcds"
         minSdk = 29
         targetSdk = 35
         versionCode = computedVersionCode
