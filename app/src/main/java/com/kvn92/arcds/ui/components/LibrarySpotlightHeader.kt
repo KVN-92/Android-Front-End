@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -69,6 +70,11 @@ fun LibrarySpotlightHeader(
     modifier: Modifier = Modifier
 ) {
     val theme = LocalConsoleTheme.current
+    val debugStyle = LocalPageDebugStyle.current
+    val headerShape = RoundedCornerShape((debugStyle.cornerRadiusDp ?: 12f).coerceIn(0f, 36f).dp)
+    val headerBorderDp = (debugStyle.borderWidthDp ?: 1f).coerceIn(0f, 5f).dp
+    val spacingMul = (debugStyle.spacingScale ?: 1f).coerceIn(0.6f, 1.8f)
+    val topBarMinHeight = debugStyle.topBarHeightDp?.coerceIn(32f, 120f)?.dp
     val spotlightTitle = focusedGame?.displayTitle ?: focusedAppTitle ?: deckShortLabel
     val metadataLine = focusedGame?.let { buildSpotlightMetaLine(it, focusedDiscCount, statusTextOverride) }
         ?: if (focusedAppTitle != null) "Android Shortcut" else "Empty View"
@@ -76,11 +82,12 @@ fun LibrarySpotlightHeader(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .then(if (topBarMinHeight != null) Modifier.heightIn(min = topBarMinHeight) else Modifier)
+            .clip(headerShape)
             .background(theme.glassSurface.copy(alpha = 0.86f))
-            .border(1.dp, accentColor.copy(alpha = 0.34f), RoundedCornerShape(12.dp))
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+            .border(headerBorderDp, accentColor.copy(alpha = 0.34f), headerShape)
+            .padding(horizontal = (10f * spacingMul).dp, vertical = (6f * spacingMul).dp),
+        horizontalArrangement = Arrangement.spacedBy((10f * spacingMul).dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         // Clickable Deck Emblem Plate (acts as Back button on touch)

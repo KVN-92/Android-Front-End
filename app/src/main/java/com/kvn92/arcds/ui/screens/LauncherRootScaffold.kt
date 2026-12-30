@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Icon
@@ -30,7 +31,10 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -71,6 +75,9 @@ fun LauncherRootScaffold(
     onLeftStickChange: (Float, Float) -> Unit = { _, _ -> },
     onRightStickChange: (Float, Float) -> Unit = { _, _ -> },
     swapFaceButtons: Boolean = false,
+    debugModeEnabled: Boolean = false,
+    isDebugOpen: Boolean = false,
+    onToggleDebugInspector: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     when (activeMode) {
@@ -171,13 +178,51 @@ fun LauncherRootScaffold(
                     )
                 }
 
-                // Quick 48dp toggle pill to show/hide the simulator virtual gamepad
-                Box(
+                // Quick 48dp toggle pills for Debug Inspector + Virtual Gamepad in Portrait Simulator
+                Row(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(end = 10.dp, bottom = 8.dp)
-                        .zIndex(20f)
+                        .zIndex(20f),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
+                    if (debugModeEnabled) {
+                        Row(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(if (isDebugOpen) LauncherColors.AccentAmber.copy(alpha = 0.28f) else Color(0xE60C111B))
+                                .border(
+                                    1.dp,
+                                    if (isDebugOpen) LauncherColors.AccentAmber else LauncherColors.AccentAmber.copy(alpha = 0.55f),
+                                    RoundedCornerShape(999.dp)
+                                )
+                                .consoleClickable { onToggleDebugInspector() }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                .testTag("portrait_sim_debug_toggle"),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.BugReport,
+                                contentDescription = "Toggle Debug Style Inspector",
+                                tint = LauncherColors.AccentAmber,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = "Debug",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = CollectorHudMonoFontFamily,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = LauncherColors.TextPrimary,
+                                maxLines = 1
+                            )
+                        }
+                    }
+
                     Row(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
@@ -210,9 +255,38 @@ fun LauncherRootScaffold(
                 }
             }
         }
-        ActiveScreenMode.REAL_DUAL_DISPLAY,
-        ActiveScreenMode.SINGLE_LANDSCAPE -> {
+        ActiveScreenMode.REAL_DUAL_DISPLAY -> {
             primaryContent(false, modifier.fillMaxSize())
+        }
+        ActiveScreenMode.SINGLE_LANDSCAPE -> {
+            var cornerTapCount by remember { mutableIntStateOf(0) }
+            var lastCornerTapMs by remember { mutableLongStateOf(0L) }
+            Box(modifier = modifier.fillMaxSize()) {
+                primaryContent(false, Modifier.fillMaxSize())
+                // Optional discreet top-right 3-tap touch trigger for single-screen devices without gamepad
+                if (debugModeEnabled && !isDebugOpen) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .size(48.dp)
+                            .zIndex(15f)
+                            .consoleClickable {
+                                val now = android.os.SystemClock.elapsedRealtime()
+                                if (now - lastCornerTapMs > 900L) {
+                                    cornerTapCount = 1
+                                } else {
+                                    cornerTapCount += 1
+                                }
+                                lastCornerTapMs = now
+                                if (cornerTapCount >= 3) {
+                                    cornerTapCount = 0
+                                    onToggleDebugInspector()
+                                }
+                            }
+                            .testTag("single_screen_debug_corner_trigger")
+                    )
+                }
+            }
         }
     }
 }

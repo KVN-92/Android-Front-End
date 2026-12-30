@@ -17,6 +17,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import com.kvn92.arcds.core.debug.DebugTargetScreen
+import com.kvn92.arcds.core.debug.WindowScreenshotCapturer
 import com.kvn92.arcds.core.display.DisplayRefreshRateController
 import com.kvn92.arcds.core.display.ImmersiveModeController
 import com.kvn92.arcds.core.system.DeviceOptimizationResolver
@@ -196,9 +198,13 @@ class CompanionActivity : ComponentActivity() {
         container.dualScreenEngine.onCompanionActivityResumed(resolveCurrentDisplayId())
         container.sessionCoordinator.recordUserActivity()
         container.appUpdater.setSecondaryActivityStarter { intent, options -> startActivity(intent, options) }
+        container.debugStyleInspectorController.registerScreenshotCapturer(DebugTargetScreen.SECONDARY) {
+            WindowScreenshotCapturer.captureOwnActivityWindow(this@CompanionActivity)
+        }
     }
 
     override fun onPause() {
+        container.debugStyleInspectorController.registerScreenshotCapturer(DebugTargetScreen.SECONDARY, null)
         container.appUpdater.setSecondaryActivityStarter(null)
         container.dualScreenEngine.onCompanionActivityPaused(resolveCurrentDisplayId())
         super.onPause()

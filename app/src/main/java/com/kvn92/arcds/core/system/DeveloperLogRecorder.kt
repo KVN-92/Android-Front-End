@@ -472,6 +472,136 @@ class DeveloperLogRecorder(
         }
     }
 
+    suspend fun writeLayoutDefaultsLog(body: String): String = withContext(ioDispatcher) {
+        val stamp = synchronized(DATE_FORMAT_LOCK) { CRASH_FILE_FORMAT.format(Date()) }
+        val latestName = LayoutDefaultsLogFormatter.LATEST_LOG_FILE_NAME
+        val snapshotName = "${LayoutDefaultsLogFormatter.SNAPSHOT_FILE_PREFIX}$stamp.log"
+
+        runCatching {
+            if (!privateLogsDir.exists()) privateLogsDir.mkdirs()
+            File(privateLogsDir, latestName).writeText(body, Charsets.UTF_8)
+            File(privateLogsDir, snapshotName).writeText(body, Charsets.UTF_8)
+        }
+
+        var externalAppDir: File? = null
+        runCatching {
+            appContext.getExternalFilesDir(AppStorageLayout.SUBDIR_LOGS)?.let { extDir ->
+                if (!extDir.exists()) extDir.mkdirs()
+                File(extDir, latestName).writeText(body, Charsets.UTF_8)
+                File(extDir, snapshotName).writeText(body, Charsets.UTF_8)
+                externalAppDir = extDir
+            }
+        }
+
+        var publicDirWritten: File? = null
+        runCatching {
+            storageManager.defaultLogsDir()?.let { publicDir ->
+                File(publicDir, latestName).writeText(body, Charsets.UTF_8)
+                File(publicDir, snapshotName).writeText(body, Charsets.UTF_8)
+                publicDirWritten = publicDir
+            }
+        }
+
+        val chosenDir = publicDirWritten ?: externalAppDir ?: privateLogsDir
+        "${displayPathFor(chosenDir)}/$latestName"
+    }
+
+    data class DebugExportFiles(
+        val styleDisplayPath: String,
+        val journalDisplayPath: String,
+        val shareableStyleFile: File,
+        val shareableJournalFile: File
+    )
+
+    suspend fun writeDebugStyleAndJournalLogs(
+        styleBody: String,
+        journalBody: String
+    ): DebugExportFiles = withContext(ioDispatcher) {
+        val stamp = synchronized(DATE_FORMAT_LOCK) { CRASH_FILE_FORMAT.format(Date()) }
+        val styleLatest = com.kvn92.arcds.core.debug.DebugStyleLogFormatter.STYLE_LATEST_FILE_NAME
+        val styleSnap = "${com.kvn92.arcds.core.debug.DebugStyleLogFormatter.STYLE_SNAPSHOT_PREFIX}$stamp.txt"
+        val journalLatest = com.kvn92.arcds.core.debug.DebugStyleLogFormatter.JOURNAL_LATEST_FILE_NAME
+        val journalSnap = "${com.kvn92.arcds.core.debug.DebugStyleLogFormatter.JOURNAL_SNAPSHOT_PREFIX}$stamp.txt"
+
+        runCatching { if (!privateLogsDir.exists()) privateLogsDir.mkdirs() }
+        val privateStyleFile = File(privateLogsDir, styleLatest).also { f ->
+            runCatching {
+                f.writeText(styleBody, Charsets.UTF_8)
+                File(privateLogsDir, styleSnap).writeText(styleBody, Charsets.UTF_8)
+            }
+        }
+        val privateJournalFile = File(privateLogsDir, journalLatest).also { f ->
+            runCatching {
+                f.writeText(journalBody, Charsets.UTF_8)
+                File(privateLogsDir, journalSnap).writeText(journalBody, Charsets.UTF_8)
+            }
+        }
+
+        var externalAppDir: File? = null
+        runCatching {
+            appContext.getExternalFilesDir(AppStorageLayout.SUBDIR_LOGS)?.let { extDir ->
+                if (!extDir.exists()) extDir.mkdirs()
+                File(extDir, styleLatest).writeText(styleBody, Charsets.UTF_8)
+                File(extDir, styleSnap).writeText(styleBody, Charsets.UTF_8)
+                File(extDir, journalLatest).writeText(journalBody, Charsets.UTF_8)
+                File(extDir, journalSnap).writeText(journalBody, Charsets.UTF_8)
+                externalAppDir = extDir
+            }
+        }
+
+        var publicDirWritten: File? = null
+        runCatching {
+            storageManager.defaultLogsDir()?.let { publicDir ->
+                File(publicDir, styleLatest).writeText(styleBody, Charsets.UTF_8)
+                File(publicDir, styleSnap).writeText(styleBody, Charsets.UTF_8)
+                File(publicDir, journalLatest).writeText(journalBody, Charsets.UTF_8)
+                File(publicDir, journalSnap).writeText(journalBody, Charsets.UTF_8)
+                publicDirWritten = publicDir
+            }
+        }
+
+        val chosenDir = publicDirWritten ?: externalAppDir ?: privateLogsDir
+        val chosenStyleFile = File(chosenDir, styleLatest).takeIf { it.exists() } ?: privateStyleFile
+        val chosenJournalFile = File(chosenDir, journalLatest).takeIf { it.exists() } ?: privateJournalFile
+        DebugExportFiles(
+            styleDisplayPath = "${displayPathFor(chosenDir)}/$styleLatest",
+            journalDisplayPath = "${displayPathFor(chosenDir)}/$journalLatest",
+            shareableStyleFile = chosenStyleFile,
+            shareableJournalFile = chosenJournalFile
+        )
+    }
+
+    suspend fun writeDebugScreenshotPng(
+        pageSlug: String,
+        pngBytes: ByteArray
+    ): Pair<String, String> = withContext(ioDispatcher) {
+        val stamp = synchronized(DATE_FORMAT_LOCK) { CRASH_FILE_FORMAT.format(Date()) }
+        val safeSlug = pageSlug.lowercase(Locale.US).replace(Regex("[^a-z0-9]+"), "_").trim('_').take(32)
+        val fileName = "${com.kvn92.arcds.core.debug.DebugStyleLogFormatter.SCREENSHOT_FILE_PREFIX}${safeSlug}_$stamp.png"
+
+        runCatching {
+            if (!privateLogsDir.exists()) privateLogsDir.mkdirs()
+            File(privateLogsDir, fileName).writeBytes(pngBytes)
+        }
+        var externalAppDir: File? = null
+        runCatching {
+            appContext.getExternalFilesDir(AppStorageLayout.SUBDIR_LOGS)?.let { extDir ->
+                if (!extDir.exists()) extDir.mkdirs()
+                File(extDir, fileName).writeBytes(pngBytes)
+                externalAppDir = extDir
+            }
+        }
+        var publicDirWritten: File? = null
+        runCatching {
+            storageManager.defaultLogsDir()?.let { publicDir ->
+                File(publicDir, fileName).writeBytes(pngBytes)
+                publicDirWritten = publicDir
+            }
+        }
+        val chosenDir = publicDirWritten ?: externalAppDir ?: privateLogsDir
+        fileName to "${displayPathFor(chosenDir)}/$fileName"
+    }
+
     private fun loadEntriesFromDisk(): List<DeveloperLogEntry> =
         readEntriesFromDir(privateLogsDir)
 

@@ -10,6 +10,8 @@ import com.kvn92.arcds.core.cache.ArtworkDiskCache
 import com.kvn92.arcds.core.cache.CoverLoadPrioritizer
 import com.kvn92.arcds.core.cache.GridThumbnailCache
 import com.kvn92.arcds.core.cache.GridThumbnailCoilInterceptor
+import com.kvn92.arcds.core.debug.DebugStyleInspectorController
+import com.kvn92.arcds.core.debug.DebugVoiceJournalEngine
 import com.kvn92.arcds.core.display.DualScreenEngine
 import com.kvn92.arcds.core.input.ControllerInputRouter
 import com.kvn92.arcds.core.input.ControllerPresenceMonitor
@@ -42,8 +44,10 @@ import com.kvn92.arcds.core.system.SaveSnapshotManager
 import com.kvn92.arcds.core.system.TransferNotificationService
 import com.kvn92.arcds.core.system.VideoSnapResolver
 import com.kvn92.arcds.data.local.LauncherDatabase
+import com.kvn92.arcds.data.local.LauncherPreferences
 import com.kvn92.arcds.data.local.LauncherPreferencesDataSource
 import com.kvn92.arcds.data.local.entity.toModel
+import com.kvn92.arcds.ui.audio.ConsoleUiSoundPlayer
 import com.kvn92.arcds.data.model.DownloadQueueStatus
 import com.kvn92.arcds.data.remote.impl.BuiltInConsoleCatalog
 import com.kvn92.arcds.data.remote.impl.GitHubAppUpdater
@@ -91,6 +95,10 @@ class AppContainer(context: Context) {
     private val stressTestInitialized = AtomicBoolean(false)
     private val _stressTestActive = kotlinx.coroutines.flow.MutableStateFlow(false)
     val stressTestActive: kotlinx.coroutines.flow.StateFlow<Boolean> = _stressTestActive
+    private val _debugMicPermissionRequests = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+    val debugMicPermissionRequests: kotlinx.coroutines.flow.SharedFlow<Unit> = _debugMicPermissionRequests
+    @Volatile
+    private var latestPreferencesSnapshot: LauncherPreferences? = null
     val deviceCapabilities: DeviceHardwareCapabilities = DeviceOptimizationResolver.probeCapabilities(appContext)
     private val appExceptionHandler = CoroutineExceptionHandler { _, throwable ->
         if (throwable is VirtualMachineError) throw throwable
@@ -351,6 +359,27 @@ class AppContainer(context: Context) {
         keyboardController = consoleKeyboardController
     )
 
+    val debugStyleInspectorController: DebugStyleInspectorController = DebugStyleInspectorController(
+        context = appContext,
+        scope = appScope,
+        developerLogRecorder = developerLogRecorder,
+        preferencesProvider = { latestPreferencesSnapshot },
+        copyToClipboard = { label, text -> systemBridge.copyToClipboard(label, text) },
+        postToast = { msg -> sessionCoordinator.postMessage(msg) }
+    )
+
+    val debugVoiceJournalEngine: DebugVoiceJournalEngine = DebugVoiceJournalEngine(
+        context = appContext,
+        controller = debugStyleInspectorController,
+        onAudioDuckChanged = { ducked ->
+            ConsoleUiSoundPlayer.micCaptureMuted = ducked
+            ambientBgmController.setVoiceCaptureDucking(ducked)
+        },
+        onRequestMicPermissionOnPrimary = {
+            _debugMicPermissionRequests.tryEmit(Unit)
+        }
+    )
+
     val romDownloadQueueManager = RomDownloadQueueManager(
         context = appContext,
         scope = appScope,
@@ -560,6 +589,7 @@ class AppContainer(context: Context) {
         if (isStressTestRunning) {
             fullAppStressTestRunner.abort("Auto-stopped: app moved to background")
         }
+        debugVoiceJournalEngine.onHoldEnd()
         ambientBgmController.setLauncherResumed(false)
         performanceTelemetryRecorder.setForegroundActive(false)
         shizukuController.onLauncherPaused()
@@ -765,11 +795,38 @@ class AppContainer(context: Context) {
                 }
         }
 
+        inputRouter.onDebugVoiceHoldChanged = { held ->
+            if (held) {
+                debugVoiceJournalEngine.onHoldStart(
+                    isAppend = false,
+                    initiatedFromSecondary = false
+                )
+            } else {
+                debugVoiceJournalEngine.onHoldEnd()
+            }
+        }
+
+        inputRouter.isDebugChordEnabled = {
+            val s = debugStyleInspectorController.uiState.value
+            s.isDevModeEnabled && !s.runtimeContext.isGameplayActive
+        }
+        inputRouter.isDebugInspectorOpen = {
+            val s = debugStyleInspectorController.uiState.value
+            s.isDevModeEnabled && s.isOpen && !s.runtimeContext.isGameplayActive
+        }
+
+        appScope.launch {
+            sessionCoordinator.debugInspectorToggleRequests.collect {
+                debugStyleInspectorController.toggleOpen()
+            }
+        }
+
         appScope.launch {
             preferencesDataSource.applyOledControllersDefaultIfNeeded()
             var didAttemptInitialRaSync = false
             var lastBatterySaver = false
             preferencesDataSource.preferencesFlow.collect { prefs ->
+                latestPreferencesSnapshot = prefs
                 haptics.enabled = prefs.hapticsEnabled
                 haptics.intensity = prefs.hapticsIntensity
                 inputRouter.swapFaceButtons = prefs.swapFaceButtons
@@ -850,6 +907,9 @@ class AppContainer(context: Context) {
                 val isPlaying = session != null
                 ambientBgmController.setPlaySessionActive(isPlaying)
                 performanceTelemetryRecorder.setGameplaySessionActive(isPlaying)
+                debugStyleInspectorController.updateRuntimeContext {
+                    it.copy(isGameplayActive = isPlaying)
+                }
             }
         }
 

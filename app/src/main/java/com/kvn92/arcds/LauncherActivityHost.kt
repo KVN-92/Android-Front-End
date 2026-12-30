@@ -1,7 +1,10 @@
 package com.kvn92.arcds
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -9,18 +12,31 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kvn92.arcds.core.debug.DebugDisplayProfile
+import com.kvn92.arcds.core.debug.DebugStyleInspectorController
+import com.kvn92.arcds.core.debug.DebugStylePageId
+import com.kvn92.arcds.core.debug.DebugTargetScreen
 import com.kvn92.arcds.core.di.AppContainer
 import com.kvn92.arcds.data.model.ActiveScreenMode
+import com.kvn92.arcds.data.model.CompanionSurfaceMode
+import com.kvn92.arcds.data.model.LauncherHub
 import com.kvn92.arcds.ui.components.ArtworkDebugOverlayState
 import com.kvn92.arcds.ui.components.ConsoleControllerKeyboardPanel
+import com.kvn92.arcds.ui.components.DebugInlineEditBar
+import com.kvn92.arcds.ui.components.DebugStyleInspectorDrawerOverlay
 import com.kvn92.arcds.ui.components.DeveloperCompanionDisplayOverlay
 import com.kvn92.arcds.ui.components.DeveloperPrimaryScreenOverlays
 import com.kvn92.arcds.ui.components.LocalArtworkDebugState
 import com.kvn92.arcds.ui.components.LocalBackdropIdleAtRest
 import com.kvn92.arcds.ui.components.LocalConsoleKeyboard
+import com.kvn92.arcds.ui.components.PageDebugStyleHost
+import com.kvn92.arcds.ui.components.applyDebugLibraryPreview
+import com.kvn92.arcds.ui.components.toDebugHexString
 import com.kvn92.arcds.ui.screens.CompanionScreen
 import com.kvn92.arcds.ui.screens.PrimaryAppsActions
 import com.kvn92.arcds.ui.screens.PrimaryDownloadsActions
@@ -40,6 +56,8 @@ import com.kvn92.arcds.data.model.UiSoundPack
 import com.kvn92.arcds.ui.theme.ConsolePlatformPalette
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+
+val LocalDebugStyleInspectorController = staticCompositionLocalOf<DebugStyleInspectorController?> { null }
 
 internal data class RootThemePreferences(
     val themePack: ConsoleThemePack = ConsoleThemePack.OBSIDIAN_GLASS,
@@ -523,6 +541,7 @@ fun BoundPrimarySurface(
                 onApplyHubBundle = container.settingsViewModel::applySelectedHubBundle,
                 onToggleHubDemoDeck = container.settingsViewModel::toggleHubDemoDeck,
                 onStepHubPreview = { delta -> container.settingsViewModel.stepHubPreview(delta) },
+                onExportLayoutLog = container.settingsViewModel::exportLayoutDefaultsLog,
                 onRequestResetAll = container.settingsViewModel::requestResetAllLibraryCustomizations,
                 onConfirmResetAll = container.settingsViewModel::confirmResetAllLibraryCustomizations,
                 onDismissResetAll = container.settingsViewModel::dismissResetAllLibraryCustomizations,
@@ -627,31 +646,155 @@ fun BoundPrimarySurface(
     }
 
     val isBackdropIdleAtRest by container.sessionCoordinator.isBackdropIdleAtRest.collectAsStateWithLifecycle()
+    val debugState by container.debugStyleInspectorController.uiState.collectAsStateWithLifecycle()
+    val displayProfile = if (settingsState.displayState.activeMode == ActiveScreenMode.SINGLE_LANDSCAPE) {
+        DebugDisplayProfile.SINGLE_SCREEN
+    } else {
+        DebugDisplayProfile.DUAL_SCREEN
+    }
+    val detectedPrimaryPage = remember(
+        activeHub,
+        isQuickPanelOpen,
+        leftPagesMenuState.isPresenting,
+        appDrawerState.isOpen,
+        companionState.isSearchOverlayOpen,
+        whatsNewDigest != null,
+        isPermissionsChecklistOpen,
+        libraryState.isInDetailView,
+        settingsState.unifiedScreenStudio.isOpen,
+        settingsState.libraryCustomizationHub.isOpen,
+        settingsState.carouselCustomizer.isOpen,
+        settingsState.showEmulatorDialog,
+        settingsState.showCustomEmulatorDialog,
+        settingsState.appPickerConsoleId,
+        settingsState.showScreenRoutingModal,
+        settingsState.showRommDialog,
+        settingsState.showRaDialog,
+        settingsState.showSteamGridKeyDialog,
+        settingsState.showShizukuGuide
+    ) {
+        detectPrimaryDebugPage(
+            activeHub = activeHub,
+            isQuickPanelOpen = isQuickPanelOpen,
+            isLeftPagesMenuOpen = leftPagesMenuState.isPresenting,
+            isSingleScreenAppDrawerOpen = appDrawerState.isOpen && displayProfile == DebugDisplayProfile.SINGLE_SCREEN,
+            isSearchOpen = companionState.isSearchOverlayOpen,
+            isWhatsNewOpen = whatsNewDigest != null,
+            isPermissionsOpen = isPermissionsChecklistOpen,
+            libraryInDetail = libraryState.isInDetailView,
+            settingsState = settingsState
+        )
+    }
+
+    val activeConsoleId = libraryState.selectedConsole?.id
+        ?: companionState.syncedConsoleId
+        ?: libraryState.consoles.getOrNull(libraryState.focusedIndex)?.id
+    val activeConsoleName = libraryState.selectedConsole?.name
+        ?: libraryState.consoles.firstOrNull { it.id == activeConsoleId }?.name
+        ?: ""
+    val activeConsoleAccentHex = remember(activeConsoleId) {
+        activeConsoleId?.let { ConsolePlatformPalette.forConsoleId(it).primaryAccent.toDebugHexString() }
+    }
+    val focusedItemLabel = companionState.focusedPreview?.title.orEmpty()
+    val activeViewEngineName = remember(
+        detectedPrimaryPage,
+        displayProfile,
+        settingsState.preferences.singleScreenConsoleConfig.viewEngine,
+        settingsState.preferences.dualScreenConsoleConfig.viewEngine,
+        settingsState.preferences.singleScreenGamesConfig.viewEngine,
+        settingsState.preferences.dualScreenGamesConfig.viewEngine
+    ) {
+        val isSingle = displayProfile == DebugDisplayProfile.SINGLE_SCREEN
+        when (detectedPrimaryPage) {
+            DebugStylePageId.PRIMARY_CONSOLE_DECK ->
+                (if (isSingle) settingsState.preferences.singleScreenConsoleConfig else settingsState.preferences.dualScreenConsoleConfig).viewEngine.name
+            DebugStylePageId.PRIMARY_GAMES_LIBRARY ->
+                (if (isSingle) settingsState.preferences.singleScreenGamesConfig else settingsState.preferences.dualScreenGamesConfig).viewEngine.name
+            else -> ""
+        }
+    }
+
+    LaunchedEffect(
+        displayProfile,
+        settingsState.displayState.activeMode,
+        detectedPrimaryPage,
+        activeConsoleName,
+        focusedItemLabel,
+        activeViewEngineName,
+        activeConsoleAccentHex
+    ) {
+        container.debugStyleInspectorController.updateRuntimeContext { ctx ->
+            ctx.copy(
+                displayProfile = displayProfile,
+                displayModeLabel = settingsState.displayState.activeMode.name,
+                primaryPageId = detectedPrimaryPage,
+                activeConsoleName = activeConsoleName,
+                focusedItemLabel = focusedItemLabel,
+                activeViewEngine = activeViewEngineName,
+                activeConsoleAccentHex = activeConsoleAccentHex
+            )
+        }
+    }
+
+    val primaryEffectiveOverride = remember(debugState, detectedPrimaryPage, displayProfile) {
+        debugState.effectiveOverrideFor(detectedPrimaryPage, displayProfile)
+    }
+    val consoleDebugOverride = remember(debugState, displayProfile) {
+        debugState.effectiveOverrideFor(DebugStylePageId.PRIMARY_CONSOLE_DECK, displayProfile)
+    }
+    val gamesDebugOverride = remember(debugState, displayProfile) {
+        debugState.effectiveOverrideFor(DebugStylePageId.PRIMARY_GAMES_LIBRARY, displayProfile)
+    }
+    val effectiveSettingsState = remember(settingsState, consoleDebugOverride, gamesDebugOverride) {
+        val prefs = settingsState.preferences
+        val layeredPrefs = prefs.copy(
+            singleScreenConsoleConfig = applyDebugLibraryPreview(prefs.singleScreenConsoleConfig, consoleDebugOverride),
+            dualScreenConsoleConfig = applyDebugLibraryPreview(prefs.dualScreenConsoleConfig, consoleDebugOverride),
+            singleScreenGamesConfig = applyDebugLibraryPreview(prefs.singleScreenGamesConfig, gamesDebugOverride),
+            dualScreenGamesConfig = applyDebugLibraryPreview(prefs.dualScreenGamesConfig, gamesDebugOverride)
+        )
+        if (layeredPrefs == prefs) settingsState else settingsState.copy(preferences = layeredPrefs)
+    }
 
     CompositionLocalProvider(
         LocalConsoleKeyboard provides container.consoleKeyboardController,
         LocalArtworkDebugState provides artworkOverlayState,
-        LocalBackdropIdleAtRest provides isBackdropIdleAtRest
+        LocalBackdropIdleAtRest provides isBackdropIdleAtRest,
+        LocalDebugStyleInspectorController provides container.debugStyleInspectorController
     ) {
         Box(modifier = modifier.fillMaxSize()) {
-            PrimaryLauncherSurface(
-                shellState = shellState,
-                libraryUiState = libraryState,
-                appsUiState = appsState,
-                rommUiState = rommState,
-                raUiState = raState,
-                downloadsUiState = downloadsState,
-                settingsUiState = settingsState,
-                shellActions = shellActions,
-                libraryActions = libraryActions,
-                gameModalActions = gameModalActions,
-                appsActions = appsActions,
-                rommActions = rommActions,
-                raActions = raActions,
-                downloadsActions = downloadsActions,
-                settingsActions = settingsActions,
+            PageDebugStyleHost(
+                override = primaryEffectiveOverride,
+                rulerOptions = debugState.rulerOptions,
+                showTargetGuides = debugState.isOpen && debugState.targetScreen == DebugTargetScreen.PRIMARY,
+                pageLabel = detectedPrimaryPage.displayName,
+                screenBadge = "S1",
+                onResolutionMeasured = { resLabel ->
+                    container.debugStyleInspectorController.updateRuntimeContext {
+                        it.copy(primaryResolutionLabel = resLabel)
+                    }
+                },
                 modifier = Modifier.fillMaxSize()
-            )
+            ) {
+                PrimaryLauncherSurface(
+                    shellState = shellState,
+                    libraryUiState = libraryState,
+                    appsUiState = appsState,
+                    rommUiState = rommState,
+                    raUiState = raState,
+                    downloadsUiState = downloadsState,
+                    settingsUiState = effectiveSettingsState,
+                    shellActions = shellActions,
+                    libraryActions = libraryActions,
+                    gameModalActions = gameModalActions,
+                    appsActions = appsActions,
+                    rommActions = rommActions,
+                    raActions = raActions,
+                    downloadsActions = downloadsActions,
+                    settingsActions = settingsActions,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
             DeveloperPrimaryScreenOverlays(
                 showHud = devOverlayPrefs.showHud,
                 showInputFocus = devOverlayPrefs.showInputFocus,
@@ -659,6 +802,36 @@ fun BoundPrimarySurface(
                 performanceSnapshot = hudPerfSnapshot,
                 inputState = inputDebugState,
                 dualScreenState = dualScreenDebugState,
+                modifier = Modifier.fillMaxSize()
+            )
+            DebugStyleInspectorDrawerOverlay(
+                hostScreen = DebugTargetScreen.PRIMARY,
+                state = debugState,
+                controller = container.debugStyleInspectorController,
+                isConsoleKeyboardOpen = keyboardState.isOpen,
+                onHoldTalkStart = { isAppend ->
+                    container.debugVoiceJournalEngine.onHoldStart(
+                        isAppend = isAppend,
+                        initiatedFromSecondary = false
+                    )
+                },
+                onHoldTalkEnd = { container.debugVoiceJournalEngine.onHoldEnd() },
+                onOpenConsoleKeyboardForInlineEditor = {
+                    val ed = container.debugStyleInspectorController.uiState.value.inlineEditor
+                    if (ed.isOpen) {
+                        container.consoleKeyboardController.open(
+                            fieldId = "debug_inline_editor",
+                            title = ed.title,
+                            initialText = ed.text,
+                            placeholder = if (ed.isHexColorInput) "#RRGGBB" else "Type note...",
+                            onTextChanged = { container.debugStyleInspectorController.updateInlineEditorText(it) },
+                            onSubmit = {
+                                container.debugStyleInspectorController.updateInlineEditorText(it)
+                                container.debugStyleInspectorController.commitInlineEditor()
+                            }
+                        )
+                    }
+                },
                 modifier = Modifier.fillMaxSize()
             )
             val stressTestActive by container.stressTestActive.collectAsStateWithLifecycle()
@@ -782,38 +955,130 @@ fun BoundCompanionSurface(
     }
 
     val isBackdropIdleAtRest by container.sessionCoordinator.isBackdropIdleAtRest.collectAsStateWithLifecycle()
+    val debugState by container.debugStyleInspectorController.uiState.collectAsStateWithLifecycle()
+    val displayProfile = if (isDualScreenMode) DebugDisplayProfile.DUAL_SCREEN else DebugDisplayProfile.SINGLE_SCREEN
+    val detectedSecondaryPage = remember(
+        companionState.surfaceMode,
+        companionState.activeHub,
+        libraryState.isInDetailView
+    ) {
+        detectCompanionDebugPage(
+            surfaceMode = companionState.surfaceMode,
+            activeHub = companionState.activeHub,
+            libraryInDetail = libraryState.isInDetailView
+        )
+    }
+
+    LaunchedEffect(detectedSecondaryPage) {
+        container.debugStyleInspectorController.updateRuntimeContext {
+            it.copy(secondaryPageId = detectedSecondaryPage)
+        }
+    }
+
+    val secondaryEffectiveOverride = remember(debugState, detectedSecondaryPage, displayProfile) {
+        debugState.effectiveOverrideFor(detectedSecondaryPage, displayProfile)
+    }
 
     CompositionLocalProvider(
         LocalConsoleKeyboard provides container.consoleKeyboardController,
         com.kvn92.arcds.ui.components.LocalIsDualScreenMode provides isDualScreenMode,
-        LocalBackdropIdleAtRest provides isBackdropIdleAtRest
+        LocalBackdropIdleAtRest provides isBackdropIdleAtRest,
+        LocalDebugStyleInspectorController provides container.debugStyleInspectorController
     ) {
         Box(modifier = modifier.fillMaxSize()) {
-            CompanionScreen(
-                uiState = companionState,
-                animatedBackground = settingsState.preferences.animatedBackground,
-                leftPagesMenuState = leftPagesMenuState,
-                browsingContext = browsingContext,
-                browsingActions = browsingActions,
-                activeGameActions = activeGameActions,
-                appDrawerActions = appDrawerActions,
-                isBootRevealVisible = isBootRevealVisible,
-                onBootRevealFinished = container.sessionCoordinator::finishBootReveal,
-                onWakeCompanion = container.companionViewModel::wakeCompanionScreen,
-                onSleepCompanion = container.companionViewModel::sleepCompanionScreen,
-                onCloseRunningEmulator = container.companionViewModel::closeRunningEmulatorViaShizuku,
+            PageDebugStyleHost(
+                override = secondaryEffectiveOverride,
+                rulerOptions = debugState.rulerOptions,
+                showTargetGuides = debugState.isOpen && debugState.targetScreen == DebugTargetScreen.SECONDARY,
+                pageLabel = detectedSecondaryPage.displayName,
+                screenBadge = "S2",
+                onResolutionMeasured = { resLabel ->
+                    container.debugStyleInspectorController.updateRuntimeContext {
+                        it.copy(secondaryResolutionLabel = resLabel)
+                    }
+                },
                 modifier = Modifier.fillMaxSize()
-            )
+            ) {
+                CompanionScreen(
+                    uiState = companionState,
+                    animatedBackground = settingsState.preferences.animatedBackground,
+                    leftPagesMenuState = leftPagesMenuState,
+                    browsingContext = browsingContext,
+                    browsingActions = browsingActions,
+                    activeGameActions = activeGameActions,
+                    appDrawerActions = appDrawerActions,
+                    isBootRevealVisible = isBootRevealVisible,
+                    onBootRevealFinished = container.sessionCoordinator::finishBootReveal,
+                    onWakeCompanion = container.companionViewModel::wakeCompanionScreen,
+                    onSleepCompanion = container.companionViewModel::sleepCompanionScreen,
+                    onCloseRunningEmulator = container.companionViewModel::closeRunningEmulatorViaShizuku,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
             if (isDualScreenMode && keyboardState.isOpen) {
-                ConsoleControllerKeyboardPanel(
-                    state = keyboardState,
-                    controller = container.consoleKeyboardController,
-                    accentColor = kbAccent,
-                    compact = true,
-                    fullScreen = true,
-                    uiSoundPack = effectiveKbSoundPack,
-                    uiSfxVolume = audioPrefs.uiSfxVolume,
-                    systemVolumeStep = systemStatus.mediaVolumeStep,
+                Column(modifier = Modifier.fillMaxSize()) {
+                    if (debugState.inlineEditor.isOpen) {
+                        DebugInlineEditBar(
+                            editor = debugState.inlineEditor,
+                            accentColor = kbAccent,
+                            onTextChange = { container.debugStyleInspectorController.updateInlineEditorText(it) },
+                            onSave = {
+                                container.debugStyleInspectorController.commitInlineEditor()
+                                container.consoleKeyboardController.closeKeepingText()
+                            },
+                            onCancel = {
+                                container.debugStyleInspectorController.dismissInlineEditor()
+                                container.consoleKeyboardController.closeKeepingText()
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                    ConsoleControllerKeyboardPanel(
+                        state = keyboardState,
+                        controller = container.consoleKeyboardController,
+                        accentColor = kbAccent,
+                        compact = true,
+                        fullScreen = true,
+                        uiSoundPack = effectiveKbSoundPack,
+                        uiSfxVolume = audioPrefs.uiSfxVolume,
+                        systemVolumeStep = systemStatus.mediaVolumeStep,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                    )
+                }
+            }
+            if (!keyboardState.isOpen) {
+                DebugStyleInspectorDrawerOverlay(
+                    hostScreen = DebugTargetScreen.SECONDARY,
+                    state = debugState,
+                    controller = container.debugStyleInspectorController,
+                    isConsoleKeyboardOpen = false,
+                    onHoldTalkStart = { isAppend ->
+                        container.debugVoiceJournalEngine.onHoldStart(
+                            isAppend = isAppend,
+                            initiatedFromSecondary = true
+                        )
+                    },
+                    onHoldTalkEnd = { container.debugVoiceJournalEngine.onHoldEnd() },
+                    onOpenConsoleKeyboardForInlineEditor = {
+                        val ed = container.debugStyleInspectorController.uiState.value.inlineEditor
+                        if (ed.isOpen) {
+                            container.consoleKeyboardController.open(
+                                fieldId = "debug_inline_editor",
+                                title = ed.title,
+                                initialText = ed.text,
+                                placeholder = if (ed.isHexColorInput) "#RRGGBB" else "Type note...",
+                                onTextChanged = { container.debugStyleInspectorController.updateInlineEditorText(it) },
+                                onSubmit = {
+                                    container.debugStyleInspectorController.updateInlineEditorText(it)
+                                    container.debugStyleInspectorController.commitInlineEditor()
+                                }
+                            )
+                        }
+                    },
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -823,5 +1088,62 @@ fun BoundCompanionSurface(
                 modifier = Modifier.fillMaxSize()
             )
         }
+    }
+}
+
+private fun detectPrimaryDebugPage(
+    activeHub: LauncherHub,
+    isQuickPanelOpen: Boolean,
+    isLeftPagesMenuOpen: Boolean,
+    isSingleScreenAppDrawerOpen: Boolean,
+    isSearchOpen: Boolean,
+    isWhatsNewOpen: Boolean,
+    isPermissionsOpen: Boolean,
+    libraryInDetail: Boolean,
+    settingsState: com.kvn92.arcds.viewmodel.SettingsUiState
+): DebugStylePageId = when {
+    isPermissionsOpen -> DebugStylePageId.PRIMARY_PERMISSIONS_MODAL
+    isSearchOpen -> DebugStylePageId.PRIMARY_SEARCH_OVERLAY
+    isQuickPanelOpen -> DebugStylePageId.PRIMARY_QUICK_PANEL
+    isLeftPagesMenuOpen -> DebugStylePageId.PRIMARY_LEFT_PAGES_MENU
+    isSingleScreenAppDrawerOpen -> DebugStylePageId.PRIMARY_APPS_DRAWER
+    isWhatsNewOpen -> DebugStylePageId.PRIMARY_GAME_DETAIL_MODAL
+    else -> when (activeHub) {
+        LauncherHub.LIBRARY ->
+            if (libraryInDetail) DebugStylePageId.PRIMARY_GAMES_LIBRARY else DebugStylePageId.PRIMARY_CONSOLE_DECK
+        LauncherHub.ROMM -> DebugStylePageId.PRIMARY_ROMM_HUB
+        LauncherHub.RETRO_ACHIEVEMENTS -> DebugStylePageId.PRIMARY_RA_HUB
+        LauncherHub.DOWNLOADS -> DebugStylePageId.PRIMARY_DOWNLOADS_HUB
+        LauncherHub.SETTINGS -> when {
+            settingsState.unifiedScreenStudio.isOpen -> DebugStylePageId.SETTINGS_SCREEN_STUDIO
+            settingsState.libraryCustomizationHub.isOpen || settingsState.carouselCustomizer.isOpen ->
+                DebugStylePageId.SETTINGS_CUSTOMIZATION_HUB
+            settingsState.showEmulatorDialog || settingsState.showCustomEmulatorDialog ||
+                settingsState.appPickerConsoleId != null -> DebugStylePageId.SETTINGS_EMULATOR_PROFILES
+            settingsState.showScreenRoutingModal -> DebugStylePageId.SETTINGS_SCREEN_ROUTING
+            settingsState.showRommDialog || settingsState.showRaDialog ||
+                settingsState.showSteamGridKeyDialog -> DebugStylePageId.SETTINGS_CREDENTIALS
+            settingsState.showShizukuGuide -> DebugStylePageId.SETTINGS_SHIZUKU_GUIDE
+            else -> DebugStylePageId.SETTINGS_MAIN
+        }
+    }
+}
+
+private fun detectCompanionDebugPage(
+    surfaceMode: CompanionSurfaceMode,
+    activeHub: LauncherHub,
+    libraryInDetail: Boolean
+): DebugStylePageId = when (surfaceMode) {
+    CompanionSurfaceMode.APP_DRAWER -> DebugStylePageId.COMPANION_APP_DRAWER
+    CompanionSurfaceMode.ACTIVE_GAME_COMPANION,
+    CompanionSurfaceMode.SLEEP_CURTAIN -> DebugStylePageId.COMPANION_ACTIVE_GAME
+    CompanionSurfaceMode.BROWSING_HUB,
+    CompanionSurfaceMode.STEP_ASIDE -> when (activeHub) {
+        LauncherHub.LIBRARY ->
+            if (libraryInDetail) DebugStylePageId.COMPANION_BROWSE_GAME else DebugStylePageId.COMPANION_BROWSE_CONSOLE
+        LauncherHub.ROMM,
+        LauncherHub.RETRO_ACHIEVEMENTS,
+        LauncherHub.DOWNLOADS,
+        LauncherHub.SETTINGS -> DebugStylePageId.COMPANION_HUB_PREVIEW
     }
 }

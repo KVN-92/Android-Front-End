@@ -248,6 +248,9 @@ class LauncherSessionCoordinator(
     val whatsNewLightboxIndex: StateFlow<Int?> = _whatsNewLightboxIndex.asStateFlow()
 
     private val _whatsNewDismissedEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+
+    private val _debugInspectorToggleRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+    val debugInspectorToggleRequests: SharedFlow<Unit> = _debugInspectorToggleRequests.asSharedFlow()
     val whatsNewDismissedEvents: SharedFlow<Unit> = _whatsNewDismissedEvents.asSharedFlow()
 
     private val _whatsNewScrollEvents = MutableSharedFlow<Int>(extraBufferCapacity = 16)
@@ -997,6 +1000,12 @@ class LauncherSessionCoordinator(
             return
         }
 
+        if (command == ControllerCommand.TOGGLE_DEBUG_INSPECTOR) {
+            haptics.confirm()
+            _debugInspectorToggleRequests.tryEmit(Unit)
+            return
+        }
+
         if (keyboardController?.handleCommand(command) == true) {
             return
         }
@@ -1082,6 +1091,7 @@ class LauncherSessionCoordinator(
             ControllerCommand.TOGGLE_QUICK_PANEL -> {
                 if (!isRepeat) toggleLeftPagesMenu()
             }
+            ControllerCommand.TOGGLE_DEBUG_INSPECTOR -> Unit
             ControllerCommand.SELECT -> {
                 if (!isRepeat) toggleQuickPanel()
             }
@@ -1251,6 +1261,7 @@ class LauncherSessionCoordinator(
                     openLeftPagesMenu()
                 }
             }
+            ControllerCommand.TOGGLE_DEBUG_INSPECTOR -> Unit
             ControllerCommand.SELECT -> {
                 if (!isRepeat) {
                     closeAppDrawer(silent = true)

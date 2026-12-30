@@ -50,6 +50,7 @@ enum class LibraryCustomizationHubRow(val label: String) {
     CUSTOMIZE_CONSOLE_SCREEN("Customize Console Screen"),
     CUSTOMIZE_GAMES_SCREEN("Customize Games Screen"),
     UNIFIED_LOOK_BUNDLE("Unified Look Bundle"),
+    EXPORT_LAYOUT_LOG("Save Layout Log (Dev)"),
     RESET_ALL("Reset All Customizations")
 }
 
@@ -137,6 +138,7 @@ enum class ScreenStudioRow(
     COPY_TO_OTHER_PROFILE(StudioTab.PRESETS, "Copy to Other Profile", isAction = true),
     COPY_FROM_OTHER_SCREEN(StudioTab.PRESETS, "Copy Style from Other Screen", isAction = true),
     SHARE_CODE_TOOL(StudioTab.PRESETS, "Share / Import Code", isAction = true),
+    EXPORT_LAYOUT_LOG(StudioTab.PRESETS, "Save Layout Log (Dev)", isAction = true),
     RESET_SCREEN_DEFAULTS(StudioTab.PRESETS, "Reset Screen to Default", isAction = true),
 
     // ── LAYOUT ───────────────────────────────────────────────────────────────
@@ -374,6 +376,7 @@ object UnifiedScreenStudioReducer {
                 add(ScreenStudioRow.COPY_TO_OTHER_PROFILE)
                 add(ScreenStudioRow.COPY_FROM_OTHER_SCREEN)
                 add(ScreenStudioRow.SHARE_CODE_TOOL)
+                add(ScreenStudioRow.EXPORT_LAYOUT_LOG)
                 add(ScreenStudioRow.RESET_SCREEN_DEFAULTS)
             }
 

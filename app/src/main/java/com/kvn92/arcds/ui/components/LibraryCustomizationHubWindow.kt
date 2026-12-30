@@ -28,6 +28,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.SportsEsports
@@ -209,6 +210,7 @@ fun LibraryCustomizationHubWindow(
     onApplyBundle: () -> Unit,
     onToggleDemoDeck: () -> Unit,
     onStepPreview: (Int) -> Unit,
+    onExportLayoutLog: () -> Unit = {},
     onRequestResetAll: () -> Unit,
     onConfirmResetAll: () -> Unit,
     onDismissResetAll: () -> Unit,
@@ -256,6 +258,7 @@ fun LibraryCustomizationHubWindow(
                 onApplyBundle = onApplyBundle,
                 onToggleDemoDeck = onToggleDemoDeck,
                 onStepPreview = onStepPreview,
+                onExportLayoutLog = onExportLayoutLog,
                 onRequestResetAll = onRequestResetAll,
                 modifier = Modifier.fillMaxSize()
             )
@@ -299,6 +302,7 @@ fun LibraryCustomizationHubWindow(
                     onApplyBundle = onApplyBundle,
                     onToggleDemoDeck = onToggleDemoDeck,
                     onStepPreview = onStepPreview,
+                    onExportLayoutLog = onExportLayoutLog,
                     onRequestResetAll = onRequestResetAll,
                     modifier = Modifier
                         .weight(0.50f)
@@ -341,6 +345,7 @@ fun LibraryCustomizationHubWindow(
                     onApplyBundle = onApplyBundle,
                     onToggleDemoDeck = onToggleDemoDeck,
                     onStepPreview = onStepPreview,
+                    onExportLayoutLog = onExportLayoutLog,
                     onRequestResetAll = onRequestResetAll,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -377,6 +382,7 @@ private fun HubSingleColumnMenu(
     onApplyBundle: () -> Unit,
     onToggleDemoDeck: () -> Unit,
     onStepPreview: (Int) -> Unit,
+    onExportLayoutLog: () -> Unit,
     onRequestResetAll: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -688,7 +694,22 @@ private fun HubSingleColumnMenu(
                 }
             }
 
-            // 5. Reset All Customizations
+            // 5. Save Layout Log (Dev)
+            item(key = LibraryCustomizationHubRow.EXPORT_LAYOUT_LOG.name) {
+                StudioActionRow(
+                    title = "Save Layout Log (Dev)",
+                    subtitle = "Save Console & Games screen customization to /ArcDS/logs/ + clipboard",
+                    icon = Icons.Rounded.Description,
+                    isFocused = hubState.focusedRow == LibraryCustomizationHubRow.EXPORT_LAYOUT_LOG,
+                    testTagName = "hub_export_layout_log",
+                    onClick = {
+                        onFocusRow(LibraryCustomizationHubRow.EXPORT_LAYOUT_LOG.ordinal)
+                        onExportLayoutLog()
+                    }
+                )
+            }
+
+            // 6. Reset All Customizations
             item(key = LibraryCustomizationHubRow.RESET_ALL.name) {
                 StudioActionRow(
                     title = "Reset All Customizations",

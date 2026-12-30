@@ -457,23 +457,23 @@ class ConsoleUiSoundPlayer {
     }
 
     fun playTick() {
-        if (enabled && !released) cueChannel.trySend(ConsoleCue.Tick)
+        if (enabled && !released && !micCaptureMuted) cueChannel.trySend(ConsoleCue.Tick)
     }
 
     fun playConfirm() {
-        if (enabled && !released) cueChannel.trySend(ConsoleCue.Confirm)
+        if (enabled && !released && !micCaptureMuted) cueChannel.trySend(ConsoleCue.Confirm)
     }
 
     fun playBack() {
-        if (enabled && !released) cueChannel.trySend(ConsoleCue.Back)
+        if (enabled && !released && !micCaptureMuted) cueChannel.trySend(ConsoleCue.Back)
     }
 
     fun playSwoosh(rising: Boolean) {
-        if (enabled && !released) cueChannel.trySend(ConsoleCue.Swoosh(rising))
+        if (enabled && !released && !micCaptureMuted) cueChannel.trySend(ConsoleCue.Swoosh(rising))
     }
 
     fun playLaunchIgnition() {
-        if (enabled && !released) cueChannel.trySend(ConsoleCue.LaunchIgnition)
+        if (enabled && !released && !micCaptureMuted) cueChannel.trySend(ConsoleCue.LaunchIgnition)
     }
 
     fun release() {
@@ -560,5 +560,8 @@ class ConsoleUiSoundPlayer {
 
     companion object {
         private const val TICK_MIN_INTERVAL_MS = 38L
+
+        @Volatile
+        var micCaptureMuted: Boolean = false
     }
 }

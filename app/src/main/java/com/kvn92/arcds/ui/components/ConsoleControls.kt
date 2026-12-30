@@ -483,10 +483,20 @@ fun ConsoleFloatingPromptBar(
     modifier: Modifier = Modifier,
     onPromptClick: ((String) -> Unit)? = null
 ) {
+    val debugStyle = LocalPageDebugStyle.current
+    val spacingMul = (debugStyle.spacingScale ?: 1f).coerceIn(0.6f, 1.8f)
+    val bottomBarExtraHeight = debugStyle.bottomBarHeightDp
     val hasPrompts = leftPrompts.isNotEmpty() || rightPrompts.isNotEmpty()
     Box(
         modifier = modifier
             .fillMaxWidth()
+            .then(
+                if (bottomBarExtraHeight != null) {
+                    Modifier.heightIn(min = bottomBarExtraHeight.coerceIn(28f, 120f).dp)
+                } else {
+                    Modifier
+                }
+            )
             .then(
                 if (hasPrompts) {
                     Modifier.drawWithCache {
@@ -517,7 +527,10 @@ fun ConsoleFloatingPromptBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
-                .padding(top = 56.dp, bottom = 10.dp),
+                .padding(
+                    top = if (bottomBarExtraHeight != null) 10.dp else 56.dp,
+                    bottom = (10f * spacingMul).coerceIn(4f, 24f).dp
+                ),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.Bottom
         ) {
@@ -660,7 +673,11 @@ fun ConsoleModalFrame(
         animationSpec = tween(durationMillis = if (reduceMotion) 0 else 150, easing = FastOutSlowInEasing),
         label = "modalScale"
     )
-    val cardShape = RoundedCornerShape(12.dp)
+    val debugStyle = LocalPageDebugStyle.current
+    val resolvedCornerDp = (debugStyle.cornerRadiusDp ?: 12f).coerceIn(0f, 36f).dp
+    val resolvedBorderDp = (debugStyle.borderWidthDp ?: 1f).coerceIn(0f, 5f).dp
+    val spacingMul = (debugStyle.spacingScale ?: 1f).coerceIn(0.6f, 1.8f)
+    val cardShape = RoundedCornerShape(resolvedCornerDp)
     val density = LocalDensity.current
     val isImeVisible = WindowInsets.ime.getBottom(density) > 0
 
@@ -696,7 +713,7 @@ fun ConsoleModalFrame(
                         )
                     )
                 )
-                .border(1.dp, accentColor.copy(alpha = 0.42f), cardShape)
+                .border(resolvedBorderDp, accentColor.copy(alpha = 0.42f), cardShape)
                 .consoleClickable(onClick = {})
         ) {
             // Top luminous console hairline
@@ -718,8 +735,8 @@ fun ConsoleModalFrame(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(horizontal = (18f * spacingMul).dp, vertical = (14f * spacingMul).dp),
+                verticalArrangement = Arrangement.spacedBy((10f * spacingMul).dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),

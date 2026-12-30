@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Compare
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QrCode2
@@ -89,6 +90,7 @@ fun UnifiedScreenStudioWindow(
     onOpenShareCode: () -> Unit,
     onDismissShareCode: () -> Unit,
     onImportShareCode: (String) -> Boolean,
+    onExportLayoutLog: () -> Unit = {},
     onToggleDemoDeck: () -> Unit,
     onToggleModifiedOnly: () -> Unit,
     onToggleCompareSaved: () -> Unit,
@@ -144,6 +146,7 @@ fun UnifiedScreenStudioWindow(
                 onCopyFromOtherScreen = onCopyFromOtherScreen,
                 onClearConsoleOverride = onClearConsoleOverride,
                 onOpenShareCode = onOpenShareCode,
+                onExportLayoutLog = onExportLayoutLog,
                 onToggleDemoDeck = onToggleDemoDeck,
                 onToggleModifiedOnly = onToggleModifiedOnly,
                 onToggleCompareSaved = onToggleCompareSaved,
@@ -191,6 +194,7 @@ fun UnifiedScreenStudioWindow(
                     onCopyFromOtherScreen = onCopyFromOtherScreen,
                     onClearConsoleOverride = onClearConsoleOverride,
                     onOpenShareCode = onOpenShareCode,
+                    onExportLayoutLog = onExportLayoutLog,
                     onToggleDemoDeck = onToggleDemoDeck,
                     onToggleModifiedOnly = onToggleModifiedOnly,
                     onToggleCompareSaved = onToggleCompareSaved,
@@ -241,6 +245,7 @@ fun UnifiedScreenStudioWindow(
                     onCopyFromOtherScreen = onCopyFromOtherScreen,
                     onClearConsoleOverride = onClearConsoleOverride,
                     onOpenShareCode = onOpenShareCode,
+                    onExportLayoutLog = onExportLayoutLog,
                     onToggleDemoDeck = onToggleDemoDeck,
                     onToggleModifiedOnly = onToggleModifiedOnly,
                     onToggleCompareSaved = onToggleCompareSaved,
@@ -294,6 +299,7 @@ private fun StudioSingleColumnEditor(
     onCopyFromOtherScreen: () -> Unit,
     onClearConsoleOverride: () -> Unit,
     onOpenShareCode: () -> Unit,
+    onExportLayoutLog: () -> Unit,
     onToggleDemoDeck: () -> Unit,
     onToggleModifiedOnly: () -> Unit,
     onToggleCompareSaved: () -> Unit,
@@ -428,6 +434,16 @@ private fun StudioSingleColumnEditor(
                     accentColor = Color(0xFFFFC857),
                     testTagName = "studio_chip_compare",
                     onClick = onToggleCompareSaved
+                )
+            }
+            item(key = "save_log") {
+                StudioUtilityChip(
+                    label = "Save Log",
+                    active = false,
+                    icon = Icons.Rounded.Description,
+                    accentColor = Color(0xFF4ADE80),
+                    testTagName = "studio_chip_save_log",
+                    onClick = onExportLayoutLog
                 )
             }
         }
@@ -565,6 +581,18 @@ private fun StudioSingleColumnEditor(
                             onClick = {
                                 onFocusRow(idx)
                                 onOpenShareCode()
+                            }
+                        )
+
+                        ScreenStudioRow.EXPORT_LAYOUT_LOG -> StudioActionRow(
+                            title = row.label,
+                            subtitle = "Save Console & Games layout log (including draft) to /ArcDS/logs/ + clipboard",
+                            icon = Icons.Rounded.Description,
+                            isFocused = isFocused,
+                            testTagName = "studio_row_${row.name.lowercase()}",
+                            onClick = {
+                                onFocusRow(idx)
+                                onExportLayoutLog()
                             }
                         )
 

@@ -9,6 +9,12 @@
     <external-path
         name="external_storage_root"
         path="." />
+    <files-path
+        name="private_logs"
+        path="logs/" />
+    <external-files-path
+        name="external_app_logs"
+        path="logs/" />
     <root-path
         name="removable_storage_root"
         path="." />

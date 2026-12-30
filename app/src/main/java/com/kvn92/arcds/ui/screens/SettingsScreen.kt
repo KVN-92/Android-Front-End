@@ -127,6 +127,8 @@ import com.kvn92.arcds.ui.theme.LauncherMenuTypography
 import com.kvn92.arcds.ui.theme.LocalConsoleTheme
 import com.kvn92.arcds.ui.theme.LocalPlatformStyle
 import com.kvn92.arcds.ui.theme.LocalReduceMotion
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kvn92.arcds.LocalDebugStyleInspectorController
 import com.kvn92.arcds.core.input.ControllerCommand
 import com.kvn92.arcds.viewmodel.CarouselStudioRow
 import com.kvn92.arcds.viewmodel.ConsoleEmulatorAssignment
@@ -190,6 +192,7 @@ data class LibraryCustomizationActions(
     val onApplyHubBundle: () -> Unit = {},
     val onToggleHubDemoDeck: () -> Unit = {},
     val onStepHubPreview: (Int) -> Unit = {},
+    val onExportLayoutLog: () -> Unit = {},
     val onRequestResetAll: () -> Unit = {},
     val onConfirmResetAll: () -> Unit = {},
     val onDismissResetAll: () -> Unit = {},
@@ -715,6 +718,66 @@ fun SettingsScreen(
                                 }
                             }
                             if (uiState.selectedCategory == SettingsCategory.DEVELOPER) {
+                                item(key = "developer_live_debug_style_inspector_card") {
+                                    val debugController = LocalDebugStyleInspectorController.current
+                                    if (debugController != null) {
+                                        val dbg by debugController.uiState.collectAsStateWithLifecycle()
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(
+                                                    if (dbg.isDevModeEnabled) accent.copy(alpha = 0.10f)
+                                                    else Color.White.copy(alpha = 0.04f)
+                                                )
+                                                .border(
+                                                    1.dp,
+                                                    if (dbg.isDevModeEnabled) accent.copy(alpha = 0.55f)
+                                                    else Color.White.copy(alpha = 0.12f),
+                                                    RoundedCornerShape(10.dp)
+                                                )
+                                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.weight(1f),
+                                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                            ) {
+                                                Text(
+                                                    text = "Live Debug Style Inspector (Select + Start)",
+                                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                                    color = LauncherColors.TextPrimary
+                                                )
+                                                Text(
+                                                    text = if (dbg.isDevModeEnabled) {
+                                                        "Enabled • Press Select + Start together on any screen (${dbg.totalStyleChangesCount} tweaks, ${dbg.journalEntries.size} notes)"
+                                                    } else {
+                                                        "Disabled • Select & Start behave with 0ms delay and debug overrides are paused"
+                                                    },
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = LauncherColors.TextSecondary
+                                                )
+                                            }
+                                            if (dbg.isDevModeEnabled) {
+                                                com.kvn92.arcds.ui.components.DebugChipButton(
+                                                    label = if (dbg.isOpen) "Close" else "Open",
+                                                    selected = dbg.isOpen,
+                                                    accentColor = accent,
+                                                    onClick = { debugController.toggleOpen() },
+                                                    testTag = "settings_dev_open_debug_inspector"
+                                                )
+                                            }
+                                            com.kvn92.arcds.ui.components.DebugChipButton(
+                                                label = if (dbg.isDevModeEnabled) "On" else "Off",
+                                                selected = dbg.isDevModeEnabled,
+                                                accentColor = if (dbg.isDevModeEnabled) LauncherColors.StatusGreen else LauncherColors.TextMuted,
+                                                onClick = { debugController.setDevModeEnabled(!dbg.isDevModeEnabled) },
+                                                testTag = "settings_dev_toggle_debug_inspector"
+                                            )
+                                        }
+                                    }
+                                }
                                 item(key = "developer_live_summary_card") {
                                     DeveloperCategorySummaryCard(
                                         uiState = uiState,
@@ -1009,6 +1072,7 @@ fun SettingsScreen(
                 onApplyBundle = libraryCustomizationActions.onApplyHubBundle,
                 onToggleDemoDeck = libraryCustomizationActions.onToggleHubDemoDeck,
                 onStepPreview = libraryCustomizationActions.onStepHubPreview,
+                onExportLayoutLog = libraryCustomizationActions.onExportLayoutLog,
                 onRequestResetAll = libraryCustomizationActions.onRequestResetAll,
                 onConfirmResetAll = libraryCustomizationActions.onConfirmResetAll,
                 onDismissResetAll = libraryCustomizationActions.onDismissResetAll
@@ -1040,6 +1104,7 @@ fun SettingsScreen(
                 onOpenShareCode = libraryCustomizationActions.onOpenStudioShareCode,
                 onDismissShareCode = libraryCustomizationActions.onDismissStudioShareCode,
                 onImportShareCode = libraryCustomizationActions.onImportStudioShareCode,
+                onExportLayoutLog = libraryCustomizationActions.onExportLayoutLog,
                 onToggleDemoDeck = libraryCustomizationActions.onToggleStudioDemoDeck,
                 onToggleModifiedOnly = libraryCustomizationActions.onToggleStudioModifiedOnly,
                 onToggleCompareSaved = libraryCustomizationActions.onToggleStudioCompareSaved,

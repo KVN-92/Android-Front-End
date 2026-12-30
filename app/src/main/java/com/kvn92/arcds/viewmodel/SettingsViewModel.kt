@@ -18,6 +18,7 @@ import com.kvn92.arcds.core.shizuku.ShizukuController
 import com.kvn92.arcds.core.shizuku.ShizukuPowerFeature
 import com.kvn92.arcds.core.shizuku.ShizukuStatusSnapshot
 import com.kvn92.arcds.core.system.AndroidSystemBridge
+import com.kvn92.arcds.core.system.AppStorageLayout
 import com.kvn92.arcds.core.system.AppStorageManager
 import com.kvn92.arcds.core.system.ChangelogParser
 import com.kvn92.arcds.core.system.DetectedRetroArchBuild
@@ -36,6 +37,7 @@ import com.kvn92.arcds.core.system.EmulatorOptimizationMode
 import com.kvn92.arcds.core.system.EmulatorPresetCatalog
 import com.kvn92.arcds.core.system.InstalledAppInfo
 import com.kvn92.arcds.core.system.LauncherBackupManager
+import com.kvn92.arcds.core.system.LayoutDefaultsLogFormatter
 import com.kvn92.arcds.core.system.ObtainiumPackEntry
 import com.kvn92.arcds.core.system.ObtainiumPackParser
 import com.kvn92.arcds.core.system.ObtainiumPackSyncService
@@ -4990,6 +4992,68 @@ class SettingsViewModel(
         haptics.back()
     }
 
+    fun exportLayoutDefaultsLog() {
+        val state = _uiState.value
+        val activeStudio = state.unifiedScreenStudio.takeIf { it.isOpen }
+        val activeModeLabel = dualScreenEngine.state.value.activeMode.name
+        val appVersionLabel = "v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})"
+        val deviceLabel = "${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE}, SDK ${Build.VERSION.SDK_INT})"
+        val timestampDisplay = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US)
+            .format(java.util.Date())
+
+        val report = LayoutDefaultsLogFormatter.formatSnapshot(
+            preferences = state.preferences,
+            studioDraft = activeStudio,
+            activeDisplayModeLabel = activeModeLabel,
+            appVersionLabel = appVersionLabel,
+            deviceLabel = deviceLabel,
+            timestampDisplay = timestampDisplay
+        )
+
+        viewModelScope.launch {
+            val savedPath = runCatching {
+                val recorder = developerLogRecorder
+                if (recorder != null) {
+                    recorder.writeLayoutDefaultsLog(report)
+                } else {
+                    val dir = appStorageManager.defaultLogsDir()
+                    if (dir != null) {
+                        val file = java.io.File(dir, LayoutDefaultsLogFormatter.LATEST_LOG_FILE_NAME)
+                        file.writeText(report, Charsets.UTF_8)
+                        "/${AppStorageLayout.ROOT_FOLDER_NAME}/${AppStorageLayout.SUBDIR_LOGS}/${file.name}"
+                    } else {
+                        null
+                    }
+                }
+            }.getOrNull()
+
+            val copied = systemBridge.copyToClipboard("ArcDS Layout Defaults Log", report)
+            val banner = when {
+                savedPath != null && copied -> "Saved $savedPath (+ copied to clipboard)"
+                savedPath != null -> "Saved $savedPath"
+                copied -> "Layout log copied to clipboard (enable All Files Access for /ArcDS/logs/)"
+                else -> "Could not write layout log"
+            }
+
+            _uiState.update { current ->
+                current.copy(
+                    libraryCustomizationHub = if (current.libraryCustomizationHub.isOpen) {
+                        current.libraryCustomizationHub.copy(statusBanner = banner)
+                    } else {
+                        current.libraryCustomizationHub
+                    },
+                    unifiedScreenStudio = if (current.unifiedScreenStudio.isOpen) {
+                        current.unifiedScreenStudio.copy(statusBanner = banner)
+                    } else {
+                        current.unifiedScreenStudio
+                    }
+                )
+            }
+            coordinator.postMessage(banner)
+            haptics.confirm()
+        }
+    }
+
     private fun handleLibraryHubDirectionOrConfirm(command: ControllerCommand) {
         val hub = _uiState.value.libraryCustomizationHub
         if (hub.showResetAllConfirm) {
@@ -5022,6 +5086,7 @@ class SettingsViewModel(
                 LibraryCustomizationHubRow.CUSTOMIZE_CONSOLE_SCREEN -> openScreenStudio(LibraryScreenScope.CONSOLE_SCREEN)
                 LibraryCustomizationHubRow.CUSTOMIZE_GAMES_SCREEN -> openScreenStudio(LibraryScreenScope.GAMES_SCREEN)
                 LibraryCustomizationHubRow.UNIFIED_LOOK_BUNDLE -> applySelectedHubBundle()
+                LibraryCustomizationHubRow.EXPORT_LAYOUT_LOG -> exportLayoutDefaultsLog()
                 LibraryCustomizationHubRow.RESET_ALL -> requestResetAllLibraryCustomizations()
             }
             else -> Unit
@@ -5073,6 +5138,7 @@ class SettingsViewModel(
                     ScreenStudioRow.COPY_TO_OTHER_PROFILE -> copyStudioToOtherProfile()
                     ScreenStudioRow.COPY_FROM_OTHER_SCREEN -> copyStyleFromOtherScreen()
                     ScreenStudioRow.SHARE_CODE_TOOL -> openStudioShareCodeDialog()
+                    ScreenStudioRow.EXPORT_LAYOUT_LOG -> exportLayoutDefaultsLog()
                     ScreenStudioRow.RESET_SCREEN_DEFAULTS -> resetActiveStudioToDefaults()
                     ScreenStudioRow.CUSTOM_SLOT_1 -> if (studio.customSlots.getOrNull(0) != null) loadStudioCustomSlot(0) else saveStudioCustomSlot(0)
                     ScreenStudioRow.CUSTOM_SLOT_2 -> if (studio.customSlots.getOrNull(1) != null) loadStudioCustomSlot(1) else saveStudioCustomSlot(1)
