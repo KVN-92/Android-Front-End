@@ -66,168 +66,147 @@ class VerticalConsoleCarouselTest {
     }
 
     @Test
-    fun visibleSlots_shows3EachSide7CardDrumAtRest_glides4thBehind3rd_andGuardsSmallLists() {
-        assertEquals(4, VerticalCarouselMath.MAX_VISIBLE_OFFSET)
+    fun visibleSlots_shows4EachSide9CardConvexCarouselAtRest_andGuardsSmallCatalogsWithoutDuplicates() {
+        assertEquals(5, VerticalCarouselMath.MAX_VISIBLE_OFFSET)
 
-        for (count in 1..7) {
+        // Small catalogs (1..9, including 1..3) emit ONLY unique consoles with open space (never duplicates)
+        for (count in 1..9) {
             val slots = VerticalCarouselMath.visibleSlots(visualPosition = 0f, count = count)
             val uniqueIndices = slots.map { it.index }.toSet()
             assertEquals("Expected unique slots for count=$count", slots.size, uniqueIndices.size)
-            assertEquals("Expected all $count items in active window when count <= 7", count, slots.size)
+            assertEquals("Expected all $count unique items in active window when count <= 9", count, slots.size)
         }
 
-        // At integer rest, 3.88f cutoff emits exact 7 resting cards: -3, -2, -1, 0, +1, +2, +3
+        // At integer rest, 4.88f cutoff emits exact 9 resting cards: -4, -3, -2, -1, 0, +1, +2, +3, +4 (4 per side)
         val restingSlots = VerticalCarouselMath.visibleSlots(visualPosition = 10f, count = 20)
-        assertEquals(7, restingSlots.size)
-        assertEquals(7, restingSlots.map { it.index }.toSet().size)
-        assertEquals(3, restingSlots.count { it.offset < -0.5f })
-        assertEquals(3, restingSlots.count { it.offset > 0.5f })
+        assertEquals(9, restingSlots.size)
+        assertEquals(9, restingSlots.map { it.index }.toSet().size)
+        assertEquals(4, restingSlots.count { it.offset < -0.5f })
+        assertEquals(4, restingSlots.count { it.offset > 0.5f })
 
-        // Mid-scroll fractional position smoothly includes the incoming/outgoing 4th transition card behind ±3
+        // Mid-scroll fractional position smoothly includes the incoming/outgoing 5th transition card behind ±4
         val midScrollSlots = VerticalCarouselMath.visibleSlots(visualPosition = 10.25f, count = 20)
-        assertEquals(8, midScrollSlots.size)
-        assertEquals(8, midScrollSlots.map { it.index }.toSet().size)
+        assertEquals(10, midScrollSlots.size)
+        assertEquals(10, midScrollSlots.map { it.index }.toSet().size)
     }
 
     @Test
-    fun unclippedFrustumPadded7CardDrum_zeroMidScrollOverlap_tuckedHalfPeeks_andSolidOpaqueShading() {
-        assertEquals(16f / 10f, VerticalCarouselMath.CARD_ASPECT_RATIO, 0.001f)
+    fun convex9Card4By3Carousel_innerEdgeHinges_14dpOuterAcrylic_tightAccordionCrease_andSlot2PureMonochrome() {
+        // 1. Unified 4:3 aspect ratio across both Dual-Screen Horizontal and Single-Screen Vertical modes
+        assertEquals(4f / 3f, VerticalCarouselMath.CARD_ASPECT_RATIO, 0.001f)
         assertEquals(4f / 3f, VerticalCarouselMath.HORIZONTAL_CARD_ASPECT_RATIO, 0.001f)
 
-        // 1. Continuous float zIndex = -abs(offset) guarantees outer tucked cards draw strictly behind inner cards
+        // Continuous float zIndex = -abs(offset) guarantees outer folded flanks draw strictly behind inner cards
         assertEquals(0f, VerticalCarouselMath.zIndexFor(0f), 0.0001f)
-        assertEquals(-0.49f, VerticalCarouselMath.zIndexFor(0.49f), 0.0001f)
-        assertEquals(-0.51f, VerticalCarouselMath.zIndexFor(-0.51f), 0.0001f)
         assertTrue(VerticalCarouselMath.zIndexFor(0.49f) > VerticalCarouselMath.zIndexFor(-0.51f))
         assertTrue(VerticalCarouselMath.zIndexFor(1f) > VerticalCarouselMath.zIndexFor(2f))
         assertTrue(VerticalCarouselMath.zIndexFor(2f) > VerticalCarouselMath.zIndexFor(-3f))
-        assertTrue(VerticalCarouselMath.zIndexFor(3f) > VerticalCarouselMath.zIndexFor(3.6f))
+        assertTrue(VerticalCarouselMath.zIndexFor(3f) > VerticalCarouselMath.zIndexFor(4f))
 
-        // 2. Calibrated 3.80x natural perspective & monotonic curved 3D drum tilt (0° -> 38° -> 50° -> 60° -> 65°)
-        assertEquals(570f, VerticalCarouselMath.cameraDistancePx(150f), 0.001f)
-        assertEquals(570f / 72f, VerticalCarouselMath.composeCameraDistance(150f), 0.001f)
+        // 2. Locked front-on camera (18f * density) & inner-edge TransformOrigin pivots inside padded container
+        assertEquals(36f, VerticalCarouselMath.composeCameraDistance(2f), 0.001f)
+        val leftInnerPivot = VerticalCarouselMath.innerEdgePivotFraction(offset = 1f, cardSpanPx = 240f, bleedPx = 80f)
+        val rightInnerPivot = VerticalCarouselMath.innerEdgePivotFraction(offset = -1f, cardSpanPx = 240f, bleedPx = 80f)
+        assertEquals(80f / 400f, leftInnerPivot, 0.0001f)
+        assertEquals(320f / 400f, rightInnerPivot, 0.0001f)
+        assertEquals(0.5f, VerticalCarouselMath.innerEdgePivotFraction(offset = 0f, cardSpanPx = 240f, bleedPx = 80f), 0.0001f)
 
+        // 3. Dramatic deep convex fold progression (0° -> 45° -> 55° -> 62° -> 68°)
         assertEquals(0f, VerticalCarouselMath.rotationXDegrees(0f), 0.001f)
-        assertEquals(-38f, VerticalCarouselMath.rotationXDegrees(1f), 0.01f)
-        assertEquals(38f, VerticalCarouselMath.rotationXDegrees(-1f), 0.01f)
-        assertEquals(-50f, VerticalCarouselMath.rotationXDegrees(2f), 0.01f)
-        assertEquals(50f, VerticalCarouselMath.rotationXDegrees(-2f), 0.01f)
-        assertEquals(-60f, VerticalCarouselMath.rotationXDegrees(3f), 0.01f)
-        assertEquals(60f, VerticalCarouselMath.rotationXDegrees(-3f), 0.01f)
-        assertEquals(-65f, VerticalCarouselMath.rotationXDegrees(4f), 0.01f)
-        assertEquals(65f, VerticalCarouselMath.rotationXDegrees(-4f), 0.01f)
+        assertEquals(-45f, VerticalCarouselMath.rotationXDegrees(1f), 0.01f)
+        assertEquals(45f, VerticalCarouselMath.rotationXDegrees(-1f), 0.01f)
+        assertEquals(-55f, VerticalCarouselMath.rotationXDegrees(2f), 0.01f)
+        assertEquals(55f, VerticalCarouselMath.rotationXDegrees(-2f), 0.01f)
+        assertEquals(-62f, VerticalCarouselMath.rotationXDegrees(3f), 0.01f)
+        assertEquals(62f, VerticalCarouselMath.rotationXDegrees(-3f), 0.01f)
+        assertEquals(-68f, VerticalCarouselMath.rotationXDegrees(4f), 0.01f)
+        assertEquals(68f, VerticalCarouselMath.rotationXDegrees(-4f), 0.01f)
 
-        // Dual-Screen Horizontal carousel uses the exact 90°-rotated twin 3D drum profile along rotationY
         assertEquals(0f, VerticalCarouselMath.rotationYDegrees(0f), 0.001f)
-        assertEquals(-38f, VerticalCarouselMath.rotationYDegrees(-1f), 0.01f)
-        assertEquals(38f, VerticalCarouselMath.rotationYDegrees(1f), 0.01f)
-        assertEquals(-50f, VerticalCarouselMath.rotationYDegrees(-2f), 0.01f)
-        assertEquals(50f, VerticalCarouselMath.rotationYDegrees(2f), 0.01f)
-        assertEquals(-60f, VerticalCarouselMath.rotationYDegrees(-3f), 0.01f)
-        assertEquals(60f, VerticalCarouselMath.rotationYDegrees(3f), 0.01f)
+        assertEquals(-45f, VerticalCarouselMath.rotationYDegrees(-1f), 0.01f)
+        assertEquals(45f, VerticalCarouselMath.rotationYDegrees(1f), 0.01f)
+        assertEquals(-55f, VerticalCarouselMath.rotationYDegrees(-2f), 0.01f)
+        assertEquals(55f, VerticalCarouselMath.rotationYDegrees(2f), 0.01f)
+        assertEquals(-62f, VerticalCarouselMath.rotationYDegrees(-3f), 0.01f)
+        assertEquals(62f, VerticalCarouselMath.rotationYDegrees(3f), 0.01f)
+        assertEquals(-68f, VerticalCarouselMath.rotationYDegrees(-4f), 0.01f)
+        assertEquals(68f, VerticalCarouselMath.rotationYDegrees(4f), 0.01f)
         assertEquals(abs(VerticalCarouselMath.rotationXDegrees(2.4f)), abs(VerticalCarouselMath.rotationYDegrees(2.4f)), 0.001f)
 
-        // 3. 7-card scale hierarchy (1.28 hero -> 0.74 -> 0.60 -> 0.48 -> 0.40) & outward-tapering 3D bevel wall
-        assertEquals(1.28f, VerticalCarouselMath.scale(0f), 0.001f)
-        assertEquals(0.74f, VerticalCarouselMath.scale(1f), 0.001f)
-        assertEquals(0.74f, VerticalCarouselMath.scale(-1f), 0.001f)
-        assertEquals(0.60f, VerticalCarouselMath.scale(2f), 0.001f)
-        assertEquals(0.48f, VerticalCarouselMath.scale(3f), 0.001f)
-        assertEquals(0.40f, VerticalCarouselMath.scale(4f), 0.001f)
+        // 4. 9-card convex scale hierarchy (1.15 hero -> 0.82 -> 0.72 -> 0.62 -> 0.54) & 14.dp outer acrylic thickness
+        assertEquals(1.15f, VerticalCarouselMath.scale(0f), 0.001f)
+        assertEquals(0.82f, VerticalCarouselMath.scale(1f), 0.001f)
+        assertEquals(0.82f, VerticalCarouselMath.scale(-1f), 0.001f)
+        assertEquals(0.72f, VerticalCarouselMath.scale(2f), 0.001f)
+        assertEquals(0.62f, VerticalCarouselMath.scale(3f), 0.001f)
+        assertEquals(0.54f, VerticalCarouselMath.scale(4f), 0.001f)
+        assertEquals(14.0f, VerticalCarouselMath.MAX_SLAB_THICKNESS_DP, 0.001f)
 
-        val maxT = 17f // 8.5dp @ 2x density
+        val maxT = 28f // 14dp @ 2x density
         assertEquals(0f, VerticalCarouselMath.slabThicknessPx(0f, maxT), 0.001f)
         assertEquals(maxT, VerticalCarouselMath.slabThicknessPx(1f, maxT), 0.001f)
         assertTrue(VerticalCarouselMath.slabThicknessPx(1f, maxT) > VerticalCarouselMath.slabThicknessPx(2f, maxT))
         assertTrue(VerticalCarouselMath.slabThicknessPx(2f, maxT) > VerticalCarouselMath.slabThicknessPx(3f, maxT))
         assertTrue(VerticalCarouselMath.slabThicknessPx(3f, maxT) > VerticalCarouselMath.slabThicknessPx(4f, maxT))
-        assertTrue(VerticalCarouselMath.specularEdgeAlpha(0.75f) > VerticalCarouselMath.specularEdgeAlpha(0f))
-        assertTrue(VerticalCarouselMath.specularSweepFraction(0.8f) > 0.5f)
-        assertTrue(VerticalCarouselMath.specularSweepFraction(-0.8f) < 0.5f)
 
-        // 4. Frustum bleed padding strictly contains 3D perspective flare + beveled wall across all offsets 0..4
-        val cardPrimary = 320f
-        val cardSecondary = 512f
-        val extraBleed = 24f // 12dp @ 2x density
-        val bleedPadSecondary = VerticalCarouselMath.frustumBleedPadPx(cardSecondary, maxT, extraBleed)
-        for (step in 0..16) {
-            val u = step * 0.25f
-            val overhang = VerticalCarouselMath.crossAxisPerspectiveOverhangPx(u, cardPrimary, cardSecondary)
-            assertTrue(
-                "Frustum bleed ($bleedPadSecondary px) must strictly contain perspective overhang ($overhang px) + bevel ($maxT px) at offset=$u",
-                bleedPadSecondary > overhang + maxT + 8f
-            )
-        }
-
-        // 5. Heavy exponential ease-out settle (0.115f per 60Hz frame, snap at 0.0004f, zero overshoot)
-        val step1 = VerticalCarouselMath.stepExponentialSettle(currentPos = 0f, targetPos = 1f, dtFrames = 1f)
-        assertEquals(0.115f, step1, 0.0001f)
-        assertEquals(1f, VerticalCarouselMath.stepExponentialSettle(currentPos = 0.9997f, targetPos = 1f, dtFrames = 1f), 0.0001f)
-        var simPos = 0f
-        repeat(140) {
-            simPos = VerticalCarouselMath.stepExponentialSettle(simPos, 3f, dtFrames = 1f)
-            assertTrue("Exponential settle must never overshoot target 3f (was $simPos)", simPos <= 3f)
-        }
-        assertEquals(3f, simPos, 0.0001f)
-
-        // 6. 7-card viewport solver: inner 5 cards <= 86% inside screen, 7 cards <= 105% soft true-bezel bleed
-        val zSafe = 12f // 6dp @ 2x density
-        val centerGap = 28f // 14dp @ 2x density
-        val outerGap = 36f // 18dp @ 2x density
+        // 5. 9-card viewport solver: inner 7 cards <= 90% viewport, all 9 cards <= 106% soft outer-edge bleed
+        val zSafe = 8f // 4dp @ 2x density
+        val centerGap = 10f // 5dp tight accordion kiss @ 2x density
+        val outerGap = 12f // 6dp @ 2x density
 
         val solvedVerticalHeight = VerticalCarouselMath.solvePrimaryCardSpanPx(
             viewportPrimarySpanPx = 1080f,
             viewportSecondarySpanPx = 1020f,
             secondaryPerPrimaryRatio = VerticalCarouselMath.CARD_ASPECT_RATIO,
-            maxPrimaryCapPx = 560f,
-            minPrimaryFloorPx = 180f,
+            maxPrimaryCapPx = 420f,
+            minPrimaryFloorPx = 156f,
             maxThicknessPx = maxT,
             zSafetyMarginPx = zSafe,
             centerGapPx = centerGap,
             outerGapPx = outerGap
         )
-        val verticalFiveSpan = VerticalCarouselMath.fiveCardInnerSpanPx(
-            solvedVerticalHeight, maxT, zSafe, centerGap, outerGap
-        )
         val verticalSevenSpan = VerticalCarouselMath.sevenCardTotalSpanPx(
             solvedVerticalHeight, maxT, zSafe, centerGap, outerGap
         )
-        assertTrue(
-            "Expected inner 5 vertical cards ($verticalFiveSpan px) <= 86% of 1080px",
-            verticalFiveSpan <= 1080f * VerticalCarouselMath.MAX_FIVE_CARD_INNER_SPAN_FRACTION + 0.5f
+        val verticalNineSpan = VerticalCarouselMath.nineCardTotalSpanPx(
+            solvedVerticalHeight, maxT, zSafe, centerGap, outerGap
         )
         assertTrue(
-            "Expected all 7 vertical cards ($verticalSevenSpan px) <= 105% of 1080px",
-            verticalSevenSpan <= 1080f * VerticalCarouselMath.TARGET_SEVEN_CARD_BLEED_SPAN_FRACTION + 0.5f
+            "Expected inner 7 vertical cards ($verticalSevenSpan px) <= 90% of 1080px",
+            verticalSevenSpan <= 1080f * VerticalCarouselMath.MAX_SEVEN_CARD_INNER_SPAN_FRACTION + 0.5f
+        )
+        assertTrue(
+            "Expected all 9 vertical cards ($verticalNineSpan px) <= 106% of 1080px",
+            verticalNineSpan <= 1080f * VerticalCarouselMath.TARGET_NINE_CARD_BLEED_SPAN_FRACTION + 0.5f
         )
 
         val solvedHorizontalWidth = VerticalCarouselMath.solvePrimaryCardSpanPx(
             viewportPrimarySpanPx = 1920f,
             viewportSecondarySpanPx = 1080f,
             secondaryPerPrimaryRatio = 1f / VerticalCarouselMath.HORIZONTAL_CARD_ASPECT_RATIO,
-            maxPrimaryCapPx = 680f,
-            minPrimaryFloorPx = 220f,
+            maxPrimaryCapPx = 608f,
+            minPrimaryFloorPx = 216f,
             maxThicknessPx = maxT,
             zSafetyMarginPx = zSafe,
             centerGapPx = centerGap,
             outerGapPx = outerGap
         )
-        val horizontalFiveSpan = VerticalCarouselMath.fiveCardInnerSpanPx(
-            solvedHorizontalWidth, maxT, zSafe, centerGap, outerGap
-        )
         val horizontalSevenSpan = VerticalCarouselMath.sevenCardTotalSpanPx(
             solvedHorizontalWidth, maxT, zSafe, centerGap, outerGap
         )
-        assertTrue(
-            "Expected inner 5 horizontal cards ($horizontalFiveSpan px) <= 86% of 1920px",
-            horizontalFiveSpan <= 1920f * VerticalCarouselMath.MAX_FIVE_CARD_INNER_SPAN_FRACTION + 0.5f
+        val horizontalNineSpan = VerticalCarouselMath.nineCardTotalSpanPx(
+            solvedHorizontalWidth, maxT, zSafe, centerGap, outerGap
         )
         assertTrue(
-            "Expected all 7 horizontal cards ($horizontalSevenSpan px) <= 105% of 1920px",
-            horizontalSevenSpan <= 1920f * VerticalCarouselMath.TARGET_SEVEN_CARD_BLEED_SPAN_FRACTION + 0.5f
+            "Expected inner 7 horizontal cards ($horizontalSevenSpan px) <= 90% of 1920px",
+            horizontalSevenSpan <= 1920f * VerticalCarouselMath.MAX_SEVEN_CARD_INNER_SPAN_FRACTION + 0.5f
+        )
+        assertTrue(
+            "Expected all 9 horizontal cards ($horizontalNineSpan px) <= 106% of 1920px",
+            horizontalNineSpan <= 1920f * VerticalCarouselMath.TARGET_NINE_CARD_BLEED_SPAN_FRACTION + 0.5f
         )
 
-        // 7. Phase-exact ZERO mid-scroll overlap between center and 1st neighbor across all 40 sub-phases (00:23 fix)
+        // 6. Tight accordion crease: exact collision-free inner-hinge gap across all 40 scroll sub-phases
         for (phaseStep in 0..39) {
             val phase = phaseStep * 0.025f
             val uCenter = -phase
@@ -243,56 +222,45 @@ class VerticalConsoleCarouselTest {
             val backwardNeighbor = yNeighbor - VerticalCarouselMath.projectedReachUpPx(uNeighbor, solvedVerticalHeight, maxT, zSafe)
             val clearGap = backwardNeighbor - forwardCenter
             assertTrue(
-                "Center ($uCenter) and 1st neighbor ($uNeighbor) must maintain >= $centerGap px clear gap at phase=$phase, was $clearGap px",
+                "Center ($uCenter) and 1st neighbor ($uNeighbor) must maintain >= $centerGap px accordion crease at phase=$phase, was $clearGap px",
                 clearGap >= centerGap - 0.05f
             )
         }
 
-        // Verify tucked outer cascade exposes generous half-card outer peeks on ±2 and ±3
-        val pos1 = VerticalCarouselMath.cumulativeTranslationYPx(1f, solvedVerticalHeight, maxT, zSafe, centerGap, outerGap)
-        val pos2 = VerticalCarouselMath.cumulativeTranslationYPx(2f, solvedVerticalHeight, maxT, zSafe, centerGap, outerGap)
-        val pos3 = VerticalCarouselMath.cumulativeTranslationYPx(3f, solvedVerticalHeight, maxT, zSafe, centerGap, outerGap)
-        val outerEdge1 = pos1 + VerticalCarouselMath.projectedReachDownPx(1f, solvedVerticalHeight, maxT, zSafe)
-        val outerEdge2 = pos2 + VerticalCarouselMath.projectedReachDownPx(2f, solvedVerticalHeight, maxT, zSafe)
-        val outerEdge3 = pos3 + VerticalCarouselMath.projectedReachDownPx(3f, solvedVerticalHeight, maxT, zSafe)
-        val span2 = VerticalCarouselMath.projectedReachUpPx(2f, solvedVerticalHeight, maxT, zSafe) +
-            VerticalCarouselMath.projectedReachDownPx(2f, solvedVerticalHeight, maxT, zSafe)
-        val span3 = VerticalCarouselMath.projectedReachUpPx(3f, solvedVerticalHeight, maxT, zSafe) +
-            VerticalCarouselMath.projectedReachDownPx(3f, solvedVerticalHeight, maxT, zSafe)
-        assertEquals(VerticalCarouselMath.OUTER_2_PEEK_FRACTION * span2, outerEdge2 - outerEdge1, 0.5f)
-        assertEquals(VerticalCarouselMath.OUTER_3_PEEK_FRACTION * span3, outerEdge3 - outerEdge2, 0.5f)
-
-        // 8. 100% solid opaque slabs across -3..+3 (dissolving behind ±3 by 3.82f) + progressive dark surface shading
-        assertEquals(1.00f, VerticalCarouselMath.layerAlpha(0f), 0.001f)
-        assertEquals(1.00f, VerticalCarouselMath.layerAlpha(1f), 0.001f)
-        assertEquals(1.00f, VerticalCarouselMath.layerAlpha(2f), 0.001f)
-        assertEquals(1.00f, VerticalCarouselMath.layerAlpha(3f), 0.001f)
-        assertEquals(0.00f, VerticalCarouselMath.layerAlpha(3.82f), 0.001f)
-        assertEquals(0.00f, VerticalCarouselMath.layerAlpha(4f), 0.001f)
-
+        // 7. 100% solid opaque slabs across all 9 resting slots (-4..+4) + progressive dark surface shading
+        for (slot in 0..4) {
+            assertEquals(1.00f, VerticalCarouselMath.layerAlpha(slot.toFloat()), 0.001f)
+            assertEquals(1.00f, VerticalCarouselMath.layerAlpha(-slot.toFloat()), 0.001f)
+        }
+        assertEquals(0.00f, VerticalCarouselMath.layerAlpha(4.85f), 0.001f)
+        assertEquals(0.00f, VerticalCarouselMath.layerAlpha(5f), 0.001f)
         assertEquals(0.00f, VerticalCarouselMath.shadeScrimAlpha(0f), 0.001f)
-        assertEquals(0.16f, VerticalCarouselMath.shadeScrimAlpha(1f), 0.001f)
-        assertEquals(0.34f, VerticalCarouselMath.shadeScrimAlpha(2f), 0.001f)
-        assertEquals(0.50f, VerticalCarouselMath.shadeScrimAlpha(3f), 0.001f)
-        assertEquals(0.045f, VerticalCarouselMath.EDGE_FADE_START_STOP, 0.001f)
-        assertEquals(0.955f, VerticalCarouselMath.EDGE_FADE_END_STOP, 0.001f)
+        assertTrue(VerticalCarouselMath.shadeScrimAlpha(4f) > VerticalCarouselMath.shadeScrimAlpha(2f))
 
-        // 9. Shadowbox inner hardware parallax & progressive neighbor-to-center color saturation bloom
-        assertEquals(0f, VerticalCarouselMath.innerParallaxOffsetPx(0f, 13f), 0.001f)
-        assertTrue(VerticalCarouselMath.innerParallaxOffsetPx(1f, 13f) < -10f)
-        assertTrue(VerticalCarouselMath.innerParallaxOffsetPx(-1f, 13f) > 10f)
+        // 8. Strong fold-linked floating hardware parallax & smooth slot-2 pure monochrome fade (1.0 -> 0.5 -> 0.0)
+        assertEquals(16.0f, VerticalCarouselMath.MAX_INNER_PARALLAX_DP, 0.001f)
+        assertEquals(0f, VerticalCarouselMath.innerParallaxOffsetPx(0f, 32f), 0.001f)
+        assertTrue(VerticalCarouselMath.innerParallaxOffsetPx(1f, 32f) < -18f)
+        assertTrue(VerticalCarouselMath.innerParallaxOffsetPx(-1f, 32f) > 18f)
+
         assertEquals(1.00f, VerticalCarouselMath.cardSaturation(0f), 0.001f)
-        assertEquals(0.72f, VerticalCarouselMath.cardSaturation(1f), 0.001f)
-        assertEquals(0.56f, VerticalCarouselMath.cardSaturation(2f), 0.001f)
-        assertEquals(0.42f, VerticalCarouselMath.cardSaturation(3f), 0.001f)
+        assertEquals(0.50f, VerticalCarouselMath.cardSaturation(1f), 0.001f)
+        assertEquals(0.50f, VerticalCarouselMath.cardSaturation(-1f), 0.001f)
+        assertEquals(0.00f, VerticalCarouselMath.cardSaturation(2f), 0.001f)
+        assertEquals(0.00f, VerticalCarouselMath.cardSaturation(-2f), 0.001f)
+        assertEquals(0.00f, VerticalCarouselMath.cardSaturation(3f), 0.001f)
+        assertEquals(0.00f, VerticalCarouselMath.cardSaturation(4f), 0.001f)
 
-        // Reduce motion flattens 3D rotation, specular sweep, slab extrusion, parallax, and desaturation
+        val monoAcrylic = VerticalCarouselMath.computeJewelBevelBaseColor(Color.Cyan, Color.Magenta, saturation = 0f)
+        assertEquals(monoAcrylic.red, monoAcrylic.green, 0.0005f)
+        assertEquals(monoAcrylic.green, monoAcrylic.blue, 0.0005f)
+
+        // 9. LocalReduceMotion flattens 3D rotation, acrylic extrusion, specular motion, and parallax
         assertEquals(0f, VerticalCarouselMath.rotationXDegrees(2f, reduceMotion = true), 0.001f)
         assertEquals(0f, VerticalCarouselMath.rotationYDegrees(-2f, reduceMotion = true), 0.001f)
         assertEquals(0f, VerticalCarouselMath.slabThicknessPx(2f, maxT, reduceMotion = true), 0.001f)
         assertEquals(0f, VerticalCarouselMath.specularEdgeAlpha(1f, reduceMotion = true), 0.001f)
-        assertEquals(0f, VerticalCarouselMath.innerParallaxOffsetPx(1f, 13f, reduceMotion = true), 0.001f)
-        assertEquals(1f, VerticalCarouselMath.cardSaturation(2f, reduceMotion = true), 0.001f)
+        assertEquals(0f, VerticalCarouselMath.innerParallaxOffsetPx(1f, 32f, reduceMotion = true), 0.001f)
     }
 
     @Test
@@ -414,16 +382,17 @@ class VerticalConsoleCarouselTest {
     }
 
     @Test
-    fun heroCarouselCard_isSignificantlyLargerWhileUnfocusedCardsKeepExactScales() {
-        assertEquals(1.28f, VerticalCarouselMath.HERO_SCALE, 0.0001f)
-        assertEquals(0.74f, VerticalCarouselMath.NEIGHBOR_SCALE, 0.0001f)
-        assertEquals(0.60f, VerticalCarouselMath.OUTER_2_SCALE, 0.0001f)
-        assertEquals(0.48f, VerticalCarouselMath.OUTER_3_SCALE, 0.0001f)
-        assertEquals(1.28f, VerticalCarouselMath.scale(0f), 0.0001f)
-        assertEquals(0.74f, VerticalCarouselMath.scale(1f), 0.0001f)
+    fun heroCarouselCard_matches115xCenterTo082xFlankConvexScaleProfile() {
+        assertEquals(1.15f, VerticalCarouselMath.HERO_SCALE, 0.0001f)
+        assertEquals(0.82f, VerticalCarouselMath.NEIGHBOR_SCALE, 0.0001f)
+        assertEquals(0.72f, VerticalCarouselMath.OUTER_2_SCALE, 0.0001f)
+        assertEquals(0.62f, VerticalCarouselMath.OUTER_3_SCALE, 0.0001f)
+        assertEquals(0.54f, VerticalCarouselMath.OUTER_4_SCALE, 0.0001f)
+        assertEquals(1.15f, VerticalCarouselMath.scale(0f), 0.0001f)
+        assertEquals(0.82f, VerticalCarouselMath.scale(1f), 0.0001f)
         assertTrue(
-            "Hero scale should be > 1.7x neighbor scale",
-            VerticalCarouselMath.scale(0f) / VerticalCarouselMath.scale(1f) > 1.7f
+            "Hero scale (1.15f) must be cleanly larger than neighbor scale (0.82f)",
+            VerticalCarouselMath.scale(0f) / VerticalCarouselMath.scale(1f) > 1.38f
         )
     }
 

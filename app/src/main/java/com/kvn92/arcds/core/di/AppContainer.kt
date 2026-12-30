@@ -763,7 +763,6 @@ class AppContainer(context: Context) {
                 haptics.intensity = prefs.hapticsIntensity
                 inputRouter.swapFaceButtons = prefs.swapFaceButtons
                 sessionCoordinator.updateNavigationPreferences(
-                    topBarDwellMs = prefs.topBarDwellMs,
                     l3Action = prefs.shortcutL3Action,
                     r3Action = prefs.shortcutR3Action
                 )

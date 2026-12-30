@@ -565,17 +565,17 @@ class FullAppStressTestRunner(
                         val (targetHub, label) = pair
                         if (SystemClock.elapsedRealtime() >= phaseDeadline - 1_200L) break
 
-                        ctx.setAction("Tour $tour • START Medallion Bar -> $label...")
-                        // Open 5-medallion bar with START (TOGGLE_QUICK_PANEL)
+                        ctx.setAction("Tour $tour • START Left Pages Menu -> $label...")
+                        // Open 5-page Left Menu with START (TOGGLE_QUICK_PANEL)
                         sendCommand(ControllerCommand.TOGGLE_QUICK_PANEL)
                         ctx.recordAction()
                         delay(160L)
 
-                        // Step across medallions via D-pad + LT/RT triggers while open
-                        val stepCmd = if (tour == 1) {
-                            if (hubIdx % 2 == 0) ControllerCommand.MOVE_RIGHT else ControllerCommand.TRIGGER_R2
+                        // Step vertically across cyber-chamfered slabs via D-pad Up/Down while open
+                        val stepCmd = if ((tour + hubIdx) % 2 == 0) {
+                            ControllerCommand.MOVE_DOWN
                         } else {
-                            if (hubIdx % 2 == 0) ControllerCommand.TRIGGER_L2 else ControllerCommand.MOVE_LEFT
+                            ControllerCommand.MOVE_UP
                         }
                         repeat(2) {
                             sendCommand(stepCmd)
@@ -583,10 +583,10 @@ class FullAppStressTestRunner(
                             delay(90L)
                         }
 
-                        // Align to exact target hub & press A (CONFIRM) to trigger the 360° quick-spin close
-                        withMain { sessionCoordinator.selectHubFromVisorTouch(targetHub) }
+                        // Align to exact target hub & confirm with brief accent glow pulse
+                        withMain { sessionCoordinator.selectHubFromLeftPagesMenuTouch(targetHub) }
                         ctx.recordAction()
-                        delay(460L)
+                        delay(340L)
 
                         // Vigorous sub-tab / list exercise inside each hub
                         when (targetHub) {
@@ -1350,7 +1350,7 @@ class FullAppStressTestRunner(
     private suspend fun dismissTransientUiSafely() {
         withMain {
             runCatching { consoleKeyboardController.closeKeepingText() }
-            runCatching { sessionCoordinator.cancelTopPageVisor(silent = true) }
+            runCatching { sessionCoordinator.cancelLeftPagesMenu(silent = true) }
             runCatching { sessionCoordinator.setQuickPanelOpen(false) }
             runCatching { sessionCoordinator.closeSearchOverlay() }
             runCatching { sessionCoordinator.closeAppDrawer(silent = true) }

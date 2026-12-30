@@ -345,7 +345,7 @@ class UiPass2StageAndDrawersTest {
             runCurrent()
             assertEquals(LauncherHub.ROMM, coordinator.activeHub.value)
             assertFalse(coordinator.isQuickPanelOpen.value)
-            assertFalse(coordinator.topPageVisorState.value.isVisible)
+            assertFalse(coordinator.leftPagesMenuState.value.isVisible)
 
             // Switch to Settings; root BACK stays on Settings without leaving
             coordinator.selectHub(LauncherHub.SETTINGS)

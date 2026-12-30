@@ -54,7 +54,7 @@ enum class StressPhaseId(
     PREFLIGHT(1, "Preflight & Input Lockout", "Preflight", 4_000L),
     CONSOLE_CAROUSEL(2, "Brutal 3D Carousel Torture", "Carousel", 22_000L),
     GAME_LIST_ART_RAIL(3, "Multi-Console Lists, Rail & Options", "Game Lists", 24_000L),
-    TOP_VISOR_ALL_HUBS(4, "START Medallion Bar & All 5 Hubs", "5 Hubs", 18_000L),
+    TOP_VISOR_ALL_HUBS(4, "START Left Pages Menu & All 5 Hubs", "5 Hubs", 18_000L),
     APP_DRAWER(5, "X App Drawer, Filter & Options", "Apps", 12_000L),
     QUICK_PANEL_SEARCH_KB(6, "SELECT Quick Panel & Y Search", "Overlays", 12_000L),
     DUAL_SCREEN_COMPANION(7, "Dual-Screen Companion Sync", "Screen 2", 8_000L),

@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -109,25 +110,27 @@ import com.kvn92.arcds.data.model.RommAuthMode
 import com.kvn92.arcds.data.model.ScrapeQueueMode
 import com.kvn92.arcds.data.model.SearchResultItem
 import com.kvn92.arcds.data.model.SettingsPaneFocus
+import com.kvn92.arcds.data.model.LeftPagesMenuState
 import com.kvn92.arcds.data.model.SmartCollectionType
-import com.kvn92.arcds.viewmodel.TopPageVisorSoundEvent
-import com.kvn92.arcds.data.model.TopPageVisorState
 import com.kvn92.arcds.data.model.TrophyRoomTab
 import com.kvn92.arcds.ui.audio.ConsoleUiSoundPlayer
 import com.kvn92.arcds.ui.components.AppActionMenuDialog
 import com.kvn92.arcds.ui.components.AppDrawerBottomSwipeTrigger
 import com.kvn92.arcds.ui.components.ArcDsBootRevealOverlay
-import com.kvn92.arcds.ui.components.ConsoleControllerKeyboardPanel
-import com.kvn92.arcds.ui.components.ConsolePlateShapes
 import com.kvn92.arcds.ui.components.AtmosphericBackdrop
+import com.kvn92.arcds.ui.components.ConsoleControllerKeyboardPanel
 import com.kvn92.arcds.ui.components.ConsoleFloatingPromptBar
+import com.kvn92.arcds.ui.components.ConsolePlateShapes
 import com.kvn92.arcds.ui.components.CreateCollectionDialog
 import com.kvn92.arcds.ui.components.DiscPickerDialog
+import com.kvn92.arcds.ui.components.FloatingCornerHud
 import com.kvn92.arcds.ui.components.GameActionMenuDialog
 import com.kvn92.arcds.ui.components.GameLaunchErrorDialog
 import com.kvn92.arcds.ui.components.IdleGameHudFormatter
 import com.kvn92.arcds.ui.components.IdleGameSpotlightHud
 import com.kvn92.arcds.ui.components.LaunchIgnitionOverlay
+import com.kvn92.arcds.ui.components.LeftPagesMenuOverlay
+import com.kvn92.arcds.ui.components.LeftPagesNeonPalette
 import com.kvn92.arcds.ui.components.LocalIsDualScreenMode
 import com.kvn92.arcds.ui.components.LocalIsTouchOnlyMode
 import com.kvn92.arcds.ui.components.ManageCollectionDialog
@@ -138,9 +141,9 @@ import com.kvn92.arcds.ui.components.RunningEmulatorSwitchDialog
 import com.kvn92.arcds.ui.components.SearchOverlayDialog
 import com.kvn92.arcds.ui.components.ShizukuRebootReminderBanner
 import com.kvn92.arcds.ui.components.SingleScreenAppDrawerOverlay
-import com.kvn92.arcds.ui.components.TopPageVisorOverlay
 import com.kvn92.arcds.ui.components.WhatsNewDialog
 import com.kvn92.arcds.ui.components.consoleClickable
+import com.kvn92.arcds.viewmodel.LeftPagesMenuSoundEvent
 import kotlinx.coroutines.delay
 import com.kvn92.arcds.ui.theme.ConsolePlatformPalette
 import com.kvn92.arcds.ui.theme.LauncherColors
@@ -177,7 +180,7 @@ class PrimaryShellState(
     val systemStatus: SystemStatusSnapshot,
     val isQuickPanelOpen: Boolean,
     val quickPanelFocusedIndex: Int,
-    val topPageVisorState: TopPageVisorState = TopPageVisorState(),
+    val leftPagesMenuState: LeftPagesMenuState = LeftPagesMenuState(),
     val appDrawerState: AppDrawerPresentationState = AppDrawerPresentationState(),
     val isBootRevealVisible: Boolean = false,
     val whatsNewDigest: ReleaseSummaryDigest?,
@@ -213,10 +216,10 @@ class PrimaryShellActions(
     val onDismissSearchOverlay: () -> Unit = {},
     val onOpenSearch: () -> Unit = {},
     val onSelectHub: (LauncherHub) -> Unit,
-    val onSelectHubFromVisorTouch: (LauncherHub) -> Unit = onSelectHub,
-    val onStepVisorFromTouch: (Int) -> Unit = {},
-    val onOpenVisorFromTouch: () -> Unit = {},
-    val onCancelVisor: () -> Unit = {},
+    val onSelectHubFromLeftPagesMenuTouch: (LauncherHub) -> Unit = onSelectHub,
+    val onHoverLeftPagesMenuHubTouch: (LauncherHub) -> Unit = {},
+    val onOpenLeftPagesMenuFromTouch: () -> Unit = {},
+    val onCancelLeftPagesMenu: () -> Unit = {},
     val onOpenAppDrawer: () -> Unit = {},
     val onCloseAppDrawer: () -> Unit = {},
     val onToggleAppDrawerInlineSearch: () -> Unit = {},
@@ -245,7 +248,7 @@ class PrimaryShellActions(
     val onFloatingPromptAction: (String) -> Unit = {},
     val whatsNewScrollEvents: SharedFlow<Int>? = null,
     val whatsNewCommandEvents: SharedFlow<ControllerCommand>? = null,
-    val visorSoundEvents: SharedFlow<TopPageVisorSoundEvent>? = null,
+    val pagesMenuSoundEvents: SharedFlow<LeftPagesMenuSoundEvent>? = null,
     val descriptionScrollEvents: SharedFlow<Int>? = null,
     val onShizukuAutoGrantAll: () -> Unit = {},
     val onCancelShizukuReturnClose: () -> Unit = {},
@@ -501,7 +504,7 @@ fun PrimaryLauncherSurface(
     val systemStatus = shellState.systemStatus
     val isQuickPanelOpen = shellState.isQuickPanelOpen
     val quickPanelFocusedIndex = shellState.quickPanelFocusedIndex
-    val topPageVisorState = shellState.topPageVisorState
+    val leftPagesMenuState = shellState.leftPagesMenuState
     val appDrawerState = shellState.appDrawerState
     val isBootRevealVisible = shellState.isBootRevealVisible
     val whatsNewDigest = shellState.whatsNewDigest
@@ -647,13 +650,13 @@ fun PrimaryLauncherSurface(
             previousGameDrawerTab = libraryUiState.actionDrawerTab
         }
     }
-    LaunchedEffect(shellActions.visorSoundEvents) {
-        val events = shellActions.visorSoundEvents ?: return@LaunchedEffect
+    LaunchedEffect(shellActions.pagesMenuSoundEvents) {
+        val events = shellActions.pagesMenuSoundEvents ?: return@LaunchedEffect
         events.collect { evt ->
             when (evt) {
-                TopPageVisorSoundEvent.STEP -> soundPlayer.playTick()
-                TopPageVisorSoundEvent.COMMIT -> soundPlayer.playConfirm()
-                TopPageVisorSoundEvent.CANCEL -> soundPlayer.playBack()
+                LeftPagesMenuSoundEvent.STEP -> soundPlayer.playTick()
+                LeftPagesMenuSoundEvent.COMMIT -> soundPlayer.playConfirm()
+                LeftPagesMenuSoundEvent.CANCEL -> soundPlayer.playBack()
             }
         }
     }
@@ -739,7 +742,7 @@ fun PrimaryLauncherSurface(
         settingsUiState.pendingFolderResetRow != null
     val backdropScrimAlpha = 0.72f
     val hasModalOpen = isQuickPanelOpen ||
-        topPageVisorState.isVisible ||
+        leftPagesMenuState.isVisible ||
         (isSingleScreenMode && appDrawerState.isOpen) ||
         isPermissionsChecklistOpen ||
         isSearchOverlayOpen ||
@@ -765,7 +768,7 @@ fun PrimaryLauncherSurface(
         settingsUiState.appPickerConsoleId == null &&
         !settingsUiState.showCustomEmulatorDialog
     val promptsBlockedByModal = if (isEmulatorProfilesPageOpen) {
-        hasModalOpen && (isQuickPanelOpen || topPageVisorState.isVisible || (isSingleScreenMode && appDrawerState.isOpen) ||
+        hasModalOpen && (isQuickPanelOpen || leftPagesMenuState.isVisible || (isSingleScreenMode && appDrawerState.isOpen) ||
             isPermissionsChecklistOpen || isSearchOverlayOpen || whatsNewDigest != null ||
             (isSingleScreenMode && keyboardState.isOpen) || launchIgnition != null)
     } else {
@@ -775,27 +778,10 @@ fun PrimaryLauncherSurface(
     val promptMode = settingsUiState.preferences.floatingPromptMode
     var promptsIdleVisible by remember { mutableStateOf(false) }
     var topHudIdleVisible by remember { mutableStateOf(false) }
-    var coverFlowMenuAwake by remember { mutableStateOf(true) }
-    var coverFlowTouchWakePulse by remember { mutableLongStateOf(0L) }
 
     val isInGameGridFolder =
         (activeHub == LauncherHub.LIBRARY && libraryUiState.isInDetailView) ||
             (activeHub == LauncherHub.ROMM && rommUiState.isInDetailView)
-
-    val isCoverFlowLanding = !hasModalOpen && (
-        (activeHub == LauncherHub.LIBRARY && !libraryUiState.isInDetailView) ||
-            (activeHub == LauncherHub.ROMM && rommUiState.isConfigured && !rommUiState.isInDetailView)
-        )
-
-    LaunchedEffect(isTouchOnlyMode, isCoverFlowLanding, coverFlowTouchWakePulse) {
-        if (!isTouchOnlyMode || !isCoverFlowLanding) {
-            coverFlowMenuAwake = false
-        } else {
-            coverFlowMenuAwake = true
-            delay(3000L)
-            coverFlowMenuAwake = false
-        }
-    }
 
     LaunchedEffect(
         promptMode,
@@ -898,15 +884,6 @@ fun PrimaryLauncherSurface(
         ),
         label = "topHudDrift"
     )
-    // CoverFlow Touch-Only Menu button dims to a faint 30% ghost icon at rest (never 0% invisible).
-    val coverFlowMenuAlpha by animateFloatAsState(
-        targetValue = if (coverFlowMenuAwake) 1f else 0.30f,
-        animationSpec = tween(
-            durationMillis = if (reduceMotion) 0 else if (coverFlowMenuAwake) 180 else 600,
-            easing = FastOutSlowInEasing
-        ),
-        label = "coverFlowMenuGhostAlpha"
-    )
     val density = LocalDensity.current
     val promptDriftPx = with(density) { promptDriftDp.toPx() }
     val topHudDriftPx = with(density) { topHudDriftDp.toPx() }
@@ -917,19 +894,7 @@ fun PrimaryLauncherSurface(
         LocalIsDualScreenMode provides hasDualScreen
     ) {
         Box(
-            modifier = modifier
-                .fillMaxSize()
-                .pointerInput(isTouchOnlyMode, isCoverFlowLanding) {
-                    if (!isTouchOnlyMode || !isCoverFlowLanding) return@pointerInput
-                    awaitPointerEventScope {
-                        while (true) {
-                            val event = awaitPointerEvent(PointerEventPass.Initial)
-                            if (event.changes.any { it.pressed }) {
-                                coverFlowTouchWakePulse++
-                            }
-                        }
-                    }
-                }
+            modifier = modifier.fillMaxSize()
         ) {
             Box(
                 modifier = Modifier.fillMaxSize()
@@ -986,7 +951,19 @@ fun PrimaryLauncherSurface(
                     val effectiveShowFloatingPrompts = promptMode.enabled &&
                         settingsUiState.preferences.showFloatingPrompts &&
                         !isTouchOnlyMode
-                    when (hub) {
+                    val isFullBleedConsoleCarousel =
+                        (hub == LauncherHub.LIBRARY && !libraryUiState.isInDetailView) ||
+                            (hub == LauncherHub.ROMM && rommUiState.isConfigured && !rommUiState.isInDetailView)
+                    val hubContainerModifier = if (isFullBleedConsoleCarousel) {
+                        Modifier.fillMaxSize()
+                    } else {
+                        Modifier
+                            .fillMaxSize()
+                            .statusBarsPadding()
+                            .padding(top = 46.dp)
+                    }
+                    Box(modifier = hubContainerModifier) {
+                        when (hub) {
                         LauncherHub.LIBRARY -> LibraryScreen(
                             uiState = libraryUiState,
                             onConsoleClick = libraryActions.onConsoleClick,
@@ -1158,6 +1135,7 @@ fun PrimaryLauncherSurface(
                             emulatorProfilesActions = settingsActions.emulatorProfilesActions,
                             shizukuGuideActions = settingsActions.shizukuGuideActions
                         )
+                        }
                     }
                 }
 
@@ -1187,36 +1165,6 @@ fun PrimaryLauncherSurface(
                                     translationY = topHudDriftPx
                                 }
                         )
-                    }
-                }
-
-                if (isTouchOnlyMode && isCoverFlowLanding) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
-                            .padding(start = 10.dp, top = 10.dp)
-                            .zIndex(12f)
-                            .graphicsLayer { alpha = coverFlowMenuAlpha }
-                    ) {
-                        IconButton(
-                            onClick = {
-                                coverFlowTouchWakePulse++
-                                shellActions.onOpenQuickPanel()
-                            },
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.44f))
-                                .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
-                                .testTag("coverflow_touch_menu_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Menu,
-                                contentDescription = "Open Menu",
-                                tint = Color.White,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
                     }
                 }
 
@@ -1512,22 +1460,43 @@ fun PrimaryLauncherSurface(
                 modifier = Modifier.zIndex(22f)
             )
 
-            TopPageVisorOverlay(
-                state = topPageVisorState,
+            LeftPagesMenuOverlay(
+                state = leftPagesMenuState,
                 activeHub = activeHub,
                 hasActiveDownloadsOrScrape = downloadsUiState.activeCount > 0 ||
                     downloadsUiState.artworkQueueState.isRunning ||
                     settingsUiState.scrapeQueueState.isRunning,
                 hasAppUpdateReady = settingsUiState.hasAppUpdateAvailable,
-                onSelectHubTouch = shellActions.onSelectHubFromVisorTouch,
-                onTriggerTouchStep = shellActions.onStepVisorFromTouch,
-                onOpenFromTouch = shellActions.onOpenVisorFromTouch,
-                onCancelTouch = shellActions.onCancelVisor,
-                showAutoHideGrabber = !hasModalOpen || topPageVisorState.isVisible,
+                isTouchOnlyMode = isTouchOnlyMode,
+                batterySaverMode = settingsUiState.preferences.batterySaverMode,
+                allowSwipeAndTouchCue = !hasModalOpen,
                 activeConsoleAccent = activeStyle.primaryAccent,
-                activeConsoleSecondaryAccent = activeStyle.secondaryAccent,
+                onOpenFromTouch = shellActions.onOpenLeftPagesMenuFromTouch,
+                onHoverHubTouch = shellActions.onHoverLeftPagesMenuHubTouch,
+                onSelectHubTouch = shellActions.onSelectHubFromLeftPagesMenuTouch,
+                onCancelTouch = shellActions.onCancelLeftPagesMenu,
                 modifier = Modifier.zIndex(24f)
             )
+
+            val showPermanentCornerHud = !isBootRevealVisible &&
+                launchIgnition == null &&
+                !isPermissionsChecklistOpen &&
+                whatsNewDigest == null &&
+                !(isSingleScreenMode && appDrawerState.isOpen)
+            if (showPermanentCornerHud) {
+                val hudAccent = if (leftPagesMenuState.isVisible) {
+                    LeftPagesNeonPalette.accentForHub(leftPagesMenuState.hoveredHub)
+                } else {
+                    activeStyle.primaryAccent
+                }
+                FloatingCornerHud(
+                    systemStatus = systemStatus,
+                    accentColor = hudAccent,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .zIndex(24.5f)
+                )
+            }
 
             if (activeHub != LauncherHub.DOWNLOADS) {
                 com.kvn92.arcds.ui.components.TopEdgeDownloadLightBar(
@@ -2020,6 +1989,8 @@ private fun resolveActiveAtmosphere(
                     val activeIndex = visualLibraryDeckIndex ?: libraryUiState.focusedIndex
                     val style = when (val item = libraryUiState.deckItems.getOrNull(activeIndex)) {
                         is LibraryDeckItem.ConsoleDeck -> ConsolePlatformPalette.forConsoleId(item.console.id)
+                        is LibraryDeckItem.BuiltInFolder -> ConsolePlatformPalette.forConsoleId(item.kind.paletteKey)
+                        is LibraryDeckItem.CustomCollectionFolder -> ConsolePlatformPalette.forConsoleId("folder_collection")
                         else -> hubStyle
                     }
                     // Console carousel landing keeps artUrl null so the calm Soft Obsidian Mist shines cleanly.
@@ -2047,6 +2018,8 @@ private fun resolveActiveAtmosphere(
                     val activeIndex = visualRommDeckIndex ?: rommUiState.deckFocusedIndex
                     val style = when (val item = rommUiState.deckItems.getOrNull(activeIndex)) {
                         is LibraryDeckItem.ConsoleDeck -> ConsolePlatformPalette.forConsoleId(item.console.id)
+                        is LibraryDeckItem.BuiltInFolder -> ConsolePlatformPalette.forConsoleId(item.kind.paletteKey)
+                        is LibraryDeckItem.CustomCollectionFolder -> ConsolePlatformPalette.forConsoleId("folder_collection")
                         else -> hubStyle
                     }
                     // RomM console carousel landing mirrors Library's calm single-hue Soft Obsidian Mist.

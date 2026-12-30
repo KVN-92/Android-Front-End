@@ -44,7 +44,6 @@ import androidx.compose.ui.unit.sp
 import com.kvn92.arcds.core.input.ControllerCommand
 import com.kvn92.arcds.data.model.ConsoleThemePack
 import com.kvn92.arcds.data.model.ShortcutSlotAction
-import com.kvn92.arcds.data.model.TopPageVisorLogic
 import com.kvn92.arcds.ui.theme.CollectorDisplayFontFamily
 import com.kvn92.arcds.ui.theme.LauncherColors
 import com.kvn92.arcds.ui.theme.LocalConsoleTheme
@@ -63,7 +62,6 @@ private data class ShortcutGuideRow(
  */
 @Composable
 fun ControllerShortcutsGuideDialog(
-    topBarDwellMs: Long,
     shortcutL3: ShortcutSlotAction,
     shortcutR3: ShortcutSlotAction,
     subPageCommands: SharedFlow<ControllerCommand>,
@@ -80,8 +78,8 @@ fun ControllerShortcutsGuideDialog(
         listOf(
             ShortcutGuideRow(
                 buttonToken = "START",
-                title = "Top Page Bar (5 Spinning Medallions)",
-                detail = "Drop down the 5 obsidian-metal medallions (Library, RomM, Achievements, Downloads, Settings). Use Left/Right or LT/RT to highlight, A to quick-spin & select, or B/START to close."
+                title = "Left-Side 5-Page Menu",
+                detail = "Slide out the 5 cyber-chamfered page slabs (Library, RomM, RetroAchievements, Downloads, Settings). Use D-Pad Up/Down to highlight, A to confirm, or B/START to close."
             ),
             ShortcutGuideRow(
                 buttonToken = "SELECT",
@@ -101,22 +99,17 @@ fun ControllerShortcutsGuideDialog(
             ShortcutGuideRow(
                 buttonToken = "A",
                 title = "Instant Launch / Confirm",
-                detail = "Single-press instant launch or open with zero hold delay. Inside the Top Page Bar, spins the selected medallion around and switches pages."
+                detail = "Single-press instant launch or open with zero hold delay. Inside the Left Pages Menu, pulses the neon accent glow and switches pages."
             ),
             ShortcutGuideRow(
                 buttonToken = "B",
                 title = "Back / Cancel Overlay",
-                detail = "Close drawers, modals, or game lists. Cancels the Top Page Bar without leaving your current page. Hold B (1.5s) to abort an active Stress Test."
+                detail = "Close drawers, modals, or game lists. Cancels the Left Pages Menu without leaving your current page. Hold B (1.5s) to abort an active Stress Test."
             ),
             ShortcutGuideRow(
                 buttonToken = "LB/RB",
                 title = "Fast Jump & Drawer Tabs",
                 detail = "Jump A–Z letter (or ±8 games) inside Library & RomM folders, ±4 consoles on 3D carousels, and switch tabs inside drawers, Downloads, Achievements, App Drawer, and Settings."
-            ),
-            ShortcutGuideRow(
-                buttonToken = "LT/RT",
-                title = "Top Page Bar Step (While Open)",
-                detail = "Steps Left and Right across the 5 spinning page medallions while the START Top Page Bar is open. Inactive when the bar is closed."
             ),
             ShortcutGuideRow(
                 buttonToken = "L3",

@@ -90,7 +90,6 @@ import com.kvn92.arcds.data.model.PerformanceHealthStatus
 import com.kvn92.arcds.data.model.RomDownloadTarget
 import com.kvn92.arcds.data.model.ScrapeQueueMode
 import com.kvn92.arcds.data.model.SettingsPaneFocus
-import com.kvn92.arcds.data.model.TopPageVisorLogic
 import com.kvn92.arcds.data.model.UiSoundPack
 import com.kvn92.arcds.data.remote.impl.UpdateFlowState
 import com.kvn92.arcds.ui.components.ArcDsWordmark
@@ -809,7 +808,6 @@ fun SettingsScreen(
             exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(120))
         ) {
             ControllerShortcutsGuideDialog(
-                topBarDwellMs = uiState.preferences.topBarDwellMs,
                 shortcutL3 = uiState.preferences.shortcutL3Action,
                 shortcutR3 = uiState.preferences.shortcutR3Action,
                 subPageCommands = subPageCommands,

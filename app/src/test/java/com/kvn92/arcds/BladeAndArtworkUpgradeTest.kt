@@ -8,7 +8,7 @@ import com.kvn92.arcds.core.input.HapticFeedbackController
 import com.kvn92.arcds.core.system.AndroidSystemBridge
 import com.kvn92.arcds.data.model.CompanionTab
 import com.kvn92.arcds.data.model.LauncherHub
-import com.kvn92.arcds.data.model.TopPageVisorPhase
+import com.kvn92.arcds.data.model.LeftPagesMenuPhase
 import com.kvn92.arcds.data.remote.impl.BuiltInConsoleCatalog
 import com.kvn92.arcds.ui.components.ConsoleBundledArtwork
 import com.kvn92.arcds.viewmodel.LauncherSessionCoordinator
@@ -161,22 +161,22 @@ class BladeAndArtworkUpgradeTest {
             assertTrue(coordinator.isQuickPanelOpen.value)
             assertEquals(0, coordinator.quickPanelFocusedIndex.value)
 
-            // START while Quick Settings is open hands off cleanly to 5-Medallion Top Page Bar and closes Quick Settings
+            // START while Quick Settings is open hands off cleanly to Left Pages Menu and closes Quick Settings
             inputRouter.emitVirtual(ControllerCommand.TOGGLE_QUICK_PANEL)
             runCurrent()
             assertFalse(coordinator.isQuickPanelOpen.value)
-            assertEquals(TopPageVisorPhase.BROWSING, coordinator.topPageVisorState.value.phase)
-            assertEquals(LauncherHub.SETTINGS, coordinator.topPageVisorState.value.hoveredHub)
+            assertEquals(LeftPagesMenuPhase.BROWSING, coordinator.leftPagesMenuState.value.phase)
+            assertEquals(LauncherHub.SETTINGS, coordinator.leftPagesMenuState.value.hoveredHub)
 
-            // RT steps from Settings -> Library while Top Page Bar is open
-            inputRouter.emitVirtual(ControllerCommand.TRIGGER_R2)
+            // D-Pad Down steps from Settings -> Library while Left Pages Menu is open
+            inputRouter.emitVirtual(ControllerCommand.MOVE_DOWN)
             runCurrent()
-            assertEquals(LauncherHub.LIBRARY, coordinator.topPageVisorState.value.hoveredHub)
+            assertEquals(LauncherHub.LIBRARY, coordinator.leftPagesMenuState.value.hoveredHub)
 
-            // B cancels Top Page Bar without switching pages
+            // B cancels Left Pages Menu without switching pages
             inputRouter.emitVirtual(ControllerCommand.BACK)
             runCurrent()
-            assertEquals(TopPageVisorPhase.HIDDEN, coordinator.topPageVisorState.value.phase)
+            assertEquals(LeftPagesMenuPhase.HIDDEN, coordinator.leftPagesMenuState.value.phase)
             assertEquals(LauncherHub.SETTINGS, coordinator.activeHub.value)
 
             // Home restore closes overlays, jumps to Library, preserves companion tab

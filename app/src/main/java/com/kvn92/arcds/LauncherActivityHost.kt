@@ -75,7 +75,7 @@ fun BoundPrimarySurface(
     val activeHub by container.sessionCoordinator.activeHub.collectAsStateWithLifecycle()
     val isQuickPanelOpen by container.sessionCoordinator.isQuickPanelOpen.collectAsStateWithLifecycle()
     val quickPanelFocus by container.sessionCoordinator.quickPanelFocusedIndex.collectAsStateWithLifecycle()
-    val topPageVisorState by container.sessionCoordinator.topPageVisorState.collectAsStateWithLifecycle()
+    val leftPagesMenuState by container.sessionCoordinator.leftPagesMenuState.collectAsStateWithLifecycle()
     val appDrawerState by container.sessionCoordinator.appDrawerState.collectAsStateWithLifecycle()
     val isBootRevealVisible by container.sessionCoordinator.isBootRevealVisible.collectAsStateWithLifecycle()
     val whatsNewDigest by container.sessionCoordinator.whatsNewDigest.collectAsStateWithLifecycle()
@@ -112,10 +112,10 @@ fun BoundPrimarySurface(
             onDismissSearchOverlay = container.companionViewModel::closeSearchOverlay,
             onOpenSearch = container.sessionCoordinator::requestOpenSearch,
             onSelectHub = container.sessionCoordinator::selectHub,
-            onSelectHubFromVisorTouch = container.sessionCoordinator::selectHubFromVisorTouch,
-            onStepVisorFromTouch = container.sessionCoordinator::stepTopPageVisor,
-            onOpenVisorFromTouch = container.sessionCoordinator::openTopPageVisorFromTouch,
-            onCancelVisor = { container.sessionCoordinator.cancelTopPageVisor(silent = false) },
+            onSelectHubFromLeftPagesMenuTouch = container.sessionCoordinator::selectHubFromLeftPagesMenuTouch,
+            onHoverLeftPagesMenuHubTouch = container.sessionCoordinator::focusLeftPagesMenuHub,
+            onOpenLeftPagesMenuFromTouch = container.sessionCoordinator::openLeftPagesMenuFromTouch,
+            onCancelLeftPagesMenu = { container.sessionCoordinator.cancelLeftPagesMenu(silent = false) },
             onOpenAppDrawer = { container.sessionCoordinator.openAppDrawer() },
             onCloseAppDrawer = { container.sessionCoordinator.closeAppDrawer(silent = false) },
             onToggleAppDrawerInlineSearch = {
@@ -172,7 +172,7 @@ fun BoundPrimarySurface(
             },
             whatsNewScrollEvents = container.sessionCoordinator.whatsNewScrollEvents,
             whatsNewCommandEvents = container.sessionCoordinator.whatsNewCommandEvents,
-            visorSoundEvents = container.sessionCoordinator.visorSoundEvents,
+            pagesMenuSoundEvents = container.sessionCoordinator.pagesMenuSoundEvents,
             descriptionScrollEvents = container.sessionCoordinator.descriptionScrollEvents,
             onShizukuAutoGrantAll = container.settingsViewModel::autoGrantPermissionsViaShizuku,
             onCancelShizukuReturnClose = {
@@ -454,7 +454,7 @@ fun BoundPrimarySurface(
         systemStatus = systemStatus,
         isQuickPanelOpen = isQuickPanelOpen,
         quickPanelFocusedIndex = quickPanelFocus,
-        topPageVisorState = topPageVisorState,
+        leftPagesMenuState = leftPagesMenuState,
         appDrawerState = appDrawerState,
         isBootRevealVisible = isBootRevealVisible,
         whatsNewDigest = whatsNewDigest,
@@ -583,6 +583,7 @@ fun BoundCompanionSurface(
     val settingsState by container.settingsViewModel.uiState.collectAsStateWithLifecycle()
     val appsState by container.appsViewModel.uiState.collectAsStateWithLifecycle()
     val isBootRevealVisible by container.sessionCoordinator.isBootRevealVisible.collectAsStateWithLifecycle()
+    val leftPagesMenuState by container.sessionCoordinator.leftPagesMenuState.collectAsStateWithLifecycle()
 
     val audioPrefsFlow = remember(container) {
         container.preferencesDataSource.preferencesFlow
@@ -682,6 +683,7 @@ fun BoundCompanionSurface(
             CompanionScreen(
                 uiState = companionState,
                 animatedBackground = settingsState.preferences.animatedBackground,
+                leftPagesMenuState = leftPagesMenuState,
                 browsingContext = browsingContext,
                 browsingActions = browsingActions,
                 activeGameActions = activeGameActions,

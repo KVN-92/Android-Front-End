@@ -79,7 +79,6 @@ import com.kvn92.arcds.data.model.ScrapeQueueMode
 import com.kvn92.arcds.data.model.ScreenModePreference
 import com.kvn92.arcds.data.model.SettingsPaneFocus
 import com.kvn92.arcds.data.model.ShortcutSlotAction
-import com.kvn92.arcds.data.model.TopPageVisorLogic
 import com.kvn92.arcds.data.model.UiSoundPack
 import com.kvn92.arcds.data.remote.impl.BuiltInConsoleCatalog
 import com.kvn92.arcds.data.remote.impl.GitHubAppUpdater
@@ -2934,18 +2933,6 @@ class SettingsViewModel(
         val idx = values.indexOf(_uiState.value.preferences.layoutDensity).coerceAtLeast(0)
         val next = if (forward) (idx + 1) % values.size else (idx - 1 + values.size) % values.size
         setLayoutDensity(values[next])
-    }
-
-    fun stepTopBarDwellTime(forward: Boolean) {
-        val current = _uiState.value.preferences.topBarDwellMs
-        val next = TopPageVisorLogic.nextDwellMs(current, if (forward) 1 else -1)
-        if (next == current) {
-            haptics.boundaryThud()
-            return
-        }
-        viewModelScope.launch { preferencesDataSource.setTopBarDwellMs(next) }
-        haptics.tick()
-        coordinator.postMessage("Top Page Bar dwell: ${TopPageVisorLogic.formatDwellLabel(next)}")
     }
 
     fun cycleShortcutL3Action(forward: Boolean) {

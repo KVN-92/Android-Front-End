@@ -8,7 +8,7 @@ import com.kvn92.arcds.core.input.HapticFeedbackController
 import com.kvn92.arcds.core.system.AndroidSystemBridge
 import com.kvn92.arcds.data.model.FocusedItemPreview
 import com.kvn92.arcds.data.model.LauncherHub
-import com.kvn92.arcds.data.model.TopPageVisorPhase
+import com.kvn92.arcds.data.model.LeftPagesMenuPhase
 import com.kvn92.arcds.viewmodel.HubInputHandler
 import com.kvn92.arcds.viewmodel.LauncherSessionCoordinator
 import kotlinx.coroutines.CoroutineScope
@@ -111,20 +111,20 @@ class StartupSafetyTest {
             assertTrue(coordinator.isQuickPanelOpen.value)
             assertEquals(0, coordinator.quickPanelFocusedIndex.value)
 
-            // START opens 5-Medallion Top Page Bar while closing Quick Settings
+            // START opens Left Pages Menu while closing Quick Settings
             inputRouter.emitVirtual(ControllerCommand.TOGGLE_QUICK_PANEL)
             runCurrent()
             assertFalse(coordinator.isQuickPanelOpen.value)
-            assertEquals(TopPageVisorPhase.BROWSING, coordinator.topPageVisorState.value.phase)
-            assertEquals(LauncherHub.LIBRARY, coordinator.topPageVisorState.value.hoveredHub)
+            assertEquals(LeftPagesMenuPhase.BROWSING, coordinator.leftPagesMenuState.value.phase)
+            assertEquals(LauncherHub.LIBRARY, coordinator.leftPagesMenuState.value.hoveredHub)
 
-            // D-pad Right steps to RomM; D-pad Down is ignored while open; A commits RomM with quick-spin
-            inputRouter.emitVirtual(ControllerCommand.MOVE_RIGHT)
+            // D-Pad Down steps to RomM; D-Pad Right is ignored while open; A commits RomM with confirm glow
             inputRouter.emitVirtual(ControllerCommand.MOVE_DOWN)
+            inputRouter.emitVirtual(ControllerCommand.MOVE_RIGHT)
             inputRouter.emitVirtual(ControllerCommand.CONFIRM)
             runCurrent()
             assertEquals(LauncherHub.ROMM, coordinator.activeHub.value)
-            assertEquals(TopPageVisorPhase.CONFIRMING, coordinator.topPageVisorState.value.phase)
+            assertEquals(LeftPagesMenuPhase.CONFIRMING, coordinator.leftPagesMenuState.value.phase)
         } finally {
             coordinatorScope.cancel()
         }

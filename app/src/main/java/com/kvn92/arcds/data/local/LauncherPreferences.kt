@@ -29,7 +29,6 @@ import com.kvn92.arcds.data.model.RomDownloadTarget
 import com.kvn92.arcds.data.model.RommAuthMode
 import com.kvn92.arcds.data.model.ScreenModePreference
 import com.kvn92.arcds.data.model.ShortcutSlotAction
-import com.kvn92.arcds.data.model.TopPageVisorLogic
 import com.kvn92.arcds.data.model.UiSoundPack
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -137,7 +136,6 @@ data class LauncherPreferences(
     val developerOverlayInputFocusEnabled: Boolean = false,
     val developerOverlayArtworkInfoEnabled: Boolean = false,
     val developerOverlayDisplayFocusEnabled: Boolean = false,
-    val topBarDwellMs: Long = TopPageVisorLogic.DEFAULT_DWELL_MS,
     val shortcutL3Action: ShortcutSlotAction = ShortcutSlotAction.SMART_CONTEXT,
     val shortcutR3Action: ShortcutSlotAction = ShortcutSlotAction.BATCH_MULTI_SELECT,
     val optimizationProfileMode: OptimizationProfileMode = OptimizationProfileMode.AUTO,
@@ -292,7 +290,6 @@ class LauncherPreferencesDataSource(context: Context) {
         val DEV_OVERLAY_INPUT_FOCUS = booleanPreferencesKey("dev_overlay_input_focus_enabled")
         val DEV_OVERLAY_ARTWORK_INFO = booleanPreferencesKey("dev_overlay_artwork_info_enabled")
         val DEV_OVERLAY_DISPLAY_FOCUS = booleanPreferencesKey("dev_overlay_display_focus_enabled")
-        val TOP_BAR_DWELL_MS = longPreferencesKey("top_bar_dwell_ms")
         val SHORTCUT_L3_ACTION = stringPreferencesKey("shortcut_l3_action")
         val SHORTCUT_R3_ACTION = stringPreferencesKey("shortcut_r3_action")
         val OPTIMIZATION_PROFILE_MODE = stringPreferencesKey("optimization_profile_mode")
@@ -443,9 +440,6 @@ class LauncherPreferencesDataSource(context: Context) {
                 developerOverlayInputFocusEnabled = prefs[Keys.DEV_OVERLAY_INPUT_FOCUS] ?: false,
                 developerOverlayArtworkInfoEnabled = prefs[Keys.DEV_OVERLAY_ARTWORK_INFO] ?: false,
                 developerOverlayDisplayFocusEnabled = prefs[Keys.DEV_OVERLAY_DISPLAY_FOCUS] ?: false,
-                topBarDwellMs = TopPageVisorLogic.sanitizeDwellMs(
-                    prefs[Keys.TOP_BAR_DWELL_MS] ?: TopPageVisorLogic.DEFAULT_DWELL_MS
-                ),
                 shortcutL3Action = ShortcutSlotAction.fromStored(
                     prefs[Keys.SHORTCUT_L3_ACTION],
                     ShortcutSlotAction.SMART_CONTEXT
@@ -950,10 +944,6 @@ class LauncherPreferencesDataSource(context: Context) {
 
     suspend fun setDeveloperOverlayDisplayFocusEnabled(enabled: Boolean) {
         dataStore.edit { it[Keys.DEV_OVERLAY_DISPLAY_FOCUS] = enabled }
-    }
-
-    suspend fun setTopBarDwellMs(dwellMs: Long) {
-        dataStore.edit { it[Keys.TOP_BAR_DWELL_MS] = TopPageVisorLogic.sanitizeDwellMs(dwellMs) }
     }
 
     suspend fun setShortcutL3Action(action: ShortcutSlotAction) {

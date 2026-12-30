@@ -36,11 +36,12 @@ import androidx.compose.ui.unit.sp
 import com.kvn92.arcds.data.model.AnimatedBackgroundStyle
 import com.kvn92.arcds.data.model.CompanionSurfaceMode
 import com.kvn92.arcds.data.model.LauncherHub
+import com.kvn92.arcds.data.model.LeftPagesMenuState
 import com.kvn92.arcds.data.model.LibraryDeckItem
 import com.kvn92.arcds.ui.components.ArcDsBootRevealOverlay
 import com.kvn92.arcds.ui.components.AtmosphericBackdrop
 import com.kvn92.arcds.ui.components.CompanionAppDrawerSurface
-import com.kvn92.arcds.ui.components.ConsoleDetailsTransitionLogic
+import com.kvn92.arcds.ui.components.LeftPagesNeonPalette
 import com.kvn92.arcds.ui.theme.CollectorHudMonoFontFamily
 import com.kvn92.arcds.ui.theme.ConsolePlatformPalette
 import com.kvn92.arcds.ui.theme.LauncherColors
@@ -85,6 +86,7 @@ data class CompanionAppDrawerActions(
 fun CompanionScreen(
     uiState: CompanionUiState,
     animatedBackground: AnimatedBackgroundStyle = AnimatedBackgroundStyle.OFF,
+    leftPagesMenuState: LeftPagesMenuState = LeftPagesMenuState(),
     browsingContext: CompanionBrowsingContext = CompanionBrowsingContext(),
     browsingActions: CompanionBrowsingActions = CompanionBrowsingActions(),
     activeGameActions: CompanionActiveGameActions = CompanionActiveGameActions(),
@@ -118,29 +120,14 @@ fun CompanionScreen(
         }
         else -> null
     }
-    val isBrowsingConsoleDeck = uiState.surfaceMode == CompanionSurfaceMode.BROWSING_HUB && (
-        (uiState.activeHub == LauncherHub.LIBRARY && !browsingContext.libraryState.isInDetailView) ||
-            (uiState.activeHub == LauncherHub.ROMM && !browsingContext.rommState.isInDetailView)
-        )
-    // Sync backdrop console accent with the same adaptive settle cadence used by ConsoleDetailsCard
-    // so rapid console scrolling never thrashes Screen 2's ambient mist colors.
-    var settledConsoleId by remember { mutableStateOf(focusedConsoleId) }
-    var lastConsoleChangeMs by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(focusedConsoleId, isBrowsingConsoleDeck, uiState.reduceMotion) {
-        if (focusedConsoleId == settledConsoleId) return@LaunchedEffect
-        val now = SystemClock.uptimeMillis()
-        val elapsed = if (lastConsoleChangeMs > 0L) now - lastConsoleChangeMs else Long.MAX_VALUE
-        lastConsoleChangeMs = now
-        if (isBrowsingConsoleDeck &&
-            !uiState.reduceMotion &&
-            ConsoleDetailsTransitionLogic.shouldDebounceTransition(elapsed)
-        ) {
-            delay(ConsoleDetailsTransitionLogic.SETTLE_DEBOUNCE_MS)
-        }
-        settledConsoleId = focusedConsoleId
+    // Live ambient color morph: when Left Pages Menu is open on Screen 1, morph Screen 2 live to hovered hub's
+    // neon cyber accent; during console carousel scrolling, morph smoothly live without debounce lag.
+    val platformStyle = if (leftPagesMenuState.isVisible) {
+        LeftPagesNeonPalette.platformStyleForHub(leftPagesMenuState.hoveredHub)
+    } else {
+        focusedConsoleId?.let(ConsolePlatformPalette::forConsoleId)
+            ?: ConsolePlatformPalette.forHub(uiState.activeHub)
     }
-    val platformStyle = settledConsoleId?.let(ConsolePlatformPalette::forConsoleId)
-        ?: ConsolePlatformPalette.forHub(uiState.activeHub)
     val accent = platformStyle.primaryAccent
 
     val companionGameArtUrl = when {

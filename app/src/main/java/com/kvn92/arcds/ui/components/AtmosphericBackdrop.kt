@@ -214,13 +214,20 @@ fun AtmosphericBackdrop(
                     val h = size.height
                     val bloomScale = theme.bloomAlphaMultiplier
                     val drawBlooms = w > 0f && h > 0f && bloomScale > 0f && !isOled && perfConfig.backdropBloomsEnabled
-                    val centerBloom = if (drawBlooms) {
-                        Brush.radialGradient(
+                    val drawOledCenterGlow = w > 0f && h > 0f && isOled && debouncedArt.isNullOrBlank() && perfConfig.backdropBloomsEnabled
+                    val centerBloom = when {
+                        drawBlooms -> Brush.radialGradient(
                             colors = listOf(primaryColor.copy(alpha = (0.20f * bloomScale).coerceAtMost(0.34f)), Color.Transparent),
                             center = Offset(w * 0.50f, h * 0.42f),
                             radius = w * 0.54f
                         )
-                    } else null
+                        drawOledCenterGlow -> Brush.radialGradient(
+                            colors = listOf(primaryColor.copy(alpha = 0.14f), Color.Transparent),
+                            center = Offset(w * 0.50f, h * 0.48f),
+                            radius = minOf(w, h) * 0.62f
+                        )
+                        else -> null
+                    }
                     val topRightBloom = if (drawBlooms) {
                         Brush.radialGradient(
                             colors = listOf(primaryColor.copy(alpha = (0.24f * bloomScale).coerceAtMost(0.45f)), Color.Transparent),

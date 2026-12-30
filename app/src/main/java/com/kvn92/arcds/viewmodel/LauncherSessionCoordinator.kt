@@ -12,11 +12,11 @@ import com.kvn92.arcds.data.model.FocusedItemPreview
 import com.kvn92.arcds.data.model.LaunchIgnitionState
 import com.kvn92.arcds.data.model.LauncherHub
 import com.kvn92.arcds.data.model.LauncherPermissionId
+import com.kvn92.arcds.data.model.LeftPagesMenuLogic
+import com.kvn92.arcds.data.model.LeftPagesMenuPhase
+import com.kvn92.arcds.data.model.LeftPagesMenuState
 import com.kvn92.arcds.data.model.SearchResultItem
 import com.kvn92.arcds.data.model.ShortcutSlotAction
-import com.kvn92.arcds.data.model.TopPageVisorLogic
-import com.kvn92.arcds.data.model.TopPageVisorPhase
-import com.kvn92.arcds.data.model.TopPageVisorState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -33,7 +33,7 @@ enum class WhatsNewTab {
     FULL
 }
 
-enum class TopPageVisorSoundEvent {
+enum class LeftPagesMenuSoundEvent {
     STEP,
     COMMIT,
     CANCEL
@@ -174,15 +174,12 @@ class LauncherSessionCoordinator(
     private var canOpenCompanionAppDrawer: () -> Boolean = { true }
     private var permissionsVisibleIds: List<LauncherPermissionId> = emptyList()
     private var visibleSearchResults: List<SearchResultItem> = emptyList()
-    private var visorDwellJob: Job? = null
+    private var menuConfirmJob: Job? = null
     private var backdropIdleJob: Job? = null
     @Volatile
     private var isBackdropStressHeld: Boolean = false
     @Volatile
     private var backdropActivityGeneration: Long = 0L
-
-    @Volatile
-    private var configuredTopBarDwellMs: Long = TopPageVisorLogic.DEFAULT_DWELL_MS
 
     @Volatile
     private var shortcutL3Action: ShortcutSlotAction = ShortcutSlotAction.SMART_CONTEXT
@@ -193,11 +190,11 @@ class LauncherSessionCoordinator(
     private val _activeHub = MutableStateFlow(LauncherHub.LIBRARY)
     val activeHub: StateFlow<LauncherHub> = _activeHub.asStateFlow()
 
-    private val _topPageVisorState = MutableStateFlow(TopPageVisorState())
-    val topPageVisorState: StateFlow<TopPageVisorState> = _topPageVisorState.asStateFlow()
+    private val _leftPagesMenuState = MutableStateFlow(LeftPagesMenuState())
+    val leftPagesMenuState: StateFlow<LeftPagesMenuState> = _leftPagesMenuState.asStateFlow()
 
-    private val _visorSoundEvents = MutableSharedFlow<TopPageVisorSoundEvent>(extraBufferCapacity = 8)
-    val visorSoundEvents: SharedFlow<TopPageVisorSoundEvent> = _visorSoundEvents.asSharedFlow()
+    private val _pagesMenuSoundEvents = MutableSharedFlow<LeftPagesMenuSoundEvent>(extraBufferCapacity = 8)
+    val pagesMenuSoundEvents: SharedFlow<LeftPagesMenuSoundEvent> = _pagesMenuSoundEvents.asSharedFlow()
 
     private val _appDrawerState = MutableStateFlow(AppDrawerPresentationState())
     val appDrawerState: StateFlow<AppDrawerPresentationState> = _appDrawerState.asStateFlow()
@@ -332,7 +329,7 @@ class LauncherSessionCoordinator(
         if (_whatsNewDigest.value != null) return false
         if (_isPermissionsChecklistOpen.value) return false
         if (_isSearchOverlayOpen.value) return false
-        if (_topPageVisorState.value.isVisible) return false
+        if (_leftPagesMenuState.value.isVisible) return false
         if (_isQuickPanelOpen.value) return false
         if (!hasDualScreen && _appDrawerState.value.isOpen) {
             return appDrawerHandler?.hasActiveLocalModal() != true
@@ -356,11 +353,9 @@ class LauncherSessionCoordinator(
     }
 
     fun updateNavigationPreferences(
-        topBarDwellMs: Long,
         l3Action: ShortcutSlotAction,
         r3Action: ShortcutSlotAction
     ) {
-        configuredTopBarDwellMs = TopPageVisorLogic.sanitizeDwellMs(topBarDwellMs)
         shortcutL3Action = l3Action
         shortcutR3Action = r3Action
     }
@@ -401,7 +396,7 @@ class LauncherSessionCoordinator(
 
     fun selectHub(hub: LauncherHub) {
         recordUserActivity()
-        cancelTopPageVisor(silent = true)
+        cancelLeftPagesMenu(silent = true)
         if (_activeHub.value == hub) {
             if (_isQuickPanelOpen.value) {
                 setQuickPanelOpen(false)
@@ -419,115 +414,134 @@ class LauncherSessionCoordinator(
     }
 
     // -------------------------------------------------------------------------
-    // Top Drop-Down 5-Medallion Page Bar (START)
+    // Left-Side 5-Page Cyber-Chamfered Menu (START or Left-Edge Swipe)
     // -------------------------------------------------------------------------
 
-    fun openTopPageVisor() {
+    fun openLeftPagesMenu() {
         recordUserActivity()
-        visorDwellJob?.cancel()
-        visorDwellJob = null
+        menuConfirmJob?.cancel()
+        menuConfirmJob = null
         if (_isQuickPanelOpen.value) {
             _isQuickPanelOpen.value = false
         }
         if (!hasDualScreen && _appDrawerState.value.isOpen) {
             closeAppDrawer(silent = true)
         }
-        _topPageVisorState.value = TopPageVisorLogic.openAtActiveHub(
+        _leftPagesMenuState.value = LeftPagesMenuLogic.openAtActiveHub(
             activeHub = _activeHub.value,
-            previous = _topPageVisorState.value
+            previous = _leftPagesMenuState.value
         )
         haptics.panelSlide(opening = true)
-        _visorSoundEvents.tryEmit(TopPageVisorSoundEvent.STEP)
+        _pagesMenuSoundEvents.tryEmit(LeftPagesMenuSoundEvent.STEP)
     }
 
-    fun toggleTopPageVisor() {
+    fun toggleLeftPagesMenu() {
         recordUserActivity()
-        if (_topPageVisorState.value.isVisible) {
-            cancelTopPageVisor(silent = false)
+        if (_leftPagesMenuState.value.isVisible) {
+            cancelLeftPagesMenu(silent = false)
         } else {
-            openTopPageVisor()
+            openLeftPagesMenu()
         }
     }
 
-    fun stepTopPageVisor(delta: Int) {
-        val current = _topPageVisorState.value
-        if (current.phase != TopPageVisorPhase.BROWSING) return
-        val next = TopPageVisorLogic.computeSteppedState(
+    fun stepLeftPagesMenu(delta: Int) {
+        val current = _leftPagesMenuState.value
+        if (current.phase != LeftPagesMenuPhase.BROWSING) return
+        val next = LeftPagesMenuLogic.computeSteppedState(
             currentState = current,
             activeHub = _activeHub.value,
-            delta = delta,
-            configuredDwellMs = 0L
+            delta = delta
         )
-        _topPageVisorState.value = next
+        _leftPagesMenuState.value = next
         haptics.tick()
-        _visorSoundEvents.tryEmit(TopPageVisorSoundEvent.STEP)
+        _pagesMenuSoundEvents.tryEmit(LeftPagesMenuSoundEvent.STEP)
     }
 
-    fun openTopPageVisorFromTouch() {
-        openTopPageVisor()
+    fun focusLeftPagesMenuHub(hub: LauncherHub) {
+        val current = _leftPagesMenuState.value
+        if (current.phase != LeftPagesMenuPhase.BROWSING || current.hoveredHub == hub) return
+        _leftPagesMenuState.value = LeftPagesMenuLogic.computeFocusedState(current, hub)
+        haptics.tick()
+        _pagesMenuSoundEvents.tryEmit(LeftPagesMenuSoundEvent.STEP)
     }
 
-    fun selectHubFromVisorTouch(hub: LauncherHub) {
-        if (_topPageVisorState.value.phase == TopPageVisorPhase.CONFIRMING) return
-        commitTopPageVisorHub(hub)
+    fun openLeftPagesMenuFromTouch() {
+        openLeftPagesMenu()
     }
 
-    fun commitTopPageVisorImmediate() {
-        val current = _topPageVisorState.value
-        if (current.phase != TopPageVisorPhase.BROWSING) return
-        commitTopPageVisorHub(current.hoveredHub)
+    fun selectHubFromLeftPagesMenuTouch(hub: LauncherHub) {
+        if (_leftPagesMenuState.value.phase == LeftPagesMenuPhase.CONFIRMING) return
+        commitLeftPagesMenuHub(hub)
     }
 
-    fun cancelTopPageVisor(silent: Boolean = false) {
-        visorDwellJob?.cancel()
-        visorDwellJob = null
-        val wasVisible = _topPageVisorState.value.isVisible
-        _topPageVisorState.value = TopPageVisorState(
-            phase = TopPageVisorPhase.HIDDEN,
+    fun commitLeftPagesMenuImmediate() {
+        val current = _leftPagesMenuState.value
+        if (current.phase != LeftPagesMenuPhase.BROWSING) return
+        commitLeftPagesMenuHub(current.hoveredHub)
+    }
+
+    fun cancelLeftPagesMenu(silent: Boolean = false) {
+        menuConfirmJob?.cancel()
+        menuConfirmJob = null
+        val wasVisible = _leftPagesMenuState.value.isVisible
+        _leftPagesMenuState.value = LeftPagesMenuState(
+            phase = LeftPagesMenuPhase.HIDDEN,
             hoveredHub = _activeHub.value,
-            activeHubAtOpen = _activeHub.value,
-            dwellDurationMs = 0L
+            activeHubAtOpen = _activeHub.value
         )
         if (wasVisible && !silent) {
             haptics.back()
-            _visorSoundEvents.tryEmit(TopPageVisorSoundEvent.CANCEL)
+            _pagesMenuSoundEvents.tryEmit(LeftPagesMenuSoundEvent.CANCEL)
         }
     }
 
-    private fun commitTopPageVisorHub(target: LauncherHub) {
-        visorDwellJob?.cancel()
+    private fun commitLeftPagesMenuHub(target: LauncherHub) {
+        menuConfirmJob?.cancel()
+        menuConfirmJob = null
         keyboardController?.closeKeepingText()
         _isQuickPanelOpen.value = false
-        val hubChanged = _activeHub.value != target
-        _activeHub.value = target
-        haptics.confirm()
-        _visorSoundEvents.tryEmit(TopPageVisorSoundEvent.COMMIT)
-        if (hubChanged) {
-            handlers[target]?.onHubActivated()
+
+        // Confirming the already-active page closes smoothly without reloading the hub
+        if (_activeHub.value == target) {
+            _leftPagesMenuState.value = LeftPagesMenuState(
+                phase = LeftPagesMenuPhase.HIDDEN,
+                hoveredHub = target,
+                activeHubAtOpen = target
+            )
+            haptics.panelSlide(opening = false)
+            _pagesMenuSoundEvents.tryEmit(LeftPagesMenuSoundEvent.CANCEL)
+            return
         }
 
-        val confirming = TopPageVisorLogic.computeConfirmingState(
-            currentState = _topPageVisorState.value,
+        if (!hasDualScreen && _appDrawerState.value.isOpen) {
+            closeAppDrawer(silent = true)
+        }
+        _activeHub.value = target
+        haptics.confirm()
+        _pagesMenuSoundEvents.tryEmit(LeftPagesMenuSoundEvent.COMMIT)
+        handlers[target]?.onHubActivated()
+
+        val confirming = LeftPagesMenuLogic.computeConfirmingState(
+            currentState = _leftPagesMenuState.value,
             targetHub = target
         )
-        _topPageVisorState.value = confirming
-        visorDwellJob = scope.launch {
-            delay(TopPageVisorLogic.CONFIRM_SPIN_MS)
-            if (_topPageVisorState.value.phase == TopPageVisorPhase.CONFIRMING &&
-                _topPageVisorState.value.confirmSpinToken == confirming.confirmSpinToken
+        _leftPagesMenuState.value = confirming
+        menuConfirmJob = scope.launch {
+            delay(LeftPagesMenuLogic.CONFIRM_GLOW_MS)
+            if (_leftPagesMenuState.value.phase == LeftPagesMenuPhase.CONFIRMING &&
+                _leftPagesMenuState.value.confirmGlowToken == confirming.confirmGlowToken
             ) {
-                _topPageVisorState.value = TopPageVisorState(
-                    phase = TopPageVisorPhase.HIDDEN,
+                _leftPagesMenuState.value = LeftPagesMenuState(
+                    phase = LeftPagesMenuPhase.HIDDEN,
                     hoveredHub = _activeHub.value,
-                    activeHubAtOpen = _activeHub.value,
-                    dwellDurationMs = 0L
+                    activeHubAtOpen = _activeHub.value
                 )
             }
         }
     }
 
     // -------------------------------------------------------------------------
-    // Dedicated App Drawer (SELECT)
+    // Dedicated App Drawer
     // -------------------------------------------------------------------------
 
     fun openAppDrawer(): Boolean {
@@ -538,7 +552,7 @@ class LauncherSessionCoordinator(
             haptics.boundaryThud()
             return false
         }
-        cancelTopPageVisor(silent = true)
+        cancelLeftPagesMenu(silent = true)
         if (!hasDualScreen) {
             _isQuickPanelOpen.value = false
             _isSearchOverlayOpen.value = false
@@ -626,7 +640,7 @@ class LauncherSessionCoordinator(
         recordUserActivity()
         if (_isQuickPanelOpen.value == open) return
         if (open) {
-            cancelTopPageVisor(silent = true)
+            cancelLeftPagesMenu(silent = true)
             if (!hasDualScreen && _appDrawerState.value.isOpen) {
                 closeAppDrawer(silent = true)
             }
@@ -659,7 +673,7 @@ class LauncherSessionCoordinator(
 
     fun openSearchOverlay() {
         recordUserActivity()
-        cancelTopPageVisor(silent = true)
+        cancelLeftPagesMenu(silent = true)
         _isQuickPanelOpen.value = false
         if (!hasDualScreen && _appDrawerState.value.isOpen) {
             closeAppDrawer(silent = true)
@@ -695,7 +709,7 @@ class LauncherSessionCoordinator(
             return
         }
         keyboardController?.closeKeepingText()
-        cancelTopPageVisor(silent = true)
+        cancelLeftPagesMenu(silent = true)
         _isQuickPanelOpen.value = false
         _isSearchOverlayOpen.value = false
         closeAppDrawer(silent = true)
@@ -739,7 +753,7 @@ class LauncherSessionCoordinator(
 
     fun requestHomeRestore(reason: String) {
         keyboardController?.closeKeepingText()
-        cancelTopPageVisor(silent = true)
+        cancelLeftPagesMenu(silent = true)
         _isQuickPanelOpen.value = false
         _isSearchOverlayOpen.value = false
         closeAppDrawer(silent = true)
@@ -765,7 +779,7 @@ class LauncherSessionCoordinator(
         digest: ReleaseSummaryDigest,
         initialTab: WhatsNewTab = WhatsNewTab.SUMMARY
     ) {
-        cancelTopPageVisor(silent = true)
+        cancelLeftPagesMenu(silent = true)
         _isQuickPanelOpen.value = false
         _isSearchOverlayOpen.value = false
         _whatsNewTab.value = initialTab
@@ -856,7 +870,7 @@ class LauncherSessionCoordinator(
     }
 
     fun openPermissionsChecklist(firstRun: Boolean) {
-        cancelTopPageVisor(silent = true)
+        cancelLeftPagesMenu(silent = true)
         _isQuickPanelOpen.value = false
         _isSearchOverlayOpen.value = false
         _permissionsChecklistIsFirstRun.value = firstRun
@@ -928,9 +942,9 @@ class LauncherSessionCoordinator(
             return
         }
 
-        // 3. START 5-Medallion Top Page Bar (Left/Right or LT/RT steps, A quick-spin confirms, B/START cancels)
-        if (_topPageVisorState.value.isVisible) {
-            handleTopPageVisorCommand(command, isRepeat)
+        // 3. START Left-Side 5-Page Menu (Up/Down steps, A confirms, B/START cancels; blocks all other shortcuts)
+        if (_leftPagesMenuState.value.isVisible) {
+            handleLeftPagesMenuCommand(command, isRepeat)
             return
         }
 
@@ -952,7 +966,7 @@ class LauncherSessionCoordinator(
                 ControllerCommand.TOGGLE_QUICK_PANEL -> {
                     if (!isRepeat) {
                         activeHandler.onBack()
-                        openTopPageVisor()
+                        openLeftPagesMenu()
                     }
                 }
                 ControllerCommand.SELECT -> {
@@ -978,14 +992,13 @@ class LauncherSessionCoordinator(
         // 6. Normal Hub Browsing (and Dual-Screen mode where Screen 2 App Drawer is touch-only)
         when (command) {
             ControllerCommand.TOGGLE_QUICK_PANEL -> {
-                if (!isRepeat) toggleTopPageVisor()
+                if (!isRepeat) toggleLeftPagesMenu()
             }
             ControllerCommand.SELECT -> {
                 if (!isRepeat) toggleQuickPanel()
             }
             ControllerCommand.TRIGGER_L2,
             ControllerCommand.TRIGGER_R2 -> {
-                // LT / RT only step while the START Top Medallion Page Bar is open.
                 Unit
             }
             ControllerCommand.ACTION_X -> {
@@ -1074,38 +1087,25 @@ class LauncherSessionCoordinator(
         }
     }
 
-    private fun handleTopPageVisorCommand(command: ControllerCommand, isRepeat: Boolean) {
-        val currentPhase = _topPageVisorState.value.phase
-        if (currentPhase == TopPageVisorPhase.CONFIRMING) {
+    private fun handleLeftPagesMenuCommand(command: ControllerCommand, isRepeat: Boolean) {
+        val currentPhase = _leftPagesMenuState.value.phase
+        if (currentPhase == LeftPagesMenuPhase.CONFIRMING) {
             if (!isRepeat && (command == ControllerCommand.BACK || command == ControllerCommand.TOGGLE_QUICK_PANEL)) {
-                cancelTopPageVisor(silent = true)
+                cancelLeftPagesMenu(silent = true)
             }
             return
         }
         when (command) {
-            ControllerCommand.MOVE_LEFT,
-            ControllerCommand.TRIGGER_L2 -> stepTopPageVisor(delta = -1)
-            ControllerCommand.MOVE_RIGHT,
-            ControllerCommand.TRIGGER_R2 -> stepTopPageVisor(delta = 1)
+            ControllerCommand.MOVE_UP -> stepLeftPagesMenu(delta = -1)
+            ControllerCommand.MOVE_DOWN -> stepLeftPagesMenu(delta = 1)
             ControllerCommand.CONFIRM -> {
-                if (!isRepeat) commitTopPageVisorImmediate()
+                if (!isRepeat) commitLeftPagesMenuImmediate()
             }
             ControllerCommand.BACK,
             ControllerCommand.TOGGLE_QUICK_PANEL -> {
-                if (!isRepeat) cancelTopPageVisor(silent = false)
+                if (!isRepeat) cancelLeftPagesMenu(silent = false)
             }
-            ControllerCommand.SELECT -> {
-                if (!isRepeat) {
-                    cancelTopPageVisor(silent = true)
-                    setQuickPanelOpen(true)
-                }
-            }
-            ControllerCommand.ACTION_X -> {
-                if (!isRepeat) {
-                    cancelTopPageVisor(silent = true)
-                    toggleAppDrawer()
-                }
-            }
+            // Strictly block L2/R2, Left/Right, SELECT, X, Y, L3, R3 until Left Pages Menu closes
             else -> Unit
         }
     }
@@ -1160,7 +1160,7 @@ class LauncherSessionCoordinator(
             ControllerCommand.TOGGLE_QUICK_PANEL -> {
                 if (!isRepeat) {
                     closeAppDrawer(silent = true)
-                    openTopPageVisor()
+                    openLeftPagesMenu()
                 }
             }
             ControllerCommand.SELECT -> {
@@ -1339,7 +1339,7 @@ class LauncherSessionCoordinator(
             ControllerCommand.TOGGLE_QUICK_PANEL -> {
                 if (!isRepeat) {
                     setQuickPanelOpen(false)
-                    openTopPageVisor()
+                    openLeftPagesMenu()
                 }
                 return
             }
@@ -1537,7 +1537,6 @@ class LauncherSessionCoordinator(
     }
 
     companion object {
-        const val TOUCH_VISOR_IDLE_CLOSE_MS: Long = 3_500L
         const val IDLE_BACKDROP_TIMEOUT_MS: Long = 15_000L
     }
 }

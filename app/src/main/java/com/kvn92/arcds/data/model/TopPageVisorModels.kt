@@ -1,133 +1,121 @@
 package com.kvn92.arcds.data.model
 
 /**
- * Lifecycle phase of the START-triggered 5-Medallion Top Page Bar.
+ * Lifecycle phase of the START / left-swipe Left-Side 5-Page Menu.
  */
-enum class TopPageVisorPhase {
+enum class LeftPagesMenuPhase {
     HIDDEN,
     BROWSING,
     CONFIRMING
 }
 
 /**
- * Which step direction just pulsed in the Top Medallion Page Bar (Left/LT or Right/RT).
+ * Immutable UI snapshot driving the Left-Side 5-Page Cyber-Chamfered Menu.
  */
-enum class TriggerPulseSide {
-    NONE,
-    LEFT,
-    RIGHT
-}
-
-/**
- * Immutable UI snapshot driving the 5-Medallion Spinning Top Page Bar.
- */
-data class TopPageVisorState(
-    val phase: TopPageVisorPhase = TopPageVisorPhase.HIDDEN,
+data class LeftPagesMenuState(
+    val phase: LeftPagesMenuPhase = LeftPagesMenuPhase.HIDDEN,
     val hoveredHub: LauncherHub = LauncherHub.LIBRARY,
     val activeHubAtOpen: LauncherHub = LauncherHub.LIBRARY,
-    val dwellDurationMs: Long = TopPageVisorLogic.DEFAULT_DWELL_MS,
-    val countdownToken: Long = 0L,
-    val triggerPulseSide: TriggerPulseSide = TriggerPulseSide.NONE,
-    val triggerPulseToken: Long = 0L,
-    val confirmSpinToken: Long = 0L,
-    val isSameAsActiveHub: Boolean = false
+    val confirmGlowToken: Long = 0L
 ) {
     val isVisible: Boolean
-        get() = phase != TopPageVisorPhase.HIDDEN
+        get() = phase != LeftPagesMenuPhase.HIDDEN
+
+    val isSameAsActiveHub: Boolean
+        get() = hoveredHub == activeHubAtOpen
 }
 
 /**
- * Pure-Kotlin state math for the START-triggered 5-Medallion Top Page Bar.
+ * Pure-Kotlin state math and Neon Cyber accent palette for the Left-Side 5-Page Menu.
  */
-object TopPageVisorLogic {
-    const val DEFAULT_DWELL_MS: Long = 2_000L
-    const val MIN_DWELL_MS: Long = 500L
-    const val MAX_DWELL_MS: Long = 3_000L
-    const val SAME_HUB_EXIT_DELAY_MS: Long = 600L
-    const val CONFIRM_SPIN_MS: Long = 380L
-    const val CONFIRM_GLOW_MS: Long = CONFIRM_SPIN_MS
+object LeftPagesMenuLogic {
+    const val CONFIRM_GLOW_MS: Long = 220L
 
-    val DWELL_OPTIONS_MS: List<Long> = listOf(500L, 1_000L, 1_500L, 2_000L, 2_500L, 3_000L)
+    val ORDERED_HUBS: List<LauncherHub> = listOf(
+        LauncherHub.LIBRARY,
+        LauncherHub.ROMM,
+        LauncherHub.RETRO_ACHIEVEMENTS,
+        LauncherHub.DOWNLOADS,
+        LauncherHub.SETTINGS
+    )
 
-    fun sanitizeDwellMs(rawMs: Long): Long =
-        rawMs.coerceIn(MIN_DWELL_MS, MAX_DWELL_MS)
-
-    fun nextDwellMs(currentMs: Long, delta: Int): Long {
-        val currentIdx = DWELL_OPTIONS_MS.indexOfFirst { it == currentMs }
-            .takeIf { it >= 0 }
-            ?: DWELL_OPTIONS_MS.indexOf(DEFAULT_DWELL_MS)
-        val nextIdx = (currentIdx + delta).coerceIn(0, DWELL_OPTIONS_MS.lastIndex)
-        return DWELL_OPTIONS_MS[nextIdx]
+    fun neonAccentArgb(hub: LauncherHub): Long = when (hub) {
+        LauncherHub.LIBRARY -> 0xFF00E5FFL
+        LauncherHub.ROMM -> 0xFFFF2A85L
+        LauncherHub.RETRO_ACHIEVEMENTS -> 0xFFFFB300L
+        LauncherHub.DOWNLOADS -> 0xFF00E676L
+        LauncherHub.SETTINGS -> 0xFF9D4EDDL
     }
 
-    fun formatDwellLabel(ms: Long): String {
-        val tenths = (sanitizeDwellMs(ms) + 50L) / 100L
-        return "${tenths / 10}.${tenths % 10}s"
+    fun neonSecondaryAccentArgb(hub: LauncherHub): Long = when (hub) {
+        LauncherHub.LIBRARY -> 0xFF38F2FFL
+        LauncherHub.ROMM -> 0xFFFF6CA8L
+        LauncherHub.RETRO_ACHIEVEMENTS -> 0xFFFFCE4DL
+        LauncherHub.DOWNLOADS -> 0xFF5AF2A3L
+        LauncherHub.SETTINGS -> 0xFFC084FCL
     }
 
     fun stepHub(current: LauncherHub, delta: Int): LauncherHub {
-        val hubs = LauncherHub.entries
+        val hubs = ORDERED_HUBS
         val size = hubs.size
-        val nextIndex = ((current.ordinal + delta) % size + size) % size
+        val currentIdx = hubs.indexOf(current).coerceAtLeast(0)
+        val nextIndex = ((currentIdx + delta) % size + size) % size
         return hubs[nextIndex]
     }
 
     fun openAtActiveHub(
         activeHub: LauncherHub,
-        previous: TopPageVisorState = TopPageVisorState()
-    ): TopPageVisorState = TopPageVisorState(
-        phase = TopPageVisorPhase.BROWSING,
+        previous: LeftPagesMenuState = LeftPagesMenuState()
+    ): LeftPagesMenuState = LeftPagesMenuState(
+        phase = LeftPagesMenuPhase.BROWSING,
         hoveredHub = activeHub,
         activeHubAtOpen = activeHub,
-        dwellDurationMs = 0L,
-        countdownToken = previous.countdownToken + 1L,
-        triggerPulseSide = TriggerPulseSide.NONE,
-        triggerPulseToken = previous.triggerPulseToken,
-        confirmSpinToken = previous.confirmSpinToken,
-        isSameAsActiveHub = true
+        confirmGlowToken = previous.confirmGlowToken
     )
 
     fun computeSteppedState(
-        currentState: TopPageVisorState,
+        currentState: LeftPagesMenuState,
         activeHub: LauncherHub,
-        delta: Int,
-        configuredDwellMs: Long = 0L
-    ): TopPageVisorState {
+        delta: Int
+    ): LeftPagesMenuState {
         val safeDelta = if (delta >= 0) 1 else -1
-        val baseHub = if (currentState.phase == TopPageVisorPhase.HIDDEN) {
+        val baseHub = if (currentState.phase == LeftPagesMenuPhase.HIDDEN) {
             activeHub
         } else {
             currentState.hoveredHub
         }
-        val anchorHub = if (currentState.phase == TopPageVisorPhase.HIDDEN) {
+        val anchorHub = if (currentState.phase == LeftPagesMenuPhase.HIDDEN) {
             activeHub
         } else {
             currentState.activeHubAtOpen
         }
         val nextHub = stepHub(baseHub, safeDelta)
-        val sameAsActive = nextHub == anchorHub
-        return TopPageVisorState(
-            phase = TopPageVisorPhase.BROWSING,
+        return LeftPagesMenuState(
+            phase = LeftPagesMenuPhase.BROWSING,
             hoveredHub = nextHub,
             activeHubAtOpen = anchorHub,
-            dwellDurationMs = configuredDwellMs.coerceAtLeast(0L),
-            countdownToken = currentState.countdownToken + 1L,
-            triggerPulseSide = if (safeDelta < 0) TriggerPulseSide.LEFT else TriggerPulseSide.RIGHT,
-            triggerPulseToken = currentState.triggerPulseToken + 1L,
-            confirmSpinToken = currentState.confirmSpinToken,
-            isSameAsActiveHub = sameAsActive
+            confirmGlowToken = currentState.confirmGlowToken
         )
     }
 
-    fun computeConfirmingState(
-        currentState: TopPageVisorState,
+    fun computeFocusedState(
+        currentState: LeftPagesMenuState,
         targetHub: LauncherHub
-    ): TopPageVisorState = currentState.copy(
-        phase = TopPageVisorPhase.CONFIRMING,
+    ): LeftPagesMenuState {
+        if (currentState.phase != LeftPagesMenuPhase.BROWSING || currentState.hoveredHub == targetHub) {
+            return currentState
+        }
+        return currentState.copy(hoveredHub = targetHub)
+    }
+
+    fun computeConfirmingState(
+        currentState: LeftPagesMenuState,
+        targetHub: LauncherHub
+    ): LeftPagesMenuState = currentState.copy(
+        phase = LeftPagesMenuPhase.CONFIRMING,
         hoveredHub = targetHub,
         activeHubAtOpen = targetHub,
-        confirmSpinToken = currentState.confirmSpinToken + 1L,
-        isSameAsActiveHub = false
+        confirmGlowToken = currentState.confirmGlowToken + 1L
     )
 }
 
@@ -184,7 +172,7 @@ enum class ShortcutSlotAction(
 }
 
 /**
- * Presentation state of the dedicated App Drawer (SELECT).
+ * Presentation state of the dedicated App Drawer.
  * Opens bottom-up full screen on Single Screen, or touch-only on Screen 2 in Dual Screen mode.
  */
 data class AppDrawerPresentationState(

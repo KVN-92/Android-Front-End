@@ -11,11 +11,9 @@ import com.kvn92.arcds.data.model.ArcDsBrand
 import com.kvn92.arcds.data.model.CompanionGameDimMode
 import com.kvn92.arcds.data.model.GameQuickDrawerRow
 import com.kvn92.arcds.data.model.LauncherHub
+import com.kvn92.arcds.data.model.LeftPagesMenuLogic
+import com.kvn92.arcds.data.model.LeftPagesMenuPhase
 import com.kvn92.arcds.data.model.ShortcutSlotAction
-import com.kvn92.arcds.data.model.TopPageVisorLogic
-import com.kvn92.arcds.data.model.TopPageVisorPhase
-import com.kvn92.arcds.data.model.TopPageVisorState
-import com.kvn92.arcds.data.model.TriggerPulseSide
 import com.kvn92.arcds.data.model.buildGameQuickDrawerRows
 import com.kvn92.arcds.viewmodel.HubInputHandler
 import com.kvn92.arcds.viewmodel.LauncherSessionCoordinator
@@ -59,46 +57,52 @@ class TopPageVisorAppDrawerAndArcDsTest {
     }
 
     @Test
-    fun topPageVisorLogic_opensAtActiveHubStepsWithWrapAndTriggersConfirmSpin() {
-        val opened = TopPageVisorLogic.openAtActiveHub(LauncherHub.LIBRARY)
-        assertEquals(TopPageVisorPhase.BROWSING, opened.phase)
+    fun leftPagesMenuLogic_opensAtActiveHubStepsVerticallyWithWrapAndTriggersConfirmGlow() {
+        assertEquals(
+            listOf(
+                LauncherHub.LIBRARY,
+                LauncherHub.ROMM,
+                LauncherHub.RETRO_ACHIEVEMENTS,
+                LauncherHub.DOWNLOADS,
+                LauncherHub.SETTINGS
+            ),
+            LeftPagesMenuLogic.ORDERED_HUBS
+        )
+
+        val opened = LeftPagesMenuLogic.openAtActiveHub(LauncherHub.LIBRARY)
+        assertEquals(LeftPagesMenuPhase.BROWSING, opened.phase)
         assertEquals(LauncherHub.LIBRARY, opened.hoveredHub)
-        assertEquals(0L, opened.dwellDurationMs)
         assertTrue(opened.isSameAsActiveHub)
 
-        // Left / LT from Library wraps seamlessly to Settings
-        val wrappedLeft = TopPageVisorLogic.computeSteppedState(
+        // D-Pad Up from Library wraps seamlessly to Settings
+        val wrappedUp = LeftPagesMenuLogic.computeSteppedState(
             currentState = opened,
             activeHub = LauncherHub.LIBRARY,
             delta = -1
         )
-        assertEquals(TopPageVisorPhase.BROWSING, wrappedLeft.phase)
-        assertEquals(LauncherHub.SETTINGS, wrappedLeft.hoveredHub)
-        assertEquals(TriggerPulseSide.LEFT, wrappedLeft.triggerPulseSide)
-        assertEquals(0L, wrappedLeft.dwellDurationMs)
-        assertFalse(wrappedLeft.isSameAsActiveHub)
+        assertEquals(LeftPagesMenuPhase.BROWSING, wrappedUp.phase)
+        assertEquals(LauncherHub.SETTINGS, wrappedUp.hoveredHub)
+        assertFalse(wrappedUp.isSameAsActiveHub)
 
-        // Right / RT back to Library stays open (no auto-dwell timeout)
-        val backOnActive = TopPageVisorLogic.computeSteppedState(
-            currentState = wrappedLeft,
+        // D-Pad Down back to Library stays open
+        val backOnActive = LeftPagesMenuLogic.computeSteppedState(
+            currentState = wrappedUp,
             activeHub = LauncherHub.LIBRARY,
             delta = 1
         )
         assertEquals(LauncherHub.LIBRARY, backOnActive.hoveredHub)
-        assertEquals(TriggerPulseSide.RIGHT, backOnActive.triggerPulseSide)
         assertTrue(backOnActive.isSameAsActiveHub)
-        assertEquals(0L, backOnActive.dwellDurationMs)
 
-        // Confirm triggers the 380ms quick-spin burst
-        val confirming = TopPageVisorLogic.computeConfirmingState(wrappedLeft, LauncherHub.SETTINGS)
-        assertEquals(TopPageVisorPhase.CONFIRMING, confirming.phase)
+        // Confirm on a new hub triggers the 220ms accent glow pulse
+        val confirming = LeftPagesMenuLogic.computeConfirmingState(wrappedUp, LauncherHub.SETTINGS)
+        assertEquals(LeftPagesMenuPhase.CONFIRMING, confirming.phase)
         assertEquals(LauncherHub.SETTINGS, confirming.hoveredHub)
-        assertEquals(wrappedLeft.confirmSpinToken + 1, confirming.confirmSpinToken)
-        assertEquals(380L, TopPageVisorLogic.CONFIRM_SPIN_MS)
+        assertEquals(wrappedUp.confirmGlowToken + 1L, confirming.confirmGlowToken)
+        assertEquals(220L, LeftPagesMenuLogic.CONFIRM_GLOW_MS)
     }
 
     @Test
-    fun sessionCoordinator_startBarStepsWithDpadOrTriggersCommitsAfterQuickSpinAndCancelsOnB() = runTest {
+    fun sessionCoordinator_leftPagesMenuStepsWithDpadUpDownOnlyBlocksTriggersAndShortcutsAndPulsesOnNewHub() = runTest {
         val context = ContextWrapper(null)
         val inputRouter = ControllerInputRouter(clockMs = { 100L })
         val haptics = HapticFeedbackController(context)
@@ -112,57 +116,72 @@ class TopPageVisorAppDrawerAndArcDsTest {
                 scope = scope
             )
 
-            // LT/RT are inactive when the Top Medallion Bar is closed
+            // LT/RT are inactive when the Left Pages Menu is closed
             inputRouter.emitVirtual(ControllerCommand.TRIGGER_R2)
             runCurrent()
-            assertEquals(TopPageVisorPhase.HIDDEN, coordinator.topPageVisorState.value.phase)
+            assertEquals(LeftPagesMenuPhase.HIDDEN, coordinator.leftPagesMenuState.value.phase)
             assertEquals(LauncherHub.LIBRARY, coordinator.activeHub.value)
 
-            // START opens the 5-medallion bar centered on current hub (Library)
+            // START opens the Left Pages Menu focused on current hub (Library)
             inputRouter.emitVirtual(ControllerCommand.TOGGLE_QUICK_PANEL)
             runCurrent()
-            assertEquals(TopPageVisorPhase.BROWSING, coordinator.topPageVisorState.value.phase)
-            assertEquals(LauncherHub.LIBRARY, coordinator.topPageVisorState.value.hoveredHub)
+            assertEquals(LeftPagesMenuPhase.BROWSING, coordinator.leftPagesMenuState.value.phase)
+            assertEquals(LauncherHub.LIBRARY, coordinator.leftPagesMenuState.value.hoveredHub)
 
-            // D-pad Right steps to RomM; RT also steps while open to Achievements; Left steps back to RomM
-            inputRouter.emitVirtual(ControllerCommand.MOVE_RIGHT)
+            // D-Pad Down steps to RomM; L2/R2, Left/Right, SELECT, X, Y are strictly blocked while open
+            inputRouter.emitVirtual(ControllerCommand.MOVE_DOWN)
             runCurrent()
-            assertEquals(LauncherHub.ROMM, coordinator.topPageVisorState.value.hoveredHub)
+            assertEquals(LauncherHub.ROMM, coordinator.leftPagesMenuState.value.hoveredHub)
+
             inputRouter.emitVirtual(ControllerCommand.TRIGGER_R2)
-            runCurrent()
-            assertEquals(LauncherHub.RETRO_ACHIEVEMENTS, coordinator.topPageVisorState.value.hoveredHub)
+            inputRouter.emitVirtual(ControllerCommand.TRIGGER_L2)
+            inputRouter.emitVirtual(ControllerCommand.MOVE_RIGHT)
             inputRouter.emitVirtual(ControllerCommand.MOVE_LEFT)
+            inputRouter.emitVirtual(ControllerCommand.SELECT)
+            inputRouter.emitVirtual(ControllerCommand.ACTION_X)
             runCurrent()
-            assertEquals(LauncherHub.ROMM, coordinator.topPageVisorState.value.hoveredHub)
+            assertEquals(LauncherHub.ROMM, coordinator.leftPagesMenuState.value.hoveredHub)
+            assertFalse(coordinator.isQuickPanelOpen.value)
+            assertFalse(coordinator.appDrawerState.value.isOpen)
 
             // Never auto-commits on a dwell timer
             advanceTimeBy(4_000L)
             runCurrent()
             assertEquals(LauncherHub.LIBRARY, coordinator.activeHub.value)
-            assertEquals(TopPageVisorPhase.BROWSING, coordinator.topPageVisorState.value.phase)
+            assertEquals(LeftPagesMenuPhase.BROWSING, coordinator.leftPagesMenuState.value.phase)
 
-            // Pressing A commits RomM, plays the 380ms quick-spin, and closes ONLY after the spin finishes
+            // Pressing A on a new page commits RomM, plays the 220ms confirm glow pulse, then closes
             inputRouter.emitVirtual(ControllerCommand.CONFIRM)
             runCurrent()
             assertEquals(LauncherHub.ROMM, coordinator.activeHub.value)
-            assertEquals(TopPageVisorPhase.CONFIRMING, coordinator.topPageVisorState.value.phase)
+            assertEquals(LeftPagesMenuPhase.CONFIRMING, coordinator.leftPagesMenuState.value.phase)
 
-            advanceTimeBy(TopPageVisorLogic.CONFIRM_SPIN_MS - 40L)
+            advanceTimeBy(LeftPagesMenuLogic.CONFIRM_GLOW_MS - 40L)
             runCurrent()
-            assertEquals(TopPageVisorPhase.CONFIRMING, coordinator.topPageVisorState.value.phase)
+            assertEquals(LeftPagesMenuPhase.CONFIRMING, coordinator.leftPagesMenuState.value.phase)
 
             advanceTimeBy(60L)
             runCurrent()
-            assertEquals(TopPageVisorPhase.HIDDEN, coordinator.topPageVisorState.value.phase)
+            assertEquals(LeftPagesMenuPhase.HIDDEN, coordinator.leftPagesMenuState.value.phase)
 
-            // START open + B cancels immediately without changing active hub
+            // Confirming the already-active page (RomM) closes smoothly and immediately without reload
             inputRouter.emitVirtual(ControllerCommand.TOGGLE_QUICK_PANEL)
             runCurrent()
-            inputRouter.emitVirtual(ControllerCommand.MOVE_RIGHT)
+            assertEquals(LeftPagesMenuPhase.BROWSING, coordinator.leftPagesMenuState.value.phase)
+            inputRouter.emitVirtual(ControllerCommand.CONFIRM)
             runCurrent()
+            assertEquals(LeftPagesMenuPhase.HIDDEN, coordinator.leftPagesMenuState.value.phase)
+            assertEquals(LauncherHub.ROMM, coordinator.activeHub.value)
+
+            // START open + Up + B cancels immediately without changing active hub
+            inputRouter.emitVirtual(ControllerCommand.TOGGLE_QUICK_PANEL)
+            runCurrent()
+            inputRouter.emitVirtual(ControllerCommand.MOVE_UP)
+            runCurrent()
+            assertEquals(LauncherHub.LIBRARY, coordinator.leftPagesMenuState.value.hoveredHub)
             inputRouter.emitVirtual(ControllerCommand.BACK)
             runCurrent()
-            assertEquals(TopPageVisorPhase.HIDDEN, coordinator.topPageVisorState.value.phase)
+            assertEquals(LeftPagesMenuPhase.HIDDEN, coordinator.leftPagesMenuState.value.phase)
             assertEquals(LauncherHub.ROMM, coordinator.activeHub.value)
         } finally {
             scope.cancel()
@@ -356,47 +375,14 @@ class TopPageVisorAppDrawerAndArcDsTest {
     }
 
     @Test
-    fun gimbalMedallion_normalizeSignedAngleComputesShortestArcToForwardZero() {
-        assertEquals(
-            0f,
-            com.kvn92.arcds.ui.components.normalizeSignedAngleDeg(0f),
-            0.001f
-        )
-        assertEquals(
-            -10f,
-            com.kvn92.arcds.ui.components.normalizeSignedAngleDeg(350f),
-            0.001f
-        )
-        assertEquals(
-            10f,
-            com.kvn92.arcds.ui.components.normalizeSignedAngleDeg(370f),
-            0.001f
-        )
-        assertEquals(
-            0f,
-            com.kvn92.arcds.ui.components.normalizeSignedAngleDeg(720f),
-            0.001f
-        )
-        assertEquals(
-            165f,
-            com.kvn92.arcds.ui.components.normalizeSignedAngleDeg(-195f),
-            0.001f
-        )
-    }
-
-    @Test
-    fun jewelHaloMedallions_smileArcIsSymmetricAndEachHubHasDistinctOpaqueJewelGradient() {
-        val leftOuter = com.kvn92.arcds.ui.components.computeSmileArcOffsetDp(0, 5, 7.5f)
-        val leftInner = com.kvn92.arcds.ui.components.computeSmileArcOffsetDp(1, 5, 7.5f)
-        val center = com.kvn92.arcds.ui.components.computeSmileArcOffsetDp(2, 5, 7.5f)
-        val rightInner = com.kvn92.arcds.ui.components.computeSmileArcOffsetDp(3, 5, 7.5f)
-        val rightOuter = com.kvn92.arcds.ui.components.computeSmileArcOffsetDp(4, 5, 7.5f)
-
-        assertEquals(0f, leftOuter, 0.001f)
-        assertEquals(0f, rightOuter, 0.001f)
-        assertEquals(leftInner, rightInner, 0.001f)
-        assertTrue(leftInner > leftOuter && center > leftInner)
-        assertEquals(7.5f, center, 0.001f)
+    fun leftPagesNeonPalette_hasFiveDistinctCyberAccentsAndCarouselDesaturatesToPureMonochrome() {
+        val neonColors = LauncherHub.entries.map { LeftPagesMenuLogic.neonAccentArgb(it) }
+        assertEquals(5, neonColors.toSet().size)
+        assertEquals(0xFF00E5FFL, LeftPagesMenuLogic.neonAccentArgb(LauncherHub.LIBRARY))
+        assertEquals(0xFFFF2A85L, LeftPagesMenuLogic.neonAccentArgb(LauncherHub.ROMM))
+        assertEquals(0xFFFFB300L, LeftPagesMenuLogic.neonAccentArgb(LauncherHub.RETRO_ACHIEVEMENTS))
+        assertEquals(0xFF00E676L, LeftPagesMenuLogic.neonAccentArgb(LauncherHub.DOWNLOADS))
+        assertEquals(0xFF9D4EDDL, LeftPagesMenuLogic.neonAccentArgb(LauncherHub.SETTINGS))
 
         val jewelCores = LauncherHub.entries.map { hub ->
             val style = com.kvn92.arcds.ui.theme.ConsolePlatformPalette.forHub(hub)
@@ -409,6 +395,19 @@ class TopPageVisorAppDrawerAndArcDsTest {
             assertEquals(1f, topLeft.alpha, 0.001f)
             assertEquals(1f, core.alpha, 0.001f)
             assertEquals(1f, bottomRight.alpha, 0.001f)
+
+            val (monoTop, monoCore, monoBottom) =
+                com.kvn92.arcds.ui.components.VerticalCarouselMath.computeJewelCardGradientColors(
+                    primaryAccent = style.primaryAccent,
+                    secondaryAccent = style.secondaryAccent,
+                    saturation = 0f
+                )
+            assertEquals(monoTop.red, monoTop.green, 0.0005f)
+            assertEquals(monoTop.green, monoTop.blue, 0.0005f)
+            assertEquals(monoCore.red, monoCore.green, 0.0005f)
+            assertEquals(monoCore.green, monoCore.blue, 0.0005f)
+            assertEquals(monoBottom.red, monoBottom.green, 0.0005f)
+            assertEquals(monoBottom.green, monoBottom.blue, 0.0005f)
             core
         }
         assertEquals(5, jewelCores.toSet().size)
