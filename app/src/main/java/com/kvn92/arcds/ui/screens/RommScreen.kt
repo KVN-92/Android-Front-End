@@ -64,6 +64,7 @@ import coil.imageLoader
 import coil.request.Disposable
 import coil.request.ImageRequest
 import coil.size.Precision
+import com.kvn92.arcds.data.model.CarouselCustomizationConfig
 import com.kvn92.arcds.data.model.DownloadQueueItem
 import com.kvn92.arcds.data.model.GamesGridLayoutMath
 import com.kvn92.arcds.data.model.LauncherHub
@@ -144,6 +145,7 @@ fun RommScreen(
     onActivateActionMenuRow: (Int) -> Unit = {},
     onDismissActionMenu: () -> Unit = {},
     descriptionScrollEvents: SharedFlow<Int>? = null,
+    carouselConfig: CarouselCustomizationConfig = CarouselCustomizationConfig.Default,
     modifier: Modifier = Modifier,
     showFloatingPrompts: Boolean = true
 ) {
@@ -226,6 +228,7 @@ fun RommScreen(
                         reduceMotion = reduceMotion,
                         isSingleScreenMode = isSingleScreenMode,
                         showFloatingPrompts = isSingleScreenMode && !isTouchOnlyMode && showFloatingPrompts,
+                        carouselConfig = carouselConfig,
                         visualDeckIndex = visualDeckIndex,
                         onVisualDeckIndexChange = { idx ->
                             visualDeckIndex = idx
@@ -313,6 +316,7 @@ private fun RommLandingContent(
     reduceMotion: Boolean,
     isSingleScreenMode: Boolean,
     showFloatingPrompts: Boolean,
+    carouselConfig: CarouselCustomizationConfig,
     visualDeckIndex: Int?,
     onVisualDeckIndexChange: (Int?) -> Unit,
     onDeckItemFocus: (Int) -> Unit,
@@ -399,6 +403,7 @@ private fun RommLandingContent(
                 isSingleScreenMode = isSingleScreenMode,
                 isCloudRomm = true,
                 showFloatingPrompts = showFloatingPrompts,
+                carouselConfig = carouselConfig,
                 onDeckItemFocus = onDeckItemFocus,
                 onDeckItemClick = onDeckItemClick,
                 onVisualCenterIndexChange = onVisualDeckIndexChange,

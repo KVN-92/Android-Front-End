@@ -323,6 +323,10 @@ class RommViewModel(
     val uiState: StateFlow<RommUiState> = _uiState.asStateFlow()
     private var lastAppliedResetToken: Long = 0L
     private var lastAutoFetchedServerUrl: String = ""
+    @Volatile
+    private var latestSingleScreenCarouselInfiniteLoop: Boolean = true
+    @Volatile
+    private var latestDualScreenCarouselInfiniteLoop: Boolean = true
     private var pendingTouchScrollVisibleIndex: Int? = null
     @Volatile
     private var latestAllCloud: List<GameItem> = emptyList()
@@ -343,6 +347,8 @@ class RommViewModel(
         viewModelScope.launch {
             var initializedAuthModeFromPrefs = false
             preferencesDataSource.preferencesFlow.collect { prefs ->
+                latestSingleScreenCarouselInfiniteLoop = prefs.singleScreenCarouselConfig.infiniteLoop
+                latestDualScreenCarouselInfiniteLoop = prefs.dualScreenCarouselConfig.infiniteLoop
                 if (!_catalogActive.value) {
                     val effectiveFolder = appStorageManager.resolveEffectiveRomFolderUri(prefs.romRootFolderUri)
                     _uiState.update { current ->
@@ -962,10 +968,22 @@ class RommViewModel(
                 if (count == 1) {
                     haptics.boundaryThud()
                 } else {
-                    moveToDeckItem(
-                        com.kvn92.arcds.ui.components.VerticalCarouselMath.stepIndex(idx, stepDelta, count),
-                        count
+                    val infiniteLoop = if (isSingleScreen) {
+                        latestSingleScreenCarouselInfiniteLoop
+                    } else {
+                        latestDualScreenCarouselInfiniteLoop
+                    }
+                    val target = com.kvn92.arcds.ui.components.CarouselDynamicMath.stepIndex(
+                        currentIndex = idx,
+                        delta = stepDelta,
+                        count = count,
+                        infiniteLoop = infiniteLoop
                     )
+                    if (target == idx) {
+                        haptics.boundaryThud()
+                    } else {
+                        moveToDeckItem(target, count)
+                    }
                 }
             }
             command == ControllerCommand.CONFIRM -> activateDeckItem(idx)
@@ -1199,24 +1217,46 @@ class RommViewModel(
             when (command) {
                 ControllerCommand.PREV_HUB -> {
                     if (count > 1) {
-                        val target = com.kvn92.arcds.ui.components.VerticalCarouselMath.stepIndex(
+                        val isSingleScreen = (dualScreenEngine?.state?.value?.activeMode ?: ActiveScreenMode.SINGLE_LANDSCAPE) == ActiveScreenMode.SINGLE_LANDSCAPE
+                        val infiniteLoop = if (isSingleScreen) {
+                            latestSingleScreenCarouselInfiniteLoop
+                        } else {
+                            latestDualScreenCarouselInfiniteLoop
+                        }
+                        val target = com.kvn92.arcds.ui.components.CarouselDynamicMath.stepIndex(
                             currentIndex = state.deckFocusedIndex,
                             delta = -4,
-                            count = count
+                            count = count,
+                            infiniteLoop = infiniteLoop
                         )
-                        moveToDeckItem(target, count)
+                        if (target == state.deckFocusedIndex) {
+                            haptics.boundaryThud()
+                        } else {
+                            moveToDeckItem(target, count)
+                        }
                     } else {
                         haptics.boundaryThud()
                     }
                 }
                 ControllerCommand.NEXT_HUB -> {
                     if (count > 1) {
-                        val target = com.kvn92.arcds.ui.components.VerticalCarouselMath.stepIndex(
+                        val isSingleScreen = (dualScreenEngine?.state?.value?.activeMode ?: ActiveScreenMode.SINGLE_LANDSCAPE) == ActiveScreenMode.SINGLE_LANDSCAPE
+                        val infiniteLoop = if (isSingleScreen) {
+                            latestSingleScreenCarouselInfiniteLoop
+                        } else {
+                            latestDualScreenCarouselInfiniteLoop
+                        }
+                        val target = com.kvn92.arcds.ui.components.CarouselDynamicMath.stepIndex(
                             currentIndex = state.deckFocusedIndex,
                             delta = 4,
-                            count = count
+                            count = count,
+                            infiniteLoop = infiniteLoop
                         )
-                        moveToDeckItem(target, count)
+                        if (target == state.deckFocusedIndex) {
+                            haptics.boundaryThud()
+                        } else {
+                            moveToDeckItem(target, count)
+                        }
                     } else {
                         haptics.boundaryThud()
                     }

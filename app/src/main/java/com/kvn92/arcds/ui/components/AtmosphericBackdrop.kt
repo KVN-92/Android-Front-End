@@ -42,6 +42,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.size.Precision
 import com.kvn92.arcds.data.model.AnimatedBackgroundStyle
+import com.kvn92.arcds.data.model.CarouselCustomizationConfig
 import com.kvn92.arcds.data.model.ConsoleThemePack
 import com.kvn92.arcds.ui.theme.LocalBatterySaver
 import com.kvn92.arcds.ui.theme.LocalConsoleTheme
@@ -105,7 +106,8 @@ fun AtmosphericBackdrop(
     animatedBackground: AnimatedBackgroundStyle = AnimatedBackgroundStyle.OBSIDIAN_MIST,
     debounceMs: Long = 120L,
     lowResHint: Boolean = false,
-    pauseAnimation: Boolean = false
+    pauseAnimation: Boolean = false,
+    backdropBrightnessPercent: Int = CarouselCustomizationConfig.DEFAULT_BACKDROP_BRIGHTNESS_PERCENT
 ) {
     val context = LocalContext.current
     val theme = LocalConsoleTheme.current
@@ -156,33 +158,38 @@ fun AtmosphericBackdrop(
         label = "animatedBackdropYieldAlpha"
     )
 
+    val brightnessScale = (backdropBrightnessPercent.coerceIn(
+        CarouselCustomizationConfig.MIN_BACKDROP_BRIGHTNESS,
+        CarouselCustomizationConfig.MAX_BACKDROP_BRIGHTNESS
+    ) / CarouselCustomizationConfig.DEFAULT_BACKDROP_BRIGHTNESS_PERCENT.toFloat())
+
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(theme.background)
     ) {
-        // Layer 0 (Non-OLED themes): Rich ~45% brightness dual-accent console color wash
-        if (!isOled) {
+        // Layer 0 (Non-OLED themes): Tunable console color wash (default 30%, tunable 0%..60%)
+        if (!isOled && brightnessScale > 0.005f) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .drawWithCache {
                         val w = size.width
                         val h = size.height
-                        val washScale = theme.bloomAlphaMultiplier.coerceIn(0.65f, 1.25f)
+                        val washScale = theme.bloomAlphaMultiplier.coerceIn(0.65f, 1.25f) * brightnessScale
                         val baseWash = Brush.linearGradient(
                             colors = listOf(
-                                primaryColor.copy(alpha = (0.42f * washScale).coerceAtMost(0.52f)),
-                                primaryColor.copy(alpha = (0.28f * washScale).coerceAtMost(0.38f)),
-                                secondaryColor.copy(alpha = (0.36f * washScale).coerceAtMost(0.46f))
+                                primaryColor.copy(alpha = (0.28f * washScale).coerceAtMost(0.62f)),
+                                primaryColor.copy(alpha = (0.18f * washScale).coerceAtMost(0.46f)),
+                                secondaryColor.copy(alpha = (0.24f * washScale).coerceAtMost(0.56f))
                             ),
                             start = Offset(0f, 0f),
                             end = Offset(w, h)
                         )
                         val stageGlow = Brush.radialGradient(
                             colors = listOf(
-                                primaryColor.copy(alpha = (0.34f * washScale).coerceAtMost(0.44f)),
-                                secondaryColor.copy(alpha = (0.16f * washScale).coerceAtMost(0.24f)),
+                                primaryColor.copy(alpha = (0.22f * washScale).coerceAtMost(0.50f)),
+                                secondaryColor.copy(alpha = (0.10f * washScale).coerceAtMost(0.32f)),
                                 Color.Transparent
                             ),
                             center = Offset(w * 0.50f, h * 0.46f),
@@ -207,7 +214,7 @@ fun AtmosphericBackdrop(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer { alpha = animatedBgAlpha },
-                intensityScale = if (isOled) 1.0f else 1.25f,
+                intensityScale = if (isOled) 1.0f else 1.05f,
                 pauseAnimation = pauseAnimation || !showAnimatedBg
             )
         }
@@ -247,17 +254,17 @@ fun AtmosphericBackdrop(
                 .drawWithCache {
                     val w = size.width
                     val h = size.height
-                    val bloomScale = theme.bloomAlphaMultiplier
-                    val drawBlooms = w > 0f && h > 0f && bloomScale > 0f && !isOled && perfConfig.backdropBloomsEnabled
+                    val bloomScale = theme.bloomAlphaMultiplier * (0.40f + 0.60f * brightnessScale)
+                    val drawBlooms = w > 0f && h > 0f && bloomScale > 0.01f && !isOled && perfConfig.backdropBloomsEnabled
                     val drawOledCenterGlow = w > 0f && h > 0f && isOled && debouncedArt.isNullOrBlank() && perfConfig.backdropBloomsEnabled
                     val centerBloom = when {
                         drawBlooms -> Brush.radialGradient(
-                            colors = listOf(primaryColor.copy(alpha = (0.30f * bloomScale).coerceAtMost(0.45f)), Color.Transparent),
+                            colors = listOf(primaryColor.copy(alpha = (0.19f * bloomScale).coerceAtMost(0.44f)), Color.Transparent),
                             center = Offset(w * 0.50f, h * 0.44f),
                             radius = w * 0.62f
                         )
                         drawOledCenterGlow -> Brush.radialGradient(
-                            colors = listOf(primaryColor.copy(alpha = 0.14f), Color.Transparent),
+                            colors = listOf(primaryColor.copy(alpha = (0.14f * brightnessScale.coerceAtLeast(0.4f)).coerceAtMost(0.26f)), Color.Transparent),
                             center = Offset(w * 0.50f, h * 0.48f),
                             radius = minOf(w, h) * 0.62f
                         )
@@ -265,14 +272,14 @@ fun AtmosphericBackdrop(
                     }
                     val topRightBloom = if (drawBlooms) {
                         Brush.radialGradient(
-                            colors = listOf(primaryColor.copy(alpha = (0.34f * bloomScale).coerceAtMost(0.48f)), Color.Transparent),
+                            colors = listOf(primaryColor.copy(alpha = (0.22f * bloomScale).coerceAtMost(0.48f)), Color.Transparent),
                             center = Offset(w * 0.84f, h * 0.16f),
                             radius = w * 0.66f
                         )
                     } else null
                     val bottomLeftBloom = if (drawBlooms) {
                         Brush.radialGradient(
-                            colors = listOf(secondaryColor.copy(alpha = (0.28f * bloomScale).coerceAtMost(0.42f)), Color.Transparent),
+                            colors = listOf(secondaryColor.copy(alpha = (0.18f * bloomScale).coerceAtMost(0.42f)), Color.Transparent),
                             center = Offset(w * 0.14f, h * 0.88f),
                             radius = w * 0.62f
                         )
@@ -302,16 +309,16 @@ fun AtmosphericBackdrop(
                 }
         )
 
-        // Layer 4: Gentle edge frame vignette (bright & open in non-OLED so ~45% color wash stays vivid)
+        // Layer 4: Balanced contrast frame vignette for ~30% medium-dark console color wash
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .drawWithCache {
                     val vignette = Brush.verticalGradient(
-                        0.0f to theme.background.copy(alpha = if (isOled) 0.52f else 0.26f),
-                        0.20f to theme.background.copy(alpha = if (isOled) 0.12f else 0.05f),
-                        0.65f to theme.background.copy(alpha = if (isOled) 0.18f else 0.11f),
-                        1.0f to theme.background.copy(alpha = if (isOled) 0.68f else 0.38f)
+                        0.0f to theme.background.copy(alpha = if (isOled) 0.52f else 0.36f),
+                        0.20f to theme.background.copy(alpha = if (isOled) 0.12f else 0.14f),
+                        0.65f to theme.background.copy(alpha = if (isOled) 0.18f else 0.20f),
+                        1.0f to theme.background.copy(alpha = if (isOled) 0.68f else 0.48f)
                     )
                     onDrawBehind {
                         drawRect(brush = vignette)

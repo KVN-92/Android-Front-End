@@ -44,16 +44,13 @@ class DualScreenShowcaseAndJewelCardsTest {
             DetailsLogoSizing.FULL_SCREEN_SLOT_HEIGHT_DP > DetailsLogoSizing.SINGLE_SCREEN_SLOT_HEIGHT_DP
         )
         assertEquals(0.75f, DetailsLogoSizing.FULL_SCREEN_WIDTH_FRACTION, 0.001f)
-        assertEquals(0.62f, DetailsLogoSizing.SINGLE_SCREEN_CAROUSEL_WEIGHT, 0.001f)
-        assertEquals(0.38f, DetailsLogoSizing.SINGLE_SCREEN_DETAILS_WEIGHT, 0.001f)
+        assertEquals(28f, DetailsLogoSizing.FULL_SCREEN_TOP_ANCHOR_PADDING_DP, 0.001f)
+        assertEquals(0.50f, DetailsLogoSizing.SINGLE_SCREEN_CAROUSEL_WEIGHT, 0.001f)
+        assertEquals(0.50f, DetailsLogoSizing.SINGLE_SCREEN_DETAILS_WEIGHT, 0.001f)
         assertEquals(
             1.0f,
             DetailsLogoSizing.SINGLE_SCREEN_CAROUSEL_WEIGHT + DetailsLogoSizing.SINGLE_SCREEN_DETAILS_WEIGHT,
             0.001f
-        )
-        assertTrue(
-            "Carousel weight (${DetailsLogoSizing.SINGLE_SCREEN_CAROUSEL_WEIGHT}) should exceed details weight (${DetailsLogoSizing.SINGLE_SCREEN_DETAILS_WEIGHT})",
-            DetailsLogoSizing.SINGLE_SCREEN_CAROUSEL_WEIGHT > DetailsLogoSizing.SINGLE_SCREEN_DETAILS_WEIGHT
         )
         assertTrue(
             "Metadata font should be prominently larger than synopsis font",

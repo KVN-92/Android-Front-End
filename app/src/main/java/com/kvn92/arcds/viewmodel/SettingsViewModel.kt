@@ -59,6 +59,10 @@ import com.kvn92.arcds.data.model.AppLaunchScreen
 import com.kvn92.arcds.data.model.AppStorageState
 import com.kvn92.arcds.data.model.BulkScrapeQueueState
 import com.kvn92.arcds.data.model.ButtonGlyphStyle
+import com.kvn92.arcds.data.model.CarouselControlId
+import com.kvn92.arcds.data.model.CarouselCustomizationConfig
+import com.kvn92.arcds.data.model.CarouselProfileTarget
+import com.kvn92.arcds.data.model.CarouselStarterPreset
 import com.kvn92.arcds.data.model.CompanionGameDimMode
 import com.kvn92.arcds.data.model.ConsoleLogoVariant
 import com.kvn92.arcds.data.model.ConsoleThemePack
@@ -88,6 +92,8 @@ import com.kvn92.arcds.data.remote.impl.LayeredArtworkScraper
 import com.kvn92.arcds.data.remote.impl.UpdateFlowState
 import com.kvn92.arcds.data.remote.impl.mergeOnto
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -125,6 +131,7 @@ enum class SettingsRow(val title: String) {
     ANIMATED_BACKGROUND("Animated Background"),
     WALLPAPER_PERFORMANCE("Video & Wallpaper Performance"),
     CONSOLE_LOGO_VARIANT("Console Logo Style"),
+    CUSTOMIZE_CAROUSEL("Customize 3D Carousel"),
     REDUCE_MOTION("Reduce Motion"),
     BATTERY_SAVER_MODE("Battery Saver Mode"),
     FLOATING_PROMPTS("Floating Button Prompts"),
@@ -208,6 +215,7 @@ enum class SettingsCategory(
                     SettingsRow.ANIMATED_BACKGROUND,
                     SettingsRow.WALLPAPER_PERFORMANCE,
                     SettingsRow.CONSOLE_LOGO_VARIANT,
+                    SettingsRow.CUSTOMIZE_CAROUSEL,
                     SettingsRow.REDUCE_MOTION,
                     SettingsRow.BATTERY_SAVER_MODE
                 )
@@ -533,6 +541,7 @@ data class SettingsUiState(
     val shizukuExcludedEmulators: List<ShizukuExcludedEmulatorUi> = emptyList(),
     val shizukuTestResultMessage: String = "",
     val isTestingShizuku: Boolean = false,
+    val carouselCustomizer: CarouselCustomizerUiState = CarouselCustomizerUiState(),
     val deviceCapabilities: DeviceHardwareCapabilities = DeviceHardwareCapabilities(
         manufacturer = Build.MANUFACTURER.orEmpty(),
         model = Build.MODEL.orEmpty(),
@@ -579,7 +588,8 @@ data class SettingsUiState(
         get() = showEmulatorDialog || showCustomEmulatorDialog || appPickerConsoleId != null ||
             showSteamGridKeyDialog || showRommDialog || showRaDialog || showScraperQueueModal ||
             showCreditsModal || showControllerShortcutsGuide || showDeveloperLogsModal ||
-            showScreenRoutingModal || showShizukuGuide || pendingFolderResetRow != null
+            showScreenRoutingModal || showShizukuGuide || pendingFolderResetRow != null ||
+            carouselCustomizer.isOpen
 
     val hasAppUpdateAvailable: Boolean
         get() = updateState is UpdateFlowState.UpdateAvailable ||
@@ -649,6 +659,8 @@ class SettingsViewModel(
 
     private val _subPageCommands = MutableSharedFlow<ControllerCommand>(extraBufferCapacity = 16)
     val subPageCommands: SharedFlow<ControllerCommand> = _subPageCommands.asSharedFlow()
+
+    private var carouselDemoSpinJob: Job? = null
 
     init {
         coordinator.registerHandler(LauncherHub.SETTINGS, this)
@@ -925,6 +937,14 @@ class SettingsViewModel(
 
     override fun onBack(): Boolean {
         val state = _uiState.value
+        if (state.carouselCustomizer.isOpen) {
+            if (state.carouselCustomizer.showDiscardDialog) {
+                dismissCarouselDiscardDialog()
+            } else {
+                requestCloseCarouselCustomizer()
+            }
+            return true
+        }
         if (state.pendingFolderResetRow != null) {
             dismissFolderResetDialog()
             return true
@@ -988,6 +1008,10 @@ class SettingsViewModel(
 
     override fun onDirectionOrConfirm(command: ControllerCommand) {
         val state = _uiState.value
+        if (state.carouselCustomizer.isOpen) {
+            handleCarouselCustomizerDirectionOrConfirm(command)
+            return
+        }
         if (state.pendingFolderResetRow != null) {
             handleFolderResetDialogCommand(command)
             return
@@ -1246,6 +1270,10 @@ class SettingsViewModel(
 
     override fun onSecondaryAction(command: ControllerCommand) {
         val state = _uiState.value
+        if (state.carouselCustomizer.isOpen) {
+            handleCarouselCustomizerSecondaryAction(command)
+            return
+        }
         if (state.pendingFolderResetRow != null) {
             when (command) {
                 ControllerCommand.RIGHT_STICK_UP -> onDirectionOrConfirm(ControllerCommand.MOVE_UP)
@@ -1848,6 +1876,7 @@ class SettingsViewModel(
             SettingsRow.ANIMATED_BACKGROUND -> cycleAnimatedBackground(forward = true)
             SettingsRow.WALLPAPER_PERFORMANCE -> cycleWallpaperPerformanceMode(forward = true)
             SettingsRow.CONSOLE_LOGO_VARIANT -> cycleConsoleLogoVariant(forward = true)
+            SettingsRow.CUSTOMIZE_CAROUSEL -> openCarouselCustomizer()
             SettingsRow.REDUCE_MOTION -> toggleReduceMotion()
             SettingsRow.BATTERY_SAVER_MODE -> toggleBatterySaverMode()
             SettingsRow.FLOATING_PROMPTS -> cycleFloatingPromptMode(forward = true)
@@ -3793,6 +3822,14 @@ class SettingsViewModel(
             SettingsRow.ANIMATED_BACKGROUND -> "${state.preferences.animatedBackground.displayName} — ${state.preferences.animatedBackground.description}."
             SettingsRow.WALLPAPER_PERFORMANCE -> "${state.preferences.wallpaperPerformanceMode.displayName} — ${state.preferences.wallpaperPerformanceMode.description} (Effective: ${state.effectiveOptimizationConfig.targetBackdropFps} FPS)."
             SettingsRow.CONSOLE_LOGO_VARIANT -> "${state.preferences.consoleLogoVariant.displayName} — ${state.preferences.consoleLogoVariant.description}."
+            SettingsRow.CUSTOMIZE_CAROUSEL -> {
+                val activeCfg = if (state.hasDualScreen) {
+                    state.preferences.dualScreenCarouselConfig
+                } else {
+                    state.preferences.singleScreenCarouselConfig
+                }
+                "Open the live 3D Carousel Studio to tune card size, 3D tilt, spacing, lighting, 11 scroll animations, and idle effects separately for Single-Screen and Dual-Screen (${activeCfg.summaryLabel()})."
+            }
             SettingsRow.UI_SOUND_PACK -> "${state.preferences.uiSoundPack.displayName} — ${state.preferences.uiSoundPack.description}."
             SettingsRow.UI_SFX_VOLUME -> "Independent volume for controller navigation and button sound effects (${(state.preferences.uiSfxVolume * 100).toInt()}%)."
             SettingsRow.AMBIENT_BGM -> if (state.preferences.ambientBgmEnabled) {
@@ -3953,6 +3990,14 @@ class SettingsViewModel(
         SettingsRow.ANIMATED_BACKGROUND -> state.preferences.animatedBackground.displayName
         SettingsRow.WALLPAPER_PERFORMANCE -> state.preferences.wallpaperPerformanceMode.shortLabel
         SettingsRow.CONSOLE_LOGO_VARIANT -> state.preferences.consoleLogoVariant.displayName
+        SettingsRow.CUSTOMIZE_CAROUSEL -> {
+            val activeCfg = if (state.hasDualScreen) {
+                state.preferences.dualScreenCarouselConfig
+            } else {
+                state.preferences.singleScreenCarouselConfig
+            }
+            activeCfg.summaryLabel()
+        }
         SettingsRow.REDUCE_MOTION -> if (state.preferences.reduceMotion) "On" else "Off"
         SettingsRow.BATTERY_SAVER_MODE -> if (state.preferences.batterySaverMode) "On" else "Off"
         SettingsRow.FLOATING_PROMPTS -> state.preferences.floatingPromptMode.label
@@ -4028,6 +4073,342 @@ class SettingsViewModel(
         row == SettingsRow.ROM_DOWNLOAD_TARGET && state.preferences.secondaryRomFolderUri.isNullOrBlank() ->
             "Add an SD Card folder above to switch targets"
         else -> "Press A to Open / Toggle"
+    }
+
+    fun openCarouselCustomizer(previewItemCount: Int = 9) {
+        val state = _uiState.value
+        val initialProfile = if (state.hasDualScreen) {
+            CarouselProfileTarget.DUAL_SCREEN
+        } else {
+            CarouselProfileTarget.SINGLE_SCREEN
+        }
+        carouselDemoSpinJob?.cancel()
+        _uiState.update { current ->
+            current.copy(
+                carouselCustomizer = CarouselCustomizerReducer.open(
+                    savedSingle = current.preferences.singleScreenCarouselConfig,
+                    savedDual = current.preferences.dualScreenCarouselConfig,
+                    initialProfile = initialProfile,
+                    previewItemCount = previewItemCount
+                )
+            )
+        }
+        haptics.panelSlide(opening = true)
+    }
+
+    fun selectCarouselCustomizerProfile(target: CarouselProfileTarget) {
+        _uiState.update { current ->
+            current.copy(
+                carouselCustomizer = CarouselCustomizerReducer.selectProfile(current.carouselCustomizer, target)
+            )
+        }
+        haptics.tick()
+    }
+
+    fun copyCarouselProfileToOther() {
+        _uiState.update { current ->
+            current.copy(
+                carouselCustomizer = CarouselCustomizerReducer.copyActiveToOtherProfile(current.carouselCustomizer)
+            )
+        }
+        haptics.confirm()
+    }
+
+    fun applyCarouselPreset(preset: CarouselStarterPreset) {
+        _uiState.update { current ->
+            current.copy(
+                carouselCustomizer = CarouselCustomizerReducer.applyPreset(current.carouselCustomizer, preset)
+            )
+        }
+        haptics.confirm()
+        triggerCarouselDemoSpin()
+    }
+
+    fun updateActiveCarouselConfig(
+        transform: (CarouselCustomizationConfig) -> CarouselCustomizationConfig,
+        triggerDemoSpin: Boolean = false
+    ) {
+        _uiState.update { current ->
+            current.copy(
+                carouselCustomizer = CarouselCustomizerReducer.updateActiveConfig(current.carouselCustomizer, transform)
+            )
+        }
+        if (triggerDemoSpin) {
+            triggerCarouselDemoSpin()
+        }
+    }
+
+    fun focusCarouselStudioRow(row: CarouselStudioRow) {
+        _uiState.update { current ->
+            current.copy(
+                carouselCustomizer = CarouselCustomizerReducer.focusRow(current.carouselCustomizer, row)
+            )
+        }
+    }
+
+    fun resetSingleCarouselControl(controlId: CarouselControlId) {
+        _uiState.update { current ->
+            current.copy(
+                carouselCustomizer = CarouselCustomizerReducer.resetControl(current.carouselCustomizer, controlId)
+            )
+        }
+        haptics.back()
+    }
+
+    fun resetFocusedCarouselControl() {
+        val controlId = _uiState.value.carouselCustomizer.focusedRow.controlId
+        if (controlId != null) {
+            resetSingleCarouselControl(controlId)
+        } else {
+            haptics.boundaryThud()
+        }
+    }
+
+    fun resetActiveCarouselProfile() {
+        _uiState.update { current ->
+            current.copy(
+                carouselCustomizer = CarouselCustomizerReducer.resetActiveProfile(current.carouselCustomizer)
+            )
+        }
+        haptics.back()
+        triggerCarouselDemoSpin()
+    }
+
+    fun setCarouselCompareSaved(comparing: Boolean) {
+        val current = _uiState.value.carouselCustomizer
+        if (current.isComparingSaved == comparing) return
+        _uiState.update { state ->
+            state.copy(
+                carouselCustomizer = CarouselCustomizerReducer.setComparingSaved(state.carouselCustomizer, comparing)
+            )
+        }
+        haptics.tick()
+    }
+
+    fun toggleCarouselCompareSaved() {
+        setCarouselCompareSaved(!_uiState.value.carouselCustomizer.isComparingSaved)
+    }
+
+    fun stepCarouselPreview(delta: Int, itemCount: Int? = null) {
+        var moved = false
+        _uiState.update { state ->
+            val count = itemCount ?: state.carouselCustomizer.previewItemCount
+            val (next, didMove) = CarouselCustomizerReducer.stepPreview(state.carouselCustomizer, delta, count)
+            moved = didMove
+            state.copy(carouselCustomizer = next)
+        }
+        if (moved) haptics.tick() else haptics.boundaryThud()
+    }
+
+    fun jumpCarouselPreview(index: Int, itemCount: Int? = null, fireFeedback: Boolean = false) {
+        _uiState.update { state ->
+            val count = itemCount ?: state.carouselCustomizer.previewItemCount
+            state.copy(
+                carouselCustomizer = CarouselCustomizerReducer.jumpPreview(
+                    state = state.carouselCustomizer,
+                    index = index,
+                    itemCount = count,
+                    fireTick = fireFeedback
+                )
+            )
+        }
+        if (fireFeedback) haptics.tick()
+    }
+
+    fun fireCarouselPreviewSpinFeedback() {
+        _uiState.update { state ->
+            state.copy(
+                carouselCustomizer = state.carouselCustomizer.copy(
+                    previewSpinTick = state.carouselCustomizer.previewSpinTick + 1L
+                )
+            )
+        }
+        haptics.tick()
+    }
+
+    fun saveCarouselCustomizer() {
+        carouselDemoSpinJob?.cancel()
+        val customizer = _uiState.value.carouselCustomizer
+        val singleToSave = customizer.draftSingle.sanitized()
+        val dualToSave = customizer.draftDual.sanitized()
+        _uiState.update { state ->
+            state.copy(
+                carouselCustomizer = CarouselCustomizerReducer.markSavedAndClose(state.carouselCustomizer)
+            )
+        }
+        haptics.confirm()
+        viewModelScope.launch {
+            preferencesDataSource.setCarouselConfigs(
+                singleScreenConfig = singleToSave,
+                dualScreenConfig = dualToSave
+            )
+        }
+        coordinator.postMessage("3D Carousel style saved")
+        publishCurrentFocus()
+    }
+
+    fun requestCloseCarouselCustomizer() {
+        carouselDemoSpinJob?.cancel()
+        val wasDirty = _uiState.value.carouselCustomizer.isDirty
+        _uiState.update { state ->
+            state.copy(
+                carouselCustomizer = CarouselCustomizerReducer.requestClose(state.carouselCustomizer)
+            )
+        }
+        haptics.back()
+        if (!wasDirty) {
+            publishCurrentFocus()
+        }
+    }
+
+    fun dismissCarouselDiscardDialog() {
+        _uiState.update { state ->
+            state.copy(
+                carouselCustomizer = CarouselCustomizerReducer.dismissDiscardDialog(state.carouselCustomizer)
+            )
+        }
+        haptics.back()
+    }
+
+    fun discardCarouselCustomizerAndClose() {
+        carouselDemoSpinJob?.cancel()
+        _uiState.update { state ->
+            state.copy(
+                carouselCustomizer = CarouselCustomizerReducer.discardAndClose(state.carouselCustomizer)
+            )
+        }
+        haptics.back()
+        coordinator.postMessage("Discarded unsaved 3D Carousel edits")
+        publishCurrentFocus()
+    }
+
+    fun triggerCarouselDemoSpin() {
+        carouselDemoSpinJob?.cancel()
+        if (_uiState.value.preferences.reduceMotion) return
+        carouselDemoSpinJob = viewModelScope.launch {
+            val state0 = _uiState.value.carouselCustomizer
+            if (!state0.isOpen || state0.previewItemCount <= 1) return@launch
+            val dir = if (!state0.displayedConfig.infiniteLoop &&
+                state0.previewFocusedIndex >= state0.previewItemCount - 1
+            ) -1 else 1
+            stepCarouselPreview(dir)
+            delay(175L)
+            val state1 = _uiState.value.carouselCustomizer
+            if (!state1.isOpen) return@launch
+            val dir2 = if (!state1.displayedConfig.infiniteLoop &&
+                state1.previewFocusedIndex + dir !in 0 until state1.previewItemCount
+            ) -dir else dir
+            stepCarouselPreview(dir2)
+        }
+    }
+
+    private fun handleCarouselCustomizerDirectionOrConfirm(command: ControllerCommand) {
+        val customizer = _uiState.value.carouselCustomizer
+        if (customizer.showDiscardDialog) {
+            when (command) {
+                ControllerCommand.MOVE_LEFT,
+                ControllerCommand.MOVE_UP -> {
+                    var moved = false
+                    _uiState.update { state ->
+                        val (next, didMove) = CarouselCustomizerReducer.stepDiscardChoice(state.carouselCustomizer, -1)
+                        moved = didMove
+                        state.copy(carouselCustomizer = next)
+                    }
+                    if (moved) haptics.tick() else haptics.boundaryThud()
+                }
+                ControllerCommand.MOVE_RIGHT,
+                ControllerCommand.MOVE_DOWN -> {
+                    var moved = false
+                    _uiState.update { state ->
+                        val (next, didMove) = CarouselCustomizerReducer.stepDiscardChoice(state.carouselCustomizer, +1)
+                        moved = didMove
+                        state.copy(carouselCustomizer = next)
+                    }
+                    if (moved) haptics.tick() else haptics.boundaryThud()
+                }
+                ControllerCommand.CONFIRM -> {
+                    when (customizer.activeDiscardChoice) {
+                        CarouselDiscardChoice.SAVE_AND_EXIT -> saveCarouselCustomizer()
+                        CarouselDiscardChoice.DISCARD -> discardCarouselCustomizerAndClose()
+                        CarouselDiscardChoice.KEEP_EDITING -> dismissCarouselDiscardDialog()
+                    }
+                }
+                else -> Unit
+            }
+            return
+        }
+
+        when (command) {
+            ControllerCommand.MOVE_UP -> {
+                var moved = false
+                _uiState.update { state ->
+                    val (next, didMove) = CarouselCustomizerReducer.moveFocus(state.carouselCustomizer, -1)
+                    moved = didMove
+                    state.copy(carouselCustomizer = next)
+                }
+                if (moved) haptics.tick() else haptics.boundaryThud()
+            }
+            ControllerCommand.MOVE_DOWN -> {
+                var moved = false
+                _uiState.update { state ->
+                    val (next, didMove) = CarouselCustomizerReducer.moveFocus(state.carouselCustomizer, +1)
+                    moved = didMove
+                    state.copy(carouselCustomizer = next)
+                }
+                if (moved) haptics.tick() else haptics.boundaryThud()
+            }
+            ControllerCommand.MOVE_LEFT,
+            ControllerCommand.MOVE_RIGHT,
+            ControllerCommand.CONFIRM -> {
+                val forward = command != ControllerCommand.MOVE_LEFT
+                var changed = false
+                var demoSpin = false
+                _uiState.update { state ->
+                    val (next, didChange, shouldDemo) = CarouselCustomizerReducer.stepFocusedRow(
+                        state = state.carouselCustomizer,
+                        forward = forward
+                    )
+                    changed = didChange
+                    demoSpin = shouldDemo
+                    state.copy(carouselCustomizer = next)
+                }
+                if (changed) {
+                    if (command == ControllerCommand.CONFIRM) haptics.confirm() else haptics.tick()
+                    if (demoSpin) triggerCarouselDemoSpin()
+                } else {
+                    haptics.boundaryThud()
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    private fun handleCarouselCustomizerSecondaryAction(command: ControllerCommand) {
+        val customizer = _uiState.value.carouselCustomizer
+        if (customizer.showDiscardDialog) {
+            when (command) {
+                ControllerCommand.RIGHT_STICK_LEFT,
+                ControllerCommand.RIGHT_STICK_UP -> handleCarouselCustomizerDirectionOrConfirm(ControllerCommand.MOVE_LEFT)
+                ControllerCommand.RIGHT_STICK_RIGHT,
+                ControllerCommand.RIGHT_STICK_DOWN -> handleCarouselCustomizerDirectionOrConfirm(ControllerCommand.MOVE_RIGHT)
+                else -> Unit
+            }
+            return
+        }
+        when (command) {
+            ControllerCommand.PREV_HUB,
+            ControllerCommand.RIGHT_STICK_LEFT,
+            ControllerCommand.RIGHT_STICK_UP -> stepCarouselPreview(-1)
+            ControllerCommand.NEXT_HUB,
+            ControllerCommand.RIGHT_STICK_RIGHT,
+            ControllerCommand.RIGHT_STICK_DOWN -> stepCarouselPreview(+1)
+            ControllerCommand.ACTION_X,
+            ControllerCommand.HOLD_ACTION_X -> toggleCarouselCompareSaved()
+            ControllerCommand.ACTION_Y -> resetFocusedCarouselControl()
+            ControllerCommand.TRIGGER_L2 -> resetActiveCarouselProfile()
+            ControllerCommand.TRIGGER_R2 -> copyCarouselProfileToOther()
+            else -> Unit
+        }
     }
 
     private data class CombinedSettingsData(

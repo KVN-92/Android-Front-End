@@ -32,6 +32,7 @@ import com.kvn92.arcds.data.model.LayoutDensityPreset
 import com.kvn92.arcds.data.model.RomDownloadTarget
 import com.kvn92.arcds.data.model.RommAuthMode
 import com.kvn92.arcds.data.model.ScreenModePreference
+import com.kvn92.arcds.data.model.CarouselCustomizationConfig
 import com.kvn92.arcds.data.model.UiSoundPack
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -73,7 +74,9 @@ data class BackupPreferencesSnapshot(
     val floatingPromptMode: String = if (showFloatingPrompts) FloatingPromptMode.IDLE_500MS.name else FloatingPromptMode.OFF.name,
     val showLibraryAllFolder: Boolean = true,
     val showLibraryRecentFolder: Boolean = true,
-    val showLibraryFavouritesFolder: Boolean = true
+    val showLibraryFavouritesFolder: Boolean = true,
+    val singleScreenCarouselConfigJson: String? = null,
+    val dualScreenCarouselConfigJson: String? = null
 )
 
 data class BackupGameMetadata(
@@ -205,7 +208,9 @@ object LauncherBackupCodec {
                 "floatingPromptMode" to payload.preferences.floatingPromptMode,
                 "showLibraryAllFolder" to payload.preferences.showLibraryAllFolder,
                 "showLibraryRecentFolder" to payload.preferences.showLibraryRecentFolder,
-                "showLibraryFavouritesFolder" to payload.preferences.showLibraryFavouritesFolder
+                "showLibraryFavouritesFolder" to payload.preferences.showLibraryFavouritesFolder,
+                "singleScreenCarouselConfigJson" to payload.preferences.singleScreenCarouselConfigJson,
+                "dualScreenCarouselConfigJson" to payload.preferences.dualScreenCarouselConfigJson
             ),
             "emulatorDefaults" to payload.emulatorDefaults,
             "games" to payload.games.map { game ->
@@ -328,7 +333,9 @@ object LauncherBackupCodec {
             ).name,
             showLibraryAllFolder = prefsObj.boolVal("showLibraryAllFolder") ?: true,
             showLibraryRecentFolder = prefsObj.boolVal("showLibraryRecentFolder") ?: true,
-            showLibraryFavouritesFolder = prefsObj.boolVal("showLibraryFavouritesFolder") ?: true
+            showLibraryFavouritesFolder = prefsObj.boolVal("showLibraryFavouritesFolder") ?: true,
+            singleScreenCarouselConfigJson = prefsObj.str("singleScreenCarouselConfigJson"),
+            dualScreenCarouselConfigJson = prefsObj.str("dualScreenCarouselConfigJson")
         )
 
         val emulatorDefaults = root.obj("emulatorDefaults")
@@ -514,6 +521,13 @@ class LauncherBackupManager(
                     it.name == payload.preferences.consoleLogoVariant
                 } ?: existingPrefs.consoleLogoVariant
                 preferencesDataSource.setConsoleLogoVariant(restoredLogoVariant)
+                val restoredSingleCarousel = payload.preferences.singleScreenCarouselConfigJson
+                    ?.let { CarouselCustomizationConfig.fromJson(it) }
+                    ?: existingPrefs.singleScreenCarouselConfig
+                val restoredDualCarousel = payload.preferences.dualScreenCarouselConfigJson
+                    ?.let { CarouselCustomizationConfig.fromJson(it) }
+                    ?: existingPrefs.dualScreenCarouselConfig
+                preferencesDataSource.setCarouselConfigs(restoredSingleCarousel, restoredDualCarousel)
                 preferencesDataSource.setUiSoundPack(restoredSound)
                 preferencesDataSource.setUiSfxVolume(payload.preferences.uiSfxVolume)
                 preferencesDataSource.setAmbientBgmEnabled(payload.preferences.ambientBgmEnabled)
@@ -775,7 +789,9 @@ class LauncherBackupManager(
                 floatingPromptMode = prefs.floatingPromptMode.name,
                 showLibraryAllFolder = prefs.showLibraryAllFolder,
                 showLibraryRecentFolder = prefs.showLibraryRecentFolder,
-                showLibraryFavouritesFolder = prefs.showLibraryFavouritesFolder
+                showLibraryFavouritesFolder = prefs.showLibraryFavouritesFolder,
+                singleScreenCarouselConfigJson = prefs.singleScreenCarouselConfig.toJson(),
+                dualScreenCarouselConfigJson = prefs.dualScreenCarouselConfig.toJson()
             ),
             emulatorDefaults = emulatorDefaults,
             games = games.map { game ->

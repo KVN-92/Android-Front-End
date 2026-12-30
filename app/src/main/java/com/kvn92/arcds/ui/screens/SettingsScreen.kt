@@ -82,10 +82,15 @@ import androidx.compose.ui.unit.sp
 import com.kvn92.arcds.core.system.EmulatorOptimizationMode
 import com.kvn92.arcds.core.system.InstalledAppInfo
 import com.kvn92.arcds.core.system.StorageUriUtils
+import com.kvn92.arcds.data.model.CarouselControlId
+import com.kvn92.arcds.data.model.CarouselCustomizationConfig
+import com.kvn92.arcds.data.model.CarouselProfileTarget
+import com.kvn92.arcds.data.model.CarouselStarterPreset
 import com.kvn92.arcds.data.model.CompanionGameDimMode
 import com.kvn92.arcds.data.model.ConsoleThemePack
 import com.kvn92.arcds.data.model.DeveloperLogEntry
 import com.kvn92.arcds.data.model.DeveloperLogSeverity
+import com.kvn92.arcds.data.model.LibraryDeckItem
 import com.kvn92.arcds.data.model.PerformanceHealthStatus
 import com.kvn92.arcds.data.model.RomDownloadTarget
 import com.kvn92.arcds.data.model.ScrapeQueueMode
@@ -93,6 +98,7 @@ import com.kvn92.arcds.data.model.SettingsPaneFocus
 import com.kvn92.arcds.data.model.UiSoundPack
 import com.kvn92.arcds.data.remote.impl.UpdateFlowState
 import com.kvn92.arcds.ui.components.ArcDsWordmark
+import com.kvn92.arcds.ui.components.CarouselCustomizerWindow
 import com.kvn92.arcds.ui.components.ConsolePlateShapes
 import com.kvn92.arcds.ui.components.ConsoleLazyColumnScrollbar
 import com.kvn92.arcds.ui.components.ConsoleSegmentedBar
@@ -118,6 +124,7 @@ import com.kvn92.arcds.ui.theme.LocalConsoleTheme
 import com.kvn92.arcds.ui.theme.LocalPlatformStyle
 import com.kvn92.arcds.ui.theme.LocalReduceMotion
 import com.kvn92.arcds.core.input.ControllerCommand
+import com.kvn92.arcds.viewmodel.CarouselStudioRow
 import com.kvn92.arcds.viewmodel.ConsoleEmulatorAssignment
 import com.kvn92.arcds.viewmodel.EmulatorFilterTab
 import com.kvn92.arcds.viewmodel.EmulatorOptionUi
@@ -147,6 +154,24 @@ private sealed interface SettingsPaneItem {
         override val key: String = "row_${row.name}"
     }
 }
+
+@androidx.compose.runtime.Immutable
+data class CarouselCustomizerActions(
+    val onSelectProfile: (CarouselProfileTarget) -> Unit = {},
+    val onCopyToOtherProfile: () -> Unit = {},
+    val onApplyPreset: (CarouselStarterPreset) -> Unit = {},
+    val onUpdateConfig: ((CarouselCustomizationConfig) -> CarouselCustomizationConfig, Boolean) -> Unit = { _, _ -> },
+    val onFocusRow: (CarouselStudioRow) -> Unit = {},
+    val onResetSingleControl: (CarouselControlId) -> Unit = {},
+    val onResetActiveProfile: () -> Unit = {},
+    val onToggleCompareSaved: () -> Unit = {},
+    val onPreviewFocusChanged: (Int, Int) -> Unit = { _, _ -> },
+    val onSpinFeedback: () -> Unit = {},
+    val onSave: () -> Unit = {},
+    val onRequestClose: () -> Unit = {},
+    val onDismissDiscardDialog: () -> Unit = {},
+    val onDiscardAndClose: () -> Unit = {}
+)
 
 @Composable
 fun SettingsScreen(
@@ -210,7 +235,10 @@ fun SettingsScreen(
     showFloatingPrompts: Boolean = true,
     screenRoutingActions: ScreenRoutingActions = ScreenRoutingActions(),
     emulatorProfilesActions: EmulatorProfilesActions = EmulatorProfilesActions(),
-    shizukuGuideActions: ShizukuGuideActions = ShizukuGuideActions()
+    shizukuGuideActions: ShizukuGuideActions = ShizukuGuideActions(),
+    carouselCustomizerActions: CarouselCustomizerActions = CarouselCustomizerActions(),
+    previewLibraryDeckItems: List<LibraryDeckItem> = emptyList(),
+    isSingleScreenMode: Boolean = !uiState.hasDualScreen
 ) {
     val theme = LocalConsoleTheme.current
     val accent = LocalPlatformStyle.current.primaryAccent
@@ -882,6 +910,33 @@ fun SettingsScreen(
                 onHapticTick = onSubPageHapticTick,
                 onHapticConfirm = onSubPageHapticConfirm,
                 onHapticBoundary = onSubPageHapticBoundary
+            )
+        }
+
+        AnimatedVisibility(
+            visible = uiState.carouselCustomizer.isOpen,
+            enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(170)),
+            exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(140))
+        ) {
+            CarouselCustomizerWindow(
+                state = uiState.carouselCustomizer,
+                isSingleScreenMode = isSingleScreenMode,
+                libraryDeckItems = previewLibraryDeckItems,
+                animatedBackground = uiState.preferences.animatedBackground,
+                onSelectProfile = carouselCustomizerActions.onSelectProfile,
+                onCopyToOtherProfile = carouselCustomizerActions.onCopyToOtherProfile,
+                onApplyPreset = carouselCustomizerActions.onApplyPreset,
+                onUpdateConfig = carouselCustomizerActions.onUpdateConfig,
+                onFocusRow = carouselCustomizerActions.onFocusRow,
+                onResetSingleControl = carouselCustomizerActions.onResetSingleControl,
+                onResetActiveProfile = carouselCustomizerActions.onResetActiveProfile,
+                onToggleCompareSaved = carouselCustomizerActions.onToggleCompareSaved,
+                onPreviewFocusChanged = carouselCustomizerActions.onPreviewFocusChanged,
+                onSpinFeedback = carouselCustomizerActions.onSpinFeedback,
+                onSave = carouselCustomizerActions.onSave,
+                onRequestClose = carouselCustomizerActions.onRequestClose,
+                onDismissDiscardDialog = carouselCustomizerActions.onDismissDiscardDialog,
+                onDiscardAndClose = carouselCustomizerActions.onDiscardAndClose
             )
         }
 
@@ -1698,6 +1753,18 @@ private fun describeSettingsRow(row: SettingsRow, uiState: SettingsUiState): Tri
         "${uiState.preferences.consoleLogoVariant.description}. Switches console logos live across Library, RomM Server, and Screen 2.",
         true
     )
+    SettingsRow.CUSTOMIZE_CAROUSEL -> {
+        val activeCfg = if (uiState.hasDualScreen) {
+            uiState.preferences.dualScreenCarouselConfig
+        } else {
+            uiState.preferences.singleScreenCarouselConfig
+        }
+        Triple(
+            activeCfg.summaryLabel(),
+            "Open the live 3D Carousel Studio to tune card size, shape, 3D tilt, overlap, slab depth, lighting, 11 scroll animations, and combinable hero idle effects separately for Single-Screen and Dual-Screen.",
+            true
+        )
+    }
     SettingsRow.REDUCE_MOTION -> Triple(
         if (uiState.preferences.reduceMotion) "On" else "Off",
         "Replaces sliding transitions, pop-out springs, and animated pulses with crisp instant snaps for faster, calmer navigation.",

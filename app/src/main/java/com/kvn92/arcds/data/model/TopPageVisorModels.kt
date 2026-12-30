@@ -1,7 +1,7 @@
 package com.kvn92.arcds.data.model
 
 import kotlin.math.PI
-import kotlin.math.cos
+import kotlin.math.sin
 
 /**
  * Lifecycle phase of the START / left-swipe Left-Side 5-Page Menu.
@@ -28,7 +28,7 @@ data class LeftPagesMenuState(
     val isVisible: Boolean
         get() = phase != LeftPagesMenuPhase.HIDDEN
 
-    /** True while the menu is actively open or pulsing confirmation (drives blur & HUD visibility). */
+    /** True while the menu is actively open or running confirmation chase/flash (drives blur & HUD visibility). */
     val isPresenting: Boolean
         get() = phase == LeftPagesMenuPhase.BROWSING || phase == LeftPagesMenuPhase.CONFIRMING
 
@@ -45,9 +45,15 @@ object LeftPagesMenuLogic {
     const val INTRO_TOTAL_MS: Long = 620L
     const val EXIT_TOTAL_MS: Long = 620L
 
-    const val CONFIRM_SINGLE_PULSE_MS: Long = 220L
-    const val CONFIRM_PULSE_COUNT: Int = 2
-    const val CONFIRM_GLOW_MS: Long = CONFIRM_SINGLE_PULSE_MS * CONFIRM_PULSE_COUNT
+    /** Fast 260ms neon comet perimeter lap around the selected page bar. */
+    const val CONFIRM_BORDER_CHASE_MS: Long = 260L
+    /** Crisp 120ms bright end flash after the border light completes its lap. */
+    const val CONFIRM_END_FLASH_MS: Long = 120L
+    /** Total confirmation choreography duration before the 1-by-1 left exit cascade starts. */
+    const val CONFIRM_GLOW_MS: Long = CONFIRM_BORDER_CHASE_MS + CONFIRM_END_FLASH_MS
+
+    /** Normalized split point (`~0.6842f`) where the 260ms border chase hands off to the 120ms end flash. */
+    val CONFIRM_CHASE_SPLIT: Float = CONFIRM_BORDER_CHASE_MS.toFloat() / CONFIRM_GLOW_MS.toFloat()
 
     val ORDERED_HUBS: List<LauncherHub> = listOf(
         LauncherHub.LIBRARY,
@@ -58,12 +64,24 @@ object LeftPagesMenuLogic {
     )
 
     /**
-     * Maps normalized confirmation progress `0f..1f` across [CONFIRM_GLOW_MS] (`440ms`) into
-     * two distinct `0 -> 1 -> 0` neon glow peaks (`110ms` and `330ms`) separated by a clean `220ms` trough.
+     * Maps normalized confirmation progress `0f..1f` across [CONFIRM_GLOW_MS] (`380ms`) into
+     * `0f..1f` perimeter lap progress during the first `260ms`, clamping at `1f` during the end flash.
      */
-    fun doublePulseIntensity(progress: Float): Float {
+    fun borderChaseProgress(progress: Float): Float {
         val clamped = progress.coerceIn(0f, 1f)
-        return (0.5f - 0.5f * cos(clamped * 2f * CONFIRM_PULSE_COUNT * PI.toFloat())).coerceIn(0f, 1f)
+        return (clamped / CONFIRM_CHASE_SPLIT).coerceIn(0f, 1f)
+    }
+
+    /**
+     * Maps normalized confirmation progress `0f..1f` across [CONFIRM_GLOW_MS] (`380ms`) into
+     * `0f` during the `260ms` border light chase, followed by a crisp `0 -> 1 -> 0` bright end flash
+     * across the final `120ms`.
+     */
+    fun endFlashIntensity(progress: Float): Float {
+        val clamped = progress.coerceIn(0f, 1f)
+        if (clamped <= CONFIRM_CHASE_SPLIT) return 0f
+        val flashFraction = ((clamped - CONFIRM_CHASE_SPLIT) / (1f - CONFIRM_CHASE_SPLIT)).coerceIn(0f, 1f)
+        return sin(flashFraction * PI.toFloat()).coerceIn(0f, 1f)
     }
 
     /**

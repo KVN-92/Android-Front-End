@@ -93,6 +93,7 @@ import com.kvn92.arcds.ui.components.ConsoleDetailsTransitionLogic
 import com.kvn92.arcds.ui.components.ConsoleHardwareEmblem
 import com.kvn92.arcds.ui.components.ConsolePlateShapes
 import com.kvn92.arcds.ui.components.ConsolePulsingLoader
+import com.kvn92.arcds.ui.components.CarouselCustomizerPreviewStage
 import com.kvn92.arcds.ui.components.KeepListItemVisible
 import com.kvn92.arcds.ui.components.PrewarmConsoleDetailsLogos
 import com.kvn92.arcds.ui.components.consoleClickable
@@ -135,7 +136,9 @@ data class CompanionBrowsingActions(
     val onTogglePinRaAchievement: (raGameId: String, achievementId: String) -> Unit = { _, _ -> },
     val onRefreshRaChecklist: () -> Unit = {},
     val onToggleDownloadItem: (String) -> Unit = {},
-    val onCancelDownloadItem: (String) -> Unit = {}
+    val onCancelDownloadItem: (String) -> Unit = {},
+    val onCarouselPreviewFocusChanged: (Int, Int) -> Unit = { _, _ -> },
+    val onCarouselPreviewSpinFeedback: () -> Unit = {}
 )
 
 /**
@@ -211,11 +214,25 @@ fun CompanionBrowsingSurface(
                 onToggleItem = actions.onToggleDownloadItem,
                 onCancelItem = actions.onCancelDownloadItem
             )
-            LauncherHub.SETTINGS -> CompanionSettingsExpansion(
-                settingsState = context.settingsState,
-                preview = context.focusedPreview,
-                accent = accent
-            )
+            LauncherHub.SETTINGS -> {
+                if (context.settingsState.carouselCustomizer.isOpen) {
+                    CarouselCustomizerPreviewStage(
+                        state = context.settingsState.carouselCustomizer,
+                        libraryDeckItems = context.libraryState.deckItems,
+                        animatedBackground = context.settingsState.preferences.animatedBackground,
+                        onPreviewFocusChanged = actions.onCarouselPreviewFocusChanged,
+                        onSpinFeedback = actions.onCarouselPreviewSpinFeedback,
+                        isDedicatedSecondScreen = true,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    CompanionSettingsExpansion(
+                        settingsState = context.settingsState,
+                        preview = context.focusedPreview,
+                        accent = accent
+                    )
+                }
+            }
         }
     }
 }

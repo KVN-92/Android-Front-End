@@ -472,7 +472,8 @@ fun ConsolePulsingLoader(
 
 /**
  * Borderless standalone theme-accented controller glyphs anchored in the far bottom-left
- * and far bottom-right corners (no bar or pill container). Honors LocalSwapFaceButtons via ControllerGlyph.
+ * and far bottom-right corners over a tall, seamlessly feathered ease-in bottom scrim (no harsh
+ * top edge). Honors LocalSwapFaceButtons via ControllerGlyph.
  */
 @Composable
 fun ConsoleFloatingPromptBar(
@@ -482,28 +483,62 @@ fun ConsoleFloatingPromptBar(
     modifier: Modifier = Modifier,
     onPromptClick: ((String) -> Unit)? = null
 ) {
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.Bottom
+    val hasPrompts = leftPrompts.isNotEmpty() || rightPrompts.isNotEmpty()
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(
+                if (hasPrompts) {
+                    Modifier.drawWithCache {
+                        val h = size.height.coerceAtLeast(1f)
+                        val featheredScrim = Brush.verticalGradient(
+                            0.00f to Color.Transparent,
+                            0.16f to Color.Black.copy(alpha = 0.015f),
+                            0.32f to Color.Black.copy(alpha = 0.055f),
+                            0.48f to Color.Black.copy(alpha = 0.14f),
+                            0.64f to Color.Black.copy(alpha = 0.28f),
+                            0.78f to Color.Black.copy(alpha = 0.46f),
+                            0.90f to Color.Black.copy(alpha = 0.65f),
+                            1.00f to Color.Black.copy(alpha = 0.80f),
+                            startY = 0f,
+                            endY = h
+                        )
+                        onDrawBehind {
+                            if (size.width <= 1f || size.height <= 1f) return@onDrawBehind
+                            drawRect(brush = featheredScrim)
+                        }
+                    }
+                } else {
+                    Modifier
+                }
+            )
     ) {
-        if (leftPrompts.isNotEmpty()) {
-            StandalonePromptGroup(
-                prompts = leftPrompts,
-                accentColor = accentColor,
-                alignLeft = true,
-                onPromptClick = onPromptClick
-            )
-        } else {
-            Box(modifier = Modifier.size(1.dp))
-        }
-        if (rightPrompts.isNotEmpty()) {
-            StandalonePromptGroup(
-                prompts = rightPrompts,
-                accentColor = accentColor,
-                alignLeft = false,
-                onPromptClick = onPromptClick
-            )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                .padding(top = 56.dp, bottom = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Bottom
+        ) {
+            if (leftPrompts.isNotEmpty()) {
+                StandalonePromptGroup(
+                    prompts = leftPrompts,
+                    accentColor = accentColor,
+                    alignLeft = true,
+                    onPromptClick = onPromptClick
+                )
+            } else {
+                Box(modifier = Modifier.size(1.dp))
+            }
+            if (rightPrompts.isNotEmpty()) {
+                StandalonePromptGroup(
+                    prompts = rightPrompts,
+                    accentColor = accentColor,
+                    alignLeft = false,
+                    onPromptClick = onPromptClick
+                )
+            }
         }
     }
 }
@@ -516,30 +551,10 @@ private fun StandalonePromptGroup(
     onPromptClick: ((String) -> Unit)? = null
 ) {
     Row(
-        modifier = Modifier
-            .drawWithCache {
-                val w = size.width
-                val h = size.height
-                val anchor = androidx.compose.ui.geometry.Offset(if (alignLeft) 0f else w, h)
-                val radius = kotlin.math.hypot(w.toDouble(), h.toDouble()).toFloat().coerceAtLeast(1f)
-                val cornerScrim = Brush.radialGradient(
-                    0.0f to Color.Black.copy(alpha = 0.86f),
-                    0.62f to Color.Black.copy(alpha = 0.62f),
-                    1.0f to Color.Transparent,
-                    center = anchor,
-                    radius = radius
-                )
-                onDrawBehind {
-                    if (w <= 1f || h <= 1f) return@onDrawBehind
-                    drawRect(brush = cornerScrim)
-                }
-            }
-            .padding(
-                start = if (alignLeft) 14.dp else 28.dp,
-                end = if (alignLeft) 28.dp else 14.dp,
-                top = 20.dp,
-                bottom = 8.dp
-            ),
+        modifier = Modifier.padding(
+            start = if (alignLeft) 16.dp else 12.dp,
+            end = if (alignLeft) 12.dp else 16.dp
+        ),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

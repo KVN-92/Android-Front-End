@@ -233,12 +233,21 @@ fun CompanionScreen(
                     }
                 )
         ) {
+            val companionBackdropBrightness = if (
+                uiState.activeHub == LauncherHub.SETTINGS &&
+                browsingContext.settingsState.carouselCustomizer.isOpen
+            ) {
+                browsingContext.settingsState.carouselCustomizer.displayedConfig.backdropBrightnessPercent
+            } else {
+                browsingContext.settingsState.preferences.dualScreenCarouselConfig.backdropBrightnessPercent
+            }
             AtmosphericBackdrop(
                 artUrl = companionGameArtUrl,
                 platformStyle = platformStyle,
                 wallpaperUrl = null,
                 animatedBackground = animatedBackground,
                 pauseAnimation = uiState.reduceMotion || uiState.surfaceMode == CompanionSurfaceMode.APP_DRAWER,
+                backdropBrightnessPercent = companionBackdropBrightness,
                 modifier = Modifier.fillMaxSize()
             )
 

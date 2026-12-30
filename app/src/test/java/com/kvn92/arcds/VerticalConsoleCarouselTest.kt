@@ -112,30 +112,32 @@ class VerticalConsoleCarouselTest {
         assertEquals(320f / 400f, rightInnerPivot, 0.0001f)
         assertEquals(0.5f, VerticalCarouselMath.innerEdgePivotFraction(offset = 0f, cardSpanPx = 240f, bleedPx = 80f), 0.0001f)
 
-        // 3. Moderate 28° to 48° 3D tilt progression (0° -> 28° -> 36° -> 43° -> 48°)
+        // 3. Crisp 32° to 48° inward CoverFlow-style 3D tilt progression (0° -> 32° -> 38° -> 44° -> 48°)
+        // Vertical: bottom cards (+offset) tilt top-inward (+angle); top cards (-offset) tilt bottom-inward (-angle)
         assertEquals(0f, VerticalCarouselMath.rotationXDegrees(0f), 0.001f)
-        assertEquals(-28f, VerticalCarouselMath.rotationXDegrees(1f), 0.01f)
-        assertEquals(28f, VerticalCarouselMath.rotationXDegrees(-1f), 0.01f)
-        assertEquals(-36f, VerticalCarouselMath.rotationXDegrees(2f), 0.01f)
-        assertEquals(36f, VerticalCarouselMath.rotationXDegrees(-2f), 0.01f)
-        assertEquals(-43f, VerticalCarouselMath.rotationXDegrees(3f), 0.01f)
-        assertEquals(43f, VerticalCarouselMath.rotationXDegrees(-3f), 0.01f)
-        assertEquals(-48f, VerticalCarouselMath.rotationXDegrees(4f), 0.01f)
-        assertEquals(48f, VerticalCarouselMath.rotationXDegrees(-4f), 0.01f)
+        assertEquals(32f, VerticalCarouselMath.rotationXDegrees(1f), 0.01f)
+        assertEquals(-32f, VerticalCarouselMath.rotationXDegrees(-1f), 0.01f)
+        assertEquals(38f, VerticalCarouselMath.rotationXDegrees(2f), 0.01f)
+        assertEquals(-38f, VerticalCarouselMath.rotationXDegrees(-2f), 0.01f)
+        assertEquals(44f, VerticalCarouselMath.rotationXDegrees(3f), 0.01f)
+        assertEquals(-44f, VerticalCarouselMath.rotationXDegrees(-3f), 0.01f)
+        assertEquals(48f, VerticalCarouselMath.rotationXDegrees(4f), 0.01f)
+        assertEquals(-48f, VerticalCarouselMath.rotationXDegrees(-4f), 0.01f)
 
+        // Horizontal: left cards (-offset) rotate inward (+angle); right cards (+offset) rotate inward (-angle)
         assertEquals(0f, VerticalCarouselMath.rotationYDegrees(0f), 0.001f)
-        assertEquals(-28f, VerticalCarouselMath.rotationYDegrees(-1f), 0.01f)
-        assertEquals(28f, VerticalCarouselMath.rotationYDegrees(1f), 0.01f)
-        assertEquals(-36f, VerticalCarouselMath.rotationYDegrees(-2f), 0.01f)
-        assertEquals(36f, VerticalCarouselMath.rotationYDegrees(2f), 0.01f)
-        assertEquals(-43f, VerticalCarouselMath.rotationYDegrees(-3f), 0.01f)
-        assertEquals(43f, VerticalCarouselMath.rotationYDegrees(3f), 0.01f)
-        assertEquals(-48f, VerticalCarouselMath.rotationYDegrees(-4f), 0.01f)
-        assertEquals(48f, VerticalCarouselMath.rotationYDegrees(4f), 0.01f)
+        assertEquals(32f, VerticalCarouselMath.rotationYDegrees(-1f), 0.01f)
+        assertEquals(-32f, VerticalCarouselMath.rotationYDegrees(1f), 0.01f)
+        assertEquals(38f, VerticalCarouselMath.rotationYDegrees(-2f), 0.01f)
+        assertEquals(-38f, VerticalCarouselMath.rotationYDegrees(2f), 0.01f)
+        assertEquals(44f, VerticalCarouselMath.rotationYDegrees(-3f), 0.01f)
+        assertEquals(-44f, VerticalCarouselMath.rotationYDegrees(3f), 0.01f)
+        assertEquals(48f, VerticalCarouselMath.rotationYDegrees(-4f), 0.01f)
+        assertEquals(-48f, VerticalCarouselMath.rotationYDegrees(4f), 0.01f)
         assertEquals(abs(VerticalCarouselMath.rotationXDegrees(2.4f)), abs(VerticalCarouselMath.rotationYDegrees(2.4f)), 0.001f)
 
-        // 4. High-contrast popped-out hero scale (1.32x -> 0.68x -> 0.58x -> 0.49x -> 0.42x) & 16.dp 3D box slab
-        assertEquals(1.32f, VerticalCarouselMath.scale(0f), 0.001f)
+        // 4. Massive popped-out hero scale (1.72x -> 0.68x -> 0.58x -> 0.49x -> 0.42x) & 16.dp 3D box slab
+        assertEquals(1.72f, VerticalCarouselMath.scale(0f), 0.001f)
         assertEquals(0.68f, VerticalCarouselMath.scale(1f), 0.001f)
         assertEquals(0.68f, VerticalCarouselMath.scale(-1f), 0.001f)
         assertEquals(0.58f, VerticalCarouselMath.scale(2f), 0.001f)
@@ -228,8 +230,8 @@ class VerticalConsoleCarouselTest {
             val tuckedOverlapPx = outerEdgeInner - innerEdgeOuter
             val overlapFraction = tuckedOverlapPx / fullSpanOuter
             assertTrue(
-                "Expected card +${slot + 1} to tuck 15%..21% behind card +$slot, was ${overlapFraction * 100f}%",
-                overlapFraction in 0.15f..0.21f
+                "Expected card +${slot + 1} to tuck 15%..25% behind card +$slot, was ${overlapFraction * 100f}%",
+                overlapFraction in 0.15f..0.25f
             )
         }
 
@@ -388,17 +390,17 @@ class VerticalConsoleCarouselTest {
     }
 
     @Test
-    fun heroCarouselCard_matches132xCenterTo068xOverlappingScaleProfile() {
-        assertEquals(1.32f, VerticalCarouselMath.HERO_SCALE, 0.0001f)
+    fun heroCarouselCard_matches172xCenterTo068xOverlappingScaleProfile() {
+        assertEquals(1.72f, VerticalCarouselMath.HERO_SCALE, 0.0001f)
         assertEquals(0.68f, VerticalCarouselMath.NEIGHBOR_SCALE, 0.0001f)
         assertEquals(0.58f, VerticalCarouselMath.OUTER_2_SCALE, 0.0001f)
         assertEquals(0.49f, VerticalCarouselMath.OUTER_3_SCALE, 0.0001f)
         assertEquals(0.42f, VerticalCarouselMath.OUTER_4_SCALE, 0.0001f)
-        assertEquals(1.32f, VerticalCarouselMath.scale(0f), 0.0001f)
+        assertEquals(1.72f, VerticalCarouselMath.scale(0f), 0.0001f)
         assertEquals(0.68f, VerticalCarouselMath.scale(1f), 0.0001f)
         assertTrue(
-            "Hero scale (1.32f) must dramatically outsize neighbor scale (0.68f)",
-            VerticalCarouselMath.scale(0f) / VerticalCarouselMath.scale(1f) > 1.90f
+            "Hero scale (1.72f) must dramatically outsize neighbor scale (0.68f) by > 2.5x",
+            VerticalCarouselMath.scale(0f) / VerticalCarouselMath.scale(1f) > 2.50f
         )
     }
 

@@ -20,6 +20,7 @@ import com.kvn92.arcds.core.system.WallpaperPerformanceMode
 import com.kvn92.arcds.data.model.AnimatedBackgroundStyle
 import com.kvn92.arcds.data.model.AppLaunchScreen
 import com.kvn92.arcds.data.model.ButtonGlyphStyle
+import com.kvn92.arcds.data.model.CarouselCustomizationConfig
 import com.kvn92.arcds.data.model.CompanionGameDimMode
 import com.kvn92.arcds.data.model.ConsoleLogoVariant
 import com.kvn92.arcds.data.model.ConsoleThemePack
@@ -79,6 +80,8 @@ data class LauncherPreferences(
     val themePack: ConsoleThemePack = ConsoleThemePack.OBSIDIAN_GLASS,
     val animatedBackground: AnimatedBackgroundStyle = AnimatedBackgroundStyle.OBSIDIAN_MIST,
     val consoleLogoVariant: ConsoleLogoVariant = ConsoleLogoVariant.COLORED,
+    val singleScreenCarouselConfig: CarouselCustomizationConfig = CarouselCustomizationConfig.Default,
+    val dualScreenCarouselConfig: CarouselCustomizationConfig = CarouselCustomizationConfig.Default,
     val uiSoundPack: UiSoundPack = UiSoundPack.OBSIDIAN_TACTILE,
     val uiSfxEnabled: Boolean = true,
     val uiSfxVolume: Float = 0.80f,
@@ -231,6 +234,8 @@ class LauncherPreferencesDataSource(context: Context) {
         val THEME_PACK = stringPreferencesKey("theme_pack")
         val ANIMATED_BACKGROUND = stringPreferencesKey("animated_background")
         val CONSOLE_LOGO_VARIANT = stringPreferencesKey("console_logo_variant")
+        val SINGLE_SCREEN_CAROUSEL_CONFIG_JSON = stringPreferencesKey("single_screen_carousel_config_json")
+        val DUAL_SCREEN_CAROUSEL_CONFIG_JSON = stringPreferencesKey("dual_screen_carousel_config_json")
         val UI_SOUND_PACK = stringPreferencesKey("ui_sound_pack")
         val UI_SFX_ENABLED = booleanPreferencesKey("ui_sfx_enabled")
         val UI_SFX_VOLUME = floatPreferencesKey("ui_sfx_volume")
@@ -384,6 +389,12 @@ class LauncherPreferencesDataSource(context: Context) {
                 themePack = parsedTheme,
                 animatedBackground = parsedBg,
                 consoleLogoVariant = parsedLogoVariant,
+                singleScreenCarouselConfig = CarouselCustomizationConfig.fromJson(
+                    prefs[Keys.SINGLE_SCREEN_CAROUSEL_CONFIG_JSON]
+                ),
+                dualScreenCarouselConfig = CarouselCustomizationConfig.fromJson(
+                    prefs[Keys.DUAL_SCREEN_CAROUSEL_CONFIG_JSON]
+                ),
                 uiSoundPack = parsedSound,
                 uiSfxEnabled = prefs[Keys.UI_SFX_ENABLED] ?: true,
                 uiSfxVolume = (prefs[Keys.UI_SFX_VOLUME] ?: 0.80f).coerceIn(0f, 1f),
@@ -687,6 +698,18 @@ class LauncherPreferencesDataSource(context: Context) {
 
     suspend fun setThemePack(themePack: ConsoleThemePack) {
         dataStore.edit { it[Keys.THEME_PACK] = themePack.name }
+    }
+
+    suspend fun setCarouselConfigs(
+        singleScreenConfig: CarouselCustomizationConfig,
+        dualScreenConfig: CarouselCustomizationConfig
+    ) {
+        val cleanSingle = singleScreenConfig.sanitized().toJson()
+        val cleanDual = dualScreenConfig.sanitized().toJson()
+        dataStore.edit {
+            it[Keys.SINGLE_SCREEN_CAROUSEL_CONFIG_JSON] = cleanSingle
+            it[Keys.DUAL_SCREEN_CAROUSEL_CONFIG_JSON] = cleanDual
+        }
     }
 
     suspend fun setUiSoundPack(soundPack: UiSoundPack) {

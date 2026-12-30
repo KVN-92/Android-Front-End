@@ -445,6 +445,22 @@ fun BoundPrimarySurface(
                 onTestConnection = container.settingsViewModel::testShizukuConnection,
                 onAutoGrantPermissions = container.settingsViewModel::autoGrantPermissionsViaShizuku,
                 onCopyAdbCommand = container.settingsViewModel::copyShizukuAdbCommand
+            ),
+            carouselCustomizerActions = com.kvn92.arcds.ui.screens.CarouselCustomizerActions(
+                onSelectProfile = container.settingsViewModel::selectCarouselCustomizerProfile,
+                onCopyToOtherProfile = container.settingsViewModel::copyCarouselProfileToOther,
+                onApplyPreset = container.settingsViewModel::applyCarouselPreset,
+                onUpdateConfig = container.settingsViewModel::updateActiveCarouselConfig,
+                onFocusRow = container.settingsViewModel::focusCarouselStudioRow,
+                onResetSingleControl = container.settingsViewModel::resetSingleCarouselControl,
+                onResetActiveProfile = container.settingsViewModel::resetActiveCarouselProfile,
+                onToggleCompareSaved = container.settingsViewModel::toggleCarouselCompareSaved,
+                onPreviewFocusChanged = container.settingsViewModel::jumpCarouselPreview,
+                onSpinFeedback = container.settingsViewModel::fireCarouselPreviewSpinFeedback,
+                onSave = container.settingsViewModel::saveCarouselCustomizer,
+                onRequestClose = container.settingsViewModel::requestCloseCarouselCustomizer,
+                onDismissDiscardDialog = container.settingsViewModel::dismissCarouselDiscardDialog,
+                onDiscardAndClose = container.settingsViewModel::discardCarouselCustomizerAndClose
             )
         )
     }
@@ -627,7 +643,9 @@ fun BoundCompanionSurface(
             onTogglePinRaAchievement = container.retroAchievementsViewModel::togglePinAchievement,
             onRefreshRaChecklist = container.retroAchievementsViewModel::refreshActiveChecklist,
             onToggleDownloadItem = container.downloadsViewModel::togglePauseResumeOrRetry,
-            onCancelDownloadItem = container.downloadsViewModel::cancelItem
+            onCancelDownloadItem = container.downloadsViewModel::cancelItem,
+            onCarouselPreviewFocusChanged = container.settingsViewModel::jumpCarouselPreview,
+            onCarouselPreviewSpinFeedback = container.settingsViewModel::fireCarouselPreviewSpinFeedback
         )
     }
 

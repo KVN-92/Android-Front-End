@@ -68,16 +68,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -146,29 +152,26 @@ object LeftPagesNeonPalette {
 fun rememberSquaredPageBarShape(): Shape = RectangleShape
 
 /**
- * Enlarged, box-free top-corner ArcDS brand and live system vitals HUD shown exclusively
+ * Enlarged (+25%), box-free top-corner ArcDS brand and live system vitals HUD shown exclusively
  * when the Left Pages Menu is open.
- * - Top-left: Unboxed 34.dp ArcDS glowing vector emblem + 23.sp ArcDS wordmark.
- * - Top-right: Enlarged 23.dp live Wi-Fi, Bluetooth, Battery + 16.sp %, and 18.5.sp clock.
+ *
+ * Colors stay strictly locked to the default ArcDS palette across all 5 pages:
+ * - Top-left: Unboxed 42.dp ArcDS glowing vector emblem (locked Cyan-Cobalt) + 29.sp white wordmark.
+ * - Top-right: Enlarged 29.dp white Wi-Fi & Bluetooth icons, semantic battery alert icon + 20.sp %,
+ *   and 23.sp white clock.
  */
 @Composable
 fun FloatingCornerHud(
     systemStatus: SystemStatusSnapshot,
-    accentColor: Color,
     modifier: Modifier = Modifier,
+    @Suppress("UNUSED_PARAMETER") accentColor: Color = ArcDsBrandColors.ElectricCyan,
     appName: String = ArcDsBrand.APP_NAME
 ) {
-    val reduceMotion = LocalReduceMotion.current
-    val animatedAccent by animateColorAsState(
-        targetValue = accentColor,
-        animationSpec = if (reduceMotion) snap() else spring(stiffness = Spring.StiffnessMediumLow),
-        label = "floatingHudAccent"
-    )
     val batteryTint = when {
         systemStatus.isCharging -> Color(0xFF00E676)
         systemStatus.batteryPercent <= 15 -> Color(0xFFFF5252)
         systemStatus.batteryPercent <= 30 -> Color(0xFFFFB300)
-        else -> Color.White.copy(alpha = 0.94f)
+        else -> Color.White.copy(alpha = 0.95f)
     }
 
     Row(
@@ -179,43 +182,43 @@ fun FloatingCornerHud(
                     .union(WindowInsets.displayCutout)
                     .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
             )
-            .padding(horizontal = 24.dp, vertical = 14.dp)
+            .padding(horizontal = 26.dp, vertical = 14.dp)
             .testTag("floating_corner_hud"),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Top-Left: Enlarged box-free ArcDS brand emblem + wordmark
+        // Top-Left: Enlarged (+25%) box-free ArcDS brand emblem (locked Cyan-Cobalt) + wordmark
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.testTag("floating_corner_hud_brand")
         ) {
             ArcDsBrandMark(
-                size = 34.dp,
-                primaryGlow = animatedAccent,
-                secondaryGlow = animatedAccent.copy(alpha = 0.84f)
+                size = 42.dp,
+                primaryGlow = ArcDsBrandColors.ElectricCyan,
+                secondaryGlow = ArcDsBrandColors.CobaltGlow
             )
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(14.dp))
             Text(
                 text = appName,
                 style = TextStyle(
                     color = Color.White,
                     fontFamily = CollectorDisplayFontFamily,
-                    fontSize = 23.sp,
+                    fontSize = 29.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 2.0.sp,
+                    letterSpacing = 2.4.sp,
                     shadow = Shadow(
-                        color = Color.Black.copy(alpha = 0.76f),
+                        color = Color.Black.copy(alpha = 0.80f),
                         offset = Offset(0f, 2f),
-                        blurRadius = 8f
+                        blurRadius = 10f
                     )
                 )
             )
         }
 
-        // Top-Right: Enlarged live Wi-Fi, Bluetooth, Battery %, and Clock
+        // Top-Right: Enlarged (+25%) live Wi-Fi, Bluetooth, Battery %, and Clock (locked white + battery alerts)
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(15.dp),
+            horizontalArrangement = Arrangement.spacedBy(18.dp),
             modifier = Modifier.testTag("floating_corner_hud_vitals")
         ) {
             Icon(
@@ -234,7 +237,7 @@ fun FloatingCornerHud(
                     systemStatus.isWifiEnabled -> Color.White.copy(alpha = 0.58f)
                     else -> Color.White.copy(alpha = 0.36f)
                 },
-                modifier = Modifier.size(23.dp)
+                modifier = Modifier.size(29.dp)
             )
 
             Icon(
@@ -245,16 +248,16 @@ fun FloatingCornerHud(
                     "Bluetooth off"
                 },
                 tint = if (systemStatus.isBluetoothEnabled) {
-                    animatedAccent
+                    Color.White.copy(alpha = 0.95f)
                 } else {
                     Color.White.copy(alpha = 0.36f)
                 },
-                modifier = Modifier.size(23.dp)
+                modifier = Modifier.size(29.dp)
             )
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Icon(
                     imageVector = if (systemStatus.isCharging) {
@@ -268,20 +271,20 @@ fun FloatingCornerHud(
                         "Battery ${systemStatus.batteryPercent} percent"
                     },
                     tint = batteryTint,
-                    modifier = Modifier.size(23.dp)
+                    modifier = Modifier.size(29.dp)
                 )
                 Text(
                     text = "${systemStatus.batteryPercent}%",
                     style = TextStyle(
                         color = Color.White.copy(alpha = 0.95f),
                         fontFamily = CollectorHudMonoFontFamily,
-                        fontSize = 16.sp,
+                        fontSize = 20.sp,
                         fontWeight = FontWeight.SemiBold,
                         fontFeatureSettings = "tnum",
                         shadow = Shadow(
-                            color = Color.Black.copy(alpha = 0.76f),
+                            color = Color.Black.copy(alpha = 0.80f),
                             offset = Offset(0f, 1.5f),
-                            blurRadius = 6f
+                            blurRadius = 7f
                         )
                     )
                 )
@@ -292,13 +295,13 @@ fun FloatingCornerHud(
                 style = TextStyle(
                     color = Color.White,
                     fontFamily = CollectorHudMonoFontFamily,
-                    fontSize = 18.5.sp,
+                    fontSize = 23.sp,
                     fontWeight = FontWeight.Bold,
                     fontFeatureSettings = "tnum",
                     shadow = Shadow(
-                        color = Color.Black.copy(alpha = 0.78f),
+                        color = Color.Black.copy(alpha = 0.82f),
                         offset = Offset(0f, 1.5f),
-                        blurRadius = 6f
+                        blurRadius = 7f
                     )
                 )
             )
@@ -565,11 +568,10 @@ fun LeftPagesMenuOverlay(
                         .testTag("left_pages_menu_scrim")
                 )
 
-                // Menu-Exclusive Enlarged Box-Free Corner HUD (slides gently down from top edge with fade)
+                // Menu-Exclusive Enlarged Box-Free Corner HUD (locked Cyan-Cobalt & White palette)
                 if (hudAlpha > 0.005f) {
                     FloatingCornerHud(
                         systemStatus = systemStatus,
-                        accentColor = dynamicAccent,
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .graphicsLayer {
@@ -586,7 +588,7 @@ fun LeftPagesMenuOverlay(
                     modifier = Modifier
                         .align(Alignment.CenterStart)
                         .fillMaxHeight()
-                        .padding(vertical = 56.dp)
+                        .padding(top = 68.dp, bottom = 36.dp)
                         .testTag("left_pages_menu_column"),
                     verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
                     horizontalAlignment = Alignment.Start
@@ -696,15 +698,15 @@ private fun LeftEdgePageCard(
         }
     }
 
-    // 2. Two Distinct 220ms Neon Glow Pulses (440ms double-pulse waveform) on Confirmed Selection
-    val confirmPulseClock = remember { Animatable(0f) }
+    // 2. Fast 260ms Neon Comet Border Light Chase + 120ms Bright End Flash (380ms total)
+    val confirmClock = remember { Animatable(0f) }
     LaunchedEffect(isConfirmingPulse, confirmGlowToken, reduceMotion) {
         if (!isConfirmingPulse || reduceMotion) {
-            confirmPulseClock.snapTo(0f)
+            confirmClock.snapTo(0f)
             return@LaunchedEffect
         }
-        confirmPulseClock.snapTo(0f)
-        confirmPulseClock.animateTo(
+        confirmClock.snapTo(0f)
+        confirmClock.animateTo(
             targetValue = 1f,
             animationSpec = tween(
                 durationMillis = LeftPagesMenuLogic.CONFIRM_GLOW_MS.toInt(),
@@ -712,11 +714,24 @@ private fun LeftEdgePageCard(
             )
         )
     }
-    val pulseWave = if (isConfirmingPulse && !reduceMotion) {
-        LeftPagesMenuLogic.doublePulseIntensity(confirmPulseClock.value)
+    val clockValue = if (isConfirmingPulse && !reduceMotion) confirmClock.value else 0f
+    val chaseProgress = if (isConfirmingPulse && !reduceMotion) {
+        LeftPagesMenuLogic.borderChaseProgress(clockValue)
     } else {
         0f
     }
+    val isBorderChasing = isConfirmingPulse && !reduceMotion &&
+        clockValue > 0f && clockValue <= LeftPagesMenuLogic.CONFIRM_CHASE_SPLIT
+    val flashIntensity = when {
+        isConfirmingPulse && reduceMotion -> 0.72f
+        isConfirmingPulse -> LeftPagesMenuLogic.endFlashIntensity(clockValue)
+        else -> 0f
+    }
+
+    // Reusable paths for zero-allocation perimeter comet tracing
+    val perimeterPath = remember { Path() }
+    val segmentPath = remember { Path() }
+    val pathMeasure = remember { PathMeasure() }
 
     val dpSpring = if (reduceMotion) {
         snap<Dp>()
@@ -764,7 +779,7 @@ private fun LeftEdgePageCard(
         animationSpec = floatSpring,
         label = "leftPageScale"
     )
-    val effectiveScale = baseScale + (0.055f * pulseWave)
+    val effectiveScale = baseScale + if (reduceMotion) 0f else (0.048f * flashIntensity)
 
     val cardShape = rememberSquaredPageBarShape()
     val restingSurface = if (isOled) {
@@ -774,11 +789,11 @@ private fun LeftEdgePageCard(
     }
 
     val backgroundBrush = if (isActive || isConfirmingPulse) {
-        val leadColor = lerp(accent.copy(alpha = 0.46f), Color.White.copy(alpha = 0.92f), pulseWave * 0.58f)
+        val leadColor = lerp(accent.copy(alpha = 0.46f), Color.White.copy(alpha = 0.94f), flashIntensity * 0.68f)
         val tailColor = lerp(
             Color(0xFF0E1420).copy(alpha = 0.94f),
-            accent.copy(alpha = 0.72f),
-            pulseWave * 0.65f
+            accent.copy(alpha = 0.82f),
+            flashIntensity * 0.74f
         )
         Brush.horizontalGradient(colors = listOf(leadColor, tailColor))
     } else {
@@ -791,11 +806,14 @@ private fun LeftEdgePageCard(
     }
 
     val borderBrush = when {
-        isConfirmingPulse -> {
-            val rimStart = lerp(accent, Color.White, 0.35f + 0.65f * pulseWave)
-            val rimEnd = lerp(secondaryAccent, Color.White, pulseWave * 0.85f)
+        isConfirmingPulse && flashIntensity > 0.01f -> {
+            val rimStart = lerp(accent, Color.White, 0.45f + 0.55f * flashIntensity)
+            val rimEnd = lerp(secondaryAccent, Color.White, 0.35f + 0.65f * flashIntensity)
             Brush.horizontalGradient(colors = listOf(rimStart, rimEnd))
         }
+        isConfirmingPulse -> Brush.horizontalGradient(
+            colors = listOf(accent.copy(alpha = 0.42f), accent.copy(alpha = 0.70f))
+        )
         isActive -> Brush.horizontalGradient(
             colors = listOf(accent.copy(alpha = 0.55f), accent)
         )
@@ -817,8 +835,8 @@ private fun LeftEdgePageCard(
     }
 
     val borderWidth = when {
-        isConfirmingPulse -> (1.8f + 1.5f * pulseWave).dp
-        isActive -> 1.8.dp
+        isConfirmingPulse && flashIntensity > 0.01f -> (1.8f + 1.8f * flashIntensity).dp
+        isActive || isConfirmingPulse -> 1.8.dp
         isPulsingActivity -> 1.4.dp
         else -> 1.dp
     }
@@ -865,17 +883,18 @@ private fun LeftEdgePageCard(
                 .fillMaxWidth()
                 .height(44.dp)
                 .drawBehind {
-                    if (pulseWave > 0.01f) {
-                        val spread = (14.dp.toPx()) * pulseWave
+                    if (flashIntensity > 0.01f) {
+                        val spread = (16.dp.toPx()) * flashIntensity
                         drawRoundRect(
                             brush = Brush.radialGradient(
                                 colors = listOf(
-                                    accent.copy(alpha = 0.62f * pulseWave),
-                                    secondaryAccent.copy(alpha = 0.28f * pulseWave),
+                                    Color.White.copy(alpha = 0.58f * flashIntensity),
+                                    accent.copy(alpha = 0.68f * flashIntensity),
+                                    secondaryAccent.copy(alpha = 0.28f * flashIntensity),
                                     Color.Transparent
                                 ),
-                                center = Offset(size.width * 0.45f, size.height * 0.5f),
-                                radius = maxOf(size.width * 0.72f, 80f) + spread
+                                center = Offset(size.width * 0.48f, size.height * 0.5f),
+                                radius = maxOf(size.width * 0.78f, 92f) + spread
                             ),
                             topLeft = Offset(-spread, -spread),
                             size = Size(size.width + spread * 2f, size.height + spread * 2f),
@@ -883,9 +902,123 @@ private fun LeftEdgePageCard(
                         )
                     }
                 }
+                .drawWithContent {
+                    drawContent()
+
+                    if (isBorderChasing || flashIntensity > 0.01f) {
+                        val inset = 1.dp.toPx()
+                        val right = (size.width - inset).coerceAtLeast(inset + 1f)
+                        val bottom = (size.height - inset).coerceAtLeast(inset + 1f)
+                        perimeterPath.reset()
+                        perimeterPath.moveTo(inset, inset)
+                        perimeterPath.lineTo(right, inset)
+                        perimeterPath.lineTo(right, bottom)
+                        perimeterPath.lineTo(inset, bottom)
+                        perimeterPath.close()
+
+                        if (isBorderChasing) {
+                            pathMeasure.setPath(perimeterPath, forceClosed = true)
+                            val totalLen = pathMeasure.length
+                            if (totalLen > 1f) {
+                                val headDist = (chaseProgress * totalLen).coerceIn(0f, totalLen)
+                                val tailLen = totalLen * 0.36f
+
+                                fun drawWrappedCometSegment(
+                                    segLength: Float,
+                                    color: Color,
+                                    strokeWidthPx: Float
+                                ) {
+                                    val startDist = headDist - segLength
+                                    val stroke = Stroke(
+                                        width = strokeWidthPx,
+                                        cap = StrokeCap.Round,
+                                        join = StrokeJoin.Miter
+                                    )
+                                    if (startDist >= 0f) {
+                                        segmentPath.reset()
+                                        pathMeasure.getSegment(startDist, headDist, segmentPath, true)
+                                        drawPath(path = segmentPath, color = color, style = stroke)
+                                    } else {
+                                        // Tail wraps from end of perimeter cleanly through 0
+                                        segmentPath.reset()
+                                        pathMeasure.getSegment(
+                                            (totalLen + startDist).coerceIn(0f, totalLen),
+                                            totalLen,
+                                            segmentPath,
+                                            true
+                                        )
+                                        drawPath(path = segmentPath, color = color, style = stroke)
+                                        if (headDist > 0.5f) {
+                                            segmentPath.reset()
+                                            pathMeasure.getSegment(0f, headDist, segmentPath, true)
+                                            drawPath(path = segmentPath, color = color, style = stroke)
+                                        }
+                                    }
+                                }
+
+                                // 1. Soft wide neon halo tail
+                                drawWrappedCometSegment(
+                                    segLength = tailLen,
+                                    color = accent.copy(alpha = 0.44f),
+                                    strokeWidthPx = 7.dp.toPx()
+                                )
+                                // 2. Vibrant mid neon streak
+                                drawWrappedCometSegment(
+                                    segLength = tailLen * 0.68f,
+                                    color = lerp(accent, secondaryAccent, 0.5f).copy(alpha = 0.94f),
+                                    strokeWidthPx = 3.4.dp.toPx()
+                                )
+                                // 3. Blazing hot-white leading filament
+                                drawWrappedCometSegment(
+                                    segLength = tailLen * 0.24f,
+                                    color = Color.White.copy(alpha = 0.98f),
+                                    strokeWidthPx = 2.4.dp.toPx()
+                                )
+
+                                // 4. Radiant comet spark at the leading point
+                                val headPos = pathMeasure.getPosition(headDist)
+                                if (headPos != Offset.Unspecified) {
+                                    val sparkRadius = 13.dp.toPx()
+                                    drawCircle(
+                                        brush = Brush.radialGradient(
+                                            colors = listOf(
+                                                Color.White,
+                                                secondaryAccent.copy(alpha = 0.90f),
+                                                accent.copy(alpha = 0.45f),
+                                                Color.Transparent
+                                            ),
+                                            center = headPos,
+                                            radius = sparkRadius
+                                        ),
+                                        radius = sparkRadius,
+                                        center = headPos
+                                    )
+                                }
+                            }
+                        }
+
+                        if (flashIntensity > 0.01f) {
+                            // Full-bar bright interior flash wash
+                            drawRect(
+                                color = lerp(accent, Color.White, 0.78f).copy(alpha = 0.48f * flashIntensity),
+                                topLeft = Offset.Zero,
+                                size = size
+                            )
+                            // Blazing white-neon perimeter burst
+                            drawPath(
+                                path = perimeterPath,
+                                color = lerp(accent, Color.White, 0.88f).copy(alpha = flashIntensity),
+                                style = Stroke(
+                                    width = (2.4f + 2.6f * flashIntensity).dp.toPx(),
+                                    join = StrokeJoin.Miter
+                                )
+                            )
+                        }
+                    }
+                }
                 .shadow(
                     elevation = when {
-                        isConfirmingPulse -> (18f + 16f * pulseWave).dp
+                        isConfirmingPulse -> (18f + 16f * flashIntensity).dp
                         isActive -> 18.dp
                         else -> 5.dp
                     },
@@ -905,7 +1038,7 @@ private fun LeftEdgePageCard(
                     .width(if (isActive || isConfirmingPulse) 5.dp else 3.5.dp)
                     .background(
                         when {
-                            isConfirmingPulse -> lerp(accent, Color.White, 0.35f + 0.65f * pulseWave)
+                            isConfirmingPulse -> lerp(accent, Color.White, 0.30f + 0.70f * flashIntensity)
                             isActive -> accent
                             isCurrentActiveHub || isPulsingActivity -> accent.copy(alpha = 0.80f)
                             else -> accent.copy(alpha = 0.45f)
@@ -950,9 +1083,9 @@ private fun LeftEdgePageCard(
                         letterSpacing = 0.85.sp,
                         shadow = if (isActive || isConfirmingPulse) {
                             Shadow(
-                                color = lerp(accent, Color.White, pulseWave * 0.5f).copy(alpha = 0.88f),
+                                color = lerp(accent, Color.White, flashIntensity * 0.65f).copy(alpha = 0.88f),
                                 offset = Offset(0f, 0f),
-                                blurRadius = 12f + 10f * pulseWave
+                                blurRadius = 12f + 12f * flashIntensity
                             )
                         } else {
                             null

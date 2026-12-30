@@ -93,24 +93,30 @@ class TopPageVisorAppDrawerAndArcDsTest {
         assertEquals(LauncherHub.LIBRARY, backOnActive.hoveredHub)
         assertTrue(backOnActive.isSameAsActiveHub)
 
-        // Confirm on a new hub triggers the 2x 220ms (440ms) double-pulse accent glow before 620ms 1-by-1 exit
+        // Confirm on a new hub triggers the 260ms border light chase + 120ms end flash (380ms) before 620ms 1-by-1 exit
         val confirming = LeftPagesMenuLogic.computeConfirmingState(wrappedUp, LauncherHub.SETTINGS)
         assertEquals(LeftPagesMenuPhase.CONFIRMING, confirming.phase)
         assertEquals(LauncherHub.SETTINGS, confirming.hoveredHub)
         assertEquals(wrappedUp.confirmGlowToken + 1L, confirming.confirmGlowToken)
-        assertEquals(220L, LeftPagesMenuLogic.CONFIRM_SINGLE_PULSE_MS)
-        assertEquals(2, LeftPagesMenuLogic.CONFIRM_PULSE_COUNT)
-        assertEquals(440L, LeftPagesMenuLogic.CONFIRM_GLOW_MS)
+        assertEquals(260L, LeftPagesMenuLogic.CONFIRM_BORDER_CHASE_MS)
+        assertEquals(120L, LeftPagesMenuLogic.CONFIRM_END_FLASH_MS)
+        assertEquals(380L, LeftPagesMenuLogic.CONFIRM_GLOW_MS)
         assertEquals(100L, LeftPagesMenuLogic.ITEM_STAGGER_MS)
         assertEquals(620L, LeftPagesMenuLogic.INTRO_TOTAL_MS)
         assertEquals(620L, LeftPagesMenuLogic.EXIT_TOTAL_MS)
 
-        // Double-pulse waveform peaks cleanly twice (at 0.25 and 0.75) with a distinct valley at 0.50
-        assertEquals(0f, LeftPagesMenuLogic.doublePulseIntensity(0f), 0.001f)
-        assertEquals(1f, LeftPagesMenuLogic.doublePulseIntensity(0.25f), 0.001f)
-        assertEquals(0f, LeftPagesMenuLogic.doublePulseIntensity(0.50f), 0.001f)
-        assertEquals(1f, LeftPagesMenuLogic.doublePulseIntensity(0.75f), 0.001f)
-        assertEquals(0f, LeftPagesMenuLogic.doublePulseIntensity(1.00f), 0.001f)
+        // Border light chase spans 0..260ms (0 -> 1) and hands off seamlessly into the 120ms bright end flash
+        val split = LeftPagesMenuLogic.CONFIRM_CHASE_SPLIT
+        assertEquals(0f, LeftPagesMenuLogic.borderChaseProgress(0f), 0.001f)
+        assertEquals(0.5f, LeftPagesMenuLogic.borderChaseProgress(split * 0.5f), 0.001f)
+        assertEquals(1f, LeftPagesMenuLogic.borderChaseProgress(split), 0.001f)
+        assertEquals(1f, LeftPagesMenuLogic.borderChaseProgress(1f), 0.001f)
+
+        assertEquals(0f, LeftPagesMenuLogic.endFlashIntensity(0f), 0.001f)
+        assertEquals(0f, LeftPagesMenuLogic.endFlashIntensity(split), 0.001f)
+        val flashMidpoint = split + (1f - split) * 0.5f
+        assertEquals(1f, LeftPagesMenuLogic.endFlashIntensity(flashMidpoint), 0.001f)
+        assertEquals(0f, LeftPagesMenuLogic.endFlashIntensity(1f), 0.001f)
 
         val exiting = LeftPagesMenuLogic.computeExitingState(confirming, restingHub = LauncherHub.SETTINGS)
         assertEquals(LeftPagesMenuPhase.EXITING, exiting.phase)

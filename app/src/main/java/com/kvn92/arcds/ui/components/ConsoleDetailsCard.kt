@@ -1,6 +1,12 @@
 package com.kvn92.arcds.ui.components
 
 import android.graphics.Bitmap
+import android.graphics.Canvas as AndroidCanvas
+import android.graphics.Color as AndroidColor
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Paint as AndroidPaint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
 import android.os.Build
 import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
@@ -49,6 +55,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -57,6 +64,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -83,6 +91,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
@@ -274,12 +286,13 @@ data class ConsoleDetailsCardData(
  * `Manufacturer • Release Year • Games` strictly on one line.
  */
 object DetailsLogoSizing {
-    const val SINGLE_SCREEN_CAROUSEL_WEIGHT: Float = 0.62f
-    const val SINGLE_SCREEN_DETAILS_WEIGHT: Float = 0.38f
+    const val SINGLE_SCREEN_CAROUSEL_WEIGHT: Float = 0.50f
+    const val SINGLE_SCREEN_DETAILS_WEIGHT: Float = 0.50f
     const val PORTRAIT_CAROUSEL_WEIGHT: Float = 0.60f
     const val PORTRAIT_DETAILS_WEIGHT: Float = 0.40f
 
     const val FULL_SCREEN_WIDTH_FRACTION: Float = 0.75f
+    const val FULL_SCREEN_TOP_ANCHOR_PADDING_DP: Float = 28f
 
     const val METADATA_SEPARATOR: String = " • "
     const val MIN_SINGLE_LINE_META_FONT_SP: Float = 11.5f
@@ -289,7 +302,7 @@ object DetailsLogoSizing {
     const val FULL_SCREEN_SLOT_HEIGHT_DP: Float = 102f
     const val FULL_SCREEN_COMPACT_SLOT_HEIGHT_DP: Float = 78f
 
-    const val SINGLE_SCREEN_DETAILS_MAX_WIDTH_DP: Float = 368f
+    const val SINGLE_SCREEN_DETAILS_MAX_WIDTH_DP: Float = 420f
     const val FULL_SCREEN_DETAILS_MAX_WIDTH_DP: Float = 860f
 
     const val SINGLE_SCREEN_META_FONT_SP: Float = 16f
@@ -446,6 +459,112 @@ object AlphaTrimTransformation : Transformation {
 }
 
 /**
+ * Cached Coil [Transformation] that alpha-trims Colored and White console/folder logos and renders
+ * a crisp, anti-aliased very thin pure-black perimeter outline around the artwork so logos never
+ * blend into colorful backgrounds. Composes any foreground tint or dark-ink lift AFTER the black
+ * outline so white and tinted logos retain a pure black edge with zero extra Compose draw passes.
+ */
+internal class AlphaTrimAndOutlineTransformation(
+    private val foregroundTintArgb: Int? = null,
+    private val applyDarkInkLift: Boolean = false
+) : Transformation {
+    override val cacheKey: String =
+        "console_logo_alpha_trim_black_outline_v1_tint=${foregroundTintArgb ?: "none"}_lift=$applyDarkInkLift"
+
+    override suspend fun transform(input: Bitmap, size: Size): Bitmap {
+        val trimmed = AlphaTrimTransformation.transform(input, size)
+        val w = trimmed.width
+        val h = trimmed.height
+        if (w <= 4 || h <= 4) return trimmed
+
+        val isHardware = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            trimmed.config == Bitmap.Config.HARDWARE
+        val needsSoftwareCopy = isHardware || trimmed.config != Bitmap.Config.ARGB_8888
+        val src = if (needsSoftwareCopy) {
+            trimmed.copy(Bitmap.Config.ARGB_8888, false) ?: return trimmed
+        } else {
+            trimmed
+        }
+
+        return try {
+            // Subtle ~1.0-1.3dp black contour scaled proportionally to decoded bitmap height
+            val radiusPx = (h * 0.020f).roundToInt().coerceIn(2, 4).toFloat()
+            val pad = radiusPx.roundToInt() + 2
+            val outW = w + pad * 2
+            val outH = h + pad * 2
+            val output = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+            val canvas = AndroidCanvas(output)
+
+            val outlinePaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG or AndroidPaint.FILTER_BITMAP_FLAG).apply {
+                colorFilter = PorterDuffColorFilter(AndroidColor.BLACK, PorterDuff.Mode.SRC_IN)
+                alpha = 235
+            }
+            val sampleCount = 12
+            val stepRad = (2.0 * PI) / sampleCount
+            for (i in 0 until sampleCount) {
+                val angle = i * stepRad
+                val dx = (cos(angle) * radiusPx).toFloat()
+                val dy = (sin(angle) * radiusPx).toFloat()
+                canvas.drawBitmap(src, pad + dx, pad + dy, outlinePaint)
+            }
+
+            val fgPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG or AndroidPaint.FILTER_BITMAP_FLAG).apply {
+                when {
+                    foregroundTintArgb != null -> {
+                        colorFilter = PorterDuffColorFilter(foregroundTintArgb, PorterDuff.Mode.SRC_IN)
+                    }
+                    applyDarkInkLift -> {
+                        colorFilter = ColorMatrixColorFilter(ConsoleBundledArtwork.DARK_INK_PIXEL_LIFT_MATRIX.values)
+                    }
+                }
+            }
+            canvas.drawBitmap(src, pad.toFloat(), pad.toFloat(), fgPaint)
+            output
+        } finally {
+            if (needsSoftwareCopy && src !== trimmed) {
+                src.recycle()
+            }
+            if (trimmed !== input) {
+                trimmed.recycle()
+            }
+        }
+    }
+}
+
+internal fun resolveConsoleLogoTransformation(
+    variant: ConsoleLogoVariant,
+    isFolderWordmark: Boolean,
+    hasCustomLogo: Boolean,
+    accent: Color,
+    consoleId: String?
+): Pair<Transformation, ColorFilter?> {
+    if (variant == ConsoleLogoVariant.BLACK) {
+        val filter = ConsoleBundledArtwork.resolveLogoColorFilter(
+            variant = variant,
+            isFolderWordmark = isFolderWordmark,
+            hasCustomLogo = hasCustomLogo,
+            accent = accent,
+            consoleId = consoleId
+        )
+        return AlphaTrimTransformation to filter
+    }
+    val fgTintArgb: Int? = when {
+        hasCustomLogo -> null
+        variant == ConsoleLogoVariant.WHITE -> Color.White.toArgb()
+        variant == ConsoleLogoVariant.COLORED && isFolderWordmark -> accent.toArgb()
+        else -> null
+    }
+    val darkInkLift = !hasCustomLogo &&
+        variant == ConsoleLogoVariant.COLORED &&
+        !isFolderWordmark &&
+        ConsoleBundledArtwork.needsDarkInkPixelLift(consoleId, variant)
+    return AlphaTrimAndOutlineTransformation(
+        foregroundTintArgb = fgTintArgb,
+        applyDarkInkLift = darkInkLift
+    ) to null
+}
+
+/**
  * Axis along which [ConsoleDetailsCard] glides when switching consoles so Screen 2 mirrors
  * Screen 1's Left/Right horizontal carousel and Single Screen mirrors its Up/Down vertical carousel.
  */
@@ -574,13 +693,21 @@ fun PrewarmConsoleDetailsLogos(
                         )
                 }
                 val target: Any = customUrl ?: bundledRes ?: return@forEach
+                val isFolderWordmark = bundledConsole == null && bundledFolder != null
+                val (logoTransformation, _) = resolveConsoleLogoTransformation(
+                    variant = logoVariant,
+                    isFolderWordmark = isFolderWordmark,
+                    hasCustomLogo = customUrl != null,
+                    accent = card.accent,
+                    consoleId = card.consoleId
+                )
                 val cacheKey = ConsoleLogoAspectCache.keyFor(customUrl, bundledRes)
                 val request = ImageRequest.Builder(context)
                     .data(target)
                     .size(720, 260)
                     .precision(Precision.INEXACT)
                     .allowHardware(false)
-                    .transformations(AlphaTrimTransformation)
+                    .transformations(logoTransformation)
                     .crossfade(false)
                     .target(
                         onSuccess = { drawable ->
@@ -760,7 +887,22 @@ fun ConsoleDetailsCard(
             var loadedAspectRatio by remember(aspectCacheKey) {
                 mutableStateOf(ConsoleLogoAspectCache.get(aspectCacheKey))
             }
-            val activeLogoReq = remember(customLogoUrl, bundledLogoRes, context) {
+            val (logoTransformation, logoColorFilter) = remember(
+                logoVariant,
+                isFolderWordmark,
+                customLogoUrl,
+                active.accent,
+                active.consoleId
+            ) {
+                resolveConsoleLogoTransformation(
+                    variant = logoVariant,
+                    isFolderWordmark = isFolderWordmark,
+                    hasCustomLogo = customLogoUrl != null,
+                    accent = active.accent,
+                    consoleId = active.consoleId
+                )
+            }
+            val activeLogoReq = remember(customLogoUrl, bundledLogoRes, logoTransformation, context) {
                 val target: Any? = customLogoUrl ?: bundledLogoRes
                 target?.let {
                     ImageRequest.Builder(context)
@@ -768,7 +910,7 @@ fun ConsoleDetailsCard(
                         .size(960, 340)
                         .precision(Precision.INEXACT)
                         .allowHardware(false)
-                        .transformations(AlphaTrimTransformation)
+                        .transformations(logoTransformation)
                         .crossfade(false)
                         .build()
                 }
@@ -783,22 +925,6 @@ fun ConsoleDetailsCard(
             )
             val logoWidth: Dp = boxW.dp
             val logoHeight: Dp = boxH.dp
-
-            val logoColorFilter: ColorFilter? = remember(
-                logoVariant,
-                isFolderWordmark,
-                customLogoUrl,
-                active.accent,
-                active.consoleId
-            ) {
-                ConsoleBundledArtwork.resolveLogoColorFilter(
-                    variant = logoVariant,
-                    isFolderWordmark = isFolderWordmark,
-                    hasCustomLogo = customLogoUrl != null,
-                    accent = active.accent,
-                    consoleId = active.consoleId
-                )
-            }
 
             val metadataAnnotated = remember(active.manufacturer, active.releaseYear, active.gameCountLabel, active.accent) {
                 val leadingParts = listOfNotNull(
@@ -863,15 +989,18 @@ fun ConsoleDetailsCard(
                     .fillMaxWidth()
             }
 
-            // Steady centered showcase stage across both Single Screen and Screen 2 (75% width on Dual Screen).
+            // Screen 2 showcase anchors the console logo near the top (28.dp top margin) with metadata
+            // and paragraph flowing cleanly beneath; Single-Screen centers vertically & horizontally.
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(
-                        horizontal = if (isFullScreenShowcase) 0.dp else horizontalPadding,
-                        vertical = verticalPadding
+                        top = if (isFullScreenShowcase) DetailsLogoSizing.FULL_SCREEN_TOP_ANCHOR_PADDING_DP.dp else verticalPadding,
+                        bottom = verticalPadding,
+                        start = if (isFullScreenShowcase) 0.dp else horizontalPadding,
+                        end = if (isFullScreenShowcase) 0.dp else horizontalPadding
                     ),
-                contentAlignment = Alignment.Center
+                contentAlignment = if (isFullScreenShowcase) Alignment.TopCenter else Alignment.Center
             ) {
                 Column(
                     modifier = columnWidthModifier
@@ -955,7 +1084,7 @@ fun ConsoleDetailsCard(
 
                     Box(
                         modifier = Modifier.fillMaxWidth(),
-                        contentAlignment = Alignment.Center
+                        contentAlignment = Alignment.CenterStart
                     ) {
                         Text(
                             text = active.synopsis,
@@ -971,10 +1100,11 @@ fun ConsoleDetailsCard(
                                     isFullScreenShowcase -> 23.sp
                                     isCompactHeight -> 16.5.sp
                                     else -> 18.sp
-                                }
+                                },
+                                lineBreak = LineBreak.Paragraph
                             ),
                             color = LauncherColors.TextSecondary.copy(alpha = if (isFullScreenShowcase) 0.95f else 0.90f),
-                            textAlign = TextAlign.Start,
+                            textAlign = TextAlign.Justify,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("console_details_synopsis")

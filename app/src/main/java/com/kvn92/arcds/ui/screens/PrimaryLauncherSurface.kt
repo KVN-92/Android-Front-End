@@ -478,7 +478,8 @@ class PrimarySettingsActions(
     val onSubPageHapticBoundary: () -> Unit = {},
     val screenRoutingActions: ScreenRoutingActions = ScreenRoutingActions(),
     val emulatorProfilesActions: EmulatorProfilesActions = EmulatorProfilesActions(),
-    val shizukuGuideActions: ShizukuGuideActions = ShizukuGuideActions()
+    val shizukuGuideActions: ShizukuGuideActions = ShizukuGuideActions(),
+    val carouselCustomizerActions: CarouselCustomizerActions = CarouselCustomizerActions()
 )
 
 @Composable
@@ -612,6 +613,8 @@ fun PrimaryLauncherSurface(
         activeHub == LauncherHub.ROMM -> "romm:${rommUiState.isInDetailView}:${rommUiState.selectedConsole?.id}:${rommUiState.deckFocusedIndex}:${rommUiState.focusedIndex}:${rommUiState.alphabetBar.isFocused}"
         activeHub == LauncherHub.RETRO_ACHIEVEMENTS -> "ra:${raUiState.selectedGame?.gameId}:${raUiState.focusedIndex}:${raUiState.checklistFilter.name}:${raUiState.checklistFocusedIndex}"
         activeHub == LauncherHub.DOWNLOADS -> "dl:${downloadsUiState.paneFocus.name}:${downloadsUiState.selectedCategory.name}:${downloadsUiState.focusedIndex}"
+        activeHub == LauncherHub.SETTINGS && settingsUiState.carouselCustomizer.isOpen ->
+            "cstudio:${settingsUiState.carouselCustomizer.editingProfile.name}:${settingsUiState.carouselCustomizer.focusedRow.name}:${settingsUiState.carouselCustomizer.showDiscardDialog}:${settingsUiState.carouselCustomizer.activeDiscardChoice.name}"
         activeHub == LauncherHub.SETTINGS -> "set:${settingsUiState.paneFocus.name}:${settingsUiState.selectedCategory.name}:${settingsUiState.focusedIndex}:${settingsUiState.emulatorDialogFocusedIndex}:${settingsUiState.emulatorPaneFocus.name}:${settingsUiState.emulatorCoreFocusedIndex}"
         else -> ""
     }
@@ -725,6 +728,11 @@ fun PrimaryLauncherSurface(
                 soundPlayer.playTick()
             }
             previousFocusKey = focusKey
+        }
+    }
+    LaunchedEffect(settingsUiState.carouselCustomizer.previewSpinTick) {
+        if (settingsUiState.carouselCustomizer.previewSpinTick > 0L) {
+            soundPlayer.playTick()
         }
     }
 
@@ -951,6 +959,11 @@ fun PrimaryLauncherSurface(
                 } else {
                     activeArtUrl
                 }
+                val activeCarouselConfig = if (isSingleScreenMode) {
+                    settingsUiState.preferences.singleScreenCarouselConfig
+                } else {
+                    settingsUiState.preferences.dualScreenCarouselConfig
+                }
                 AtmosphericBackdrop(
                     artUrl = backdropArtUrl,
                     platformStyle = activeStyle,
@@ -958,7 +971,8 @@ fun PrimaryLauncherSurface(
                     animatedBackground = settingsUiState.preferences.animatedBackground,
                     debounceMs = if (activeHub == LauncherHub.ROMM && rommUiState.isInDetailView) 200L else 120L,
                     lowResHint = activeHub == LauncherHub.ROMM,
-                    pauseAnimation = isBackdropOccluded
+                    pauseAnimation = isBackdropOccluded,
+                    backdropBrightnessPercent = activeCarouselConfig.backdropBrightnessPercent
                 )
 
                 AnimatedContent(
@@ -1040,7 +1054,8 @@ fun PrimaryLauncherSurface(
                             descriptionScrollEvents = shellActions.descriptionScrollEvents,
                             isSingleScreenMode = isSingleScreenMode,
                             isTouchOnlyMode = isTouchOnlyMode,
-                            showFloatingPrompts = effectiveShowFloatingPrompts
+                            showFloatingPrompts = effectiveShowFloatingPrompts,
+                            carouselConfig = activeCarouselConfig
                         )
                         LauncherHub.ROMM -> RommScreen(
                             uiState = rommUiState,
@@ -1079,7 +1094,8 @@ fun PrimaryLauncherSurface(
                             onActivateActionMenuRow = rommActions.onActivateActionMenuRow,
                             onDismissActionMenu = rommActions.onDismissActionMenu,
                             descriptionScrollEvents = shellActions.descriptionScrollEvents,
-                            showFloatingPrompts = effectiveShowFloatingPrompts
+                            showFloatingPrompts = effectiveShowFloatingPrompts,
+                            carouselConfig = activeCarouselConfig
                         )
                         LauncherHub.RETRO_ACHIEVEMENTS -> RetroAchievementsScreen(
                             uiState = raUiState,
@@ -1168,7 +1184,10 @@ fun PrimaryLauncherSurface(
                             showFloatingPrompts = effectiveShowFloatingPrompts,
                             screenRoutingActions = settingsActions.screenRoutingActions,
                             emulatorProfilesActions = settingsActions.emulatorProfilesActions,
-                            shizukuGuideActions = settingsActions.shizukuGuideActions
+                            shizukuGuideActions = settingsActions.shizukuGuideActions,
+                            carouselCustomizerActions = settingsActions.carouselCustomizerActions,
+                            previewLibraryDeckItems = libraryUiState.deckItems,
+                            isSingleScreenMode = isSingleScreenMode
                         )
                         }
                     }
@@ -1219,7 +1238,6 @@ fun PrimaryLauncherSurface(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .fillMaxWidth()
-                                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
                                 .graphicsLayer {
                                     alpha = effectivePromptAlpha
                                     translationY = promptDriftPx
