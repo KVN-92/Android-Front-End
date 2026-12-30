@@ -87,7 +87,7 @@ class UiPass4HubsAndSettingsTest {
             SettingsRow.ANIMATED_BACKGROUND,
             SettingsRow.WALLPAPER_PERFORMANCE,
             SettingsRow.CONSOLE_LOGO_VARIANT,
-            SettingsRow.CUSTOMIZE_CAROUSEL,
+            SettingsRow.LIBRARY_CUSTOMIZATION,
             SettingsRow.REDUCE_MOTION,
             SettingsRow.BATTERY_SAVER_MODE
         )) {

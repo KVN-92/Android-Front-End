@@ -216,6 +216,24 @@ class LibraryViewModel(
     @Volatile
     private var latestDualScreenCarouselInfiniteLoop: Boolean = true
     @Volatile
+    private var latestSingleScreenCarouselReverseScroll: Boolean = false
+    @Volatile
+    private var latestDualScreenCarouselReverseScroll: Boolean = false
+    @Volatile
+    private var latestSingleConsoleConfig: com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig =
+        com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig.DefaultConsoleSingleScreen
+    @Volatile
+    private var latestDualConsoleConfig: com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig =
+        com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig.DefaultConsoleDualScreen
+    @Volatile
+    private var latestSingleGamesConfig: com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig =
+        com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig.DefaultGamesSingleScreen
+    @Volatile
+    private var latestDualGamesConfig: com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig =
+        com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig.DefaultGamesDualScreen
+    @Volatile
+    private var latestGamesOverrides: Map<String, com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig> = emptyMap()
+    @Volatile
     private var latestOptimizationMode: EmulatorOptimizationMode = EmulatorOptimizationMode.RETRO_ACHIEVEMENTS
     @Volatile
     private var latestSkippedNonRaWarningGameIds: Set<String> = emptySet()
@@ -327,8 +345,15 @@ class LibraryViewModel(
                 @Suppress("UNCHECKED_CAST")
                 val dbGames = values[1] as List<com.kvn92.arcds.data.local.entity.GameEntity>
                 val prefs = values[2] as com.kvn92.arcds.data.local.LauncherPreferences
-                latestSingleScreenCarouselInfiniteLoop = prefs.singleScreenCarouselConfig.infiniteLoop
-                latestDualScreenCarouselInfiniteLoop = prefs.dualScreenCarouselConfig.infiniteLoop
+                latestSingleScreenCarouselInfiniteLoop = prefs.singleScreenConsoleConfig.carouselConfig.infiniteLoop
+                latestDualScreenCarouselInfiniteLoop = prefs.dualScreenConsoleConfig.carouselConfig.infiniteLoop
+                latestSingleScreenCarouselReverseScroll = prefs.singleScreenConsoleConfig.carouselConfig.reverseScroll
+                latestDualScreenCarouselReverseScroll = prefs.dualScreenConsoleConfig.carouselConfig.reverseScroll
+                latestSingleConsoleConfig = prefs.singleScreenConsoleConfig
+                latestDualConsoleConfig = prefs.dualScreenConsoleConfig
+                latestSingleGamesConfig = prefs.singleScreenGamesConfig
+                latestDualGamesConfig = prefs.dualScreenGamesConfig
+                latestGamesOverrides = prefs.gamesPerConsoleOverrides
                 @Suppress("UNCHECKED_CAST")
                 val profiles = values[3] as List<com.kvn92.arcds.data.local.entity.EmulatorProfileEntity>
                 @Suppress("UNCHECKED_CAST")
@@ -829,6 +854,21 @@ class LibraryViewModel(
             }
         }
         pendingTouchScrollVisibleIndex = null
+        val isSingleForDetail = dualScreenEngine.state.value.activeMode == ActiveScreenMode.SINGLE_LANDSCAPE
+        val activeGamesCfg = resolveActiveGamesConfig(isSingleForDetail, state.selectedConsole?.id)
+        if (activeGamesCfg.viewEngine != com.kvn92.arcds.data.model.LibraryViewEngine.LIST && command != ControllerCommand.CONFIRM) {
+            val nextTarget = com.kvn92.arcds.ui.components.InterchangeableLibraryLayoutMath.moveFocus(
+                currentIndex = idx,
+                totalCount = totalCount,
+                command = command,
+                config = activeGamesCfg,
+                isSingleScreen = isSingleForDetail
+            )
+            if (nextTarget != null) {
+                if (nextTarget == idx) haptics.boundaryThud() else moveTo(nextTarget, totalCount)
+            }
+            return
+        }
         when (command) {
             ControllerCommand.MOVE_UP -> {
                 val target = SingleScreenListLogic.stepSingleColumnFocus(
@@ -1206,6 +1246,31 @@ class LibraryViewModel(
         }
     }
 
+    private fun resolveActiveConsoleConfig(isSingleScreen: Boolean) =
+        (if (isSingleScreen) latestSingleConsoleConfig else latestDualConsoleConfig).sanitized()
+
+    private fun resolveActiveGamesConfig(isSingleScreen: Boolean, consoleId: String?): com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig {
+        val base = if (isSingleScreen) latestSingleGamesConfig else latestDualGamesConfig
+        val clean = consoleId?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+        val scopedKey = clean?.let { "${if (isSingleScreen) "single" else "dual"}:$it" }
+        return ((scopedKey?.let { latestGamesOverrides[it] } ?: clean?.let { latestGamesOverrides[it] }) ?: base).sanitized()
+    }
+
+    fun applyQuickFolderViewPreset(preset: com.kvn92.arcds.data.model.QuickFolderViewPreset) {
+        val isSingle = dualScreenEngine.state.value.activeMode == ActiveScreenMode.SINGLE_LANDSCAPE
+        val consoleId = _uiState.value.selectedConsole?.id
+        val current = resolveActiveGamesConfig(isSingle, consoleId)
+        val updated = preset.applyTo(current)
+        viewModelScope.launch {
+            if (consoleId != null && latestGamesOverrides.containsKey("${if (isSingle) "single" else "dual"}:${consoleId.lowercase()}")) {
+                preferencesDataSource.setGamesConsoleOverride(consoleId, isSingle, updated)
+            } else {
+                preferencesDataSource.setGamesScreenConfig(isSingle, updated)
+            }
+            haptics.confirm()
+        }
+    }
+
     private fun handleTopLevelInput(state: LibraryUiState, command: ControllerCommand) {
         val count = state.deckItems.size
         if (count == 0) {
@@ -1214,35 +1279,24 @@ class LibraryViewModel(
         }
         val idx = state.focusedIndex.coerceIn(0, count - 1)
         val isSingleScreen = dualScreenEngine.state.value.activeMode == ActiveScreenMode.SINGLE_LANDSCAPE
-        val stepDelta = com.kvn92.arcds.ui.components.VerticalCarouselMath.landingStepDelta(
+        val consoleConfig = resolveActiveConsoleConfig(isSingleScreen)
+        if (command == ControllerCommand.CONFIRM) {
+            activateDeckItem(idx)
+            return
+        }
+        val target = com.kvn92.arcds.ui.components.InterchangeableLibraryLayoutMath.moveFocus(
+            currentIndex = idx,
+            totalCount = count,
             command = command,
-            isSingleScreenMode = isSingleScreen
+            config = consoleConfig,
+            isSingleScreen = isSingleScreen
         )
-        when {
-            stepDelta != null -> {
-                if (count == 1) {
-                    haptics.boundaryThud()
-                } else {
-                    val infiniteLoop = if (isSingleScreen) {
-                        latestSingleScreenCarouselInfiniteLoop
-                    } else {
-                        latestDualScreenCarouselInfiniteLoop
-                    }
-                    val target = com.kvn92.arcds.ui.components.CarouselDynamicMath.stepIndex(
-                        currentIndex = idx,
-                        delta = stepDelta,
-                        count = count,
-                        infiniteLoop = infiniteLoop
-                    )
-                    if (target == idx) {
-                        haptics.boundaryThud()
-                    } else {
-                        moveToDeckItem(target, count)
-                    }
-                }
+        if (target != null) {
+            if (count == 1 || target == idx) {
+                haptics.boundaryThud()
+            } else {
+                moveToDeckItem(target, count)
             }
-            command == ControllerCommand.CONFIRM -> activateDeckItem(idx)
-            else -> Unit
         }
     }
 
@@ -1467,11 +1521,17 @@ class LibraryViewModel(
                     } else {
                         latestDualScreenCarouselInfiniteLoop
                     }
+                    val reverseScroll = if (isSingleScreen) {
+                        latestSingleScreenCarouselReverseScroll
+                    } else {
+                        latestDualScreenCarouselReverseScroll
+                    }
                     val target = com.kvn92.arcds.ui.components.CarouselDynamicMath.stepIndex(
                         currentIndex = state.focusedIndex,
                         delta = -4,
                         count = state.deckItems.size,
-                        infiniteLoop = infiniteLoop
+                        infiniteLoop = infiniteLoop,
+                        reverseScroll = reverseScroll
                     )
                     if (target == state.focusedIndex) {
                         haptics.boundaryThud()
@@ -1492,11 +1552,17 @@ class LibraryViewModel(
                     } else {
                         latestDualScreenCarouselInfiniteLoop
                     }
+                    val reverseScroll = if (isSingleScreen) {
+                        latestSingleScreenCarouselReverseScroll
+                    } else {
+                        latestDualScreenCarouselReverseScroll
+                    }
                     val target = com.kvn92.arcds.ui.components.CarouselDynamicMath.stepIndex(
                         currentIndex = state.focusedIndex,
                         delta = 4,
                         count = state.deckItems.size,
-                        infiniteLoop = infiniteLoop
+                        infiniteLoop = infiniteLoop,
+                        reverseScroll = reverseScroll
                     )
                     if (target == state.focusedIndex) {
                         haptics.boundaryThud()

@@ -8,6 +8,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -34,19 +35,48 @@ data class CarouselCardVisualFrame(
     val alpha: Float,
     val saturation: Float,
     val rimGlowMultiplier: Float,
+    val haloBloomMultiplier: Float,
     val shadowMultiplier: Float,
     val parallaxBoost: Float,
-    val magneticFlashAlpha: Float
+    val magneticFlashAlpha: Float,
+    val recedingShadeAlpha: Float,
+    val unfocusedDimAlpha: Float,
+    val outerBlurDp: Float
 )
 
 /**
- * Pure-Kotlin parameterized 3D geometry, spacing, wrapping, and 11-mode animation + 4-mode idle engine
- * shared identically by Library, RomM, and the live 3D Carousel Customizer Studio preview.
- *
- * When invoked with [CarouselCustomizationConfig.Default], every formula matches [VerticalCarouselMath]
- * defaults identically.
+ * Pure-Kotlin parameterized 3D geometry, decoupled card scaling, dramatic CoverFlow camera lens,
+ * wheel arch, and 11-mode animation + 4-mode idle engine shared identically by Library, RomM,
+ * and the live 3D Carousel Customizer Studio preview.
  */
 object CarouselDynamicMath {
+
+    /**
+     * Maps `cameraPerspectivePercent` (0% flat orthographic .. 100% extreme wide-angle 3D)
+     * to a Compose `graphicsLayer.cameraDistance` multiplier.
+     * At default `75%`, yields `~6.5f * density` for dramatic CoverFlow trapezoid foreshortening.
+     */
+    fun composeCameraDistance(
+        density: Float,
+        cameraPerspectivePercent: Int
+    ): Float {
+        val t = (cameraPerspectivePercent / 100f).coerceIn(0f, 1f)
+        // Smooth exponential lens curve: 22f (0%) -> 9.8f (50%) -> 6.5f (75% default) -> 4.4f (100%)
+        val factor = (22.0 * (4.4 / 22.0).pow(t.toDouble())).toFloat()
+        return (factor * density.coerceAtLeast(1f)).coerceAtLeast(4.2f)
+    }
+
+    /**
+     * Matching projection-plane distance in local card pixels for spacing/reach calculations.
+     */
+    fun projectionCameraDistancePx(
+        primaryCardSpanPx: Float,
+        cameraPerspectivePercent: Int
+    ): Float {
+        val t = (cameraPerspectivePercent / 100f).coerceIn(0f, 1f)
+        val spanMult = (5.4 * (1.85 / 5.4).pow(t.toDouble())).toFloat()
+        return (spanMult * primaryCardSpanPx.coerceAtLeast(1f)).coerceAtLeast(220f)
+    }
 
     fun springParamsFor(
         style: CarouselAnimationStyle,
@@ -106,17 +136,35 @@ object CarouselDynamicMath {
         }
     }
 
+    /**
+     * Converts user `momentumFriction` (0.5x heavy wheel .. 2.0x light free-spin) into
+     * Compose `exponentialDecay(frictionMultiplier = ...)` parameter (higher = heavier braking).
+     */
+    fun flingDecayFrictionMultiplier(momentumFriction: Float): Float {
+        val m = momentumFriction.coerceIn(
+            CarouselCustomizationConfig.MIN_MOMENTUM_FRICTION,
+            CarouselCustomizationConfig.MAX_MOMENTUM_FRICTION
+        )
+        // At default 1.0x -> 2.15f. At 0.5x (heavy) -> 4.30f. At 2.0x (free-spin) -> 1.075f.
+        return (2.15f / m).coerceIn(0.85f, 4.8f)
+    }
+
+    fun directionalDelta(rawDelta: Int, reverseScroll: Boolean): Int =
+        if (reverseScroll) -rawDelta else rawDelta
+
     fun stepIndex(
         currentIndex: Int,
         delta: Int,
         count: Int,
-        infiniteLoop: Boolean
+        infiniteLoop: Boolean,
+        reverseScroll: Boolean = false
     ): Int {
         if (count <= 1) return 0
+        val effectiveDelta = directionalDelta(delta, reverseScroll)
         return if (infiniteLoop) {
-            VerticalCarouselMath.stepIndex(currentIndex, delta, count)
+            VerticalCarouselMath.stepIndex(currentIndex, effectiveDelta, count)
         } else {
-            (currentIndex.coerceIn(0, count - 1) + delta).coerceIn(0, count - 1)
+            (currentIndex.coerceIn(0, count - 1) + effectiveDelta).coerceIn(0, count - 1)
         }
     }
 
@@ -199,9 +247,9 @@ object CarouselDynamicMath {
             CarouselCustomizationConfig.MIN_UNFOCUSED_SCALE,
             CarouselCustomizationConfig.MAX_UNFOCUSED_SCALE
         )
-        val n2 = (n1 * (VerticalCarouselMath.OUTER_2_SCALE / VerticalCarouselMath.NEIGHBOR_SCALE)).coerceAtLeast(0.32f)
-        val n3 = (n1 * (VerticalCarouselMath.OUTER_3_SCALE / VerticalCarouselMath.NEIGHBOR_SCALE)).coerceAtLeast(0.28f)
-        val n4 = (n1 * (VerticalCarouselMath.OUTER_4_SCALE / VerticalCarouselMath.NEIGHBOR_SCALE)).coerceAtLeast(0.24f)
+        val n2 = (n1 * (VerticalCarouselMath.OUTER_2_SCALE / VerticalCarouselMath.NEIGHBOR_SCALE)).coerceAtLeast(0.30f)
+        val n3 = (n1 * (VerticalCarouselMath.OUTER_3_SCALE / VerticalCarouselMath.NEIGHBOR_SCALE)).coerceAtLeast(0.26f)
+        val n4 = (n1 * (VerticalCarouselMath.OUTER_4_SCALE / VerticalCarouselMath.NEIGHBOR_SCALE)).coerceAtLeast(0.22f)
 
         val a = abs(offset)
         return when {
@@ -212,10 +260,15 @@ object CarouselDynamicMath {
             a <= 2f -> n1 + (n2 - n1) * VerticalCarouselMath.smoothStep01(a - 1f)
             a <= 3f -> n2 + (n3 - n2) * VerticalCarouselMath.smoothStep01(a - 2f)
             a <= 4f -> n3 + (n4 - n3) * VerticalCarouselMath.smoothStep01(a - 3f)
-            else -> (n4 - (a - 4f) * 0.04f).coerceAtLeast(0.20f)
+            else -> (n4 - (a - 4f) * 0.04f).coerceAtLeast(0.18f)
         }
     }
 
+    /**
+     * Dramatic CoverFlow fold-angle curve:
+     * Immediate `±1` neighbors immediately receive ~88% of `tiltAngleDegrees` (C1-smooth across 0),
+     * ramping up to ~104% on outer flanks so 3D angle adjustments read boldly right next to the hero.
+     */
     fun foldAngleMagnitudeDegrees(
         absOffset: Float,
         config: CarouselCustomizationConfig
@@ -223,9 +276,12 @@ object CarouselDynamicMath {
         if (absOffset < 0.0001f || config.tiltDirection == CarouselTiltDirection.FLAT || config.tiltAngleDegrees <= 0.1f) {
             return 0f
         }
-        val baseMag = VerticalCarouselMath.foldAngleMagnitudeDegrees(absOffset)
-        val ratio = (config.tiltAngleDegrees / VerticalCarouselMath.CONVEX_ROTATION_4_DEGREES).coerceIn(0f, 1.35f)
-        return (baseMag * ratio).coerceIn(0f, 62f)
+        val target = config.tiltAngleDegrees.coerceIn(
+            CarouselCustomizationConfig.MIN_TILT_ANGLE,
+            CarouselCustomizationConfig.MAX_TILT_ANGLE
+        )
+        val scale = target / CarouselCustomizationConfig.DEFAULT_TILT_ANGLE_DEGREES
+        return (VerticalCarouselMath.foldAngleMagnitudeDegrees(absOffset) * scale).coerceIn(0f, 64f)
     }
 
     fun layerAlphaFor(offset: Float, config: CarouselCustomizationConfig): Float {
@@ -233,7 +289,7 @@ object CarouselDynamicMath {
         val solidMax = halfFlanks.toFloat() + 0.08f
         val dissolveEnd = halfFlanks.toFloat() + 0.85f
         val a = abs(offset)
-        return when {
+        val baseAlpha = when {
             a <= solidMax -> 1.0f
             a < dissolveEnd -> {
                 val t = ((a - solidMax) / (dissolveEnd - solidMax)).coerceIn(0f, 1f)
@@ -241,6 +297,37 @@ object CarouselDynamicMath {
             }
             else -> 0f
         }.coerceIn(0f, 1f)
+        // Optional subtle outer atmospheric fade tied to edgeFadePercent (keeps center 100% solid)
+        val edgeFadeStrength = (config.edgeFadePercent / 100f).coerceIn(0f, 1f)
+        val outerFade = if (a > 1.3f && edgeFadeStrength > 0.01f) {
+            val outerNorm = ((a - 1.3f) / (halfFlanks.toFloat().coerceAtLeast(1.5f))).coerceIn(0f, 1f)
+            1f - (outerNorm * 0.28f * edgeFadeStrength)
+        } else {
+            1f
+        }
+        return (baseAlpha * outerFade).coerceIn(0f, 1f)
+    }
+
+    fun unfocusedDimAlphaFor(offset: Float, config: CarouselCustomizationConfig): Float {
+        val maxDim = (config.unfocusedDimPercent / 100f).coerceIn(0f, 0.85f)
+        if (maxDim <= 0.005f) return 0f
+        val a = abs(offset)
+        return when {
+            a <= 0.20f -> 0f
+            a <= 1.0f -> maxDim * 0.56f * VerticalCarouselMath.smoothStep01((a - 0.20f) / 0.80f)
+            else -> maxDim * (0.56f + 0.44f * VerticalCarouselMath.smoothStep01((a - 1f) / 2.2f))
+        }.coerceIn(0f, maxDim)
+    }
+
+    fun outerDepthBlurDpFor(
+        offset: Float,
+        config: CarouselCustomizationConfig,
+        reduceMotion: Boolean
+    ): Float {
+        if (!config.outerDepthBlur || reduceMotion) return 0f
+        val a = abs(offset)
+        if (a <= 0.72f) return 0f
+        return (VerticalCarouselMath.smoothStep01((a - 0.72f) / 1.85f) * 4.5f).coerceIn(0f, 4.5f)
     }
 
     fun projectedReachesPx(
@@ -260,7 +347,7 @@ object CarouselDynamicMath {
         val angleDeg = foldAngleMagnitudeDegrees(a, config)
         if (a < 0.0001f || angleDeg < 0.05f) return flatHalf to flatHalf
 
-        val camDistLocal = VerticalCarouselMath.cameraDistancePx(safeSpan)
+        val camDistLocal = projectionCameraDistancePx(safeSpan, config.cameraPerspectivePercent)
         val thetaRad = angleDeg * (PI.toFloat() / 180f)
         val outerWallLocal = VerticalCarouselMath.slabThicknessPx(offset, maxThicknessPx, reduceMotion = false)
         val safeZ = zSafetyMarginPx.coerceAtLeast(0f)
@@ -316,7 +403,6 @@ object CarouselDynamicMath {
     ): Float = reachDownPx(-offset, cardPrimarySpanPx, maxThicknessPx, zSafetyMarginPx, config, reduceMotion)
 
     private fun peekFractionForConfig(config: CarouselCustomizationConfig, slotIndex: Float): Float {
-        // overlapPercent = +20f -> 0.80f peek (20% tucked); overlapPercent = -10f -> 1.10f peek (10% open gap)
         val basePeek = (1f - config.overlapPercent / 100f).coerceIn(0.68f, 1.15f)
         return when {
             slotIndex <= 2f -> basePeek
@@ -444,6 +530,12 @@ object CarouselDynamicMath {
         return 2f * (pos + reach)
     }
 
+    /**
+     * Solves a rock-steady viewport-normalized base card span using FIXED reference scales
+     * (`DEFAULT_HERO_SCALE` and `DEFAULT_UNFOCUSED_SCALE`) so user adjustments to `heroScale`
+     * and `unfocusedScale` scale cards visibly and monotonically in BOTH directions instead of
+     * being canceled out by the viewport auto-fit binary search.
+     */
     fun solvePrimaryCardSpanPx(
         viewportPrimarySpanPx: Float,
         viewportSecondarySpanPx: Float,
@@ -455,41 +547,53 @@ object CarouselDynamicMath {
         config: CarouselCustomizationConfig,
         reduceMotion: Boolean = false
     ): Float {
-        val outerFlanks = maxHalfFlankCount(config.visibleCardCount)
+        // Decouple base card size from user's mutable heroScale & unfocusedScale sliders!
+        val referenceConfig = config.copy(
+            heroScale = CarouselCustomizationConfig.DEFAULT_HERO_SCALE,
+            unfocusedScale = CarouselCustomizationConfig.DEFAULT_UNFOCUSED_SCALE
+        )
+        val outerFlanks = maxHalfFlankCount(referenceConfig.visibleCardCount)
         val innerFlanks = (outerFlanks - 1).coerceAtLeast(1)
-        val maxOuterBleedBudget = (viewportPrimarySpanPx * VerticalCarouselMath.TARGET_NINE_CARD_BLEED_SPAN_FRACTION).coerceAtLeast(140f)
-        val maxInnerBudget = (viewportPrimarySpanPx * VerticalCarouselMath.MAX_SEVEN_CARD_INNER_SPAN_FRACTION).coerceAtLeast(110f)
-        val maxPrimaryFromCrossAxis = (viewportSecondarySpanPx * VerticalCarouselMath.SAFE_CROSS_AXIS_SPAN_FRACTION) /
-            (secondaryPerPrimaryRatio.coerceAtLeast(0.2f) * config.heroScale.coerceAtLeast(1.0f))
+        val maxOuterBleedBudget = (viewportPrimarySpanPx * VerticalCarouselMath.TARGET_NINE_CARD_BLEED_SPAN_FRACTION)
+            .coerceAtLeast(140f)
+        val maxInnerBudget = (viewportPrimarySpanPx * VerticalCarouselMath.MAX_SEVEN_CARD_INNER_SPAN_FRACTION)
+            .coerceAtLeast(110f)
+        // Reserve ~82% cross-axis for the 1.72x default hero so scaling up to 2.00x reaches ~95%
+        // without clipping and scaling down to 1.15x shrinks visibly to ~55%!
+        val refCrossAxisFraction = 0.82f
+        val maxPrimaryFromCrossAxis = (viewportSecondarySpanPx * refCrossAxisFraction) /
+            (secondaryPerPrimaryRatio.coerceAtLeast(0.2f) * CarouselCustomizationConfig.DEFAULT_HERO_SCALE)
 
         val upperCap = minOf(maxPrimaryCapPx, maxPrimaryFromCrossAxis).coerceAtLeast(minPrimaryFloorPx)
         var lo = minPrimaryFloorPx.coerceAtMost(upperCap)
         var hi = upperCap
 
         fun fitsBudgets(candidate: Float): Boolean {
-            val innerSpan = totalSpanPxForFlanks(innerFlanks, candidate, maxThicknessPx, zSafetyMarginPx, config, reduceMotion)
-            val outerSpan = totalSpanPxForFlanks(outerFlanks, candidate, maxThicknessPx, zSafetyMarginPx, config, reduceMotion)
+            val innerSpan = totalSpanPxForFlanks(innerFlanks, candidate, maxThicknessPx, zSafetyMarginPx, referenceConfig, reduceMotion)
+            val outerSpan = totalSpanPxForFlanks(outerFlanks, candidate, maxThicknessPx, zSafetyMarginPx, referenceConfig, reduceMotion)
             return innerSpan <= maxInnerBudget && outerSpan <= maxOuterBleedBudget
         }
 
-        if (!fitsBudgets(lo)) {
+        val solved = if (!fitsBudgets(lo)) {
             val innerRatio = maxInnerBudget /
-                totalSpanPxForFlanks(innerFlanks, lo, maxThicknessPx, zSafetyMarginPx, config, reduceMotion).coerceAtLeast(1f)
+                totalSpanPxForFlanks(innerFlanks, lo, maxThicknessPx, zSafetyMarginPx, referenceConfig, reduceMotion).coerceAtLeast(1f)
             val outerRatio = maxOuterBleedBudget /
-                totalSpanPxForFlanks(outerFlanks, lo, maxThicknessPx, zSafetyMarginPx, config, reduceMotion).coerceAtLeast(1f)
-            return (lo * minOf(innerRatio, outerRatio)).coerceAtLeast(44f)
+                totalSpanPxForFlanks(outerFlanks, lo, maxThicknessPx, zSafetyMarginPx, referenceConfig, reduceMotion).coerceAtLeast(1f)
+            (lo * minOf(innerRatio, outerRatio)).coerceAtLeast(44f)
+        } else {
+            repeat(16) {
+                val mid = (lo + hi) * 0.5f
+                if (fitsBudgets(mid)) lo = mid else hi = mid
+            }
+            lo.coerceIn(44f, upperCap)
         }
-
-        repeat(16) {
-            val mid = (lo + hi) * 0.5f
-            if (fitsBudgets(mid)) lo = mid else hi = mid
-        }
-        return lo.coerceIn(44f, upperCap)
+        return solved
     }
 
     /**
-     * Evaluates complete per-card visual transforms combining base geometry, the active [CarouselAnimationStyle],
-     * and the independent combinable [CarouselIdleEffect].
+     * Evaluates complete per-card visual transforms combining decoupled scale, dramatic CoverFlow 3D tilt,
+     * wheel arch, receding-edge depth shading, dimming, outer blur, the active [CarouselAnimationStyle],
+     * arrival pop-scale, and the independent combinable [CarouselIdleEffect].
      */
     fun computeCardFrame(
         offset: Float,
@@ -526,17 +630,33 @@ object CarouselDynamicMath {
         var parallaxBoost = 1f
         var magneticFlash = 0f
 
+        // Tunable Carousel Wheel Arch curve (-40dp..+40dp) across all flanking cards
+        if (abs(config.curveArchDp) > 0.25f) {
+            val archCurve = (absOffset / 2.0f).coerceIn(0f, 2.0f).pow(1.45f)
+            crossAxisOffsetPx += config.curveArchDp * density * archCurve
+            if (!reduceMotion) {
+                val archSign = if (isHorizontal) -offset else offset
+                rotZDeg += (archSign.coerceIn(-3.5f, 3.5f) * (config.curveArchDp / 40f) * 5.2f)
+            }
+        }
+
         if (!reduceMotion) {
+            // Optional Arrival Pop-Scale boost on center lock
+            if (config.arrivalPopPercent > 0 && absOffset < 0.55f) {
+                val lockWindow = (1f - (absOffset / 0.55f)).coerceIn(0f, 1f)
+                val arrivalEnergy = (0.38f + 0.62f * (absVel / 5.5f).coerceIn(0f, 1f))
+                scale *= (1f + (config.arrivalPopPercent / 100f) * lockWindow * arrivalEnergy)
+            }
+
             when (config.animationStyle) {
                 CarouselAnimationStyle.KINETIC_SWING -> {
-                    val sway = (clampedVel * 3.8f).coerceIn(-22f, 22f)
+                    val sway = (clampedVel * 4.2f).coerceIn(-24f, 24f)
                     primaryTiltDeg += sway * (0.45f + 0.55f * (1f - (absOffset / 4f).coerceIn(0f, 1f)))
                 }
                 CarouselAnimationStyle.CARD_FLIP_3D -> {
-                    // Crisp 3D spin-in twist peaking as a card enters/exits center lock, settling flat at 0
                     val transit = sin((absOffset.coerceIn(0f, 1f) * PI).toFloat())
                     val spinSign = if (offset >= 0f) -1f else 1f
-                    primaryTiltDeg += spinSign * transit * 36f
+                    primaryTiltDeg += spinSign * transit * 38f
                     scale += transit * 0.08f
                 }
                 CarouselAnimationStyle.FERRIS_ARC -> {
@@ -552,7 +672,6 @@ object CarouselDynamicMath {
                     crossAxisOffsetPx += ripple * motionEnergy * 9f * density
                 }
                 CarouselAnimationStyle.MAGNETIC_POP -> {
-                    // Punchy forward surge & bright rim flash as the focused card snaps into center
                     val lockEnergy = (1f - (absOffset / 0.45f).coerceIn(0f, 1f))
                     val kineticArrival = (absVel / 6f).coerceIn(0f, 1f)
                     val popBoost = lockEnergy * (0.06f + 0.10f * kineticArrival)
@@ -580,11 +699,11 @@ object CarouselDynamicMath {
                         scale += sin(idlePhaseRad) * 0.018f * centerFactor
                     }
                 }
-                CarouselIdleEffect.NEON_PULSE -> Unit // Handled cleanly via rimGlowMultiplier below
+                CarouselIdleEffect.NEON_PULSE -> Unit
                 CarouselIdleEffect.GENTLE_3D_HOVER -> {
                     if (centerFactor > 0.02f) {
-                        primaryTiltDeg += sin(idlePhaseRad) * 5.0f * centerFactor
-                        secondaryTiltDeg += cos(idlePhaseRad * 0.75f) * 3.4f * centerFactor
+                        primaryTiltDeg += sin(idlePhaseRad) * 6.5f * centerFactor
+                        secondaryTiltDeg += cos(idlePhaseRad * 0.75f) * 4.2f * centerFactor
                     }
                 }
             }
@@ -597,12 +716,21 @@ object CarouselDynamicMath {
             1f
         }
         val rimGlowMult = (baseRimMult * idlePulseMult + magneticFlash * 0.55f).coerceIn(0f, 2.0f)
+        val haloBloomMult = ((config.heroBacklightHaloPercent / 100f).coerceIn(0f, 1.5f) * idlePulseMult)
+            .coerceIn(0f, 2.0f)
         val shadowMult = (config.reflectionShadowPercent / 100f).coerceIn(0f, 1.5f)
 
         val sat = if (config.monochromeFadeOuter) {
             VerticalCarouselMath.cardSaturation(offset, reduceMotion)
         } else {
             1.0f
+        }
+
+        // Directional 3D face shading proportional to tilt angle to amplify physical CoverFlow depth
+        val recedingShadeAlpha = if (reduceMotion || config.tiltDirection == CarouselTiltDirection.FLAT) {
+            0f
+        } else {
+            ((abs(primaryTiltDeg) / 55f).coerceIn(0f, 1f) * 0.44f)
         }
 
         return CarouselCardVisualFrame(
@@ -615,9 +743,13 @@ object CarouselDynamicMath {
             alpha = layerAlphaFor(offset, config),
             saturation = sat,
             rimGlowMultiplier = rimGlowMult,
+            haloBloomMultiplier = haloBloomMult,
             shadowMultiplier = shadowMult,
             parallaxBoost = parallaxBoost,
-            magneticFlashAlpha = magneticFlash
+            magneticFlashAlpha = magneticFlash,
+            recedingShadeAlpha = recedingShadeAlpha,
+            unfocusedDimAlpha = unfocusedDimAlphaFor(offset, config),
+            outerBlurDp = outerDepthBlurDpFor(offset, config, reduceMotion)
         )
     }
 }

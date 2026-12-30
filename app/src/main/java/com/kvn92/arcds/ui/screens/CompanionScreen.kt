@@ -233,13 +233,15 @@ fun CompanionScreen(
                     }
                 )
         ) {
-            val companionBackdropBrightness = if (
+            val companionBackdropBrightness = when {
                 uiState.activeHub == LauncherHub.SETTINGS &&
-                browsingContext.settingsState.carouselCustomizer.isOpen
-            ) {
-                browsingContext.settingsState.carouselCustomizer.displayedConfig.backdropBrightnessPercent
-            } else {
-                browsingContext.settingsState.preferences.dualScreenCarouselConfig.backdropBrightnessPercent
+                    browsingContext.settingsState.unifiedScreenStudio.isOpen ->
+                    browsingContext.settingsState.unifiedScreenStudio.displayedPreviewConfig.carouselConfig.backdropBrightnessPercent
+                uiState.activeHub == LauncherHub.SETTINGS &&
+                    browsingContext.settingsState.carouselCustomizer.isOpen ->
+                    browsingContext.settingsState.carouselCustomizer.displayedConfig.backdropBrightnessPercent
+                else ->
+                    browsingContext.settingsState.preferences.dualScreenConsoleConfig.carouselConfig.backdropBrightnessPercent
             }
             AtmosphericBackdrop(
                 artUrl = companionGameArtUrl,

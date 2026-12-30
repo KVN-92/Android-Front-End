@@ -232,7 +232,15 @@ fun BoundPrimarySurface(
             onSelectSortOption = container.libraryViewModel::setSortOption,
             onSelectFilterOption = container.libraryViewModel::setFilterOption,
             onResetSortFilter = container.libraryViewModel::resetSortAndFilter,
-            onDismissQuickSortFilter = container.libraryViewModel::dismissQuickSortFilterDialog
+            onDismissQuickSortFilter = container.libraryViewModel::dismissQuickSortFilterDialog,
+            onSelectQuickViewPreset = container.libraryViewModel::applyQuickFolderViewPreset,
+            onCustomizeGamesScreen = { consoleId ->
+                container.settingsViewModel.openStudioFromLibraryShortcut(
+                    scope = com.kvn92.arcds.data.model.LibraryScreenScope.GAMES_SCREEN,
+                    consoleId = consoleId
+                )
+                container.sessionCoordinator.selectHub(com.kvn92.arcds.data.model.LauncherHub.SETTINGS)
+            }
         )
     }
 
@@ -325,7 +333,15 @@ fun BoundPrimarySurface(
             onResetSortFilter = container.rommViewModel::resetSortAndFilter,
             onDismissQuickSortFilter = container.rommViewModel::dismissQuickSortFilterDialog,
             onActivateActionMenuRow = container.rommViewModel::activateActionMenuRow,
-            onDismissActionMenu = container.rommViewModel::dismissGameActionMenu
+            onDismissActionMenu = container.rommViewModel::dismissGameActionMenu,
+            onSelectQuickViewPreset = container.rommViewModel::applyQuickFolderViewPreset,
+            onCustomizeGamesScreen = { consoleId ->
+                container.settingsViewModel.openStudioFromLibraryShortcut(
+                    scope = com.kvn92.arcds.data.model.LibraryScreenScope.GAMES_SCREEN,
+                    consoleId = consoleId
+                )
+                container.sessionCoordinator.selectHub(com.kvn92.arcds.data.model.LauncherHub.SETTINGS)
+            }
         )
     }
 
@@ -461,6 +477,42 @@ fun BoundPrimarySurface(
                 onRequestClose = container.settingsViewModel::requestCloseCarouselCustomizer,
                 onDismissDiscardDialog = container.settingsViewModel::dismissCarouselDiscardDialog,
                 onDiscardAndClose = container.settingsViewModel::discardCarouselCustomizerAndClose
+            ),
+            libraryCustomizationActions = com.kvn92.arcds.ui.screens.LibraryCustomizationActions(
+                onCloseHub = container.settingsViewModel::closeLibraryCustomizationHub,
+                onFocusHubRow = container.settingsViewModel::focusHubRow,
+                onToggleHubProfile = container.settingsViewModel::toggleHubProfile,
+                onOpenScreenStudio = { scope -> container.settingsViewModel.openScreenStudio(scope) },
+                onCycleHubBundle = container.settingsViewModel::cycleHubBundle,
+                onApplyHubBundle = container.settingsViewModel::applySelectedHubBundle,
+                onToggleHubDemoDeck = container.settingsViewModel::toggleHubDemoDeck,
+                onStepHubPreview = { delta -> container.settingsViewModel.stepHubPreview(delta) },
+                onRequestResetAll = container.settingsViewModel::requestResetAllLibraryCustomizations,
+                onConfirmResetAll = container.settingsViewModel::confirmResetAllLibraryCustomizations,
+                onDismissResetAll = container.settingsViewModel::dismissResetAllLibraryCustomizations,
+                onSelectStudioTab = container.settingsViewModel::selectStudioTab,
+                onFocusStudioRow = container.settingsViewModel::focusStudioRow,
+                onAdjustStudioRow = container.settingsViewModel::adjustStudioRow,
+                onResetStudioRow = container.settingsViewModel::resetStudioRow,
+                onResetStudioDefaults = container.settingsViewModel::resetActiveStudioToDefaults,
+                onLoadStudioSlot = container.settingsViewModel::loadStudioCustomSlot,
+                onSaveStudioSlot = container.settingsViewModel::saveStudioCustomSlot,
+                onClearStudioSlot = container.settingsViewModel::clearStudioCustomSlot,
+                onCopyStudioToOtherProfile = container.settingsViewModel::copyStudioToOtherProfile,
+                onCopyStudioFromOtherScreen = container.settingsViewModel::copyStyleFromOtherScreen,
+                onClearStudioConsoleOverride = container.settingsViewModel::clearStudioConsoleOverride,
+                onOpenStudioShareCode = container.settingsViewModel::openStudioShareCodeDialog,
+                onDismissStudioShareCode = container.settingsViewModel::dismissStudioShareCodeDialog,
+                onImportStudioShareCode = container.settingsViewModel::importStudioShareCode,
+                onToggleStudioDemoDeck = container.settingsViewModel::toggleStudioDemoDeck,
+                onToggleStudioModifiedOnly = container.settingsViewModel::toggleStudioModifiedOnly,
+                onToggleStudioCompareSaved = container.settingsViewModel::toggleStudioCompareSaved,
+                onToggleStudioAutoSpin = container.settingsViewModel::toggleStudioAutoSpin,
+                onSetStudioPreviewIndex = container.settingsViewModel::setStudioPreviewIndex,
+                onSaveStudio = container.settingsViewModel::saveUnifiedStudio,
+                onRequestCloseStudio = container.settingsViewModel::requestCloseUnifiedStudio,
+                onDismissStudioDiscardConfirm = container.settingsViewModel::dismissStudioDiscardConfirm,
+                onDiscardAndCloseStudio = container.settingsViewModel::discardAndCloseUnifiedStudio
             )
         )
     }

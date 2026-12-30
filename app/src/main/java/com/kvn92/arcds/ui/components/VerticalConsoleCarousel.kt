@@ -78,15 +78,30 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import android.os.Build
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.size.Precision
+import com.kvn92.arcds.data.model.CarouselBorderStyle
+import com.kvn92.arcds.data.model.CarouselCardFinish
 import com.kvn92.arcds.data.model.CarouselCustomizationConfig
 import com.kvn92.arcds.data.model.CarouselIdleEffect
+import com.kvn92.arcds.data.model.CarouselPositionIndicator
 import com.kvn92.arcds.data.model.CarouselTiltDirection
 import com.kvn92.arcds.data.model.ConsoleHardwareSilhouette
 import com.kvn92.arcds.data.model.GameItem
 import com.kvn92.arcds.data.model.LibraryDeckItem
+import com.kvn92.arcds.data.model.MetadataPaneSide
+import com.kvn92.arcds.data.model.MetadataPlacement
 import com.kvn92.arcds.ui.theme.ConsolePlatformPalette
 import com.kvn92.arcds.ui.theme.PlatformVisualStyle
 import kotlinx.coroutines.launch
@@ -1017,15 +1032,19 @@ object VerticalCarouselMath {
     }
 }
 
-private data class VerticalCardContent(
+internal data class VerticalCardContent(
     val id: String,
     val title: String,
     val shortName: String,
+    val gameCount: Int,
     val photoUrl: String?,
     val consoleId: String?,
     val folderArtKey: String?,
     val silhouette: ConsoleHardwareSilhouette?,
-    val style: PlatformVisualStyle
+    val style: PlatformVisualStyle,
+    val customBadgeText: String? = null,
+    val clearLogoUrl: String? = null,
+    val fitCoverToFrame: Boolean = true
 )
 
 private fun resolveVerticalCardContent(item: LibraryDeckItem): VerticalCardContent = when (item) {
@@ -1035,6 +1054,7 @@ private fun resolveVerticalCardContent(item: LibraryDeckItem): VerticalCardConte
             id = item.id,
             title = c.name,
             shortName = c.shortName.ifBlank { c.id.uppercase() },
+            gameCount = item.gameCount,
             photoUrl = c.photoUrl,
             consoleId = c.id,
             folderArtKey = null,
@@ -1047,6 +1067,7 @@ private fun resolveVerticalCardContent(item: LibraryDeckItem): VerticalCardConte
             id = item.id,
             title = item.kind.title,
             shortName = item.kind.badgeText,
+            gameCount = item.gameCount,
             photoUrl = null,
             consoleId = null,
             folderArtKey = item.kind.paletteKey,
@@ -1059,6 +1080,7 @@ private fun resolveVerticalCardContent(item: LibraryDeckItem): VerticalCardConte
             id = item.id,
             title = item.collection.name,
             shortName = "LIST",
+            gameCount = item.gameCount,
             photoUrl = null,
             consoleId = null,
             folderArtKey = "folder_collection",
@@ -1084,6 +1106,8 @@ fun VerticalConsoleCarousel(
     showFloatingPrompts: Boolean = false,
     carouselConfig: CarouselCustomizationConfig = CarouselCustomizationConfig.Default,
     showDetailsInSingleScreen: Boolean = true,
+    metadataPlacement: MetadataPlacement? = null,
+    metadataPaneSide: MetadataPaneSide = MetadataPaneSide.RIGHT,
     recentGamesByConsoleId: Map<String, List<GameItem>> = emptyMap(),
     continuePlayingGames: List<GameItem> = emptyList(),
     onDeckItemFocus: (Int) -> Unit,
@@ -1106,10 +1130,16 @@ fun VerticalConsoleCarousel(
     val latestOnDeckItemFocus by rememberUpdatedState(onDeckItemFocus)
     val latestOnSpinFeedback by rememberUpdatedState(onSpinFeedback)
     val scope = rememberCoroutineScope()
-    val orientation = if (isSingleScreenMode) {
-        ConsoleCarouselOrientation.VERTICAL
-    } else {
+    val resolvedHorizontal = sanitizedConfig.orientationMode.resolveIsHorizontal(isSingleScreenMode)
+    val orientation = if (resolvedHorizontal) {
         ConsoleCarouselOrientation.HORIZONTAL
+    } else {
+        ConsoleCarouselOrientation.VERTICAL
+    }
+    val effectiveMetadataPlacement = metadataPlacement ?: if (isSingleScreenMode && showDetailsInSingleScreen) {
+        MetadataPlacement.SIDE_SPLIT
+    } else {
+        MetadataPlacement.OFF
     }
 
     val wheelAnim = remember { Animatable(safeFocused.toFloat()) }
@@ -1374,72 +1404,359 @@ fun VerticalConsoleCarousel(
             )
         }
 
-        if (!isSingleScreenMode || !showDetailsInSingleScreen) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                stageContent(Modifier.fillMaxSize())
-            }
-        } else if (isNarrowPortrait) {
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                stageContent(
-                    Modifier
-                        .fillMaxWidth()
-                        .weight(DetailsLogoSizing.PORTRAIT_CAROUSEL_WEIGHT)
-                )
-                ConsoleDetailsCard(
-                    data = activeDetails,
-                    reduceMotion = reduceMotion,
-                    isFullScreenShowcase = false,
-                    transitionAxis = ConsoleDetailsTransitionAxis.VERTICAL,
-                    transitionDirection = detailsDirection,
-                    debounceRapidChanges = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(DetailsLogoSizing.PORTRAIT_DETAILS_WEIGHT)
-                        .padding(start = 16.dp, end = 16.dp, bottom = rightDetailsBottomPadding)
-                )
-            }
-        } else {
-            val carouselWeight = sanitizedConfig.singleScreenCarouselWeight.coerceIn(
-                CarouselCustomizationConfig.MIN_SPLIT_WEIGHT,
-                CarouselCustomizationConfig.MAX_SPLIT_WEIGHT
-            )
-            val detailsWeight = (1f - carouselWeight).coerceAtLeast(0.32f)
-            Row(
-                modifier = Modifier.fillMaxSize(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                stageContent(
-                    Modifier
-                        .weight(carouselWeight)
-                        .fillMaxHeight()
-                        .padding(horizontal = 8.dp)
-                )
+        when (effectiveMetadataPlacement) {
+            MetadataPlacement.OFF -> {
                 Box(
-                    modifier = Modifier
-                        .weight(detailsWeight)
-                        .fillMaxHeight()
-                        .padding(horizontal = 24.dp, vertical = 20.dp),
+                    modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
                 ) {
-                    ConsoleDetailsCard(
-                        data = activeDetails,
-                        reduceMotion = reduceMotion,
-                        isFullScreenShowcase = false,
-                        transitionAxis = ConsoleDetailsTransitionAxis.VERTICAL,
-                        transitionDirection = detailsDirection,
-                        debounceRapidChanges = true,
-                        modifier = Modifier.fillMaxSize()
+                    stageContent(Modifier.fillMaxSize())
+                }
+            }
+            MetadataPlacement.BOTTOM_COMPACT, MetadataPlacement.BOTTOM_DETAILED -> {
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    stageContent(
+                        Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
                     )
+                    ConsoleBottomSummaryBar(
+                        data = activeDetails,
+                        detailed = effectiveMetadataPlacement == MetadataPlacement.BOTTOM_DETAILED,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 16.dp, bottom = rightDetailsBottomPadding.coerceAtMost(24.dp))
+                    )
+                }
+            }
+            MetadataPlacement.SIDE_SPLIT -> {
+                if (isNarrowPortrait) {
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        stageContent(
+                            Modifier
+                                .fillMaxWidth()
+                                .weight(DetailsLogoSizing.PORTRAIT_CAROUSEL_WEIGHT)
+                        )
+                        ConsoleDetailsCard(
+                            data = activeDetails,
+                            reduceMotion = reduceMotion,
+                            isFullScreenShowcase = false,
+                            transitionAxis = ConsoleDetailsTransitionAxis.VERTICAL,
+                            transitionDirection = detailsDirection,
+                            debounceRapidChanges = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(DetailsLogoSizing.PORTRAIT_DETAILS_WEIGHT)
+                                .padding(start = 16.dp, end = 16.dp, bottom = rightDetailsBottomPadding)
+                        )
+                    }
+                } else {
+                    val carouselWeight = sanitizedConfig.singleScreenCarouselWeight.coerceIn(
+                        CarouselCustomizationConfig.MIN_SPLIT_WEIGHT,
+                        CarouselCustomizationConfig.MAX_SPLIT_WEIGHT
+                    )
+                    val detailsWeight = (1f - carouselWeight).coerceAtLeast(0.32f)
+                    val detailsPane: @Composable (Modifier) -> Unit = { paneMod ->
+                        Box(
+                            modifier = paneMod
+                                .fillMaxHeight()
+                                .padding(horizontal = 24.dp, vertical = 20.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            ConsoleDetailsCard(
+                                data = activeDetails,
+                                reduceMotion = reduceMotion,
+                                isFullScreenShowcase = false,
+                                transitionAxis = ConsoleDetailsTransitionAxis.VERTICAL,
+                                transitionDirection = detailsDirection,
+                                debounceRapidChanges = true,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (metadataPaneSide == MetadataPaneSide.LEFT) {
+                            detailsPane(Modifier.weight(detailsWeight))
+                            stageContent(
+                                Modifier
+                                    .weight(carouselWeight)
+                                    .fillMaxHeight()
+                                    .padding(horizontal = 8.dp)
+                            )
+                        } else {
+                            stageContent(
+                                Modifier
+                                    .weight(carouselWeight)
+                                    .fillMaxHeight()
+                                    .padding(horizontal = 8.dp)
+                            )
+                            detailsPane(Modifier.weight(detailsWeight))
+                        }
+                    }
                 }
             }
         }
     }
+}
+
+@Composable
+internal fun ConsoleBottomSummaryBar(
+    data: ConsoleDetailsCardData,
+    detailed: Boolean,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = Color(0xCC0D121D),
+        modifier = modifier
+            .border(
+                width = 1.dp,
+                color = data.accent.copy(alpha = 0.42f),
+                shape = RoundedCornerShape(16.dp)
+            )
+            .testTag("console_bottom_info_bar")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = if (detailed) 12.dp else 9.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = data.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (detailed) {
+                    Text(
+                        text = listOfNotNull(
+                            data.manufacturer?.takeIf { it.isNotBlank() },
+                            data.releaseYear?.toString(),
+                            data.synopsis.takeIf { it.isNotBlank() }
+                        ).joinToString(" • "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.72f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = data.accent.copy(alpha = 0.20f),
+                modifier = Modifier.border(
+                    width = 1.dp,
+                    color = data.accent.copy(alpha = 0.55f),
+                    shape = RoundedCornerShape(999.dp)
+                )
+            ) {
+                Text(
+                    text = data.gameCountLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Reusable 3D CoverFlow Carousel wheel that renders ANY list of [VerticalCardContent]
+ * (used by the interchangeable Games Screen 3D Carousel engine).
+ */
+@Composable
+internal fun Generic3DCarouselWheel(
+    contents: List<VerticalCardContent>,
+    focusedIndex: Int,
+    carouselConfig: CarouselCustomizationConfig,
+    isSingleScreenMode: Boolean,
+    reduceMotion: Boolean,
+    onItemFocus: (Int) -> Unit,
+    onItemClick: (Int) -> Unit,
+    onItemLongPress: (Int) -> Unit = {},
+    onSpinFeedback: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    if (contents.isEmpty()) return
+    val sanitizedConfig = remember(carouselConfig) { carouselConfig.sanitized() }
+    val safeFocused = if (sanitizedConfig.infiniteLoop) {
+        VerticalCarouselMath.wrapIndex(focusedIndex, contents.size)
+    } else {
+        focusedIndex.coerceIn(0, contents.lastIndex)
+    }
+    val orientation = if (sanitizedConfig.orientationMode.resolveIsHorizontal(isSingleScreenMode)) {
+        ConsoleCarouselOrientation.HORIZONTAL
+    } else {
+        ConsoleCarouselOrientation.VERTICAL
+    }
+    val scope = rememberCoroutineScope()
+    val latestOnFocus by rememberUpdatedState(onItemFocus)
+    val latestOnSpin by rememberUpdatedState(onSpinFeedback)
+
+    val wheelAnim = remember { Animatable(safeFocused.toFloat()) }
+    var targetPos by remember { mutableFloatStateOf(safeFocused.toFloat()) }
+    var pendingReleaseVelocity by remember { mutableFloatStateOf(0f) }
+    var liveDragVelocity by remember { mutableFloatStateOf(0f) }
+    var lastItemCount by remember { mutableIntStateOf(contents.size) }
+    var lastDragNotifiedIdx by remember { mutableIntStateOf(safeFocused) }
+    var isTouchDragging by remember { mutableStateOf(false) }
+    var explicitFlingTarget by remember { mutableStateOf<Float?>(null) }
+
+    fun normalizeIndex(raw: Int): Int = if (sanitizedConfig.infiniteLoop) {
+        VerticalCarouselMath.wrapIndex(raw, contents.size)
+    } else {
+        raw.coerceIn(0, contents.lastIndex)
+    }
+
+    LaunchedEffect(contents.size) {
+        if (lastItemCount != contents.size) {
+            lastItemCount = contents.size
+            explicitFlingTarget = null
+            isTouchDragging = false
+            pendingReleaseVelocity = 0f
+            liveDragVelocity = 0f
+            val resetPos = safeFocused.toFloat()
+            targetPos = resetPos
+            lastDragNotifiedIdx = safeFocused
+            wheelAnim.snapTo(resetPos)
+        }
+    }
+
+    LaunchedEffect(safeFocused, contents.size, sanitizedConfig.infiniteLoop) {
+        if (isTouchDragging) return@LaunchedEffect
+        val flingSlot = explicitFlingTarget
+        if (flingSlot != null) {
+            explicitFlingTarget = null
+            targetPos = if (sanitizedConfig.infiniteLoop) flingSlot else flingSlot.coerceIn(0f, contents.lastIndex.toFloat())
+        } else if (sanitizedConfig.infiniteLoop) {
+            val delta = VerticalCarouselMath.shortestCircularOffset(safeFocused, targetPos, contents.size)
+            if (abs(delta) > 0.0001f) targetPos += delta
+        } else {
+            targetPos = safeFocused.toFloat()
+        }
+        val springParams = CarouselDynamicMath.springParamsFor(sanitizedConfig.animationStyle, sanitizedConfig.animationSpeed)
+        if (reduceMotion || springParams.isInstantSnap) {
+            pendingReleaseVelocity = 0f
+            wheelAnim.snapTo(targetPos)
+        }
+    }
+
+    LaunchedEffect(targetPos, isTouchDragging, reduceMotion, sanitizedConfig.animationStyle, sanitizedConfig.animationSpeed) {
+        if (isTouchDragging) return@LaunchedEffect
+        val springParams = CarouselDynamicMath.springParamsFor(sanitizedConfig.animationStyle, sanitizedConfig.animationSpeed)
+        if (reduceMotion || springParams.isInstantSnap) {
+            pendingReleaseVelocity = 0f
+            wheelAnim.snapTo(targetPos)
+            return@LaunchedEffect
+        }
+        if (abs(wheelAnim.value - targetPos) <= VerticalCarouselMath.SETTLE_SNAP_EPSILON &&
+            abs(pendingReleaseVelocity) <= VerticalCarouselMath.SETTLE_VELOCITY_EPSILON &&
+            abs(wheelAnim.velocity) <= VerticalCarouselMath.SETTLE_VELOCITY_EPSILON
+        ) {
+            wheelAnim.snapTo(targetPos)
+            return@LaunchedEffect
+        }
+        val seedVel = if (abs(pendingReleaseVelocity) > 0.001f) {
+            pendingReleaseVelocity.also { pendingReleaseVelocity = 0f }
+        } else {
+            wheelAnim.velocity
+        }
+        wheelAnim.animateTo(
+            targetValue = targetPos,
+            animationSpec = spring(
+                dampingRatio = springParams.dampingRatio,
+                stiffness = springParams.stiffness
+            ),
+            initialVelocity = seedVel
+        )
+    }
+
+    Generic3DCarouselStage(
+        contents = contents,
+        wheelPositionProvider = { wheelAnim.value },
+        wheelVelocityProvider = { if (isTouchDragging) liveDragVelocity else wheelAnim.velocity },
+        carouselConfig = sanitizedConfig,
+        reduceMotion = reduceMotion,
+        orientation = orientation,
+        onDragStart = {
+            isTouchDragging = true
+            explicitFlingTarget = null
+            pendingReleaseVelocity = 0f
+            liveDragVelocity = 0f
+            targetPos = wheelAnim.value
+            lastDragNotifiedIdx = normalizeIndex(wheelAnim.value.roundToInt())
+            scope.launch { wheelAnim.stop() }
+        },
+        onDragDeltaPos = { rawPos, velocitySlotsPerSec ->
+            val effectivePos = if (sanitizedConfig.infiniteLoop) {
+                rawPos
+            } else {
+                val maxIdx = contents.lastIndex.toFloat()
+                when {
+                    rawPos < 0f -> rawPos * 0.28f
+                    rawPos > maxIdx -> maxIdx + (rawPos - maxIdx) * 0.28f
+                    else -> rawPos
+                }
+            }
+            liveDragVelocity = velocitySlotsPerSec
+            targetPos = effectivePos
+            val dragIdx = normalizeIndex(effectivePos.roundToInt())
+            if (dragIdx != lastDragNotifiedIdx) {
+                lastDragNotifiedIdx = dragIdx
+                latestOnSpin?.invoke()
+            }
+            latestOnFocus(dragIdx)
+            scope.launch { wheelAnim.snapTo(effectivePos) }
+        },
+        onDragEnd = { targetSlot, releaseVelocity ->
+            val bounded = if (sanitizedConfig.infiniteLoop) targetSlot else targetSlot.coerceIn(0, contents.lastIndex)
+            val wrapped = normalizeIndex(bounded)
+            explicitFlingTarget = bounded.toFloat()
+            pendingReleaseVelocity = releaseVelocity
+            liveDragVelocity = 0f
+            targetPos = bounded.toFloat()
+            isTouchDragging = false
+            latestOnFocus(wrapped)
+        },
+        onDragCancel = {
+            val snapped = if (sanitizedConfig.infiniteLoop) wheelAnim.value.roundToInt() else wheelAnim.value.roundToInt().coerceIn(0, contents.lastIndex)
+            val wrapped = normalizeIndex(snapped)
+            pendingReleaseVelocity = 0f
+            liveDragVelocity = 0f
+            targetPos = snapped.toFloat()
+            isTouchDragging = false
+            latestOnFocus(wrapped)
+        },
+        onCardClick = { idx ->
+            val offset = CarouselDynamicMath.itemOffset(idx, wheelAnim.value, contents.size, sanitizedConfig.infiniteLoop)
+            if (abs(offset) < 0.25f) {
+                onItemClick(idx)
+            } else {
+                val delta = CarouselDynamicMath.itemOffset(idx, targetPos, contents.size, sanitizedConfig.infiniteLoop)
+                targetPos += delta
+                latestOnSpin?.invoke()
+                latestOnFocus(idx)
+            }
+        },
+        onCardLongClick = onItemLongPress,
+        modifier = modifier
+    )
 }
 
 @Composable
@@ -1458,8 +1775,46 @@ private fun Console3DCarouselStage(
     onCardLongClick: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val contents = remember(items) { items.map { resolveVerticalCardContent(it) } }
+    Generic3DCarouselStage(
+        contents = contents,
+        wheelPositionProvider = wheelPositionProvider,
+        wheelVelocityProvider = wheelVelocityProvider,
+        carouselConfig = carouselConfig,
+        reduceMotion = reduceMotion,
+        orientation = orientation,
+        onDragStart = onDragStart,
+        onDragDeltaPos = onDragDeltaPos,
+        onDragEnd = onDragEnd,
+        onDragCancel = onDragCancel,
+        onCardClick = onCardClick,
+        onCardLongClick = onCardLongClick,
+        modifier = modifier
+    )
+}
+
+@Composable
+private fun Generic3DCarouselStage(
+    contents: List<VerticalCardContent>,
+    wheelPositionProvider: () -> Float,
+    wheelVelocityProvider: () -> Float,
+    carouselConfig: CarouselCustomizationConfig,
+    reduceMotion: Boolean,
+    orientation: ConsoleCarouselOrientation,
+    onDragStart: () -> Unit,
+    onDragDeltaPos: (pos: Float, velocitySlotsPerSec: Float) -> Unit,
+    onDragEnd: (targetSlot: Int, releaseVelocity: Float) -> Unit,
+    onDragCancel: () -> Unit,
+    onCardClick: (Int) -> Unit,
+    onCardLongClick: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
     val density = LocalDensity.current
-    val decaySpec = remember { exponentialDecay<Float>(frictionMultiplier = 2.0f) }
+    val decaySpec = remember(carouselConfig.momentumFriction) {
+        exponentialDecay<Float>(
+            frictionMultiplier = CarouselDynamicMath.flingDecayFrictionMultiplier(carouselConfig.momentumFriction)
+        )
+    }
     val currentWheelPos by rememberUpdatedState(wheelPositionProvider)
     val currentWheelVel by rememberUpdatedState(wheelVelocityProvider)
     val latestOnDragStart by rememberUpdatedState(onDragStart)
@@ -1489,22 +1844,53 @@ private fun Console3DCarouselStage(
         remember { { 0f } }
     }
 
-    // Soft short bezel fade along the primary scroll axis so outer cards exit cleanly at screen edges.
-    val verticalEdgeFadeBrush = remember {
-        Brush.verticalGradient(
-            0.00f to Color.Transparent,
-            VerticalCarouselMath.EDGE_FADE_START_STOP to Color.Black,
-            VerticalCarouselMath.EDGE_FADE_END_STOP to Color.Black,
-            1.00f to Color.Transparent
+    // Mount the animated hero border light sweep ONLY when enabled and motion isn't reduced.
+    val borderSweepPhaseProvider: () -> Float = if (!reduceMotion && carouselConfig.heroBorderLightSweep) {
+        val periodMs = (2400f / carouselConfig.animationSpeed.coerceIn(0.5f, 2.0f))
+            .roundToInt()
+            .coerceIn(900, 5200)
+        val sweepTransition = rememberInfiniteTransition(label = "carousel_border_sweep")
+        val sweepState = sweepTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = periodMs, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "carousel_border_sweep_rad"
         )
+        val provider: () -> Float = { sweepState.value }
+        provider
+    } else {
+        remember { { 0f } }
     }
-    val horizontalEdgeFadeBrush = remember {
-        Brush.horizontalGradient(
-            0.00f to Color.Transparent,
-            VerticalCarouselMath.EDGE_FADE_START_STOP to Color.Black,
-            VerticalCarouselMath.EDGE_FADE_END_STOP to Color.Black,
-            1.00f to Color.Transparent
-        )
+
+    // Configurable edge fade mask along the primary scroll axis (0% = crisp unclipped edge, 100% = full dissolve).
+    val edgeFadeFraction = (carouselConfig.edgeFadePercent / 100f).coerceIn(0f, 1f)
+    val activeEdgeFadeBrush = remember(isHorizontal, edgeFadeFraction) {
+        if (edgeFadeFraction <= 0.01f) {
+            null
+        } else {
+            val edgeAlpha = (1f - edgeFadeFraction).coerceIn(0f, 1f)
+            val stopSpan = (VerticalCarouselMath.EDGE_FADE_START_STOP * (0.45f + 0.55f * edgeFadeFraction))
+                .coerceIn(0.02f, 0.24f)
+            val edgeColor = Color.Black.copy(alpha = edgeAlpha)
+            if (isHorizontal) {
+                Brush.horizontalGradient(
+                    0.00f to edgeColor,
+                    stopSpan to Color.Black,
+                    (1f - stopSpan) to Color.Black,
+                    1.00f to edgeColor
+                )
+            } else {
+                Brush.verticalGradient(
+                    0.00f to edgeColor,
+                    stopSpan to Color.Black,
+                    (1f - stopSpan) to Color.Black,
+                    1.00f to edgeColor
+                )
+            }
+        }
     }
 
     BoxWithConstraints(
@@ -1601,21 +1987,34 @@ private fun Console3DCarouselStage(
             }
         }
 
-        val visibleSlots by remember(items.size, carouselConfig.visibleCardCount, carouselConfig.infiniteLoop) {
+        val visibleSlots by remember(contents.size, carouselConfig.visibleCardCount, carouselConfig.infiniteLoop) {
             derivedStateOf {
                 CarouselDynamicMath.visibleSlots(
                     visualPosition = currentWheelPos(),
-                    count = items.size,
+                    count = contents.size,
                     config = carouselConfig
                 )
             }
         }
 
-        val activeEdgeFadeBrush = if (isHorizontal) horizontalEdgeFadeBrush else verticalEdgeFadeBrush
+        val stageOffsetPx = with(density) { carouselConfig.stageOffsetDp.dp.toPx() }
+        val activeCenterIdx by remember(contents.size, carouselConfig.infiniteLoop) {
+            derivedStateOf {
+                if (contents.isEmpty()) {
+                    0
+                } else if (carouselConfig.infiniteLoop) {
+                    VerticalCarouselMath.wrapIndex(currentWheelPos().roundToInt(), contents.size)
+                } else {
+                    currentWheelPos().roundToInt().coerceIn(0, contents.lastIndex)
+                }
+            }
+        }
+        val activeCenterContent = remember(contents, activeCenterIdx) {
+            contents.getOrNull(activeCenterIdx)
+        }
 
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
+        val edgeFadeModifier = if (activeEdgeFadeBrush != null) {
+            Modifier
                 .graphicsLayer {
                     compositingStrategy = CompositingStrategy.Offscreen
                     clip = false
@@ -1627,10 +2026,27 @@ private fun Console3DCarouselStage(
                         blendMode = BlendMode.DstIn
                     )
                 }
-                .pointerInput(items.size, dragStepPx, reduceMotion, isHorizontal, carouselConfig.infiniteLoop) {
-                    if (items.size <= 1) return@pointerInput
+        } else {
+            Modifier
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(edgeFadeModifier)
+                .pointerInput(
+                    contents.size,
+                    dragStepPx,
+                    reduceMotion,
+                    isHorizontal,
+                    carouselConfig.infiniteLoop,
+                    carouselConfig.reverseScroll,
+                    carouselConfig.momentumFriction
+                ) {
+                    if (contents.size <= 1) return@pointerInput
                     val velocityTracker = VelocityTracker()
                     val touchSlopPx = viewConfiguration.touchSlop
+                    val dragDirSign = if (carouselConfig.reverseScroll) -1f else 1f
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         var totalDx = 0f
@@ -1667,7 +2083,7 @@ private fun Console3DCarouselStage(
                                         latestOnDragStart()
                                         velocityTracker.resetTracking()
                                         velocityTracker.addPosition(change.uptimeMillis, change.position)
-                                        dragPos -= primaryTotal / dragStepPx
+                                        dragPos -= (primaryTotal * dragDirSign) / dragStepPx
                                         latestOnDragDeltaPos(dragPos, 0f)
                                         change.consume()
                                     } else if (absSecondary > touchSlopPx * 1.4f && absSecondary > absPrimary * 1.3f) {
@@ -1678,16 +2094,16 @@ private fun Console3DCarouselStage(
                                         change.consume()
                                         velocityTracker.addPosition(change.uptimeMillis, change.position)
                                         val liveVel = velocityTracker.calculateVelocity()
-                                        val livePrimaryVel = if (isHorizontal) liveVel.x else liveVel.y
+                                        val livePrimaryVel = (if (isHorizontal) liveVel.x else liveVel.y) * dragDirSign
                                         val slotsPerSec = (-livePrimaryVel / dragStepPx).coerceIn(-12f, 12f)
-                                        dragPos -= primaryDelta / dragStepPx
+                                        dragPos -= (primaryDelta * dragDirSign) / dragStepPx
                                         latestOnDragDeltaPos(dragPos, slotsPerSec)
                                     }
                                 }
                             }
                             if (draggingPrimaryAxis && finished) {
                                 val velocity = velocityTracker.calculateVelocity()
-                                val primaryVelocity = if (isHorizontal) velocity.x else velocity.y
+                                val primaryVelocity = (if (isHorizontal) velocity.x else velocity.y) * dragDirSign
                                 val indexVelocity = (-primaryVelocity / dragStepPx).coerceIn(-22f, 22f)
                                 val targetSlot = decaySpec
                                     .calculateTargetValue(dragPos, indexVelocity)
@@ -1703,32 +2119,189 @@ private fun Console3DCarouselStage(
                 },
             contentAlignment = Alignment.Center
         ) {
-            for (slot in visibleSlots) {
-                val item = items[slot.index]
-                key(item.id) {
-                    val content = remember(item) { resolveVerticalCardContent(item) }
-                    Console3DSlabCard(
-                        index = slot.index,
-                        itemCount = items.size,
-                        wheelPositionProvider = wheelPositionProvider,
-                        wheelVelocityProvider = currentWheelVel,
-                        idlePhaseProvider = idlePhaseProvider,
-                        carouselConfig = carouselConfig,
-                        cardWidthPx = cardWidthPx,
-                        cardHeightPx = cardHeightPx,
-                        maxThicknessPx = maxThicknessPx,
-                        maxParallaxPx = maxParallaxPx,
-                        zSafetyMarginPx = zSafetyMarginPx,
-                        saturationFilters = saturationFilters,
-                        orientation = orientation,
-                        reduceMotion = reduceMotion,
-                        content = content,
-                        cardWidth = cardWidth,
-                        cardHeight = cardHeight,
-                        paddedCardWidth = paddedCardWidth,
-                        paddedCardHeight = paddedCardHeight,
-                        onClick = { onCardClick(slot.index) },
-                        onLongClick = { onCardLongClick(slot.index) }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        if (isHorizontal) {
+                            translationY = stageOffsetPx
+                        } else {
+                            translationX = stageOffsetPx
+                        }
+                        clip = false
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                for (slot in visibleSlots) {
+                    val content = contents[slot.index]
+                    key(content.id) {
+                        Console3DSlabCard(
+                            index = slot.index,
+                            itemCount = contents.size,
+                            wheelPositionProvider = wheelPositionProvider,
+                            wheelVelocityProvider = currentWheelVel,
+                            idlePhaseProvider = idlePhaseProvider,
+                            borderSweepPhaseProvider = borderSweepPhaseProvider,
+                            carouselConfig = carouselConfig,
+                            cardWidthPx = cardWidthPx,
+                            cardHeightPx = cardHeightPx,
+                            maxThicknessPx = maxThicknessPx,
+                            maxParallaxPx = maxParallaxPx,
+                            zSafetyMarginPx = zSafetyMarginPx,
+                            saturationFilters = saturationFilters,
+                            orientation = orientation,
+                            reduceMotion = reduceMotion,
+                            content = content,
+                            cardWidth = cardWidth,
+                            cardHeight = cardHeight,
+                            paddedCardWidth = paddedCardWidth,
+                            paddedCardHeight = paddedCardHeight,
+                            onClick = { onCardClick(slot.index) },
+                            onLongClick = { onCardLongClick(slot.index) }
+                        )
+                    }
+                }
+            }
+        }
+
+        // Optional atmospheric Stage Vignette darkening around the outer perimeter
+        if (carouselConfig.stageVignettePercent > 0) {
+            val vignetteAlpha = (carouselConfig.stageVignettePercent / 100f * 0.86f).coerceIn(0f, 0.88f)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawWithCache {
+                        val center = Offset(size.width * 0.5f, size.height * 0.5f)
+                        val radius = (maxOf(size.width, size.height) * 0.72f).coerceAtLeast(1f)
+                        val vignetteBrush = Brush.radialGradient(
+                            0.00f to Color.Transparent,
+                            0.46f to Color.Transparent,
+                            0.78f to Color.Black.copy(alpha = vignetteAlpha * 0.55f),
+                            1.00f to Color.Black.copy(alpha = vignetteAlpha),
+                            center = center,
+                            radius = radius
+                        )
+                        onDrawBehind {
+                            drawRect(brush = vignetteBrush)
+                        }
+                    }
+            )
+        }
+
+        // Optional Stage HUD overlays: Hero Console Title & Carousel Position Indicator (Dots / Counter)
+        if ((carouselConfig.showHeroConsoleTitle || carouselConfig.positionIndicator != CarouselPositionIndicator.OFF) &&
+            activeCenterContent != null
+        ) {
+            CarouselStageHudOverlay(
+                title = activeCenterContent.title,
+                accent = activeCenterContent.style.primaryAccent,
+                activeIndex = activeCenterIdx,
+                totalCount = contents.size,
+                showTitle = carouselConfig.showHeroConsoleTitle,
+                indicatorMode = carouselConfig.positionIndicator,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun CarouselStageHudOverlay(
+    title: String,
+    accent: Color,
+    activeIndex: Int,
+    totalCount: Int,
+    showTitle: Boolean,
+    indicatorMode: CarouselPositionIndicator,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        if (showTitle) {
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = Color(0xCC0A0E18),
+                modifier = Modifier
+                    .border(
+                        width = 1.dp,
+                        color = accent.copy(alpha = 0.52f),
+                        shape = RoundedCornerShape(999.dp)
+                    )
+                    .testTag("carousel_hero_title_pill")
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
+                )
+            }
+        }
+        when (indicatorMode) {
+            CarouselPositionIndicator.OFF -> Unit
+            CarouselPositionIndicator.DOTS -> {
+                if (totalCount > 1) {
+                    val maxDots = 11
+                    val windowStart = if (totalCount <= maxDots) {
+                        0
+                    } else {
+                        (activeIndex - maxDots / 2).coerceIn(0, totalCount - maxDots)
+                    }
+                    val windowEnd = (windowStart + maxDots).coerceAtMost(totalCount)
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = Color(0xAA080C14),
+                        modifier = Modifier.testTag("carousel_position_dots")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            for (i in windowStart until windowEnd) {
+                                val isActive = i == activeIndex
+                                Box(
+                                    modifier = Modifier
+                                        .size(
+                                            width = if (isActive) 16.dp else 6.dp,
+                                            height = 6.dp
+                                        )
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (isActive) accent else Color.White.copy(alpha = 0.34f)
+                                        )
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            CarouselPositionIndicator.COUNTER -> {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = Color(0xC2090D16),
+                    modifier = Modifier
+                        .border(
+                            width = 1.dp,
+                            color = Color.White.copy(alpha = 0.16f),
+                            shape = RoundedCornerShape(999.dp)
+                        )
+                        .testTag("carousel_position_counter")
+                ) {
+                    Text(
+                        text = "${activeIndex + 1} / $totalCount",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White.copy(alpha = 0.92f),
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.dp)
                     )
                 }
             }
@@ -1744,6 +2317,7 @@ private fun Console3DSlabCard(
     wheelPositionProvider: () -> Float,
     wheelVelocityProvider: () -> Float,
     idlePhaseProvider: () -> Float,
+    borderSweepPhaseProvider: () -> Float,
     carouselConfig: CarouselCustomizationConfig,
     cardWidthPx: Float,
     cardHeightPx: Float,
@@ -1766,6 +2340,7 @@ private fun Console3DSlabCard(
     val currentWheelPos by rememberUpdatedState(wheelPositionProvider)
     val currentWheelVel by rememberUpdatedState(wheelVelocityProvider)
     val currentIdlePhase by rememberUpdatedState(idlePhaseProvider)
+    val currentBorderSweepPhase by rememberUpdatedState(borderSweepPhaseProvider)
     val accent = content.style.primaryAccent
     val secondaryAccent = content.style.secondaryAccent
     val isHorizontal = orientation == ConsoleCarouselOrientation.HORIZONTAL
@@ -1789,6 +2364,24 @@ private fun Console3DSlabCard(
         density = density,
         reduceMotion = reduceMotion
     )
+
+    // Quantized outer Depth-of-Field blur radius (0.5dp increments) so RenderNodes don't thrash every frame.
+    val quantizedBlurDp by remember(
+        index,
+        itemCount,
+        carouselConfig.outerDepthBlur,
+        carouselConfig.infiniteLoop,
+        reduceMotion
+    ) {
+        derivedStateOf {
+            if (!carouselConfig.outerDepthBlur || reduceMotion) {
+                0f
+            } else {
+                val raw = CarouselDynamicMath.outerDepthBlurDpFor(currentOffset(), carouselConfig, reduceMotion)
+                ((raw * 2f).roundToInt() / 2f).coerceIn(0f, 4.5f)
+            }
+        }
+    }
 
     // Smooth focusFactor quantized to 20 pre-cached steps (1.0f at center -> 0.0f pure grayscale by slot 2 when enabled)
     val satStep by remember(index, itemCount, carouselConfig.monochromeFadeOuter, carouselConfig.infiniteLoop) {
@@ -1930,20 +2523,57 @@ private fun Console3DSlabCard(
             )
         }
     }
-    val faceMachinedBevelBrush = remember(displayAccent) {
-        Brush.linearGradient(
-            0.00f to Color.White.copy(alpha = 0.56f),
-            0.28f to displayAccent.copy(alpha = 0.42f),
-            0.62f to Color.White.copy(alpha = 0.12f),
-            1.00f to Color.Black.copy(alpha = 0.48f)
-        )
+    val faceMachinedBevelBrush = remember(displayAccent, carouselConfig.cardBorderStyle) {
+        when (carouselConfig.cardBorderStyle) {
+            CarouselBorderStyle.NEON -> Brush.linearGradient(
+                0.00f to Color.White.copy(alpha = 0.56f),
+                0.28f to displayAccent.copy(alpha = 0.48f),
+                0.62f to Color.White.copy(alpha = 0.14f),
+                1.00f to Color.Black.copy(alpha = 0.48f)
+            )
+            CarouselBorderStyle.GLASS -> Brush.linearGradient(
+                0.00f to Color.White.copy(alpha = 0.72f),
+                0.35f to Color(0xFFCAE6FF).copy(alpha = 0.36f),
+                0.70f to Color.White.copy(alpha = 0.18f),
+                1.00f to Color.White.copy(alpha = 0.44f)
+            )
+            CarouselBorderStyle.CHROME -> Brush.linearGradient(
+                0.00f to Color.White.copy(alpha = 0.95f),
+                0.25f to Color(0xFF9EA8BA).copy(alpha = 0.85f),
+                0.52f to Color.White.copy(alpha = 0.98f),
+                0.78f to Color(0xFF5D6778).copy(alpha = 0.88f),
+                1.00f to Color(0xFFE6ECF7).copy(alpha = 0.92f)
+            )
+            CarouselBorderStyle.NONE -> Brush.linearGradient(
+                0.0f to Color.Transparent,
+                1.0f to Color.Transparent
+            )
+        }
     }
-    val activeBorderBrush = remember(accent, secondaryAccent) {
-        Brush.linearGradient(
-            0.0f to Color.White.copy(alpha = 0.96f),
-            0.35f to accent.copy(alpha = 1.0f),
-            1.0f to secondaryAccent.copy(alpha = 0.86f)
-        )
+    val activeBorderBrush = remember(accent, secondaryAccent, carouselConfig.cardBorderStyle) {
+        when (carouselConfig.cardBorderStyle) {
+            CarouselBorderStyle.NEON -> Brush.linearGradient(
+                0.0f to Color.White.copy(alpha = 0.96f),
+                0.35f to accent.copy(alpha = 1.0f),
+                1.0f to secondaryAccent.copy(alpha = 0.86f)
+            )
+            CarouselBorderStyle.GLASS -> Brush.linearGradient(
+                0.0f to Color.White.copy(alpha = 0.94f),
+                0.5f to Color(0xFFD6EEFF).copy(alpha = 0.68f),
+                1.0f to Color.White.copy(alpha = 0.86f)
+            )
+            CarouselBorderStyle.CHROME -> Brush.linearGradient(
+                0.0f to Color.White,
+                0.28f to Color(0xFFB5C0D4),
+                0.55f to Color.White,
+                0.82f to Color(0xFF7B879B),
+                1.0f to Color.White
+            )
+            CarouselBorderStyle.NONE -> Brush.linearGradient(
+                0.0f to Color.Transparent,
+                1.0f to Color.Transparent
+            )
+        }
     }
 
     Box(
@@ -1983,25 +2613,26 @@ private fun Console3DSlabCard(
             }
             .drawWithCache {
                 val haloCenter = Offset(size.width * 0.5f, size.height * 0.5f)
-                val haloRadius = (maxOf(cardWidthPx, cardHeightPx) * 0.78f).coerceAtLeast(1f)
+                val haloRadius = (maxOf(cardWidthPx, cardHeightPx) * 0.84f).coerceAtLeast(1f)
                 val glowBrush = Brush.radialGradient(
-                    0.0f to accent.copy(alpha = 0.48f),
-                    0.50f to accent.copy(alpha = 0.19f),
+                    0.0f to accent.copy(alpha = 0.56f),
+                    0.46f to accent.copy(alpha = 0.24f),
                     1.0f to Color.Transparent,
                     center = haloCenter,
                     radius = haloRadius
                 )
                 onDrawBehind {
                     val offset = currentOffset()
-                    val centerFactor = (1f - abs(offset) / 0.68f).coerceIn(0f, 1f)
+                    val centerFactor = (1f - abs(offset) / 0.72f).coerceIn(0f, 1f)
                     if (centerFactor > 0.02f) {
                         val frame = currentFrame(offset)
-                        val effectiveAlpha = (centerFactor * 0.94f * frame.rimGlowMultiplier).coerceIn(0f, 1f)
+                        val haloMult = frame.haloBloomMultiplier
+                        val effectiveAlpha = (centerFactor * 0.94f * haloMult).coerceIn(0f, 1f)
                         if (effectiveAlpha > 0.01f) {
                             drawCircle(
                                 brush = glowBrush,
                                 alpha = effectiveAlpha,
-                                radius = haloRadius * (0.94f + 0.12f * frame.rimGlowMultiplier.coerceAtMost(1.5f)),
+                                radius = haloRadius * (0.86f + 0.22f * haloMult.coerceAtMost(1.5f)),
                                 center = haloCenter
                             )
                         }
@@ -2010,14 +2641,17 @@ private fun Console3DSlabCard(
             },
         contentAlignment = Alignment.Center
     ) {
-        // 3D Center-Pivoted Configurable Box-Slab Layer (`cameraDistance = 18f * density`)
+        // 3D Center-Pivoted CoverFlow Box-Slab Layer with tunable perspective camera lens
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
                     val offset = currentOffset()
                     val frame = currentFrame(offset)
-                    cameraDistance = VerticalCarouselMath.composeCameraDistance(density)
+                    cameraDistance = CarouselDynamicMath.composeCameraDistance(
+                        density = density,
+                        cameraPerspectivePercent = carouselConfig.cameraPerspectivePercent
+                    )
                     transformOrigin = TransformOrigin.Center
                     rotationX = frame.rotationXDegrees
                     rotationY = frame.rotationYDegrees
@@ -2091,20 +2725,26 @@ private fun Console3DSlabCard(
                             cornerRadius = CornerRadius(cr + 4.dp.toPx(), cr + 4.dp.toPx())
                         )
 
-                        // Subtle glossy floor reflection band beneath the hero card in Horizontal mode (or soft ambient bounce in Vertical)
-                        if (centerBlend > 0.05f && isHorizontal) {
-                            val reflHeight = (cardHeightPx * 0.24f * shadowMult.coerceAtMost(1.35f)).coerceAtLeast(4f)
-                            val reflTop = faceTop + cardHeightPx + restingBottomLipPx + 3.dp.toPx()
+                        // CoverFlow glossy mirror floor reflection band beneath the card (scales cleanly with reflectionShadowPercent)
+                        if (centerBlend > 0.04f || (isHorizontal && absOffset < 2.2f)) {
+                            val reflVisibility = if (isHorizontal) {
+                                (1f - absOffset / 2.2f).coerceIn(0f, 1f)
+                            } else {
+                                centerBlend
+                            }
+                            val reflHeight = (cardHeightPx * (if (isHorizontal) 0.34f else 0.16f) * shadowMult.coerceAtMost(1.5f))
+                                .coerceAtLeast(3f)
+                            val reflTop = faceTop + cardHeightPx + restingBottomLipPx + 2.5.dp.toPx()
                             drawRoundRect(
                                 brush = Brush.verticalGradient(
-                                    0.0f to accent.copy(alpha = (0.24f * centerBlend * shadowMult).coerceIn(0f, 0.42f)),
-                                    0.55f to displaySecondaryAccent.copy(alpha = (0.10f * centerBlend * shadowMult).coerceIn(0f, 0.20f)),
+                                    0.0f to displayAccent.copy(alpha = (0.32f * reflVisibility * shadowMult).coerceIn(0f, 0.52f)),
+                                    0.45f to displaySecondaryAccent.copy(alpha = (0.14f * reflVisibility * shadowMult).coerceIn(0f, 0.26f)),
                                     1.0f to Color.Transparent,
                                     startY = reflTop,
                                     endY = reflTop + reflHeight
                                 ),
-                                topLeft = Offset(faceLeft + 4.dp.toPx(), reflTop),
-                                size = Size((cardWidthPx - 8.dp.toPx()).coerceAtLeast(2f), reflHeight),
+                                topLeft = Offset(faceLeft + 3.dp.toPx(), reflTop),
+                                size = Size((cardWidthPx - 6.dp.toPx()).coerceAtLeast(2f), reflHeight),
                                 cornerRadius = CornerRadius(cr * 0.8f, cr * 0.8f)
                             )
                         }
@@ -2293,10 +2933,10 @@ private fun Console3DSlabCard(
                             }
                         }
 
-                        val dim = VerticalCarouselMath.shadeScrimAlpha(offset)
+                        val dim = frame.unfocusedDimAlpha
                         if (dim > 0.005f) {
                             drawRoundRect(
-                                color = Color.Black.copy(alpha = (dim * 0.86f).coerceAtMost(0.52f)),
+                                color = Color.Black.copy(alpha = (dim * 0.88f).coerceAtMost(0.75f)),
                                 topLeft = slabTopLeft,
                                 size = slabSize,
                                 cornerRadius = cornerRad
@@ -2339,16 +2979,44 @@ private fun Console3DSlabCard(
                     )
                     .testTag("vertical_carousel_card_${content.id}")
                     .drawWithCache {
-                        val diagonalJewel = Brush.linearGradient(
-                            0.0f to jewelTopLeft,
-                            0.52f to jewelCenterCore,
-                            1.0f to jewelBottomRight,
-                            start = Offset.Zero,
-                            end = Offset(size.width, size.height)
-                        )
+                        val cardFinishBrush = when (carouselConfig.cardFinish) {
+                            CarouselCardFinish.JEWEL -> Brush.linearGradient(
+                                0.0f to jewelTopLeft,
+                                0.52f to jewelCenterCore,
+                                1.0f to jewelBottomRight,
+                                start = Offset.Zero,
+                                end = Offset(size.width, size.height)
+                            )
+                            CarouselCardFinish.OBSIDIAN_DARK -> Brush.linearGradient(
+                                0.0f to Color(
+                                    red = (0.10f + displayAccent.red * 0.08f).coerceIn(0f, 1f),
+                                    green = (0.12f + displayAccent.green * 0.08f).coerceIn(0f, 1f),
+                                    blue = (0.16f + displayAccent.blue * 0.09f).coerceIn(0f, 1f),
+                                    alpha = 1f
+                                ),
+                                0.48f to Color(0xFF0E1119),
+                                1.0f to Color(0xFF06080D),
+                                start = Offset.Zero,
+                                end = Offset(size.width, size.height)
+                            )
+                            CarouselCardFinish.FROSTED_GLASS -> Brush.linearGradient(
+                                0.0f to Color(
+                                    red = (0.20f + displayAccent.red * 0.24f).coerceIn(0f, 1f),
+                                    green = (0.24f + displayAccent.green * 0.24f).coerceIn(0f, 1f),
+                                    blue = (0.32f + displayAccent.blue * 0.24f).coerceIn(0f, 1f),
+                                    alpha = 0.76f
+                                ),
+                                0.50f to Color(0xAA161E2C),
+                                1.0f to Color(0xC00B101A),
+                                start = Offset.Zero,
+                                end = Offset(size.width, size.height)
+                            )
+                        }
                         val glassCatchlight = Brush.radialGradient(
-                            0.0f to Color.White.copy(alpha = 0.21f),
-                            0.46f to Color.White.copy(alpha = 0.05f),
+                            0.0f to Color.White.copy(
+                                alpha = if (carouselConfig.cardFinish == CarouselCardFinish.FROSTED_GLASS) 0.32f else 0.21f
+                            ),
+                            0.46f to Color.White.copy(alpha = 0.06f),
                             1.0f to Color.Transparent,
                             center = Offset(size.width * 0.18f, size.height * 0.14f),
                             radius = (maxOf(size.width, size.height) * 0.74f).coerceAtLeast(1f)
@@ -2361,8 +3029,8 @@ private fun Console3DSlabCard(
                             radius = (minOf(size.width, size.height) * 0.58f).coerceAtLeast(1f)
                         )
                         onDrawBehind {
-                            drawRect(brush = diagonalJewel)
-                            if (carouselConfig.activeSpecularSheen) {
+                            drawRect(brush = cardFinishBrush)
+                            if (carouselConfig.activeSpecularSheen || carouselConfig.cardFinish == CarouselCardFinish.FROSTED_GLASS) {
                                 drawRect(brush = glassCatchlight)
                             }
                             drawRect(brush = iconGroundingShadow)
@@ -2376,7 +3044,48 @@ private fun Console3DSlabCard(
                         val frame = currentFrame(offset)
                         val cr = outerCornerDp.toPx()
 
-                        val shadeAlpha = VerticalCarouselMath.shadeScrimAlpha(offset)
+                        // Directional receding-edge 3D lighting gradient (darkens the angled-away side for crisp CoverFlow depth)
+                        if (frame.recedingShadeAlpha > 0.01f) {
+                            val shadeColor = Color.Black.copy(alpha = frame.recedingShadeAlpha)
+                            val highlightColor = Color.White.copy(alpha = frame.recedingShadeAlpha * 0.22f)
+                            val depthBrush = if (isHorizontal) {
+                                if (frame.rotationYDegrees > 0f) {
+                                    Brush.horizontalGradient(
+                                        0.0f to highlightColor,
+                                        0.42f to Color.Transparent,
+                                        1.0f to shadeColor
+                                    )
+                                } else {
+                                    Brush.horizontalGradient(
+                                        0.0f to shadeColor,
+                                        0.58f to Color.Transparent,
+                                        1.0f to highlightColor
+                                    )
+                                }
+                            } else {
+                                if (frame.rotationXDegrees > 0f) {
+                                    Brush.verticalGradient(
+                                        0.0f to shadeColor,
+                                        0.58f to Color.Transparent,
+                                        1.0f to highlightColor
+                                    )
+                                } else {
+                                    Brush.verticalGradient(
+                                        0.0f to highlightColor,
+                                        0.42f to Color.Transparent,
+                                        1.0f to shadeColor
+                                    )
+                                }
+                            }
+                            drawRect(
+                                brush = depthBrush,
+                                topLeft = Offset(-2f, -2f),
+                                size = Size(size.width + 4f, size.height + 4f)
+                            )
+                        }
+
+                        // Tunable unfocused card dimming scrim
+                        val shadeAlpha = frame.unfocusedDimAlpha
                         if (shadeAlpha > 0.005f) {
                             drawRect(
                                 color = Color.Black.copy(alpha = shadeAlpha),
@@ -2385,24 +3094,27 @@ private fun Console3DSlabCard(
                             )
                         }
 
-                        // Machined 3D chiseled face bevel
-                        val bevelInset = 1.6.dp.toPx()
-                        val innerCr = (cr - bevelInset).coerceAtLeast(0f)
-                        drawRoundRect(
-                            brush = faceMachinedBevelBrush,
-                            cornerRadius = CornerRadius(cr),
-                            style = Stroke(width = 2.1.dp.toPx())
-                        )
-                        drawRoundRect(
-                            color = Color.White.copy(alpha = (0.22f - absOffset * 0.025f).coerceIn(0.08f, 0.22f)),
-                            topLeft = Offset(bevelInset, bevelInset),
-                            size = Size(
-                                width = (size.width - bevelInset * 2f).coerceAtLeast(1f),
-                                height = (size.height - bevelInset * 2f).coerceAtLeast(1f)
-                            ),
-                            cornerRadius = CornerRadius(innerCr),
-                            style = Stroke(width = 0.85.dp.toPx())
-                        )
+                        // Configurable Card Frame Border (Neon / Glass / Chrome / None) & Thickness
+                        val borderThickDp = carouselConfig.cardBorderThicknessDp
+                        if (carouselConfig.cardBorderStyle != CarouselBorderStyle.NONE) {
+                            val bevelInset = (borderThickDp * 0.8f).dp.toPx()
+                            val innerCr = (cr - bevelInset).coerceAtLeast(0f)
+                            drawRoundRect(
+                                brush = faceMachinedBevelBrush,
+                                cornerRadius = CornerRadius(cr),
+                                style = Stroke(width = borderThickDp.dp.toPx())
+                            )
+                            drawRoundRect(
+                                color = Color.White.copy(alpha = (0.24f - absOffset * 0.025f).coerceIn(0.08f, 0.24f)),
+                                topLeft = Offset(bevelInset, bevelInset),
+                                size = Size(
+                                    width = (size.width - bevelInset * 2f).coerceAtLeast(1f),
+                                    height = (size.height - bevelInset * 2f).coerceAtLeast(1f)
+                                ),
+                                cornerRadius = CornerRadius(innerCr),
+                                style = Stroke(width = 0.85.dp.toPx())
+                            )
+                        }
 
                         // Inner-hinge specular crease highlight along the leading 3D edge
                         val specAlpha = if (carouselConfig.activeSpecularSheen) {
@@ -2441,20 +3153,57 @@ private fun Console3DSlabCard(
                             }
                         }
 
-                        // Crisp lit neon rim on the popped-out center hero (scaled by heroRimGlowPercent, NEON_PULSE & MAGNETIC_POP)
+                        // Crisp lit neon / glass / chrome hero rim + optional animated twin comet border light sweep
                         if (centerFactor > 0.02f) {
                             val rimMult = frame.rimGlowMultiplier
-                            if (rimMult > 0.02f) {
+                            if (rimMult > 0.02f && carouselConfig.cardBorderStyle != CarouselBorderStyle.NONE) {
                                 drawRoundRect(
                                     color = accent.copy(alpha = (centerFactor * 0.34f * rimMult).coerceIn(0f, 0.85f)),
                                     cornerRadius = CornerRadius(cr),
-                                    style = Stroke(width = (4.5f * (0.75f + 0.25f * rimMult)).dp.toPx())
+                                    style = Stroke(width = (borderThickDp * 2.15f * (0.75f + 0.25f * rimMult)).dp.toPx())
                                 )
                                 drawRoundRect(
                                     brush = activeBorderBrush,
                                     alpha = (centerFactor * 0.96f * rimMult.coerceAtMost(1.25f)).coerceIn(0f, 1f),
                                     cornerRadius = CornerRadius(cr),
-                                    style = Stroke(width = 2.0.dp.toPx())
+                                    style = Stroke(width = borderThickDp.dp.toPx())
+                                )
+                            }
+                            if (!reduceMotion && carouselConfig.heroBorderLightSweep && centerFactor > 0.20f) {
+                                val phaseRad = currentBorderSweepPhase()
+                                val halfW = size.width * 0.5f
+                                val halfH = size.height * 0.5f
+                                val cometRadius = (maxOf(size.width, size.height) * 0.56f).coerceAtLeast(1f)
+                                val sweepStrokePx = (borderThickDp + 1.5f).coerceIn(2.0f, 5.5f).dp.toPx()
+                                val c1 = Offset(
+                                    x = halfW + cos(phaseRad) * halfW,
+                                    y = halfH + sin(phaseRad) * halfH
+                                )
+                                val c2 = Offset(
+                                    x = halfW - cos(phaseRad) * halfW,
+                                    y = halfH - sin(phaseRad) * halfH
+                                )
+                                drawRoundRect(
+                                    brush = Brush.radialGradient(
+                                        0.0f to Color.White.copy(alpha = 0.98f * centerFactor),
+                                        0.38f to accent.copy(alpha = 0.85f * centerFactor),
+                                        1.0f to Color.Transparent,
+                                        center = c1,
+                                        radius = cometRadius
+                                    ),
+                                    cornerRadius = CornerRadius(cr),
+                                    style = Stroke(width = sweepStrokePx)
+                                )
+                                drawRoundRect(
+                                    brush = Brush.radialGradient(
+                                        0.0f to Color.White.copy(alpha = 0.82f * centerFactor),
+                                        0.38f to secondaryAccent.copy(alpha = 0.72f * centerFactor),
+                                        1.0f to Color.Transparent,
+                                        center = c2,
+                                        radius = cometRadius * 0.85f
+                                    ),
+                                    cornerRadius = CornerRadius(cr),
+                                    style = Stroke(width = sweepStrokePx * 0.85f)
                                 )
                             }
                             if (frame.magneticFlashAlpha > 0.04f) {
@@ -2467,9 +3216,16 @@ private fun Console3DSlabCard(
                     },
                 contentAlignment = Alignment.Center
             ) {
+                val artScale = (carouselConfig.artworkScalePercent / 100f).coerceIn(0.65f, 1.30f)
+                val blurModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && quantizedBlurDp > 0.25f) {
+                    Modifier.blur(quantizedBlurDp.dp)
+                } else {
+                    Modifier
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .then(blurModifier)
                         .graphicsLayer {
                             val offset = currentOffset()
                             val frame = currentFrame(offset)
@@ -2485,6 +3241,11 @@ private fun Console3DSlabCard(
                                 translationX = 0f
                                 translationY = shift
                             }
+                            scaleX = artScale
+                            scaleY = artScale
+                            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && quantizedBlurDp > 0.25f) {
+                                alpha = (1f - quantizedBlurDp * 0.07f).coerceIn(0.68f, 1f)
+                            }
                         },
                     contentAlignment = Alignment.Center
                 ) {
@@ -2493,7 +3254,7 @@ private fun Console3DSlabCard(
                             AsyncImage(
                                 model = photoRequest,
                                 contentDescription = content.title,
-                                contentScale = ContentScale.Crop,
+                                contentScale = if (content.fitCoverToFrame) ContentScale.Crop else ContentScale.Fit,
                                 colorFilter = activeSaturationFilter,
                                 modifier = Modifier.fillMaxSize()
                             )
@@ -2527,6 +3288,38 @@ private fun Console3DSlabCard(
                                 modifier = Modifier.size(width = cardWidth * 0.54f, height = cardHeight * 0.54f)
                             )
                         }
+                    }
+                }
+
+                // Optional focused Hero Game Count / Custom Badge overlay
+                val badgeLabel = content.customBadgeText ?: if (content.gameCount >= 0) {
+                    if (content.gameCount == 1) "1 Game" else "${content.gameCount} Games"
+                } else null
+                if (carouselConfig.showHeroGameCount && !badgeLabel.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = Color(0xCC090E18),
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(8.dp)
+                            .graphicsLayer {
+                                alpha = (1f - abs(currentOffset()) / 0.48f).coerceIn(0f, 1f)
+                            }
+                            .border(
+                                width = 1.dp,
+                                color = accent.copy(alpha = 0.65f),
+                                shape = RoundedCornerShape(999.dp)
+                            )
+                            .testTag("carousel_card_game_count_${content.id}")
+                    ) {
+                        Text(
+                            text = badgeLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
                     }
                 }
             }

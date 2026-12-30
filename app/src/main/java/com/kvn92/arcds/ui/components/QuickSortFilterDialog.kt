@@ -26,6 +26,8 @@ import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.ViewModule
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -42,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kvn92.arcds.data.model.ConsoleThemePack
+import com.kvn92.arcds.data.model.QuickFolderViewPreset
 import com.kvn92.arcds.ui.theme.CollectorDisplayFontFamily
 import com.kvn92.arcds.ui.theme.LauncherColors
 import com.kvn92.arcds.ui.theme.LocalConsoleTheme
@@ -66,6 +69,10 @@ fun QuickSortFilterDialog(
     onOpenSearch: () -> Unit,
     onResetDefault: () -> Unit,
     onDismiss: () -> Unit,
+    viewModePresets: List<QuickFolderViewPreset> = emptyList(),
+    activeViewModePreset: QuickFolderViewPreset? = null,
+    onSelectViewModePreset: ((QuickFolderViewPreset) -> Unit)? = null,
+    onCustomizeThisScreen: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onDismiss)
@@ -175,6 +182,35 @@ fun QuickSortFilterDialog(
                 tagPrefix = "quick_filter_option"
             )
 
+            // Optional Quick View Mode switcher (Split List / Split Grid / Full Grid / Full List / Cover Strip / 3D Carousel)
+            if (viewModePresets.isNotEmpty() && onSelectViewModePreset != null) {
+                SortFilterPillGroup(
+                    icon = Icons.Rounded.ViewModule,
+                    label = "View Mode",
+                    options = viewModePresets.map { it.label },
+                    selectedIndex = activeViewModePreset?.let { viewModePresets.indexOf(it) } ?: -1,
+                    focused = false,
+                    accent = accent,
+                    onSelect = { idx ->
+                        viewModePresets.getOrNull(idx)?.let(onSelectViewModePreset)
+                    },
+                    tagPrefix = "quick_view_mode_option"
+                )
+            }
+
+            // Optional direct shortcut to the Games Screen Studio
+            if (onCustomizeThisScreen != null) {
+                QuickSortActionRow(
+                    icon = Icons.Rounded.Tune,
+                    title = "Customize This Screen",
+                    trailingGlyph = null,
+                    focused = false,
+                    accent = accent,
+                    onClick = onCustomizeThisScreen,
+                    testTag = "quick_sort_customize_button"
+                )
+            }
+
             // Row 2: Quick Jump to Unified Search
             QuickSortActionRow(
                 icon = Icons.Rounded.Search,
@@ -269,7 +305,7 @@ private fun SortFilterPillGroup(
                 val pillShape = RoundedCornerShape(10.dp)
                 Box(
                     modifier = Modifier
-                        .heightIn(min = 36.dp)
+                        .heightIn(min = 48.dp)
                         .clip(pillShape)
                         .background(
                             if (isSelected) accent.copy(alpha = 0.30f) else Color.White.copy(alpha = 0.06f)

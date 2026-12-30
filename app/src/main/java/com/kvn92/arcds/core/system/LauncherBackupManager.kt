@@ -33,6 +33,8 @@ import com.kvn92.arcds.data.model.RomDownloadTarget
 import com.kvn92.arcds.data.model.RommAuthMode
 import com.kvn92.arcds.data.model.ScreenModePreference
 import com.kvn92.arcds.data.model.CarouselCustomizationConfig
+import com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig
+import com.kvn92.arcds.data.model.LibraryScreenScope
 import com.kvn92.arcds.data.model.UiSoundPack
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -76,7 +78,21 @@ data class BackupPreferencesSnapshot(
     val showLibraryRecentFolder: Boolean = true,
     val showLibraryFavouritesFolder: Boolean = true,
     val singleScreenCarouselConfigJson: String? = null,
-    val dualScreenCarouselConfigJson: String? = null
+    val dualScreenCarouselConfigJson: String? = null,
+    val customCarouselSlot1Json: String? = null,
+    val customCarouselSlot2Json: String? = null,
+    val customCarouselSlot3Json: String? = null,
+    val singleScreenConsoleConfigJson: String? = null,
+    val dualScreenConsoleConfigJson: String? = null,
+    val singleScreenGamesConfigJson: String? = null,
+    val dualScreenGamesConfigJson: String? = null,
+    val gamesPerConsoleOverridesJson: String? = null,
+    val customConsoleSlot1Json: String? = null,
+    val customConsoleSlot2Json: String? = null,
+    val customConsoleSlot3Json: String? = null,
+    val customGamesSlot1Json: String? = null,
+    val customGamesSlot2Json: String? = null,
+    val customGamesSlot3Json: String? = null
 )
 
 data class BackupGameMetadata(
@@ -210,7 +226,21 @@ object LauncherBackupCodec {
                 "showLibraryRecentFolder" to payload.preferences.showLibraryRecentFolder,
                 "showLibraryFavouritesFolder" to payload.preferences.showLibraryFavouritesFolder,
                 "singleScreenCarouselConfigJson" to payload.preferences.singleScreenCarouselConfigJson,
-                "dualScreenCarouselConfigJson" to payload.preferences.dualScreenCarouselConfigJson
+                "dualScreenCarouselConfigJson" to payload.preferences.dualScreenCarouselConfigJson,
+                "customCarouselSlot1Json" to payload.preferences.customCarouselSlot1Json,
+                "customCarouselSlot2Json" to payload.preferences.customCarouselSlot2Json,
+                "customCarouselSlot3Json" to payload.preferences.customCarouselSlot3Json,
+                "singleScreenConsoleConfigJson" to payload.preferences.singleScreenConsoleConfigJson,
+                "dualScreenConsoleConfigJson" to payload.preferences.dualScreenConsoleConfigJson,
+                "singleScreenGamesConfigJson" to payload.preferences.singleScreenGamesConfigJson,
+                "dualScreenGamesConfigJson" to payload.preferences.dualScreenGamesConfigJson,
+                "gamesPerConsoleOverridesJson" to payload.preferences.gamesPerConsoleOverridesJson,
+                "customConsoleSlot1Json" to payload.preferences.customConsoleSlot1Json,
+                "customConsoleSlot2Json" to payload.preferences.customConsoleSlot2Json,
+                "customConsoleSlot3Json" to payload.preferences.customConsoleSlot3Json,
+                "customGamesSlot1Json" to payload.preferences.customGamesSlot1Json,
+                "customGamesSlot2Json" to payload.preferences.customGamesSlot2Json,
+                "customGamesSlot3Json" to payload.preferences.customGamesSlot3Json
             ),
             "emulatorDefaults" to payload.emulatorDefaults,
             "games" to payload.games.map { game ->
@@ -335,7 +365,21 @@ object LauncherBackupCodec {
             showLibraryRecentFolder = prefsObj.boolVal("showLibraryRecentFolder") ?: true,
             showLibraryFavouritesFolder = prefsObj.boolVal("showLibraryFavouritesFolder") ?: true,
             singleScreenCarouselConfigJson = prefsObj.str("singleScreenCarouselConfigJson"),
-            dualScreenCarouselConfigJson = prefsObj.str("dualScreenCarouselConfigJson")
+            dualScreenCarouselConfigJson = prefsObj.str("dualScreenCarouselConfigJson"),
+            customCarouselSlot1Json = prefsObj.str("customCarouselSlot1Json"),
+            customCarouselSlot2Json = prefsObj.str("customCarouselSlot2Json"),
+            customCarouselSlot3Json = prefsObj.str("customCarouselSlot3Json"),
+            singleScreenConsoleConfigJson = prefsObj.str("singleScreenConsoleConfigJson"),
+            dualScreenConsoleConfigJson = prefsObj.str("dualScreenConsoleConfigJson"),
+            singleScreenGamesConfigJson = prefsObj.str("singleScreenGamesConfigJson"),
+            dualScreenGamesConfigJson = prefsObj.str("dualScreenGamesConfigJson"),
+            gamesPerConsoleOverridesJson = prefsObj.str("gamesPerConsoleOverridesJson"),
+            customConsoleSlot1Json = prefsObj.str("customConsoleSlot1Json"),
+            customConsoleSlot2Json = prefsObj.str("customConsoleSlot2Json"),
+            customConsoleSlot3Json = prefsObj.str("customConsoleSlot3Json"),
+            customGamesSlot1Json = prefsObj.str("customGamesSlot1Json"),
+            customGamesSlot2Json = prefsObj.str("customGamesSlot2Json"),
+            customGamesSlot3Json = prefsObj.str("customGamesSlot3Json")
         )
 
         val emulatorDefaults = root.obj("emulatorDefaults")
@@ -528,6 +572,68 @@ class LauncherBackupManager(
                     ?.let { CarouselCustomizationConfig.fromJson(it) }
                     ?: existingPrefs.dualScreenCarouselConfig
                 preferencesDataSource.setCarouselConfigs(restoredSingleCarousel, restoredDualCarousel)
+                val restoredSingleConsole = payload.preferences.singleScreenConsoleConfigJson
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { LibraryScreenCustomizationConfig.fromJson(it, LibraryScreenCustomizationConfig.DefaultConsoleSingleScreen) }
+                    ?: existingPrefs.singleScreenConsoleConfig.copy(carouselConfig = restoredSingleCarousel)
+                val restoredDualConsole = payload.preferences.dualScreenConsoleConfigJson
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { LibraryScreenCustomizationConfig.fromJson(it, LibraryScreenCustomizationConfig.DefaultConsoleDualScreen) }
+                    ?: existingPrefs.dualScreenConsoleConfig.copy(carouselConfig = restoredDualCarousel)
+                preferencesDataSource.setConsoleScreenConfigs(restoredSingleConsole, restoredDualConsole)
+                val restoredSingleGames = payload.preferences.singleScreenGamesConfigJson
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { LibraryScreenCustomizationConfig.fromJson(it, LibraryScreenCustomizationConfig.DefaultGamesSingleScreen) }
+                    ?: existingPrefs.singleScreenGamesConfig
+                val restoredDualGames = payload.preferences.dualScreenGamesConfigJson
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { LibraryScreenCustomizationConfig.fromJson(it, LibraryScreenCustomizationConfig.DefaultGamesDualScreen) }
+                    ?: existingPrefs.dualScreenGamesConfig
+                preferencesDataSource.setGamesScreenConfigs(restoredSingleGames, restoredDualGames)
+                payload.preferences.gamesPerConsoleOverridesJson?.let { raw ->
+                    val decoded = LibraryScreenCustomizationConfig.decodeOverrideMap(
+                        raw,
+                        LibraryScreenCustomizationConfig.DefaultGamesSingleScreen
+                    )
+                    preferencesDataSource.setGamesPerConsoleOverrides(decoded)
+                }
+                val restoredSlot1 = payload.preferences.customCarouselSlot1Json
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { CarouselCustomizationConfig.fromJson(it) }
+                    ?: existingPrefs.customCarouselSlot1
+                val restoredSlot2 = payload.preferences.customCarouselSlot2Json
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { CarouselCustomizationConfig.fromJson(it) }
+                    ?: existingPrefs.customCarouselSlot2
+                val restoredSlot3 = payload.preferences.customCarouselSlot3Json
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { CarouselCustomizationConfig.fromJson(it) }
+                    ?: existingPrefs.customCarouselSlot3
+                preferencesDataSource.setCustomCarouselPresetSlots(restoredSlot1, restoredSlot2, restoredSlot3)
+                preferencesDataSource.setCustomScreenPresetSlots(
+                    scope = LibraryScreenScope.CONSOLE_SCREEN,
+                    slot1 = payload.preferences.customConsoleSlot1Json?.takeIf { it.isNotBlank() }
+                        ?.let { LibraryScreenCustomizationConfig.fromJson(it, LibraryScreenCustomizationConfig.DefaultConsoleSingleScreen) }
+                        ?: existingPrefs.customConsoleSlot1,
+                    slot2 = payload.preferences.customConsoleSlot2Json?.takeIf { it.isNotBlank() }
+                        ?.let { LibraryScreenCustomizationConfig.fromJson(it, LibraryScreenCustomizationConfig.DefaultConsoleSingleScreen) }
+                        ?: existingPrefs.customConsoleSlot2,
+                    slot3 = payload.preferences.customConsoleSlot3Json?.takeIf { it.isNotBlank() }
+                        ?.let { LibraryScreenCustomizationConfig.fromJson(it, LibraryScreenCustomizationConfig.DefaultConsoleSingleScreen) }
+                        ?: existingPrefs.customConsoleSlot3
+                )
+                preferencesDataSource.setCustomScreenPresetSlots(
+                    scope = LibraryScreenScope.GAMES_SCREEN,
+                    slot1 = payload.preferences.customGamesSlot1Json?.takeIf { it.isNotBlank() }
+                        ?.let { LibraryScreenCustomizationConfig.fromJson(it, LibraryScreenCustomizationConfig.DefaultGamesSingleScreen) }
+                        ?: existingPrefs.customGamesSlot1,
+                    slot2 = payload.preferences.customGamesSlot2Json?.takeIf { it.isNotBlank() }
+                        ?.let { LibraryScreenCustomizationConfig.fromJson(it, LibraryScreenCustomizationConfig.DefaultGamesSingleScreen) }
+                        ?: existingPrefs.customGamesSlot2,
+                    slot3 = payload.preferences.customGamesSlot3Json?.takeIf { it.isNotBlank() }
+                        ?.let { LibraryScreenCustomizationConfig.fromJson(it, LibraryScreenCustomizationConfig.DefaultGamesSingleScreen) }
+                        ?: existingPrefs.customGamesSlot3
+                )
                 preferencesDataSource.setUiSoundPack(restoredSound)
                 preferencesDataSource.setUiSfxVolume(payload.preferences.uiSfxVolume)
                 preferencesDataSource.setAmbientBgmEnabled(payload.preferences.ambientBgmEnabled)
@@ -791,7 +897,21 @@ class LauncherBackupManager(
                 showLibraryRecentFolder = prefs.showLibraryRecentFolder,
                 showLibraryFavouritesFolder = prefs.showLibraryFavouritesFolder,
                 singleScreenCarouselConfigJson = prefs.singleScreenCarouselConfig.toJson(),
-                dualScreenCarouselConfigJson = prefs.dualScreenCarouselConfig.toJson()
+                dualScreenCarouselConfigJson = prefs.dualScreenCarouselConfig.toJson(),
+                customCarouselSlot1Json = prefs.customCarouselSlot1?.toJson(),
+                customCarouselSlot2Json = prefs.customCarouselSlot2?.toJson(),
+                customCarouselSlot3Json = prefs.customCarouselSlot3?.toJson(),
+                singleScreenConsoleConfigJson = prefs.singleScreenConsoleConfig.toJson(),
+                dualScreenConsoleConfigJson = prefs.dualScreenConsoleConfig.toJson(),
+                singleScreenGamesConfigJson = prefs.singleScreenGamesConfig.toJson(),
+                dualScreenGamesConfigJson = prefs.dualScreenGamesConfig.toJson(),
+                gamesPerConsoleOverridesJson = LibraryScreenCustomizationConfig.encodeOverrideMap(prefs.gamesPerConsoleOverrides),
+                customConsoleSlot1Json = prefs.customConsoleSlot1?.toJson(),
+                customConsoleSlot2Json = prefs.customConsoleSlot2?.toJson(),
+                customConsoleSlot3Json = prefs.customConsoleSlot3?.toJson(),
+                customGamesSlot1Json = prefs.customGamesSlot1?.toJson(),
+                customGamesSlot2Json = prefs.customGamesSlot2?.toJson(),
+                customGamesSlot3Json = prefs.customGamesSlot3?.toJson()
             ),
             emulatorDefaults = emulatorDefaults,
             games = games.map { game ->

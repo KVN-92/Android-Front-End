@@ -90,7 +90,9 @@ import com.kvn92.arcds.data.model.CompanionGameDimMode
 import com.kvn92.arcds.data.model.ConsoleThemePack
 import com.kvn92.arcds.data.model.DeveloperLogEntry
 import com.kvn92.arcds.data.model.DeveloperLogSeverity
+import com.kvn92.arcds.data.model.GameItem
 import com.kvn92.arcds.data.model.LibraryDeckItem
+import com.kvn92.arcds.data.model.LibraryScreenScope
 import com.kvn92.arcds.data.model.PerformanceHealthStatus
 import com.kvn92.arcds.data.model.RomDownloadTarget
 import com.kvn92.arcds.data.model.ScrapeQueueMode
@@ -109,9 +111,11 @@ import com.kvn92.arcds.ui.components.ArtworkCreditsDialog
 import com.kvn92.arcds.ui.components.DeveloperLogsDialog
 import com.kvn92.arcds.ui.components.FocusFrame
 import com.kvn92.arcds.ui.components.KeepListItemVisible
+import com.kvn92.arcds.ui.components.LibraryCustomizationHubWindow
 import com.kvn92.arcds.ui.components.ScraperQueueModal
 import com.kvn92.arcds.ui.components.SlidingCenterRailRowLayout
 import com.kvn92.arcds.ui.components.StylizedPageTitle
+import com.kvn92.arcds.ui.components.UnifiedScreenStudioWindow
 import com.kvn92.arcds.ui.components.XboxCurvedBladeShape
 import com.kvn92.arcds.ui.components.consoleClickable
 import com.kvn92.arcds.ui.components.drawRightCurvedHighlight
@@ -128,11 +132,13 @@ import com.kvn92.arcds.viewmodel.CarouselStudioRow
 import com.kvn92.arcds.viewmodel.ConsoleEmulatorAssignment
 import com.kvn92.arcds.viewmodel.EmulatorFilterTab
 import com.kvn92.arcds.viewmodel.EmulatorOptionUi
+import com.kvn92.arcds.viewmodel.ScreenStudioRow
 import com.kvn92.arcds.viewmodel.SettingsCategory
 import com.kvn92.arcds.viewmodel.SettingsRow
 import com.kvn92.arcds.viewmodel.SettingsSubSection
 import com.kvn92.arcds.viewmodel.SettingsSubSectionId
 import com.kvn92.arcds.viewmodel.SettingsUiState
+import com.kvn92.arcds.viewmodel.StudioTab
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 
@@ -171,6 +177,46 @@ data class CarouselCustomizerActions(
     val onRequestClose: () -> Unit = {},
     val onDismissDiscardDialog: () -> Unit = {},
     val onDiscardAndClose: () -> Unit = {}
+)
+
+@androidx.compose.runtime.Immutable
+data class LibraryCustomizationActions(
+    // Hub callbacks
+    val onCloseHub: () -> Unit = {},
+    val onFocusHubRow: (Int) -> Unit = {},
+    val onToggleHubProfile: (Boolean) -> Unit = {},
+    val onOpenScreenStudio: (LibraryScreenScope) -> Unit = {},
+    val onCycleHubBundle: (Int) -> Unit = {},
+    val onApplyHubBundle: () -> Unit = {},
+    val onToggleHubDemoDeck: () -> Unit = {},
+    val onStepHubPreview: (Int) -> Unit = {},
+    val onRequestResetAll: () -> Unit = {},
+    val onConfirmResetAll: () -> Unit = {},
+    val onDismissResetAll: () -> Unit = {},
+    // Unified 7-tab Studio callbacks
+    val onSelectStudioTab: (StudioTab) -> Unit = {},
+    val onFocusStudioRow: (Int) -> Unit = {},
+    val onAdjustStudioRow: (ScreenStudioRow, Int) -> Unit = { _, _ -> },
+    val onResetStudioRow: (ScreenStudioRow) -> Unit = {},
+    val onResetStudioDefaults: () -> Unit = {},
+    val onLoadStudioSlot: (Int) -> Unit = {},
+    val onSaveStudioSlot: (Int) -> Unit = {},
+    val onClearStudioSlot: (Int) -> Unit = {},
+    val onCopyStudioToOtherProfile: () -> Unit = {},
+    val onCopyStudioFromOtherScreen: () -> Unit = {},
+    val onClearStudioConsoleOverride: () -> Unit = {},
+    val onOpenStudioShareCode: () -> Unit = {},
+    val onDismissStudioShareCode: () -> Unit = {},
+    val onImportStudioShareCode: (String) -> Boolean = { false },
+    val onToggleStudioDemoDeck: () -> Unit = {},
+    val onToggleStudioModifiedOnly: () -> Unit = {},
+    val onToggleStudioCompareSaved: () -> Unit = {},
+    val onToggleStudioAutoSpin: (Int) -> Unit = {},
+    val onSetStudioPreviewIndex: (Int) -> Unit = {},
+    val onSaveStudio: (Boolean) -> Unit = {},
+    val onRequestCloseStudio: () -> Unit = {},
+    val onDismissStudioDiscardConfirm: () -> Unit = {},
+    val onDiscardAndCloseStudio: () -> Unit = {}
 )
 
 @Composable
@@ -237,7 +283,9 @@ fun SettingsScreen(
     emulatorProfilesActions: EmulatorProfilesActions = EmulatorProfilesActions(),
     shizukuGuideActions: ShizukuGuideActions = ShizukuGuideActions(),
     carouselCustomizerActions: CarouselCustomizerActions = CarouselCustomizerActions(),
+    libraryCustomizationActions: LibraryCustomizationActions = LibraryCustomizationActions(),
     previewLibraryDeckItems: List<LibraryDeckItem> = emptyList(),
+    previewLibraryGames: List<GameItem> = emptyList(),
     isSingleScreenMode: Boolean = !uiState.hasDualScreen
 ) {
     val theme = LocalConsoleTheme.current
@@ -937,6 +985,70 @@ fun SettingsScreen(
                 onRequestClose = carouselCustomizerActions.onRequestClose,
                 onDismissDiscardDialog = carouselCustomizerActions.onDismissDiscardDialog,
                 onDiscardAndClose = carouselCustomizerActions.onDiscardAndClose
+            )
+        }
+
+        AnimatedVisibility(
+            visible = uiState.libraryCustomizationHub.isOpen && !uiState.unifiedScreenStudio.isOpen,
+            enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(170)),
+            exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(140))
+        ) {
+            LibraryCustomizationHubWindow(
+                hubState = uiState.libraryCustomizationHub,
+                preferences = uiState.preferences,
+                isDualScreenActive = !isSingleScreenMode,
+                reduceMotion = reduceMotion,
+                realConsoleDeck = previewLibraryDeckItems,
+                realGames = previewLibraryGames,
+                onClose = libraryCustomizationActions.onCloseHub,
+                onFocusRow = libraryCustomizationActions.onFocusHubRow,
+                onToggleProfile = libraryCustomizationActions.onToggleHubProfile,
+                onOpenConsoleStudio = { libraryCustomizationActions.onOpenScreenStudio(LibraryScreenScope.CONSOLE_SCREEN) },
+                onOpenGamesStudio = { libraryCustomizationActions.onOpenScreenStudio(LibraryScreenScope.GAMES_SCREEN) },
+                onCycleBundle = libraryCustomizationActions.onCycleHubBundle,
+                onApplyBundle = libraryCustomizationActions.onApplyHubBundle,
+                onToggleDemoDeck = libraryCustomizationActions.onToggleHubDemoDeck,
+                onStepPreview = libraryCustomizationActions.onStepHubPreview,
+                onRequestResetAll = libraryCustomizationActions.onRequestResetAll,
+                onConfirmResetAll = libraryCustomizationActions.onConfirmResetAll,
+                onDismissResetAll = libraryCustomizationActions.onDismissResetAll
+            )
+        }
+
+        AnimatedVisibility(
+            visible = uiState.unifiedScreenStudio.isOpen,
+            enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(170)),
+            exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(140))
+        ) {
+            UnifiedScreenStudioWindow(
+                studioState = uiState.unifiedScreenStudio,
+                isDualScreenActive = !isSingleScreenMode,
+                reduceMotion = reduceMotion,
+                realConsoleDeck = previewLibraryDeckItems,
+                realGames = previewLibraryGames,
+                onSelectTab = libraryCustomizationActions.onSelectStudioTab,
+                onFocusRow = libraryCustomizationActions.onFocusStudioRow,
+                onAdjustRow = libraryCustomizationActions.onAdjustStudioRow,
+                onResetRow = libraryCustomizationActions.onResetStudioRow,
+                onResetDefaults = libraryCustomizationActions.onResetStudioDefaults,
+                onLoadSlot = libraryCustomizationActions.onLoadStudioSlot,
+                onSaveSlot = libraryCustomizationActions.onSaveStudioSlot,
+                onClearSlot = libraryCustomizationActions.onClearStudioSlot,
+                onCopyToOtherProfile = libraryCustomizationActions.onCopyStudioToOtherProfile,
+                onCopyFromOtherScreen = libraryCustomizationActions.onCopyStudioFromOtherScreen,
+                onClearConsoleOverride = libraryCustomizationActions.onClearStudioConsoleOverride,
+                onOpenShareCode = libraryCustomizationActions.onOpenStudioShareCode,
+                onDismissShareCode = libraryCustomizationActions.onDismissStudioShareCode,
+                onImportShareCode = libraryCustomizationActions.onImportStudioShareCode,
+                onToggleDemoDeck = libraryCustomizationActions.onToggleStudioDemoDeck,
+                onToggleModifiedOnly = libraryCustomizationActions.onToggleStudioModifiedOnly,
+                onToggleCompareSaved = libraryCustomizationActions.onToggleStudioCompareSaved,
+                onToggleAutoSpin = libraryCustomizationActions.onToggleStudioAutoSpin,
+                onSetPreviewIndex = libraryCustomizationActions.onSetStudioPreviewIndex,
+                onSave = libraryCustomizationActions.onSaveStudio,
+                onRequestClose = libraryCustomizationActions.onRequestCloseStudio,
+                onDismissDiscardConfirm = libraryCustomizationActions.onDismissStudioDiscardConfirm,
+                onDiscardAndClose = libraryCustomizationActions.onDiscardAndCloseStudio
             )
         }
 
@@ -1753,15 +1865,13 @@ private fun describeSettingsRow(row: SettingsRow, uiState: SettingsUiState): Tri
         "${uiState.preferences.consoleLogoVariant.description}. Switches console logos live across Library, RomM Server, and Screen 2.",
         true
     )
-    SettingsRow.CUSTOMIZE_CAROUSEL -> {
-        val activeCfg = if (uiState.hasDualScreen) {
-            uiState.preferences.dualScreenCarouselConfig
-        } else {
-            uiState.preferences.singleScreenCarouselConfig
-        }
+    SettingsRow.LIBRARY_CUSTOMIZATION -> {
+        val isSingle = !uiState.hasDualScreen
+        val consoleCfg = uiState.preferences.resolveConsoleScreenConfig(isSingle)
+        val gamesCfg = uiState.preferences.resolveGamesScreenConfig(isSingle)
         Triple(
-            activeCfg.summaryLabel(),
-            "Open the live 3D Carousel Studio to tune card size, shape, 3D tilt, overlap, slab depth, lighting, 11 scroll animations, and combinable hero idle effects separately for Single-Screen and Dual-Screen.",
+            "${consoleCfg.viewEngine.label} • ${gamesCfg.viewEngine.label}",
+            "Open the unified Library Customization Hub to interchange 3D Carousel, Grid, List, and Cover Strip across Console Screen and Games Screen — with separate Single-Screen and Dual-Screen profiles, per-console overrides, Look Bundles, and live previews.",
             true
         )
     }

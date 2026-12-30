@@ -26,11 +26,14 @@ import com.kvn92.arcds.data.model.ConsoleLogoVariant
 import com.kvn92.arcds.data.model.ConsoleThemePack
 import com.kvn92.arcds.data.model.FloatingPromptMode
 import com.kvn92.arcds.data.model.LayoutDensityPreset
+import com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig
+import com.kvn92.arcds.data.model.LibraryScreenScope
 import com.kvn92.arcds.data.model.RomDownloadTarget
 import com.kvn92.arcds.data.model.RommAuthMode
 import com.kvn92.arcds.data.model.ScreenModePreference
 import com.kvn92.arcds.data.model.ShortcutSlotAction
 import com.kvn92.arcds.data.model.UiSoundPack
+import com.kvn92.arcds.data.model.UnifiedLibraryLookBundle
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
@@ -82,6 +85,20 @@ data class LauncherPreferences(
     val consoleLogoVariant: ConsoleLogoVariant = ConsoleLogoVariant.COLORED,
     val singleScreenCarouselConfig: CarouselCustomizationConfig = CarouselCustomizationConfig.Default,
     val dualScreenCarouselConfig: CarouselCustomizationConfig = CarouselCustomizationConfig.Default,
+    val customCarouselSlot1: CarouselCustomizationConfig? = null,
+    val customCarouselSlot2: CarouselCustomizationConfig? = null,
+    val customCarouselSlot3: CarouselCustomizationConfig? = null,
+    val singleScreenConsoleConfig: LibraryScreenCustomizationConfig = LibraryScreenCustomizationConfig.DefaultConsoleSingleScreen,
+    val dualScreenConsoleConfig: LibraryScreenCustomizationConfig = LibraryScreenCustomizationConfig.DefaultConsoleDualScreen,
+    val singleScreenGamesConfig: LibraryScreenCustomizationConfig = LibraryScreenCustomizationConfig.DefaultGamesSingleScreen,
+    val dualScreenGamesConfig: LibraryScreenCustomizationConfig = LibraryScreenCustomizationConfig.DefaultGamesDualScreen,
+    val gamesPerConsoleOverrides: Map<String, LibraryScreenCustomizationConfig> = emptyMap(),
+    val customConsoleSlot1: LibraryScreenCustomizationConfig? = null,
+    val customConsoleSlot2: LibraryScreenCustomizationConfig? = null,
+    val customConsoleSlot3: LibraryScreenCustomizationConfig? = null,
+    val customGamesSlot1: LibraryScreenCustomizationConfig? = null,
+    val customGamesSlot2: LibraryScreenCustomizationConfig? = null,
+    val customGamesSlot3: LibraryScreenCustomizationConfig? = null,
     val uiSoundPack: UiSoundPack = UiSoundPack.OBSIDIAN_TACTILE,
     val uiSfxEnabled: Boolean = true,
     val uiSfxVolume: Float = 0.80f,
@@ -170,6 +187,39 @@ data class LauncherPreferences(
             ?: return emptySet()
         return parsed.mapNotNull { it?.toString()?.trim()?.lowercase()?.takeIf(String::isNotBlank) }.toSet()
     }
+
+    fun customCarouselSlots(): List<CarouselCustomizationConfig?> = listOf(
+        customCarouselSlot1,
+        customCarouselSlot2,
+        customCarouselSlot3
+    )
+
+    fun customConsoleSlots(): List<LibraryScreenCustomizationConfig?> = listOf(
+        customConsoleSlot1,
+        customConsoleSlot2,
+        customConsoleSlot3
+    )
+
+    fun customGamesSlots(): List<LibraryScreenCustomizationConfig?> = listOf(
+        customGamesSlot1,
+        customGamesSlot2,
+        customGamesSlot3
+    )
+
+    fun resolveConsoleScreenConfig(isSingleScreen: Boolean): LibraryScreenCustomizationConfig =
+        (if (isSingleScreen) singleScreenConsoleConfig else dualScreenConsoleConfig).sanitized()
+
+    fun resolveGamesScreenConfig(
+        isSingleScreen: Boolean,
+        consoleId: String? = null
+    ): LibraryScreenCustomizationConfig {
+        val base = if (isSingleScreen) singleScreenGamesConfig else dualScreenGamesConfig
+        val cleanKey = consoleId?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+        val profileScopedKey = if (cleanKey != null) "${if (isSingleScreen) "single" else "dual"}:$cleanKey" else null
+        val override = (profileScopedKey?.let { gamesPerConsoleOverrides[it] }
+            ?: cleanKey?.let { gamesPerConsoleOverrides[it] })
+        return (override ?: base).sanitized()
+    }
 }
 
 class LauncherPreferencesDataSource(context: Context) {
@@ -236,6 +286,20 @@ class LauncherPreferencesDataSource(context: Context) {
         val CONSOLE_LOGO_VARIANT = stringPreferencesKey("console_logo_variant")
         val SINGLE_SCREEN_CAROUSEL_CONFIG_JSON = stringPreferencesKey("single_screen_carousel_config_json")
         val DUAL_SCREEN_CAROUSEL_CONFIG_JSON = stringPreferencesKey("dual_screen_carousel_config_json")
+        val CUSTOM_CAROUSEL_SLOT_1_JSON = stringPreferencesKey("custom_carousel_slot_1_json")
+        val CUSTOM_CAROUSEL_SLOT_2_JSON = stringPreferencesKey("custom_carousel_slot_2_json")
+        val CUSTOM_CAROUSEL_SLOT_3_JSON = stringPreferencesKey("custom_carousel_slot_3_json")
+        val SINGLE_SCREEN_CONSOLE_CONFIG_JSON = stringPreferencesKey("single_screen_console_config_json")
+        val DUAL_SCREEN_CONSOLE_CONFIG_JSON = stringPreferencesKey("dual_screen_console_config_json")
+        val SINGLE_SCREEN_GAMES_CONFIG_JSON = stringPreferencesKey("single_screen_games_config_json")
+        val DUAL_SCREEN_GAMES_CONFIG_JSON = stringPreferencesKey("dual_screen_games_config_json")
+        val GAMES_PER_CONSOLE_OVERRIDES_JSON = stringPreferencesKey("games_per_console_overrides_json")
+        val CUSTOM_CONSOLE_SLOT_1_JSON = stringPreferencesKey("custom_console_slot_1_json")
+        val CUSTOM_CONSOLE_SLOT_2_JSON = stringPreferencesKey("custom_console_slot_2_json")
+        val CUSTOM_CONSOLE_SLOT_3_JSON = stringPreferencesKey("custom_console_slot_3_json")
+        val CUSTOM_GAMES_SLOT_1_JSON = stringPreferencesKey("custom_games_slot_1_json")
+        val CUSTOM_GAMES_SLOT_2_JSON = stringPreferencesKey("custom_games_slot_2_json")
+        val CUSTOM_GAMES_SLOT_3_JSON = stringPreferencesKey("custom_games_slot_3_json")
         val UI_SOUND_PACK = stringPreferencesKey("ui_sound_pack")
         val UI_SFX_ENABLED = booleanPreferencesKey("ui_sfx_enabled")
         val UI_SFX_VOLUME = floatPreferencesKey("ui_sfx_volume")
@@ -356,6 +420,47 @@ class LauncherPreferencesDataSource(context: Context) {
                 RommAuthMode.ACCOUNT
             }
 
+            val legacySingleCarousel = CarouselCustomizationConfig.fromJson(
+                prefs[Keys.SINGLE_SCREEN_CAROUSEL_CONFIG_JSON]
+            )
+            val legacyDualCarousel = CarouselCustomizationConfig.fromJson(
+                prefs[Keys.DUAL_SCREEN_CAROUSEL_CONFIG_JSON]
+            )
+            val parsedSingleConsoleConfig = prefs[Keys.SINGLE_SCREEN_CONSOLE_CONFIG_JSON]
+                ?.takeIf { it.isNotBlank() }
+                ?.let {
+                    LibraryScreenCustomizationConfig.fromJson(
+                        it,
+                        LibraryScreenCustomizationConfig.DefaultConsoleSingleScreen
+                    )
+                }
+                ?: LibraryScreenCustomizationConfig.DefaultConsoleSingleScreen.copy(
+                    carouselConfig = legacySingleCarousel
+                ).sanitized()
+            val parsedDualConsoleConfig = prefs[Keys.DUAL_SCREEN_CONSOLE_CONFIG_JSON]
+                ?.takeIf { it.isNotBlank() }
+                ?.let {
+                    LibraryScreenCustomizationConfig.fromJson(
+                        it,
+                        LibraryScreenCustomizationConfig.DefaultConsoleDualScreen
+                    )
+                }
+                ?: LibraryScreenCustomizationConfig.DefaultConsoleDualScreen.copy(
+                    carouselConfig = legacyDualCarousel
+                ).sanitized()
+            val parsedSingleGamesConfig = LibraryScreenCustomizationConfig.fromJson(
+                prefs[Keys.SINGLE_SCREEN_GAMES_CONFIG_JSON],
+                LibraryScreenCustomizationConfig.DefaultGamesSingleScreen
+            )
+            val parsedDualGamesConfig = LibraryScreenCustomizationConfig.fromJson(
+                prefs[Keys.DUAL_SCREEN_GAMES_CONFIG_JSON],
+                LibraryScreenCustomizationConfig.DefaultGamesDualScreen
+            )
+            val parsedOverrides = LibraryScreenCustomizationConfig.decodeOverrideMap(
+                prefs[Keys.GAMES_PER_CONSOLE_OVERRIDES_JSON],
+                LibraryScreenCustomizationConfig.DefaultGamesSingleScreen
+            )
+
             LauncherPreferences(
                 screenModePreference = parsedMode,
                 swapDisplays = prefs[Keys.SWAP_DISPLAYS] ?: false,
@@ -389,12 +494,40 @@ class LauncherPreferencesDataSource(context: Context) {
                 themePack = parsedTheme,
                 animatedBackground = parsedBg,
                 consoleLogoVariant = parsedLogoVariant,
-                singleScreenCarouselConfig = CarouselCustomizationConfig.fromJson(
-                    prefs[Keys.SINGLE_SCREEN_CAROUSEL_CONFIG_JSON]
-                ),
-                dualScreenCarouselConfig = CarouselCustomizationConfig.fromJson(
-                    prefs[Keys.DUAL_SCREEN_CAROUSEL_CONFIG_JSON]
-                ),
+                singleScreenCarouselConfig = parsedSingleConsoleConfig.carouselConfig,
+                dualScreenCarouselConfig = parsedDualConsoleConfig.carouselConfig,
+                customCarouselSlot1 = prefs[Keys.CUSTOM_CAROUSEL_SLOT_1_JSON]
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { CarouselCustomizationConfig.fromJson(it) },
+                customCarouselSlot2 = prefs[Keys.CUSTOM_CAROUSEL_SLOT_2_JSON]
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { CarouselCustomizationConfig.fromJson(it) },
+                customCarouselSlot3 = prefs[Keys.CUSTOM_CAROUSEL_SLOT_3_JSON]
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { CarouselCustomizationConfig.fromJson(it) },
+                singleScreenConsoleConfig = parsedSingleConsoleConfig,
+                dualScreenConsoleConfig = parsedDualConsoleConfig,
+                singleScreenGamesConfig = parsedSingleGamesConfig,
+                dualScreenGamesConfig = parsedDualGamesConfig,
+                gamesPerConsoleOverrides = parsedOverrides,
+                customConsoleSlot1 = prefs[Keys.CUSTOM_CONSOLE_SLOT_1_JSON]
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { LibraryScreenCustomizationConfig.fromJson(it, LibraryScreenCustomizationConfig.DefaultConsoleSingleScreen) },
+                customConsoleSlot2 = prefs[Keys.CUSTOM_CONSOLE_SLOT_2_JSON]
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { LibraryScreenCustomizationConfig.fromJson(it, LibraryScreenCustomizationConfig.DefaultConsoleSingleScreen) },
+                customConsoleSlot3 = prefs[Keys.CUSTOM_CONSOLE_SLOT_3_JSON]
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { LibraryScreenCustomizationConfig.fromJson(it, LibraryScreenCustomizationConfig.DefaultConsoleSingleScreen) },
+                customGamesSlot1 = prefs[Keys.CUSTOM_GAMES_SLOT_1_JSON]
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { LibraryScreenCustomizationConfig.fromJson(it, LibraryScreenCustomizationConfig.DefaultGamesSingleScreen) },
+                customGamesSlot2 = prefs[Keys.CUSTOM_GAMES_SLOT_2_JSON]
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { LibraryScreenCustomizationConfig.fromJson(it, LibraryScreenCustomizationConfig.DefaultGamesSingleScreen) },
+                customGamesSlot3 = prefs[Keys.CUSTOM_GAMES_SLOT_3_JSON]
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { LibraryScreenCustomizationConfig.fromJson(it, LibraryScreenCustomizationConfig.DefaultGamesSingleScreen) },
                 uiSoundPack = parsedSound,
                 uiSfxEnabled = prefs[Keys.UI_SFX_ENABLED] ?: true,
                 uiSfxVolume = (prefs[Keys.UI_SFX_VOLUME] ?: 0.80f).coerceIn(0f, 1f),
@@ -704,11 +837,231 @@ class LauncherPreferencesDataSource(context: Context) {
         singleScreenConfig: CarouselCustomizationConfig,
         dualScreenConfig: CarouselCustomizationConfig
     ) {
-        val cleanSingle = singleScreenConfig.sanitized().toJson()
-        val cleanDual = dualScreenConfig.sanitized().toJson()
+        val cleanSingle = singleScreenConfig.sanitized()
+        val cleanDual = dualScreenConfig.sanitized()
+        dataStore.edit { prefs ->
+            prefs[Keys.SINGLE_SCREEN_CAROUSEL_CONFIG_JSON] = cleanSingle.toJson()
+            prefs[Keys.DUAL_SCREEN_CAROUSEL_CONFIG_JSON] = cleanDual.toJson()
+            val curSingleConsole = LibraryScreenCustomizationConfig.fromJson(
+                prefs[Keys.SINGLE_SCREEN_CONSOLE_CONFIG_JSON],
+                LibraryScreenCustomizationConfig.DefaultConsoleSingleScreen
+            ).copy(carouselConfig = cleanSingle).sanitized()
+            val curDualConsole = LibraryScreenCustomizationConfig.fromJson(
+                prefs[Keys.DUAL_SCREEN_CONSOLE_CONFIG_JSON],
+                LibraryScreenCustomizationConfig.DefaultConsoleDualScreen
+            ).copy(carouselConfig = cleanDual).sanitized()
+            prefs[Keys.SINGLE_SCREEN_CONSOLE_CONFIG_JSON] = curSingleConsole.toJson()
+            prefs[Keys.DUAL_SCREEN_CONSOLE_CONFIG_JSON] = curDualConsole.toJson()
+        }
+    }
+
+    suspend fun setConsoleScreenConfigs(
+        singleScreenConfig: LibraryScreenCustomizationConfig,
+        dualScreenConfig: LibraryScreenCustomizationConfig
+    ) {
+        val cleanSingle = singleScreenConfig.sanitized()
+        val cleanDual = dualScreenConfig.sanitized()
+        dataStore.edit { prefs ->
+            prefs[Keys.SINGLE_SCREEN_CONSOLE_CONFIG_JSON] = cleanSingle.toJson()
+            prefs[Keys.DUAL_SCREEN_CONSOLE_CONFIG_JSON] = cleanDual.toJson()
+            prefs[Keys.SINGLE_SCREEN_CAROUSEL_CONFIG_JSON] = cleanSingle.carouselConfig.toJson()
+            prefs[Keys.DUAL_SCREEN_CAROUSEL_CONFIG_JSON] = cleanDual.carouselConfig.toJson()
+        }
+    }
+
+    suspend fun setConsoleScreenConfig(
+        isSingleScreen: Boolean,
+        config: LibraryScreenCustomizationConfig
+    ) {
+        val clean = config.sanitized()
+        dataStore.edit { prefs ->
+            if (isSingleScreen) {
+                prefs[Keys.SINGLE_SCREEN_CONSOLE_CONFIG_JSON] = clean.toJson()
+                prefs[Keys.SINGLE_SCREEN_CAROUSEL_CONFIG_JSON] = clean.carouselConfig.toJson()
+            } else {
+                prefs[Keys.DUAL_SCREEN_CONSOLE_CONFIG_JSON] = clean.toJson()
+                prefs[Keys.DUAL_SCREEN_CAROUSEL_CONFIG_JSON] = clean.carouselConfig.toJson()
+            }
+        }
+    }
+
+    suspend fun setGamesScreenConfigs(
+        singleScreenConfig: LibraryScreenCustomizationConfig,
+        dualScreenConfig: LibraryScreenCustomizationConfig
+    ) {
+        val cleanSingle = singleScreenConfig.sanitized()
+        val cleanDual = dualScreenConfig.sanitized()
+        dataStore.edit { prefs ->
+            prefs[Keys.SINGLE_SCREEN_GAMES_CONFIG_JSON] = cleanSingle.toJson()
+            prefs[Keys.DUAL_SCREEN_GAMES_CONFIG_JSON] = cleanDual.toJson()
+        }
+    }
+
+    suspend fun setGamesScreenConfig(
+        isSingleScreen: Boolean,
+        config: LibraryScreenCustomizationConfig
+    ) {
+        val clean = config.sanitized()
+        dataStore.edit { prefs ->
+            if (isSingleScreen) {
+                prefs[Keys.SINGLE_SCREEN_GAMES_CONFIG_JSON] = clean.toJson()
+            } else {
+                prefs[Keys.DUAL_SCREEN_GAMES_CONFIG_JSON] = clean.toJson()
+            }
+        }
+    }
+
+    suspend fun setGamesPerConsoleOverrides(overrides: Map<String, LibraryScreenCustomizationConfig>) {
+        dataStore.edit { prefs ->
+            if (overrides.isEmpty()) {
+                prefs.remove(Keys.GAMES_PER_CONSOLE_OVERRIDES_JSON)
+            } else {
+                prefs[Keys.GAMES_PER_CONSOLE_OVERRIDES_JSON] =
+                    LibraryScreenCustomizationConfig.encodeOverrideMap(overrides)
+            }
+        }
+    }
+
+    suspend fun setGamesConsoleOverride(
+        consoleId: String,
+        isSingleScreen: Boolean,
+        config: LibraryScreenCustomizationConfig?
+    ) {
+        val cleanId = consoleId.trim().lowercase()
+        if (cleanId.isEmpty()) return
+        val scopedKey = "${if (isSingleScreen) "single" else "dual"}:$cleanId"
+        dataStore.edit { prefs ->
+            val current = LibraryScreenCustomizationConfig.decodeOverrideMap(
+                prefs[Keys.GAMES_PER_CONSOLE_OVERRIDES_JSON],
+                LibraryScreenCustomizationConfig.DefaultGamesSingleScreen
+            ).toMutableMap()
+            if (config == null) {
+                current.remove(scopedKey)
+                current.remove(cleanId)
+            } else {
+                current[scopedKey] = config.sanitized()
+            }
+            if (current.isEmpty()) {
+                prefs.remove(Keys.GAMES_PER_CONSOLE_OVERRIDES_JSON)
+            } else {
+                prefs[Keys.GAMES_PER_CONSOLE_OVERRIDES_JSON] =
+                    LibraryScreenCustomizationConfig.encodeOverrideMap(current)
+            }
+        }
+    }
+
+    suspend fun setCustomScreenPresetSlot(
+        scope: LibraryScreenScope,
+        slotIndex: Int,
+        config: LibraryScreenCustomizationConfig?
+    ) {
+        val key = when (scope) {
+            LibraryScreenScope.CONSOLE_SCREEN -> when (slotIndex) {
+                0 -> Keys.CUSTOM_CONSOLE_SLOT_1_JSON
+                1 -> Keys.CUSTOM_CONSOLE_SLOT_2_JSON
+                2 -> Keys.CUSTOM_CONSOLE_SLOT_3_JSON
+                else -> return
+            }
+            LibraryScreenScope.GAMES_SCREEN -> when (slotIndex) {
+                0 -> Keys.CUSTOM_GAMES_SLOT_1_JSON
+                1 -> Keys.CUSTOM_GAMES_SLOT_2_JSON
+                2 -> Keys.CUSTOM_GAMES_SLOT_3_JSON
+                else -> return
+            }
+        }
+        dataStore.edit { prefs ->
+            if (config == null) {
+                prefs.remove(key)
+            } else {
+                prefs[key] = config.sanitized().toJson()
+            }
+        }
+    }
+
+    suspend fun setCustomScreenPresetSlots(
+        scope: LibraryScreenScope,
+        slot1: LibraryScreenCustomizationConfig?,
+        slot2: LibraryScreenCustomizationConfig?,
+        slot3: LibraryScreenCustomizationConfig?
+    ) {
+        val k1 = if (scope == LibraryScreenScope.CONSOLE_SCREEN) Keys.CUSTOM_CONSOLE_SLOT_1_JSON else Keys.CUSTOM_GAMES_SLOT_1_JSON
+        val k2 = if (scope == LibraryScreenScope.CONSOLE_SCREEN) Keys.CUSTOM_CONSOLE_SLOT_2_JSON else Keys.CUSTOM_GAMES_SLOT_2_JSON
+        val k3 = if (scope == LibraryScreenScope.CONSOLE_SCREEN) Keys.CUSTOM_CONSOLE_SLOT_3_JSON else Keys.CUSTOM_GAMES_SLOT_3_JSON
+        dataStore.edit { prefs ->
+            if (slot1 == null) prefs.remove(k1) else prefs[k1] = slot1.sanitized().toJson()
+            if (slot2 == null) prefs.remove(k2) else prefs[k2] = slot2.sanitized().toJson()
+            if (slot3 == null) prefs.remove(k3) else prefs[k3] = slot3.sanitized().toJson()
+        }
+    }
+
+    suspend fun applyUnifiedLibraryBundle(
+        bundle: UnifiedLibraryLookBundle,
+        isSingleScreen: Boolean
+    ) {
+        val consoleCfg = bundle.consoleConfig(isSingleScreen).sanitized()
+        val gamesCfg = bundle.gamesConfig(isSingleScreen).sanitized()
+        dataStore.edit { prefs ->
+            if (isSingleScreen) {
+                prefs[Keys.SINGLE_SCREEN_CONSOLE_CONFIG_JSON] = consoleCfg.toJson()
+                prefs[Keys.SINGLE_SCREEN_CAROUSEL_CONFIG_JSON] = consoleCfg.carouselConfig.toJson()
+                prefs[Keys.SINGLE_SCREEN_GAMES_CONFIG_JSON] = gamesCfg.toJson()
+            } else {
+                prefs[Keys.DUAL_SCREEN_CONSOLE_CONFIG_JSON] = consoleCfg.toJson()
+                prefs[Keys.DUAL_SCREEN_CAROUSEL_CONFIG_JSON] = consoleCfg.carouselConfig.toJson()
+                prefs[Keys.DUAL_SCREEN_GAMES_CONFIG_JSON] = gamesCfg.toJson()
+            }
+        }
+    }
+
+    suspend fun resetAllLibraryCustomizations() {
+        dataStore.edit { prefs ->
+            prefs.remove(Keys.SINGLE_SCREEN_CAROUSEL_CONFIG_JSON)
+            prefs.remove(Keys.DUAL_SCREEN_CAROUSEL_CONFIG_JSON)
+            prefs.remove(Keys.SINGLE_SCREEN_CONSOLE_CONFIG_JSON)
+            prefs.remove(Keys.DUAL_SCREEN_CONSOLE_CONFIG_JSON)
+            prefs.remove(Keys.SINGLE_SCREEN_GAMES_CONFIG_JSON)
+            prefs.remove(Keys.DUAL_SCREEN_GAMES_CONFIG_JSON)
+            prefs.remove(Keys.GAMES_PER_CONSOLE_OVERRIDES_JSON)
+            prefs.remove(Keys.CUSTOM_CAROUSEL_SLOT_1_JSON)
+            prefs.remove(Keys.CUSTOM_CAROUSEL_SLOT_2_JSON)
+            prefs.remove(Keys.CUSTOM_CAROUSEL_SLOT_3_JSON)
+            prefs.remove(Keys.CUSTOM_CONSOLE_SLOT_1_JSON)
+            prefs.remove(Keys.CUSTOM_CONSOLE_SLOT_2_JSON)
+            prefs.remove(Keys.CUSTOM_CONSOLE_SLOT_3_JSON)
+            prefs.remove(Keys.CUSTOM_GAMES_SLOT_1_JSON)
+            prefs.remove(Keys.CUSTOM_GAMES_SLOT_2_JSON)
+            prefs.remove(Keys.CUSTOM_GAMES_SLOT_3_JSON)
+        }
+    }
+
+    suspend fun setCustomCarouselPresetSlot(slotIndex: Int, config: CarouselCustomizationConfig?) {
+        val key = when (slotIndex) {
+            0 -> Keys.CUSTOM_CAROUSEL_SLOT_1_JSON
+            1 -> Keys.CUSTOM_CAROUSEL_SLOT_2_JSON
+            2 -> Keys.CUSTOM_CAROUSEL_SLOT_3_JSON
+            else -> return
+        }
         dataStore.edit {
-            it[Keys.SINGLE_SCREEN_CAROUSEL_CONFIG_JSON] = cleanSingle
-            it[Keys.DUAL_SCREEN_CAROUSEL_CONFIG_JSON] = cleanDual
+            if (config == null) {
+                it.remove(key)
+            } else {
+                it[key] = config.sanitized().toJson()
+            }
+        }
+    }
+
+    suspend fun setCustomCarouselPresetSlots(
+        slot1: CarouselCustomizationConfig?,
+        slot2: CarouselCustomizationConfig?,
+        slot3: CarouselCustomizationConfig?
+    ) {
+        dataStore.edit {
+            if (slot1 == null) it.remove(Keys.CUSTOM_CAROUSEL_SLOT_1_JSON)
+            else it[Keys.CUSTOM_CAROUSEL_SLOT_1_JSON] = slot1.sanitized().toJson()
+            if (slot2 == null) it.remove(Keys.CUSTOM_CAROUSEL_SLOT_2_JSON)
+            else it[Keys.CUSTOM_CAROUSEL_SLOT_2_JSON] = slot2.sanitized().toJson()
+            if (slot3 == null) it.remove(Keys.CUSTOM_CAROUSEL_SLOT_3_JSON)
+            else it[Keys.CUSTOM_CAROUSEL_SLOT_3_JSON] = slot3.sanitized().toJson()
         }
     }
 

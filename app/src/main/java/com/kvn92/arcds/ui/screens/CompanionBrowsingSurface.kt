@@ -78,10 +78,12 @@ import com.kvn92.arcds.data.model.CompanionTrophyFilter
 import com.kvn92.arcds.data.model.DownloadQueueItem
 import com.kvn92.arcds.data.model.DownloadQueueStatus
 import com.kvn92.arcds.data.model.DownloadsCancelGuardState
+import com.kvn92.arcds.data.model.DualScreenCompanionMode
 import com.kvn92.arcds.data.model.FocusedItemPreview
 import com.kvn92.arcds.data.model.GameItem
 import com.kvn92.arcds.data.model.LauncherHub
 import com.kvn92.arcds.data.model.LibraryDeckItem
+import com.kvn92.arcds.data.model.LibraryScreenScope
 import com.kvn92.arcds.data.remote.impl.UpdateFlowState
 import com.kvn92.arcds.ui.components.CompanionGameShowcaseData
 import com.kvn92.arcds.ui.components.CompanionGameShowcasePane
@@ -95,6 +97,7 @@ import com.kvn92.arcds.ui.components.ConsolePlateShapes
 import com.kvn92.arcds.ui.components.ConsolePulsingLoader
 import com.kvn92.arcds.ui.components.CarouselCustomizerPreviewStage
 import com.kvn92.arcds.ui.components.KeepListItemVisible
+import com.kvn92.arcds.ui.components.LibraryCustomizationLivePreviewStage
 import com.kvn92.arcds.ui.components.PrewarmConsoleDetailsLogos
 import com.kvn92.arcds.ui.components.consoleClickable
 import com.kvn92.arcds.ui.theme.CollectorDisplayFontFamily
@@ -215,22 +218,72 @@ fun CompanionBrowsingSurface(
                 onCancelItem = actions.onCancelDownloadItem
             )
             LauncherHub.SETTINGS -> {
-                if (context.settingsState.carouselCustomizer.isOpen) {
-                    CarouselCustomizerPreviewStage(
-                        state = context.settingsState.carouselCustomizer,
-                        libraryDeckItems = context.libraryState.deckItems,
-                        animatedBackground = context.settingsState.preferences.animatedBackground,
-                        onPreviewFocusChanged = actions.onCarouselPreviewFocusChanged,
-                        onSpinFeedback = actions.onCarouselPreviewSpinFeedback,
-                        isDedicatedSecondScreen = true,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    CompanionSettingsExpansion(
-                        settingsState = context.settingsState,
-                        preview = context.focusedPreview,
-                        accent = accent
-                    )
+                val studio = context.settingsState.unifiedScreenStudio
+                val hubState = context.settingsState.libraryCustomizationHub
+                val previewGames = context.libraryState.gamesInConsole.ifEmpty {
+                    context.libraryState.continuePlayingGames
+                }
+                when {
+                    studio.isOpen -> {
+                        LibraryCustomizationLivePreviewStage(
+                            scope = studio.scope,
+                            config = studio.displayedPreviewConfig,
+                            isSingleScreenProfile = studio.activeProfileSingleScreen,
+                            focusedIndex = studio.previewIndex,
+                            realConsoleDeck = context.libraryState.deckItems,
+                            realGames = previewGames,
+                            useDemoDeck = studio.useDemoDeck,
+                            reduceMotion = reduceMotion,
+                            compareSavedBadge = studio.isComparingSaved,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(10.dp)
+                        )
+                    }
+                    hubState.isOpen -> {
+                        val scope = hubState.previewScope
+                        val cfg = if (scope == LibraryScreenScope.CONSOLE_SCREEN) {
+                            context.settingsState.preferences.resolveConsoleScreenConfig(hubState.activeProfileSingleScreen)
+                        } else {
+                            context.settingsState.preferences.resolveGamesScreenConfig(hubState.activeProfileSingleScreen)
+                        }
+                        val idx = if (scope == LibraryScreenScope.GAMES_SCREEN) {
+                            hubState.previewGameIndex
+                        } else {
+                            hubState.previewConsoleIndex
+                        }
+                        LibraryCustomizationLivePreviewStage(
+                            scope = scope,
+                            config = cfg,
+                            isSingleScreenProfile = hubState.activeProfileSingleScreen,
+                            focusedIndex = idx,
+                            realConsoleDeck = context.libraryState.deckItems,
+                            realGames = previewGames,
+                            useDemoDeck = hubState.useDemoDeck,
+                            reduceMotion = reduceMotion,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(10.dp)
+                        )
+                    }
+                    context.settingsState.carouselCustomizer.isOpen -> {
+                        CarouselCustomizerPreviewStage(
+                            state = context.settingsState.carouselCustomizer,
+                            libraryDeckItems = context.libraryState.deckItems,
+                            animatedBackground = context.settingsState.preferences.animatedBackground,
+                            onPreviewFocusChanged = actions.onCarouselPreviewFocusChanged,
+                            onSpinFeedback = actions.onCarouselPreviewSpinFeedback,
+                            isDedicatedSecondScreen = true,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    else -> {
+                        CompanionSettingsExpansion(
+                            settingsState = context.settingsState,
+                            preview = context.focusedPreview,
+                            accent = accent
+                        )
+                    }
                 }
             }
         }
@@ -279,6 +332,18 @@ private fun CompanionLibraryExpansion(
     val inDetail = libraryState.selectedConsole != null ||
         libraryState.selectedSmartCollection != null ||
         libraryState.selectedCustomCollection != null
+    val activeDualConfig = if (inDetail) {
+        settingsState.preferences.resolveGamesScreenConfig(
+            isSingleScreen = false,
+            consoleId = libraryState.selectedConsole?.id
+        )
+    } else {
+        settingsState.preferences.resolveConsoleScreenConfig(isSingleScreen = false)
+    }
+    if (activeDualConfig.dualScreenCompanionMode == DualScreenCompanionMode.OFF) {
+        Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f)))
+        return
+    }
     if (!inDetail) {
         val deckItems = libraryState.deckItems
         val effectiveIndex = if (deckItems.getOrNull(libraryState.focusedIndex) != null) {
@@ -392,6 +457,18 @@ private fun CompanionRommExpansion(
     descriptionScrollEvents: kotlinx.coroutines.flow.SharedFlow<Int>?,
     onLaunchRecentGame: (GameItem) -> Unit
 ) {
+    val activeDualConfig = if (rommState.isInDetailView) {
+        settingsState.preferences.resolveGamesScreenConfig(
+            isSingleScreen = false,
+            consoleId = rommState.selectedConsole?.id
+        )
+    } else {
+        settingsState.preferences.resolveConsoleScreenConfig(isSingleScreen = false)
+    }
+    if (activeDualConfig.dualScreenCompanionMode == DualScreenCompanionMode.OFF) {
+        Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f)))
+        return
+    }
     if (!rommState.isInDetailView) {
         val deckItems = rommState.deckItems
         val effectiveIndex = rommState.deckFocusedIndex.coerceIn(0, (deckItems.size - 1).coerceAtLeast(0))

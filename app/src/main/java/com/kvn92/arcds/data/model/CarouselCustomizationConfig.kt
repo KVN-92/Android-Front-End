@@ -19,6 +19,29 @@ enum class CarouselProfileTarget(
 }
 
 /**
+ * Selectable axis orientation for the 3D CoverFlow carousel (on either Console Screen or Games Screen).
+ */
+enum class CarouselOrientationMode(
+    val label: String,
+    val summary: String
+) {
+    AUTO("Auto", "Vertical on Single-Screen, Horizontal on Dual-Screen"),
+    VERTICAL("Vertical", "Always stack cards vertically"),
+    HORIZONTAL("Horizontal", "Always fan cards horizontally");
+
+    fun resolveIsHorizontal(isSingleScreenMode: Boolean): Boolean = when (this) {
+        AUTO -> !isSingleScreenMode
+        VERTICAL -> false
+        HORIZONTAL -> true
+    }
+
+    companion object {
+        fun fromStored(raw: String?): CarouselOrientationMode =
+            entries.firstOrNull { it.name == raw } ?: AUTO
+    }
+}
+
+/**
  * Selectable aspect ratio shape for 3D console cards.
  */
 enum class CarouselCardAspect(
@@ -51,6 +74,64 @@ enum class CarouselTiltDirection(val label: String) {
     companion object {
         fun fromStored(raw: String?): CarouselTiltDirection =
             entries.firstOrNull { it.name == raw } ?: INWARD
+    }
+}
+
+/**
+ * Card frame border aesthetic around console cards.
+ */
+enum class CarouselBorderStyle(
+    val label: String,
+    val summary: String
+) {
+    NEON("Neon Glow", "Vibrant platform-accent neon frame"),
+    GLASS("Glass Bevel", "Translucent frosted crystal edge"),
+    CHROME("Chrome Rim", "Bright brushed metallic silver rim"),
+    NONE("Borderless", "Clean frameless hardware plate");
+
+    val displayName: String get() = label
+
+    companion object {
+        fun fromStored(raw: String?): CarouselBorderStyle =
+            entries.firstOrNull { it.name == raw } ?: NEON
+    }
+}
+
+/**
+ * Background material finish inside console cards.
+ */
+enum class CarouselCardFinish(
+    val label: String,
+    val summary: String
+) {
+    JEWEL("Jewel Gradient", "Rich platform-colored jewel sheen"),
+    OBSIDIAN_DARK("Obsidian Dark", "Deep stealth charcoal hardware plate"),
+    FROSTED_GLASS("Frosted Glass", "Translucent smoked glass card body");
+
+    val displayName: String get() = label
+
+    companion object {
+        fun fromStored(raw: String?): CarouselCardFinish =
+            entries.firstOrNull { it.name == raw } ?: JEWEL
+    }
+}
+
+/**
+ * Optional carousel position indicator drawn along the bottom/edge of the stage.
+ */
+enum class CarouselPositionIndicator(
+    val label: String,
+    val summary: String
+) {
+    OFF("Off", "Pure uncluttered carousel stage"),
+    DOTS("Dots", "Sleek compact page dots"),
+    COUNTER("Counter", "Numeric position pill (e.g. 3 / 12)");
+
+    val displayName: String get() = label
+
+    companion object {
+        fun fromStored(raw: String?): CarouselPositionIndicator =
+            entries.firstOrNull { it.name == raw } ?: OFF
     }
 }
 
@@ -111,10 +192,10 @@ enum class CarouselStarterPreset(
     val summary: String
 ) {
     ARCDS_DEFAULT("ArcDS Default", "1.72x hero, inward 3D slabs, smooth glide"),
-    CLASSIC_COVERFLOW("Classic CoverFlow", "Steep inward fan, tight tuck, kinetic swing"),
+    CLASSIC_COVERFLOW("Classic CoverFlow", "Steep inward fan, tight tuck, mirror reflection"),
     COMPACT_DECK("Compact Deck", "7 cards, gentle tilt, snappy mechanical stop"),
     FLAT_WALL("Flat Wall", "5 flat cards, open spacing, zero 3D slab"),
-    ARCADE_POP("Arcade Pop", "1.85x hero, outward fan, bouncy spring + breathe");
+    ARCADE_POP("Arcade Pop", "1.85x hero, outward fan, neon sweep + spring");
 
     val displayName: String get() = label
     val description: String get() = summary
@@ -127,33 +208,51 @@ enum class CarouselStarterPreset(
  * gamepad focus navigation and single-control quick reset (Y button / double-tap).
  */
 enum class CarouselControlId(val label: String) {
+    ORIENTATION_MODE("Carousel Axis"),
     HERO_SCALE("Hero Card Size"),
     UNFOCUSED_SCALE("Unfocused Card Size"),
     CARD_ASPECT("Card Shape"),
+    ARTWORK_SCALE("Artwork Scale"),
+    STAGE_OFFSET("Stage Position Offset"),
     SINGLE_SCREEN_SPLIT("Single-Screen Split"),
     TILT_DIRECTION("3D Tilt Direction"),
     TILT_ANGLE("3D Tilt Angle"),
+    CAMERA_PERSPECTIVE("3D Camera Perspective"),
+    CURVE_ARCH("Wheel Arch Curve"),
     OVERLAP_SPACING("Card Overlap / Gap"),
     SLAB_THICKNESS("3D Box Slab Depth"),
     VISIBLE_CARDS("Visible Cards"),
     INFINITE_LOOP("Carousel Wrapping"),
+    CARD_FINISH("Card Finish"),
+    BORDER_STYLE("Border Style"),
+    BORDER_THICKNESS("Border Thickness"),
     CORNER_RADIUS("Corner Roundness"),
     MONOCHROME_FADE("Outer Monochrome Fade"),
+    UNFOCUSED_DIM("Unfocused Card Dimming"),
+    OUTER_DEPTH_BLUR("Outer Depth-of-Field Blur"),
     PARALLAX_DEPTH("Card Parallax Depth"),
+    HERO_BORDER_SWEEP("Hero Border Light Sweep"),
     HERO_RIM_GLOW("Hero Neon Rim Glow"),
-    REFLECTION_SHADOW("Reflection & Shadow"),
+    HERO_BACKLIGHT_HALO("Hero Backlight Halo"),
+    REFLECTION_SHADOW("Mirror Floor Reflection"),
     SPECULAR_SHEEN("Active Specular Sheen"),
+    STAGE_VIGNETTE("Stage Vignette"),
+    EDGE_FADE("Outer Edge Fade"),
     BACKDROP_BRIGHTNESS("Background Brightness"),
     ANIMATION_STYLE("Scroll Animation"),
     IDLE_EFFECT("Hero Idle Effect"),
-    ANIMATION_SPEED("Animation Speed")
+    ANIMATION_SPEED("Animation Speed"),
+    MOMENTUM_FRICTION("Momentum & Friction"),
+    ARRIVAL_POP_SCALE("Arrival Pop-Scale"),
+    REVERSE_SCROLL("Reverse Scroll Direction"),
+    SHOW_HERO_GAME_COUNT("Hero Game Count Badge"),
+    SHOW_HERO_CONSOLE_TITLE("Hero Console Title"),
+    POSITION_INDICATOR("Position Indicator")
 }
 
 /**
- * Complete per-display-mode visual, geometric, lighting, and motion configuration
+ * Complete per-display-mode visual, geometric, lighting, motion, and HUD configuration
  * for the 3D console carousel (Library & RomM) and live customizer studio.
- *
- * Default values match ArcDS's tuned baseline geometry 1:1.
  */
 data class CarouselCustomizationConfig(
     val heroScale: Float = DEFAULT_HERO_SCALE,
@@ -175,7 +274,28 @@ data class CarouselCustomizationConfig(
     val backdropBrightnessPercent: Int = DEFAULT_BACKDROP_BRIGHTNESS_PERCENT,
     val animationStyle: CarouselAnimationStyle = CarouselAnimationStyle.SMOOTH_GLIDE,
     val idleEffect: CarouselIdleEffect = CarouselIdleEffect.NONE,
-    val animationSpeed: Float = DEFAULT_ANIMATION_SPEED
+    val animationSpeed: Float = DEFAULT_ANIMATION_SPEED,
+    // --- Pro 3D Camera, Framing, Card Style, Lighting, Motion & HUD Controls ---
+    val cameraPerspectivePercent: Int = DEFAULT_CAMERA_PERSPECTIVE_PERCENT,
+    val curveArchDp: Float = DEFAULT_CURVE_ARCH_DP,
+    val unfocusedDimPercent: Int = DEFAULT_UNFOCUSED_DIM_PERCENT,
+    val edgeFadePercent: Int = DEFAULT_EDGE_FADE_PERCENT,
+    val stageOffsetDp: Float = DEFAULT_STAGE_OFFSET_DP,
+    val cardBorderStyle: CarouselBorderStyle = CarouselBorderStyle.NEON,
+    val cardBorderThicknessDp: Float = DEFAULT_BORDER_THICKNESS_DP,
+    val cardFinish: CarouselCardFinish = CarouselCardFinish.JEWEL,
+    val outerDepthBlur: Boolean = false,
+    val artworkScalePercent: Int = DEFAULT_ARTWORK_SCALE_PERCENT,
+    val heroBorderLightSweep: Boolean = false,
+    val heroBacklightHaloPercent: Int = DEFAULT_HERO_BACKLIGHT_HALO_PERCENT,
+    val stageVignettePercent: Int = DEFAULT_STAGE_VIGNETTE_PERCENT,
+    val momentumFriction: Float = DEFAULT_MOMENTUM_FRICTION,
+    val reverseScroll: Boolean = false,
+    val arrivalPopPercent: Int = DEFAULT_ARRIVAL_POP_PERCENT,
+    val showHeroGameCount: Boolean = false,
+    val showHeroConsoleTitle: Boolean = false,
+    val positionIndicator: CarouselPositionIndicator = CarouselPositionIndicator.OFF,
+    val orientationMode: CarouselOrientationMode = CarouselOrientationMode.AUTO
 ) {
     /**
      * Clamps every numeric parameter to safe visual bounds so corrupted or extreme values
@@ -202,7 +322,20 @@ data class CarouselCustomizationConfig(
             heroRimGlowPercent = heroRimGlowPercent.coerceIn(MIN_LIGHTING_PERCENT, MAX_LIGHTING_PERCENT),
             reflectionShadowPercent = reflectionShadowPercent.coerceIn(MIN_LIGHTING_PERCENT, MAX_LIGHTING_PERCENT),
             backdropBrightnessPercent = backdropBrightnessPercent.coerceIn(MIN_BACKDROP_BRIGHTNESS, MAX_BACKDROP_BRIGHTNESS),
-            animationSpeed = round2(animationSpeed.coerceIn(MIN_ANIMATION_SPEED, MAX_ANIMATION_SPEED))
+            animationSpeed = round2(animationSpeed.coerceIn(MIN_ANIMATION_SPEED, MAX_ANIMATION_SPEED)),
+            cameraPerspectivePercent = cameraPerspectivePercent.coerceIn(MIN_CAMERA_PERSPECTIVE, MAX_CAMERA_PERSPECTIVE),
+            curveArchDp = curveArchDp.coerceIn(MIN_CURVE_ARCH_DP, MAX_CURVE_ARCH_DP).roundToInt().toFloat(),
+            unfocusedDimPercent = unfocusedDimPercent.coerceIn(MIN_UNFOCUSED_DIM_PERCENT, MAX_UNFOCUSED_DIM_PERCENT),
+            edgeFadePercent = edgeFadePercent.coerceIn(MIN_EDGE_FADE_PERCENT, MAX_EDGE_FADE_PERCENT),
+            stageOffsetDp = stageOffsetDp.coerceIn(MIN_STAGE_OFFSET_DP, MAX_STAGE_OFFSET_DP).roundToInt().toFloat(),
+            cardBorderThicknessDp = round1(
+                cardBorderThicknessDp.coerceIn(MIN_BORDER_THICKNESS_DP, MAX_BORDER_THICKNESS_DP)
+            ),
+            artworkScalePercent = artworkScalePercent.coerceIn(MIN_ARTWORK_SCALE_PERCENT, MAX_ARTWORK_SCALE_PERCENT),
+            heroBacklightHaloPercent = heroBacklightHaloPercent.coerceIn(MIN_LIGHTING_PERCENT, MAX_LIGHTING_PERCENT),
+            stageVignettePercent = stageVignettePercent.coerceIn(MIN_STAGE_VIGNETTE_PERCENT, MAX_STAGE_VIGNETTE_PERCENT),
+            momentumFriction = round2(momentumFriction.coerceIn(MIN_MOMENTUM_FRICTION, MAX_MOMENTUM_FRICTION)),
+            arrivalPopPercent = arrivalPopPercent.coerceIn(MIN_ARRIVAL_POP_PERCENT, MAX_ARRIVAL_POP_PERCENT)
         )
     }
 
@@ -210,26 +343,46 @@ data class CarouselCustomizationConfig(
      * Resets only the specified single control back to ArcDS's default value.
      */
     fun resetControl(controlId: CarouselControlId): CarouselCustomizationConfig = when (controlId) {
+        CarouselControlId.ORIENTATION_MODE -> copy(orientationMode = CarouselOrientationMode.AUTO)
         CarouselControlId.HERO_SCALE -> copy(heroScale = DEFAULT_HERO_SCALE)
         CarouselControlId.UNFOCUSED_SCALE -> copy(unfocusedScale = DEFAULT_UNFOCUSED_SCALE)
         CarouselControlId.CARD_ASPECT -> copy(cardAspect = CarouselCardAspect.CLASSIC_4_3)
+        CarouselControlId.ARTWORK_SCALE -> copy(artworkScalePercent = DEFAULT_ARTWORK_SCALE_PERCENT)
+        CarouselControlId.STAGE_OFFSET -> copy(stageOffsetDp = DEFAULT_STAGE_OFFSET_DP)
         CarouselControlId.SINGLE_SCREEN_SPLIT -> copy(singleScreenCarouselWeight = DEFAULT_SINGLE_SCREEN_WEIGHT)
         CarouselControlId.TILT_DIRECTION -> copy(tiltDirection = CarouselTiltDirection.INWARD)
         CarouselControlId.TILT_ANGLE -> copy(tiltAngleDegrees = DEFAULT_TILT_ANGLE_DEGREES)
+        CarouselControlId.CAMERA_PERSPECTIVE -> copy(cameraPerspectivePercent = DEFAULT_CAMERA_PERSPECTIVE_PERCENT)
+        CarouselControlId.CURVE_ARCH -> copy(curveArchDp = DEFAULT_CURVE_ARCH_DP)
         CarouselControlId.OVERLAP_SPACING -> copy(overlapPercent = DEFAULT_OVERLAP_PERCENT)
         CarouselControlId.SLAB_THICKNESS -> copy(slabThicknessDp = DEFAULT_SLAB_THICKNESS_DP)
         CarouselControlId.VISIBLE_CARDS -> copy(visibleCardCount = DEFAULT_VISIBLE_CARDS)
         CarouselControlId.INFINITE_LOOP -> copy(infiniteLoop = true)
+        CarouselControlId.CARD_FINISH -> copy(cardFinish = CarouselCardFinish.JEWEL)
+        CarouselControlId.BORDER_STYLE -> copy(cardBorderStyle = CarouselBorderStyle.NEON)
+        CarouselControlId.BORDER_THICKNESS -> copy(cardBorderThicknessDp = DEFAULT_BORDER_THICKNESS_DP)
         CarouselControlId.CORNER_RADIUS -> copy(cornerRadiusDp = DEFAULT_CORNER_RADIUS_DP)
         CarouselControlId.MONOCHROME_FADE -> copy(monochromeFadeOuter = true)
+        CarouselControlId.UNFOCUSED_DIM -> copy(unfocusedDimPercent = DEFAULT_UNFOCUSED_DIM_PERCENT)
+        CarouselControlId.OUTER_DEPTH_BLUR -> copy(outerDepthBlur = false)
         CarouselControlId.PARALLAX_DEPTH -> copy(parallaxDepthDp = DEFAULT_PARALLAX_DEPTH_DP)
+        CarouselControlId.HERO_BORDER_SWEEP -> copy(heroBorderLightSweep = false)
         CarouselControlId.HERO_RIM_GLOW -> copy(heroRimGlowPercent = DEFAULT_HERO_RIM_GLOW_PERCENT)
+        CarouselControlId.HERO_BACKLIGHT_HALO -> copy(heroBacklightHaloPercent = DEFAULT_HERO_BACKLIGHT_HALO_PERCENT)
         CarouselControlId.REFLECTION_SHADOW -> copy(reflectionShadowPercent = DEFAULT_REFLECTION_SHADOW_PERCENT)
         CarouselControlId.SPECULAR_SHEEN -> copy(activeSpecularSheen = true)
+        CarouselControlId.STAGE_VIGNETTE -> copy(stageVignettePercent = DEFAULT_STAGE_VIGNETTE_PERCENT)
+        CarouselControlId.EDGE_FADE -> copy(edgeFadePercent = DEFAULT_EDGE_FADE_PERCENT)
         CarouselControlId.BACKDROP_BRIGHTNESS -> copy(backdropBrightnessPercent = DEFAULT_BACKDROP_BRIGHTNESS_PERCENT)
         CarouselControlId.ANIMATION_STYLE -> copy(animationStyle = CarouselAnimationStyle.SMOOTH_GLIDE)
         CarouselControlId.IDLE_EFFECT -> copy(idleEffect = CarouselIdleEffect.NONE)
         CarouselControlId.ANIMATION_SPEED -> copy(animationSpeed = DEFAULT_ANIMATION_SPEED)
+        CarouselControlId.MOMENTUM_FRICTION -> copy(momentumFriction = DEFAULT_MOMENTUM_FRICTION)
+        CarouselControlId.ARRIVAL_POP_SCALE -> copy(arrivalPopPercent = DEFAULT_ARRIVAL_POP_PERCENT)
+        CarouselControlId.REVERSE_SCROLL -> copy(reverseScroll = false)
+        CarouselControlId.SHOW_HERO_GAME_COUNT -> copy(showHeroGameCount = false)
+        CarouselControlId.SHOW_HERO_CONSOLE_TITLE -> copy(showHeroConsoleTitle = false)
+        CarouselControlId.POSITION_INDICATOR -> copy(positionIndicator = CarouselPositionIndicator.OFF)
     }
 
     /**
@@ -262,7 +415,27 @@ data class CarouselCustomizationConfig(
             a.backdropBrightnessPercent == b.backdropBrightnessPercent &&
             a.animationStyle == b.animationStyle &&
             a.idleEffect == b.idleEffect &&
-            abs(a.animationSpeed - b.animationSpeed) < 0.005f
+            abs(a.animationSpeed - b.animationSpeed) < 0.005f &&
+            a.cameraPerspectivePercent == b.cameraPerspectivePercent &&
+            abs(a.curveArchDp - b.curveArchDp) < 0.5f &&
+            a.unfocusedDimPercent == b.unfocusedDimPercent &&
+            a.edgeFadePercent == b.edgeFadePercent &&
+            abs(a.stageOffsetDp - b.stageOffsetDp) < 0.5f &&
+            a.cardBorderStyle == b.cardBorderStyle &&
+            abs(a.cardBorderThicknessDp - b.cardBorderThicknessDp) < 0.05f &&
+            a.cardFinish == b.cardFinish &&
+            a.outerDepthBlur == b.outerDepthBlur &&
+            a.artworkScalePercent == b.artworkScalePercent &&
+            a.heroBorderLightSweep == b.heroBorderLightSweep &&
+            a.heroBacklightHaloPercent == b.heroBacklightHaloPercent &&
+            a.stageVignettePercent == b.stageVignettePercent &&
+            abs(a.momentumFriction - b.momentumFriction) < 0.005f &&
+            a.reverseScroll == b.reverseScroll &&
+            a.arrivalPopPercent == b.arrivalPopPercent &&
+            a.showHeroGameCount == b.showHeroGameCount &&
+            a.showHeroConsoleTitle == b.showHeroConsoleTitle &&
+            a.positionIndicator == b.positionIndicator &&
+            a.orientationMode == b.orientationMode
     }
 
     fun summaryLabel(): String {
@@ -296,7 +469,27 @@ data class CarouselCustomizationConfig(
             append("\"backdropBrightnessPercent\":"); append(c.backdropBrightnessPercent); append(',')
             append("\"animationStyle\":\""); append(c.animationStyle.name); append("\",")
             append("\"idleEffect\":\""); append(c.idleEffect.name); append("\",")
-            append("\"animationSpeed\":"); append(c.animationSpeed)
+            append("\"animationSpeed\":"); append(c.animationSpeed); append(',')
+            append("\"cameraPerspectivePercent\":"); append(c.cameraPerspectivePercent); append(',')
+            append("\"curveArchDp\":"); append(c.curveArchDp); append(',')
+            append("\"unfocusedDimPercent\":"); append(c.unfocusedDimPercent); append(',')
+            append("\"edgeFadePercent\":"); append(c.edgeFadePercent); append(',')
+            append("\"stageOffsetDp\":"); append(c.stageOffsetDp); append(',')
+            append("\"cardBorderStyle\":\""); append(c.cardBorderStyle.name); append("\",")
+            append("\"cardBorderThicknessDp\":"); append(c.cardBorderThicknessDp); append(',')
+            append("\"cardFinish\":\""); append(c.cardFinish.name); append("\",")
+            append("\"outerDepthBlur\":"); append(c.outerDepthBlur); append(',')
+            append("\"artworkScalePercent\":"); append(c.artworkScalePercent); append(',')
+            append("\"heroBorderLightSweep\":"); append(c.heroBorderLightSweep); append(',')
+            append("\"heroBacklightHaloPercent\":"); append(c.heroBacklightHaloPercent); append(',')
+            append("\"stageVignettePercent\":"); append(c.stageVignettePercent); append(',')
+            append("\"momentumFriction\":"); append(c.momentumFriction); append(',')
+            append("\"reverseScroll\":"); append(c.reverseScroll); append(',')
+            append("\"arrivalPopPercent\":"); append(c.arrivalPopPercent); append(',')
+            append("\"showHeroGameCount\":"); append(c.showHeroGameCount); append(',')
+            append("\"showHeroConsoleTitle\":"); append(c.showHeroConsoleTitle); append(',')
+            append("\"positionIndicator\":\""); append(c.positionIndicator.name); append("\",")
+            append("\"orientationMode\":\""); append(c.orientationMode.name); append('"')
             append('}')
         }
     }
@@ -348,6 +541,7 @@ data class CarouselCustomizationConfig(
         const val MAX_REFLECTION_SHADOW_PERCENT = MAX_LIGHTING_PERCENT
         const val DEFAULT_HERO_RIM_GLOW_PERCENT = 100
         const val DEFAULT_REFLECTION_SHADOW_PERCENT = 100
+        const val DEFAULT_HERO_BACKLIGHT_HALO_PERCENT = 100
 
         const val MIN_BACKDROP_BRIGHTNESS = 0
         const val MAX_BACKDROP_BRIGHTNESS = 60
@@ -359,17 +553,60 @@ data class CarouselCustomizationConfig(
         const val MAX_ANIMATION_SPEED = 2.00f
         const val DEFAULT_ANIMATION_SPEED = 1.00f
 
+        const val MIN_CAMERA_PERSPECTIVE = 0
+        const val MAX_CAMERA_PERSPECTIVE = 100
+        const val DEFAULT_CAMERA_PERSPECTIVE_PERCENT = 75
+
+        const val MIN_CURVE_ARCH_DP = -40f
+        const val MAX_CURVE_ARCH_DP = 40f
+        const val DEFAULT_CURVE_ARCH_DP = 0f
+
+        const val MIN_UNFOCUSED_DIM_PERCENT = 0
+        const val MAX_UNFOCUSED_DIM_PERCENT = 85
+        const val DEFAULT_UNFOCUSED_DIM_PERCENT = 58
+
+        const val MIN_EDGE_FADE_PERCENT = 0
+        const val MAX_EDGE_FADE_PERCENT = 100
+        const val DEFAULT_EDGE_FADE_PERCENT = 100
+
+        const val MIN_STAGE_OFFSET_DP = -80f
+        const val MAX_STAGE_OFFSET_DP = 80f
+        const val DEFAULT_STAGE_OFFSET_DP = 0f
+
+        const val MIN_BORDER_THICKNESS_DP = 0.5f
+        const val MAX_BORDER_THICKNESS_DP = 4.0f
+        const val DEFAULT_BORDER_THICKNESS_DP = 2.0f
+
+        const val MIN_ARTWORK_SCALE_PERCENT = 65
+        const val MAX_ARTWORK_SCALE_PERCENT = 130
+        const val DEFAULT_ARTWORK_SCALE_PERCENT = 100
+
+        const val MIN_STAGE_VIGNETTE_PERCENT = 0
+        const val MAX_STAGE_VIGNETTE_PERCENT = 80
+        const val DEFAULT_STAGE_VIGNETTE_PERCENT = 0
+
+        const val MIN_MOMENTUM_FRICTION = 0.50f
+        const val MAX_MOMENTUM_FRICTION = 2.00f
+        const val DEFAULT_MOMENTUM_FRICTION = 1.00f
+
+        const val MIN_ARRIVAL_POP_PERCENT = 0
+        const val MAX_ARRIVAL_POP_PERCENT = 25
+        const val DEFAULT_ARRIVAL_POP_PERCENT = 0
+
+        const val CUSTOM_PRESET_SLOT_COUNT = 3
+
         val Default: CarouselCustomizationConfig = CarouselCustomizationConfig()
 
         fun forPreset(preset: CarouselStarterPreset): CarouselCustomizationConfig = when (preset) {
             CarouselStarterPreset.ARCDS_DEFAULT -> Default
             CarouselStarterPreset.CLASSIC_COVERFLOW -> CarouselCustomizationConfig(
-                heroScale = 1.42f,
+                heroScale = 1.48f,
                 unfocusedScale = 0.72f,
                 cardAspect = CarouselCardAspect.CLASSIC_4_3,
                 singleScreenCarouselWeight = 0.50f,
                 tiltDirection = CarouselTiltDirection.INWARD,
                 tiltAngleDegrees = 52f,
+                cameraPerspectivePercent = 88,
                 overlapPercent = 26f,
                 slabThicknessDp = 12f,
                 visibleCardCount = 9,
@@ -378,12 +615,14 @@ data class CarouselCustomizationConfig(
                 monochromeFadeOuter = true,
                 parallaxDepthDp = 14f,
                 heroRimGlowPercent = 90,
-                reflectionShadowPercent = 125,
+                reflectionShadowPercent = 135,
                 activeSpecularSheen = true,
                 backdropBrightnessPercent = 28,
                 animationStyle = CarouselAnimationStyle.KINETIC_SWING,
                 idleEffect = CarouselIdleEffect.NONE,
-                animationSpeed = 1.05f
+                animationSpeed = 1.05f,
+                cardBorderStyle = CarouselBorderStyle.GLASS,
+                stageVignettePercent = 28
             )
             CarouselStarterPreset.COMPACT_DECK -> CarouselCustomizationConfig(
                 heroScale = 1.30f,
@@ -391,7 +630,8 @@ data class CarouselCustomizationConfig(
                 cardAspect = CarouselCardAspect.CLASSIC_4_3,
                 singleScreenCarouselWeight = 0.48f,
                 tiltDirection = CarouselTiltDirection.INWARD,
-                tiltAngleDegrees = 22f,
+                tiltAngleDegrees = 24f,
+                cameraPerspectivePercent = 55,
                 overlapPercent = 10f,
                 slabThicknessDp = 10f,
                 visibleCardCount = 7,
@@ -405,7 +645,8 @@ data class CarouselCustomizationConfig(
                 backdropBrightnessPercent = 32,
                 animationStyle = CarouselAnimationStyle.SNAPPY_DETENT,
                 idleEffect = CarouselIdleEffect.NONE,
-                animationSpeed = 1.25f
+                animationSpeed = 1.25f,
+                unfocusedDimPercent = 38
             )
             CarouselStarterPreset.FLAT_WALL -> CarouselCustomizationConfig(
                 heroScale = 1.26f,
@@ -414,6 +655,7 @@ data class CarouselCustomizationConfig(
                 singleScreenCarouselWeight = 0.50f,
                 tiltDirection = CarouselTiltDirection.FLAT,
                 tiltAngleDegrees = 0f,
+                cameraPerspectivePercent = 0,
                 overlapPercent = -8f,
                 slabThicknessDp = 0f,
                 visibleCardCount = 5,
@@ -427,7 +669,8 @@ data class CarouselCustomizationConfig(
                 backdropBrightnessPercent = 34,
                 animationStyle = CarouselAnimationStyle.SMOOTH_GLIDE,
                 idleEffect = CarouselIdleEffect.NEON_PULSE,
-                animationSpeed = 1.00f
+                animationSpeed = 1.00f,
+                unfocusedDimPercent = 32
             )
             CarouselStarterPreset.ARCADE_POP -> CarouselCustomizationConfig(
                 heroScale = 1.85f,
@@ -435,7 +678,8 @@ data class CarouselCustomizationConfig(
                 cardAspect = CarouselCardAspect.CLASSIC_4_3,
                 singleScreenCarouselWeight = 0.54f,
                 tiltDirection = CarouselTiltDirection.OUTWARD,
-                tiltAngleDegrees = 36f,
+                tiltAngleDegrees = 38f,
+                cameraPerspectivePercent = 82,
                 overlapPercent = 18f,
                 slabThicknessDp = 20f,
                 visibleCardCount = 9,
@@ -444,12 +688,15 @@ data class CarouselCustomizationConfig(
                 monochromeFadeOuter = true,
                 parallaxDepthDp = 22f,
                 heroRimGlowPercent = 135,
+                heroBacklightHaloPercent = 130,
+                heroBorderLightSweep = true,
                 reflectionShadowPercent = 120,
                 activeSpecularSheen = true,
                 backdropBrightnessPercent = 36,
                 animationStyle = CarouselAnimationStyle.ARCADE_SPRING,
                 idleEffect = CarouselIdleEffect.FLOATING_BREATHE,
-                animationSpeed = 1.00f
+                animationSpeed = 1.00f,
+                arrivalPopPercent = 12
             )
         }
 
@@ -457,7 +704,7 @@ data class CarouselCustomizationConfig(
 
         fun fromJson(raw: String?): CarouselCustomizationConfig {
             if (raw.isNullOrBlank()) return Default
-            val values = HashMap<String, String>(24)
+            val values = HashMap<String, String>(44)
             FIELD_REGEX.findAll(raw).forEach { match ->
                 val key = match.groupValues[1]
                 val strGroup = match.groupValues[3]
@@ -488,10 +735,35 @@ data class CarouselCustomizationConfig(
                     ?: DEFAULT_BACKDROP_BRIGHTNESS_PERCENT,
                 animationStyle = CarouselAnimationStyle.fromStored(values["animationStyle"]),
                 idleEffect = CarouselIdleEffect.fromStored(values["idleEffect"]),
-                animationSpeed = values["animationSpeed"]?.toFloatOrNull() ?: DEFAULT_ANIMATION_SPEED
+                animationSpeed = values["animationSpeed"]?.toFloatOrNull() ?: DEFAULT_ANIMATION_SPEED,
+                cameraPerspectivePercent = values["cameraPerspectivePercent"]?.toIntOrNull()
+                    ?: DEFAULT_CAMERA_PERSPECTIVE_PERCENT,
+                curveArchDp = values["curveArchDp"]?.toFloatOrNull() ?: DEFAULT_CURVE_ARCH_DP,
+                unfocusedDimPercent = values["unfocusedDimPercent"]?.toIntOrNull() ?: DEFAULT_UNFOCUSED_DIM_PERCENT,
+                edgeFadePercent = values["edgeFadePercent"]?.toIntOrNull() ?: DEFAULT_EDGE_FADE_PERCENT,
+                stageOffsetDp = values["stageOffsetDp"]?.toFloatOrNull() ?: DEFAULT_STAGE_OFFSET_DP,
+                cardBorderStyle = CarouselBorderStyle.fromStored(values["cardBorderStyle"]),
+                cardBorderThicknessDp = values["cardBorderThicknessDp"]?.toFloatOrNull()
+                    ?: DEFAULT_BORDER_THICKNESS_DP,
+                cardFinish = CarouselCardFinish.fromStored(values["cardFinish"]),
+                outerDepthBlur = values["outerDepthBlur"]?.toBooleanStrictOrNull() ?: false,
+                artworkScalePercent = values["artworkScalePercent"]?.toIntOrNull() ?: DEFAULT_ARTWORK_SCALE_PERCENT,
+                heroBorderLightSweep = values["heroBorderLightSweep"]?.toBooleanStrictOrNull() ?: false,
+                heroBacklightHaloPercent = values["heroBacklightHaloPercent"]?.toIntOrNull()
+                    ?: DEFAULT_HERO_BACKLIGHT_HALO_PERCENT,
+                stageVignettePercent = values["stageVignettePercent"]?.toIntOrNull()
+                    ?: DEFAULT_STAGE_VIGNETTE_PERCENT,
+                momentumFriction = values["momentumFriction"]?.toFloatOrNull() ?: DEFAULT_MOMENTUM_FRICTION,
+                reverseScroll = values["reverseScroll"]?.toBooleanStrictOrNull() ?: false,
+                arrivalPopPercent = values["arrivalPopPercent"]?.toIntOrNull() ?: DEFAULT_ARRIVAL_POP_PERCENT,
+                showHeroGameCount = values["showHeroGameCount"]?.toBooleanStrictOrNull() ?: false,
+                showHeroConsoleTitle = values["showHeroConsoleTitle"]?.toBooleanStrictOrNull() ?: false,
+                positionIndicator = CarouselPositionIndicator.fromStored(values["positionIndicator"]),
+                orientationMode = CarouselOrientationMode.fromStored(values["orientationMode"])
             ).sanitized()
         }
 
+        private fun round1(value: Float): Float = (value * 10f).roundToInt() / 10f
         private fun round2(value: Float): Float = (value * 100f).roundToInt() / 100f
     }
 }

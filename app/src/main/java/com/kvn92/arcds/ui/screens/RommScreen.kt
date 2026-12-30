@@ -69,7 +69,13 @@ import com.kvn92.arcds.data.model.DownloadQueueItem
 import com.kvn92.arcds.data.model.GamesGridLayoutMath
 import com.kvn92.arcds.data.model.LauncherHub
 import com.kvn92.arcds.data.model.LibraryDeckItem
+import com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig
+import com.kvn92.arcds.data.model.LibraryScreenScope
 import com.kvn92.arcds.data.model.LibrarySortOption
+import com.kvn92.arcds.data.model.LibraryViewEngine
+import com.kvn92.arcds.data.model.MetadataPaneSide
+import com.kvn92.arcds.data.model.MetadataPlacement
+import com.kvn92.arcds.data.model.QuickFolderViewPreset
 import com.kvn92.arcds.data.model.RommAuthMode
 import com.kvn92.arcds.ui.components.AlphabetFastScrollBar
 import com.kvn92.arcds.ui.components.ConsolePlateShapes
@@ -80,6 +86,9 @@ import com.kvn92.arcds.ui.components.GAME_LOW_RES_WIDTH
 import com.kvn92.arcds.ui.components.GAME_THUMB_TARGET_HEIGHT
 import com.kvn92.arcds.ui.components.GAME_THUMB_TARGET_WIDTH
 import com.kvn92.arcds.ui.components.GameBoxArtCard
+import com.kvn92.arcds.ui.components.InterchangeableConsoleStage
+import com.kvn92.arcds.ui.components.InterchangeableGamesStage
+import com.kvn92.arcds.ui.components.InterchangeableLibraryLayoutMath
 import com.kvn92.arcds.ui.components.StylizedPageTitle
 import com.kvn92.arcds.ui.components.VerticalConsoleCarousel
 import com.kvn92.arcds.ui.components.consoleClickable
@@ -146,6 +155,16 @@ fun RommScreen(
     onDismissActionMenu: () -> Unit = {},
     descriptionScrollEvents: SharedFlow<Int>? = null,
     carouselConfig: CarouselCustomizationConfig = CarouselCustomizationConfig.Default,
+    consoleScreenConfig: LibraryScreenCustomizationConfig = LibraryScreenCustomizationConfig.defaultFor(
+        LibraryScreenScope.CONSOLE_SCREEN,
+        isSingleScreenMode
+    ).copy(carouselConfig = carouselConfig),
+    gamesScreenConfig: LibraryScreenCustomizationConfig = LibraryScreenCustomizationConfig.defaultFor(
+        LibraryScreenScope.GAMES_SCREEN,
+        isSingleScreenMode
+    ),
+    onSelectQuickViewPreset: ((QuickFolderViewPreset) -> Unit)? = null,
+    onCustomizeThisScreen: ((String?) -> Unit)? = null,
     modifier: Modifier = Modifier,
     showFloatingPrompts: Boolean = true
 ) {
@@ -228,7 +247,7 @@ fun RommScreen(
                         reduceMotion = reduceMotion,
                         isSingleScreenMode = isSingleScreenMode,
                         showFloatingPrompts = isSingleScreenMode && !isTouchOnlyMode && showFloatingPrompts,
-                        carouselConfig = carouselConfig,
+                        consoleScreenConfig = consoleScreenConfig,
                         visualDeckIndex = visualDeckIndex,
                         onVisualDeckIndexChange = { idx ->
                             visualDeckIndex = idx
@@ -247,6 +266,7 @@ fun RommScreen(
                         isSingleScreenMode = isSingleScreenMode,
                         isTouchOnlyMode = isTouchOnlyMode,
                         showFloatingPrompts = showFloatingPrompts,
+                        gamesScreenConfig = gamesScreenConfig,
                         onBackToConsoles = onBackToConsoles,
                         onCycleSort = onCycleSort,
                         onCycleFilter = onCycleFilter,
@@ -270,6 +290,10 @@ fun RommScreen(
             }
 
             if (uiState.showQuickSortFilterDialog) {
+                val activePreset = QuickFolderViewPreset.entries.firstOrNull {
+                    it.viewEngine == gamesScreenConfig.viewEngine &&
+                        it.metadataPlacement == gamesScreenConfig.metadataPlacement
+                }
                 QuickSortFilterDialog(
                     title = "Sort & Filter RomM",
                     sortLabels = LibrarySortOption.entries.map { it.label },
@@ -288,7 +312,16 @@ fun RommScreen(
                         onOpenSearch()
                     },
                     onResetDefault = onResetSortFilter,
-                    onDismiss = onDismissQuickSortFilter
+                    onDismiss = onDismissQuickSortFilter,
+                    viewModePresets = if (onSelectQuickViewPreset != null) QuickFolderViewPreset.entries else emptyList(),
+                    activeViewModePreset = activePreset,
+                    onSelectViewModePreset = onSelectQuickViewPreset,
+                    onCustomizeThisScreen = onCustomizeThisScreen?.let { cb ->
+                        {
+                            onDismissQuickSortFilter()
+                            cb(selectedConsole?.id)
+                        }
+                    }
                 )
             }
 
@@ -316,7 +349,7 @@ private fun RommLandingContent(
     reduceMotion: Boolean,
     isSingleScreenMode: Boolean,
     showFloatingPrompts: Boolean,
-    carouselConfig: CarouselCustomizationConfig,
+    consoleScreenConfig: LibraryScreenCustomizationConfig,
     visualDeckIndex: Int?,
     onVisualDeckIndexChange: (Int?) -> Unit,
     onDeckItemFocus: (Int) -> Unit,
@@ -324,6 +357,20 @@ private fun RommLandingContent(
     onSyncClick: () -> Unit
 ) {
     val context = LocalContext.current
+    val orderedDeck = remember(uiState.deckItems, consoleScreenConfig.consoleSortOrder, consoleScreenConfig.smartFoldersPlacement) {
+        InterchangeableLibraryLayoutMath.sortAndOrderConsoleDeck(uiState.deckItems, consoleScreenConfig)
+    }
+    val focusedDeckId = uiState.deckItems.getOrNull(uiState.deckFocusedIndex)?.id
+    val mappedFocusedIndex = remember(orderedDeck, focusedDeckId, uiState.deckFocusedIndex) {
+        val idx = focusedDeckId?.let { id -> orderedDeck.indexOfFirst { it.id == id } } ?: -1
+        if (idx >= 0) idx else uiState.deckFocusedIndex.coerceIn(0, (orderedDeck.size - 1).coerceAtLeast(0))
+    }
+    val mapToOriginalIndex: (Int) -> Int = { orderedIdx ->
+        val itemId = orderedDeck.getOrNull(orderedIdx)?.id
+        val orig = itemId?.let { id -> uiState.deckItems.indexOfFirst { it.id == id } } ?: -1
+        if (orig >= 0) orig else orderedIdx.coerceIn(0, (uiState.deckItems.size - 1).coerceAtLeast(0))
+    }
+
     val totalDecks = uiState.deckItems.size
     val displayIndex = (visualDeckIndex ?: uiState.deckFocusedIndex)
         .coerceIn(0, (totalDecks - 1).coerceAtLeast(0))
@@ -355,7 +402,7 @@ private fun RommLandingContent(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        if (uiState.deckItems.isEmpty()) {
+        if (orderedDeck.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -396,17 +443,19 @@ private fun RommLandingContent(
                 }
             }
         } else {
-            VerticalConsoleCarousel(
-                items = uiState.deckItems,
-                focusedIndex = uiState.deckFocusedIndex,
-                reduceMotion = reduceMotion,
+            InterchangeableConsoleStage(
+                items = orderedDeck,
+                focusedIndex = mappedFocusedIndex,
+                config = consoleScreenConfig,
                 isSingleScreenMode = isSingleScreenMode,
+                reduceMotion = reduceMotion,
                 isCloudRomm = true,
                 showFloatingPrompts = showFloatingPrompts,
-                carouselConfig = carouselConfig,
-                onDeckItemFocus = onDeckItemFocus,
-                onDeckItemClick = onDeckItemClick,
-                onVisualCenterIndexChange = onVisualDeckIndexChange,
+                onDeckItemFocus = { onDeckItemFocus(mapToOriginalIndex(it)) },
+                onDeckItemClick = { onDeckItemClick(mapToOriginalIndex(it)) },
+                onVisualCenterIndexChange = { idx ->
+                    onVisualDeckIndexChange(idx?.let(mapToOriginalIndex))
+                },
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -422,6 +471,7 @@ private fun RommDetailContent(
     isSingleScreenMode: Boolean,
     isTouchOnlyMode: Boolean,
     showFloatingPrompts: Boolean,
+    gamesScreenConfig: LibraryScreenCustomizationConfig,
     onBackToConsoles: () -> Unit,
     onCycleSort: () -> Unit,
     onCycleFilter: () -> Unit,
@@ -680,40 +730,70 @@ private fun RommDetailContent(
                 }
             }
 
+            val defaultGamesConfig = remember(isSingleScreenMode) {
+                LibraryScreenCustomizationConfig.defaultFor(LibraryScreenScope.GAMES_SCREEN, isSingleScreenMode)
+            }
+            val useInterchangeableGamesStage = !uiState.isBatchMode &&
+                uiState.cloudGames.isNotEmpty() &&
+                (gamesScreenConfig.viewEngine != LibraryViewEngine.LIST ||
+                    gamesScreenConfig.metadataPlacement != MetadataPlacement.SIDE_SPLIT ||
+                    gamesScreenConfig.metadataPaneSide != MetadataPaneSide.LEFT ||
+                    gamesScreenConfig.sanitized() != defaultGamesConfig.sanitized())
+
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
                     .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
             ) {
-                SingleScreenSplitGameList(
-                    games = uiState.cloudGames,
-                    focusedIndex = uiState.focusedIndex,
-                    accentColor = activeAccent,
-                    isTouchOnlyMode = isTouchOnlyMode,
-                    isRommMode = true,
-                    isMultiConsoleFolder = selectedConsole == null,
-                    sortFilterChipLabel = sortFilterChipLabel,
-                    onSortFilterChipClick = onOpenQuickSortFilter,
-                    isBatchMode = uiState.isBatchMode,
-                    selectedBatchGameIds = uiState.selectedGameIds,
-                    rommInstalledIds = uiState.locallyInstalledGameIds,
-                    rommQueueByGameId = uiState.queueStatusesByGameId,
-                    alphabetBar = uiState.alphabetBar,
-                    onSelectIndex = onSelectDetailIndex,
-                    onActivateIndex = onActivateDetailIndex,
-                    onLongPressIndex = onDetailItemLongPress,
-                    onSelectAlphabetBucket = onSelectAlphabetBucket,
-                    onTouchScrollVisibleIndexChanged = onTouchScrollVisibleIndexChanged,
-                    onListScrollActivity = wakeTopBar,
-                    onLeftPaneTap = wakeTopBar,
-                    onPrioritizeVisibleCovers = onPrioritizeVisibleCovers,
-                    leftPaneMode = leftPaneMode,
-                    topContentPaddingDp = if (isTouchOnlyMode && topBarVisible) 58 else 10,
-                    bottomContentPaddingDp = if (!isTouchOnlyMode && showFloatingPrompts) 52 else 12,
-                    descriptionScrollEvents = descriptionScrollEvents,
-                    modifier = Modifier.fillMaxSize()
-                )
+                if (useInterchangeableGamesStage) {
+                    InterchangeableGamesStage(
+                        games = uiState.cloudGames,
+                        focusedIndex = uiState.focusedIndex,
+                        folderTitle = headerTitle,
+                        config = gamesScreenConfig,
+                        isSingleScreenMode = isSingleScreenMode,
+                        reduceMotion = reduceMotion,
+                        sortLabel = uiState.sortOption.label,
+                        filterLabel = uiState.installFilter.label,
+                        isCloudRomm = true,
+                        onGameFocus = onSelectDetailIndex,
+                        onGameClick = onActivateDetailIndex,
+                        onGameLongPress = onDetailItemLongPress,
+                        onBackClick = onBackToConsoles,
+                        onOpenSortFilter = onOpenQuickSortFilter,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    SingleScreenSplitGameList(
+                        games = uiState.cloudGames,
+                        focusedIndex = uiState.focusedIndex,
+                        accentColor = activeAccent,
+                        isTouchOnlyMode = isTouchOnlyMode,
+                        isRommMode = true,
+                        isMultiConsoleFolder = selectedConsole == null,
+                        sortFilterChipLabel = sortFilterChipLabel,
+                        onSortFilterChipClick = onOpenQuickSortFilter,
+                        isBatchMode = uiState.isBatchMode,
+                        selectedBatchGameIds = uiState.selectedGameIds,
+                        rommInstalledIds = uiState.locallyInstalledGameIds,
+                        rommQueueByGameId = uiState.queueStatusesByGameId,
+                        alphabetBar = uiState.alphabetBar,
+                        onSelectIndex = onSelectDetailIndex,
+                        onActivateIndex = onActivateDetailIndex,
+                        onLongPressIndex = onDetailItemLongPress,
+                        onSelectAlphabetBucket = onSelectAlphabetBucket,
+                        onTouchScrollVisibleIndexChanged = onTouchScrollVisibleIndexChanged,
+                        onListScrollActivity = wakeTopBar,
+                        onLeftPaneTap = wakeTopBar,
+                        onPrioritizeVisibleCovers = onPrioritizeVisibleCovers,
+                        leftPaneMode = leftPaneMode,
+                        topContentPaddingDp = if (isTouchOnlyMode && topBarVisible) 58 else 10,
+                        bottomContentPaddingDp = if (!isTouchOnlyMode && showFloatingPrompts) 52 else 12,
+                        descriptionScrollEvents = descriptionScrollEvents,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
 
                 if (isTouchOnlyMode) {
                     TouchOnlyDetailTopBarOverlay(
