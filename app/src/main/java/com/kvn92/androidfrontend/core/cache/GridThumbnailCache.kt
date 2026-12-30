@@ -98,6 +98,8 @@ class GridThumbnailCache(
     private var activePrebakeJob: Job? = null
     @Volatile
     private var batterySaverMode: Boolean = false
+    @Volatile
+    private var prebakeYieldDelayMs: Long = DEFAULT_PREBAKE_YIELD_DELAY_MS
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val prebakeDispatcher = Dispatchers.IO.limitedParallelism(1)
     private val cacheWriteScope = CoroutineScope(
@@ -254,6 +256,10 @@ class GridThumbnailCache(
         }
     }
 
+    fun setPrebakeYieldDelayMs(delayMs: Long) {
+        prebakeYieldDelayMs = delayMs.coerceIn(2L, 50L)
+    }
+
     fun schedulePrebake(games: List<GameItem>, scope: CoroutineScope) {
         if (games.isEmpty() || batterySaverMode) return
         synchronized(prebakeLock) {
@@ -300,7 +306,7 @@ class GridThumbnailCache(
                         bakedSinceTrim = 0
                         trimIfNeeded()
                     }
-                    delay(PREBAKE_YIELD_DELAY_MS)
+                    delay(prebakeYieldDelayMs)
                 }
                 if (bakedSinceTrim > 0) {
                     trimIfNeeded()
@@ -393,7 +399,7 @@ class GridThumbnailCache(
     companion object {
         private const val CACHE_DIR_NAME = "grid_thumb_cache"
         private const val DEFAULT_MAX_CACHE_BYTES = 240L * 1024L * 1024L
-        private const val PREBAKE_YIELD_DELAY_MS = 35L
+        private const val DEFAULT_PREBAKE_YIELD_DELAY_MS = 8L
     }
 }
 

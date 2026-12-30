@@ -37,8 +37,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import com.kvn92.androidfrontend.core.display.DisplayRefreshRateController
 import com.kvn92.androidfrontend.core.display.ImmersiveModeController
 import com.kvn92.androidfrontend.core.display.LauncherOrientationPolicy
+import com.kvn92.androidfrontend.core.system.DeviceOptimizationResolver
+import com.kvn92.androidfrontend.core.system.RefreshRateLockMode
 import com.kvn92.androidfrontend.data.model.ActiveScreenMode
 import com.kvn92.androidfrontend.data.model.CompanionGameDimMode
 import com.kvn92.androidfrontend.data.model.LauncherPermissionId
@@ -75,6 +78,8 @@ class MainActivity : ComponentActivity() {
     @Volatile
     private var isActivityResumedInForeground: Boolean = false
     private var hasCompletedInitialResume: Boolean = false
+    @Volatile
+    private var activeRefreshRateLockMode: RefreshRateLockMode = RefreshRateLockMode.AUTO_60_PLUS
 
     private val sdCardStateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -190,6 +195,17 @@ class MainActivity : ComponentActivity() {
 
         container.dualScreenEngine.updateConfiguration(resources.configuration)
         applyOrientationPolicy()
+        applyPreferredRefreshRate(activeRefreshRateLockMode)
+
+        lifecycleScope.launch {
+            container.preferencesDataSource.preferencesFlow
+                .map { it.refreshRateLockMode }
+                .distinctUntilChanged()
+                .collect { mode ->
+                    activeRefreshRateLockMode = mode
+                    applyPreferredRefreshRate(mode)
+                }
+        }
 
         lifecycleScope.launch {
             container.systemBridge.windowBrightnessOverride.collect { override ->
@@ -305,6 +321,7 @@ class MainActivity : ComponentActivity() {
             var lastKey: Pair<ActiveScreenMode, Int?>? = null
             container.dualScreenEngine.state.collect { displayState ->
                 applyOrientationPolicy()
+                applyPreferredRefreshRate(activeRefreshRateLockMode)
                 val key = displayState.activeMode to displayState.secondaryDisplayId
                 if (key != lastKey) {
                     lastKey = key
@@ -342,7 +359,13 @@ class MainActivity : ComponentActivity() {
                             reduceMotion = prefs.reduceMotion,
                             buttonGlyphStyle = prefs.buttonGlyphStyle,
                             batterySaverMode = prefs.batterySaverMode,
-                            consoleLogoVariant = prefs.consoleLogoVariant
+                            consoleLogoVariant = prefs.consoleLogoVariant,
+                            performanceConfig = DeviceOptimizationResolver.resolveConfig(
+                                caps = container.deviceCapabilities,
+                                profileMode = prefs.optimizationProfileMode,
+                                wallpaperMode = prefs.wallpaperPerformanceMode,
+                                batterySaverMode = prefs.batterySaverMode
+                            )
                         )
                     }
                     .distinctUntilChanged()
@@ -354,7 +377,8 @@ class MainActivity : ComponentActivity() {
                 reduceMotion = themePrefs.reduceMotion,
                 buttonGlyphStyle = themePrefs.buttonGlyphStyle,
                 batterySaverMode = themePrefs.batterySaverMode,
-                consoleLogoVariant = themePrefs.consoleLogoVariant
+                consoleLogoVariant = themePrefs.consoleLogoVariant,
+                performanceConfig = themePrefs.performanceConfig
             ) {
                 val displayState by container.dualScreenEngine.state.collectAsStateWithLifecycle()
                 var statusBanner by remember { mutableStateOf<String?>(null) }
@@ -492,6 +516,7 @@ class MainActivity : ComponentActivity() {
             container.dualScreenEngine.updateConfiguration(resources.configuration)
             applyOrientationPolicy()
         }
+        applyPreferredRefreshRate(activeRefreshRateLockMode)
 
         // Defer non-critical Binder/package/telemetry resume housekeeping until after the first
         // Choreographer draw so MainActivity's SurfaceSyncGroup commits without stalling.
@@ -542,6 +567,7 @@ class MainActivity : ComponentActivity() {
             window.decorView.post {
                 if (hasWindowFocus()) {
                     ImmersiveModeController.reapplySystemBarsIfNeeded(window, immersiveModeEnabled)
+                    applyPreferredRefreshRate(activeRefreshRateLockMode)
                 }
             }
         } else {
@@ -691,7 +717,13 @@ class MainActivity : ComponentActivity() {
                                 reduceMotion = prefs.reduceMotion,
                                 buttonGlyphStyle = prefs.buttonGlyphStyle,
                                 batterySaverMode = prefs.batterySaverMode,
-                                consoleLogoVariant = prefs.consoleLogoVariant
+                                consoleLogoVariant = prefs.consoleLogoVariant,
+                                performanceConfig = DeviceOptimizationResolver.resolveConfig(
+                                    caps = container.deviceCapabilities,
+                                    profileMode = prefs.optimizationProfileMode,
+                                    wallpaperMode = prefs.wallpaperPerformanceMode,
+                                    batterySaverMode = prefs.batterySaverMode
+                                )
                             )
                         }
                         .distinctUntilChanged()
@@ -703,7 +735,8 @@ class MainActivity : ComponentActivity() {
                     reduceMotion = themePrefs.reduceMotion,
                     buttonGlyphStyle = themePrefs.buttonGlyphStyle,
                     batterySaverMode = themePrefs.batterySaverMode,
-                    consoleLogoVariant = themePrefs.consoleLogoVariant
+                    consoleLogoVariant = themePrefs.consoleLogoVariant,
+                    performanceConfig = themePrefs.performanceConfig
                 ) {
                     BoundCompanionSurface(container = container)
                 }
@@ -799,6 +832,18 @@ class MainActivity : ComponentActivity() {
                 requestedOrientation = desired
             }
         }
+    }
+
+    private fun applyPreferredRefreshRate(lockMode: RefreshRateLockMode) {
+        val currentDisplay = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                display
+            } else {
+                @Suppress("DEPRECATION")
+                windowManager.defaultDisplay
+            }
+        }.getOrNull()
+        DisplayRefreshRateController.applyToWindow(window, currentDisplay, lockMode)
     }
 
     private fun redirectToPrimaryDisplayIfNeeded(): Boolean {

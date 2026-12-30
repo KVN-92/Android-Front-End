@@ -35,11 +35,27 @@ class ConsoleLauncherApp : Application(), ImageLoaderFactory {
     }
 
     override fun newImageLoader(): ImageLoader {
+        val hwConfig = runCatching {
+            val caps = if (::container.isInitialized) {
+                container.deviceCapabilities
+            } else {
+                com.kvn92.androidfrontend.core.system.DeviceOptimizationResolver.probeCapabilities(this)
+            }
+            com.kvn92.androidfrontend.core.system.DeviceOptimizationResolver.resolveConfig(
+                caps = caps,
+                profileMode = com.kvn92.androidfrontend.core.system.OptimizationProfileMode.AUTO,
+                wallpaperMode = com.kvn92.androidfrontend.core.system.WallpaperPerformanceMode.AUTO,
+                batterySaverMode = false
+            )
+        }.getOrNull()
+        val memPercent = hwConfig?.coilMemoryCachePercent ?: 0.16
+        val decodeParallelism = hwConfig?.coilDecodeParallelism ?: 2
+
         val builder = ImageLoader.Builder(this)
-            .bitmapFactoryMaxParallelism(2)
+            .bitmapFactoryMaxParallelism(decodeParallelism)
             .memoryCache {
                 MemoryCache.Builder(this)
-                    .maxSizePercent(0.16)
+                    .maxSizePercent(memPercent)
                     .build()
             }
             .diskCache {

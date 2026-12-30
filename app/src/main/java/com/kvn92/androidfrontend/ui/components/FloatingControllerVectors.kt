@@ -18,17 +18,27 @@ import kotlin.math.roundToInt
  */
 object BackgroundFramePacing {
     const val TARGET_ANIMATED_BG_FPS = 30
-    // Slightly below 33.33ms so 60Hz VSync cleanly hits every 2nd frame (30fps) instead of slipping to 20fps.
+    // Slightly below VSync intervals so 60/120Hz displays hit cleanly without dropping down a divider.
+    const val FRAME_INTERVAL_60FPS_NS = 15_500_000L
     const val FRAME_INTERVAL_30FPS_NS = 30_000_000L
+    const val FRAME_INTERVAL_15FPS_NS = 64_000_000L
     const val MIN_SPRITE_WIDTH_PX = 96
     const val MAX_SPRITE_WIDTH_PX = 192
     const val SPRITE_STEP_PX = 32
+
+    fun frameIntervalNsForFps(targetFps: Int): Long = when {
+        targetFps <= 0 -> Long.MAX_VALUE
+        targetFps >= 55 -> FRAME_INTERVAL_60FPS_NS
+        targetFps >= 25 -> FRAME_INTERVAL_30FPS_NS
+        else -> FRAME_INTERVAL_15FPS_NS
+    }
 
     fun shouldRenderFrame(
         frameNanos: Long,
         lastRenderedNanos: Long,
         minIntervalNs: Long = FRAME_INTERVAL_30FPS_NS
     ): Boolean {
+        if (minIntervalNs == Long.MAX_VALUE) return false
         if (lastRenderedNanos <= 0L) return true
         return (frameNanos - lastRenderedNanos) >= minIntervalNs
     }

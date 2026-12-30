@@ -42,7 +42,9 @@ internal data class RootThemePreferences(
     val reduceMotion: Boolean = false,
     val buttonGlyphStyle: ButtonGlyphStyle = ButtonGlyphStyle.AYN,
     val batterySaverMode: Boolean = false,
-    val consoleLogoVariant: ConsoleLogoVariant = ConsoleLogoVariant.COLORED
+    val consoleLogoVariant: ConsoleLogoVariant = ConsoleLogoVariant.COLORED,
+    val performanceConfig: com.kvn92.androidfrontend.core.system.EffectiveOptimizationConfig =
+        com.kvn92.androidfrontend.core.system.EffectiveOptimizationConfig()
 )
 
 private data class CompanionAudioPrefs(
@@ -643,6 +645,7 @@ fun BoundCompanionSurface(
 
     val appDrawerActions = remember(container) {
         com.kvn92.androidfrontend.ui.screens.CompanionAppDrawerActions(
+            onOpen = { container.sessionCoordinator.openAppDrawer() },
             onDismiss = { container.sessionCoordinator.closeAppDrawer(silent = false) },
             onToggleInlineSearch = {
                 val active = container.sessionCoordinator.appDrawerState.value.isInlineSearchActive

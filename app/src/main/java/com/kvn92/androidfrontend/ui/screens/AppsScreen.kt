@@ -1,20 +1,10 @@
 package com.kvn92.androidfrontend.ui.screens
 
-import android.os.SystemClock
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -22,24 +12,30 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.displayCutout
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Build
@@ -61,11 +57,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -74,7 +66,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -88,6 +79,7 @@ import com.kvn92.androidfrontend.data.model.PreferredAppScreen
 import com.kvn92.androidfrontend.ui.components.AlphabetFastScrollBar
 import com.kvn92.androidfrontend.ui.components.AppShortcutCard
 import com.kvn92.androidfrontend.ui.components.ConsolePulsingLoader
+import com.kvn92.androidfrontend.ui.components.KeepGridItemVisible
 import com.kvn92.androidfrontend.ui.components.SlidingCenterRailRowLayout
 import com.kvn92.androidfrontend.ui.components.StylizedPageTitle
 import com.kvn92.androidfrontend.ui.components.XboxCurvedBladeShape
@@ -123,6 +115,7 @@ fun AppsScreen(
     onToggleInlineSearch: () -> Unit = {},
     onInlineSearchQueryChange: (String) -> Unit = {},
     onCloseDrawer: () -> Unit = {},
+    gridState: LazyGridState = rememberLazyGridState(),
     modifier: Modifier = Modifier
 ) {
     val theme = LocalConsoleTheme.current
@@ -143,26 +136,20 @@ fun AppsScreen(
         label = "appsRightPaneAlpha"
     )
 
-    val columns = AppsGridLayoutMath.COLUMNS
-    val rows = AppsGridLayoutMath.VISIBLE_ROWS
-    val itemsPerPage = AppsGridLayoutMath.ITEMS_PER_PAGE
-    val totalPages = AppsGridLayoutMath.pageCount(uiState.filteredApps.size)
-    val focusedPage = AppsGridLayoutMath.pageForIndex(uiState.focusedIndex).coerceIn(0, totalPages - 1)
-
-    var displayPage by remember(uiState.activeFilter, totalPages) {
-        mutableIntStateOf(focusedPage)
-    }
-    var lastPageChangeMs by remember { mutableLongStateOf(0L) }
-    var skipPageAnimation by remember { mutableStateOf(false) }
-
-    LaunchedEffect(focusedPage) {
-        if (focusedPage != displayPage) {
-            val now = SystemClock.uptimeMillis()
-            skipPageAnimation = reduceMotion || uiState.alphabetBar.isFocused || (lastPageChangeMs > 0L && now - lastPageChangeMs < 220L)
-            lastPageChangeMs = now
-            displayPage = focusedPage
+    // Reset grid scroll position cleanly to the top whenever the category filter changes.
+    LaunchedEffect(uiState.activeFilter) {
+        if (gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0) {
+            gridState.scrollToItem(0)
         }
     }
+
+    // Keep controller-focused or A–Z jumped tile visible without ever fighting active touch scroll.
+    KeepGridItemVisible(
+        state = gridState,
+        focusedIndex = uiState.focusedIndex,
+        jumpPulseToken = uiState.alphabetBar.jumpPulseToken,
+        isTouchOnlyMode = isTouchOnlyMode
+    )
 
     Column(
         modifier = modifier
@@ -392,7 +379,7 @@ fun AppsScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .heightIn(min = 38.dp)
+                                    .heightIn(min = 48.dp)
                                     .background(
                                         if (highlightAlpha > 0.01f) {
                                             Brush.horizontalGradient(
@@ -493,7 +480,7 @@ fun AppsScreen(
                     }
                 }
 
-                // Right Content Pane: Crisp 5x4 Apps Grid (no page dots or page numbers)
+                // Right Content Pane: Smooth 60 FPS Continuous Touch-Scrollable 5-Column Apps Grid
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -523,7 +510,7 @@ fun AppsScreen(
                                         AppsFilter.MEDIA -> "No media apps were detected."
                                         AppsFilter.UTILITIES -> "No utility apps were detected."
                                         AppsFilter.SOCIAL -> "No social apps were detected."
-                                        AppsFilter.PINNED -> "No pinned apps yet. Press X on any app to pin it here."
+                                        AppsFilter.PINNED -> "No pinned apps yet. Hold Y on any app to pin it here."
                                     },
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = LauncherColors.TextMuted
@@ -539,24 +526,6 @@ fun AppsScreen(
                                     modifier = Modifier
                                         .weight(1f)
                                         .fillMaxHeight()
-                                        .pointerInput(totalPages, displayPage) {
-                                            var dragAccum = 0f
-                                            detectVerticalDragGestures(
-                                                onDragStart = { dragAccum = 0f },
-                                                onVerticalDrag = { _, dragAmount -> dragAccum += dragAmount },
-                                                onDragEnd = {
-                                                    if (dragAccum < -42f && displayPage < totalPages - 1) {
-                                                        skipPageAnimation = reduceMotion
-                                                        lastPageChangeMs = SystemClock.uptimeMillis()
-                                                        displayPage += 1
-                                                    } else if (dragAccum > 42f && displayPage > 0) {
-                                                        skipPageAnimation = reduceMotion
-                                                        lastPageChangeMs = SystemClock.uptimeMillis()
-                                                        displayPage -= 1
-                                                    }
-                                                }
-                                            )
-                                        }
                                 ) {
                                     val spacingDp = 6f
                                     val innerPaddingDp = 4f
@@ -566,63 +535,36 @@ fun AppsScreen(
                                         innerPaddingDp = innerPaddingDp
                                     )
 
-                                    AnimatedContent(
-                                        targetState = displayPage,
-                                        transitionSpec = {
-                                            if (reduceMotion || skipPageAnimation || uiState.alphabetBar.isFocused) {
-                                                EnterTransition.None togetherWith ExitTransition.None
-                                            } else {
-                                                val movingDown = targetState > initialState
-                                                (fadeIn(tween(150)) + slideInVertically(tween(180)) { h ->
-                                                    if (movingDown) h / 5 else -h / 5
-                                                }).togetherWith(
-                                                    fadeOut(tween(110)) + slideOutVertically(tween(140)) { h ->
-                                                        if (movingDown) -h / 6 else h / 6
-                                                    }
-                                                )
-                                            }
-                                        },
-                                        modifier = Modifier.fillMaxSize(),
-                                        label = "appsPagedGridTransition"
-                                    ) { page ->
-                                        val startIndex = AppsGridLayoutMath.pageStartIndex(page)
-                                        val pageApps = uiState.filteredApps.drop(startIndex).take(itemsPerPage)
-
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .padding(vertical = innerPaddingDp.dp, horizontal = 2.dp),
-                                            verticalArrangement = Arrangement.spacedBy(spacingDp.dp)
-                                        ) {
-                                            for (row in 0 until rows) {
-                                                Row(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .height(metrics.tileHeightDp.dp),
-                                                    horizontalArrangement = Arrangement.spacedBy(spacingDp.dp)
-                                                ) {
-                                                    for (col in 0 until columns) {
-                                                        val localIndex = row * columns + col
-                                                        val app = pageApps.getOrNull(localIndex)
-                                                        if (app != null) {
-                                                            val globalIndex = startIndex + localIndex
-                                                            AppShortcutCard(
-                                                                appInfo = app,
-                                                                focused = !isRailExpanded &&
-                                                                    !uiState.alphabetBar.isFocused &&
-                                                                    globalIndex == uiState.focusedIndex,
-                                                                onClick = { onAppClick(globalIndex) },
-                                                                onLongClick = { onAppLongPress(globalIndex) },
-                                                                tileHeight = metrics.tileHeightDp.dp,
-                                                                cleanConsoleTile = true,
-                                                                modifier = Modifier.weight(1f)
-                                                            )
-                                                        } else {
-                                                            Spacer(modifier = Modifier.weight(1f))
-                                                        }
-                                                    }
-                                                }
-                                            }
+                                    LazyVerticalGrid(
+                                        columns = GridCells.Fixed(AppsGridLayoutMath.COLUMNS),
+                                        state = gridState,
+                                        contentPadding = PaddingValues(
+                                            horizontal = 2.dp,
+                                            vertical = innerPaddingDp.dp
+                                        ),
+                                        horizontalArrangement = Arrangement.spacedBy(spacingDp.dp),
+                                        verticalArrangement = Arrangement.spacedBy(spacingDp.dp),
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .testTag("apps_scrollable_grid")
+                                    ) {
+                                        itemsIndexed(
+                                            items = uiState.filteredApps,
+                                            key = { _, app -> app.shortcut.packageName },
+                                            contentType = { _, _ -> "app_shortcut_tile" }
+                                        ) { globalIndex, app ->
+                                            AppShortcutCard(
+                                                appInfo = app,
+                                                focused = !isTouchOnlyMode &&
+                                                    !isRailExpanded &&
+                                                    !uiState.alphabetBar.isFocused &&
+                                                    globalIndex == uiState.focusedIndex,
+                                                onClick = { onAppClick(globalIndex) },
+                                                onLongClick = { onAppLongPress(globalIndex) },
+                                                tileHeight = metrics.tileHeightDp.dp,
+                                                cleanConsoleTile = true,
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
                                         }
                                     }
                                 }

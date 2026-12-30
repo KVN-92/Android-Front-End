@@ -2,8 +2,13 @@ package com.kvn92.androidfrontend.ui.components
 
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
 
 /**
@@ -28,6 +33,56 @@ fun KeepListItemVisible(
         delay(180L)
         if (!state.isScrollInProgress) {
             ensureListItemRevealedWithPadding(state, targetIndex, allowJump = false)
+        }
+    }
+}
+
+/**
+ * Keeps the controller-focused or A–Z quick-jumped item visible inside a [LazyGridState]
+ * without ever fighting or snapping back while the user is scrolling via touch.
+ */
+@Composable
+fun KeepGridItemVisible(
+    state: LazyGridState,
+    focusedIndex: Int,
+    jumpPulseToken: Int = 0,
+    isTouchOnlyMode: Boolean = false
+) {
+    var lastHandledJumpToken by remember { mutableIntStateOf(jumpPulseToken) }
+
+    LaunchedEffect(focusedIndex, jumpPulseToken) {
+        val isExplicitAlphabetJump = jumpPulseToken != lastHandledJumpToken
+        lastHandledJumpToken = jumpPulseToken
+
+        // In touch-only mode (e.g. Screen 2 App Drawer), only auto-scroll when the user taps an A–Z bucket.
+        if (isTouchOnlyMode && !isExplicitAlphabetJump) return@LaunchedEffect
+        if (focusedIndex < 0) return@LaunchedEffect
+        // Never fight an active user touch drag/fling unless an explicit A–Z jump was triggered.
+        if (state.isScrollInProgress && !isExplicitAlphabetJump) return@LaunchedEffect
+
+        val layoutInfo = state.layoutInfo
+        if (layoutInfo.totalItemsCount == 0) return@LaunchedEffect
+        val clampedIndex = focusedIndex.coerceIn(0, layoutInfo.totalItemsCount - 1)
+
+        if (isExplicitAlphabetJump) {
+            state.animateScrollToItem(clampedIndex)
+            return@LaunchedEffect
+        }
+
+        val visibleItem = layoutInfo.visibleItemsInfo.firstOrNull { it.index == clampedIndex }
+        if (visibleItem == null) {
+            state.animateScrollToItem(clampedIndex)
+            return@LaunchedEffect
+        }
+
+        val itemTop = visibleItem.offset.y
+        val itemBottom = visibleItem.offset.y + visibleItem.size.height
+        val viewportTop = layoutInfo.viewportStartOffset
+        val usableBottom = layoutInfo.viewportEndOffset - layoutInfo.afterContentPadding
+        if (itemTop < viewportTop) {
+            state.animateScrollBy((itemTop - viewportTop).toFloat())
+        } else if (itemBottom > usableBottom) {
+            state.animateScrollBy((itemBottom - usableBottom).toFloat())
         }
     }
 }

@@ -1,0 +1,50 @@
+# ArcDS Performance Report
+- logDir=`/ConsoleFrontEnd/logs`
+- health=Elevated (ELEVATED) alerts=69 profilerActive=false pausedForGameplay=false
+- sampleTime=18:57:54 context=hub=SETTINGS | focus=RomM, Scraper & Artwork Timing
+
+## Active Warnings
+- RAM_PSS_ELEVATED totalPssMb=412.6 nativeHeapMb=0.0
+- P95_FRAME_SPIKE p95Ms=32.8 budgetMs=16.7
+
+## Memory & RAM
+- totalPssMb=412.6 peakPssMb=1023.1
+- javaHeapMb=80.3/512.0 (16%, peak=48%)
+- nativeHeapMb=0.0
+- summary.graphicsMb=65.5 peakGraphicsMb=154.2
+- coilMemCacheMb=0.0/81.9
+- sysAvailRamMb=8661.5/15255.1 lowMemory=false
+- leakWatchdog=clean (watchedRefs=0)
+
+## CPU & Threads
+- cpuCorePct=41% cpuTotalPct=5% cores=8 peakCorePct=504%
+- activeThreads=61
+
+## GPU & FrameMetrics Pipeline
+- refreshHz=60 budgetMs=16.7 frames=252/17050
+- frameMs avg=16.5 p95=32.8 max=119.0 worstSession=852.9
+- stagesAvgMs input=0.0 anim=1.6 layout=0.4 draw=0.6 sync=0.2 cmd=5.3 swap=0.7 gpu=4.8
+- worstFrame=dominant=COMMAND_ISSUE_DURATION total=119.0ms deadline=16.7ms [input=0.0 anim=1.3 layout=0.4 draw=0.2 sync=0.2 cmd=2.0 swap=0.4 gpu=1.5]
+- jankPct=5.6% (14/252, worst=100.0%, totalJanky=567) estFps=25.2
+
+## Power & Thermal
+- powerW=2.31W peakW=10.97W currentMa=608mA voltageMv=3803mV charging=false
+- batteryLevelPct=53% drainRatePctPerHr=2.4%/hr tempC=23.0C peakTempC=23.0C
+- thermalStatus=THERMAL_STATUS_NONE worstThermal=THERMAL_STATUS_NONE
+
+## Recent Samples (newest first)
+- `18:57:54` [ELEVATED] pss=412.6M heap=16% gfx=65.5M cpu=41% frame=16.5/32.8ms jank=6% pwr=2.31W temp=23.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=RomM, Scraper & Artwork Timing
+- `18:16:57` [ELEVATED] pss=412.6M heap=17% gfx=65.5M cpu=26% frame=18.4/38.7ms jank=25% pwr=1.63W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+- `18:16:42` [ELEVATED] pss=386.7M heap=13% gfx=65.7M cpu=23% frame=18.6/24.7ms jank=50% pwr=1.68W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+- `18:16:27` [ELEVATED] pss=386.7M heap=12% gfx=65.7M cpu=23% frame=32.9/39.5ms jank=50% pwr=1.59W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+- `18:16:12` [OPTIMAL] pss=353.9M heap=11% gfx=65.5M cpu=26% frame=11.2/22.6ms jank=5% pwr=1.73W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+- `18:15:57` [ELEVATED] pss=353.9M heap=6% gfx=65.5M cpu=46% frame=14.9/34.2ms jank=4% pwr=1.70W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+- `18:15:42` [ELEVATED] pss=472.8M heap=6% gfx=103.0M cpu=41% frame=14.3/24.3ms jank=2% pwr=1.72W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Clear In-Memory Artwork & Log Stats
+- `18:15:35` [ELEVATED] pss=472.8M heap=15% gfx=103.0M cpu=0% frame=12.0/14.2ms jank=0% pwr=3.29W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Test Low-Memory Recovery
+- `18:15:34` [ELEVATED] pss=462.5M heap=13% gfx=103.2M cpu=0% frame=11.8/13.0ms jank=0% pwr=3.29W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Test Low-Memory Recovery
+- `18:15:34` [ELEVATED] pss=455.7M heap=12% gfx=102.8M cpu=42% frame=13.6/25.8ms jank=3% pwr=2.35W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Test Low-Memory Recovery
+- `18:15:30` [HIGH] pss=658.6M heap=5% gfx=102.4M cpu=75% frame=12.5/16.9ms jank=6% pwr=2.28W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Force Memory Cleanup & Leak Check
+- `18:15:29` [HIGH] pss=778.7M heap=24% gfx=103.4M cpu=29% frame=12.1/13.8ms jank=0% pwr=1.94W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Force Memory Cleanup & Leak Check
+- `18:15:27` [HIGH] pss=793.1M heap=22% gfx=103.4M cpu=67% frame=13.3/21.1ms jank=3% pwr=2.46W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Force Memory Cleanup & Leak Check
+- `18:15:12` [HIGH] pss=793.1M heap=7% gfx=103.4M cpu=74% frame=14.8/18.1ms jank=4% pwr=1.95W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Live Telemetry HUD Pill
+- `18:14:57` [HIGH] pss=892.5M heap=9% gfx=105.1M cpu=56% frame=15.6/32.2ms jank=2% pwr=3.46W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Permissions & Readiness

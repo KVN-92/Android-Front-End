@@ -143,7 +143,7 @@ class FullAppStressTestRunner(
         holdAbortJob?.cancel()
         holdAbortJob = null
         inputRouter.cancelAxisRepeat()
-        activeRunJob = appScope.launch {
+        activeRunJob = appScope.launch(Dispatchers.Default) {
             executeSuite()
         }
     }
@@ -216,7 +216,7 @@ class FullAppStressTestRunner(
     }
 
     fun exportDiagnosticBundleFromScorecard() {
-        appScope.launch {
+        appScope.launch(Dispatchers.IO) {
             _uiState.update { it.copy(exportStatusMessage = "Exporting diagnostic bundle...") }
             val result = exportDiagnosticBundleAction()
             val message = result.fold(
@@ -252,7 +252,7 @@ class FullAppStressTestRunner(
         )
 
         hudTickerJob?.cancel()
-        hudTickerJob = appScope.launch {
+        hudTickerJob = appScope.launch(Dispatchers.Default) {
             while (isActive) {
                 val nowElapsed = SystemClock.elapsedRealtime() - runStartElapsedMs
                 val snap = performanceTelemetryRecorder.snapshot.value.latest
@@ -933,13 +933,13 @@ class FullAppStressTestRunner(
                             listOf(
                                 async(Dispatchers.IO) {
                                     val consoles = database.consoleDao().getAllOnce()
-                                    val localGames = database.gameDao().getLocalOnlyOnce()
+                                    val localGames = database.gameDao().getLocalCatalogSlimOnce()
                                     consoles.size to localGames.size
                                 },
                                 async(Dispatchers.IO) {
-                                    val allGames = database.gameDao().getAllOnce()
+                                    val allGamesCount = database.gameDao().countAllGamesOnce()
                                     val cloudIds = database.gameDao().getAllCloudGameIds()
-                                    allGames.size to cloudIds.size
+                                    allGamesCount to cloudIds.size
                                 },
                                 async(Dispatchers.IO) {
                                     val profiles = database.emulatorProfileDao().getAllOnce()
@@ -965,7 +965,7 @@ class FullAppStressTestRunner(
                         if (elapsedMs > 300L) {
                             ctx.recordWarning("Slow 4-way parallel Room wave #$wave: ${elapsedMs}ms")
                         }
-                        delay(85L)
+                        delay(120L)
                     }
                 }
                 val sorted = waveLatenciesMs.sorted()
@@ -1252,10 +1252,10 @@ class FullAppStressTestRunner(
         val samples = mutableListOf<PerformanceSample>()
         beforeSample?.let { samples += it }
 
-        val samplerJob = appScope.launch {
+        val samplerJob = appScope.launch(Dispatchers.Default) {
             while (isActive) {
                 delay(1_200L)
-                runCatching { performanceTelemetryRecorder.captureImmediateSample() }
+                runCatching { performanceTelemetryRecorder.captureLightweightSample() }
                     .getOrNull()
                     ?.let { sample ->
                         synchronized(samples) { samples += sample }

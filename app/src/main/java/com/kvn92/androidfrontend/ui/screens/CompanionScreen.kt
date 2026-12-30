@@ -48,11 +48,20 @@ import com.kvn92.androidfrontend.viewmodel.AppsFilter
 import com.kvn92.androidfrontend.viewmodel.CompanionUiState
 import kotlinx.coroutines.delay
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.ui.zIndex
+import com.kvn92.androidfrontend.ui.components.AppDrawerBottomSwipeTrigger
+
 /**
- * Touch-only actions for the Screen 2 Dedicated App Drawer (SELECT in Dual Screen mode).
+ * Touch-only actions for the Screen 2 Dedicated App Drawer (X button or bottom swipe-up in Dual Screen mode).
  * Screen 2 remains strictly touch-only while Screen 1 retains full gamepad focus.
  */
 data class CompanionAppDrawerActions(
+    val onOpen: () -> Unit = {},
     val onDismiss: () -> Unit = {},
     val onToggleInlineSearch: () -> Unit = {},
     val onInlineSearchQueryChange: (String) -> Unit = {},
@@ -189,50 +198,44 @@ fun CompanionScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        when (uiState.surfaceMode) {
-            CompanionSurfaceMode.ACTIVE_GAME_COMPANION -> {
-                CompanionActiveGameSurface(
-                    uiState = uiState,
-                    accent = accent,
-                    actions = activeGameActions.copy(
-                        onCloseRunningEmulator = onCloseRunningEmulator,
-                        onSleepCompanion = onSleepCompanion
-                    ),
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-            CompanionSurfaceMode.APP_DRAWER -> {
-                CompanionAppDrawerSurface(
-                    uiState = browsingContext.appsState,
-                    onDismiss = appDrawerActions.onDismiss,
-                    onToggleInlineSearch = appDrawerActions.onToggleInlineSearch,
-                    onInlineSearchQueryChange = appDrawerActions.onInlineSearchQueryChange,
-                    onAppClick = appDrawerActions.onAppClick,
-                    onAppLongPress = appDrawerActions.onAppLongPress,
-                    onSelectCategory = appDrawerActions.onSelectCategory,
-                    onSelectAlphabetBucket = appDrawerActions.onSelectAlphabetBucket,
-                    onRefreshClick = appDrawerActions.onRefreshClick,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-            CompanionSurfaceMode.BROWSING_HUB,
-            CompanionSurfaceMode.SLEEP_CURTAIN,
-            CompanionSurfaceMode.STEP_ASIDE -> {
-                CompanionBrowsingSurface(
-                    activeHub = uiState.activeHub,
-                    context = browsingContext.copy(
-                        recentGamesByConsoleId = uiState.recentGamesByConsoleId,
-                        focusedPreview = uiState.focusedPreview
-                    ),
-                    actions = browsingActions,
-                    reduceMotion = uiState.reduceMotion,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
+        val isAppDrawerOpen = uiState.surfaceMode == CompanionSurfaceMode.APP_DRAWER
+        val showActiveGameBase = uiState.surfaceMode == CompanionSurfaceMode.ACTIVE_GAME_COMPANION ||
+            (isAppDrawerOpen && uiState.activeGameTitle != null)
+
+        if (showActiveGameBase) {
+            CompanionActiveGameSurface(
+                uiState = uiState,
+                accent = accent,
+                actions = activeGameActions.copy(
+                    onCloseRunningEmulator = onCloseRunningEmulator,
+                    onSleepCompanion = onSleepCompanion
+                ),
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            CompanionBrowsingSurface(
+                activeHub = uiState.activeHub,
+                context = browsingContext.copy(
+                    recentGamesByConsoleId = uiState.recentGamesByConsoleId,
+                    focusedPreview = uiState.focusedPreview
+                ),
+                actions = browsingActions,
+                reduceMotion = uiState.reduceMotion,
+                modifier = Modifier.fillMaxSize()
+            )
         }
 
-        // Quiet top-right vitals bar (hidden while App Drawer uses its own header controls)
-        if (uiState.surfaceMode != CompanionSurfaceMode.APP_DRAWER) {
+        if (!isAppDrawerOpen && uiState.surfaceMode == CompanionSurfaceMode.BROWSING_HUB) {
+            AppDrawerBottomSwipeTrigger(
+                onOpenAppDrawer = appDrawerActions.onOpen,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .zIndex(14f)
+            )
+        }
+
+        //Quiet top-right vitals bar (sits beneath the sliding App Drawer sheet)
+        if (!isAppDrawerOpen) {
             Row(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
@@ -302,6 +305,37 @@ fun CompanionScreen(
                     )
                 }
             }
+        }
+
+        // Screen 2 Dedicated App Drawer: slides smoothly from bottom up on open, and top to bottom on close
+        val drawerEnterMs = if (uiState.reduceMotion) 0 else 300
+        val drawerExitMs = if (uiState.reduceMotion) 0 else 260
+        AnimatedVisibility(
+            visible = isAppDrawerOpen,
+            enter = slideInVertically(
+                animationSpec = tween(durationMillis = drawerEnterMs, easing = FastOutSlowInEasing),
+                initialOffsetY = { fullHeight -> fullHeight }
+            ),
+            exit = slideOutVertically(
+                animationSpec = tween(durationMillis = drawerExitMs, easing = FastOutSlowInEasing),
+                targetOffsetY = { fullHeight -> fullHeight }
+            ),
+            modifier = Modifier
+                .fillMaxSize()
+                .zIndex(18f)
+        ) {
+            CompanionAppDrawerSurface(
+                uiState = browsingContext.appsState,
+                onDismiss = appDrawerActions.onDismiss,
+                onToggleInlineSearch = appDrawerActions.onToggleInlineSearch,
+                onInlineSearchQueryChange = appDrawerActions.onInlineSearchQueryChange,
+                onAppClick = appDrawerActions.onAppClick,
+                onAppLongPress = appDrawerActions.onAppLongPress,
+                onSelectCategory = appDrawerActions.onSelectCategory,
+                onSelectAlphabetBucket = appDrawerActions.onSelectAlphabetBucket,
+                onRefreshClick = appDrawerActions.onRefreshClick,
+                modifier = Modifier.fillMaxSize()
+            )
         }
 
         // Coordinated Dual-Screen ArcDS cold-boot reveal (lower pane on Screen 2)

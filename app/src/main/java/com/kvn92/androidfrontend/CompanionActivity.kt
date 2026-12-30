@@ -16,7 +16,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import com.kvn92.androidfrontend.core.display.DisplayRefreshRateController
 import com.kvn92.androidfrontend.core.display.ImmersiveModeController
+import com.kvn92.androidfrontend.core.system.DeviceOptimizationResolver
+import com.kvn92.androidfrontend.core.system.RefreshRateLockMode
 import com.kvn92.androidfrontend.data.model.ActiveScreenMode
 import com.kvn92.androidfrontend.data.model.CompanionGameDimMode
 import com.kvn92.androidfrontend.ui.theme.ConsoleLauncherTheme
@@ -31,11 +34,14 @@ import kotlinx.coroutines.launch
  */
 class CompanionActivity : ComponentActivity() {
     private val container get() = (application as ConsoleLauncherApp).container
+    @Volatile
+    private var activeRefreshRateLockMode: RefreshRateLockMode = RefreshRateLockMode.AUTO_60_PLUS
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         ImmersiveModeController.apply(window, true)
+        applyPreferredRefreshRate(activeRefreshRateLockMode)
 
         val currentDisplayId = resolveCurrentDisplayId()
         if (currentDisplayId == Display.DEFAULT_DISPLAY) {
@@ -43,6 +49,16 @@ class CompanionActivity : ComponentActivity() {
             return
         }
         container.dualScreenEngine.onCompanionActivityStarted(currentDisplayId)
+
+        lifecycleScope.launch {
+            container.preferencesDataSource.preferencesFlow
+                .map { it.refreshRateLockMode }
+                .distinctUntilChanged()
+                .collect { mode ->
+                    activeRefreshRateLockMode = mode
+                    applyPreferredRefreshRate(mode)
+                }
+        }
 
         lifecycleScope.launch {
             combine(
@@ -99,7 +115,13 @@ class CompanionActivity : ComponentActivity() {
                             reduceMotion = prefs.reduceMotion,
                             buttonGlyphStyle = prefs.buttonGlyphStyle,
                             batterySaverMode = prefs.batterySaverMode,
-                            consoleLogoVariant = prefs.consoleLogoVariant
+                            consoleLogoVariant = prefs.consoleLogoVariant,
+                            performanceConfig = DeviceOptimizationResolver.resolveConfig(
+                                caps = container.deviceCapabilities,
+                                profileMode = prefs.optimizationProfileMode,
+                                wallpaperMode = prefs.wallpaperPerformanceMode,
+                                batterySaverMode = prefs.batterySaverMode
+                            )
                         )
                     }
                     .distinctUntilChanged()
@@ -111,7 +133,8 @@ class CompanionActivity : ComponentActivity() {
                 reduceMotion = themePrefs.reduceMotion,
                 buttonGlyphStyle = themePrefs.buttonGlyphStyle,
                 batterySaverMode = themePrefs.batterySaverMode,
-                consoleLogoVariant = themePrefs.consoleLogoVariant
+                consoleLogoVariant = themePrefs.consoleLogoVariant,
+                performanceConfig = themePrefs.performanceConfig
             ) {
                 BackHandler(enabled = true) {
                     if (!container.fullAppStressTestRunner.isRunning) {
@@ -154,6 +177,7 @@ class CompanionActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         ImmersiveModeController.reapplySystemBarsIfNeeded(window, true)
+        applyPreferredRefreshRate(activeRefreshRateLockMode)
         container.dualScreenEngine.onCompanionActivityResumed(resolveCurrentDisplayId())
         container.appUpdater.setSecondaryActivityStarter { intent, options -> startActivity(intent, options) }
     }
@@ -179,6 +203,7 @@ class CompanionActivity : ComponentActivity() {
         )
         if (hasFocus) {
             ImmersiveModeController.reapplySystemBarsIfNeeded(window, true)
+            applyPreferredRefreshRate(activeRefreshRateLockMode)
         }
     }
 
@@ -187,6 +212,18 @@ class CompanionActivity : ComponentActivity() {
         container.dualScreenEngine.onCompanionActivityStopped(resolveCurrentDisplayId())
         container.inputRouter.cancelAxisRepeat()
         super.onDestroy()
+    }
+
+    private fun applyPreferredRefreshRate(lockMode: RefreshRateLockMode) {
+        val currentDisplay = runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                display
+            } else {
+                @Suppress("DEPRECATION")
+                windowManager.defaultDisplay
+            }
+        }.getOrNull()
+        DisplayRefreshRateController.applyToWindow(window, currentDisplay, lockMode)
     }
 
     private fun resolveCurrentDisplayId(): Int = runCatching {

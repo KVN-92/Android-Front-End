@@ -22,6 +22,9 @@ class PlaySessionTrackerTest {
 
         override fun observeAll(): Flow<List<GameEntity>> = MutableStateFlow(emptyList())
         override fun observeLocalOnly(): Flow<List<GameEntity>> = MutableStateFlow(emptyList())
+        override fun observeLocalCatalogSlim(): Flow<List<GameEntity>> = MutableStateFlow(emptyList())
+        override suspend fun getLocalCatalogSlimOnce(): List<GameEntity> = emptyList()
+        override suspend fun countAllGamesOnce(): Int = 0
         override suspend fun getLocalOnlyOnce(): List<GameEntity> = emptyList()
         override fun observeCloudForRomm(): Flow<List<GameEntity>> = MutableStateFlow(emptyList())
         override fun observeVisibleLocalCount(): Flow<Int> = MutableStateFlow(0)

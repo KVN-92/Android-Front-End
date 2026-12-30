@@ -121,6 +121,7 @@ class PerformanceTelemetryRecorder(
     private var sampleCounter: Int = 0
     private var cachedTotalPssMb: Float = 0f
     private var cachedGraphicsMb: Float = 0f
+    private var cachedNativeHeapMb: Float = 0f
 
     private val frameListener = Window.OnFrameMetricsAvailableListener { _, metrics, _ ->
         try {
@@ -546,9 +547,22 @@ class PerformanceTelemetryRecorder(
     fun captureImmediateSample(): PerformanceSample =
         captureSampleInternal(forceAlertOnElevated = false, forceDetailedMemory = true)
 
+    /**
+     * Captures live FrameMetrics, CPU, Java Heap, Coil RAM cache, and Power/Thermal metrics
+     * without walking `/proc/self/smaps` (`Debug.getMemoryInfo`), reusing cached PSS/Graphics/Native
+     * values once initialized so rapid mid-phase stress-test ticks never introduce kernel read stalls.
+     */
+    fun captureLightweightSample(): PerformanceSample =
+        captureSampleInternal(
+            forceAlertOnElevated = false,
+            forceDetailedMemory = false,
+            skipDetailedMemory = true
+        )
+
     private fun captureSampleInternal(
         forceAlertOnElevated: Boolean,
-        forceDetailedMemory: Boolean = false
+        forceDetailedMemory: Boolean = false,
+        skipDetailedMemory: Boolean = false
     ): PerformanceSample {
         val nowEpoch = System.currentTimeMillis()
         val nowWall = SystemClock.elapsedRealtime()
@@ -578,14 +592,21 @@ class PerformanceTelemetryRecorder(
         val javaMaxMb = (rt.maxMemory().toFloat() / MB_BYTES).coerceAtLeast(1f)
         val javaUsedMb = ((rt.totalMemory() - rt.freeMemory()).coerceAtLeast(0L).toFloat() / MB_BYTES)
         val javaPct = ((javaUsedMb / javaMaxMb) * 100f).coerceIn(0f, 100f)
-        val nativeMb = Debug.getNativeHeapAllocatedSize().coerceAtLeast(0L).toFloat() / MB_BYTES
+        val allocatorNativeMb = Debug.getNativeHeapAllocatedSize().coerceAtLeast(0L).toFloat() / MB_BYTES
 
         val shouldReadDetailedMem = synchronized(stateLock) {
-            val idx = sampleCounter++
-            forceAlertOnElevated || forceDetailedMemory || idx == 0 || (devProfilerOn && idx % 2 == 0) || (!devProfilerOn && idx % 2 == 0)
+            if (skipDetailedMemory && cachedTotalPssMb > 0.1f) {
+                false
+            } else {
+                val idx = sampleCounter++
+                forceAlertOnElevated || forceDetailedMemory || idx == 0 ||
+                    (devProfilerOn && idx % 4 == 0) ||
+                    (!devProfilerOn && idx % 2 == 0)
+            }
         }
         val totalPssMb: Float
         val graphicsMb: Float
+        val nativeMb: Float
         if (shouldReadDetailedMem) {
             val debugMem = Debug.MemoryInfo()
             runCatching { Debug.getMemoryInfo(debugMem) }
@@ -593,14 +614,25 @@ class PerformanceTelemetryRecorder(
             graphicsMb = runCatching {
                 (debugMem.getMemoryStat("summary.graphics")?.toIntOrNull() ?: 0).coerceAtLeast(0) / 1024f
             }.getOrDefault(0f)
+            val summaryNativeKb = runCatching {
+                (debugMem.getMemoryStat("summary.native-heap")?.toIntOrNull() ?: 0).coerceAtLeast(0)
+            }.getOrDefault(0)
+            val debugNativeMb = when {
+                summaryNativeKb > 0 -> summaryNativeKb / 1024f
+                debugMem.nativePss > 0 -> debugMem.nativePss / 1024f
+                else -> 0f
+            }
+            nativeMb = max(allocatorNativeMb, debugNativeMb)
             synchronized(stateLock) {
                 cachedTotalPssMb = totalPssMb
                 cachedGraphicsMb = graphicsMb
+                cachedNativeHeapMb = nativeMb
             }
         } else {
             synchronized(stateLock) {
                 totalPssMb = cachedTotalPssMb
                 graphicsMb = cachedGraphicsMb
+                nativeMb = max(allocatorNativeMb, cachedNativeHeapMb)
             }
         }
 

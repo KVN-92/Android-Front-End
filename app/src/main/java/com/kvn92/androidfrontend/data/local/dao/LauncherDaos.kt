@@ -49,6 +49,39 @@ interface GameDao {
     fun observeLocalOnly(): Flow<List<GameEntity>>
 
     @Query(
+        "SELECT id, consoleId, title, romUri, boxArtUrl, heroArtUrl, " +
+            "'' AS description, releaseYear, lastPlayedEpochMs, " +
+            "playTimeMinutes, isFavorite, customTitle, isHidden, overrideEmulatorProfileId, " +
+            "overrideRetroArchCore, discUrisJson, raGameIdOverride, NULL AS guideUriOverride, " +
+            "guideBookmarkPage, '' AS notes, clearLogoUrl, screenshotUrl, NULL AS videoUriOverride, " +
+            "NULL AS videoPreviewUrl, storageSource, isStorageOffline, NULL AS romMd5Hash, " +
+            "NULL AS developer, NULL AS publisher, genre, NULL AS players, rating, metacriticScore, playStatus " +
+            "FROM games " +
+            "WHERE (romUri IS NULL OR romUri NOT LIKE 'romm://%') " +
+            "AND storageSource != 'CLOUD' " +
+            "ORDER BY lastPlayedEpochMs DESC, title ASC"
+    )
+    fun observeLocalCatalogSlim(): Flow<List<GameEntity>>
+
+    @Query(
+        "SELECT id, consoleId, title, romUri, boxArtUrl, heroArtUrl, " +
+            "'' AS description, releaseYear, lastPlayedEpochMs, " +
+            "playTimeMinutes, isFavorite, customTitle, isHidden, overrideEmulatorProfileId, " +
+            "overrideRetroArchCore, discUrisJson, raGameIdOverride, NULL AS guideUriOverride, " +
+            "guideBookmarkPage, '' AS notes, clearLogoUrl, screenshotUrl, NULL AS videoUriOverride, " +
+            "NULL AS videoPreviewUrl, storageSource, isStorageOffline, NULL AS romMd5Hash, " +
+            "NULL AS developer, NULL AS publisher, genre, NULL AS players, rating, metacriticScore, playStatus " +
+            "FROM games " +
+            "WHERE (romUri IS NULL OR romUri NOT LIKE 'romm://%') " +
+            "AND storageSource != 'CLOUD' " +
+            "ORDER BY lastPlayedEpochMs DESC, title ASC"
+    )
+    suspend fun getLocalCatalogSlimOnce(): List<GameEntity>
+
+    @Query("SELECT COUNT(*) FROM games")
+    suspend fun countAllGamesOnce(): Int
+
+    @Query(
         "SELECT * FROM games " +
             "WHERE (romUri IS NULL OR romUri NOT LIKE 'romm://%') " +
             "AND storageSource != 'CLOUD'"

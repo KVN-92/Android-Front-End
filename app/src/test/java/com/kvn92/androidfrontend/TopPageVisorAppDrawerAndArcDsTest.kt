@@ -354,4 +354,33 @@ class TopPageVisorAppDrawerAndArcDsTest {
         assertEquals(8, QuickSettingsGridModel.flattened(LauncherHub.LIBRARY, hasDualScreen = false).size)
         assertTrue(QuickSettingControl.AUTO_BRIGHTNESS in QuickSettingsGridModel.flattened(LauncherHub.LIBRARY, false))
     }
+
+    @Test
+    fun gimbalMedallion_normalizeSignedAngleComputesShortestArcToForwardZero() {
+        assertEquals(
+            0f,
+            com.kvn92.androidfrontend.ui.components.normalizeSignedAngleDeg(0f),
+            0.001f
+        )
+        assertEquals(
+            -10f,
+            com.kvn92.androidfrontend.ui.components.normalizeSignedAngleDeg(350f),
+            0.001f
+        )
+        assertEquals(
+            10f,
+            com.kvn92.androidfrontend.ui.components.normalizeSignedAngleDeg(370f),
+            0.001f
+        )
+        assertEquals(
+            0f,
+            com.kvn92.androidfrontend.ui.components.normalizeSignedAngleDeg(720f),
+            0.001f
+        )
+        assertEquals(
+            165f,
+            com.kvn92.androidfrontend.ui.components.normalizeSignedAngleDeg(-195f),
+            0.001f
+        )
+    }
 }

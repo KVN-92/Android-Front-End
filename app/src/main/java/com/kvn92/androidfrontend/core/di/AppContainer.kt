@@ -21,10 +21,13 @@ import com.kvn92.androidfrontend.core.system.AppStorageManager
 import com.kvn92.androidfrontend.core.system.ChangelogParser
 import com.kvn92.androidfrontend.core.system.DeveloperLogRecorder
 import com.kvn92.androidfrontend.core.system.DeveloperTelemetryHub
+import com.kvn92.androidfrontend.core.system.DeviceHardwareCapabilities
+import com.kvn92.androidfrontend.core.system.DeviceOptimizationResolver
 import com.kvn92.androidfrontend.core.system.EmulatorLauncher
 import com.kvn92.androidfrontend.core.system.EmulatorPresetCatalog
 import com.kvn92.androidfrontend.core.system.FullAppStressTestRunner
 import com.kvn92.androidfrontend.core.system.GuideDocumentLoader
+import com.kvn92.androidfrontend.core.system.LargeLibraryRamOptimizer
 import com.kvn92.androidfrontend.core.system.LauncherBackupManager
 import com.kvn92.androidfrontend.core.system.ObtainiumPackParser
 import com.kvn92.androidfrontend.core.system.ObtainiumPackSyncService
@@ -84,6 +87,8 @@ class AppContainer(context: Context) {
     private var logRecorderForScope: DeveloperLogRecorder? = null
     private var storageRefreshJob: Job? = null
     private val didInitialStartupScan = AtomicBoolean(false)
+    private val libraryVmInitialized = AtomicBoolean(false)
+    val deviceCapabilities: DeviceHardwareCapabilities = DeviceOptimizationResolver.probeCapabilities(appContext)
     private val appExceptionHandler = CoroutineExceptionHandler { _, throwable ->
         if (throwable is VirtualMachineError) throw throwable
         if (throwable !is CancellationException) {
@@ -379,7 +384,7 @@ class AppContainer(context: Context) {
             coverLoadPrioritizer = coverLoadPrioritizer,
             developerLogRecorder = developerLogRecorder,
             shizukuController = shizukuController
-        )
+        ).also { libraryVmInitialized.set(true) }
     }
 
     val rommViewModel: RommViewModel by lazy {
@@ -492,6 +497,7 @@ class AppContainer(context: Context) {
             shortcutDao = database.shortcutDao(),
             shizukuController = shizukuController,
             controllerPresenceMonitor = controllerPresenceMonitor,
+            deviceCapabilities = deviceCapabilities,
             changelogProvider = { ChangelogParser.readBundledChangelog(appContext) },
             onExportFullDiagnosticBundle = { exportFullDiagnosticBundle() },
             onForceGcAndLeakCheck = { runForceGcAndLeakCheck() },
@@ -546,9 +552,9 @@ class AppContainer(context: Context) {
     }
 
     fun onTrimMemory(level: Int) {
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+        if (MemoryTrimPolicy.shouldTrimMemory(level)) {
             trimMemoryForBackgroundOrEmulator(
-                aggressive = level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW
+                aggressive = MemoryTrimPolicy.isAggressiveTrim(level)
             )
         }
     }
@@ -563,7 +569,11 @@ class AppContainer(context: Context) {
             }
         }
         runCatching { FloatingControllerVectors.clearSpriteCache() }
+        if (libraryVmInitialized.get()) {
+            runCatching { libraryViewModel.clearDetailHydrationCache() }
+        }
         if (aggressive) {
+            runCatching { LargeLibraryRamOptimizer.clearStringPool() }
             runCatching { systemBridge.trimCaches() }
         }
     }
@@ -759,6 +769,14 @@ class AppContainer(context: Context) {
                 consoleKeyboardController.syncStoredClipboardJson(prefs.keyboardClipboardJson)
                 dualScreenEngine.updatePreferences(prefs)
                 artworkDiskCache.setCustomArtworkFolderUri(prefs.artworkFolderUri)
+                val optConfig = DeviceOptimizationResolver.resolveConfig(
+                    caps = deviceCapabilities,
+                    profileMode = prefs.optimizationProfileMode,
+                    wallpaperMode = prefs.wallpaperPerformanceMode,
+                    batterySaverMode = prefs.batterySaverMode
+                )
+                artworkScraper.setParallelWorkers(optConfig.scraperParallelWorkers)
+                gridThumbnailCache.setPrebakeYieldDelayMs(optConfig.thumbnailPrebakeYieldMs)
                 gridThumbnailCache.setBatterySaverMode(prefs.batterySaverMode)
                 performanceTelemetryRecorder.setBatterySaverMode(prefs.batterySaverMode)
                 developerTelemetryHub.applyPreferences(prefs)
@@ -996,6 +1014,32 @@ class AppContainer(context: Context) {
                     (prefs.lastSeenChangelogVersion.isNotBlank() &&
                         !prefs.lastSeenChangelogVersion.equals(BuildConfig.VERSION_NAME, ignoreCase = true))
                 )
+            if (DeviceOptimizationResolver.shouldApplyStartupOptimizationPatch(
+                    lastAppliedPatchVersion = prefs.lastAppliedOptimizationPatchVersion,
+                    lastSeenVersionCode = prefs.lastSeenVersionCode,
+                    currentVersionCode = BuildConfig.VERSION_CODE
+                )
+            ) {
+                val appliedCfg = DeviceOptimizationResolver.resolveConfig(
+                    caps = deviceCapabilities,
+                    profileMode = prefs.optimizationProfileMode,
+                    wallpaperMode = prefs.wallpaperPerformanceMode,
+                    batterySaverMode = prefs.batterySaverMode
+                )
+                preferencesDataSource.markOptimizationPatchApplied(
+                    DeviceOptimizationResolver.CURRENT_OPTIMIZATION_PATCH_VERSION
+                )
+                developerLogRecorder.recordInfo(
+                    source = "OptimizationProfile",
+                    summary = "OPTIMIZATION_PATCH_APPLIED v${DeviceOptimizationResolver.CURRENT_OPTIMIZATION_PATCH_VERSION} tier=${appliedCfg.resolvedTier.name}",
+                    details = "device=${deviceCapabilities.displayLabel}\nbadge=${appliedCfg.summaryBadge}\nscraperWorkers=${appliedCfg.scraperParallelWorkers}"
+                )
+                if (versionAdvanced) {
+                    sessionCoordinator.postMessage(
+                        "Applied ${appliedCfg.resolvedTier.shortBadge} 60 FPS optimization patch for ${deviceCapabilities.model.ifBlank { "handheld" }}."
+                    )
+                }
+            }
             if (prefs.lastSeenVersionCode == 0) {
                 preferencesDataSource.markVersionSeen(
                     versionCode = BuildConfig.VERSION_CODE,
@@ -1038,4 +1082,25 @@ class AppContainer(context: Context) {
             }
         }
     }
+}
+
+/**
+ * Pure-Kotlin classifier for Android [ComponentCallbacks2] trim levels.
+ * Note that foreground running pressure constants (`5`, `10`, `15`) are numerically smaller than
+ * `TRIM_MEMORY_UI_HIDDEN` (`20`), so a naive `level >= TRIM_MEMORY_UI_HIDDEN` check would skip
+ * critical foreground low-memory signals.
+ */
+object MemoryTrimPolicy {
+    @Suppress("DEPRECATION")
+    fun shouldTrimMemory(level: Int): Boolean =
+        level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE ||
+            level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+            level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
+            level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
+
+    @Suppress("DEPRECATION")
+    fun isAggressiveTrim(level: Int): Boolean =
+        level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+            level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
+            level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE
 }

@@ -338,6 +338,20 @@ object PerformanceThresholds {
     const val JAVA_HEAP_HIGH_PCT = 88f
     const val TOTAL_PSS_WARN_MB = 380f
     const val TOTAL_PSS_HIGH_MB = 520f
+    const val TOTAL_PSS_WARN_HIGH_RAM_MB = 490f
+    const val TOTAL_PSS_HIGH_HIGH_RAM_MB = 660f
+
+    /**
+     * Scales PSS warning/high thresholds for 12–16 GB+ multi-display flagship handhelds (whose
+     * normal dual-window ART + GPU composition baseline is ~385–425 MB) so idle operation evaluates
+     * as OPTIMAL while preserving strict 380 / 520 MB ceilings on <= 8 GB devices.
+     */
+    fun pssThresholdsForDevice(deviceTotalRamMb: Float): Pair<Float, Float> =
+        if (deviceTotalRamMb >= 10_000f) {
+            TOTAL_PSS_WARN_HIGH_RAM_MB to TOTAL_PSS_HIGH_HIGH_RAM_MB
+        } else {
+            TOTAL_PSS_WARN_MB to TOTAL_PSS_HIGH_MB
+        }
     const val GRAPHICS_MEM_WARN_MB = 180f
     const val GRAPHICS_MEM_HIGH_MB = 260f
     const val CPU_CORE_WARN_PCT = 85f
@@ -399,10 +413,11 @@ object PerformanceThresholds {
                     "JAVA_HEAP_ELEVATED pct=${fmt0(sample.javaHeapPercent)}% used=${fmt1(sample.javaHeapUsedMb)}MB max=${fmt1(sample.javaHeapMaxMb)}MB"
                 )
         }
+        val (pssWarnMb, pssHighMb) = pssThresholdsForDevice(sample.deviceTotalRamMb)
         when {
-            sample.totalPssMb >= TOTAL_PSS_HIGH_MB ->
+            sample.totalPssMb >= pssHighMb ->
                 bump(PerformanceHealthStatus.HIGH, "RAM_PSS_HIGH totalPssMb=${fmt1(sample.totalPssMb)} nativeHeapMb=${fmt1(sample.nativeHeapMb)}")
-            sample.totalPssMb >= TOTAL_PSS_WARN_MB ->
+            sample.totalPssMb >= pssWarnMb ->
                 bump(PerformanceHealthStatus.ELEVATED, "RAM_PSS_ELEVATED totalPssMb=${fmt1(sample.totalPssMb)} nativeHeapMb=${fmt1(sample.nativeHeapMb)}")
         }
         when {
@@ -512,6 +527,7 @@ object PerformanceThresholds {
             )
         }
 
+        val (_, pssHighMb) = pssThresholdsForDevice(current.deviceTotalRamMb)
         val pssDelta = current.totalPssMb - previous.totalPssMb
         if (previous.totalPssMb > 1f && pssDelta >= PSS_DELTA_SPIKE_MB) {
             spikes.add(
@@ -519,7 +535,7 @@ object PerformanceThresholds {
                     bucket = "ram",
                     source = "Spike:RAM",
                     badgeLabel = "RAM +${fmt0(pssDelta)}M",
-                    isCritical = current.totalPssMb >= TOTAL_PSS_HIGH_MB || pssDelta >= 80f,
+                    isCritical = current.totalPssMb >= pssHighMb || pssDelta >= 80f,
                     technicalSummary = "RAM_PSS_JUMP prev=${fmt1(previous.totalPssMb)}MB curr=${fmt1(current.totalPssMb)}MB delta=+${fmt1(pssDelta)}MB java=${fmt1(current.javaHeapUsedMb)}MB native=${fmt1(current.nativeHeapMb)}MB graphics=${fmt1(current.graphicsMemoryMb)}MB"
                 )
             )

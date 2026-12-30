@@ -69,7 +69,7 @@ class UiPass4HubsAndSettingsTest {
         )
 
         val flattened = SettingsCategory.entries.flatMap { it.rows }
-        assertEquals(54, SettingsRow.entries.size)
+        assertEquals(58, SettingsRow.entries.size)
         assertEquals(SettingsRow.entries.size, flattened.size)
         assertEquals(flattened.size, flattened.toSet().size)
         assertEquals(SettingsRow.entries.toSet(), flattened.toSet())
@@ -85,6 +85,7 @@ class UiPass4HubsAndSettingsTest {
         for (row in listOf(
             SettingsRow.THEME_PACK,
             SettingsRow.ANIMATED_BACKGROUND,
+            SettingsRow.WALLPAPER_PERFORMANCE,
             SettingsRow.CONSOLE_LOGO_VARIANT,
             SettingsRow.REDUCE_MOTION,
             SettingsRow.BATTERY_SAVER_MODE
@@ -94,6 +95,7 @@ class UiPass4HubsAndSettingsTest {
         }
         for (row in listOf(
             SettingsRow.SCREEN_MODE,
+            SettingsRow.REFRESH_RATE_LOCK,
             SettingsRow.APP_LAUNCH_SCREEN,
             SettingsRow.EMULATOR_LAUNCH_SCREEN,
             SettingsRow.SCREEN_LAUNCH_ROUTING,
@@ -151,8 +153,10 @@ class UiPass4HubsAndSettingsTest {
             assertEquals(SettingsSubSectionId.SERVICES, SettingsCategory.subSectionForRow(row).id)
         }
         for (row in listOf(
+            SettingsRow.OPTIMIZATION_PROFILE,
             SettingsRow.PERMISSIONS_CHECKLIST,
             SettingsRow.SHIZUKU_CONTROL,
+            SettingsRow.SEAMLESS_EMULATOR_SWITCH,
             SettingsRow.CHECK_UPDATES,
             SettingsRow.WHATS_NEW,
             SettingsRow.ARTWORK_CREDITS

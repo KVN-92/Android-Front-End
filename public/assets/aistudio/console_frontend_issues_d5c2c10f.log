@@ -1,0 +1,1226 @@
+# ArcDS Diagnostics
+- logDir=`/ConsoleFrontEnd/logs`
+- entryCount=250 crashCount=0
+
+
+### [INFO] Trace:Display — DISPLAY event=COMPANION_STOPPED mode=REAL_DUAL_DISPLAY d0=0(focus=true) d2=4(focus=false)
+- time=2026-12-29 18:58:30 epochMs=1798588710159
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Video Preview Playback Tracer
+DISPLAY event=COMPANION_STOPPED mode=REAL_DUAL_DISPLAY d0=0(focus=true) d2=4(focus=false)
+detail=stoppedDisplayId=4
+context=hub=SETTINGS | focus=Video Preview Playback Tracer
+```
+
+### [INFO] Trace:Display — DISPLAY event=COMPANION_FOCUS_LOST mode=REAL_DUAL_DISPLAY d0=0(focus=true) d2=4(focus=false)
+- time=2026-12-29 18:58:29 epochMs=1798588709686
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Video Preview Playback Tracer
+DISPLAY event=COMPANION_FOCUS_LOST mode=REAL_DUAL_DISPLAY d0=0(focus=true) d2=4(focus=false)
+context=hub=SETTINGS | focus=Video Preview Playback Tracer
+```
+
+### [INFO] Trace:Display — DISPLAY event=COMPANION_PAUSED mode=REAL_DUAL_DISPLAY d0=0(focus=true) d2=4(focus=false)
+- time=2026-12-29 18:58:29 epochMs=1798588709647
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Video Preview Playback Tracer
+DISPLAY event=COMPANION_PAUSED mode=REAL_DUAL_DISPLAY d0=0(focus=true) d2=4(focus=false)
+context=hub=SETTINGS | focus=Video Preview Playback Tracer
+```
+
+### [INFO] Trace:Launch — LAUNCH[ANDROID_APP] ok=true pkg=com.android.chrome displayId=4 path=ActivityOptions.launchDisplayId
+- time=2026-12-29 18:58:29 epochMs=1798588709618
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Video Preview Playback Tracer
+kind=ANDROID_APP title=com.android.chrome succeeded=true
+launchPath=ActivityOptions.launchDisplayId targetDisplayId=4
+intent.action=android.intent.action.MAIN intent.package=com.android.chrome intent.component=com.android.chrome/com.google.android.apps.chrome.Main
+intent.flags=0x10000000 uriScheme=none uri=
+intent.extraKeys=none
+context=hub=SETTINGS | focus=Video Preview Playback Tracer
+```
+
+### [INFO] Trace:Input — INPUT key=MOVE_UP action=HARDWARE_AXIS latencyMs=3.0 hub=SETTINGS
+- time=2026-12-29 18:58:28 epochMs=1798588708557
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Video Preview Playback Tracer
+key=MOVE_UP action=HARDWARE_AXIS dispatchLatencyMs=3.03
+hub=SETTINGS focusTarget=Video Preview Playback Tracer
+context=hub=SETTINGS | focus=Video Preview Playback Tracer
+```
+
+### [INFO] Trace:Input — INPUT key=MOVE_DOWN action=HARDWARE_AXIS latencyMs=2.4 hub=SETTINGS
+- time=2026-12-29 18:58:27 epochMs=1798588707844
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Live Telemetry HUD Pill
+key=MOVE_DOWN action=HARDWARE_AXIS dispatchLatencyMs=2.39
+hub=SETTINGS focusTarget=Live Telemetry HUD Pill
+context=hub=SETTINGS | focus=Live Telemetry HUD Pill
+```
+
+### [INFO] Trace:Input — INPUT key=MOVE_DOWN action=HARDWARE_AXIS latencyMs=3.4 hub=SETTINGS
+- time=2026-12-29 18:58:23 epochMs=1798588703909
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Video Preview Playback Tracer
+key=MOVE_DOWN action=HARDWARE_AXIS dispatchLatencyMs=3.39
+hub=SETTINGS focusTarget=Video Preview Playback Tracer
+context=hub=SETTINGS | focus=Video Preview Playback Tracer
+```
+
+### [INFO] Trace:Input — INPUT key=MOVE_DOWN action=HARDWARE_AXIS latencyMs=2.0 hub=SETTINGS
+- time=2026-12-29 18:58:23 epochMs=1798588703186
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Dual-Screen & Companion Logger
+key=MOVE_DOWN action=HARDWARE_AXIS dispatchLatencyMs=1.98
+hub=SETTINGS focusTarget=Dual-Screen & Companion Logger
+context=hub=SETTINGS | focus=Dual-Screen & Companion Logger
+```
+
+### [INFO] Trace:Input — INPUT key=MOVE_RIGHT action=HARDWARE_AXIS latencyMs=1.7 hub=SETTINGS
+- time=2026-12-29 18:58:22 epochMs=1798588702901
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=RomM, Scraper & Artwork Timing
+key=MOVE_RIGHT action=HARDWARE_AXIS dispatchLatencyMs=1.69
+hub=SETTINGS focusTarget=RomM, Scraper & Artwork Timing
+context=hub=SETTINGS | focus=RomM, Scraper & Artwork Timing
+```
+
+### [INFO] Trace:Input — INPUT key=BUTTON_X action=KEY_DOWN(ACTION_X) latencyMs=0.2 hub=SETTINGS
+- time=2026-12-29 18:58:21 epochMs=1798588701210
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=RomM, Scraper & Artwork Timing
+key=BUTTON_X action=KEY_DOWN(ACTION_X) dispatchLatencyMs=0.15
+hub=SETTINGS focusTarget=RomM, Scraper & Artwork Timing
+context=hub=SETTINGS | focus=RomM, Scraper & Artwork Timing
+```
+
+### [INFO] Trace:Display — DISPLAY event=PRIMARY_FOCUS_GAINED mode=REAL_DUAL_DISPLAY d0=0(focus=true) d2=4(focus=true)
+- time=2026-12-29 18:58:20 epochMs=1798588700504
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=RomM, Scraper & Artwork Timing
+DISPLAY event=PRIMARY_FOCUS_GAINED mode=REAL_DUAL_DISPLAY d0=0(focus=true) d2=4(focus=true)
+context=hub=SETTINGS | focus=RomM, Scraper & Artwork Timing
+```
+
+### [INFO] Trace:Input — INPUT key=BUTTON_B action=KEY_DOWN(BACK) latencyMs=0.5 hub=SETTINGS
+- time=2026-12-29 18:58:14 epochMs=1798588694739
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=RomM, Scraper & Artwork Timing
+key=BUTTON_B action=KEY_DOWN(BACK) dispatchLatencyMs=0.52
+hub=SETTINGS focusTarget=RomM, Scraper & Artwork Timing
+context=hub=SETTINGS | focus=RomM, Scraper & Artwork Timing
+```
+
+### [INFO] Trace:Input — INPUT key=BUTTON_B action=KEY_DOWN(BACK) latencyMs=1.3 hub=SETTINGS
+- time=2026-12-29 18:58:14 epochMs=1798588694467
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=RomM, Scraper & Artwork Timing
+key=BUTTON_B action=KEY_DOWN(BACK) dispatchLatencyMs=1.26
+hub=SETTINGS focusTarget=RomM, Scraper & Artwork Timing
+context=hub=SETTINGS | focus=RomM, Scraper & Artwork Timing
+```
+
+### [INFO] Trace:Input — INPUT key=BUTTON_X action=KEY_DOWN(ACTION_X) latencyMs=0.1 hub=SETTINGS
+- time=2026-12-29 18:58:13 epochMs=1798588693434
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=RomM, Scraper & Artwork Timing
+key=BUTTON_X action=KEY_DOWN(ACTION_X) dispatchLatencyMs=0.10
+hub=SETTINGS focusTarget=RomM, Scraper & Artwork Timing
+context=hub=SETTINGS | focus=RomM, Scraper & Artwork Timing
+```
+
+### [INFO] Trace:Display — DISPLAY event=PRIMARY_FOCUS_LOST mode=REAL_DUAL_DISPLAY d0=0(focus=false) d2=4(focus=true)
+- time=2026-12-29 18:58:05 epochMs=1798588685141
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=RomM, Scraper & Artwork Timing
+DISPLAY event=PRIMARY_FOCUS_LOST mode=REAL_DUAL_DISPLAY d0=0(focus=false) d2=4(focus=true)
+context=hub=SETTINGS | focus=RomM, Scraper & Artwork Timing
+```
+
+### [INFO] Trace:Launch — LAUNCH[ANDROID_APP] ok=true pkg=com.android.chrome displayId=0 path=ActivityOptions.launchDisplayId
+- time=2026-12-29 18:58:05 epochMs=1798588685085
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=RomM, Scraper & Artwork Timing
+kind=ANDROID_APP title=com.android.chrome succeeded=true
+launchPath=ActivityOptions.launchDisplayId targetDisplayId=0
+intent.action=android.intent.action.MAIN intent.package=com.android.chrome intent.component=com.android.chrome/com.google.android.apps.chrome.Main
+intent.flags=0x10000000 uriScheme=none uri=
+intent.extraKeys=none
+context=hub=SETTINGS | focus=RomM, Scraper & Artwork Timing
+```
+
+### [INFO] Trace:Input — INPUT key=MOVE_RIGHT action=HARDWARE_AXIS latencyMs=0.9 hub=SETTINGS
+- time=2026-12-29 18:57:55 epochMs=1798588675131
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=RomM, Scraper & Artwork Timing
+key=MOVE_RIGHT action=HARDWARE_AXIS dispatchLatencyMs=0.87
+hub=SETTINGS focusTarget=RomM, Scraper & Artwork Timing
+context=hub=SETTINGS | focus=RomM, Scraper & Artwork Timing
+```
+
+### [WARN] Spike:RAM — RAM_PSS_ELEVATED totalPssMb=412.6 nativeHeapMb=0.0
+- time=2026-12-29 18:57:54 epochMs=1798588674891
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=RomM, Scraper & Artwork Timing
+bucket=ram health=ELEVATED context=hub=SETTINGS | focus=RomM, Scraper & Artwork Timing
+trigger=RAM_PSS_ELEVATED totalPssMb=412.6 nativeHeapMb=0.0
+violations:
+  - RAM_PSS_ELEVATED totalPssMb=412.6 nativeHeapMb=0.0
+  - P95_FRAME_SPIKE p95Ms=32.8 budgetMs=16.7
+mem: pss=412.6MB java=80.3/512.0MB(16%) native=0.0MB gfx=65.5MB coil=0.0/81.9MB availSys=8661.5MB
+cpu: corePct=41% totalPct=5% cores=8 threads=61
+gpu: hz=60 frames=252 avg=16.5ms p95=32.8ms max=119.0ms jank=5.6% stages[in=0.0 anim=1.6 lay=0.4 drw=0.6 sync=0.2 cmd=5.3 swp=0.7 gpu=4.8]
+worstFrame: dominant=COMMAND_ISSUE_DURATION total=119.0ms deadline=16.7ms [input=0.0 anim=1.3 layout=0.4 draw=0.2 sync=0.2 cmd=2.0 swap=0.4 gpu=1.5]
+pwr: watts=2.31W currentMa=608mA voltageMv=3803mV tempC=23.0C level=53% drain=2.4%/hr charging=false thermal=THERMAL_STATUS_NONE(0)
+
+breadcrumbs(count=12, oldest->newest):
+  [18:57:39.276] DISPLAY: COMPANION_FOCUS_GAINED mode=REAL_DUAL_DISPLAY d0Focus=true d2=4 d2Focus=true
+  [18:57:43.194] DISPLAY: PRIMARY_FOCUS_LOST mode=REAL_DUAL_DISPLAY d0Focus=false d2=4 d2Focus=true
+  [18:57:44.910] DISPLAY: PRIMARY_FOCUS_GAINED mode=REAL_DUAL_DISPLAY d0Focus=true d2=4 d2Focus=true
+  [18:57:49.442] INPUT: key=BUTTON_SELECT action=KEY_DOWN(SELECT) latency=2.7ms hub=SETTINGS
+  [18:57:50.272] INPUT: key=BUTTON_SELECT action=KEY_DOWN(SELECT) latency=1.8ms hub=SETTINGS
+  [18:57:50.723] INPUT: key=BUTTON_START action=KEY_DOWN(TOGGLE_QUICK_PANEL) latency=1.8ms hub=SETTINGS
+  [18:57:51.608] INPUT: key=BUTTON_START action=KEY_DOWN(TOGGLE_QUICK_PANEL) latency=0.9ms hub=SETTINGS
+  [18:57:52.793] INPUT: key=BUTTON_X action=KEY_DOWN(ACTION_X) latency=0.2ms hub=SETTINGS
+  [18:57:53.706] INPUT: key=MOVE_DOWN action=HARDWARE_AXIS latency=2.3ms hub=SETTINGS
+  [18:57:53.992] INPUT: key=MOVE_DOWN action=HARDWARE_AXIS latency=1.3ms hub=SETTINGS
+  [18:57:54.288] INPUT: key=MOVE_DOWN action=HARDWARE_AXIS latency=1.3ms hub=SETTINGS
+  [18:57:54.560] INPUT: key=MOVE_DOWN action=HARDWARE_AXIS latency=1.3ms hub=SETTINGS
+
+# ArcDS Performance Report
+- logDir=`/ConsoleFrontEnd/logs`
+- health=Elevated (ELEVATED) alerts=69 profilerActive=false pausedForGameplay=false
+- sampleTime=18:57:54 context=hub=SETTINGS | focus=RomM, Scraper & Artwork Timing
+
+## Active Warnings
+- RAM_PSS_ELEVATED totalPssMb=412.6 nativeHeapMb=0.0
+- P95_FRAME_SPIKE p95Ms=32.8 budgetMs=16.7
+
+## Memory & RAM
+- totalPssMb=412.6 peakPssMb=1023.1
+- javaHeapMb=80.3/512.0 (16%, peak=48%)
+- nativeHeapMb=0.0
+- summary.graphicsMb=65.5 peakGraphicsMb=154.2
+- coilMemCacheMb=0.0/81.9
+- sysAvailRamMb=8661.5/15255.1 lowMemory=false
+- leakWatchdog=clean (watchedRefs=0)
+
+## CPU & Threads
+- cpuCorePct=41% cpuTotalPct=5% cores=8 peakCorePct=504%
+- activeThreads=61
+
+## GPU & FrameMetrics Pipeline
+- refreshHz=60 budgetMs=16.7 frames=252/17050
+- frameMs avg=16.5 p95=32.8 max=119.0 worstSession=852.9
+- stagesAvgMs input=0.0 anim=1.6 layout=0.4 draw=0.6 sync=0.2 cmd=5.3 swap=0.7 gpu=4.8
+- worstFrame=dominant=COMMAND_ISSUE_DURATION total=119.0ms deadline=16.7ms [input=0.0 anim=1.3 layout=0.4 draw=0.2 sync=0.2 cmd=2.0 swap=0.4 gpu=1.5]
+- jankPct=5.6% (14/252, worst=100.0%, totalJanky=567) estFps=25.2
+
+## Power & Thermal
+- powerW=2.31W peakW=10.97W currentMa=608mA voltageMv=3803mV charging=false
+- batteryLevelPct=53% drainRatePctPerHr=2.4%/hr tempC=23.0C peakTempC=23.0C
+- thermalStatus=THERMAL_STATUS_NONE worstThermal=THERMAL_STATUS_NONE
+
+## Recent Samples (newest first)
+- `18:57:54` [ELEVATED] pss=412.6M heap=16% gfx=65.5M cpu=41% frame=16.5/32.8ms jank=6% pwr=2.31W temp=23.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=RomM, Scraper & Artwork Timing
+- `18:16:57` [ELEVATED] pss=412.6M heap=17% gfx=65.5M cpu=26% frame=18.4/38.7ms jank=25% pwr=1.63W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+- `18:16:42` [ELEVATED] pss=386.7M heap=13% gfx=65.7M cpu=23% frame=18.6/24.7ms jank=50% pwr=1.68W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+- `18:16:27` [ELEVATED] pss=386.7M heap=12% gfx=65.7M cpu=23% frame=32.9/39.5ms jank=50% pwr=1.59W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+- `18:16:12` [OPTIMAL] pss=353.9M heap=11% gfx=65.5M cpu=26% frame=11.2/22.6ms jank=5% pwr=1.73W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+- `18:15:57` [ELEVATED] pss=353.9M heap=6% gfx=65.5M cpu=46% frame=14.9/34.2ms jank=4% pwr=1.70W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+- `18:15:42` [ELEVATED] pss=472.8M heap=6% gfx=103.0M cpu=41% frame=14.3/24.3ms jank=2% pwr=1.72W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Clear In-Memory Artwork & Log Stats
+- `18:15:35` [ELEVATED] pss=472.8M heap=15% gfx=103.0M cpu=0% frame=12.0/14.2ms jank=0% pwr=3.29W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Test Low-Memory Recovery
+- `18:15:34` [ELEVATED] pss=462.5M heap=13% gfx=103.2M cpu=0% frame=11.8/13.0ms jank=0% pwr=3.29W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Test Low-Memory Recovery
+- `18:15:34` [ELEVATED] pss=455.7M heap=12% gfx=102.8M cpu=42% frame=13.6/25.8ms jank=3% pwr=2.35W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Test Low-Memory Recovery
+- `18:15:30` [HIGH] pss=658.6M heap=5% gfx=102.4M cpu=75% frame=12.5/16.9ms jank=6% pwr=2.28W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Force Memory Cleanup & Leak Check
+- `18:15:29` [HIGH] pss=778.7M heap=24% gfx=103.4M cpu=29% frame=12.1/13.8ms jank=0% pwr=1.94W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Force Memory Cleanup & Leak Check
+- `18:15:27` [HIGH] pss=793.1M heap=22% gfx=103.4M cpu=67% frame=13.3/21.1ms jank=3% pwr=2.46W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Force Memory Cleanup & Leak Check
+- `18:15:12` [HIGH] pss=793.1M heap=7% gfx=103.4M cpu=74% frame=14.8/18.1ms jank=4% pwr=1.95W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Live Telemetry HUD Pill
+- `18:14:57` [HIGH] pss=892.5M heap=9% gfx=105.1M cpu=56% frame=15.6/32.2ms jank=2% pwr=3.46W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Permissions & Readiness
+```
+
+### [INFO] Trace:Input — INPUT key=MOVE_DOWN action=HARDWARE_AXIS latencyMs=1.3 hub=SETTINGS
+- time=2026-12-29 18:57:53 epochMs=1798588673992
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Gamepad & Focus Trace
+key=MOVE_DOWN action=HARDWARE_AXIS dispatchLatencyMs=1.30
+hub=SETTINGS focusTarget=Gamepad & Focus Trace
+context=hub=SETTINGS | focus=Gamepad & Focus Trace
+```
+
+### [INFO] Trace:Input — INPUT key=MOVE_DOWN action=HARDWARE_AXIS latencyMs=2.3 hub=SETTINGS
+- time=2026-12-29 18:57:53 epochMs=1798588673707
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Spike & Leak Profiler
+key=MOVE_DOWN action=HARDWARE_AXIS dispatchLatencyMs=2.31
+hub=SETTINGS focusTarget=Spike & Leak Profiler
+context=hub=SETTINGS | focus=Spike & Leak Profiler
+```
+
+### [INFO] Trace:Input — INPUT key=BUTTON_X action=KEY_DOWN(ACTION_X) latencyMs=0.2 hub=SETTINGS
+- time=2026-12-29 18:57:52 epochMs=1798588672794
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Developer Logs & Performance
+key=BUTTON_X action=KEY_DOWN(ACTION_X) dispatchLatencyMs=0.18
+hub=SETTINGS focusTarget=Developer Logs & Performance
+context=hub=SETTINGS | focus=Developer Logs & Performance
+```
+
+### [INFO] Trace:Input — INPUT key=BUTTON_START action=KEY_DOWN(TOGGLE_QUICK_PANEL) latencyMs=0.9 hub=SETTINGS
+- time=2026-12-29 18:57:51 epochMs=1798588671608
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Developer Logs & Performance
+key=BUTTON_START action=KEY_DOWN(TOGGLE_QUICK_PANEL) dispatchLatencyMs=0.86
+hub=SETTINGS focusTarget=Developer Logs & Performance
+context=hub=SETTINGS | focus=Developer Logs & Performance
+```
+
+### [INFO] Trace:Input — INPUT key=BUTTON_START action=KEY_DOWN(TOGGLE_QUICK_PANEL) latencyMs=1.8 hub=SETTINGS
+- time=2026-12-29 18:57:50 epochMs=1798588670725
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Developer Logs & Performance
+key=BUTTON_START action=KEY_DOWN(TOGGLE_QUICK_PANEL) dispatchLatencyMs=1.81
+hub=SETTINGS focusTarget=Developer Logs & Performance
+context=hub=SETTINGS | focus=Developer Logs & Performance
+```
+
+### [INFO] Trace:Input — INPUT key=BUTTON_SELECT action=KEY_DOWN(SELECT) latencyMs=1.8 hub=SETTINGS
+- time=2026-12-29 18:57:50 epochMs=1798588670274
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Developer Logs & Performance
+key=BUTTON_SELECT action=KEY_DOWN(SELECT) dispatchLatencyMs=1.82
+hub=SETTINGS focusTarget=Developer Logs & Performance
+context=hub=SETTINGS | focus=Developer Logs & Performance
+```
+
+### [INFO] Trace:Input — INPUT key=BUTTON_SELECT action=KEY_DOWN(SELECT) latencyMs=2.7 hub=SETTINGS
+- time=2026-12-29 18:57:49 epochMs=1798588669442
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Developer Logs & Performance
+key=BUTTON_SELECT action=KEY_DOWN(SELECT) dispatchLatencyMs=2.73
+hub=SETTINGS focusTarget=Developer Logs & Performance
+context=hub=SETTINGS | focus=Developer Logs & Performance
+```
+
+### [INFO] Trace:Display — DISPLAY event=PRIMARY_FOCUS_GAINED mode=REAL_DUAL_DISPLAY d0=0(focus=true) d2=4(focus=true)
+- time=2026-12-29 18:57:44 epochMs=1798588664911
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Developer Logs & Performance
+DISPLAY event=PRIMARY_FOCUS_GAINED mode=REAL_DUAL_DISPLAY d0=0(focus=true) d2=4(focus=true)
+context=hub=SETTINGS | focus=Developer Logs & Performance
+```
+
+### [INFO] Trace:Display — DISPLAY event=PRIMARY_FOCUS_LOST mode=REAL_DUAL_DISPLAY d0=0(focus=false) d2=4(focus=true)
+- time=2026-12-29 18:57:43 epochMs=1798588663195
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Developer Logs & Performance
+DISPLAY event=PRIMARY_FOCUS_LOST mode=REAL_DUAL_DISPLAY d0=0(focus=false) d2=4(focus=true)
+context=hub=SETTINGS | focus=Developer Logs & Performance
+```
+
+### [INFO] Trace:Display — DISPLAY event=COMPANION_FOCUS_GAINED mode=REAL_DUAL_DISPLAY d0=0(focus=true) d2=4(focus=true)
+- time=2026-12-29 18:57:39 epochMs=1798588659280
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Developer Logs & Performance
+DISPLAY event=COMPANION_FOCUS_GAINED mode=REAL_DUAL_DISPLAY d0=0(focus=true) d2=4(focus=true)
+context=hub=SETTINGS | focus=Developer Logs & Performance
+```
+
+### [INFO] Trace:Display — DISPLAY event=PRIMARY_FOCUS_GAINED mode=REAL_DUAL_DISPLAY d0=0(focus=true) d2=4(focus=false)
+- time=2026-12-29 18:57:39 epochMs=1798588659240
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Developer Logs & Performance
+DISPLAY event=PRIMARY_FOCUS_GAINED mode=REAL_DUAL_DISPLAY d0=0(focus=true) d2=4(focus=false)
+context=hub=SETTINGS | focus=Developer Logs & Performance
+```
+
+### [INFO] Trace:Display — DISPLAY event=COMPANION_RESUMED mode=REAL_DUAL_DISPLAY d0=0(focus=false) d2=4(focus=false)
+- time=2026-12-29 18:57:39 epochMs=1798588659163
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Developer Logs & Performance
+DISPLAY event=COMPANION_RESUMED mode=REAL_DUAL_DISPLAY d0=0(focus=false) d2=4(focus=false)
+context=hub=SETTINGS | focus=Developer Logs & Performance
+```
+
+### [INFO] Trace:Display — DISPLAY event=COMPANION_STARTED mode=REAL_DUAL_DISPLAY d0=0(focus=false) d2=4(focus=false)
+- time=2026-12-29 18:57:39 epochMs=1798588659162
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Developer Logs & Performance
+DISPLAY event=COMPANION_STARTED mode=REAL_DUAL_DISPLAY d0=0(focus=false) d2=4(focus=false)
+context=hub=SETTINGS | focus=Developer Logs & Performance
+```
+
+### [INFO] Trace:Display — DISPLAY event=DISPLAY_TOPOLOGY_CHANGE mode=REAL_DUAL_DISPLAY d0=0(focus=false) d2=4(focus=false)
+- time=2026-12-29 18:57:39 epochMs=1798588659090
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Developer Logs & Performance
+DISPLAY event=DISPLAY_TOPOLOGY_CHANGE mode=REAL_DUAL_DISPLAY d0=0(focus=false) d2=4(focus=false)
+detail=displays=2 secName=Screen-2 portrait=false
+context=hub=SETTINGS | focus=Developer Logs & Performance
+```
+
+### [INFO] Trace:Display — DISPLAY event=COMPANION_STOPPED mode=SINGLE_LANDSCAPE d0=0(focus=false) d2=none(focus=false)
+- time=2026-12-29 18:16:58 epochMs=1798586218227
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Developer Logs & Performance
+DISPLAY event=COMPANION_STOPPED mode=SINGLE_LANDSCAPE d0=0(focus=false) d2=none(focus=false)
+detail=stoppedDisplayId=4
+context=hub=SETTINGS | focus=Developer Logs & Performance
+```
+
+### [INFO] Trace:Display — DISPLAY event=PRIMARY_FOCUS_LOST mode=SINGLE_LANDSCAPE d0=0(focus=false) d2=none(focus=false)
+- time=2026-12-29 18:16:58 epochMs=1798586218210
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Developer Logs & Performance
+DISPLAY event=PRIMARY_FOCUS_LOST mode=SINGLE_LANDSCAPE d0=0(focus=false) d2=none(focus=false)
+context=hub=SETTINGS | focus=Developer Logs & Performance
+```
+
+### [INFO] Trace:Display — DISPLAY event=DISPLAY_TOPOLOGY_CHANGE mode=SINGLE_LANDSCAPE d0=0(focus=true) d2=none(focus=false)
+- time=2026-12-29 18:16:58 epochMs=1798586218196
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Developer Logs & Performance
+DISPLAY event=DISPLAY_TOPOLOGY_CHANGE mode=SINGLE_LANDSCAPE d0=0(focus=true) d2=none(focus=false)
+detail=displays=2 secName=none portrait=false
+context=hub=SETTINGS | focus=Developer Logs & Performance
+```
+
+### [INFO] Trace:Display — DISPLAY event=COMPANION_PAUSED mode=REAL_DUAL_DISPLAY d0=0(focus=true) d2=4(focus=false)
+- time=2026-12-29 18:16:58 epochMs=1798586218173
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Developer Logs & Performance
+DISPLAY event=COMPANION_PAUSED mode=REAL_DUAL_DISPLAY d0=0(focus=true) d2=4(focus=false)
+context=hub=SETTINGS | focus=Developer Logs & Performance
+```
+
+### [WARN] Spike:RAM — RAM_PSS_ELEVATED totalPssMb=386.7 nativeHeapMb=0.0
+- time=2026-12-29 18:16:42 epochMs=1798586202554
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Developer Logs & Performance
+bucket=ram health=ELEVATED context=hub=SETTINGS | focus=Developer Logs & Performance
+trigger=RAM_PSS_ELEVATED totalPssMb=386.7 nativeHeapMb=0.0
+violations:
+  - RAM_PSS_ELEVATED totalPssMb=386.7 nativeHeapMb=0.0
+mem: pss=386.7MB java=65.8/512.0MB(13%) native=0.0MB gfx=65.7MB coil=0.0/81.9MB availSys=9673.1MB
+cpu: corePct=23% totalPct=3% cores=8 threads=45
+gpu: hz=60 frames=2 avg=18.6ms p95=24.7ms max=24.7ms jank=50.0% stages[in=0.0 anim=6.2 lay=0.5 drw=2.2 sync=0.2 cmd=3.3 swp=0.6 gpu=2.4]
+worstFrame: dominant=ANIMATION_DURATION total=24.7ms deadline=16.7ms [input=0.0 anim=12.0 layout=0.9 draw=4.3 sync=0.3 cmd=4.0 swap=0.7 gpu=2.5]
+pwr: watts=1.68W currentMa=443mA voltageMv=3792mV tempC=22.0C level=53% drain=15.0%/hr charging=false thermal=THERMAL_STATUS_NONE(0)
+
+breadcrumbs(count=12, oldest->newest):
+  [18:15:52.710] INPUT: key=MOVE_UP action=HARDWARE_AXIS_REPEAT latency=0.9ms hub=SETTINGS
+  [18:15:52.811] INPUT: key=MOVE_UP action=HARDWARE_AXIS_REPEAT latency=1.1ms hub=SETTINGS
+  [18:15:52.898] INPUT: key=MOVE_UP action=HARDWARE_AXIS_REPEAT latency=0.9ms hub=SETTINGS
+  [18:15:52.959] INPUT: key=MOVE_UP action=HARDWARE_AXIS_REPEAT latency=1.0ms hub=SETTINGS
+  [18:15:53.014] INPUT: key=MOVE_UP action=HARDWARE_AXIS_REPEAT latency=0.6ms hub=SETTINGS
+  [18:15:53.070] INPUT: key=MOVE_UP action=HARDWARE_AXIS_REPEAT latency=0.1ms hub=SETTINGS
+  [18:15:53.126] INPUT: key=MOVE_UP action=HARDWARE_AXIS_REPEAT latency=0.6ms hub=SETTINGS
+  [18:15:53.182] INPUT: key=MOVE_UP action=HARDWARE_AXIS_REPEAT latency=0.1ms hub=SETTINGS
+  [18:15:53.239] INPUT: key=MOVE_UP action=HARDWARE_AXIS_REPEAT latency=0.9ms hub=SETTINGS
+  [18:15:54.480] INPUT: key=BUTTON_A action=KEY_DOWN(CONFIRM) latency=1.3ms hub=SETTINGS
+  [18:15:55.509] INPUT: key=MOVE_RIGHT action=HARDWARE_AXIS latency=0.2ms hub=SETTINGS
+  [18:15:56.263] INPUT: key=MOVE_UP action=HARDWARE_AXIS latency=0.1ms hub=SETTINGS
+
+# ArcDS Performance Report
+- logDir=`/ConsoleFrontEnd/logs`
+- health=Elevated (ELEVATED) alerts=68 profilerActive=false pausedForGameplay=false
+- sampleTime=18:16:42 context=hub=SETTINGS | focus=Developer Logs & Performance
+
+## Active Warnings
+- RAM_PSS_ELEVATED totalPssMb=386.7 nativeHeapMb=0.0
+
+## Memory & RAM
+- totalPssMb=386.7 peakPssMb=1023.1
+- javaHeapMb=65.8/512.0 (13%, peak=48%)
+- nativeHeapMb=0.0
+- summary.graphicsMb=65.7 peakGraphicsMb=154.2
+- coilMemCacheMb=0.0/81.9
+- sysAvailRamMb=9673.1/15255.1 lowMemory=false
+- leakWatchdog=clean (watchedRefs=0)
+
+## CPU & Threads
+- cpuCorePct=23% cpuTotalPct=3% cores=8 peakCorePct=504%
+- activeThreads=45
+
+## GPU & FrameMetrics Pipeline
+- refreshHz=60 budgetMs=16.7 frames=2/16762
+- frameMs avg=18.6 p95=24.7 max=24.7 worstSession=852.9
+- stagesAvgMs input=0.0 anim=6.2 layout=0.5 draw=2.2 sync=0.2 cmd=3.3 swap=0.6 gpu=2.4
+- worstFrame=dominant=ANIMATION_DURATION total=24.7ms deadline=16.7ms [input=0.0 anim=12.0 layout=0.9 draw=4.3 sync=0.3 cmd=4.0 swap=0.7 gpu=2.5]
+- jankPct=50.0% (1/2, worst=100.0%, totalJanky=544) estFps=0.1
+
+## Power & Thermal
+- powerW=1.68W peakW=10.97W currentMa=443mA voltageMv=3792mV charging=false
+- batteryLevelPct=53% drainRatePctPerHr=15.0%/hr tempC=22.0C peakTempC=22.0C
+- thermalStatus=THERMAL_STATUS_NONE worstThermal=THERMAL_STATUS_NONE
+
+## Recent Samples (newest first)
+- `18:16:42` [ELEVATED] pss=386.7M heap=13% gfx=65.7M cpu=23% frame=18.6/24.7ms jank=50% pwr=1.68W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+- `18:16:27` [ELEVATED] pss=386.7M heap=12% gfx=65.7M cpu=23% frame=32.9/39.5ms jank=50% pwr=1.59W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+- `18:16:12` [OPTIMAL] pss=353.9M heap=11% gfx=65.5M cpu=26% frame=11.2/22.6ms jank=5% pwr=1.73W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+- `18:15:57` [ELEVATED] pss=353.9M heap=6% gfx=65.5M cpu=46% frame=14.9/34.2ms jank=4% pwr=1.70W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+- `18:15:42` [ELEVATED] pss=472.8M heap=6% gfx=103.0M cpu=41% frame=14.3/24.3ms jank=2% pwr=1.72W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Clear In-Memory Artwork & Log Stats
+- `18:15:35` [ELEVATED] pss=472.8M heap=15% gfx=103.0M cpu=0% frame=12.0/14.2ms jank=0% pwr=3.29W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Test Low-Memory Recovery
+- `18:15:34` [ELEVATED] pss=462.5M heap=13% gfx=103.2M cpu=0% frame=11.8/13.0ms jank=0% pwr=3.29W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Test Low-Memory Recovery
+- `18:15:34` [ELEVATED] pss=455.7M heap=12% gfx=102.8M cpu=42% frame=13.6/25.8ms jank=3% pwr=2.35W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Test Low-Memory Recovery
+- `18:15:30` [HIGH] pss=658.6M heap=5% gfx=102.4M cpu=75% frame=12.5/16.9ms jank=6% pwr=2.28W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Force Memory Cleanup & Leak Check
+- `18:15:29` [HIGH] pss=778.7M heap=24% gfx=103.4M cpu=29% frame=12.1/13.8ms jank=0% pwr=1.94W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Force Memory Cleanup & Leak Check
+- `18:15:27` [HIGH] pss=793.1M heap=22% gfx=103.4M cpu=67% frame=13.3/21.1ms jank=3% pwr=2.46W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Force Memory Cleanup & Leak Check
+- `18:15:12` [HIGH] pss=793.1M heap=7% gfx=103.4M cpu=74% frame=14.8/18.1ms jank=4% pwr=1.95W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Live Telemetry HUD Pill
+- `18:14:57` [HIGH] pss=892.5M heap=9% gfx=105.1M cpu=56% frame=15.6/32.2ms jank=2% pwr=3.46W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Permissions & Readiness
+- `18:14:42` [HIGH] pss=892.5M heap=30% gfx=105.1M cpu=368% frame=27.3/31.2ms jank=5% pwr=2.89W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Emulator Profiles
+- `18:14:27` [HIGH] pss=1023.1M heap=43% gfx=105.0M cpu=504% frame=294.4/770.7ms jank=38% pwr=10.97W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+```
+
+### [WARN] Spike:GPU — P95_FRAME_SPIKE p95Ms=34.2 budgetMs=16.7
+- time=2026-12-29 18:15:57 epochMs=1798586157498
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Developer Logs & Performance
+bucket=jank health=ELEVATED context=hub=SETTINGS | focus=Developer Logs & Performance
+trigger=P95_FRAME_SPIKE p95Ms=34.2 budgetMs=16.7
+violations:
+  - P95_FRAME_SPIKE p95Ms=34.2 budgetMs=16.7
+mem: pss=353.9MB java=29.4/512.0MB(6%) native=0.0MB gfx=65.5MB coil=0.0/81.9MB availSys=9727.7MB
+cpu: corePct=46% totalPct=6% cores=8 threads=51
+gpu: hz=60 frames=437 avg=14.9ms p95=34.2ms max=54.9ms jank=3.7% stages[in=0.0 anim=1.7 lay=0.6 drw=0.6 sync=0.2 cmd=4.1 swp=0.6 gpu=5.5]
+worstFrame: dominant=ANIMATION_DURATION total=54.9ms deadline=45.0ms [input=0.0 anim=24.1 layout=0.7 draw=21.9 sync=0.2 cmd=1.7 swap=0.4 gpu=5.2]
+pwr: watts=1.70W currentMa=448mA voltageMv=3792mV tempC=22.0C level=53% drain=16.5%/hr charging=false thermal=THERMAL_STATUS_NONE(0)
+
+breadcrumbs(count=12, oldest->newest):
+  [18:15:52.710] INPUT: key=MOVE_UP action=HARDWARE_AXIS_REPEAT latency=0.9ms hub=SETTINGS
+  [18:15:52.811] INPUT: key=MOVE_UP action=HARDWARE_AXIS_REPEAT latency=1.1ms hub=SETTINGS
+  [18:15:52.898] INPUT: key=MOVE_UP action=HARDWARE_AXIS_REPEAT latency=0.9ms hub=SETTINGS
+  [18:15:52.959] INPUT: key=MOVE_UP action=HARDWARE_AXIS_REPEAT latency=1.0ms hub=SETTINGS
+  [18:15:53.014] INPUT: key=MOVE_UP action=HARDWARE_AXIS_REPEAT latency=0.6ms hub=SETTINGS
+  [18:15:53.070] INPUT: key=MOVE_UP action=HARDWARE_AXIS_REPEAT latency=0.1ms hub=SETTINGS
+  [18:15:53.126] INPUT: key=MOVE_UP action=HARDWARE_AXIS_REPEAT latency=0.6ms hub=SETTINGS
+  [18:15:53.182] INPUT: key=MOVE_UP action=HARDWARE_AXIS_REPEAT latency=0.1ms hub=SETTINGS
+  [18:15:53.239] INPUT: key=MOVE_UP action=HARDWARE_AXIS_REPEAT latency=0.9ms hub=SETTINGS
+  [18:15:54.480] INPUT: key=BUTTON_A action=KEY_DOWN(CONFIRM) latency=1.3ms hub=SETTINGS
+  [18:15:55.509] INPUT: key=MOVE_RIGHT action=HARDWARE_AXIS latency=0.2ms hub=SETTINGS
+  [18:15:56.263] INPUT: key=MOVE_UP action=HARDWARE_AXIS latency=0.1ms hub=SETTINGS
+
+# ArcDS Performance Report
+- logDir=`/ConsoleFrontEnd/logs`
+- health=Elevated (ELEVATED) alerts=67 profilerActive=false pausedForGameplay=false
+- sampleTime=18:15:57 context=hub=SETTINGS | focus=Developer Logs & Performance
+
+## Active Warnings
+- P95_FRAME_SPIKE p95Ms=34.2 budgetMs=16.7
+
+## Memory & RAM
+- totalPssMb=353.9 peakPssMb=1023.1
+- javaHeapMb=29.4/512.0 (6%, peak=48%)
+- nativeHeapMb=0.0
+- summary.graphicsMb=65.5 peakGraphicsMb=154.2
+- coilMemCacheMb=0.0/81.9
+- sysAvailRamMb=9727.7/15255.1 lowMemory=false
+- leakWatchdog=clean (watchedRefs=0)
+
+## CPU & Threads
+- cpuCorePct=46% cpuTotalPct=6% cores=8 peakCorePct=504%
+- activeThreads=51
+
+## GPU & FrameMetrics Pipeline
+- refreshHz=60 budgetMs=16.7 frames=437/16714
+- frameMs avg=14.9 p95=34.2 max=54.9 worstSession=852.9
+- stagesAvgMs input=0.0 anim=1.7 layout=0.6 draw=0.6 sync=0.2 cmd=4.1 swap=0.6 gpu=5.5
+- worstFrame=dominant=ANIMATION_DURATION total=54.9ms deadline=45.0ms [input=0.0 anim=24.1 layout=0.7 draw=21.9 sync=0.2 cmd=1.7 swap=0.4 gpu=5.2]
+- jankPct=3.7% (16/437, worst=100.0%, totalJanky=540) estFps=29.1
+
+## Power & Thermal
+- powerW=1.70W peakW=10.97W currentMa=448mA voltageMv=3792mV charging=false
+- batteryLevelPct=53% drainRatePctPerHr=16.5%/hr tempC=22.0C peakTempC=22.0C
+- thermalStatus=THERMAL_STATUS_NONE worstThermal=THERMAL_STATUS_NONE
+
+## Recent Samples (newest first)
+- `18:15:57` [ELEVATED] pss=353.9M heap=6% gfx=65.5M cpu=46% frame=14.9/34.2ms jank=4% pwr=1.70W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+- `18:15:42` [ELEVATED] pss=472.8M heap=6% gfx=103.0M cpu=41% frame=14.3/24.3ms jank=2% pwr=1.72W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Clear In-Memory Artwork & Log Stats
+- `18:15:35` [ELEVATED] pss=472.8M heap=15% gfx=103.0M cpu=0% frame=12.0/14.2ms jank=0% pwr=3.29W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Test Low-Memory Recovery
+- `18:15:34` [ELEVATED] pss=462.5M heap=13% gfx=103.2M cpu=0% frame=11.8/13.0ms jank=0% pwr=3.29W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Test Low-Memory Recovery
+- `18:15:34` [ELEVATED] pss=455.7M heap=12% gfx=102.8M cpu=42% frame=13.6/25.8ms jank=3% pwr=2.35W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Test Low-Memory Recovery
+- `18:15:30` [HIGH] pss=658.6M heap=5% gfx=102.4M cpu=75% frame=12.5/16.9ms jank=6% pwr=2.28W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Force Memory Cleanup & Leak Check
+- `18:15:29` [HIGH] pss=778.7M heap=24% gfx=103.4M cpu=29% frame=12.1/13.8ms jank=0% pwr=1.94W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Force Memory Cleanup & Leak Check
+- `18:15:27` [HIGH] pss=793.1M heap=22% gfx=103.4M cpu=67% frame=13.3/21.1ms jank=3% pwr=2.46W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Force Memory Cleanup & Leak Check
+- `18:15:12` [HIGH] pss=793.1M heap=7% gfx=103.4M cpu=74% frame=14.8/18.1ms jank=4% pwr=1.95W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Live Telemetry HUD Pill
+- `18:14:57` [HIGH] pss=892.5M heap=9% gfx=105.1M cpu=56% frame=15.6/32.2ms jank=2% pwr=3.46W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Permissions & Readiness
+- `18:14:42` [HIGH] pss=892.5M heap=30% gfx=105.1M cpu=368% frame=27.3/31.2ms jank=5% pwr=2.89W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Emulator Profiles
+- `18:14:27` [HIGH] pss=1023.1M heap=43% gfx=105.0M cpu=504% frame=294.4/770.7ms jank=38% pwr=10.97W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+- `18:14:12` [HIGH] pss=1023.1M heap=48% gfx=105.0M cpu=495% frame=245.0/701.5ms jank=38% pwr=7.78W temp=20.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+- `18:13:57` [HIGH] pss=422.5M heap=40% gfx=115.1M cpu=147% frame=16.9/21.9ms jank=3% pwr=7.92W temp=20.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Game Art & Media Folder (ES-DE)
+- `18:13:42` [ELEVATED] pss=422.5M heap=18% gfx=115.1M cpu=76% frame=15.2/20.5ms jank=2% pwr=2.55W temp=20.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=RomM Server & Login
+```
+
+### [INFO] Trace:Input — INPUT key=MOVE_UP action=HARDWARE_AXIS latencyMs=0.1 hub=SETTINGS
+- time=2026-12-29 18:15:56 epochMs=1798586156265
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Developer Logs & Performance
+key=MOVE_UP action=HARDWARE_AXIS dispatchLatencyMs=0.15
+hub=SETTINGS focusTarget=Developer Logs & Performance
+context=hub=SETTINGS | focus=Developer Logs & Performance
+```
+
+### [INFO] Trace:Input — INPUT key=MOVE_RIGHT action=HARDWARE_AXIS latencyMs=0.2 hub=SETTINGS
+- time=2026-12-29 18:15:55 epochMs=1798586155510
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Developer Logs & Performance
+key=MOVE_RIGHT action=HARDWARE_AXIS dispatchLatencyMs=0.24
+hub=SETTINGS focusTarget=Developer Logs & Performance
+context=hub=SETTINGS | focus=Developer Logs & Performance
+```
+
+### [INFO] Trace:Input — INPUT key=BUTTON_A action=KEY_DOWN(CONFIRM) latencyMs=1.3 hub=SETTINGS
+- time=2026-12-29 18:15:54 epochMs=1798586154481
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Developer Logs & Performance
+key=BUTTON_A action=KEY_DOWN(CONFIRM) dispatchLatencyMs=1.34
+hub=SETTINGS focusTarget=Developer Logs & Performance
+context=hub=SETTINGS | focus=Developer Logs & Performance
+```
+
+### [INFO] Trace:Input — INPUT key=MOVE_UP action=HARDWARE_AXIS_REPEAT latencyMs=0.9 hub=SETTINGS
+- time=2026-12-29 18:15:53 epochMs=1798586153239
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Developer Logs & Performance
+key=MOVE_UP action=HARDWARE_AXIS_REPEAT dispatchLatencyMs=0.86
+hub=SETTINGS focusTarget=Developer Logs & Performance
+context=hub=SETTINGS | focus=Developer Logs & Performance
+```
+
+### [INFO] Trace:Input — INPUT key=MOVE_UP action=HARDWARE_AXIS_REPEAT latencyMs=0.1 hub=SETTINGS
+- time=2026-12-29 18:15:53 epochMs=1798586153070
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Developer Logs & Performance
+key=MOVE_UP action=HARDWARE_AXIS_REPEAT dispatchLatencyMs=0.09
+hub=SETTINGS focusTarget=Developer Logs & Performance
+context=hub=SETTINGS | focus=Developer Logs & Performance
+```
+
+### [INFO] Trace:Input — INPUT key=MOVE_UP action=HARDWARE_AXIS_REPEAT latencyMs=0.9 hub=SETTINGS
+- time=2026-12-29 18:15:52 epochMs=1798586152487
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Dual-Screen & Companion Logger
+key=MOVE_UP action=HARDWARE_AXIS_REPEAT dispatchLatencyMs=0.89
+hub=SETTINGS focusTarget=Dual-Screen & Companion Logger
+context=hub=SETTINGS | focus=Dual-Screen & Companion Logger
+```
+
+### [INFO] Trace:Input — INPUT key=MOVE_UP action=HARDWARE_AXIS_REPEAT latencyMs=0.6 hub=SETTINGS
+- time=2026-12-29 18:15:52 epochMs=1798586152223
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Live Telemetry HUD Pill
+key=MOVE_UP action=HARDWARE_AXIS_REPEAT dispatchLatencyMs=0.60
+hub=SETTINGS focusTarget=Live Telemetry HUD Pill
+context=hub=SETTINGS | focus=Live Telemetry HUD Pill
+```
+
+### [INFO] Trace:Input — INPUT key=MOVE_UP action=HARDWARE_AXIS_REPEAT latencyMs=0.7 hub=SETTINGS
+- time=2026-12-29 18:15:52 epochMs=1798586152071
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Input & Focus Overlay
+key=MOVE_UP action=HARDWARE_AXIS_REPEAT dispatchLatencyMs=0.70
+hub=SETTINGS focusTarget=Input & Focus Overlay
+context=hub=SETTINGS | focus=Input & Focus Overlay
+```
+
+### [INFO] Trace:Input — INPUT key=MOVE_UP action=HARDWARE_AXIS_REPEAT latencyMs=0.8 hub=SETTINGS
+- time=2026-12-29 18:15:51 epochMs=1798586151904
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Artwork Cache & Size Tags
+key=MOVE_UP action=HARDWARE_AXIS_REPEAT dispatchLatencyMs=0.77
+hub=SETTINGS focusTarget=Artwork Cache & Size Tags
+context=hub=SETTINGS | focus=Artwork Cache & Size Tags
+```
+
+### [INFO] Trace:Input — INPUT key=MOVE_UP action=HARDWARE_AXIS latencyMs=1.1 hub=SETTINGS
+- time=2026-12-29 18:15:51 epochMs=1798586151602
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Dual-Screen Display & Focus Pill
+key=MOVE_UP action=HARDWARE_AXIS dispatchLatencyMs=1.09
+hub=SETTINGS focusTarget=Dual-Screen Display & Focus Pill
+context=hub=SETTINGS | focus=Dual-Screen Display & Focus Pill
+```
+
+### [INFO] Trace:Input — INPUT key=MOVE_UP action=HARDWARE_AXIS latencyMs=1.2 hub=SETTINGS
+- time=2026-12-29 18:15:51 epochMs=1798586151410
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=2-Minute Full-App Stress Test
+key=MOVE_UP action=HARDWARE_AXIS dispatchLatencyMs=1.20
+hub=SETTINGS focusTarget=2-Minute Full-App Stress Test
+context=hub=SETTINGS | focus=2-Minute Full-App Stress Test
+```
+
+### [INFO] Trace:Input — INPUT key=MOVE_UP action=HARDWARE_AXIS latencyMs=0.9 hub=SETTINGS
+- time=2026-12-29 18:15:51 epochMs=1798586151202
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Export Full Diagnostic Bundle
+key=MOVE_UP action=HARDWARE_AXIS dispatchLatencyMs=0.87
+hub=SETTINGS focusTarget=Export Full Diagnostic Bundle
+context=hub=SETTINGS | focus=Export Full Diagnostic Bundle
+```
+
+### [INFO] Trace:Input — INPUT key=MOVE_UP action=HARDWARE_AXIS latencyMs=1.5 hub=SETTINGS
+- time=2026-12-29 18:15:51 epochMs=1798586151003
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Force Memory Cleanup & Leak Check
+key=MOVE_UP action=HARDWARE_AXIS dispatchLatencyMs=1.46
+hub=SETTINGS focusTarget=Force Memory Cleanup & Leak Check
+context=hub=SETTINGS | focus=Force Memory Cleanup & Leak Check
+```
+
+### [INFO] Trace:Input — INPUT key=MOVE_UP action=HARDWARE_AXIS latencyMs=0.8 hub=SETTINGS
+- time=2026-12-29 18:15:50 epochMs=1798586150679
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Test Low-Memory Recovery
+key=MOVE_UP action=HARDWARE_AXIS dispatchLatencyMs=0.81
+hub=SETTINGS focusTarget=Test Low-Memory Recovery
+context=hub=SETTINGS | focus=Test Low-Memory Recovery
+```
+
+### [INFO] Trace:Input — INPUT key=MOVE_DOWN action=HARDWARE_AXIS latencyMs=2.8 hub=SETTINGS
+- time=2026-12-29 18:15:49 epochMs=1798586149419
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Clear In-Memory Artwork & Log Stats
+key=MOVE_DOWN action=HARDWARE_AXIS dispatchLatencyMs=2.76
+hub=SETTINGS focusTarget=Clear In-Memory Artwork & Log Stats
+context=hub=SETTINGS | focus=Clear In-Memory Artwork & Log Stats
+```
+
+### [INFO] Trace:Input — INPUT key=MOVE_DOWN action=HARDWARE_AXIS latencyMs=1.3 hub=SETTINGS
+- time=2026-12-29 18:15:46 epochMs=1798586146156
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Clear In-Memory Artwork & Log Stats
+key=MOVE_DOWN action=HARDWARE_AXIS dispatchLatencyMs=1.28
+hub=SETTINGS focusTarget=Clear In-Memory Artwork & Log Stats
+context=hub=SETTINGS | focus=Clear In-Memory Artwork & Log Stats
+```
+
+### [INFO] Trace:Input — INPUT key=MOVE_DOWN action=HARDWARE_AXIS latencyMs=1.2 hub=SETTINGS
+- time=2026-12-29 18:15:45 epochMs=1798586145661
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Clear In-Memory Artwork & Log Stats
+key=MOVE_DOWN action=HARDWARE_AXIS dispatchLatencyMs=1.22
+hub=SETTINGS focusTarget=Clear In-Memory Artwork & Log Stats
+context=hub=SETTINGS | focus=Clear In-Memory Artwork & Log Stats
+```
+
+### [INFO] Trace:Input — INPUT key=MOVE_DOWN action=HARDWARE_AXIS latencyMs=0.8 hub=SETTINGS
+- time=2026-12-29 18:15:45 epochMs=1798586145371
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Clear In-Memory Artwork & Log Stats
+key=MOVE_DOWN action=HARDWARE_AXIS dispatchLatencyMs=0.79
+hub=SETTINGS focusTarget=Clear In-Memory Artwork & Log Stats
+context=hub=SETTINGS | focus=Clear In-Memory Artwork & Log Stats
+```
+
+### [INFO] Trace:Input — INPUT key=MOVE_DOWN action=HARDWARE_AXIS latencyMs=3.5 hub=SETTINGS
+- time=2026-12-29 18:15:45 epochMs=1798586145183
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Clear In-Memory Artwork & Log Stats
+key=MOVE_DOWN action=HARDWARE_AXIS dispatchLatencyMs=3.55
+hub=SETTINGS focusTarget=Clear In-Memory Artwork & Log Stats
+context=hub=SETTINGS | focus=Clear In-Memory Artwork & Log Stats
+```
+
+### [INFO] Trace:Input — INPUT key=MOVE_UP action=HARDWARE_AXIS latencyMs=1.2 hub=SETTINGS
+- time=2026-12-29 18:15:44 epochMs=1798586144690
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Test Low-Memory Recovery
+key=MOVE_UP action=HARDWARE_AXIS dispatchLatencyMs=1.16
+hub=SETTINGS focusTarget=Test Low-Memory Recovery
+context=hub=SETTINGS | focus=Test Low-Memory Recovery
+```
+
+### [INFO] Trace:Input — INPUT key=MOVE_DOWN action=HARDWARE_AXIS latencyMs=0.8 hub=SETTINGS
+- time=2026-12-29 18:15:43 epochMs=1798586143992
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Clear In-Memory Artwork & Log Stats
+key=MOVE_DOWN action=HARDWARE_AXIS dispatchLatencyMs=0.77
+hub=SETTINGS focusTarget=Clear In-Memory Artwork & Log Stats
+context=hub=SETTINGS | focus=Clear In-Memory Artwork & Log Stats
+```
+
+### [INFO] StressTest — COIL_RAM_CLEAR freed=64.0MB mem=65561KB->0KB disk=199MB
+- time=2026-12-29 18:15:42 epochMs=1798586142557
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Clear In-Memory Artwork & Log Stats
+coil.memoryCache.beforeBytes=67135300 maxBytes=85899345 afterBytes=0
+coil.diskCache.usedBytes=209171043 maxBytes=209715200 (untouched)
+context=hub=SETTINGS | focus=Clear In-Memory Artwork & Log Stats
+```
+
+### [INFO] Trace:Input — INPUT key=BUTTON_A action=KEY_DOWN(CONFIRM) latencyMs=1.4 hub=SETTINGS
+- time=2026-12-29 18:15:42 epochMs=1798586142557
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Clear In-Memory Artwork & Log Stats
+key=BUTTON_A action=KEY_DOWN(CONFIRM) dispatchLatencyMs=1.36
+hub=SETTINGS focusTarget=Clear In-Memory Artwork & Log Stats
+context=hub=SETTINGS | focus=Clear In-Memory Artwork & Log Stats
+```
+
+### [INFO] Trace:Input — INPUT key=MOVE_DOWN action=HARDWARE_AXIS latencyMs=2.8 hub=SETTINGS
+- time=2026-12-29 18:15:37 epochMs=1798586137093
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Clear In-Memory Artwork & Log Stats
+key=MOVE_DOWN action=HARDWARE_AXIS dispatchLatencyMs=2.80
+hub=SETTINGS focusTarget=Clear In-Memory Artwork & Log Stats
+context=hub=SETTINGS | focus=Clear In-Memory Artwork & Log Stats
+```
+
+### [INFO] StressTest — STRESS_TRIM_LOW pss=455->472MB coilRam=65561->65561KB
+- time=2026-12-29 18:15:35 epochMs=1798586135063
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Test Low-Memory Recovery
+trimLevel=TRIM_MEMORY_RUNNING_LOW(10)
+before.pssMb=455.70215 after.pssMb=472.76074 deltaFreedMb=0.0
+before.javaHeapMb=58.995033 after.javaHeapMb=76.44837
+before.coilMemBytes=67135300 after.coilMemBytes=67135300
+context=hub=SETTINGS | focus=Test Low-Memory Recovery
+```
+
+### [WARN] MemoryPressure — ON_TRIM_MEMORY level=TRIM_MEMORY_RUNNING_LOW(10) pss=462.5MB availRam=9653.5MB
+- time=2026-12-29 18:15:34 epochMs=1798586134936
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Test Low-Memory Recovery
+trimLevel=TRIM_MEMORY_RUNNING_LOW(10) totalPssMb=462.5 javaHeapMb=67.1/512.0 nativeHeapMb=0.0 graphicsMb=103.2 coilMemMb=64.0
+breadcrumbs(count=12, oldest->newest):
+  [18:15:14.263] INPUT: key=MOVE_DOWN action=HARDWARE_AXIS latency=1.3ms hub=SETTINGS
+  [18:15:15.988] INPUT: key=BUTTON_A action=KEY_DOWN(CONFIRM) latency=1.5ms hub=SETTINGS
+  [18:15:17.253] INPUT: key=MOVE_DOWN action=HARDWARE_AXIS latency=1.3ms hub=SETTINGS
+  [18:15:18.991] INPUT: key=BUTTON_A action=KEY_DOWN(CONFIRM) latency=2.2ms hub=SETTINGS
+  [18:15:20.820] INPUT: key=MOVE_DOWN action=HARDWARE_AXIS latency=1.2ms hub=SETTINGS
+  [18:15:21.850] INPUT: key=BUTTON_A action=KEY_DOWN(CONFIRM) latency=1.4ms hub=SETTINGS
+  [18:15:24.109] INPUT: key=MOVE_DOWN action=HARDWARE_AXIS latency=2.7ms hub=SETTINGS
+  [18:15:25.290] INPUT: key=MOVE_DOWN action=HARDWARE_AXIS latency=1.2ms hub=SETTINGS
+  [18:15:26.003] INPUT: key=MOVE_DOWN action=HARDWARE_AXIS latency=1.3ms hub=SETTINGS
+  [18:15:29.771] INPUT: key=BUTTON_A action=KEY_DOWN(CONFIRM) latency=2.0ms hub=SETTINGS
+  [18:15:33.256] INPUT: key=MOVE_DOWN action=HARDWARE_AXIS latency=1.4ms hub=SETTINGS
+  [18:15:34.868] INPUT: key=BUTTON_A action=KEY_DOWN(CONFIRM) latency=1.2ms hub=SETTINGS
+
+# ArcDS Performance Report
+- logDir=`/ConsoleFrontEnd/logs`
+- health=Elevated (ELEVATED) alerts=66 profilerActive=false pausedForGameplay=false
+- sampleTime=18:15:34 context=hub=SETTINGS | focus=Test Low-Memory Recovery
+
+## Active Warnings
+- RAM_PSS_ELEVATED totalPssMb=462.5 nativeHeapMb=0.0
+
+## Memory & RAM
+- totalPssMb=462.5 peakPssMb=1023.1
+- javaHeapMb=67.1/512.0 (13%, peak=48%)
+- nativeHeapMb=0.0
+- summary.graphicsMb=103.2 peakGraphicsMb=154.2
+- coilMemCacheMb=64.0/81.9
+- sysAvailRamMb=9653.5/15255.1 lowMemory=false
+- leakWatchdog=clean (watchedRefs=0)
+
+## CPU & Threads
+- cpuCorePct=0% cpuTotalPct=0% cores=8 peakCorePct=504%
+- activeThreads=51
+
+## GPU & FrameMetrics Pipeline
+- refreshHz=60 budgetMs=16.7 frames=2/16091
+- frameMs avg=11.8 p95=13.0 max=13.0 worstSession=852.9
+- stagesAvgMs input=0.0 anim=1.8 layout=0.0 draw=1.0 sync=0.1 cmd=3.1 swap=0.5 gpu=5.3
+- worstFrame=dominant=GPU_DURATION total=13.0ms deadline=25.9ms [input=0.0 anim=2.9 layout=0.0 draw=2.0 sync=0.2 cmd=2.2 swap=0.5 gpu=5.3]
+- jankPct=0.0% (0/2, worst=100.0%, totalJanky=520) estFps=60.0
+
+## Power & Thermal
+- powerW=3.29W peakW=10.97W currentMa=868mA voltageMv=3792mV charging=false
+- batteryLevelPct=53% drainRatePctPerHr=17.4%/hr tempC=22.0C peakTempC=22.0C
+- thermalStatus=THERMAL_STATUS_NONE worstThermal=THERMAL_STATUS_NONE
+
+## Recent Samples (newest first)
+- `18:15:34` [ELEVATED] pss=462.5M heap=13% gfx=103.2M cpu=0% frame=11.8/13.0ms jank=0% pwr=3.29W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Test Low-Memory Recovery
+- `18:15:34` [ELEVATED] pss=455.7M heap=12% gfx=102.8M cpu=42% frame=13.6/25.8ms jank=3% pwr=2.35W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Test Low-Memory Recovery
+- `18:15:30` [HIGH] pss=658.6M heap=5% gfx=102.4M cpu=75% frame=12.5/16.9ms jank=6% pwr=2.28W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Force Memory Cleanup & Leak Check
+- `18:15:29` [HIGH] pss=778.7M heap=24% gfx=103.4M cpu=29% frame=12.1/13.8ms jank=0% pwr=1.94W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Force Memory Cleanup & Leak Check
+- `18:15:27` [HIGH] pss=793.1M heap=22% gfx=103.4M cpu=67% frame=13.3/21.1ms jank=3% pwr=2.46W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Force Memory Cleanup & Leak Check
+- `18:15:12` [HIGH] pss=793.1M heap=7% gfx=103.4M cpu=74% frame=14.8/18.1ms jank=4% pwr=1.95W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Live Telemetry HUD Pill
+- `18:14:57` [HIGH] pss=892.5M heap=9% gfx=105.1M cpu=56% frame=15.6/32.2ms jank=2% pwr=3.46W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Permissions & Readiness
+- `18:14:42` [HIGH] pss=892.5M heap=30% gfx=105.1M cpu=368% frame=27.3/31.2ms jank=5% pwr=2.89W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Emulator Profiles
+- `18:14:27` [HIGH] pss=1023.1M heap=43% gfx=105.0M cpu=504% frame=294.4/770.7ms jank=38% pwr=10.97W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+- `18:14:12` [HIGH] pss=1023.1M heap=48% gfx=105.0M cpu=495% frame=245.0/701.5ms jank=38% pwr=7.78W temp=20.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+- `18:13:57` [HIGH] pss=422.5M heap=40% gfx=115.1M cpu=147% frame=16.9/21.9ms jank=3% pwr=7.92W temp=20.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Game Art & Media Folder (ES-DE)
+- `18:13:42` [ELEVATED] pss=422.5M heap=18% gfx=115.1M cpu=76% frame=15.2/20.5ms jank=2% pwr=2.55W temp=20.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=RomM Server & Login
+- `18:13:27` [ELEVATED] pss=387.9M heap=16% gfx=88.7M cpu=88% frame=17.9/22.1ms jank=3% pwr=2.95W temp=20.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=Bomberman GB
+- `18:13:12` [ELEVATED] pss=387.9M heap=15% gfx=88.7M cpu=74% frame=17.0/34.0ms jank=2% pwr=2.91W temp=20.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=Microsoft Xbox
+- `18:12:57` [ELEVATED] pss=398.7M heap=20% gfx=70.6M cpu=53% frame=14.8/24.0ms jank=2% pwr=1.70W temp=20.0C THERMAL_STATUS_NONE | hub=DOWNLOADS | focus=Max Payne
+```
+
+### [INFO] Trace:Input — INPUT key=BUTTON_A action=KEY_DOWN(CONFIRM) latencyMs=1.2 hub=SETTINGS
+- time=2026-12-29 18:15:34 epochMs=1798586134868
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Test Low-Memory Recovery
+key=BUTTON_A action=KEY_DOWN(CONFIRM) dispatchLatencyMs=1.25
+hub=SETTINGS focusTarget=Test Low-Memory Recovery
+context=hub=SETTINGS | focus=Test Low-Memory Recovery
+```
+
+### [INFO] Trace:Input — INPUT key=MOVE_DOWN action=HARDWARE_AXIS latencyMs=1.4 hub=SETTINGS
+- time=2026-12-29 18:15:33 epochMs=1798586133256
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Test Low-Memory Recovery
+key=MOVE_DOWN action=HARDWARE_AXIS dispatchLatencyMs=1.39
+hub=SETTINGS focusTarget=Test Low-Memory Recovery
+context=hub=SETTINGS | focus=Test Low-Memory Recovery
+```
+
+### [INFO] StressTest — GC_LEAK_CHECK pssDelta=-120.1MB javaDelta=-96.7MB retainedRefs=0
+- time=2026-12-29 18:15:30 epochMs=1798586130416
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Force Memory Cleanup & Leak Check
+before: pss=778.7MB java=123.6MB native=0.0MB gfx=103.4MB coil=64.0MB
+after:  pss=658.6MB java=27.0MB native=0.0MB gfx=102.4MB coil=64.0MB
+delta:  pss=-120.1MB java=-96.7MB native=+0.0MB gfx=-1.0MB
+slopeDetector=NONE
+watchedRefs=0 retainedCount=0
+context=hub=SETTINGS | focus=Force Memory Cleanup & Leak Check
+```
+
+### [INFO] Trace:Input — INPUT key=BUTTON_A action=KEY_DOWN(CONFIRM) latencyMs=2.0 hub=SETTINGS
+- time=2026-12-29 18:15:29 epochMs=1798586129772
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Force Memory Cleanup & Leak Check
+key=BUTTON_A action=KEY_DOWN(CONFIRM) dispatchLatencyMs=1.97
+hub=SETTINGS focusTarget=Force Memory Cleanup & Leak Check
+context=hub=SETTINGS | focus=Force Memory Cleanup & Leak Check
+```
+
+### [ERROR] Spike:RAM — RAM_PSS_HIGH totalPssMb=793.1 nativeHeapMb=0.0
+- time=2026-12-29 18:15:27 epochMs=1798586127451
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Force Memory Cleanup & Leak Check
+bucket=ram health=HIGH context=hub=SETTINGS | focus=Force Memory Cleanup & Leak Check
+trigger=RAM_PSS_HIGH totalPssMb=793.1 nativeHeapMb=0.0
+violations:
+  - RAM_PSS_HIGH totalPssMb=793.1 nativeHeapMb=0.0
+  - FROZEN_FRAME maxMs=184.0 dominant=GPU_DURATION total=184.0ms deadline=65.7ms [input=0.0 anim=3.2 layout=1.9 draw=0.5 sync=0.1 cmd=2.3 swap=6.5 gpu=9.2]
+mem: pss=793.1MB java=111.8/512.0MB(22%) native=0.0MB gfx=103.4MB coil=64.0/81.9MB availSys=9346.8MB
+cpu: corePct=67% totalPct=8% cores=8 threads=51
+gpu: hz=60 frames=645 avg=13.3ms p95=21.1ms max=184.0ms jank=2.6% stages[in=0.0 anim=1.3 lay=0.4 drw=0.3 sync=0.2 cmd=3.2 swp=0.6 gpu=5.3]
+worstFrame: dominant=GPU_DURATION total=184.0ms deadline=65.7ms [input=0.0 anim=3.2 layout=1.9 draw=0.5 sync=0.1 cmd=2.3 swap=6.5 gpu=9.2]
+pwr: watts=2.46W currentMa=650mA voltageMv=3792mV tempC=22.0C level=53% drain=17.7%/hr charging=false thermal=THERMAL_STATUS_NONE(0)
+
+breadcrumbs(count=12, oldest->newest):
+  [18:15:11.538] INPUT: key=MOVE_DOWN action=HARDWARE_AXIS latency=0.9ms hub=SETTINGS
+  [18:15:11.754] INPUT: key=MOVE_DOWN action=HARDWARE_AXIS latency=1.1ms hub=SETTINGS
+  [18:15:13.109] INPUT: key=BUTTON_A action=KEY_DOWN(CONFIRM) latency=1.5ms hub=SETTINGS
+  [18:15:14.263] INPUT: key=MOVE_DOWN action=HARDWARE_AXIS latency=1.3ms hub=SETTINGS
+  [18:15:15.988] INPUT: key=BUTTON_A action=KEY_DOWN(CONFIRM) latency=1.5ms hub=SETTINGS
+  [18:15:17.253] INPUT: key=MOVE_DOWN action=HARDWARE_AXIS latency=1.3ms hub=SETTINGS
+  [18:15:18.991] INPUT: key=BUTTON_A action=KEY_DOWN(CONFIRM) latency=2.2ms hub=SETTINGS
+  [18:15:20.820] INPUT: key=MOVE_DOWN action=HARDWARE_AXIS latency=1.2ms hub=SETTINGS
+  [18:15:21.850] INPUT: key=BUTTON_A action=KEY_DOWN(CONFIRM) latency=1.4ms hub=SETTINGS
+  [18:15:24.109] INPUT: key=MOVE_DOWN action=HARDWARE_AXIS latency=2.7ms hub=SETTINGS
+  [18:15:25.290] INPUT: key=MOVE_DOWN action=HARDWARE_AXIS latency=1.2ms hub=SETTINGS
+  [18:15:26.003] INPUT: key=MOVE_DOWN action=HARDWARE_AXIS latency=1.3ms hub=SETTINGS
+
+# ArcDS Performance Report
+- logDir=`/ConsoleFrontEnd/logs`
+- health=High Usage (HIGH) alerts=66 profilerActive=false pausedForGameplay=false
+- sampleTime=18:15:27 context=hub=SETTINGS | focus=Force Memory Cleanup & Leak Check
+
+## Active Warnings
+- RAM_PSS_HIGH totalPssMb=793.1 nativeHeapMb=0.0
+- FROZEN_FRAME maxMs=184.0 dominant=GPU_DURATION total=184.0ms deadline=65.7ms [input=0.0 anim=3.2 layout=1.9 draw=0.5 sync=0.1 cmd=2.3 swap=6.5 gpu=9.2]
+
+## Memory & RAM
+- totalPssMb=793.1 peakPssMb=1023.1
+- javaHeapMb=111.8/512.0 (22%, peak=48%)
+- nativeHeapMb=0.0
+- summary.graphicsMb=103.4 peakGraphicsMb=154.2
+- coilMemCacheMb=64.0/81.9
+- sysAvailRamMb=9346.8/15255.1 lowMemory=false
+- leakWatchdog=clean (watchedRefs=0)
+
+## CPU & Threads
+- cpuCorePct=67% cpuTotalPct=8% cores=8 peakCorePct=504%
+- activeThreads=51
+
+## GPU & FrameMetrics Pipeline
+- refreshHz=60 budgetMs=16.7 frames=645/15895
+- frameMs avg=13.3 p95=21.1 max=184.0 worstSession=852.9
+- stagesAvgMs input=0.0 anim=1.3 layout=0.4 draw=0.3 sync=0.2 cmd=3.2 swap=0.6 gpu=5.3
+- worstFrame=dominant=GPU_DURATION total=184.0ms deadline=65.7ms [input=0.0 anim=3.2 layout=1.9 draw=0.5 sync=0.1 cmd=2.3 swap=6.5 gpu=9.2]
+- jankPct=2.6% (17/645, worst=100.0%, totalJanky=514) estFps=42.9
+
+## Power & Thermal
+- powerW=2.46W peakW=10.97W currentMa=650mA voltageMv=3792mV charging=false
+- batteryLevelPct=53% drainRatePctPerHr=17.7%/hr tempC=22.0C peakTempC=22.0C
+- thermalStatus=THERMAL_STATUS_NONE worstThermal=THERMAL_STATUS_NONE
+
+## Recent Samples (newest first)
+- `18:15:27` [HIGH] pss=793.1M heap=22% gfx=103.4M cpu=67% frame=13.3/21.1ms jank=3% pwr=2.46W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Force Memory Cleanup & Leak Check
+- `18:15:12` [HIGH] pss=793.1M heap=7% gfx=103.4M cpu=74% frame=14.8/18.1ms jank=4% pwr=1.95W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Live Telemetry HUD Pill
+- `18:14:57` [HIGH] pss=892.5M heap=9% gfx=105.1M cpu=56% frame=15.6/32.2ms jank=2% pwr=3.46W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Permissions & Readiness
+- `18:14:42` [HIGH] pss=892.5M heap=30% gfx=105.1M cpu=368% frame=27.3/31.2ms jank=5% pwr=2.89W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Emulator Profiles
+- `18:14:27` [HIGH] pss=1023.1M heap=43% gfx=105.0M cpu=504% frame=294.4/770.7ms jank=38% pwr=10.97W temp=22.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+- `18:14:12` [HIGH] pss=1023.1M heap=48% gfx=105.0M cpu=495% frame=245.0/701.5ms jank=38% pwr=7.78W temp=20.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Developer Logs & Performance
+- `18:13:57` [HIGH] pss=422.5M heap=40% gfx=115.1M cpu=147% frame=16.9/21.9ms jank=3% pwr=7.92W temp=20.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Game Art & Media Folder (ES-DE)
+- `18:13:42` [ELEVATED] pss=422.5M heap=18% gfx=115.1M cpu=76% frame=15.2/20.5ms jank=2% pwr=2.55W temp=20.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=RomM Server & Login
+- `18:13:27` [ELEVATED] pss=387.9M heap=16% gfx=88.7M cpu=88% frame=17.9/22.1ms jank=3% pwr=2.95W temp=20.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=Bomberman GB
+- `18:13:12` [ELEVATED] pss=387.9M heap=15% gfx=88.7M cpu=74% frame=17.0/34.0ms jank=2% pwr=2.91W temp=20.0C THERMAL_STATUS_NONE | hub=LIBRARY | focus=Microsoft Xbox
+- `18:12:57` [ELEVATED] pss=398.7M heap=20% gfx=70.6M cpu=53% frame=14.8/24.0ms jank=2% pwr=1.70W temp=20.0C THERMAL_STATUS_NONE | hub=DOWNLOADS | focus=Max Payne
+- `18:12:42` [ELEVATED] pss=398.7M heap=24% gfx=70.6M cpu=55% frame=30.8/33.6ms jank=2% pwr=2.24W temp=20.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=What's New (Changelog)
+- `18:12:27` [OPTIMAL] pss=317.9M heap=10% gfx=69.6M cpu=51% frame=13.7/27.0ms jank=3% pwr=2.06W temp=20.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=What's New (Changelog)
+- `18:12:12` [ELEVATED] pss=317.9M heap=10% gfx=69.6M cpu=59% frame=14.1/30.1ms jank=2% pwr=2.31W temp=20.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Default Game / Emulator Screen
+- `18:11:57` [OPTIMAL] pss=343.5M heap=14% gfx=67.9M cpu=47% frame=17.0/29.6ms jank=4% pwr=2.27W temp=20.0C THERMAL_STATUS_NONE | hub=SETTINGS | focus=Permissions & Readiness
+```
+
+### [INFO] Trace:Input — INPUT key=MOVE_DOWN action=HARDWARE_AXIS latencyMs=1.3 hub=SETTINGS
+- time=2026-12-29 18:15:26 epochMs=1798586126003
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Force Memory Cleanup & Leak Check
+key=MOVE_DOWN action=HARDWARE_AXIS dispatchLatencyMs=1.33
+hub=SETTINGS focusTarget=Force Memory Cleanup & Leak Check
+context=hub=SETTINGS | focus=Force Memory Cleanup & Leak Check
+```
+
+### [INFO] Trace:Input — INPUT key=MOVE_DOWN action=HARDWARE_AXIS latencyMs=1.2 hub=SETTINGS
+- time=2026-12-29 18:15:25 epochMs=1798586125291
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Export Full Diagnostic Bundle
+key=MOVE_DOWN action=HARDWARE_AXIS dispatchLatencyMs=1.20
+hub=SETTINGS focusTarget=Export Full Diagnostic Bundle
+context=hub=SETTINGS | focus=Export Full Diagnostic Bundle
+```
+
+### [INFO] Trace:Input — INPUT key=MOVE_DOWN action=HARDWARE_AXIS latencyMs=2.7 hub=SETTINGS
+- time=2026-12-29 18:15:24 epochMs=1798586124110
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=2-Minute Full-App Stress Test
+key=MOVE_DOWN action=HARDWARE_AXIS dispatchLatencyMs=2.70
+hub=SETTINGS focusTarget=2-Minute Full-App Stress Test
+context=hub=SETTINGS | focus=2-Minute Full-App Stress Test
+```
+
+### [INFO] Trace:Input — INPUT key=BUTTON_A action=KEY_DOWN(CONFIRM) latencyMs=1.4 hub=SETTINGS
+- time=2026-12-29 18:15:21 epochMs=1798586121851
+- app=v0.1.0-alpha.55 (build 158)
+- device=AYN AYN Thor (Android 13, SDK 33)
+
+```text
+Context: hub=SETTINGS | focus=Dual-Screen Display & Focus Pill
+key=BUTTON_A action=KEY_DOWN(CONFIRM) dispatchLatencyMs=1.39
+hub=SETTINGS focusTarget=Dual-Screen Display & Focus Pill
+context=hub=SETTINGS | focus=Dual-Screen Display & Focus Pill
+```
+
+...(truncated at clipboard limit; full bundle written to /ConsoleFrontEnd/logs)

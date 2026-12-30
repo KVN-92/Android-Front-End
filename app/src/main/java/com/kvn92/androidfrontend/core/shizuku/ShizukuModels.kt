@@ -99,6 +99,12 @@ sealed interface EmulatorSwitchDecision {
         val sameEmulatorName: String?
     ) : EmulatorSwitchDecision
 
+    /** Automatically close running background emulators (Screen 2 protected) and launch immediately. */
+    data class AutoCloseAndLaunch(
+        val sessionsToClose: List<TrackedEmulatorSession>,
+        val useShizukuForceStop: Boolean
+    ) : EmulatorSwitchDecision
+
     /** No conflict or Shizuku unavailable/disabled — launch directly. */
     data object LaunchDirectly : EmulatorSwitchDecision
 }
@@ -137,6 +143,10 @@ enum class ShizukuPowerFeature(
     MASTER_ENABLED(
         title = "Enable Shizuku Power Suite",
         subtitle = "Master switch. Turn off anytime to fall back to standard Android behavior."
+    ),
+    SEAMLESS_AUTO_CLOSE_ON_SWITCH(
+        title = "Seamless Auto-Close on Game Switch",
+        subtitle = "Automatically closes background emulators when launching a different game to free RAM & CPU immediately (Screen 2 is never closed)."
     ),
     CLOSE_ON_GAME_SWITCH(
         title = "Prompt to Close Background Emulators",
@@ -242,18 +252,27 @@ object ShizukuClosePolicy {
             return EmulatorSwitchDecision.ResumeSameGame(exactRunningMatch)
         }
 
-        // 2. Without Shizuku or with prompt toggle off -> launch directly, zero nags.
-        if (!isOperational(status, prefs) || !prefs.shizukuCloseOnGameSwitch) {
-            return EmulatorSwitchDecision.LaunchDirectly
-        }
-
-        // 3. Collect closeable background emulators (never close Screen 2 or excluded packages).
+        // 2. Collect closeable background emulators (never close Screen 2 or excluded packages).
         val closeable = aliveSessions.filter { session ->
             !isProtectedSecondaryScreenSession(session, externalAppOnSecondaryPackage) &&
                 ShizukuEmulatorControlService.isSafeTargetPackage(session.packageName) &&
                 !isExcluded(session.packageName, prefs)
         }
         if (closeable.isEmpty()) {
+            return EmulatorSwitchDecision.LaunchDirectly
+        }
+
+        // 3. Seamless Auto-Close on Game Switch (Cocoon-style enhanced device access):
+        // Uses Shizuku force-stop when operational, or standard Android killBackgroundProcesses fallback.
+        if (prefs.seamlessAutoCloseEmulatorsOnSwitch) {
+            return EmulatorSwitchDecision.AutoCloseAndLaunch(
+                sessionsToClose = closeable,
+                useShizukuForceStop = isOperational(status, prefs)
+            )
+        }
+
+        // 4. Without Shizuku or with prompt toggle off -> launch directly, zero nags.
+        if (!isOperational(status, prefs) || !prefs.shizukuCloseOnGameSwitch) {
             return EmulatorSwitchDecision.LaunchDirectly
         }
 

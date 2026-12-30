@@ -22,7 +22,13 @@ import com.kvn92.androidfrontend.core.system.AppStorageManager
 import com.kvn92.androidfrontend.core.system.ChangelogParser
 import com.kvn92.androidfrontend.core.system.DetectedRetroArchBuild
 import com.kvn92.androidfrontend.core.system.DeveloperLogRecorder
+import com.kvn92.androidfrontend.core.system.DeviceHardwareCapabilities
+import com.kvn92.androidfrontend.core.system.DeviceOptimizationResolver
+import com.kvn92.androidfrontend.core.system.EffectiveOptimizationConfig
+import com.kvn92.androidfrontend.core.system.OptimizationProfileMode
 import com.kvn92.androidfrontend.core.system.PerformanceTelemetryRecorder
+import com.kvn92.androidfrontend.core.system.RefreshRateLockMode
+import com.kvn92.androidfrontend.core.system.WallpaperPerformanceMode
 import com.kvn92.androidfrontend.core.system.EmulatorCyclingPolicy
 import com.kvn92.androidfrontend.core.system.EmulatorLaunchMeta
 import com.kvn92.androidfrontend.core.system.EmulatorLauncher
@@ -100,6 +106,7 @@ import kotlin.math.roundToInt
 
 enum class SettingsRow(val title: String) {
     SCREEN_MODE("Display Mode"),
+    REFRESH_RATE_LOCK("Dual-Screen Refresh Rate"),
     APP_LAUNCH_SCREEN("Default Android App Screen"),
     EMULATOR_LAUNCH_SCREEN("Default Game / Emulator Screen"),
     SCREEN_LAUNCH_ROUTING("Screen Launch Routing"),
@@ -117,6 +124,7 @@ enum class SettingsRow(val title: String) {
     CLEAR_ARTWORK_CACHE("Clear Offline Artwork Cache"),
     THEME_PACK("Console Theme Pack"),
     ANIMATED_BACKGROUND("Animated Background"),
+    WALLPAPER_PERFORMANCE("Video & Wallpaper Performance"),
     CONSOLE_LOGO_VARIANT("Console Logo Style"),
     REDUCE_MOTION("Reduce Motion"),
     BATTERY_SAVER_MODE("Battery Saver Mode"),
@@ -125,8 +133,10 @@ enum class SettingsRow(val title: String) {
     UI_SFX_VOLUME("UI SFX Volume"),
     AMBIENT_BGM("Ambient Background Music"),
     AMBIENT_BGM_VOLUME("Ambient BGM Volume"),
+    OPTIMIZATION_PROFILE("Device Optimization Profile"),
     PERMISSIONS_CHECKLIST("Permissions & Readiness"),
     SHIZUKU_CONTROL("Shizuku (Optional)"),
+    SEAMLESS_EMULATOR_SWITCH("Seamless Auto-Close on Switch"),
     CHECK_UPDATES("Check for App Updates"),
     WHATS_NEW("What's New (Changelog)"),
     ARTWORK_CREDITS("Artwork & Open-Source Credits"),
@@ -197,6 +207,7 @@ enum class SettingsCategory(
                 rows = listOf(
                     SettingsRow.THEME_PACK,
                     SettingsRow.ANIMATED_BACKGROUND,
+                    SettingsRow.WALLPAPER_PERFORMANCE,
                     SettingsRow.CONSOLE_LOGO_VARIANT,
                     SettingsRow.REDUCE_MOTION,
                     SettingsRow.BATTERY_SAVER_MODE
@@ -207,6 +218,7 @@ enum class SettingsCategory(
                 title = "Display",
                 rows = listOf(
                     SettingsRow.SCREEN_MODE,
+                    SettingsRow.REFRESH_RATE_LOCK,
                     SettingsRow.APP_LAUNCH_SCREEN,
                     SettingsRow.EMULATOR_LAUNCH_SCREEN,
                     SettingsRow.SCREEN_LAUNCH_ROUTING,
@@ -301,8 +313,10 @@ enum class SettingsCategory(
                 id = SettingsSubSectionId.SYSTEM,
                 title = "System",
                 rows = listOf(
+                    SettingsRow.OPTIMIZATION_PROFILE,
                     SettingsRow.PERMISSIONS_CHECKLIST,
                     SettingsRow.SHIZUKU_CONTROL,
+                    SettingsRow.SEAMLESS_EMULATOR_SWITCH,
                     SettingsRow.CHECK_UPDATES,
                     SettingsRow.WHATS_NEW,
                     SettingsRow.ARTWORK_CREDITS
@@ -519,8 +533,27 @@ data class SettingsUiState(
     val shizukuGuideChapter: ShizukuGuideChapter = ShizukuGuideChapter.WITH_VS_WITHOUT,
     val shizukuExcludedEmulators: List<ShizukuExcludedEmulatorUi> = emptyList(),
     val shizukuTestResultMessage: String = "",
-    val isTestingShizuku: Boolean = false
+    val isTestingShizuku: Boolean = false,
+    val deviceCapabilities: DeviceHardwareCapabilities = DeviceHardwareCapabilities(
+        manufacturer = Build.MANUFACTURER.orEmpty(),
+        model = Build.MODEL.orEmpty(),
+        device = Build.DEVICE.orEmpty(),
+        hardware = Build.HARDWARE.orEmpty(),
+        socModel = "",
+        totalRamMb = 6144,
+        cpuCores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1),
+        isLowRamDevice = false,
+        sdkInt = Build.VERSION.SDK_INT
+    )
 ) {
+    val effectiveOptimizationConfig: EffectiveOptimizationConfig
+        get() = DeviceOptimizationResolver.resolveConfig(
+            caps = deviceCapabilities,
+            profileMode = preferences.optimizationProfileMode,
+            wallpaperMode = preferences.wallpaperPerformanceMode,
+            batterySaverMode = preferences.batterySaverMode
+        )
+
     val hasDualScreen: Boolean
         get() = displayState.activeMode != ActiveScreenMode.SINGLE_LANDSCAPE
 
@@ -583,6 +616,17 @@ class SettingsViewModel(
     private val shortcutDao: ShortcutDao? = null,
     private val shizukuController: ShizukuController? = null,
     private val controllerPresenceMonitor: ControllerPresenceMonitor? = null,
+    private val deviceCapabilities: DeviceHardwareCapabilities = DeviceHardwareCapabilities(
+        manufacturer = Build.MANUFACTURER.orEmpty(),
+        model = Build.MODEL.orEmpty(),
+        device = Build.DEVICE.orEmpty(),
+        hardware = Build.HARDWARE.orEmpty(),
+        socModel = "",
+        totalRamMb = 6144,
+        cpuCores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1),
+        isLowRamDevice = false,
+        sdkInt = Build.VERSION.SDK_INT
+    ),
     private val changelogProvider: () -> String,
     private val onExportFullDiagnosticBundle: suspend () -> Result<String> = {
         Result.failure(IllegalStateException("Diagnostic bundle exporter unavailable."))
@@ -594,7 +638,10 @@ class SettingsViewModel(
 ) : ViewModel(), HubInputHandler {
 
     private val _uiState = MutableStateFlow(
-        SettingsUiState(pass2ServicesConnected = remoteServices.connectedCount)
+        SettingsUiState(
+            pass2ServicesConnected = remoteServices.connectedCount,
+            deviceCapabilities = deviceCapabilities
+        )
     )
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
 
@@ -1165,16 +1212,20 @@ class SettingsViewModel(
         val delta = if (forward) 0.10f else -0.10f
         when (row) {
             SettingsRow.SCREEN_MODE -> cycleScreenMode(forward)
+            SettingsRow.REFRESH_RATE_LOCK -> cycleRefreshRateLockMode(forward)
             SettingsRow.APP_LAUNCH_SCREEN -> cycleDefaultAppLaunchScreen()
             SettingsRow.EMULATOR_LAUNCH_SCREEN -> cycleDefaultEmulatorLaunchScreen()
             SettingsRow.COMPANION_GAME_DIM -> cycleCompanionGameDimMode(forward)
             SettingsRow.THEME_PACK -> cycleThemePack(forward)
             SettingsRow.ANIMATED_BACKGROUND -> cycleAnimatedBackground(forward)
+            SettingsRow.WALLPAPER_PERFORMANCE -> cycleWallpaperPerformanceMode(forward)
             SettingsRow.CONSOLE_LOGO_VARIANT -> cycleConsoleLogoVariant(forward)
             SettingsRow.FLOATING_PROMPTS -> cycleFloatingPromptMode(forward)
             SettingsRow.UI_SOUND_PACK -> cycleUiSoundPack(forward)
             SettingsRow.UI_SFX_VOLUME -> setUiSfxVolume(_uiState.value.preferences.uiSfxVolume + delta)
             SettingsRow.AMBIENT_BGM_VOLUME -> setAmbientBgmVolume(_uiState.value.preferences.ambientBgmVolume + delta)
+            SettingsRow.OPTIMIZATION_PROFILE -> cycleOptimizationProfileMode(forward)
+            SettingsRow.SEAMLESS_EMULATOR_SWITCH -> toggleSeamlessAutoCloseOnSwitch()
             SettingsRow.ROM_DOWNLOAD_TARGET -> toggleRomDownloadTarget()
             SettingsRow.INPUT_MODE -> cycleInputMode(forward)
             SettingsRow.BUTTON_GLYPH_STYLE -> cycleButtonGlyphStyle(forward)
@@ -1762,6 +1813,7 @@ class SettingsViewModel(
         haptics.confirm()
         when (row) {
             SettingsRow.SCREEN_MODE -> cycleScreenMode(forward = true)
+            SettingsRow.REFRESH_RATE_LOCK -> cycleRefreshRateLockMode(forward = true)
             SettingsRow.APP_LAUNCH_SCREEN -> cycleDefaultAppLaunchScreen()
             SettingsRow.EMULATOR_LAUNCH_SCREEN -> cycleDefaultEmulatorLaunchScreen()
             SettingsRow.SCREEN_LAUNCH_ROUTING -> openScreenRoutingModal()
@@ -1795,6 +1847,7 @@ class SettingsViewModel(
             SettingsRow.CLEAR_ARTWORK_CACHE -> clearArtworkCache()
             SettingsRow.THEME_PACK -> cycleThemePack(forward = true)
             SettingsRow.ANIMATED_BACKGROUND -> cycleAnimatedBackground(forward = true)
+            SettingsRow.WALLPAPER_PERFORMANCE -> cycleWallpaperPerformanceMode(forward = true)
             SettingsRow.CONSOLE_LOGO_VARIANT -> cycleConsoleLogoVariant(forward = true)
             SettingsRow.REDUCE_MOTION -> toggleReduceMotion()
             SettingsRow.BATTERY_SAVER_MODE -> toggleBatterySaverMode()
@@ -1807,8 +1860,10 @@ class SettingsViewModel(
             SettingsRow.AMBIENT_BGM_VOLUME -> setAmbientBgmVolume(
                 if (_uiState.value.preferences.ambientBgmVolume >= 0.99f) 0.1f else _uiState.value.preferences.ambientBgmVolume + 0.15f
             )
+            SettingsRow.OPTIMIZATION_PROFILE -> cycleOptimizationProfileMode(forward = true)
             SettingsRow.PERMISSIONS_CHECKLIST -> coordinator.openPermissionsChecklist(firstRun = false)
             SettingsRow.SHIZUKU_CONTROL -> openShizukuGuide()
+            SettingsRow.SEAMLESS_EMULATOR_SWITCH -> toggleSeamlessAutoCloseOnSwitch()
             SettingsRow.CHECK_UPDATES -> handleCheckOrInstallUpdate()
             SettingsRow.WHATS_NEW -> openWhatsNew()
             SettingsRow.ARTWORK_CREDITS -> _uiState.update { it.copy(showCreditsModal = true) }
@@ -1973,6 +2028,8 @@ class SettingsViewModel(
             when (feature) {
                 ShizukuPowerFeature.MASTER_ENABLED ->
                     preferencesDataSource.setShizukuEnabled(!prefs.shizukuEnabled)
+                ShizukuPowerFeature.SEAMLESS_AUTO_CLOSE_ON_SWITCH ->
+                    preferencesDataSource.setSeamlessAutoCloseEmulatorsOnSwitch(!prefs.seamlessAutoCloseEmulatorsOnSwitch)
                 ShizukuPowerFeature.CLOSE_ON_GAME_SWITCH ->
                     preferencesDataSource.setShizukuCloseOnGameSwitch(!prefs.shizukuCloseOnGameSwitch)
                 ShizukuPowerFeature.LIVE_PROCESS_CHECK ->
@@ -2803,6 +2860,55 @@ class SettingsViewModel(
         val idx = values.indexOf(_uiState.value.preferences.animatedBackground).coerceAtLeast(0)
         val next = if (forward) (idx + 1) % values.size else (idx - 1 + values.size) % values.size
         setAnimatedBackground(values[next])
+    }
+
+    fun setWallpaperPerformanceMode(mode: WallpaperPerformanceMode) {
+        viewModelScope.launch { preferencesDataSource.setWallpaperPerformanceMode(mode) }
+        haptics.tick()
+        coordinator.postMessage("Video & Wallpaper Performance: ${mode.displayName}.")
+    }
+
+    private fun cycleWallpaperPerformanceMode(forward: Boolean) {
+        val values = WallpaperPerformanceMode.entries
+        val idx = values.indexOf(_uiState.value.preferences.wallpaperPerformanceMode).coerceAtLeast(0)
+        val next = if (forward) (idx + 1) % values.size else (idx - 1 + values.size) % values.size
+        setWallpaperPerformanceMode(values[next])
+    }
+
+    fun setRefreshRateLockMode(mode: RefreshRateLockMode) {
+        viewModelScope.launch { preferencesDataSource.setRefreshRateLockMode(mode) }
+        haptics.tick()
+        coordinator.postMessage("Dual-Screen Refresh Rate: ${mode.displayName}.")
+    }
+
+    private fun cycleRefreshRateLockMode(forward: Boolean) {
+        val values = RefreshRateLockMode.entries
+        val idx = values.indexOf(_uiState.value.preferences.refreshRateLockMode).coerceAtLeast(0)
+        val next = if (forward) (idx + 1) % values.size else (idx - 1 + values.size) % values.size
+        setRefreshRateLockMode(values[next])
+    }
+
+    fun setOptimizationProfileMode(mode: OptimizationProfileMode) {
+        viewModelScope.launch { preferencesDataSource.setOptimizationProfileMode(mode) }
+        haptics.tick()
+        coordinator.postMessage("Optimization profile: ${mode.displayName}.")
+    }
+
+    private fun cycleOptimizationProfileMode(forward: Boolean) {
+        val values = OptimizationProfileMode.entries
+        val idx = values.indexOf(_uiState.value.preferences.optimizationProfileMode).coerceAtLeast(0)
+        val next = if (forward) (idx + 1) % values.size else (idx - 1 + values.size) % values.size
+        setOptimizationProfileMode(values[next])
+    }
+
+    fun toggleSeamlessAutoCloseOnSwitch() {
+        val next = !_uiState.value.preferences.seamlessAutoCloseEmulatorsOnSwitch
+        viewModelScope.launch { preferencesDataSource.setSeamlessAutoCloseEmulatorsOnSwitch(next) }
+        haptics.confirm()
+        coordinator.postMessage(
+            if (next) "Seamless Auto-Close on Switch enabled (Screen 2 stays protected)."
+            else "Seamless Auto-Close on Switch off."
+        )
     }
 
     fun setConsoleLogoVariant(variant: ConsoleLogoVariant) {
@@ -3654,6 +3760,7 @@ class SettingsViewModel(
         val row = SettingsRow.entries.getOrNull(state.focusedIndex) ?: SettingsRow.SCREEN_MODE
         val description = when (row) {
             SettingsRow.SCREEN_MODE -> state.preferences.screenModePreference.subtitle
+            SettingsRow.REFRESH_RATE_LOCK -> "${state.preferences.refreshRateLockMode.displayName} — ${state.preferences.refreshRateLockMode.description}."
             SettingsRow.APP_LAUNCH_SCREEN -> state.preferences.defaultAppLaunchScreen.subtitle
             SettingsRow.EMULATOR_LAUNCH_SCREEN -> "Default screen for games and emulators when set to Auto (${state.preferences.defaultEmulatorLaunchScreen.label})."
             SettingsRow.SCREEN_LAUNCH_ROUTING -> "Choose Top or Bottom screen per Android app, emulator, or RetroArch core."
@@ -3697,6 +3804,7 @@ class SettingsViewModel(
             SettingsRow.CLEAR_ARTWORK_CACHE -> "Remove downloaded image cache (${state.artworkCacheLabel}); keeps videos, manuals, and custom art."
             SettingsRow.THEME_PACK -> "${state.preferences.themePack.displayName} — ${state.preferences.themePack.tagline}."
             SettingsRow.ANIMATED_BACKGROUND -> "${state.preferences.animatedBackground.displayName} — ${state.preferences.animatedBackground.description}."
+            SettingsRow.WALLPAPER_PERFORMANCE -> "${state.preferences.wallpaperPerformanceMode.displayName} — ${state.preferences.wallpaperPerformanceMode.description} (Effective: ${state.effectiveOptimizationConfig.targetBackdropFps} FPS)."
             SettingsRow.CONSOLE_LOGO_VARIANT -> "${state.preferences.consoleLogoVariant.displayName} — ${state.preferences.consoleLogoVariant.description}."
             SettingsRow.UI_SOUND_PACK -> "${state.preferences.uiSoundPack.displayName} — ${state.preferences.uiSoundPack.description}."
             SettingsRow.UI_SFX_VOLUME -> "Independent volume for controller navigation and button sound effects (${(state.preferences.uiSfxVolume * 100).toInt()}%)."
@@ -3709,8 +3817,10 @@ class SettingsViewModel(
             SettingsRow.REDUCE_MOTION -> "Simplify transitions, stop pulsing halos and waves, and skip launch animations."
             SettingsRow.BATTERY_SAVER_MODE -> "Freeze animated backgrounds, pause background cover prebaking and hover prefetch, trim cache, and lower background polling for maximum battery life."
             SettingsRow.FLOATING_PROMPTS -> "Show compact console-tinted button prompts in the bottom corners of every screen."
+            SettingsRow.OPTIMIZATION_PROFILE -> "${state.preferences.optimizationProfileMode.description}. Detected: ${state.deviceCapabilities.displayLabel} • Active: ${state.effectiveOptimizationConfig.summaryBadge}."
             SettingsRow.PERMISSIONS_CHECKLIST -> "Manage all Android permissions (${state.permissionsReadiness.grantedCount}/${state.permissionsReadiness.totalCount} ready): storage, Home role, overlays, brightness, notifications, and battery."
             SettingsRow.SHIZUKU_CONTROL -> "Optional integration — the launcher works completely fine without it. Compare With vs. Without Shizuku, follow the offline setup guide, or toggle individual background emulator controls."
+            SettingsRow.SEAMLESS_EMULATOR_SWITCH -> "Automatically closes background emulators when launching a different game to free RAM & CPU immediately without opening the Android app switcher (uses Shizuku force-stop when active or standard Android background reclaim; Screen 2 is never closed)."
             SettingsRow.CHECK_UPDATES -> "Installed v${state.versionName} (build ${state.versionCode}). Automatically checks GitHub pre-releases daily."
             SettingsRow.WHATS_NEW -> "Read release notes for v${state.versionName} offline anytime."
             SettingsRow.ARTWORK_CREDITS -> "View creators, artwork sources, and open-source licenses for bundled console illustrations and icons."
@@ -3796,16 +3906,20 @@ class SettingsViewModel(
 
     private fun canRowStepHorizontally(row: SettingsRow, state: SettingsUiState): Boolean = when (row) {
         SettingsRow.SCREEN_MODE,
+        SettingsRow.REFRESH_RATE_LOCK,
         SettingsRow.APP_LAUNCH_SCREEN,
         SettingsRow.EMULATOR_LAUNCH_SCREEN,
         SettingsRow.COMPANION_GAME_DIM,
         SettingsRow.THEME_PACK,
         SettingsRow.ANIMATED_BACKGROUND,
+        SettingsRow.WALLPAPER_PERFORMANCE,
         SettingsRow.CONSOLE_LOGO_VARIANT,
         SettingsRow.FLOATING_PROMPTS,
         SettingsRow.UI_SOUND_PACK,
         SettingsRow.UI_SFX_VOLUME,
         SettingsRow.AMBIENT_BGM_VOLUME,
+        SettingsRow.OPTIMIZATION_PROFILE,
+        SettingsRow.SEAMLESS_EMULATOR_SWITCH,
         SettingsRow.INPUT_MODE,
         SettingsRow.BUTTON_GLYPH_STYLE,
         SettingsRow.SWAP_FACE_BUTTONS,
@@ -3818,6 +3932,7 @@ class SettingsViewModel(
 
     private fun resolveRowCurrentValue(row: SettingsRow, state: SettingsUiState): String = when (row) {
         SettingsRow.SCREEN_MODE -> state.preferences.screenModePreference.label
+        SettingsRow.REFRESH_RATE_LOCK -> state.preferences.refreshRateLockMode.shortLabel
         SettingsRow.APP_LAUNCH_SCREEN -> state.preferences.defaultAppLaunchScreen.label
         SettingsRow.EMULATOR_LAUNCH_SCREEN -> state.preferences.defaultEmulatorLaunchScreen.label
         SettingsRow.SCREEN_LAUNCH_ROUTING -> "Manage"
@@ -3849,6 +3964,7 @@ class SettingsViewModel(
         SettingsRow.CLEAR_ARTWORK_CACHE -> state.artworkCacheLabel
         SettingsRow.THEME_PACK -> state.preferences.themePack.displayName
         SettingsRow.ANIMATED_BACKGROUND -> state.preferences.animatedBackground.displayName
+        SettingsRow.WALLPAPER_PERFORMANCE -> state.preferences.wallpaperPerformanceMode.shortLabel
         SettingsRow.CONSOLE_LOGO_VARIANT -> state.preferences.consoleLogoVariant.displayName
         SettingsRow.REDUCE_MOTION -> if (state.preferences.reduceMotion) "On" else "Off"
         SettingsRow.BATTERY_SAVER_MODE -> if (state.preferences.batterySaverMode) "On" else "Off"
@@ -3857,8 +3973,14 @@ class SettingsViewModel(
         SettingsRow.UI_SFX_VOLUME -> "${(state.preferences.uiSfxVolume * 100).toInt()}%"
         SettingsRow.AMBIENT_BGM -> if (state.preferences.ambientBgmEnabled) "On" else "Off"
         SettingsRow.AMBIENT_BGM_VOLUME -> "${(state.preferences.ambientBgmVolume * 100).toInt()}%"
+        SettingsRow.OPTIMIZATION_PROFILE -> if (state.preferences.optimizationProfileMode == OptimizationProfileMode.AUTO) {
+            "Auto (${state.effectiveOptimizationConfig.resolvedTier.shortBadge})"
+        } else {
+            state.preferences.optimizationProfileMode.displayName
+        }
         SettingsRow.PERMISSIONS_CHECKLIST -> "${state.permissionsReadiness.grantedCount}/${state.permissionsReadiness.totalCount} Ready"
         SettingsRow.SHIZUKU_CONTROL -> state.shizukuStatus.settingsSummaryPill(state.preferences.shizukuEnabled)
+        SettingsRow.SEAMLESS_EMULATOR_SWITCH -> if (state.preferences.seamlessAutoCloseEmulatorsOnSwitch) "On" else "Off"
         SettingsRow.CHECK_UPDATES -> when (val u = state.updateState) {
             is UpdateFlowState.Checking -> "Checking..."
             is UpdateFlowState.Downloading -> "${(u.progressFraction * 100f).toInt()}%"

@@ -358,6 +358,13 @@ class LayeredArtworkScraper(
     @Volatile
     private var activeQueueJob: Job? = null
 
+    @Volatile
+    private var parallelWorkers: Int = DEFAULT_PARALLEL_WORKERS
+
+    fun setParallelWorkers(workers: Int) {
+        parallelWorkers = workers.coerceIn(1, MAX_PARALLEL_WORKERS)
+    }
+
     override suspend fun fetchBoxArtUrl(consoleId: String, title: String): Result<String?> =
         withContext(Dispatchers.IO) {
             runCatching {
@@ -459,8 +466,8 @@ class LayeredArtworkScraper(
     suspend fun syncExtendedArtworkForGame(
         game: GameItem,
         forceRefresh: Boolean = false
-    ): ExtendedArtworkResult {
-        var skippedCustom = 0
+    ): ExtendedArtworkResult = coroutineScope {
+        val skippedCustom = AtomicInteger(0)
         val esdeSystem = consoleCatalog.esdeFolderForConsoleId(game.consoleId)
         val romStem = com.kvn92.androidfrontend.core.system.EsdeNaming.extractRomStem(game.romUri, game.title)
         val boxKey = com.kvn92.androidfrontend.core.system.EsdeNaming.mediaCacheKey(
@@ -494,7 +501,7 @@ class LayeredArtworkScraper(
             fetcher: suspend () -> Result<String?>
         ): String? {
             if (ArtworkDiskCache.isCustomArtworkUri(currentUrl)) {
-                skippedCustom++
+                skippedCustom.incrementAndGet()
                 return currentUrl
             }
             if (forceRefresh) {
@@ -519,40 +526,48 @@ class LayeredArtworkScraper(
             return cacheArtworkLocally(remote, cacheKey).getOrNull() ?: currentUrl
         }
 
-        val boxUri = resolveSlot(
-            currentUrl = game.boxArtUrl,
-            cacheKey = boxKey,
-            alternateEsdeMediaTypes = listOf(
-                com.kvn92.androidfrontend.core.system.AppStorageLayout.ESDE_MEDIA_3DBOXES,
-                com.kvn92.androidfrontend.core.system.AppStorageLayout.ESDE_MEDIA_MIXIMAGES
-            ),
-            preferredRemoteUrl = ssMeta?.boxArtUrl
-        ) { fetchBoxArtUrl(game.consoleId, game.title) }
-        val heroUri = resolveSlot(
-            currentUrl = game.heroArtUrl,
-            cacheKey = heroKey,
-            alternateEsdeMediaTypes = listOf(
-                com.kvn92.androidfrontend.core.system.AppStorageLayout.ESDE_MEDIA_TITLESCREENS
-            ),
-            preferredRemoteUrl = ssMeta?.heroArtUrl
-        ) { fetchHeroArtUrl(game.consoleId, game.title) }
-        val logoUri = resolveSlot(
-            currentUrl = game.clearLogoUrl,
-            cacheKey = logoKey,
-            preferredRemoteUrl = ssMeta?.clearLogoUrl
-        ) { fetchClearLogoUrl(game.consoleId, game.title) }
-        val snapUri = resolveSlot(
-            currentUrl = game.screenshotUrl,
-            cacheKey = snapKey,
-            preferredRemoteUrl = ssMeta?.screenshotUrl
-        ) { fetchScreenshotUrl(game.consoleId, game.title) }
+        val boxDeferred = async(Dispatchers.IO) {
+            resolveSlot(
+                currentUrl = game.boxArtUrl,
+                cacheKey = boxKey,
+                alternateEsdeMediaTypes = listOf(
+                    com.kvn92.androidfrontend.core.system.AppStorageLayout.ESDE_MEDIA_3DBOXES,
+                    com.kvn92.androidfrontend.core.system.AppStorageLayout.ESDE_MEDIA_MIXIMAGES
+                ),
+                preferredRemoteUrl = ssMeta?.boxArtUrl
+            ) { fetchBoxArtUrl(game.consoleId, game.title) }
+        }
+        val heroDeferred = async(Dispatchers.IO) {
+            resolveSlot(
+                currentUrl = game.heroArtUrl,
+                cacheKey = heroKey,
+                alternateEsdeMediaTypes = listOf(
+                    com.kvn92.androidfrontend.core.system.AppStorageLayout.ESDE_MEDIA_TITLESCREENS
+                ),
+                preferredRemoteUrl = ssMeta?.heroArtUrl
+            ) { fetchHeroArtUrl(game.consoleId, game.title) }
+        }
+        val logoDeferred = async(Dispatchers.IO) {
+            resolveSlot(
+                currentUrl = game.clearLogoUrl,
+                cacheKey = logoKey,
+                preferredRemoteUrl = ssMeta?.clearLogoUrl
+            ) { fetchClearLogoUrl(game.consoleId, game.title) }
+        }
+        val snapDeferred = async(Dispatchers.IO) {
+            resolveSlot(
+                currentUrl = game.screenshotUrl,
+                cacheKey = snapKey,
+                preferredRemoteUrl = ssMeta?.screenshotUrl
+            ) { fetchScreenshotUrl(game.consoleId, game.title) }
+        }
 
-        return ExtendedArtworkResult(
-            boxArtUrl = boxUri,
-            heroArtUrl = heroUri,
-            clearLogoUrl = logoUri,
-            screenshotUrl = snapUri,
-            skippedCustomCount = skippedCustom,
+        ExtendedArtworkResult(
+            boxArtUrl = boxDeferred.await(),
+            heroArtUrl = heroDeferred.await(),
+            clearLogoUrl = logoDeferred.await(),
+            screenshotUrl = snapDeferred.await(),
+            skippedCustomCount = skippedCustom.get(),
             metadata = ssMeta
         )
     }
@@ -568,7 +583,7 @@ class LayeredArtworkScraper(
             return@coroutineScope ArtworkSyncSummary(processed = 0, updated = 0, failed = 0)
         }
 
-        val semaphore = Semaphore(2)
+        val semaphore = Semaphore(parallelWorkers.coerceIn(1, MAX_PARALLEL_WORKERS))
         val completed = AtomicInteger(0)
         val updated = AtomicInteger(0)
         val failed = AtomicInteger(0)
@@ -763,5 +778,7 @@ class LayeredArtworkScraper(
     companion object {
         private const val MAX_IMAGE_BYTES = 10 * 1024 * 1024
         private const val USER_AGENT = "ConsoleFrontEnd-Android"
+        private const val DEFAULT_PARALLEL_WORKERS = 4
+        private const val MAX_PARALLEL_WORKERS = 8
     }
 }

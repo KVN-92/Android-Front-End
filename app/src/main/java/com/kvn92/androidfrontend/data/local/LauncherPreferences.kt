@@ -14,6 +14,9 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.kvn92.androidfrontend.core.input.InputModePreference
 import com.kvn92.androidfrontend.core.json.SimpleJson
 import com.kvn92.androidfrontend.core.system.EmulatorOptimizationMode
+import com.kvn92.androidfrontend.core.system.OptimizationProfileMode
+import com.kvn92.androidfrontend.core.system.RefreshRateLockMode
+import com.kvn92.androidfrontend.core.system.WallpaperPerformanceMode
 import com.kvn92.androidfrontend.data.model.AnimatedBackgroundStyle
 import com.kvn92.androidfrontend.data.model.AppLaunchScreen
 import com.kvn92.androidfrontend.data.model.ButtonGlyphStyle
@@ -132,7 +135,12 @@ data class LauncherPreferences(
     val developerOverlayDisplayFocusEnabled: Boolean = false,
     val topBarDwellMs: Long = TopPageVisorLogic.DEFAULT_DWELL_MS,
     val shortcutL3Action: ShortcutSlotAction = ShortcutSlotAction.SMART_CONTEXT,
-    val shortcutR3Action: ShortcutSlotAction = ShortcutSlotAction.BATCH_MULTI_SELECT
+    val shortcutR3Action: ShortcutSlotAction = ShortcutSlotAction.BATCH_MULTI_SELECT,
+    val optimizationProfileMode: OptimizationProfileMode = OptimizationProfileMode.AUTO,
+    val wallpaperPerformanceMode: WallpaperPerformanceMode = WallpaperPerformanceMode.AUTO,
+    val refreshRateLockMode: RefreshRateLockMode = RefreshRateLockMode.AUTO_60_PLUS,
+    val seamlessAutoCloseEmulatorsOnSwitch: Boolean = false,
+    val lastAppliedOptimizationPatchVersion: Int = 0
 ) {
     @Suppress("UNCHECKED_CAST")
     fun pinnedAchievementsByGame(): Map<String, Set<String>> {
@@ -257,6 +265,11 @@ class LauncherPreferencesDataSource(context: Context) {
         val TOP_BAR_DWELL_MS = longPreferencesKey("top_bar_dwell_ms")
         val SHORTCUT_L3_ACTION = stringPreferencesKey("shortcut_l3_action")
         val SHORTCUT_R3_ACTION = stringPreferencesKey("shortcut_r3_action")
+        val OPTIMIZATION_PROFILE_MODE = stringPreferencesKey("optimization_profile_mode")
+        val WALLPAPER_PERFORMANCE_MODE = stringPreferencesKey("wallpaper_performance_mode")
+        val REFRESH_RATE_LOCK_MODE = stringPreferencesKey("refresh_rate_lock_mode")
+        val SEAMLESS_AUTO_CLOSE_EMULATORS = booleanPreferencesKey("seamless_auto_close_emulators")
+        val LAST_APPLIED_OPT_PATCH_VERSION = intPreferencesKey("last_applied_opt_patch_version")
     }
 
     val preferencesFlow: Flow<LauncherPreferences> = dataStore.data
@@ -410,7 +423,18 @@ class LauncherPreferencesDataSource(context: Context) {
                 shortcutR3Action = ShortcutSlotAction.fromStored(
                     prefs[Keys.SHORTCUT_R3_ACTION],
                     ShortcutSlotAction.BATCH_MULTI_SELECT
-                )
+                ),
+                optimizationProfileMode = OptimizationProfileMode.fromStored(
+                    prefs[Keys.OPTIMIZATION_PROFILE_MODE]
+                ),
+                wallpaperPerformanceMode = WallpaperPerformanceMode.fromStored(
+                    prefs[Keys.WALLPAPER_PERFORMANCE_MODE]
+                ),
+                refreshRateLockMode = RefreshRateLockMode.fromStored(
+                    prefs[Keys.REFRESH_RATE_LOCK_MODE]
+                ),
+                seamlessAutoCloseEmulatorsOnSwitch = prefs[Keys.SEAMLESS_AUTO_CLOSE_EMULATORS] ?: false,
+                lastAppliedOptimizationPatchVersion = prefs[Keys.LAST_APPLIED_OPT_PATCH_VERSION] ?: 0
             )
         }
 
@@ -908,5 +932,25 @@ class LauncherPreferencesDataSource(context: Context) {
 
     suspend fun setShortcutR3Action(action: ShortcutSlotAction) {
         dataStore.edit { it[Keys.SHORTCUT_R3_ACTION] = action.name }
+    }
+
+    suspend fun setOptimizationProfileMode(mode: OptimizationProfileMode) {
+        dataStore.edit { it[Keys.OPTIMIZATION_PROFILE_MODE] = mode.name }
+    }
+
+    suspend fun setWallpaperPerformanceMode(mode: WallpaperPerformanceMode) {
+        dataStore.edit { it[Keys.WALLPAPER_PERFORMANCE_MODE] = mode.name }
+    }
+
+    suspend fun setRefreshRateLockMode(mode: RefreshRateLockMode) {
+        dataStore.edit { it[Keys.REFRESH_RATE_LOCK_MODE] = mode.name }
+    }
+
+    suspend fun setSeamlessAutoCloseEmulatorsOnSwitch(enabled: Boolean) {
+        dataStore.edit { it[Keys.SEAMLESS_AUTO_CLOSE_EMULATORS] = enabled }
+    }
+
+    suspend fun markOptimizationPatchApplied(patchVersion: Int) {
+        dataStore.edit { it[Keys.LAST_APPLIED_OPT_PATCH_VERSION] = patchVersion }
     }
 }

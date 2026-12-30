@@ -322,4 +322,51 @@ class DeveloperSpikeProfilerTest {
         )
         assertEquals(expectedRows, allDevRows)
     }
+
+    @Suppress("DEPRECATION")
+    @Test
+    fun memoryTrimPolicyHandlesForegroundRunningLowPressureAndBackgroundLevels() {
+        // Foreground running pressure constants (5, 10, 15) are numerically below TRIM_MEMORY_UI_HIDDEN (20)
+        assertTrue(com.kvn92.androidfrontend.core.di.MemoryTrimPolicy.shouldTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE))
+        assertFalse(com.kvn92.androidfrontend.core.di.MemoryTrimPolicy.isAggressiveTrim(android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE))
+
+        assertTrue(com.kvn92.androidfrontend.core.di.MemoryTrimPolicy.shouldTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW))
+        assertTrue(com.kvn92.androidfrontend.core.di.MemoryTrimPolicy.isAggressiveTrim(android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW))
+
+        assertTrue(com.kvn92.androidfrontend.core.di.MemoryTrimPolicy.shouldTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL))
+        assertTrue(com.kvn92.androidfrontend.core.di.MemoryTrimPolicy.isAggressiveTrim(android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL))
+
+        assertTrue(com.kvn92.androidfrontend.core.di.MemoryTrimPolicy.shouldTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN))
+        assertFalse(com.kvn92.androidfrontend.core.di.MemoryTrimPolicy.isAggressiveTrim(android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN))
+
+        assertTrue(com.kvn92.androidfrontend.core.di.MemoryTrimPolicy.shouldTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_MODERATE))
+        assertTrue(com.kvn92.androidfrontend.core.di.MemoryTrimPolicy.isAggressiveTrim(android.content.ComponentCallbacks2.TRIM_MEMORY_MODERATE))
+
+        assertFalse(com.kvn92.androidfrontend.core.di.MemoryTrimPolicy.shouldTrimMemory(0))
+    }
+
+    @Test
+    fun pssThresholdsScaleByDeviceRamTierWhilePreservingBudgetLimits() {
+        // 16 GB dual-screen flagship (e.g. AYN Thor 15,255 MB): ~412.6 MB idle baseline is OPTIMAL
+        val highRamIdle = baseSample(totalPssMb = 412.6f).copy(deviceTotalRamMb = 15_255f)
+        val (highRamStatus, highRamWarnings) = PerformanceThresholds.evaluate(highRamIdle)
+        assertEquals(PerformanceHealthStatus.OPTIMAL, highRamStatus)
+        assertTrue(highRamWarnings.isEmpty())
+
+        // 16 GB flagship above 490 MB triggers RAM_PSS_ELEVATED
+        val highRamElevated = baseSample(totalPssMb = 505f).copy(deviceTotalRamMb = 15_255f)
+        val (highRamElevStatus, highRamElevWarnings) = PerformanceThresholds.evaluate(highRamElevated)
+        assertEquals(PerformanceHealthStatus.ELEVATED, highRamElevStatus)
+        assertTrue(highRamElevWarnings.any { it.startsWith("RAM_PSS_ELEVATED") })
+
+        // <= 8 GB handhelds preserve strict 380 / 520 MB thresholds
+        val stdWarn = baseSample(totalPssMb = 385f).copy(deviceTotalRamMb = 8_192f)
+        val (stdWarnStatus, _) = PerformanceThresholds.evaluate(stdWarn)
+        assertEquals(PerformanceHealthStatus.ELEVATED, stdWarnStatus)
+
+        val budgetHigh = baseSample(totalPssMb = 525f).copy(deviceTotalRamMb = 4_096f)
+        val (budgetHighStatus, budgetHighWarnings) = PerformanceThresholds.evaluate(budgetHigh)
+        assertEquals(PerformanceHealthStatus.HIGH, budgetHighStatus)
+        assertTrue(budgetHighWarnings.any { it.startsWith("RAM_PSS_HIGH") })
+    }
 }

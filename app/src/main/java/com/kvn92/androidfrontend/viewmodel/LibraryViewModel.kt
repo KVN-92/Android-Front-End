@@ -17,7 +17,9 @@ import com.kvn92.androidfrontend.core.system.EmulatorLaunchResult
 import com.kvn92.androidfrontend.core.system.EmulatorLauncher
 import com.kvn92.androidfrontend.core.system.EmulatorOptimizationMode
 import com.kvn92.androidfrontend.core.system.EmulatorPresetCatalog
+import com.kvn92.androidfrontend.core.system.GameDetailHydrationCache
 import com.kvn92.androidfrontend.core.system.InstalledAppInfo
+import com.kvn92.androidfrontend.core.system.LargeLibraryRamOptimizer
 import com.kvn92.androidfrontend.core.system.LibraryQueryEngine
 import com.kvn92.androidfrontend.core.system.MultiDiscGrouper
 import com.kvn92.androidfrontend.core.system.ObtainiumPackEntry
@@ -97,6 +99,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.InputStream
 import java.util.UUID
 
@@ -223,7 +226,13 @@ class LibraryViewModel(
     private var returnLandingSection: LibraryLandingSection = LibraryLandingSection.CONSOLE_DECKS
     private var ignitionJob: Job? = null
     private var verifyRomJob: Job? = null
+    private var hydrateFocusJob: Job? = null
+    private val detailHydrationCache = GameDetailHydrationCache()
     private var pendingTouchScrollVisibleIndex: Int? = null
+
+    fun clearDetailHydrationCache() {
+        detailHydrationCache.clear()
+    }
 
     private val _uiState = MutableStateFlow(LibraryUiState())
     val uiState: StateFlow<LibraryUiState> = _uiState.asStateFlow()
@@ -303,7 +312,7 @@ class LibraryViewModel(
         viewModelScope.launch {
             combine(
                 consoleDao.observeAll(),
-                gameDao.observeLocalOnly(),
+                gameDao.observeLocalCatalogSlim(),
                 preferencesDataSource.preferencesFlow,
                 emulatorProfileDao.observeAll(),
                 collectionsFlow,
@@ -321,7 +330,7 @@ class LibraryViewModel(
 
                 val mappedProfiles = profiles.map { it.toModel() }
                 val rawConsoles = dbConsoles.map { it.toModel() }
-                val rawGames = dbGames.map { it.toModel() }
+                val rawGames = dbGames.map { LargeLibraryRamOptimizer.compactForCatalogCache(it.toModel()) }
                 val (consoles, games) = LibraryQueryEngine.filterLocalLibrary(
                     consoles = rawConsoles,
                     games = rawGames,
@@ -1943,7 +1952,9 @@ class LibraryViewModel(
             val summary = artworkScraper.scrapeMissingForGames(
                 games = targets,
                 onGameUpdated = { id, res ->
-                    val latest = allGames.firstOrNull { it.id == id } ?: gameDao.getById(id)?.toModel() ?: return@scrapeMissingForGames
+                    val latest = withContext(Dispatchers.IO) { gameDao.getById(id)?.toModel() }
+                        ?: allGames.firstOrNull { it.id == id }
+                        ?: return@scrapeMissingForGames
                     val merged = res.mergeOnto(latest)
                     gameDao.updateScrapedArtworkAndMetadata(
                         gameId = id,
@@ -1961,6 +1972,7 @@ class LibraryViewModel(
                         videoPreviewUrl = merged.videoPreviewUrl,
                         metacriticScore = merged.metacriticScore
                     )
+                    detailHydrationCache.invalidate(id)
                 }
             )
             coordinator.postMessage(
@@ -1971,10 +1983,12 @@ class LibraryViewModel(
     }
 
     fun openGameActionMenu(game: GameItem) {
-        val (emuOptions, cores) = buildMenuEmulatorOptions(game)
+        val cachedHydrated = detailHydrationCache.get(game.id)
+        val initialGame = LargeLibraryRamOptimizer.mergeHydratedDetail(game, cachedHydrated)
+        val (emuOptions, cores) = buildMenuEmulatorOptions(initialGame)
         _uiState.update {
             it.copy(
-                actionMenuGame = game,
+                actionMenuGame = initialGame,
                 actionDrawerTab = ActionDrawerTab.QUICK,
                 actionDrawerFocusedIndex = 0,
                 activeTextEditField = null,
@@ -1984,6 +1998,26 @@ class LibraryViewModel(
             )
         }
         haptics.panelSlide(opening = true)
+        if (cachedHydrated == null) {
+            viewModelScope.launch {
+                val full = withContext(Dispatchers.IO) { gameDao.getById(game.id)?.toModel() }
+                if (full != null) {
+                    detailHydrationCache.put(full)
+                    _uiState.update { current ->
+                        if (current.actionMenuGame?.id == game.id) {
+                            current.copy(
+                                actionMenuGame = LargeLibraryRamOptimizer.mergeHydratedDetail(
+                                    current.actionMenuGame,
+                                    full
+                                )
+                            )
+                        } else {
+                            current
+                        }
+                    }
+                }
+            }
+        }
         shizukuController?.let { controller ->
             viewModelScope.launch {
                 controller.refreshTrackedEmulatorAliveState()
@@ -2270,6 +2304,7 @@ class LibraryViewModel(
     fun setGameNotes(gameId: String, notes: String) {
         viewModelScope.launch {
             gameDao.setNotes(gameId, notes)
+            detailHydrationCache.invalidate(gameId)
             coordinator.postMessage("Saved game notes.")
         }
     }
@@ -2282,6 +2317,7 @@ class LibraryViewModel(
         if (uriString.isNullOrBlank()) return
         viewModelScope.launch {
             gameDao.setGuideOverride(gameId, uriString, 0)
+            detailHydrationCache.invalidate(gameId)
             coordinator.postMessage("Attached local guide/manual.")
         }
     }
@@ -2329,6 +2365,7 @@ class LibraryViewModel(
                         screenshotUrl = game.screenshotUrl
                     )
                 }
+                detailHydrationCache.invalidate(gameId)
                 coordinator.postMessage("Saved custom ${slot.label}.")
             }.onFailure { err ->
                 coordinator.postMessage(err.message ?: "Could not import image.")
@@ -2344,6 +2381,7 @@ class LibraryViewModel(
         if (uriString.isNullOrBlank()) return
         viewModelScope.launch {
             gameDao.setVideoOverride(gameId, uriString)
+            detailHydrationCache.invalidate(gameId)
             coordinator.postMessage("Attached preview video snap.")
         }
     }
@@ -2374,6 +2412,7 @@ class LibraryViewModel(
                 screenshotUrl = game.screenshotUrl
             )
             gameDao.setVideoOverride(gameId, null)
+            detailHydrationCache.invalidate(gameId)
             coordinator.postMessage("Reset custom artwork and video snap.")
         }
     }
@@ -2633,12 +2672,13 @@ class LibraryViewModel(
         haptics.confirm()
         coordinator.postMessage("Looking up artwork & details for ${game.displayTitle}...")
         viewModelScope.launch {
-            val res = artworkScraper.syncExtendedArtworkForGame(game, forceRefresh = false)
-            val merged = res.mergeOnto(game)
-            val changed = merged != game
+            val fullGame = withContext(Dispatchers.IO) { gameDao.getById(game.id)?.toModel() } ?: game
+            val res = artworkScraper.syncExtendedArtworkForGame(fullGame, forceRefresh = false)
+            val merged = res.mergeOnto(fullGame)
+            val changed = merged != fullGame
             if (changed) {
                 gameDao.updateScrapedArtworkAndMetadata(
-                    gameId = game.id,
+                    gameId = fullGame.id,
                     boxArtUrl = merged.boxArtUrl,
                     heroArtUrl = merged.heroArtUrl,
                     clearLogoUrl = merged.clearLogoUrl,
@@ -2653,17 +2693,18 @@ class LibraryViewModel(
                     videoPreviewUrl = merged.videoPreviewUrl,
                     metacriticScore = merged.metacriticScore
                 )
+                detailHydrationCache.invalidate(fullGame.id)
                 val hasAny = merged.boxArtUrl != null || merged.heroArtUrl != null ||
                     merged.clearLogoUrl != null || merged.screenshotUrl != null ||
                     merged.developer != null || merged.genre != null || merged.rating != null
                 coordinator.postMessage(
-                    if (hasAny) "Saved artwork & details for ${game.displayTitle}."
-                    else "No artwork found for ${game.displayTitle}."
+                    if (hasAny) "Saved artwork & details for ${fullGame.displayTitle}."
+                    else "No artwork found for ${fullGame.displayTitle}."
                 )
             } else if (res.boxArtUrl != null || res.heroArtUrl != null || res.screenshotUrl != null) {
-                coordinator.postMessage("Artwork and details are already saved for ${game.displayTitle}.")
+                coordinator.postMessage("Artwork and details are already saved for ${fullGame.displayTitle}.")
             } else {
-                coordinator.postMessage("No artwork found for ${game.displayTitle}.")
+                coordinator.postMessage("No artwork found for ${fullGame.displayTitle}.")
             }
         }
     }
@@ -3034,6 +3075,24 @@ class LibraryViewModel(
                             )
                         )
                     }
+                }
+                is EmulatorSwitchDecision.AutoCloseAndLaunch -> {
+                    val closed = shizuku.closeSessionsSeamlessOrFallback(
+                        sessions = decision.sessionsToClose,
+                        externalAppOnSecondaryPackage = dualScreenEngine.state.value.externalAppOnSecondaryPackage,
+                        useShizukuForceStop = decision.useShizukuForceStop
+                    )
+                    if (closed > 0) {
+                        delay(180L)
+                        coordinator.postMessage(
+                            "Closed $closed background emulator${if (closed == 1) "" else "s"} to free RAM."
+                        )
+                    }
+                    executeLaunchGameNow(
+                        game = game,
+                        overrideRomUri = overrideRomUri,
+                        skipProcessRecycle = decision.useShizukuForceStop && closed > 0
+                    )
                 }
                 EmulatorSwitchDecision.LaunchDirectly -> {
                     executeLaunchGameNow(game, overrideRomUri)
@@ -3702,7 +3761,12 @@ class LibraryViewModel(
         )
     }
 
-    private fun buildGameFocusPreview(game: GameItem, contextLabel: String): FocusedItemPreview {
+    private fun buildGameFocusPreview(slimGame: GameItem, contextLabel: String): FocusedItemPreview {
+        val cachedHydrated = detailHydrationCache.get(slimGame.id)
+        if (cachedHydrated == null) {
+            scheduleHydrateFocusedGame(slimGame.id)
+        }
+        val game = LargeLibraryRamOptimizer.mergeHydratedDetail(slimGame, cachedHydrated)
         scheduleVerifyFocusedGame(game)
         val isCloud = game.romUri?.startsWith("romm://") == true
         val raMatch = RetroAchievementsJsonParser.findMatchingRecentGame(
@@ -3745,6 +3809,25 @@ class LibraryViewModel(
             isStorageOffline = game.isStorageOffline,
             hasGuide = !game.guideUriOverride.isNullOrBlank()
         )
+    }
+
+    private fun scheduleHydrateFocusedGame(gameId: String) {
+        hydrateFocusJob?.cancel()
+        hydrateFocusJob = viewModelScope.launch {
+            delay(70L)
+            val full = withContext(Dispatchers.IO) { gameDao.getById(gameId)?.toModel() } ?: return@launch
+            detailHydrationCache.put(full)
+            val state = _uiState.value
+            val focusedGameId = when {
+                state.isInDetailView -> state.gamesInConsole.getOrNull(state.focusedIndex)?.id
+                state.landingSection == LibraryLandingSection.CONTINUE_PLAYING ->
+                    state.continuePlayingGames.getOrNull(state.focusedContinueIndex)?.id
+                else -> null
+            }
+            if (focusedGameId == gameId) {
+                publishCurrentFocus()
+            }
+        }
     }
 
     private fun scheduleVerifyFocusedGame(game: GameItem) {

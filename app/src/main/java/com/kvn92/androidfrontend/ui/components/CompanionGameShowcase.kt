@@ -348,8 +348,12 @@ private fun CompanionMediaPreviewFrame(
 ) {
     val context = LocalContext.current
     val theme = LocalConsoleTheme.current
+    val perfConfig = com.kvn92.androidfrontend.ui.theme.LocalPerformanceConfig.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val frameShape = RoundedCornerShape(14.dp)
+
+    val effectiveDisableAutoPlay = disableAutoPlay || !perfConfig.videoAutoPlayAllowed
+    val effectiveSettleDelayMs = perfConfig.videoSettleDelayMs.coerceAtLeast(250L)
 
     val primaryMedia = remember(videoUri, screenshotUrl, heroArtUrl, consoleId) {
         CompanionShowcaseLogic.resolvePrimaryMedia(
@@ -363,7 +367,7 @@ private fun CompanionMediaPreviewFrame(
     var screenshotFailed by remember(gameKey, screenshotUrl) { mutableStateOf(false) }
     var fanArtFailed by remember(gameKey, heroArtUrl) { mutableStateOf(false) }
     var videoFailed by remember(gameKey, videoUri) { mutableStateOf(false) }
-    var videoSettled by remember(gameKey, videoUri, disableAutoPlay) { mutableStateOf(false) }
+    var videoSettled by remember(gameKey, videoUri, effectiveDisableAutoPlay) { mutableStateOf(false) }
     var isVideoRendering by remember(gameKey, videoUri) { mutableStateOf(false) }
     var isMuted by remember(gameKey, videoUri) { mutableStateOf(true) }
     var isLifecycleResumed by remember { mutableStateOf(true) }
@@ -383,14 +387,14 @@ private fun CompanionMediaPreviewFrame(
 
     val activeVideoUri = (primaryMedia as? CompanionPrimaryMedia.Video)
         ?.uri
-        ?.takeIf { !videoFailed && !disableAutoPlay }
+        ?.takeIf { !videoFailed && !effectiveDisableAutoPlay }
 
-    // 400ms settle timer so rapid scrolling stays smooth and never thrashes MediaPlayer.
-    LaunchedEffect(activeVideoUri, isLifecycleResumed) {
+    // Adaptive settle timer so rapid scrolling stays 60 FPS and never thrashes MediaPlayer.
+    LaunchedEffect(activeVideoUri, isLifecycleResumed, effectiveSettleDelayMs) {
         videoSettled = false
         isVideoRendering = false
         if (activeVideoUri != null && isLifecycleResumed) {
-            delay(CompanionShowcaseLogic.VIDEO_SETTLE_DELAY_MS)
+            delay(effectiveSettleDelayMs)
             videoSettled = true
         }
     }

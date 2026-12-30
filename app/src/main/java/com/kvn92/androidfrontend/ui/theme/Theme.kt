@@ -9,6 +9,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import com.kvn92.androidfrontend.core.system.EffectiveOptimizationConfig
 import com.kvn92.androidfrontend.data.model.ButtonGlyphStyle
 import com.kvn92.androidfrontend.data.model.ConsoleLogoVariant
 import com.kvn92.androidfrontend.data.model.ConsoleThemePack
@@ -154,6 +155,8 @@ val LocalBatterySaver = staticCompositionLocalOf { false }
 
 val LocalConsoleLogoVariant = staticCompositionLocalOf { ConsoleLogoVariant.COLORED }
 
+val LocalPerformanceConfig = staticCompositionLocalOf { EffectiveOptimizationConfig() }
+
 @Composable
 fun ConsoleLauncherTheme(
     themePack: ConsoleThemePack = ConsoleThemePack.OLED_PITCH_BLACK,
@@ -162,6 +165,7 @@ fun ConsoleLauncherTheme(
     buttonGlyphStyle: ButtonGlyphStyle = ButtonGlyphStyle.AYN,
     batterySaverMode: Boolean = false,
     consoleLogoVariant: ConsoleLogoVariant = ConsoleLogoVariant.COLORED,
+    performanceConfig: EffectiveOptimizationConfig = EffectiveOptimizationConfig(),
     content: @Composable () -> Unit
 ) {
     val tokens = remember(themePack) { ConsoleThemeCatalog.forPack(themePack) }
@@ -191,7 +195,8 @@ fun ConsoleLauncherTheme(
         LocalButtonGlyphStyle provides buttonGlyphStyle,
         LocalReduceMotion provides effectiveReduceMotion,
         LocalBatterySaver provides batterySaverMode,
-        LocalConsoleLogoVariant provides consoleLogoVariant
+        LocalConsoleLogoVariant provides consoleLogoVariant,
+        LocalPerformanceConfig provides performanceConfig
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

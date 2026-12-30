@@ -44,6 +44,7 @@ import com.kvn92.androidfrontend.data.model.AnimatedBackgroundStyle
 import com.kvn92.androidfrontend.data.model.ConsoleThemePack
 import com.kvn92.androidfrontend.ui.theme.LocalBatterySaver
 import com.kvn92.androidfrontend.ui.theme.LocalConsoleTheme
+import com.kvn92.androidfrontend.ui.theme.LocalPerformanceConfig
 import com.kvn92.androidfrontend.ui.theme.LocalReduceMotion
 import com.kvn92.androidfrontend.ui.theme.PlatformVisualStyle
 import kotlinx.coroutines.Dispatchers
@@ -107,7 +108,9 @@ fun AtmosphericBackdrop(
     val theme = LocalConsoleTheme.current
     val reduceMotion = LocalReduceMotion.current
     val batterySaver = LocalBatterySaver.current
-    val staticBackdrop = reduceMotion || batterySaver
+    val perfConfig = LocalPerformanceConfig.current
+    val staticBackdrop = reduceMotion || batterySaver || perfConfig.targetBackdropFps <= 0
+    val effectiveLowRes = lowResHint || perfConfig.backdropLowResDecode
     val resolvedArt = artUrl?.takeIf { it.isNotBlank() } ?: wallpaperUrl?.takeIf { it.isNotBlank() }
 
     // Slight debounce keeps rapid D-pad / stick holding smooth without decoding every skipped console photo.
@@ -177,12 +180,12 @@ fun AtmosphericBackdrop(
             label = "backdropArtCrossfade"
         ) { currentArt ->
             if (!currentArt.isNullOrBlank()) {
-                val request = remember(currentArt, context, lowResHint) {
+                val request = remember(currentArt, context, effectiveLowRes) {
                     ImageRequest.Builder(context)
                         .data(currentArt)
                         .size(
-                            if (lowResHint) 480 else 960,
-                            if (lowResHint) 270 else 540
+                            if (effectiveLowRes) 480 else 960,
+                            if (effectiveLowRes) 270 else 540
                         )
                         .precision(Precision.INEXACT)
                         .allowRgb565(true)
@@ -206,7 +209,7 @@ fun AtmosphericBackdrop(
                     val w = size.width
                     val h = size.height
                     val bloomScale = theme.bloomAlphaMultiplier
-                    val drawBlooms = w > 0f && h > 0f && bloomScale > 0f && !isOled
+                    val drawBlooms = w > 0f && h > 0f && bloomScale > 0f && !isOled && perfConfig.backdropBloomsEnabled
                     val centerBloom = if (drawBlooms) {
                         Brush.radialGradient(
                             colors = listOf(primaryColor.copy(alpha = (0.20f * bloomScale).coerceAtMost(0.34f)), Color.Transparent),
@@ -288,29 +291,33 @@ fun AnimatedBackgroundLayer(
     val theme = LocalConsoleTheme.current
     val reduceMotion = LocalReduceMotion.current
     val batterySaver = LocalBatterySaver.current
+    val perfConfig = LocalPerformanceConfig.current
 
+    val selectivelyScaledStyle = perfConfig.resolveEffectiveAnimatedBackground(style)
     val resolvedStyle = BackdropLayerPolicy.resolveStyle(
-        style = style,
+        style = selectivelyScaledStyle,
         themePack = theme.pack,
         showSilkWaves = theme.showSilkWaves,
         showBokehMotes = theme.showBokehMotes
     ) ?: return
 
     val safeScale = intensityScale.coerceIn(0.15f, 1.4f)
-    val shouldAnimate = !reduceMotion && !batterySaver && !pauseAnimation
+    val particleScale = perfConfig.particleDensityScale.coerceIn(0.25f, 1.0f)
+    val targetFrameIntervalNs = BackgroundFramePacing.frameIntervalNsForFps(perfConfig.targetBackdropFps)
+    val shouldAnimate = !reduceMotion && !batterySaver && !pauseAnimation && perfConfig.targetBackdropFps > 0
     val isPhysicsControllers = resolvedStyle == AnimatedBackgroundStyle.FLOATING_CONTROLLERS
     val density = LocalDensity.current.density
 
-    // Single 30 FPS draw-phase phase clock replacing 60/120 Hz rememberInfiniteTransition.
+    // Single paced draw-phase clock respecting active WallpaperPerformanceMode (60/30/15 FPS / Static).
     val phaseState = remember { mutableFloatStateOf(0.35f) }
-    LaunchedEffect(shouldAnimate, isPhysicsControllers) {
+    LaunchedEffect(shouldAnimate, isPhysicsControllers, targetFrameIntervalNs) {
         if (!shouldAnimate || isPhysicsControllers) return@LaunchedEffect
         var lastRenderedNanos = 0L
         while (isActive) {
             withFrameNanos { frameNanos ->
-                if (BackgroundFramePacing.shouldRenderFrame(frameNanos, lastRenderedNanos)) {
+                if (BackgroundFramePacing.shouldRenderFrame(frameNanos, lastRenderedNanos, targetFrameIntervalNs)) {
                     if (lastRenderedNanos != 0L) {
-                        val dtMs = ((frameNanos - lastRenderedNanos) / 1_000_000f).coerceIn(0f, 120f)
+                        val dtMs = ((frameNanos - lastRenderedNanos) / 1_000_000f).coerceIn(0f, 140f)
                         phaseState.floatValue = (phaseState.floatValue + dtMs / 22_000f) % 1f
                     }
                     lastRenderedNanos = frameNanos
@@ -331,12 +338,12 @@ fun AnimatedBackgroundLayer(
         }
         controllerSpritesVersion++
     }
-    LaunchedEffect(shouldAnimate, isPhysicsControllers, density) {
+    LaunchedEffect(shouldAnimate, isPhysicsControllers, density, targetFrameIntervalNs) {
         if (!shouldAnimate || !isPhysicsControllers) return@LaunchedEffect
         var lastRenderedNanos = 0L
         while (isActive) {
             withFrameNanos { frameNanos ->
-                if (!BackgroundFramePacing.shouldRenderFrame(frameNanos, lastRenderedNanos)) {
+                if (!BackgroundFramePacing.shouldRenderFrame(frameNanos, lastRenderedNanos, targetFrameIntervalNs)) {
                     return@withFrameNanos
                 }
                 val w = simBounds[0]
@@ -486,7 +493,7 @@ fun AnimatedBackgroundLayer(
             }
 
             AnimatedBackgroundStyle.STARFIELD_BOKEH -> {
-                val stars = 36
+                val stars = (36 * particleScale).toInt().coerceAtLeast(12)
                 for (i in 0 until stars) {
                     val seed = (i + 1) * 0.317f
                     val layer = i % 3
@@ -595,7 +602,7 @@ fun AnimatedBackgroundLayer(
             }
 
             AnimatedBackgroundStyle.FLOATING_GEOMETRY -> {
-                val count = 11
+                val count = (11 * particleScale).toInt().coerceAtLeast(5)
                 for (i in 0 until count) {
                     val seed = (i + 1) * 0.271f
                     val cx = ((seed * 3.1f + sin(phase * twoPi + i) * 0.06f + 1f) % 1f) * w
@@ -711,8 +718,9 @@ fun AnimatedBackgroundLayer(
             }
 
             AnimatedBackgroundStyle.GENTLE_EMBERS -> {
-                // Soft rising glowing embers
-                for (i in 0 until 20) {
+                // Soft rising glowing embers scaled by active performance budget
+                val emberCount = (20 * particleScale).toInt().coerceAtLeast(8)
+                for (i in 0 until emberCount) {
                     val seed = (i + 1) * 0.223f
                     val drift = (phase * (0.35f + (i % 4) * 0.12f) + seed * 3f) % 1f
                     val y = (1f - drift) * h

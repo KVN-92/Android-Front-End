@@ -880,6 +880,7 @@ private fun triggerPrimaryStatusAction(
 
 private fun isFeatureEnabled(prefs: LauncherPreferences, feature: ShizukuPowerFeature): Boolean = when (feature) {
     ShizukuPowerFeature.MASTER_ENABLED -> prefs.shizukuEnabled
+    ShizukuPowerFeature.SEAMLESS_AUTO_CLOSE_ON_SWITCH -> prefs.seamlessAutoCloseEmulatorsOnSwitch
     ShizukuPowerFeature.CLOSE_ON_GAME_SWITCH -> prefs.shizukuCloseOnGameSwitch
     ShizukuPowerFeature.LIVE_PROCESS_CHECK -> prefs.shizukuLiveProcessCheck
     ShizukuPowerFeature.DUAL_SCREEN_FORCE_LAUNCH -> prefs.shizukuDualScreenForceLaunch

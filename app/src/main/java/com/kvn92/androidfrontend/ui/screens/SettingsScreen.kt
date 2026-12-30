@@ -1094,11 +1094,13 @@ private fun SettingsOptionRow(
         SettingsRow.REDUCE_MOTION -> uiState.preferences.reduceMotion
         SettingsRow.BATTERY_SAVER_MODE -> uiState.preferences.batterySaverMode
         SettingsRow.AMBIENT_BGM -> uiState.preferences.ambientBgmEnabled
+        SettingsRow.SEAMLESS_EMULATOR_SWITCH -> uiState.preferences.seamlessAutoCloseEmulatorsOnSwitch
         else -> null
     }
 
     val isStepperRow = when (row) {
         SettingsRow.SCREEN_MODE,
+        SettingsRow.REFRESH_RATE_LOCK,
         SettingsRow.APP_LAUNCH_SCREEN,
         SettingsRow.COMPANION_GAME_DIM,
         SettingsRow.INPUT_MODE,
@@ -1109,11 +1111,13 @@ private fun SettingsOptionRow(
         SettingsRow.SHORTCUT_R3,
         SettingsRow.THEME_PACK,
         SettingsRow.ANIMATED_BACKGROUND,
+        SettingsRow.WALLPAPER_PERFORMANCE,
         SettingsRow.CONSOLE_LOGO_VARIANT,
         SettingsRow.FLOATING_PROMPTS,
         SettingsRow.UI_SOUND_PACK,
         SettingsRow.UI_SFX_VOLUME,
-        SettingsRow.AMBIENT_BGM_VOLUME -> true
+        SettingsRow.AMBIENT_BGM_VOLUME,
+        SettingsRow.OPTIMIZATION_PROFILE -> true
         SettingsRow.ROM_DOWNLOAD_TARGET -> !uiState.preferences.secondaryRomFolderUri.isNullOrBlank()
         else -> false
     }
@@ -1146,7 +1150,7 @@ private fun SettingsOptionRow(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 38.dp)
+            .heightIn(min = 48.dp)
             .background(if (rowBgAlpha > 0.002f) accent.copy(alpha = rowBgAlpha) else Color.Transparent)
             .consoleClickable(onClick = onActivate)
             .padding(
@@ -1539,6 +1543,11 @@ private fun describeSettingsRow(row: SettingsRow, uiState: SettingsUiState): Tri
         "Choose between Single-Screen, automatic Dual-Screen, or Portrait Dual-Screen simulator. Active mode: ${uiState.displayState.activeMode.friendlyLabel} (${uiState.displayState.displayCount} display${if (uiState.displayState.displayCount == 1) "" else "s"} detected).",
         true
     )
+    SettingsRow.REFRESH_RATE_LOCK -> Triple(
+        uiState.preferences.refreshRateLockMode.shortLabel,
+        "${uiState.preferences.refreshRateLockMode.description}. Prevents dual-screen handhelds from dropping the Home or Companion window to half refresh rate (30 Hz).",
+        uiState.preferences.refreshRateLockMode != com.kvn92.androidfrontend.core.system.RefreshRateLockMode.SYSTEM_DEFAULT
+    )
     SettingsRow.APP_LAUNCH_SCREEN -> Triple(
         uiState.preferences.defaultAppLaunchScreen.label,
         "Controls whether installed Android apps launched from the Apps drawer open on your top Primary display or bottom Companion screen.",
@@ -1681,6 +1690,11 @@ private fun describeSettingsRow(row: SettingsRow, uiState: SettingsUiState): Tri
         "${uiState.preferences.animatedBackground.description}. Syncs smoothly to the focused console color on both screens, yields automatically behind game art, and pauses under Reduce Motion.",
         uiState.preferences.animatedBackground != com.kvn92.androidfrontend.data.model.AnimatedBackgroundStyle.OFF
     )
+    SettingsRow.WALLPAPER_PERFORMANCE -> Triple(
+        uiState.preferences.wallpaperPerformanceMode.shortLabel,
+        "${uiState.preferences.wallpaperPerformanceMode.description}. Effective backdrop pacing: ${uiState.effectiveOptimizationConfig.targetBackdropFps} FPS.",
+        true
+    )
     SettingsRow.CONSOLE_LOGO_VARIANT -> Triple(
         uiState.preferences.consoleLogoVariant.displayName,
         "${uiState.preferences.consoleLogoVariant.description}. Switches console logos live across Library, RomM Server, and Screen 2.",
@@ -1721,6 +1735,19 @@ private fun describeSettingsRow(row: SettingsRow, uiState: SettingsUiState): Tri
         "Sets the independent volume for ambient menu music relative to your UI clicks and system media playback.",
         uiState.preferences.ambientBgmEnabled && uiState.preferences.ambientBgmVolume > 0.01f
     )
+    SettingsRow.OPTIMIZATION_PROFILE -> {
+        val cfg = uiState.effectiveOptimizationConfig
+        val pill = if (uiState.preferences.optimizationProfileMode == com.kvn92.androidfrontend.core.system.OptimizationProfileMode.AUTO) {
+            "Auto (${cfg.resolvedTier.shortBadge})"
+        } else {
+            uiState.preferences.optimizationProfileMode.displayName
+        }
+        Triple(
+            pill,
+            "${uiState.preferences.optimizationProfileMode.description}. Detected ${uiState.deviceCapabilities.displayLabel} • Active budget: ${cfg.summaryBadge}.",
+            true
+        )
+    }
     SettingsRow.PERMISSIONS_CHECKLIST -> Triple(
         "${uiState.permissionsReadiness.grantedCount}/${uiState.permissionsReadiness.totalCount} Ready",
         if (uiState.permissionsReadiness.allGranted) {
@@ -1734,6 +1761,11 @@ private fun describeSettingsRow(row: SettingsRow, uiState: SettingsUiState): Tri
         uiState.shizukuStatus.settingsSummaryPill(uiState.preferences.shizukuEnabled),
         "Optional — the launcher works completely fine without Shizuku. Open to compare With vs. Without Shizuku, follow the offline setup tutorial, or toggle silent emulator controls.",
         uiState.shizukuStatus.isReady && uiState.preferences.shizukuEnabled
+    )
+    SettingsRow.SEAMLESS_EMULATOR_SWITCH -> Triple(
+        if (uiState.preferences.seamlessAutoCloseEmulatorsOnSwitch) "On" else "Off",
+        "Automatically closes background emulators when launching a new game to free RAM & CPU immediately without opening the Android app switcher (uses Shizuku force-stop when authorized or standard Android background reclaim; Screen 2 is never closed).",
+        uiState.preferences.seamlessAutoCloseEmulatorsOnSwitch
     )
     SettingsRow.CHECK_UPDATES -> describeUpdateRow(uiState.updateState, uiState.versionName, uiState.versionCode)
     SettingsRow.WHATS_NEW -> Triple(

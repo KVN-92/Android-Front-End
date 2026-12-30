@@ -1,5 +1,6 @@
 package com.kvn92.androidfrontend.core.shizuku
 
+import android.app.ActivityManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -410,6 +411,50 @@ class ShizukuController(
             if (stopped) {
                 clearTrackedEmulatorIfMatching(session.packageName)
                 closed += 1
+            }
+        }
+        closed
+    }
+
+    /**
+     * Seamlessly closes background emulator sessions during automatic game switching:
+     * uses Shizuku `forceStopPackage` when operational, or standard Android
+     * `ActivityManager.killBackgroundProcesses` fallback when Shizuku is absent.
+     * Strictly skips Screen 2 sessions and non-emulator packages.
+     */
+    suspend fun closeSessionsSeamlessOrFallback(
+        sessions: List<TrackedEmulatorSession>,
+        externalAppOnSecondaryPackage: String?,
+        useShizukuForceStop: Boolean
+    ): Int = withContext(Dispatchers.IO) {
+        if (useShizukuForceStop && isOperational()) {
+            return@withContext closeSessionsForGameSwitch(
+                sessions = sessions,
+                externalAppOnSecondaryPackage = externalAppOnSecondaryPackage,
+                reason = "seamless_auto_switch"
+            )
+        }
+        val am = appContext.getSystemService(ActivityManager::class.java)
+        var closed = 0
+        for (session in sessions) {
+            if (ShizukuClosePolicy.isProtectedSecondaryScreenSession(session, externalAppOnSecondaryPackage)) {
+                continue
+            }
+            if (!ShizukuEmulatorControlService.isSafeTargetPackage(session.packageName)) {
+                continue
+            }
+            val killed = runCatching {
+                am?.killBackgroundProcesses(session.packageName)
+                true
+            }.getOrDefault(false)
+            clearTrackedEmulatorIfMatching(session.packageName)
+            if (killed) {
+                closed += 1
+            }
+        }
+        if (closed > 0) {
+            _status.update {
+                it.copy(lastActionSummary = "Reclaimed background RAM for $closed emulator(s)")
             }
         }
         closed
