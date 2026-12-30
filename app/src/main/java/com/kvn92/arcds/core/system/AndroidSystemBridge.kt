@@ -80,6 +80,12 @@ class AndroidSystemBridge(
     private var lastNonZeroMediaVolumeStep: Int? = null
     @Volatile
     private var softMutedOverride: Boolean = false
+    @Volatile
+    private var foregroundActivityStarter: ((Intent) -> Unit)? = null
+
+    fun setForegroundActivityStarter(starter: ((Intent) -> Unit)?) {
+        foregroundActivityStarter = starter
+    }
 
     // Must be initialized BEFORE _systemStatus because readSnapshot() reads its value.
     private val _windowBrightnessOverride = MutableStateFlow<Float?>(null)
@@ -559,7 +565,7 @@ class AndroidSystemBridge(
     fun openOverlayPermissionSettings(): Boolean = startSettingsIntent(
         primary = Intent(
             Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-            Uri.parse("package:${context.packageName}")
+            Uri.fromParts("package", context.packageName, null)
         ),
         fallback = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION)
     )
@@ -567,7 +573,7 @@ class AndroidSystemBridge(
     fun openWriteSettingsPermission(): Boolean = startSettingsIntent(
         primary = Intent(
             Settings.ACTION_MANAGE_WRITE_SETTINGS,
-            Uri.parse("package:${context.packageName}")
+            Uri.fromParts("package", context.packageName, null)
         ),
         fallback = Intent(Settings.ACTION_SETTINGS)
     )
@@ -592,11 +598,11 @@ class AndroidSystemBridge(
     fun openUnknownAppSourcesSettings(): Boolean = startSettingsIntent(
         primary = Intent(
             Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-            Uri.parse("package:${context.packageName}")
+            Uri.fromParts("package", context.packageName, null)
         ),
         fallback = Intent(
             Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-            Uri.parse("package:${context.packageName}")
+            Uri.fromParts("package", context.packageName, null)
         )
     )
 
@@ -604,7 +610,7 @@ class AndroidSystemBridge(
     fun openBatteryOptimizationSettings(): Boolean = startSettingsIntent(
         primary = Intent(
             Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-            Uri.parse("package:${context.packageName}")
+            Uri.fromParts("package", context.packageName, null)
         ),
         fallback = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
     ) || openAppInfoSettings()
@@ -612,7 +618,7 @@ class AndroidSystemBridge(
     fun openAppInfoSettings(): Boolean = startSettingsIntent(
         primary = Intent(
             Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-            Uri.parse("package:${context.packageName}")
+            Uri.fromParts("package", context.packageName, null)
         ),
         fallback = Intent(Settings.ACTION_SETTINGS)
     )
@@ -674,16 +680,33 @@ class AndroidSystemBridge(
     }.getOrDefault(false)
 
     private fun startSettingsIntent(primary: Intent, fallback: Intent? = null): Boolean {
-        primary.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val starter = foregroundActivityStarter
+        if (starter != null) {
+            val primaryFromActivity = runCatching {
+                starter(Intent(primary))
+                true
+            }.getOrDefault(false)
+            if (primaryFromActivity) return true
+
+            if (fallback != null) {
+                val fallbackFromActivity = runCatching {
+                    starter(Intent(fallback))
+                    true
+                }.getOrDefault(false)
+                if (fallbackFromActivity) return true
+            }
+        }
+
+        val primaryNewTask = Intent(primary).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val launched = runCatching {
-            context.startActivity(primary)
+            context.startActivity(primaryNewTask)
             true
         }.getOrDefault(false)
         if (launched || fallback == null) return launched
 
-        fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val fallbackNewTask = Intent(fallback).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         return runCatching {
-            context.startActivity(fallback)
+            context.startActivity(fallbackNewTask)
             true
         }.getOrDefault(false)
     }

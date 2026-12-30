@@ -16,7 +16,6 @@ import com.kvn92.arcds.data.model.CarouselIdleEffect
 import com.kvn92.arcds.data.model.CarouselOrientationMode
 import com.kvn92.arcds.data.model.CarouselPositionIndicator
 import com.kvn92.arcds.data.model.CarouselTiltDirection
-import com.kvn92.arcds.data.model.ConsoleSortOrder
 import com.kvn92.arcds.data.model.DualScreenCompanionMode
 import com.kvn92.arcds.data.model.FocusBorderStyle
 import com.kvn92.arcds.data.model.FolderTransitionStyle
@@ -147,7 +146,6 @@ enum class ScreenStudioRow(
     METADATA_PANE_WIDTH(StudioTab.LAYOUT, "Metadata Pane Width"),
     METADATA_ART_HEIGHT(StudioTab.LAYOUT, "Art / Info Split"),
     OUTER_MARGIN(StudioTab.LAYOUT, "Outer Screen Margin"),
-    CONSOLE_SORT_ORDER(StudioTab.LAYOUT, "Console Sort Order"),
     SMART_FOLDERS_PLACEMENT(StudioTab.LAYOUT, "Smart Folders"),
     TOP_HUB_BAR_MODE(StudioTab.LAYOUT, "Top Hub Bar"),
     DUAL_SCREEN_COMPANION_MODE(StudioTab.LAYOUT, "Screen 2 Companion Mode"),
@@ -389,7 +387,6 @@ object UnifiedScreenStudioReducer {
                 }
                 if (!isCarousel) add(ScreenStudioRow.OUTER_MARGIN)
                 if (isConsole) {
-                    add(ScreenStudioRow.CONSOLE_SORT_ORDER)
                     add(ScreenStudioRow.SMART_FOLDERS_PLACEMENT)
                 }
                 add(ScreenStudioRow.TOP_HUB_BAR_MODE)
@@ -557,7 +554,6 @@ object UnifiedScreenStudioReducer {
             ScreenStudioRow.METADATA_PANE_WIDTH -> c.splitLeftPaneWeight != d.splitLeftPaneWeight
             ScreenStudioRow.METADATA_ART_HEIGHT -> c.artMetadataHeightSplit != d.artMetadataHeightSplit
             ScreenStudioRow.OUTER_MARGIN -> c.outerMarginDp != d.outerMarginDp
-            ScreenStudioRow.CONSOLE_SORT_ORDER -> c.consoleSortOrder != d.consoleSortOrder
             ScreenStudioRow.SMART_FOLDERS_PLACEMENT -> c.smartFoldersPlacement != d.smartFoldersPlacement
             ScreenStudioRow.TOP_HUB_BAR_MODE -> c.topHubBarMode != d.topHubBarMode
             ScreenStudioRow.DUAL_SCREEN_COMPANION_MODE -> c.dualScreenCompanionMode != d.dualScreenCompanionMode
@@ -732,9 +728,6 @@ object UnifiedScreenStudioReducer {
             }
             ScreenStudioRow.OUTER_MARGIN -> updateActiveConfig(state) {
                 it.copy(outerMarginDp = (it.outerMarginDp + delta * 2f).coerceIn(0f, 28f))
-            }
-            ScreenStudioRow.CONSOLE_SORT_ORDER -> updateActiveConfig(state) {
-                it.copy(consoleSortOrder = cycleEnum(it.consoleSortOrder, ConsoleSortOrder.entries, delta))
             }
             ScreenStudioRow.SMART_FOLDERS_PLACEMENT -> updateActiveConfig(state) {
                 it.copy(smartFoldersPlacement = cycleEnum(it.smartFoldersPlacement, SmartFoldersPlacement.entries, delta))
@@ -1000,7 +993,6 @@ object UnifiedScreenStudioReducer {
                 ScreenStudioRow.METADATA_PANE_WIDTH -> c.copy(splitLeftPaneWeight = d.splitLeftPaneWeight)
                 ScreenStudioRow.METADATA_ART_HEIGHT -> c.copy(artMetadataHeightSplit = d.artMetadataHeightSplit)
                 ScreenStudioRow.OUTER_MARGIN -> c.copy(outerMarginDp = d.outerMarginDp)
-                ScreenStudioRow.CONSOLE_SORT_ORDER -> c.copy(consoleSortOrder = d.consoleSortOrder)
                 ScreenStudioRow.SMART_FOLDERS_PLACEMENT -> c.copy(smartFoldersPlacement = d.smartFoldersPlacement)
                 ScreenStudioRow.TOP_HUB_BAR_MODE -> c.copy(topHubBarMode = d.topHubBarMode)
                 ScreenStudioRow.DUAL_SCREEN_COMPANION_MODE -> c.copy(dualScreenCompanionMode = d.dualScreenCompanionMode)
@@ -1128,7 +1120,6 @@ object UnifiedScreenStudioReducer {
             ScreenStudioRow.METADATA_PANE_WIDTH -> "${(c.splitLeftPaneWeight * 100).roundToInt()}%"
             ScreenStudioRow.METADATA_ART_HEIGHT -> "${(c.artMetadataHeightSplit * 100).roundToInt()}%"
             ScreenStudioRow.OUTER_MARGIN -> "${c.outerMarginDp.roundToInt()} dp"
-            ScreenStudioRow.CONSOLE_SORT_ORDER -> c.consoleSortOrder.label
             ScreenStudioRow.SMART_FOLDERS_PLACEMENT -> c.smartFoldersPlacement.label
             ScreenStudioRow.TOP_HUB_BAR_MODE -> c.topHubBarMode.label
             ScreenStudioRow.DUAL_SCREEN_COMPANION_MODE -> c.dualScreenCompanionMode.label

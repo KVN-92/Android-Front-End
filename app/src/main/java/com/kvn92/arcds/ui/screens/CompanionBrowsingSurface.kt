@@ -235,9 +235,7 @@ fun CompanionBrowsingSurface(
                             useDemoDeck = studio.useDemoDeck,
                             reduceMotion = reduceMotion,
                             compareSavedBadge = studio.isComparingSaved,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(10.dp)
+                            modifier = Modifier.fillMaxSize()
                         )
                     }
                     hubState.isOpen -> {
@@ -261,9 +259,7 @@ fun CompanionBrowsingSurface(
                             realGames = previewGames,
                             useDemoDeck = hubState.useDemoDeck,
                             reduceMotion = reduceMotion,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(10.dp)
+                            modifier = Modifier.fillMaxSize()
                         )
                     }
                     context.settingsState.carouselCustomizer.isOpen -> {

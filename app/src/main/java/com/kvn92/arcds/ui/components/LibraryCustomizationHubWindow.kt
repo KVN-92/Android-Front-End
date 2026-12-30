@@ -1,36 +1,33 @@
 package com.kvn92.arcds.ui.components
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.DashboardCustomize
-import androidx.compose.material.icons.rounded.Devices
-import androidx.compose.material.icons.rounded.Gamepad
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.SportsEsports
@@ -40,7 +37,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -66,8 +62,8 @@ import com.kvn92.arcds.viewmodel.LibraryCustomizationHubRow
 import com.kvn92.arcds.viewmodel.LibraryCustomizationHubUiState
 
 /**
- * Shared live interactive preview stage rendered in:
- * - Single-Screen Hub & Studio (left 52% pane)
+ * Full-bleed live interactive preview stage rendered in:
+ * - Single-Screen Hub & Studio (left half edge-to-edge)
  * - Dual-Screen Screen 2 (`CompanionBrowsingSurface`) full-bleed stage
  *
  * Automatically swaps between [InterchangeableConsoleStage] and [InterchangeableGamesStage],
@@ -89,7 +85,7 @@ fun LibraryCustomizationLivePreviewStage(
     modifier: Modifier = Modifier
 ) {
     val theme = LocalConsoleTheme.current
-    val effectiveDeck = remember(realConsoleDeck, useDemoDeck, config.consoleSortOrder, config.smartFoldersPlacement) {
+    val effectiveDeck = remember(realConsoleDeck, useDemoDeck, config.smartFoldersPlacement) {
         val raw = if (useDemoDeck || realConsoleDeck.isEmpty()) LibraryStudioDemoData.demoConsoles else realConsoleDeck
         InterchangeableLibraryLayoutMath.sortAndOrderConsoleDeck(raw, config)
     }
@@ -102,13 +98,11 @@ fun LibraryCustomizationLivePreviewStage(
 
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(18.dp))
             .background(
                 Brush.verticalGradient(
                     listOf(Color(0xFF0A101B), Color(0xFF05080F))
                 )
             )
-            .border(1.dp, theme.glassBorder.copy(alpha = 0.72f), RoundedCornerShape(18.dp))
             .testTag("library_customization_live_preview")
     ) {
         if (scope == LibraryScreenScope.CONSOLE_SCREEN) {
@@ -142,37 +136,44 @@ fun LibraryCustomizationLivePreviewStage(
             )
         }
 
-        // Subtle floating live preview status chip in top-left corner
+        // Minimal status indicator overlay in top-left safe area
         Row(
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .padding(10.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                .statusBarsPadding()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            PreviewPill(
+            PreviewStatusTag(
                 text = "${scope.label} • ${if (isSingleScreenProfile) "Single" else "Dual"}",
                 accent = theme.primaryAccent
             )
             if (compareSavedBadge) {
-                PreviewPill(text = "SAVED", accent = Color(0xFFFFC857))
+                PreviewStatusTag(text = "SAVED", accent = Color(0xFFFFC857))
             }
             if (isShowingDemo) {
-                PreviewPill(text = "DEMO", accent = Color(0xFF7BE3FF))
+                PreviewStatusTag(text = "DEMO", accent = Color(0xFF7BE3FF))
             }
         }
     }
 }
 
 @Composable
-private fun PreviewPill(text: String, accent: Color) {
-    Box(
+private fun PreviewStatusTag(text: String, accent: Color) {
+    Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(Color(0xC80A101A))
-            .border(1.dp, accent.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
-            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .background(Color(0xB8080D16))
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
+        Box(
+            modifier = Modifier
+                .size(6.dp)
+                .clip(CircleShape)
+                .background(accent)
+        )
         Text(
             text = text,
             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
@@ -184,12 +185,12 @@ private fun PreviewPill(text: String, accent: Color) {
 }
 
 /**
- * Full-screen **Library Customization Hub** window launched from
+ * Full-screen edge-to-edge **Library Customization Hub** launched from
  * **Settings → Appearance → Library Customization**.
  *
- * - Strictly single-column menu on BOTH Single-Screen and Dual-Screen.
- * - Single-Screen: 52% live context-aware preview on Left | 48% single-column Hub on Right.
- * - Dual-Screen: centered single-column Hub menu on Screen 1 while Screen 2 renders full-bleed live preview.
+ * - Strictly single-column, unboxed edge-to-edge rows on BOTH Single-Screen and Dual-Screen.
+ * - Single-Screen landscape: full-bleed live preview left | hairline divider | full-height Hub right.
+ * - Dual-Screen: full-screen Hub menu on Screen 1 while Screen 2 renders full-bleed live preview.
  */
 @Composable
 fun LibraryCustomizationHubWindow(
@@ -217,7 +218,6 @@ fun LibraryCustomizationHubWindow(
         if (hubState.showResetAllConfirm) onDismissResetAll() else onClose()
     }
 
-    val theme = LocalConsoleTheme.current
     val previewScope = hubState.previewScope
     val previewConfig = remember(preferences, previewScope, hubState.activeProfileSingleScreen) {
         if (previewScope == LibraryScreenScope.CONSOLE_SCREEN) {
@@ -235,44 +235,33 @@ fun LibraryCustomizationHubWindow(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xF6090E18))
-            .padding(14.dp)
+            .background(Color(0xFF090E18))
             .testTag("library_customization_hub_window")
     ) {
         val isWideSingleScreen = !isDualScreenActive && maxWidth >= 680.dp
 
         if (isDualScreenActive) {
-            // Dual-Screen: centered strictly single-column Hub on Screen 1 (Screen 2 hosts live preview)
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.TopCenter
-            ) {
-                HubSingleColumnMenu(
-                    hubState = hubState,
-                    preferences = preferences,
-                    showDualScreenPreviewHint = true,
-                    onClose = onClose,
-                    onFocusRow = onFocusRow,
-                    onToggleProfile = onToggleProfile,
-                    onOpenConsoleStudio = onOpenConsoleStudio,
-                    onOpenGamesStudio = onOpenGamesStudio,
-                    onCycleBundle = onCycleBundle,
-                    onApplyBundle = onApplyBundle,
-                    onToggleDemoDeck = onToggleDemoDeck,
-                    onStepPreview = onStepPreview,
-                    onRequestResetAll = onRequestResetAll,
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .fillMaxWidth()
-                        .widthIn(max = 620.dp)
-                )
-            }
+            // Dual-Screen: full-screen edge-to-edge Hub menu on Screen 1 (Screen 2 hosts live preview)
+            HubSingleColumnMenu(
+                hubState = hubState,
+                preferences = preferences,
+                showDualScreenPreviewHint = true,
+                applyTopStatusBarPadding = true,
+                onClose = onClose,
+                onFocusRow = onFocusRow,
+                onToggleProfile = onToggleProfile,
+                onOpenConsoleStudio = onOpenConsoleStudio,
+                onOpenGamesStudio = onOpenGamesStudio,
+                onCycleBundle = onCycleBundle,
+                onApplyBundle = onApplyBundle,
+                onToggleDemoDeck = onToggleDemoDeck,
+                onStepPreview = onStepPreview,
+                onRequestResetAll = onRequestResetAll,
+                modifier = Modifier.fillMaxSize()
+            )
         } else if (isWideSingleScreen) {
-            // Landscape Single-Screen: 52% live preview left | 48% strictly single-column Hub right
-            Row(
-                modifier = Modifier.fillMaxSize(),
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
+            // Landscape Single-Screen: seamless edge-to-edge split (50% preview | 1dp divider | 50% Hub)
+            Row(modifier = Modifier.fillMaxSize()) {
                 LibraryCustomizationLivePreviewStage(
                     scope = previewScope,
                     config = previewConfig,
@@ -287,13 +276,20 @@ fun LibraryCustomizationHubWindow(
                         if (delta != 0) onStepPreview(delta)
                     },
                     modifier = Modifier
-                        .weight(0.52f)
+                        .weight(0.50f)
                         .fillMaxHeight()
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .width(1.dp)
+                        .background(Color.White.copy(alpha = 0.12f))
                 )
                 HubSingleColumnMenu(
                     hubState = hubState,
                     preferences = preferences,
                     showDualScreenPreviewHint = false,
+                    applyTopStatusBarPadding = true,
                     onClose = onClose,
                     onFocusRow = onFocusRow,
                     onToggleProfile = onToggleProfile,
@@ -305,16 +301,13 @@ fun LibraryCustomizationHubWindow(
                     onStepPreview = onStepPreview,
                     onRequestResetAll = onRequestResetAll,
                     modifier = Modifier
-                        .weight(0.48f)
+                        .weight(0.50f)
                         .fillMaxHeight()
                 )
             }
         } else {
-            // Portrait / narrow Single-Screen: compact live preview top | single-column Hub below
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
+            // Portrait / narrow Single-Screen: seamless vertical split
+            Column(modifier = Modifier.fillMaxSize()) {
                 LibraryCustomizationLivePreviewStage(
                     scope = previewScope,
                     config = previewConfig,
@@ -326,12 +319,19 @@ fun LibraryCustomizationHubWindow(
                     reduceMotion = reduceMotion,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(0.40f)
+                        .weight(0.38f)
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(Color.White.copy(alpha = 0.12f))
                 )
                 HubSingleColumnMenu(
                     hubState = hubState,
                     preferences = preferences,
                     showDualScreenPreviewHint = false,
+                    applyTopStatusBarPadding = false,
                     onClose = onClose,
                     onFocusRow = onFocusRow,
                     onToggleProfile = onToggleProfile,
@@ -344,7 +344,7 @@ fun LibraryCustomizationHubWindow(
                     onRequestResetAll = onRequestResetAll,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(0.60f)
+                        .weight(0.62f)
                 )
             }
         }
@@ -367,6 +367,7 @@ private fun HubSingleColumnMenu(
     hubState: LibraryCustomizationHubUiState,
     preferences: LauncherPreferences,
     showDualScreenPreviewHint: Boolean,
+    applyTopStatusBarPadding: Boolean,
     onClose: () -> Unit,
     onFocusRow: (Int) -> Unit,
     onToggleProfile: (Boolean) -> Unit,
@@ -386,18 +387,16 @@ private fun HubSingleColumnMenu(
     }
 
     Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(18.dp))
-            .background(Color(0xD80D1422))
-            .border(1.dp, theme.glassBorder, RoundedCornerShape(18.dp))
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        modifier = modifier.background(Color(0xFF0B111E))
     ) {
-        // Header Bar
+        // Edge-to-edge Header Bar
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (applyTopStatusBarPadding) Modifier.statusBarsPadding() else Modifier)
+                .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             IconButton(
                 onClick = onClose,
@@ -424,7 +423,7 @@ private fun HubSingleColumnMenu(
                         "Interchangeable layouts • Applies to Library & RomM"
                     },
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.66f),
+                    color = Color.White.copy(alpha = 0.64f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -458,14 +457,19 @@ private fun HubSingleColumnMenu(
             }
         }
 
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(Color.White.copy(alpha = 0.10f))
+        )
+
         if (!hubState.statusBanner.isNullOrBlank()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
                     .background(theme.primaryAccent.copy(alpha = 0.18f))
-                    .border(1.dp, theme.primaryAccent.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
-                    .padding(horizontal = 12.dp, vertical = 7.dp)
+                    .padding(horizontal = 18.dp, vertical = 8.dp)
             ) {
                 Text(
                     text = hubState.statusBanner,
@@ -478,15 +482,15 @@ private fun HubSingleColumnMenu(
             }
         }
 
-        // Strictly single-column Hub rows
+        // Flush, unboxed full-width single-column Hub rows
         LazyColumn(
             state = listState,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
                 .testTag("hub_single_column_list"),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(vertical = 2.dp)
+            verticalArrangement = Arrangement.spacedBy(0.dp),
+            contentPadding = PaddingValues(0.dp)
         ) {
             // 1. Quick Profile Switcher
             item(key = LibraryCustomizationHubRow.PROFILE_SWITCHER.name) {
@@ -503,9 +507,9 @@ private fun HubSingleColumnMenu(
                 )
             }
 
-            // 2. Customize Console Screen (shows BOTH Single-Screen & Dual-Screen status badges)
+            // 2. Customize Console Screen (shows BOTH Single-Screen & Dual-Screen status inline)
             item(key = LibraryCustomizationHubRow.CUSTOMIZE_CONSOLE_SCREEN.name) {
-                HubScreenEntryCard(
+                HubScreenEntryRow(
                     title = "Customize Console Screen",
                     subtitle = "3D Carousel, Grid, List, Cover Strip & Details",
                     icon = Icons.Rounded.ViewCarousel,
@@ -521,7 +525,7 @@ private fun HubSingleColumnMenu(
                 )
             }
 
-            // 3. Customize Games Screen (shows BOTH Single-Screen & Dual-Screen status badges)
+            // 3. Customize Games Screen (shows BOTH Single-Screen & Dual-Screen status inline)
             item(key = LibraryCustomizationHubRow.CUSTOMIZE_GAMES_SCREEN.name) {
                 val overrideCount = preferences.gamesPerConsoleOverrides.size
                 val sub = if (overrideCount > 0) {
@@ -529,7 +533,7 @@ private fun HubSingleColumnMenu(
                 } else {
                     "List, Grid, 3D Carousel, Strip & Per-Console Overrides"
                 }
-                HubScreenEntryCard(
+                HubScreenEntryRow(
                     title = "Customize Games Screen",
                     subtitle = sub,
                     icon = Icons.Rounded.SportsEsports,
@@ -545,117 +549,142 @@ private fun HubSingleColumnMenu(
                 )
             }
 
-            // 4. Unified Look Bundle (styles BOTH Console & Games Screens together)
+            // 4. Unified Look Bundle (unboxed full-width row styling BOTH screens together)
             item(key = LibraryCustomizationHubRow.UNIFIED_LOOK_BUNDLE.name) {
                 val isFocused = hubState.focusedRow == LibraryCustomizationHubRow.UNIFIED_LOOK_BUNDLE
                 val bundle = hubState.selectedBundle
-                val bgColor = if (isFocused) theme.primaryAccent.copy(alpha = 0.20f) else theme.glassSurface.copy(alpha = 0.68f)
-                val borderColor = if (isFocused) theme.primaryAccent else theme.glassBorder.copy(alpha = 0.72f)
-                Column(
+                val focusBrush = remember(theme.primaryAccent) {
+                    Brush.horizontalGradient(
+                        listOf(
+                            theme.primaryAccent.copy(alpha = 0.24f),
+                            theme.primaryAccent.copy(alpha = 0.09f),
+                            Color.Transparent
+                        )
+                    )
+                }
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(bgColor)
-                        .border(if (isFocused) 1.5.dp else 1.dp, borderColor, RoundedCornerShape(14.dp))
+                        .height(IntrinsicSize.Min)
+                        .then(if (isFocused) Modifier.background(focusBrush) else Modifier)
                         .clickable { onFocusRow(LibraryCustomizationHubRow.UNIFIED_LOOK_BUNDLE.ordinal) }
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
-                        .testTag("hub_unified_look_bundle"),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                        .testTag("hub_unified_look_bundle")
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Palette,
-                            contentDescription = "Unified Look Bundle",
-                            tint = theme.primaryAccent,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Unified Look Bundle",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                maxLines = 1
-                            )
-                            Text(
-                                text = bundle.summary,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White.copy(alpha = 0.68f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        IconButton(
-                            onClick = {
-                                onFocusRow(LibraryCustomizationHubRow.UNIFIED_LOOK_BUNDLE.ordinal)
-                                onCycleBundle(-1)
-                            },
-                            modifier = Modifier.testTag("hub_bundle_prev")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                                contentDescription = "Previous Look Bundle",
-                                tint = Color.White
-                            )
-                        }
+                    if (isFocused) {
                         Box(
-                            contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(Color.Black.copy(alpha = 0.30f))
-                                .padding(horizontal = 10.dp, vertical = 8.dp)
-                        ) {
-                            Text(
-                                text = bundle.label,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        IconButton(
-                            onClick = {
-                                onFocusRow(LibraryCustomizationHubRow.UNIFIED_LOOK_BUNDLE.ordinal)
-                                onCycleBundle(+1)
-                            },
-                            modifier = Modifier.testTag("hub_bundle_next")
+                                .align(Alignment.CenterStart)
+                                .fillMaxHeight()
+                                .width(3.dp)
+                                .background(theme.primaryAccent)
+                        )
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                                contentDescription = "Next Look Bundle",
-                                tint = Color.White
+                                imageVector = Icons.Rounded.Palette,
+                                contentDescription = "Unified Look Bundle",
+                                tint = if (isFocused) theme.primaryAccent else Color.White.copy(alpha = 0.80f),
+                                modifier = Modifier.size(22.dp)
                             )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Unified Look Bundle",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = if (isFocused) FontWeight.Bold else FontWeight.SemiBold,
+                                    color = Color.White,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = bundle.summary,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White.copy(alpha = 0.64f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
-                        Button(
-                            onClick = {
-                                onFocusRow(LibraryCustomizationHubRow.UNIFIED_LOOK_BUNDLE.ordinal)
-                                onApplyBundle()
-                            },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = theme.primaryAccent,
-                                contentColor = Color.Black
-                            ),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("hub_bundle_apply")
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Text("Apply", fontWeight = FontWeight.Bold)
+                            IconButton(
+                                onClick = {
+                                    onFocusRow(LibraryCustomizationHubRow.UNIFIED_LOOK_BUNDLE.ordinal)
+                                    onCycleBundle(-1)
+                                },
+                                modifier = Modifier.testTag("hub_bundle_prev")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                                    contentDescription = "Previous Look Bundle",
+                                    tint = if (isFocused) theme.primaryAccent else Color.White.copy(alpha = 0.76f)
+                                )
+                            }
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = bundle.label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isFocused) theme.primaryAccent else Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    onFocusRow(LibraryCustomizationHubRow.UNIFIED_LOOK_BUNDLE.ordinal)
+                                    onCycleBundle(+1)
+                                },
+                                modifier = Modifier.testTag("hub_bundle_next")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                    contentDescription = "Next Look Bundle",
+                                    tint = if (isFocused) theme.primaryAccent else Color.White.copy(alpha = 0.76f)
+                                )
+                            }
+                            Button(
+                                onClick = {
+                                    onFocusRow(LibraryCustomizationHubRow.UNIFIED_LOOK_BUNDLE.ordinal)
+                                    onApplyBundle()
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = theme.primaryAccent,
+                                    contentColor = Color.Black
+                                ),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("hub_bundle_apply")
+                            ) {
+                                Text("Apply", fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(Color.White.copy(alpha = 0.08f))
+                    )
                 }
             }
 
@@ -676,19 +705,30 @@ private fun HubSingleColumnMenu(
             }
         }
 
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(Color.White.copy(alpha = 0.10f))
+        )
+
         // Bottom controller hint bar
         Text(
             text = "D-Pad Navigate • A Open / Apply • L1/R1 Preview • Y Demo Deck • B Back",
             style = MaterialTheme.typography.labelSmall,
             color = Color.White.copy(alpha = 0.56f),
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 18.dp, vertical = 10.dp)
         )
     }
 }
 
 @Composable
-private fun HubScreenEntryCard(
+private fun HubScreenEntryRow(
     title: String,
     subtitle: String,
     icon: ImageVector,
@@ -700,86 +740,109 @@ private fun HubScreenEntryCard(
     onClick: () -> Unit
 ) {
     val theme = LocalConsoleTheme.current
-    val bgColor = if (isFocused) theme.primaryAccent.copy(alpha = 0.22f) else theme.glassSurface.copy(alpha = 0.70f)
-    val borderColor = if (isFocused) theme.primaryAccent else theme.glassBorder.copy(alpha = 0.72f)
+    val focusBrush = remember(theme.primaryAccent) {
+        Brush.horizontalGradient(
+            listOf(
+                theme.primaryAccent.copy(alpha = 0.24f),
+                theme.primaryAccent.copy(alpha = 0.09f),
+                Color.Transparent
+            )
+        )
+    }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(15.dp))
-            .background(bgColor)
-            .border(if (isFocused) 1.5.dp else 1.dp, borderColor, RoundedCornerShape(15.dp))
+            .height(IntrinsicSize.Min)
+            .then(if (isFocused) Modifier.background(focusBrush) else Modifier)
             .clickable(onClick = onClick)
-            .padding(14.dp)
-            .testTag(testTagName),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .testTag(testTagName)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
+        if (isFocused) {
             Box(
-                contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(38.dp)
-                    .clip(RoundedCornerShape(11.dp))
-                    .background(theme.primaryAccent.copy(alpha = 0.22f))
+                    .align(Alignment.CenterStart)
+                    .fillMaxHeight()
+                    .width(3.dp)
+                    .background(theme.primaryAccent)
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = title,
-                    tint = Color.White,
-                    modifier = Modifier.size(20.dp)
+                    tint = if (isFocused) theme.primaryAccent else Color.White.copy(alpha = 0.84f),
+                    modifier = Modifier.size(24.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.66f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = if (isFocused) theme.primaryAccent else Color.White.copy(alpha = 0.56f),
+                    modifier = Modifier.size(22.dp)
                 )
             }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                    maxLines = 1
+
+            // Clean unboxed inline Single-Screen & Dual-Screen status readout
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 38.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                ProfileStatusInline(
+                    prefix = "Single",
+                    summary = singleSummary,
+                    isActiveProfile = activeProfileSingleScreen,
+                    modifier = Modifier.weight(1f)
                 )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.70f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                ProfileStatusInline(
+                    prefix = "Dual",
+                    summary = dualSummary,
+                    isActiveProfile = !activeProfileSingleScreen,
+                    modifier = Modifier.weight(1f)
                 )
             }
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                contentDescription = null,
-                tint = if (isFocused) theme.primaryAccent else Color.White.copy(alpha = 0.65f),
-                modifier = Modifier.size(22.dp)
-            )
         }
 
-        // Dual status badges at a glance (Single-Screen + Dual-Screen)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            ProfileStatusBadge(
-                prefix = "Single",
-                summary = singleSummary,
-                isActiveProfile = activeProfileSingleScreen,
-                modifier = Modifier.weight(1f)
-            )
-            ProfileStatusBadge(
-                prefix = "Dual",
-                summary = dualSummary,
-                isActiveProfile = !activeProfileSingleScreen,
-                modifier = Modifier.weight(1f)
-            )
-        }
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(Color.White.copy(alpha = 0.08f))
+        )
     }
 }
 
 @Composable
-private fun ProfileStatusBadge(
+private fun ProfileStatusInline(
     prefix: String,
     summary: String,
     isActiveProfile: Boolean,
@@ -787,32 +850,29 @@ private fun ProfileStatusBadge(
 ) {
     val theme = LocalConsoleTheme.current
     Row(
-        modifier = modifier
-            .clip(RoundedCornerShape(9.dp))
-            .background(
-                if (isActiveProfile) theme.primaryAccent.copy(alpha = 0.20f)
-                else Color.Black.copy(alpha = 0.28f)
-            )
-            .border(
-                width = 1.dp,
-                color = if (isActiveProfile) theme.primaryAccent.copy(alpha = 0.78f) else theme.glassBorder.copy(alpha = 0.55f),
-                shape = RoundedCornerShape(9.dp)
-            )
-            .padding(horizontal = 8.dp, vertical = 5.dp),
+        modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
+        Box(
+            modifier = Modifier
+                .size(6.dp)
+                .clip(CircleShape)
+                .background(
+                    if (isActiveProfile) theme.primaryAccent else Color.White.copy(alpha = 0.28f)
+                )
+        )
         Text(
             text = "$prefix:",
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Bold,
-            color = if (isActiveProfile) theme.primaryAccent else Color.White.copy(alpha = 0.64f),
+            color = if (isActiveProfile) theme.primaryAccent else Color.White.copy(alpha = 0.58f),
             maxLines = 1
         )
         Text(
             text = summary,
             style = MaterialTheme.typography.labelSmall,
-            color = Color.White.copy(alpha = if (isActiveProfile) 0.96f else 0.72f),
+            color = Color.White.copy(alpha = if (isActiveProfile) 0.94f else 0.64f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )

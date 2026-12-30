@@ -185,6 +185,9 @@ class ControllerInputRouter(
 
     private var activeLeftStickDirection: ControllerCommand? = null
     private var leftStickRepeatJob: Job? = null
+    private var leftStickPeakDeflection: Float = 0f
+    private var lastLeftStickAnalogDirection: ControllerCommand? = null
+    private var leftStickSnapbackGuardUntilMs: Long = 0L
 
     @Volatile
     private var leftStickDeflection: Float = 1f
@@ -194,6 +197,9 @@ class ControllerInputRouter(
 
     private var activeRightStickDirection: ControllerCommand? = null
     private var rightStickRepeatJob: Job? = null
+    private var rightStickPeakDeflection: Float = 0f
+    private var lastRightStickDirection: ControllerCommand? = null
+    private var rightStickSnapbackGuardUntilMs: Long = 0L
 
     @Volatile
     private var rightStickDeflection: Float = 1f
@@ -284,9 +290,10 @@ class ControllerInputRouter(
                 keyHoldRepeatJob?.cancel()
                 keyHoldRepeatJob = null
                 activeHeldKeyCommand = null
-                return true
             }
-            return false
+            // Always consume ACTION_UP / canceled releases for mapped controller commands so
+            // deduped or rolled key releases never leak into Android/Compose native focus traversal.
+            return true
         }
 
         if (!isDown) return false
@@ -320,6 +327,13 @@ class ControllerInputRouter(
         activeHeldKeyCommand = null
 
         val emitted = emitHardware(command, InputSource.HARDWARE_KEY, isRepeat = false)
+        if (emitted && command.isPrimaryDirectional()) {
+            // Mutually exclusive directional repeat ownership: stop any competing axis/hat repeat loop.
+            leftStickRepeatJob?.cancel()
+            leftStickRepeatJob = null
+            activeLeftStickDirection = null
+            leftStickPeakDeflection = 0f
+        }
         if (emitted && command.isRepeatableOnHold() && scope != null) {
             activeHeldKeyCommand = command
             keyHoldRepeatJob = startCommandHoldLoop(
@@ -339,14 +353,18 @@ class ControllerInputRouter(
         if (!isJoystick && !isGamepad) return false
         if (event.action != MotionEvent.ACTION_MOVE) return false
 
-        val hatX = event.getAxisValue(MotionEvent.AXIS_HAT_X)
-        val hatY = event.getAxisValue(MotionEvent.AXIS_HAT_Y)
-        val stickX = event.getAxisValue(MotionEvent.AXIS_X)
-        val stickY = event.getAxisValue(MotionEvent.AXIS_Y)
+        val hatX = getCenteredAxis(event, MotionEvent.AXIS_HAT_X)
+        val hatY = getCenteredAxis(event, MotionEvent.AXIS_HAT_Y)
+        val stickX = getCenteredAxis(event, MotionEvent.AXIS_X)
+        val stickY = getCenteredAxis(event, MotionEvent.AXIS_Y)
 
-        val usingHat = abs(hatX) > abs(stickX) || abs(hatY) > abs(stickY)
-        val primaryX = if (abs(hatX) > abs(stickX)) hatX else stickX
-        val primaryY = if (abs(hatY) > abs(stickY)) hatY else stickY
+        // Keep D-pad Hat and Left Analog Stick vectors strictly separate so mild stick drift
+        // never contaminates crisp D-pad hat presses.
+        val hatMag = maxOf(abs(hatX), abs(hatY))
+        val stickMag = maxOf(abs(stickX), abs(stickY))
+        val usingHat = hatMag >= AXIS_RELEASE_THRESHOLD || (hatMag > 0f && hatMag >= stickMag)
+        val primaryX = if (usingHat) hatX else stickX
+        val primaryY = if (usingHat) hatY else stickY
         updateLeftStick(
             x = primaryX,
             y = primaryY,
@@ -355,8 +373,21 @@ class ControllerInputRouter(
             isAnalogStick = !usingHat
         )
 
-        val rightX = event.getAxisValue(MotionEvent.AXIS_Z)
-        val rightY = event.getAxisValue(MotionEvent.AXIS_RZ)
+        // Only treat AXIS_Z/AXIS_RZ (or fallback AXIS_RX/AXIS_RY) as right-stick axes when they
+        // are genuinely centered [-1..1] ranges; ignore unipolar [0..1] trigger axes.
+        val useZForRightStick = event.device == null ||
+            hasCenteredAxisRange(event, MotionEvent.AXIS_Z) ||
+            hasCenteredAxisRange(event, MotionEvent.AXIS_RZ)
+        val rightX = if (useZForRightStick) {
+            getCenteredAxis(event, MotionEvent.AXIS_Z)
+        } else {
+            getCenteredAxis(event, MotionEvent.AXIS_RX)
+        }
+        val rightY = if (useZForRightStick) {
+            getCenteredAxis(event, MotionEvent.AXIS_RZ)
+        } else {
+            getCenteredAxis(event, MotionEvent.AXIS_RY)
+        }
         updateRightStick(rightX, rightY, scope, InputSource.HARDWARE_AXIS)
 
         val l2Value = maxOf(
@@ -369,6 +400,24 @@ class ControllerInputRouter(
         )
         handleTriggerAxis(l2Value, r2Value, InputSource.HARDWARE_AXIS, scope)
         return true
+    }
+
+    private fun hasCenteredAxisRange(event: MotionEvent, axis: Int): Boolean {
+        val range = event.device?.getMotionRange(axis, event.source) ?: return false
+        return range.min < -0.05f && range.max > 0.05f
+    }
+
+    private fun getCenteredAxis(event: MotionEvent, axis: Int): Float {
+        val device = event.device ?: return event.getAxisValue(axis)
+        val range = device.getMotionRange(axis, event.source) ?: return 0f
+        // Unipolar [0..1] trigger axes are not centered sticks/hats.
+        if (range.min >= -0.05f) return 0f
+        val raw = event.getAxisValue(axis)
+        val center = (range.min + range.max) * 0.5f
+        val halfSpan = ((range.max - range.min) * 0.5f).coerceAtLeast(0.001f)
+        val normalized = ((raw - center) / halfSpan).coerceIn(-1f, 1f)
+        val flatNorm = (range.flat / halfSpan).coerceAtLeast(AXIS_FLAT_FLOOR)
+        return if (abs(normalized) <= flatNorm) 0f else normalized
     }
 
     fun updateVirtualLeftStick(x: Float, y: Float, scope: CoroutineScope) {
@@ -450,10 +499,16 @@ class ControllerInputRouter(
         leftStickRepeatJob?.cancel()
         leftStickRepeatJob = null
         activeLeftStickDirection = null
+        leftStickPeakDeflection = 0f
+        lastLeftStickAnalogDirection = null
+        leftStickSnapbackGuardUntilMs = 0L
 
         rightStickRepeatJob?.cancel()
         rightStickRepeatJob = null
         activeRightStickDirection = null
+        rightStickPeakDeflection = 0f
+        lastRightStickDirection = null
+        rightStickSnapbackGuardUntilMs = 0L
 
         keyHoldRepeatJob?.cancel()
         keyHoldRepeatJob = null
@@ -484,7 +539,7 @@ class ControllerInputRouter(
         lastHardwareEmission.clear()
     }
 
-    private fun updateLeftStick(
+    internal fun updateLeftStick(
         x: Float,
         y: Float,
         scope: CoroutineScope,
@@ -492,54 +547,96 @@ class ControllerInputRouter(
         isAnalogStick: Boolean
     ) {
         val deflection = maxOf(abs(x), abs(y)).coerceIn(0f, 1f)
+        val wasAnalog = leftStickIsAnalog
         leftStickDeflection = deflection
         leftStickIsAnalog = isAnalogStick
         if (deflection > 0.22f) {
             pulseControllerActivity()
         }
+        val previous = activeLeftStickDirection
         val resolved = resolveAxisDirection(
             x = x,
             y = y,
-            current = activeLeftStickDirection
+            current = previous
         )
-        if (resolved != activeLeftStickDirection) {
-            leftStickRepeatJob?.cancel()
-            leftStickRepeatJob = null
-            activeLeftStickDirection = resolved
-            if (resolved != null) {
-                val emitted = if (source == InputSource.HARDWARE_AXIS) {
-                    emitHardware(resolved, source, isRepeat = false)
-                } else {
-                    emit(resolved, source, isRepeat = false)
-                    true
+        if (resolved == previous) {
+            if (resolved != null && isAnalogStick && deflection > leftStickPeakDeflection) {
+                leftStickPeakDeflection = deflection
+            }
+            return
+        }
+
+        val now = clockMs()
+        // Suppress spring snapback overshoot when an analog stick snaps back across center
+        // after a strong flick. Never applies to digital D-pad / Hat presses.
+        if (resolved != null &&
+            isAnalogStick &&
+            source == InputSource.HARDWARE_AXIS &&
+            previous == null &&
+            lastLeftStickAnalogDirection?.oppositeDirection() == resolved &&
+            now < leftStickSnapbackGuardUntilMs
+        ) {
+            return
+        }
+
+        if (resolved == null && previous != null && wasAnalog &&
+            source == InputSource.HARDWARE_AXIS &&
+            leftStickPeakDeflection >= SNAPBACK_PEAK_THRESHOLD
+        ) {
+            lastLeftStickAnalogDirection = previous
+            leftStickSnapbackGuardUntilMs = now + ANALOG_SNAPBACK_GUARD_MS
+        } else if (resolved != null) {
+            lastLeftStickAnalogDirection = null
+            leftStickSnapbackGuardUntilMs = 0L
+        }
+
+        leftStickRepeatJob?.cancel()
+        leftStickRepeatJob = null
+        activeLeftStickDirection = resolved
+        leftStickPeakDeflection = if (resolved != null && isAnalogStick) deflection else 0f
+
+        if (resolved != null) {
+            val emitted = if (source == InputSource.HARDWARE_AXIS) {
+                emitHardware(resolved, source, isRepeat = false)
+            } else {
+                emit(resolved, source, isRepeat = false)
+                true
+            }
+            if (emitted) {
+                if (source == InputSource.HARDWARE_AXIS && activeHeldKeyCommand?.isPrimaryDirectional() == true) {
+                    // Mutually exclusive directional repeat ownership: cancel any key hold loop.
+                    keyHoldRepeatJob?.cancel()
+                    keyHoldRepeatJob = null
+                    activeHeldKeyCommand = null
                 }
-                if (emitted) {
-                    leftStickRepeatJob = scope.launch {
-                        val initialDelay = NavigationAccelerationCurve.computeDirectionalInitialDelayMs(
+                leftStickRepeatJob = scope.launch {
+                    val initialDelay = NavigationAccelerationCurve.computeDirectionalInitialDelayMs(
+                        isAnalogStick = leftStickIsAnalog,
+                        deflection = leftStickDeflection,
+                        keyboardActive = keyboardActive
+                    )
+                    delay(initialDelay)
+                    var elapsedMs = initialDelay
+                    while (activeLeftStickDirection == resolved) {
+                        if (source == InputSource.HARDWARE_AXIS) {
+                            lastHardwareEmission[resolved] = LastEmission(source = source, timestampMs = clockMs())
+                        }
+                        emit(resolved, source, isRepeat = true)
+                        val nextDelay = NavigationAccelerationCurve.computeDirectionalRepeatDelayMs(
+                            elapsedHoldMs = elapsedMs,
                             isAnalogStick = leftStickIsAnalog,
                             deflection = leftStickDeflection,
                             keyboardActive = keyboardActive
                         )
-                        delay(initialDelay)
-                        var elapsedMs = initialDelay
-                        while (activeLeftStickDirection == resolved) {
-                            emit(resolved, source, isRepeat = true)
-                            val nextDelay = NavigationAccelerationCurve.computeDirectionalRepeatDelayMs(
-                                elapsedHoldMs = elapsedMs,
-                                isAnalogStick = leftStickIsAnalog,
-                                deflection = leftStickDeflection,
-                                keyboardActive = keyboardActive
-                            )
-                            delay(nextDelay)
-                            elapsedMs += nextDelay
-                        }
+                        delay(nextDelay)
+                        elapsedMs += nextDelay
                     }
                 }
             }
         }
     }
 
-    private fun updateRightStick(
+    internal fun updateRightStick(
         x: Float,
         y: Float,
         scope: CoroutineScope,
@@ -550,42 +647,71 @@ class ControllerInputRouter(
         if (deflection > 0.22f) {
             pulseControllerActivity()
         }
+        val previous = activeRightStickDirection
         val resolved = resolveRightStickDirection(
             x = x,
             y = y,
-            current = activeRightStickDirection
+            current = previous
         )
-        if (resolved != activeRightStickDirection) {
-            rightStickRepeatJob?.cancel()
-            rightStickRepeatJob = null
-            activeRightStickDirection = resolved
-            if (resolved != null) {
-                val emitted = if (source == InputSource.HARDWARE_AXIS) {
-                    emitHardware(resolved, source, isRepeat = false)
-                } else {
-                    emit(resolved, source, isRepeat = false)
-                    true
-                }
-                if (emitted) {
-                    rightStickRepeatJob = scope.launch {
-                        val initialDelay = NavigationAccelerationCurve.computeDirectionalInitialDelayMs(
+        if (resolved == previous) {
+            if (resolved != null && deflection > rightStickPeakDeflection) {
+                rightStickPeakDeflection = deflection
+            }
+            return
+        }
+
+        val now = clockMs()
+        if (resolved != null &&
+            source == InputSource.HARDWARE_AXIS &&
+            previous == null &&
+            lastRightStickDirection?.oppositeDirection() == resolved &&
+            now < rightStickSnapbackGuardUntilMs
+        ) {
+            return
+        }
+
+        if (resolved == null && previous != null &&
+            source == InputSource.HARDWARE_AXIS &&
+            rightStickPeakDeflection >= SNAPBACK_PEAK_THRESHOLD
+        ) {
+            lastRightStickDirection = previous
+            rightStickSnapbackGuardUntilMs = now + ANALOG_SNAPBACK_GUARD_MS
+        } else if (resolved != null) {
+            lastRightStickDirection = null
+            rightStickSnapbackGuardUntilMs = 0L
+        }
+
+        rightStickRepeatJob?.cancel()
+        rightStickRepeatJob = null
+        activeRightStickDirection = resolved
+        rightStickPeakDeflection = if (resolved != null) deflection else 0f
+
+        if (resolved != null) {
+            val emitted = if (source == InputSource.HARDWARE_AXIS) {
+                emitHardware(resolved, source, isRepeat = false)
+            } else {
+                emit(resolved, source, isRepeat = false)
+                true
+            }
+            if (emitted) {
+                rightStickRepeatJob = scope.launch {
+                    val initialDelay = NavigationAccelerationCurve.computeDirectionalInitialDelayMs(
+                        isAnalogStick = true,
+                        deflection = rightStickDeflection,
+                        keyboardActive = keyboardActive
+                    )
+                    delay(initialDelay)
+                    var elapsedMs = initialDelay
+                    while (activeRightStickDirection == resolved) {
+                        emit(resolved, source, isRepeat = true)
+                        val nextDelay = NavigationAccelerationCurve.computeDirectionalRepeatDelayMs(
+                            elapsedHoldMs = elapsedMs,
                             isAnalogStick = true,
                             deflection = rightStickDeflection,
                             keyboardActive = keyboardActive
                         )
-                        delay(initialDelay)
-                        var elapsedMs = initialDelay
-                        while (activeRightStickDirection == resolved) {
-                            emit(resolved, source, isRepeat = true)
-                            val nextDelay = NavigationAccelerationCurve.computeDirectionalRepeatDelayMs(
-                                elapsedHoldMs = elapsedMs,
-                                isAnalogStick = true,
-                                deflection = rightStickDeflection,
-                                keyboardActive = keyboardActive
-                            )
-                            delay(nextDelay)
-                            elapsedMs += nextDelay
-                        }
+                        delay(nextDelay)
+                        elapsedMs += nextDelay
                     }
                 }
             }
@@ -657,6 +783,9 @@ class ControllerInputRouter(
         delay(initialDelay)
         var elapsedMs = initialDelay
         while (isActive()) {
+            if (source == InputSource.HARDWARE_KEY || source == InputSource.HARDWARE_AXIS) {
+                lastHardwareEmission[command] = LastEmission(source = source, timestampMs = clockMs())
+            }
             emit(command, source, isRepeat = true)
             val nextDelay = if (isTrigger) {
                 NavigationAccelerationCurve.computeTriggerRepeatDelayMs(elapsedMs)
@@ -727,15 +856,30 @@ class ControllerInputRouter(
         }
     }
 
-    private fun ControllerCommand.isDirectional(): Boolean =
+    private fun ControllerCommand.isPrimaryDirectional(): Boolean =
         this == ControllerCommand.MOVE_UP ||
             this == ControllerCommand.MOVE_DOWN ||
             this == ControllerCommand.MOVE_LEFT ||
-            this == ControllerCommand.MOVE_RIGHT ||
+            this == ControllerCommand.MOVE_RIGHT
+
+    private fun ControllerCommand.isDirectional(): Boolean =
+        isPrimaryDirectional() ||
             this == ControllerCommand.RIGHT_STICK_UP ||
             this == ControllerCommand.RIGHT_STICK_DOWN ||
             this == ControllerCommand.RIGHT_STICK_LEFT ||
             this == ControllerCommand.RIGHT_STICK_RIGHT
+
+    private fun ControllerCommand.oppositeDirection(): ControllerCommand? = when (this) {
+        ControllerCommand.MOVE_UP -> ControllerCommand.MOVE_DOWN
+        ControllerCommand.MOVE_DOWN -> ControllerCommand.MOVE_UP
+        ControllerCommand.MOVE_LEFT -> ControllerCommand.MOVE_RIGHT
+        ControllerCommand.MOVE_RIGHT -> ControllerCommand.MOVE_LEFT
+        ControllerCommand.RIGHT_STICK_UP -> ControllerCommand.RIGHT_STICK_DOWN
+        ControllerCommand.RIGHT_STICK_DOWN -> ControllerCommand.RIGHT_STICK_UP
+        ControllerCommand.RIGHT_STICK_LEFT -> ControllerCommand.RIGHT_STICK_RIGHT
+        ControllerCommand.RIGHT_STICK_RIGHT -> ControllerCommand.RIGHT_STICK_LEFT
+        else -> null
+    }
 
     private fun ControllerCommand.isRepeatableOnHold(): Boolean =
         isDirectional() ||
@@ -752,6 +896,9 @@ class ControllerInputRouter(
     companion object {
         const val AXIS_ACTIVATE_THRESHOLD = 0.55f
         const val AXIS_RELEASE_THRESHOLD = 0.30f
+        const val AXIS_FLAT_FLOOR = 0.08f
+        const val SNAPBACK_PEAK_THRESHOLD = 0.72f
+        const val ANALOG_SNAPBACK_GUARD_MS = 110L
         const val TRIGGER_DEDUP_WINDOW_MS = 280L
         const val DIRECTION_DEDUP_WINDOW_MS = 180L
 

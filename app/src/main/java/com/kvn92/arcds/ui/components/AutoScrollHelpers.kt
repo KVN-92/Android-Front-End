@@ -120,3 +120,103 @@ private suspend fun ensureListItemRevealedWithPadding(
         state.animateScrollBy((itemEnd - usableEnd).toFloat())
     }
 }
+
+/**
+ * Anchor-aware auto-scroll helper for Interchangeable Grid views.
+ * - In `EDGE_PINNED` mode, only scrolls when the focused tile is clipped or off-screen so stepping
+ *   Left/Right across a visible row never jerks the row to the top edge.
+ * - In `ALWAYS_CENTERED` mode, gently centers the focused row vertically inside the viewport.
+ */
+@Composable
+fun KeepStageGridItemVisible(
+    state: LazyGridState,
+    focusedIndex: Int,
+    centerFocused: Boolean
+) {
+    LaunchedEffect(focusedIndex, centerFocused) {
+        if (focusedIndex < 0) return@LaunchedEffect
+        val layoutInfo = state.layoutInfo
+        if (layoutInfo.totalItemsCount == 0) return@LaunchedEffect
+        val clamped = focusedIndex.coerceIn(0, layoutInfo.totalItemsCount - 1)
+
+        val visibleItem = layoutInfo.visibleItemsInfo.firstOrNull { it.index == clamped }
+        if (visibleItem == null) {
+            state.animateScrollToItem(clamped)
+            if (centerFocused) {
+                val postInfo = state.layoutInfo
+                val postItem = postInfo.visibleItemsInfo.firstOrNull { it.index == clamped } ?: return@LaunchedEffect
+                val viewportCenter = (postInfo.viewportStartOffset + postInfo.viewportEndOffset) / 2f
+                val itemCenter = postItem.offset.y + postItem.size.height / 2f
+                val delta = itemCenter - viewportCenter
+                if (kotlin.math.abs(delta) > 4f) state.animateScrollBy(delta)
+            }
+            return@LaunchedEffect
+        }
+
+        if (centerFocused) {
+            val viewportCenter = (layoutInfo.viewportStartOffset + layoutInfo.viewportEndOffset) / 2f
+            val itemCenter = visibleItem.offset.y + visibleItem.size.height / 2f
+            val delta = itemCenter - viewportCenter
+            if (kotlin.math.abs(delta) > 4f) state.animateScrollBy(delta)
+        } else {
+            val itemTop = visibleItem.offset.y
+            val itemBottom = visibleItem.offset.y + visibleItem.size.height
+            val viewportTop = layoutInfo.viewportStartOffset
+            val usableBottom = layoutInfo.viewportEndOffset - layoutInfo.afterContentPadding
+            if (itemTop < viewportTop) {
+                state.animateScrollBy((itemTop - viewportTop).toFloat())
+            } else if (itemBottom > usableBottom) {
+                state.animateScrollBy((itemBottom - usableBottom).toFloat())
+            }
+        }
+    }
+}
+
+/**
+ * Anchor-aware auto-scroll helper for Interchangeable List and Cover Strip views.
+ * Prevents unnecessary snapping when the focused item is already cleanly visible in the viewport.
+ */
+@Composable
+fun KeepStageListItemVisible(
+    state: LazyListState,
+    focusedIndex: Int,
+    centerFocused: Boolean
+) {
+    LaunchedEffect(focusedIndex, centerFocused) {
+        if (focusedIndex < 0) return@LaunchedEffect
+        val layoutInfo = state.layoutInfo
+        if (layoutInfo.totalItemsCount == 0) return@LaunchedEffect
+        val clamped = focusedIndex.coerceIn(0, layoutInfo.totalItemsCount - 1)
+
+        val visibleItem = layoutInfo.visibleItemsInfo.firstOrNull { it.index == clamped }
+        if (visibleItem == null) {
+            state.animateScrollToItem(clamped)
+            if (centerFocused) {
+                val postInfo = state.layoutInfo
+                val postItem = postInfo.visibleItemsInfo.firstOrNull { it.index == clamped } ?: return@LaunchedEffect
+                val viewportCenter = (postInfo.viewportStartOffset + postInfo.viewportEndOffset) / 2f
+                val itemCenter = postItem.offset + postItem.size / 2f
+                val delta = itemCenter - viewportCenter
+                if (kotlin.math.abs(delta) > 4f) state.animateScrollBy(delta)
+            }
+            return@LaunchedEffect
+        }
+
+        if (centerFocused) {
+            val viewportCenter = (layoutInfo.viewportStartOffset + layoutInfo.viewportEndOffset) / 2f
+            val itemCenter = visibleItem.offset + visibleItem.size / 2f
+            val delta = itemCenter - viewportCenter
+            if (kotlin.math.abs(delta) > 4f) state.animateScrollBy(delta)
+        } else {
+            val itemStart = visibleItem.offset
+            val itemEnd = visibleItem.offset + visibleItem.size
+            val viewportStart = layoutInfo.viewportStartOffset
+            val usableEnd = layoutInfo.viewportEndOffset - layoutInfo.afterContentPadding
+            if (itemStart < viewportStart) {
+                state.animateScrollBy((itemStart - viewportStart).toFloat())
+            } else if (itemEnd > usableEnd) {
+                state.animateScrollBy((itemEnd - usableEnd).toFloat())
+            }
+        }
+    }
+}

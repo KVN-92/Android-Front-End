@@ -1,9 +1,7 @@
 package com.kvn92.arcds.ui.components
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -13,15 +11,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -46,7 +46,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -62,12 +61,12 @@ import com.kvn92.arcds.viewmodel.UnifiedScreenStudioReducer
 import com.kvn92.arcds.viewmodel.UnifiedScreenStudioUiState
 
 /**
- * Strictly single-column, 7-tab **Screen Studio** window powering BOTH:
+ * Full-screen, edge-to-edge, 7-tab **Screen Studio** powering BOTH:
  * - **Customize Console Screen** (`LibraryScreenScope.CONSOLE_SCREEN`)
  * - **Customize Games Screen** (`LibraryScreenScope.GAMES_SCREEN`)
  *
- * - Single-Screen landscape: 52% live interactive preview left | 48% strictly single-column Studio right.
- * - Dual-Screen: centered strictly single-column Studio on Screen 1 | full-bleed live preview on Screen 2.
+ * - Single-Screen landscape: full-bleed live preview left | hairline divider | full-height Studio right.
+ * - Dual-Screen: full-screen edge-to-edge Studio on Screen 1 | full-bleed live preview on Screen 2.
  */
 @Composable
 fun UnifiedScreenStudioWindow(
@@ -122,50 +121,39 @@ fun UnifiedScreenStudioWindow(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xF6090E18))
-            .padding(14.dp)
+            .background(Color(0xFF090E18))
             .testTag("unified_screen_studio_${studioState.scope.name.lowercase()}")
     ) {
         val isWideSingleScreen = !isDualScreenActive && maxWidth >= 680.dp
 
         if (isDualScreenActive) {
-            // Dual-Screen: centered strictly single-column Studio on Screen 1
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.TopCenter
-            ) {
-                StudioSingleColumnEditor(
-                    studioState = studioState,
-                    previewCount = previewCount,
-                    onSelectTab = onSelectTab,
-                    onFocusRow = onFocusRow,
-                    onAdjustRow = onAdjustRow,
-                    onResetRow = onResetRow,
-                    onResetDefaults = onResetDefaults,
-                    onLoadSlot = onLoadSlot,
-                    onSaveSlot = onSaveSlot,
-                    onClearSlot = onClearSlot,
-                    onCopyToOtherProfile = onCopyToOtherProfile,
-                    onCopyFromOtherScreen = onCopyFromOtherScreen,
-                    onClearConsoleOverride = onClearConsoleOverride,
-                    onOpenShareCode = onOpenShareCode,
-                    onToggleDemoDeck = onToggleDemoDeck,
-                    onToggleModifiedOnly = onToggleModifiedOnly,
-                    onToggleCompareSaved = onToggleCompareSaved,
-                    onToggleAutoSpin = onToggleAutoSpin,
-                    onSave = onSave,
-                    onRequestClose = onRequestClose,
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .fillMaxWidth()
-                        .widthIn(max = 640.dp)
-                )
-            }
+            // Dual-Screen: full-screen edge-to-edge Studio on Screen 1
+            StudioSingleColumnEditor(
+                studioState = studioState,
+                previewCount = previewCount,
+                applyTopStatusBarPadding = true,
+                onSelectTab = onSelectTab,
+                onFocusRow = onFocusRow,
+                onAdjustRow = onAdjustRow,
+                onResetRow = onResetRow,
+                onResetDefaults = onResetDefaults,
+                onLoadSlot = onLoadSlot,
+                onSaveSlot = onSaveSlot,
+                onClearSlot = onClearSlot,
+                onCopyToOtherProfile = onCopyToOtherProfile,
+                onCopyFromOtherScreen = onCopyFromOtherScreen,
+                onClearConsoleOverride = onClearConsoleOverride,
+                onOpenShareCode = onOpenShareCode,
+                onToggleDemoDeck = onToggleDemoDeck,
+                onToggleModifiedOnly = onToggleModifiedOnly,
+                onToggleCompareSaved = onToggleCompareSaved,
+                onToggleAutoSpin = onToggleAutoSpin,
+                onSave = onSave,
+                onRequestClose = onRequestClose,
+                modifier = Modifier.fillMaxSize()
+            )
         } else if (isWideSingleScreen) {
-            Row(
-                modifier = Modifier.fillMaxSize(),
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
+            Row(modifier = Modifier.fillMaxSize()) {
                 LibraryCustomizationLivePreviewStage(
                     scope = studioState.scope,
                     config = studioState.displayedPreviewConfig,
@@ -178,12 +166,19 @@ fun UnifiedScreenStudioWindow(
                     compareSavedBadge = studioState.isComparingSaved,
                     onFocusedIndexChange = onSetPreviewIndex,
                     modifier = Modifier
-                        .weight(0.52f)
+                        .weight(0.50f)
                         .fillMaxHeight()
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .width(1.dp)
+                        .background(Color.White.copy(alpha = 0.12f))
                 )
                 StudioSingleColumnEditor(
                     studioState = studioState,
                     previewCount = previewCount,
+                    applyTopStatusBarPadding = true,
                     onSelectTab = onSelectTab,
                     onFocusRow = onFocusRow,
                     onAdjustRow = onAdjustRow,
@@ -203,15 +198,12 @@ fun UnifiedScreenStudioWindow(
                     onSave = onSave,
                     onRequestClose = onRequestClose,
                     modifier = Modifier
-                        .weight(0.48f)
+                        .weight(0.50f)
                         .fillMaxHeight()
                 )
             }
         } else {
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
+            Column(modifier = Modifier.fillMaxSize()) {
                 LibraryCustomizationLivePreviewStage(
                     scope = studioState.scope,
                     config = studioState.displayedPreviewConfig,
@@ -227,9 +219,16 @@ fun UnifiedScreenStudioWindow(
                         .fillMaxWidth()
                         .weight(0.38f)
                 )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(Color.White.copy(alpha = 0.12f))
+                )
                 StudioSingleColumnEditor(
                     studioState = studioState,
                     previewCount = previewCount,
+                    applyTopStatusBarPadding = false,
                     onSelectTab = onSelectTab,
                     onFocusRow = onFocusRow,
                     onAdjustRow = onAdjustRow,
@@ -282,6 +281,7 @@ fun UnifiedScreenStudioWindow(
 private fun StudioSingleColumnEditor(
     studioState: UnifiedScreenStudioUiState,
     previewCount: Int,
+    applyTopStatusBarPadding: Boolean,
     onSelectTab: (StudioTab) -> Unit,
     onFocusRow: (Int) -> Unit,
     onAdjustRow: (ScreenStudioRow, Int) -> Unit,
@@ -324,16 +324,14 @@ private fun StudioSingleColumnEditor(
     }
 
     Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(18.dp))
-            .background(Color(0xDC0D1422))
-            .border(1.dp, theme.glassBorder, RoundedCornerShape(18.dp))
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        modifier = modifier.background(Color(0xFF0B111E))
     ) {
-        // Top header row (Back, Title + Scope badge, Save button)
+        // Edge-to-edge Top Header Row (Back, Title + Scope badge, Save button)
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (applyTopStatusBarPadding) Modifier.statusBarsPadding() else Modifier)
+                .padding(start = 8.dp, end = 12.dp, top = 6.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -369,7 +367,7 @@ private fun StudioSingleColumnEditor(
             Button(
                 onClick = { onSave(true) },
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = if (studioState.hasUnsavedChanges) theme.primaryAccent else Color.White.copy(alpha = 0.16f),
+                    containerColor = if (studioState.hasUnsavedChanges) theme.primaryAccent else Color.White.copy(alpha = 0.14f),
                     contentColor = if (studioState.hasUnsavedChanges) Color.Black else Color.White
                 ),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
@@ -389,10 +387,11 @@ private fun StudioSingleColumnEditor(
             }
         }
 
-        // Compact utility chip strip (Demo, Modified, Auto-Spin, Compare)
+        // Edge-to-edge utility action strip (Demo, Modified, Auto-Spin, Compare)
         LazyRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            contentPadding = PaddingValues(horizontal = 8.dp)
         ) {
             item(key = "demo") {
                 StudioUtilityChip(
@@ -433,7 +432,14 @@ private fun StudioSingleColumnEditor(
             }
         }
 
-        // 7-Tab Bar
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(Color.White.copy(alpha = 0.08f))
+        )
+
+        // Edge-to-edge 7-Tab Underline Bar
         StudioTabBar(
             activeTab = studioState.activeTab,
             onSelectTab = onSelectTab
@@ -443,10 +449,8 @@ private fun StudioSingleColumnEditor(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
                     .background(theme.primaryAccent.copy(alpha = 0.18f))
-                    .border(1.dp, theme.primaryAccent.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                    .padding(horizontal = 18.dp, vertical = 7.dp)
             ) {
                 Text(
                     text = studioState.statusBanner,
@@ -459,21 +463,19 @@ private fun StudioSingleColumnEditor(
             }
         }
 
-        // Strictly single-column scrollable list of rows
+        // Flush, unboxed full-width scrollable list of rows
         if (visibleRows.isEmpty()) {
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(theme.glassSurface.copy(alpha = 0.45f)),
+                    .fillMaxWidth(),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = "No modified settings in ${studioState.activeTab.shortLabel}. Tap Modified to show all.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color.White.copy(alpha = 0.70f),
-                    modifier = Modifier.padding(16.dp)
+                    modifier = Modifier.padding(24.dp)
                 )
             }
         } else {
@@ -483,8 +485,8 @@ private fun StudioSingleColumnEditor(
                     .weight(1f)
                     .fillMaxWidth()
                     .testTag("studio_single_column_list"),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(vertical = 2.dp)
+                verticalArrangement = Arrangement.spacedBy(0.dp),
+                contentPadding = PaddingValues(0.dp)
             ) {
                 itemsIndexed(visibleRows, key = { _, row -> row.name }) { idx, row ->
                     val isFocused = idx == studioState.focusedRowIndex
@@ -603,13 +605,24 @@ private fun StudioSingleColumnEditor(
             }
         }
 
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(Color.White.copy(alpha = 0.10f))
+        )
+
         // Bottom controller hint bar
         Text(
             text = "L1/R1 Tabs • ◀/▶ Tune • Y Reset Row • X Compare • L2 Modified • R2 Quick Save • B Back",
             style = MaterialTheme.typography.labelSmall,
             color = Color.White.copy(alpha = 0.54f),
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 18.dp, vertical = 10.dp)
         )
     }
 }

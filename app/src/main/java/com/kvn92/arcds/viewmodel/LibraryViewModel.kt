@@ -234,6 +234,10 @@ class LibraryViewModel(
     @Volatile
     private var latestGamesOverrides: Map<String, com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig> = emptyMap()
     @Volatile
+    private var reportedConsoleGridColumns: Int? = null
+    @Volatile
+    private var reportedGamesGridColumns: Int? = null
+    @Volatile
     private var latestOptimizationMode: EmulatorOptimizationMode = EmulatorOptimizationMode.RETRO_ACHIEVEMENTS
     @Volatile
     private var latestSkippedNonRaWarningGameIds: Set<String> = emptySet()
@@ -338,17 +342,30 @@ class LibraryViewModel(
                 preferencesDataSource.preferencesFlow,
                 emulatorProfileDao.observeAll(),
                 collectionsFlow,
-                appStorageManager.storageState
+                appStorageManager.storageState,
+                dualScreenEngine.state
             ) { values ->
                 @Suppress("UNCHECKED_CAST")
                 val dbConsoles = values[0] as List<com.kvn92.arcds.data.local.entity.ConsoleEntity>
                 @Suppress("UNCHECKED_CAST")
                 val dbGames = values[1] as List<com.kvn92.arcds.data.local.entity.GameEntity>
                 val prefs = values[2] as com.kvn92.arcds.data.local.LauncherPreferences
+                val displayEnv = values[6] as com.kvn92.arcds.core.display.DisplayEnvironmentState
+                val isSingleMode = displayEnv.activeMode == ActiveScreenMode.SINGLE_LANDSCAPE
                 latestSingleScreenCarouselInfiniteLoop = prefs.singleScreenConsoleConfig.carouselConfig.infiniteLoop
                 latestDualScreenCarouselInfiniteLoop = prefs.dualScreenConsoleConfig.carouselConfig.infiniteLoop
                 latestSingleScreenCarouselReverseScroll = prefs.singleScreenConsoleConfig.carouselConfig.reverseScroll
                 latestDualScreenCarouselReverseScroll = prefs.dualScreenConsoleConfig.carouselConfig.reverseScroll
+                if (latestSingleConsoleConfig.gridColumns != prefs.singleScreenConsoleConfig.gridColumns ||
+                    latestDualConsoleConfig.gridColumns != prefs.dualScreenConsoleConfig.gridColumns
+                ) {
+                    reportedConsoleGridColumns = null
+                }
+                if (latestSingleGamesConfig.gridColumns != prefs.singleScreenGamesConfig.gridColumns ||
+                    latestDualGamesConfig.gridColumns != prefs.dualScreenGamesConfig.gridColumns
+                ) {
+                    reportedGamesGridColumns = null
+                }
                 latestSingleConsoleConfig = prefs.singleScreenConsoleConfig
                 latestDualConsoleConfig = prefs.dualScreenConsoleConfig
                 latestSingleGamesConfig = prefs.singleScreenGamesConfig
@@ -374,13 +391,18 @@ class LibraryViewModel(
                 val smartCounts = SmartCollectionType.entries.associateWith { type ->
                     LibraryQueryEngine.resolveSmartCollection(type, games).size
                 }
-                val deckItems = LibraryQueryEngine.buildLibraryDeckItems(
+                val rawDeckItems = LibraryQueryEngine.buildLibraryDeckItems(
                     consoles = consoles,
                     games = games,
                     collections = collections,
                     showAll = true,
                     showRecent = true,
                     showFavourites = true
+                )
+                val activeConsoleCfg = prefs.resolveConsoleScreenConfig(isSingleMode)
+                val deckItems = com.kvn92.arcds.ui.components.InterchangeableLibraryLayoutMath.sortAndOrderConsoleDeck(
+                    items = rawDeckItems,
+                    config = activeConsoleCfg
                 )
                 val previewCoverUrls = LibraryPreviewCoverHelper.buildPreviewCoverUrls(deckItems, games)
                 val skippedNonRaIds = prefs.skippedNonRaWarningGameIds()
@@ -450,12 +472,24 @@ class LibraryViewModel(
                         emptyList<GameItem>() to emptyList()
                     }
                     val totalDetail = detailGames.size + detailApps.size
+                    val prevDeckId = if (!current.isInDetailView) current.deckItems.getOrNull(current.focusedIndex)?.id else null
+                    val prevSavedDeckId = current.deckItems.getOrNull(current.savedConsoleDeckIndex)?.id
                     val topCount = if (current.isInDetailView) totalDetail else deckItems.size
-                    val safeIndex = if (topCount > 0) current.focusedIndex.coerceIn(0, topCount - 1) else 0
-                    val safeSavedDeckIdx = if (deckItems.isNotEmpty()) {
-                        current.savedConsoleDeckIndex.coerceIn(0, deckItems.lastIndex)
-                    } else {
-                        0
+                    val safeIndex = when {
+                        topCount <= 0 -> 0
+                        !current.isInDetailView && prevDeckId != null -> {
+                            val preserved = deckItems.indexOfFirst { it.id == prevDeckId }
+                            if (preserved >= 0) preserved else current.focusedIndex.coerceIn(0, topCount - 1)
+                        }
+                        else -> current.focusedIndex.coerceIn(0, topCount - 1)
+                    }
+                    val safeSavedDeckIdx = when {
+                        deckItems.isEmpty() -> 0
+                        prevSavedDeckId != null -> {
+                            val preserved = deckItems.indexOfFirst { it.id == prevSavedDeckId }
+                            if (preserved >= 0) preserved else current.savedConsoleDeckIndex.coerceIn(0, deckItems.lastIndex)
+                        }
+                        else -> current.savedConsoleDeckIndex.coerceIn(0, deckItems.lastIndex)
                     }
                     val safeContinueIdx = if (snap.continuePlaying.isNotEmpty()) {
                         current.focusedContinueIndex.coerceIn(0, snap.continuePlaying.lastIndex)
@@ -862,7 +896,8 @@ class LibraryViewModel(
                 totalCount = totalCount,
                 command = command,
                 config = activeGamesCfg,
-                isSingleScreen = isSingleForDetail
+                isSingleScreen = isSingleForDetail,
+                effectiveColumnsOverride = reportedGamesGridColumns
             )
             if (nextTarget != null) {
                 if (nextTarget == idx) haptics.boundaryThud() else moveTo(nextTarget, totalCount)
@@ -1289,7 +1324,8 @@ class LibraryViewModel(
             totalCount = count,
             command = command,
             config = consoleConfig,
-            isSingleScreen = isSingleScreen
+            isSingleScreen = isSingleScreen,
+            effectiveColumnsOverride = reportedConsoleGridColumns
         )
         if (target != null) {
             if (count == 1 || target == idx) {
@@ -1383,6 +1419,14 @@ class LibraryViewModel(
 
     fun reportTouchScrollVisibleIndex(firstVisibleIndex: Int) {
         pendingTouchScrollVisibleIndex = firstVisibleIndex.coerceAtLeast(0)
+    }
+
+    fun reportConsoleGridColumns(columns: Int) {
+        reportedConsoleGridColumns = columns.takeIf { it > 0 }
+    }
+
+    fun reportGamesGridColumns(columns: Int) {
+        reportedGamesGridColumns = columns.takeIf { it > 0 }
     }
 
     override fun onSecondaryAction(command: ControllerCommand) {

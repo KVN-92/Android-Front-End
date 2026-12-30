@@ -12,7 +12,11 @@ import androidx.core.view.WindowInsetsControllerCompat
  * Applies immersive full-screen system bar and display cutout behavior cleanly across API 29+.
  */
 object ImmersiveModeController {
-    fun apply(window: Window, enabled: Boolean) {
+    /**
+     * Configures edge-to-edge window bounds and display cutout mode prior to `setContent`
+     * without triggering an unattached `WindowInsetsController.hide()` sync transaction.
+     */
+    fun prepareEdgeToEdge(window: Window, enabled: Boolean) {
         WindowCompat.setDecorFitsSystemWindows(window, !enabled)
 
         val attributes = window.attributes
@@ -29,8 +33,13 @@ object ImmersiveModeController {
             attributes.layoutInDisplayCutoutMode = targetCutoutMode
             window.attributes = attributes
         }
+    }
 
-        applySystemBarsVisibility(window, enabled)
+    fun apply(window: Window, enabled: Boolean) {
+        prepareEdgeToEdge(window, enabled)
+        if (window.decorView.isAttachedToWindow) {
+            applySystemBarsVisibility(window, enabled)
+        }
     }
 
     /**
@@ -40,7 +49,9 @@ object ImmersiveModeController {
      */
     fun reapplySystemBarsIfNeeded(window: Window, enabled: Boolean) {
         if (!enabled) return
-        val rootInsets = ViewCompat.getRootWindowInsets(window.decorView)
+        val decor = window.decorView
+        if (!decor.isAttachedToWindow) return
+        val rootInsets = ViewCompat.getRootWindowInsets(decor)
         if (rootInsets != null && !rootInsets.isVisible(WindowInsetsCompat.Type.systemBars())) {
             return
         }
@@ -50,8 +61,12 @@ object ImmersiveModeController {
     private fun applySystemBarsVisibility(window: Window, enabled: Boolean) {
         val controller = WindowInsetsControllerCompat(window, window.decorView)
         if (enabled) {
-            controller.systemBarsBehavior =
+            if (controller.systemBarsBehavior !=
                 WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            ) {
+                controller.systemBarsBehavior =
+                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
             controller.hide(WindowInsetsCompat.Type.systemBars())
         } else {
             controller.show(WindowInsetsCompat.Type.systemBars())

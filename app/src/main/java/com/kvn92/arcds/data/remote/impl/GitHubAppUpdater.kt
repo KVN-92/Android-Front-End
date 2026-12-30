@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.Display
 import androidx.core.content.FileProvider
@@ -225,6 +226,9 @@ class GitHubAppUpdater(
     @Volatile
     private var secondaryActivityStarter: ((Intent, Bundle?) -> Unit)? = null
 
+    @Volatile
+    private var lastInstallLaunchElapsedMs: Long = 0L
+
     fun setForegroundActivityStarter(starter: ((Intent, Bundle?) -> Unit)?) {
         foregroundActivityStarter = starter
     }
@@ -239,10 +243,6 @@ class GitHubAppUpdater(
             val staged = File(current.localApkPath)
             if (staged.exists() && staged.length() > 0L) {
                 _flowState.value = UpdateFlowState.ReadyToInstall(staged.absolutePath, current.versionName)
-                runCatching {
-                    val installIntent = buildActionViewInstallIntent(ensureCacheStagedApk(staged))
-                    AppUpdateNotificationHelper.postUpdateReadyNotification(context, current.versionName, installIntent)
-                }
             }
         }
     }
@@ -431,27 +431,10 @@ class GitHubAppUpdater(
                     error("Downloaded file was not a valid Android APK package.")
                 }
 
-                val hasInstallPermission = canRequestPackageInstalls()
-                val canInstallSilently = shizukuController?.isOperational() == true
-                if (hasInstallPermission || canInstallSilently) {
+                if (canRequestPackageInstalls()) {
                     _flowState.value = UpdateFlowState.ReadyToInstall(targetFile.absolutePath, candidateVersion)
-                    if (hasInstallPermission) {
-                        runCatching {
-                            val installIntent = buildActionViewInstallIntent(targetFile)
-                            AppUpdateNotificationHelper.postUpdateReadyNotification(
-                                context = context,
-                                versionName = candidateVersion,
-                                installIntent = installIntent
-                            )
-                        }
-                    }
                 } else {
                     _flowState.value = UpdateFlowState.NeedsInstallPermission(targetFile.absolutePath, candidateVersion)
-                    AppUpdateNotificationHelper.postPermissionNeededNotification(
-                        context = context,
-                        versionName = candidateVersion,
-                        settingsIntent = buildUnknownAppSourcesIntent()
-                    )
                 }
                 targetFile.absolutePath
             }.onFailure { err ->
@@ -482,29 +465,20 @@ class GitHubAppUpdater(
         val stagedApkFile = withContext(Dispatchers.IO) {
             ensureCacheStagedApk(rawApkFile)
         }
-        val installedSilently = shizukuController?.installStagedUpdateApkIfEnabled(stagedApkFile.absolutePath) == true
-        if (installedSilently) {
-            AppUpdateNotificationHelper.postAppUpdatedOpenNotification(context, versionName)
-            _flowState.value = UpdateFlowState.UpToDate(versionName)
-            return@runCatching
-        }
+        AppUpdateNotificationHelper.cancelAllUpdateNotifications(context)
+
         if (!canRequestPackageInstalls()) {
             _flowState.value = UpdateFlowState.NeedsInstallPermission(stagedApkFile.absolutePath, versionName)
-            AppUpdateNotificationHelper.postPermissionNeededNotification(
-                context = context,
-                versionName = versionName,
-                settingsIntent = buildUnknownAppSourcesIntent()
-            )
             error("Allow 'Install unknown apps' for ArcDS, then tap Install again.")
         }
 
-        val installIntent = buildActionViewInstallIntent(stagedApkFile)
-        AppUpdateNotificationHelper.postUpdateReadyNotification(
-            context = context,
-            versionName = versionName,
-            installIntent = installIntent
-        )
+        val nowElapsed = SystemClock.elapsedRealtime()
+        if (lastInstallLaunchElapsedMs > 0L && nowElapsed - lastInstallLaunchElapsedMs < INSTALL_LAUNCH_DEBOUNCE_MS) {
+            return@runCatching
+        }
+        lastInstallLaunchElapsedMs = nowElapsed
 
+        val installIntent = buildActionViewInstallIntent(stagedApkFile)
         val hasActionViewHandler = queryIntentActivitiesCompat(installIntent).isNotEmpty()
         var actionViewErr: String? = null
         val launchedViaActionView = if (hasActionViewHandler) {
@@ -551,8 +525,8 @@ class GitHubAppUpdater(
 
     private fun buildUnknownAppSourcesIntent(): Intent = Intent(
         Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-        Uri.parse("package:${context.packageName}")
-    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        Uri.fromParts("package", context.packageName, null)
+    )
 
     private fun ensureCacheStagedApk(source: File): File {
         val cacheUpdatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
@@ -595,7 +569,6 @@ class GitHubAppUpdater(
             setDataAndType(apkUri, "application/vnd.android.package-archive")
             clipData = ClipData.newRawUri(apkFile.name, apkUri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true)
             putExtra(Intent.EXTRA_INSTALLER_PACKAGE_NAME, context.packageName)
         }
@@ -656,20 +629,20 @@ class GitHubAppUpdater(
     }
 
     private fun startInteractiveIntent(intent: Intent) {
-        // When MainActivity is already in the foreground on the primary display, do NOT attach
-        // ActivityOptions (setLaunchDisplayId / setLaunchBounds) because translucent system dialogs
-        // like PackageInstallerActivity can be suppressed or dismissed on Android 14/15 OEM ROMs.
+        // When MainActivity is already in the foreground on the primary display, launch directly
+        // without FLAG_ACTIVITY_NEW_TASK or ActivityOptions so Android's centered square
+        // PackageInstaller dialog ("Update" -> "App installed / Open") stays anchored on Screen 1.
         val primaryStarter = foregroundActivityStarter
         if (primaryStarter != null) {
             val started = runCatching {
-                primaryStarter(intent, null)
+                primaryStarter(Intent(intent), null)
                 true
             }.getOrDefault(false)
             if (started) return
         }
 
         // If the user triggered Install from CompanionActivity (Screen 2), route onto the primary
-        // display cleanly (without setLaunchBounds) using that foreground Activity so BAL never blocks it.
+        // display cleanly using that foreground Activity so BAL never blocks it.
         val secondaryStarter = secondaryActivityStarter
         if (secondaryStarter != null) {
             val targetDisplayId = targetDisplayIdProvider() ?: Display.DEFAULT_DISPLAY
@@ -678,19 +651,20 @@ class GitHubAppUpdater(
                     setLaunchDisplayId(targetDisplayId)
                 }.toBundle()
             }.getOrNull()
+            val primaryDisplayIntent = Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             val started = runCatching {
-                secondaryStarter(intent, displayOptions)
+                secondaryStarter(primaryDisplayIntent, displayOptions)
                 true
             }.getOrDefault(false)
             if (started) return
             val startedPlain = runCatching {
-                secondaryStarter(intent, null)
+                secondaryStarter(primaryDisplayIntent, null)
                 true
             }.getOrDefault(false)
             if (startedPlain) return
         }
 
-        context.startActivity(intent)
+        context.startActivity(Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     private fun fetchExpectedSha256(url: String): String {
@@ -729,5 +703,6 @@ class GitHubAppUpdater(
         private const val RELEASES_API_URL =
             "https://api.github.com/repos/KVN-92/Android-Front-End/releases?per_page=30"
         private const val USER_AGENT = "ArcDS-Android"
+        private const val INSTALL_LAUNCH_DEBOUNCE_MS = 1_200L
     }
 }

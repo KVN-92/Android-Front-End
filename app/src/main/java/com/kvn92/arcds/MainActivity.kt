@@ -13,7 +13,9 @@ import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
+import android.view.Choreographer
 import android.view.Display
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -40,6 +42,8 @@ import androidx.lifecycle.lifecycleScope
 import com.kvn92.arcds.core.display.DisplayRefreshRateController
 import com.kvn92.arcds.core.display.ImmersiveModeController
 import com.kvn92.arcds.core.display.LauncherOrientationPolicy
+import com.kvn92.arcds.core.system.AllFilesAccessFallbackPolicy
+import com.kvn92.arcds.core.system.AllFilesSettingsStep
 import com.kvn92.arcds.core.system.DeviceOptimizationResolver
 import com.kvn92.arcds.core.system.RefreshRateLockMode
 import com.kvn92.arcds.data.model.ActiveScreenMode
@@ -73,11 +77,16 @@ class MainActivity : ComponentActivity() {
     private var pendingVideoSnapGameId: String? = null
     private var isMediaReceiverRegistered: Boolean = false
     private var homeCompanionWatchdogJob: Job? = null
+    private var allFilesNoPauseWatchdogJob: Job? = null
+    private var pendingAllFilesSettingsStep: AllFilesSettingsStep? = null
+    private var allFilesLaunchElapsedMs: Long = 0L
+    private var allFilesLaunchSawPause: Boolean = false
     @Volatile
     private var lastCompanionReclaimMs: Long = 0L
     @Volatile
     private var isActivityResumedInForeground: Boolean = false
     private var hasCompletedInitialResume: Boolean = false
+    private var hasCommittedFirstFrame: Boolean = false
     @Volatile
     private var activeRefreshRateLockMode: RefreshRateLockMode = RefreshRateLockMode.AUTO_60_PLUS
 
@@ -190,12 +199,11 @@ class MainActivity : ComponentActivity() {
         if (redirectToPrimaryDisplayIfNeeded()) return
 
         immersiveModeEnabled = true
-        ImmersiveModeController.apply(window, true)
+        ImmersiveModeController.prepareEdgeToEdge(window, true)
         lastAppliedImmersiveMode = true
 
         container.dualScreenEngine.updateConfiguration(resources.configuration)
         applyOrientationPolicy()
-        applyPreferredRefreshRate(activeRefreshRateLockMode)
 
         lifecycleScope.launch {
             container.preferencesDataSource.preferencesFlow
@@ -203,7 +211,9 @@ class MainActivity : ComponentActivity() {
                 .distinctUntilChanged()
                 .collect { mode ->
                     activeRefreshRateLockMode = mode
-                    applyPreferredRefreshRate(mode)
+                    if (hasCommittedFirstFrame) {
+                        applyPreferredRefreshRate(mode)
+                    }
                 }
         }
 
@@ -266,9 +276,7 @@ class MainActivity : ComponentActivity() {
                     }
                     SettingsUiEffect.RequestAllFilesStorageAccess -> {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                            if (!container.appStorageManager.openAllFilesAccessSettings()) {
-                                container.sessionCoordinator.postMessage("Storage access settings unavailable on this device.")
-                            }
+                            launchAllFilesAccessSettingsFlow()
                         } else {
                             runCatching {
                                 legacyStoragePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
@@ -321,10 +329,13 @@ class MainActivity : ComponentActivity() {
             var lastKey: Pair<ActiveScreenMode, Int?>? = null
             container.dualScreenEngine.state.collect { displayState ->
                 applyOrientationPolicy()
-                applyPreferredRefreshRate(activeRefreshRateLockMode)
                 val key = displayState.activeMode to displayState.secondaryDisplayId
                 if (key != lastKey) {
+                    val hadPrevious = lastKey != null
                     lastKey = key
+                    if (hadPrevious && hasCommittedFirstFrame) {
+                        applyPreferredRefreshRate(activeRefreshRateLockMode)
+                    }
                     if (displayState.activeMode == ActiveScreenMode.REAL_DUAL_DISPLAY) {
                         ensureCompanion("Display Topology Update", forceRestore = true)
                     }
@@ -394,9 +405,9 @@ class MainActivity : ComponentActivity() {
                 // Never allow Back to finish the Home launcher activity.
                 BackHandler(enabled = true) {
                     when {
-                        container.fullAppStressTestRunner.isScorecardOpen ->
+                        container.isStressTestScorecardOpen ->
                             container.fullAppStressTestRunner.dismissScorecard()
-                        container.fullAppStressTestRunner.isRunning -> Unit
+                        container.isStressTestRunning -> Unit
                         else -> container.inputRouter.emitSystemBack()
                     }
                 }
@@ -418,27 +429,27 @@ class MainActivity : ComponentActivity() {
                         )
                     },
                     onVirtualCommand = { command ->
-                        if (!container.fullAppStressTestRunner.isRunning) {
+                        if (!container.isStressTestRunning) {
                             container.inputRouter.emitVirtual(command)
                         }
                     },
                     onVirtualCommandPress = { command ->
-                        if (!container.fullAppStressTestRunner.isRunning) {
+                        if (!container.isStressTestRunning) {
                             container.inputRouter.onVirtualButtonPress(command, lifecycleScope)
                         }
                     },
                     onVirtualCommandRelease = { command ->
-                        if (!container.fullAppStressTestRunner.isRunning) {
+                        if (!container.isStressTestRunning) {
                             container.inputRouter.onVirtualButtonRelease(command)
                         }
                     },
                     onLeftStickChange = { x, y ->
-                        if (!container.fullAppStressTestRunner.isRunning) {
+                        if (!container.isStressTestRunning) {
                             container.inputRouter.updateVirtualLeftStick(x, y, lifecycleScope)
                         }
                     },
                     onRightStickChange = { x, y ->
-                        if (!container.fullAppStressTestRunner.isRunning) {
+                        if (!container.isStressTestRunning) {
                             container.inputRouter.updateVirtualRightStick(x, y, lifecycleScope)
                         }
                     },
@@ -491,8 +502,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        container.fullAppStressTestRunner.onAbortKeyUp()
-        if (container.fullAppStressTestRunner.isRunning) {
+        if (container.isStressTestRunning) {
+            container.fullAppStressTestRunner.onAbortKeyUp()
             container.fullAppStressTestRunner.abort("Auto-stopped: app moved to background")
         }
         if (isMediaReceiverRegistered) {
@@ -511,43 +522,83 @@ class MainActivity : ComponentActivity() {
         container.emulatorLauncher.setHostResumedChecker { isActivityResumedInForeground }
         container.emulatorLauncher.setForegroundActivityStarter { intent, options -> startActivity(intent, options) }
         container.appUpdater.setForegroundActivityStarter { intent, options -> startActivity(intent, options) }
+        container.systemBridge.setForegroundActivityStarter { intent -> startActivity(intent) }
+
+        val returnedAllFilesStep = pendingAllFilesSettingsStep
+        if (returnedAllFilesStep != null && allFilesLaunchSawPause) {
+            pendingAllFilesSettingsStep = null
+            allFilesLaunchSawPause = false
+            allFilesNoPauseWatchdogJob?.cancel()
+            allFilesNoPauseWatchdogJob = null
+            val elapsedMs = SystemClock.elapsedRealtime() - allFilesLaunchElapsedMs
+            val hasAccessNow = container.appStorageManager.hasAllFilesAccess()
+            container.onStorageAccessRefreshed(force = true)
+            container.systemBridge.refreshStatus()
+            val nextFallbackStep = AllFilesAccessFallbackPolicy.nextStepAfterReturn(
+                currentStep = returnedAllFilesStep,
+                sdkInt = Build.VERSION.SDK_INT,
+                elapsedMs = elapsedMs,
+                hasAllFilesAccess = hasAccessNow
+            )
+            if (nextFallbackStep != null) {
+                window.decorView.post {
+                    if (isActivityResumedInForeground && !isFinishing && !isDestroyed) {
+                        launchAllFilesAccessStep(nextFallbackStep)
+                    }
+                }
+            }
+        }
 
         if (!isFirstResume) {
             ImmersiveModeController.reapplySystemBarsIfNeeded(window, immersiveModeEnabled)
             container.dualScreenEngine.updateConfiguration(resources.configuration)
             applyOrientationPolicy()
+            applyPreferredRefreshRate(activeRefreshRateLockMode)
         }
-        applyPreferredRefreshRate(activeRefreshRateLockMode)
 
-        // Defer non-critical Binder/package/telemetry resume housekeeping until after the first
-        // Choreographer draw so MainActivity's SurfaceSyncGroup commits without stalling.
-        window.decorView.post {
-            if (!isActivityResumedInForeground) return@post
-            container.performanceTelemetryRecorder.attachWindow(window)
-            container.appUpdater.refreshPermissionState()
-            if (!container.emulatorLauncher.isLaunchHandoffInFlight) {
-                container.onLauncherResumed()
-            }
-            container.systemBridge.refreshStatus()
-            if (container.resumeRefreshGate.shouldRunStorageRefresh(force = false)) {
-                container.onStorageAccessRefreshed(force = false)
-            }
-            if (container.resumeRefreshGate.shouldRunPackageRefresh(force = false)) {
-                container.appsViewModel.refreshInstalledApps()
-                container.refreshEmulatorProfiles()
-            }
-            if (!container.emulatorLauncher.isLaunchHandoffInFlight) {
-                lifecycleScope.launch {
-                    val minutes = container.playSessionTracker.finishActiveSessionIfAny()
-                    if (minutes > 0) {
-                        container.sessionCoordinator.postMessage("Saved +${minutes}m play time.")
+        val runPostDrawResumeWork = {
+            if (isActivityResumedInForeground && !isFinishing && !isDestroyed) {
+                if (!hasCommittedFirstFrame) {
+                    hasCommittedFirstFrame = true
+                    ImmersiveModeController.reapplySystemBarsIfNeeded(window, immersiveModeEnabled)
+                    applyPreferredRefreshRate(activeRefreshRateLockMode)
+                }
+                container.performanceTelemetryRecorder.attachWindow(window)
+                container.appUpdater.refreshPermissionState()
+                if (!container.emulatorLauncher.isLaunchHandoffInFlight) {
+                    container.onLauncherResumed()
+                }
+                container.systemBridge.refreshStatus()
+                if (container.resumeRefreshGate.shouldRunStorageRefresh(force = false)) {
+                    container.onStorageAccessRefreshed(force = false)
+                }
+                if (container.resumeRefreshGate.shouldRunPackageRefresh(force = false)) {
+                    container.appsViewModel.refreshInstalledApps()
+                    container.refreshEmulatorProfiles()
+                }
+                if (!container.emulatorLauncher.isLaunchHandoffInFlight) {
+                    lifecycleScope.launch {
+                        val minutes = container.playSessionTracker.finishActiveSessionIfAny()
+                        if (minutes > 0) {
+                            container.sessionCoordinator.postMessage("Saved +${minutes}m play time.")
+                        }
                     }
                 }
+                if (container.dualScreenEngine.state.value.activeMode == ActiveScreenMode.REAL_DUAL_DISPLAY) {
+                    ensureCompanion("MainActivity Resume", forceRestore = false)
+                    schedulePostHomeCompanionVerify("MainActivity Resume")
+                }
             }
-            if (container.dualScreenEngine.state.value.activeMode == ActiveScreenMode.REAL_DUAL_DISPLAY) {
-                ensureCompanion("MainActivity Resume", forceRestore = false)
-                schedulePostHomeCompanionVerify("MainActivity Resume")
+        }
+
+        // On initial cold resume, wait until after the first Choreographer frame draws before
+        // running Binder/package/window-sync housekeeping so SurfaceSyncGroup commits immediately.
+        if (isFirstResume) {
+            Choreographer.getInstance().postFrameCallback {
+                window.decorView.post(runPostDrawResumeWork)
             }
+        } else {
+            window.decorView.post(runPostDrawResumeWork)
         }
     }
 
@@ -565,10 +616,12 @@ class MainActivity : ComponentActivity() {
             activeModeName = container.dualScreenEngine.state.value.activeMode.name
         )
         if (hasFocus) {
-            window.decorView.post {
-                if (hasWindowFocus()) {
-                    ImmersiveModeController.reapplySystemBarsIfNeeded(window, immersiveModeEnabled)
-                    applyPreferredRefreshRate(activeRefreshRateLockMode)
+            if (hasCommittedFirstFrame) {
+                window.decorView.post {
+                    if (hasWindowFocus()) {
+                        ImmersiveModeController.reapplySystemBarsIfNeeded(window, immersiveModeEnabled)
+                        applyPreferredRefreshRate(activeRefreshRateLockMode)
+                    }
                 }
             }
         } else {
@@ -579,15 +632,23 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         super.onPause()
         isActivityResumedInForeground = false
+        if (pendingAllFilesSettingsStep != null) {
+            allFilesLaunchSawPause = true
+            allFilesNoPauseWatchdogJob?.cancel()
+            allFilesNoPauseWatchdogJob = null
+        }
         container.sessionCoordinator.setLauncherInForeground(false)
         container.performanceTelemetryRecorder.detachWindow(window)
         homeCompanionWatchdogJob?.cancel()
         homeCompanionWatchdogJob = null
-        container.fullAppStressTestRunner.onAbortKeyUp()
+        if (container.isStressTestRunning) {
+            container.fullAppStressTestRunner.onAbortKeyUp()
+        }
         container.emulatorLauncher.notifyHostActivityPaused()
         container.emulatorLauncher.setHostResumedChecker { false }
         container.emulatorLauncher.setForegroundActivityStarter(null)
         container.appUpdater.setForegroundActivityStarter(null)
+        container.systemBridge.setForegroundActivityStarter(null)
         container.onLauncherPaused()
         container.inputRouter.cancelAxisRepeat()
     }
@@ -636,7 +697,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        if (container.fullAppStressTestRunner.isRunning) {
+        if (container.isStressTestRunning) {
             return true
         }
         val action = ev.actionMasked
@@ -648,8 +709,8 @@ class MainActivity : ComponentActivity() {
 
     @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        val stressRunner = container.fullAppStressTestRunner
-        if (stressRunner.isRunning) {
+        if (container.isStressTestRunning) {
+            val stressRunner = container.fullAppStressTestRunner
             if (stressRunner.isAbortKeyCode(event.keyCode)) {
                 when (event.action) {
                     KeyEvent.ACTION_DOWN -> {
@@ -667,7 +728,8 @@ class MainActivity : ComponentActivity() {
         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
             container.sessionCoordinator.recordUserActivity()
         }
-        if (stressRunner.isScorecardOpen) {
+        if (container.isStressTestScorecardOpen) {
+            val stressRunner = container.fullAppStressTestRunner
             if (event.action == KeyEvent.ACTION_DOWN) {
                 val swapped = container.inputRouter.swapFaceButtons
                 val exportKey = if (swapped) KeyEvent.KEYCODE_BUTTON_Y else KeyEvent.KEYCODE_BUTTON_X
@@ -701,7 +763,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
-        if (container.fullAppStressTestRunner.isRunning) {
+        if (container.isStressTestRunning) {
             return true
         }
         if (container.inputRouter.onGenericMotionEvent(event, lifecycleScope)) {
@@ -756,9 +818,7 @@ class MainActivity : ComponentActivity() {
         when (id) {
             LauncherPermissionId.ALL_FILES_ACCESS -> {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    if (!container.appStorageManager.openAllFilesAccessSettings()) {
-                        container.sessionCoordinator.postMessage("Storage access settings unavailable on this device.")
-                    }
+                    launchAllFilesAccessSettingsFlow()
                 } else {
                     runCatching {
                         legacyStoragePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
@@ -827,6 +887,66 @@ class MainActivity : ComponentActivity() {
                 container.systemBridge.openOverlayPermissionSettings()
             }
         }
+    }
+
+    private fun launchAllFilesAccessSettingsFlow() {
+        val initialStep = AllFilesAccessFallbackPolicy.stepsForSdk(Build.VERSION.SDK_INT).firstOrNull()
+            ?: AllFilesSettingsStep.APP_INFO
+        launchAllFilesAccessStep(initialStep)
+    }
+
+    private fun launchAllFilesAccessStep(startStep: AllFilesSettingsStep) {
+        allFilesNoPauseWatchdogJob?.cancel()
+        allFilesNoPauseWatchdogJob = null
+        var step: AllFilesSettingsStep? = startStep
+        while (step != null) {
+            val currentStep = step
+            val intent = container.appStorageManager.buildAllFilesAccessIntent(currentStep)
+            pendingAllFilesSettingsStep = currentStep
+            allFilesLaunchElapsedMs = SystemClock.elapsedRealtime()
+            allFilesLaunchSawPause = false
+            val launched = runCatching {
+                startActivity(intent)
+                true
+            }.getOrDefault(false)
+            if (launched) {
+                when (currentStep) {
+                    AllFilesSettingsStep.GENERAL_ALL_FILES ->
+                        container.sessionCoordinator.postMessage("Select ArcDS in All files access, then allow.")
+                    AllFilesSettingsStep.APP_INFO ->
+                        container.sessionCoordinator.postMessage("Open Permissions or All files access for ArcDS.")
+                    AllFilesSettingsStep.PER_APP_ALL_FILES -> Unit
+                }
+                allFilesNoPauseWatchdogJob = lifecycleScope.launch {
+                    delay(450L)
+                    if (pendingAllFilesSettingsStep == currentStep &&
+                        !allFilesLaunchSawPause &&
+                        isActivityResumedInForeground &&
+                        !isFinishing &&
+                        !isDestroyed &&
+                        !container.appStorageManager.hasAllFilesAccess()
+                    ) {
+                        val next = AllFilesAccessFallbackPolicy.nextStepAfterLaunchFailure(
+                            currentStep = currentStep,
+                            sdkInt = Build.VERSION.SDK_INT
+                        )
+                        if (next != null) {
+                            launchAllFilesAccessStep(next)
+                        } else {
+                            pendingAllFilesSettingsStep = null
+                        }
+                    }
+                }
+                return
+            }
+            step = AllFilesAccessFallbackPolicy.nextStepAfterLaunchFailure(
+                currentStep = currentStep,
+                sdkInt = Build.VERSION.SDK_INT
+            )
+        }
+        pendingAllFilesSettingsStep = null
+        allFilesLaunchSawPause = false
+        container.sessionCoordinator.postMessage("Storage access settings unavailable on this device.")
     }
 
     private fun applyOrientationPolicy() {

@@ -588,6 +588,7 @@ data class LibraryScreenCustomizationConfig(
         splitLeftPaneWeight = round2(splitLeftPaneWeight.coerceIn(MIN_SPLIT_PANE_WEIGHT, MAX_SPLIT_PANE_WEIGHT)),
         artMetadataHeightSplit = round2(artMetadataHeightSplit.coerceIn(MIN_ART_METADATA_SPLIT, MAX_ART_METADATA_SPLIT)),
         outerMarginDp = outerMarginDp.coerceIn(MIN_OUTER_MARGIN_DP, MAX_OUTER_MARGIN_DP).roundToInt().toFloat(),
+        consoleSortOrder = ConsoleSortOrder.ALPHABETICAL,
         gridColumns = gridColumns.coerceIn(MIN_GRID_COLUMNS, MAX_GRID_COLUMNS),
         cardScalePercent = cardScalePercent.coerceIn(MIN_CARD_SCALE_PERCENT, MAX_CARD_SCALE_PERCENT),
         tileSpacingDp = tileSpacingDp.coerceIn(MIN_TILE_SPACING_DP, MAX_TILE_SPACING_DP).roundToInt().toFloat(),

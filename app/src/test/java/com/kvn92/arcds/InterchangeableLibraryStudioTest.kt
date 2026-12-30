@@ -46,7 +46,7 @@ class InterchangeableLibraryStudioTest {
             animatedBorderLightSweep = true,
             unfocusedMonochromeFade = true,
             showAlphabetRail = false,
-            consoleSortOrder = ConsoleSortOrder.MOST_GAMES,
+            consoleSortOrder = ConsoleSortOrder.ALPHABETICAL,
             smartFoldersPlacement = SmartFoldersPlacement.BOTTOM,
             carouselConfig = LibraryScreenCustomizationConfig.DefaultConsoleSingleScreen.carouselConfig.copy(
                 orientationMode = CarouselOrientationMode.HORIZONTAL,
@@ -225,6 +225,29 @@ class InterchangeableLibraryStudioTest {
         assertEquals(4, InterchangeableLibraryLayoutMath.moveFocus(0, 10, ControllerCommand.MOVE_DOWN, gridConfig, isSingleScreen = true))
         assertEquals(1, InterchangeableLibraryLayoutMath.moveFocus(0, 10, ControllerCommand.MOVE_RIGHT, gridConfig, isSingleScreen = true))
         assertEquals(9, InterchangeableLibraryLayoutMath.moveFocus(0, 10, ControllerCommand.MOVE_LEFT, gridConfig, isSingleScreen = true))
+        // Effective rendered column override (e.g. narrow/portrait container halving 4 -> 2 cols)
+        assertEquals(
+            2,
+            InterchangeableLibraryLayoutMath.moveFocus(
+                currentIndex = 0,
+                totalCount = 10,
+                command = ControllerCommand.MOVE_DOWN,
+                config = gridConfig,
+                isSingleScreen = true,
+                effectiveColumnsOverride = 2
+            )
+        )
+        assertEquals(
+            0,
+            InterchangeableLibraryLayoutMath.moveFocus(
+                currentIndex = 2,
+                totalCount = 10,
+                command = ControllerCommand.MOVE_UP,
+                config = gridConfig,
+                isSingleScreen = true,
+                effectiveColumnsOverride = 2
+            )
+        )
 
         // Horizontal 3D Carousel responds to Left/Right, ignores Up/Down
         val horizCarousel = LibraryScreenCustomizationConfig.DefaultConsoleSingleScreen.copy(
@@ -236,17 +259,44 @@ class InterchangeableLibraryStudioTest {
         assertEquals(1, InterchangeableLibraryLayoutMath.moveFocus(0, 6, ControllerCommand.MOVE_RIGHT, horizCarousel, isSingleScreen = true))
         assertNull(InterchangeableLibraryLayoutMath.moveFocus(0, 6, ControllerCommand.MOVE_DOWN, horizCarousel, isSingleScreen = true))
 
-        // Deck sorting places smart folders at bottom or hides them cleanly
+        // Legacy non-alphabetical console sort orders normalize cleanly to ALPHABETICAL
+        val legacyReleaseYear = LibraryScreenCustomizationConfig.DefaultConsoleSingleScreen.copy(
+            consoleSortOrder = ConsoleSortOrder.RELEASE_YEAR
+        ).sanitized()
+        assertEquals(ConsoleSortOrder.ALPHABETICAL, legacyReleaseYear.consoleSortOrder)
+
+        // Deck sorting always keeps consoles A-Z alphabetical and places smart folders at bottom or hides them cleanly
         val demoDeck = LibraryStudioDemoData.demoConsoles
         val hiddenSmart = InterchangeableLibraryLayoutMath.sortAndOrderConsoleDeck(
             demoDeck,
             LibraryScreenCustomizationConfig.DefaultConsoleSingleScreen.copy(
                 smartFoldersPlacement = SmartFoldersPlacement.HIDDEN,
-                consoleSortOrder = ConsoleSortOrder.ALPHABETICAL
+                consoleSortOrder = ConsoleSortOrder.RELEASE_YEAR
             )
         )
         assertTrue(hiddenSmart.all { it is LibraryDeckItem.ConsoleDeck })
-        assertTrue(hiddenSmart.first().title <= hiddenSmart.last().title)
+        val consoleNames = hiddenSmart.map { it.title.lowercase() }
+        assertEquals(consoleNames.sorted(), consoleNames)
+
+        // Sequential Grid & Carousel navigation follows exact displayed alphabetical order
+        var focusIdx = 0
+        val visited = mutableListOf(hiddenSmart[focusIdx].title)
+        val gridConsoleCfg = LibraryScreenCustomizationConfig.DefaultConsoleSingleScreen.copy(
+            viewEngine = LibraryViewEngine.GRID,
+            gridColumns = 3,
+            wrapRowEdges = false
+        )
+        repeat(hiddenSmart.lastIndex) {
+            focusIdx = InterchangeableLibraryLayoutMath.moveFocus(
+                currentIndex = focusIdx,
+                totalCount = hiddenSmart.size,
+                command = ControllerCommand.MOVE_RIGHT,
+                config = gridConsoleCfg,
+                isSingleScreen = true
+            )!!
+            visited += hiddenSmart[focusIdx].title
+        }
+        assertEquals(hiddenSmart.map { it.title }, visited)
 
         // QuickFolderViewPreset applies cleanly
         val fullGridApplied = QuickFolderViewPreset.FULL_GRID.applyTo(LibraryScreenCustomizationConfig.DefaultGamesSingleScreen)

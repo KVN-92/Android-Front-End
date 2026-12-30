@@ -304,7 +304,9 @@ class PrimaryLibraryActions(
     val onResetSortFilter: () -> Unit = {},
     val onDismissQuickSortFilter: () -> Unit = {},
     val onSelectQuickViewPreset: (com.kvn92.arcds.data.model.QuickFolderViewPreset) -> Unit = {},
-    val onCustomizeGamesScreen: (String?) -> Unit = {}
+    val onCustomizeGamesScreen: (String?) -> Unit = {},
+    val onConsoleGridColumnsChange: (Int) -> Unit = {},
+    val onGamesGridColumnsChange: (Int) -> Unit = {}
 )
 
 @Immutable
@@ -396,7 +398,9 @@ class PrimaryRommActions(
     val onActivateActionMenuRow: (Int) -> Unit = {},
     val onDismissActionMenu: () -> Unit = {},
     val onSelectQuickViewPreset: (com.kvn92.arcds.data.model.QuickFolderViewPreset) -> Unit = {},
-    val onCustomizeGamesScreen: (String?) -> Unit = {}
+    val onCustomizeGamesScreen: (String?) -> Unit = {},
+    val onConsoleGridColumnsChange: (Int) -> Unit = {},
+    val onGamesGridColumnsChange: (Int) -> Unit = {}
 )
 
 @Immutable
@@ -1015,10 +1019,11 @@ fun PrimaryLauncherSurface(
                     val effectiveShowFloatingPrompts = promptMode.enabled &&
                         settingsUiState.preferences.showFloatingPrompts &&
                         !isTouchOnlyMode
-                    val isFullBleedConsoleCarousel =
+                    val isFullBleedSurface =
                         (hub == LauncherHub.LIBRARY && !libraryUiState.isInDetailView) ||
-                            (hub == LauncherHub.ROMM && rommUiState.isConfigured && !rommUiState.isInDetailView)
-                    val hubContainerModifier = if (isFullBleedConsoleCarousel) {
+                            (hub == LauncherHub.ROMM && rommUiState.isConfigured && !rommUiState.isInDetailView) ||
+                            (hub == LauncherHub.SETTINGS && (settingsUiState.libraryCustomizationHub.isOpen || settingsUiState.unifiedScreenStudio.isOpen))
+                    val hubContainerModifier = if (isFullBleedSurface) {
                         Modifier.fillMaxSize()
                     } else {
                         Modifier
@@ -1074,7 +1079,9 @@ fun PrimaryLauncherSurface(
                             consoleScreenConfig = activeConsoleScreenConfig,
                             gamesScreenConfig = activeLibraryGamesConfig,
                             onSelectQuickViewPreset = libraryActions.onSelectQuickViewPreset,
-                            onCustomizeThisScreen = libraryActions.onCustomizeGamesScreen
+                            onCustomizeThisScreen = libraryActions.onCustomizeGamesScreen,
+                            onConsoleGridColumnsChange = libraryActions.onConsoleGridColumnsChange,
+                            onGamesGridColumnsChange = libraryActions.onGamesGridColumnsChange
                         )
                         LauncherHub.ROMM -> RommScreen(
                             uiState = rommUiState,
@@ -1119,7 +1126,9 @@ fun PrimaryLauncherSurface(
                             consoleScreenConfig = activeConsoleScreenConfig,
                             gamesScreenConfig = activeRommGamesConfig,
                             onSelectQuickViewPreset = rommActions.onSelectQuickViewPreset,
-                            onCustomizeThisScreen = rommActions.onCustomizeGamesScreen
+                            onCustomizeThisScreen = rommActions.onCustomizeGamesScreen,
+                            onConsoleGridColumnsChange = rommActions.onConsoleGridColumnsChange,
+                            onGamesGridColumnsChange = rommActions.onGamesGridColumnsChange
                         )
                         LauncherHub.RETRO_ACHIEVEMENTS -> RetroAchievementsScreen(
                             uiState = raUiState,

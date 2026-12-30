@@ -345,6 +345,10 @@ class RommViewModel(
         com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig.DefaultGamesDualScreen
     @Volatile
     private var latestGamesOverrides: Map<String, com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig> = emptyMap()
+    @Volatile
+    private var reportedConsoleGridColumns: Int? = null
+    @Volatile
+    private var reportedGamesGridColumns: Int? = null
     private var pendingTouchScrollVisibleIndex: Int? = null
     @Volatile
     private var latestAllCloud: List<GameItem> = emptyList()
@@ -369,6 +373,16 @@ class RommViewModel(
                 latestDualScreenCarouselInfiniteLoop = prefs.dualScreenConsoleConfig.carouselConfig.infiniteLoop
                 latestSingleScreenCarouselReverseScroll = prefs.singleScreenConsoleConfig.carouselConfig.reverseScroll
                 latestDualScreenCarouselReverseScroll = prefs.dualScreenConsoleConfig.carouselConfig.reverseScroll
+                if (latestSingleConsoleConfig.gridColumns != prefs.singleScreenConsoleConfig.gridColumns ||
+                    latestDualConsoleConfig.gridColumns != prefs.dualScreenConsoleConfig.gridColumns
+                ) {
+                    reportedConsoleGridColumns = null
+                }
+                if (latestSingleGamesConfig.gridColumns != prefs.singleScreenGamesConfig.gridColumns ||
+                    latestDualGamesConfig.gridColumns != prefs.dualScreenGamesConfig.gridColumns
+                ) {
+                    reportedGamesGridColumns = null
+                }
                 latestSingleConsoleConfig = prefs.singleScreenConsoleConfig
                 latestDualConsoleConfig = prefs.dualScreenConsoleConfig
                 latestSingleGamesConfig = prefs.singleScreenGamesConfig
@@ -450,11 +464,16 @@ class RommViewModel(
             )
         }
 
+        val activeDisplayModeFlow = dualScreenEngine?.state?.map { it.activeMode }
+            ?: kotlinx.coroutines.flow.flowOf(ActiveScreenMode.SINGLE_LANDSCAPE)
+
         val externalSnapshot = combine(
             preferencesDataSource.preferencesFlow,
             appStorageManager.storageState,
-            dbAndQueueFlow
-        ) { prefs, _, dbSnap ->
+            dbAndQueueFlow,
+            activeDisplayModeFlow
+        ) { prefs, _, dbSnap, activeMode ->
+            val isSingleMode = activeMode == ActiveScreenMode.SINGLE_LANDSCAPE
             ExternalRommSnapshot(
                 serverUrl = prefs.rommBaseUrl,
                 username = prefs.rommUsername,
@@ -466,7 +485,8 @@ class RommViewModel(
                 cloudGames = dbSnap.cloudGames,
                 localGames = dbSnap.localGames,
                 queueItems = dbSnap.queueItems,
-                serverPlatforms = dbSnap.serverPlatforms
+                serverPlatforms = dbSnap.serverPlatforms,
+                activeConsoleConfig = prefs.resolveConsoleScreenConfig(isSingleMode)
             )
         }
 
@@ -477,11 +497,15 @@ class RommViewModel(
                         .thenBy { it.displayTitle.lowercase() }
                 )
             val localGames = ext.localGames
-            val (rommConsoles, deckItems) = RommDeckHelper.buildRommConsolesAndDecks(
+            val (rommConsoles, rawDeckItems) = RommDeckHelper.buildRommConsolesAndDecks(
                 cloudGames = allCloud,
                 dbConsoles = ext.dbConsoles,
                 catalog = consoleCatalog,
                 serverPlatforms = ext.serverPlatforms.map { it.consoleInfo }
+            )
+            val deckItems = com.kvn92.arcds.ui.components.InterchangeableLibraryLayoutMath.sortAndOrderConsoleDeck(
+                items = rawDeckItems,
+                config = ext.activeConsoleConfig
             )
             val installedIds = RommDeckHelper.computeLocallyInstalledCloudIds(
                 cloudGames = allCloud,
@@ -611,10 +635,14 @@ class RommViewModel(
                     lastAppliedResetToken = controls.resetFocusToken
                 }
 
-                val safeDeckIndex = if (catalog.deckItems.isNotEmpty()) {
-                    current.deckFocusedIndex.coerceIn(0, catalog.deckItems.lastIndex)
-                } else {
-                    0
+                val prevDeckId = current.deckItems.getOrNull(current.deckFocusedIndex)?.id
+                val safeDeckIndex = when {
+                    catalog.deckItems.isEmpty() -> 0
+                    prevDeckId != null -> {
+                        val preserved = catalog.deckItems.indexOfFirst { it.id == prevDeckId }
+                        if (preserved >= 0) preserved else current.deckFocusedIndex.coerceIn(0, catalog.deckItems.lastIndex)
+                    }
+                    else -> current.deckFocusedIndex.coerceIn(0, catalog.deckItems.lastIndex)
                 }
                 val rawDetailIndex = when {
                     computed.pendingFocusIndex != null -> computed.pendingFocusIndex
@@ -932,7 +960,8 @@ class RommViewModel(
                 totalCount = count,
                 command = command,
                 config = activeGamesCfg,
-                isSingleScreen = isSingleForDetail
+                isSingleScreen = isSingleForDetail,
+                effectiveColumnsOverride = reportedGamesGridColumns
             )
             if (nextTarget != null) {
                 if (count == 0 || nextTarget == idx) haptics.boundaryThud() else updateFocusIndex(nextTarget)
@@ -1034,7 +1063,8 @@ class RommViewModel(
             totalCount = count,
             command = command,
             config = consoleConfig,
-            isSingleScreen = isSingleScreen
+            isSingleScreen = isSingleScreen,
+            effectiveColumnsOverride = reportedConsoleGridColumns
         )
         if (target != null) {
             if (count == 1 || target == idx) {
@@ -1061,6 +1091,14 @@ class RommViewModel(
         val wrapped = com.kvn92.arcds.ui.components.VerticalCarouselMath.wrapIndex(index, count)
         if (_uiState.value.deckFocusedIndex == wrapped) return
         moveToDeckItem(wrapped, count)
+    }
+
+    fun reportConsoleGridColumns(columns: Int) {
+        reportedConsoleGridColumns = columns.takeIf { it > 0 }
+    }
+
+    fun reportGamesGridColumns(columns: Int) {
+        reportedGamesGridColumns = columns.takeIf { it > 0 }
     }
 
     private fun activateDeckItem(index: Int) {
@@ -2055,7 +2093,8 @@ class RommViewModel(
         val cloudGames: List<GameItem>,
         val localGames: List<GameItem>,
         val queueItems: List<DownloadQueueItem>,
-        val serverPlatforms: List<RommPlatformRecord>
+        val serverPlatforms: List<RommPlatformRecord>,
+        val activeConsoleConfig: com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig
     )
 
     private data class RommBaseCatalog(

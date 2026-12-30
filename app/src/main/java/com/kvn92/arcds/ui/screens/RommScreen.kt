@@ -165,6 +165,8 @@ fun RommScreen(
     ),
     onSelectQuickViewPreset: ((QuickFolderViewPreset) -> Unit)? = null,
     onCustomizeThisScreen: ((String?) -> Unit)? = null,
+    onConsoleGridColumnsChange: (Int) -> Unit = {},
+    onGamesGridColumnsChange: (Int) -> Unit = {},
     modifier: Modifier = Modifier,
     showFloatingPrompts: Boolean = true
 ) {
@@ -255,7 +257,8 @@ fun RommScreen(
                         },
                         onDeckItemFocus = onDeckItemFocus,
                         onDeckItemClick = onDeckItemClick,
-                        onSyncClick = onSyncClick
+                        onSyncClick = onSyncClick,
+                        onConsoleGridColumnsChange = onConsoleGridColumnsChange
                     )
                 } else {
                     RommDetailContent(
@@ -284,7 +287,8 @@ fun RommScreen(
                         onSelectAlphabetBucket = onSelectAlphabetBucket,
                         onPrioritizeVisibleCovers = onPrioritizeVisibleCovers,
                         onCheckHighResCached = onCheckHighResCached,
-                        descriptionScrollEvents = descriptionScrollEvents
+                        descriptionScrollEvents = descriptionScrollEvents,
+                        onGamesGridColumnsChange = onGamesGridColumnsChange
                     )
                 }
             }
@@ -354,27 +358,16 @@ private fun RommLandingContent(
     onVisualDeckIndexChange: (Int?) -> Unit,
     onDeckItemFocus: (Int) -> Unit,
     onDeckItemClick: (Int) -> Unit,
-    onSyncClick: () -> Unit
+    onSyncClick: () -> Unit,
+    onConsoleGridColumnsChange: (Int) -> Unit = {}
 ) {
     val context = LocalContext.current
-    val orderedDeck = remember(uiState.deckItems, consoleScreenConfig.consoleSortOrder, consoleScreenConfig.smartFoldersPlacement) {
-        InterchangeableLibraryLayoutMath.sortAndOrderConsoleDeck(uiState.deckItems, consoleScreenConfig)
-    }
-    val focusedDeckId = uiState.deckItems.getOrNull(uiState.deckFocusedIndex)?.id
-    val mappedFocusedIndex = remember(orderedDeck, focusedDeckId, uiState.deckFocusedIndex) {
-        val idx = focusedDeckId?.let { id -> orderedDeck.indexOfFirst { it.id == id } } ?: -1
-        if (idx >= 0) idx else uiState.deckFocusedIndex.coerceIn(0, (orderedDeck.size - 1).coerceAtLeast(0))
-    }
-    val mapToOriginalIndex: (Int) -> Int = { orderedIdx ->
-        val itemId = orderedDeck.getOrNull(orderedIdx)?.id
-        val orig = itemId?.let { id -> uiState.deckItems.indexOfFirst { it.id == id } } ?: -1
-        if (orig >= 0) orig else orderedIdx.coerceIn(0, (uiState.deckItems.size - 1).coerceAtLeast(0))
-    }
-
-    val totalDecks = uiState.deckItems.size
-    val displayIndex = (visualDeckIndex ?: uiState.deckFocusedIndex)
+    val deckItems = uiState.deckItems
+    val totalDecks = deckItems.size
+    val safeFocusedIndex = uiState.deckFocusedIndex.coerceIn(0, (totalDecks - 1).coerceAtLeast(0))
+    val displayIndex = (visualDeckIndex ?: safeFocusedIndex)
         .coerceIn(0, (totalDecks - 1).coerceAtLeast(0))
-    val activeDeckId = uiState.deckItems.getOrNull(displayIndex)?.id
+    val activeDeckId = deckItems.getOrNull(displayIndex)?.id
 
     // Pre-warm Page 1's 20 ultra-lightweight low-res covers after hovering 120ms on a console folder.
     LaunchedEffect(activeDeckId, uiState.previewCoverUrlsByDeckId) {
@@ -402,7 +395,7 @@ private fun RommLandingContent(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        if (orderedDeck.isEmpty()) {
+        if (deckItems.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -444,18 +437,17 @@ private fun RommLandingContent(
             }
         } else {
             InterchangeableConsoleStage(
-                items = orderedDeck,
-                focusedIndex = mappedFocusedIndex,
+                items = deckItems,
+                focusedIndex = safeFocusedIndex,
                 config = consoleScreenConfig,
                 isSingleScreenMode = isSingleScreenMode,
                 reduceMotion = reduceMotion,
                 isCloudRomm = true,
                 showFloatingPrompts = showFloatingPrompts,
-                onDeckItemFocus = { onDeckItemFocus(mapToOriginalIndex(it)) },
-                onDeckItemClick = { onDeckItemClick(mapToOriginalIndex(it)) },
-                onVisualCenterIndexChange = { idx ->
-                    onVisualDeckIndexChange(idx?.let(mapToOriginalIndex))
-                },
+                onDeckItemFocus = onDeckItemFocus,
+                onDeckItemClick = onDeckItemClick,
+                onVisualCenterIndexChange = onVisualDeckIndexChange,
+                onEffectiveGridColumnsChange = onConsoleGridColumnsChange,
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -489,7 +481,8 @@ private fun RommDetailContent(
     onSelectAlphabetBucket: (Char) -> Unit,
     onPrioritizeVisibleCovers: (Collection<String>) -> Unit = {},
     onCheckHighResCached: (String?) -> Boolean = { false },
-    descriptionScrollEvents: SharedFlow<Int>? = null
+    descriptionScrollEvents: SharedFlow<Int>? = null,
+    onGamesGridColumnsChange: (Int) -> Unit = {}
 ) {
     val context = LocalContext.current
     val theme = LocalConsoleTheme.current
@@ -762,6 +755,7 @@ private fun RommDetailContent(
                         onGameLongPress = onDetailItemLongPress,
                         onBackClick = onBackToConsoles,
                         onOpenSortFilter = onOpenQuickSortFilter,
+                        onEffectiveGridColumnsChange = onGamesGridColumnsChange,
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {

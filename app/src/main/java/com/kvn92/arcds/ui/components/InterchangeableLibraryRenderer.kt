@@ -114,6 +114,7 @@ import com.kvn92.arcds.data.model.MetadataHeaderStyle
 import com.kvn92.arcds.data.model.MetadataPaneSide
 import com.kvn92.arcds.data.model.MetadataPlacement
 import com.kvn92.arcds.data.model.MissingArtFallbackStyle
+import com.kvn92.arcds.data.model.ScrollAnchorMode
 import com.kvn92.arcds.data.model.TileArtSource
 import com.kvn92.arcds.data.model.TileTapBehavior
 import com.kvn92.arcds.data.model.TitleDisplayMode
@@ -154,6 +155,7 @@ fun InterchangeableConsoleStage(
     onVisualCenterIndexChange: (Int?) -> Unit = {},
     onSpinFeedback: (() -> Unit)? = null,
     onRecentGameClick: ((GameItem) -> Unit)? = null,
+    onEffectiveGridColumnsChange: (Int) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     if (items.isEmpty()) return
@@ -220,6 +222,11 @@ fun InterchangeableConsoleStage(
         } else {
             val outerPad = cleanConfig.outerMarginDp.dp
             val effectiveCols = InterchangeableLibraryLayoutMath.effectiveGridColumns(cleanConfig, isPortrait)
+            LaunchedEffect(effectiveCols, cleanConfig.viewEngine) {
+                if (cleanConfig.viewEngine == LibraryViewEngine.GRID) {
+                    onEffectiveGridColumnsChange(effectiveCols)
+                }
+            }
             val sweepPhase = rememberFocusSweepPhase(
                 enabled = !reduceMotion && cleanConfig.animatedBorderLightSweep,
                 speed = 1.0f
@@ -243,11 +250,11 @@ fun InterchangeableConsoleStage(
                         when (cleanConfig.viewEngine) {
                             LibraryViewEngine.GRID -> {
                                 val gridState = rememberLazyGridState()
-                                LaunchedEffect(safeIndex) {
-                                    if (safeIndex in items.indices) {
-                                        gridState.animateScrollToItem(safeIndex)
-                                    }
-                                }
+                                KeepStageGridItemVisible(
+                                    state = gridState,
+                                    focusedIndex = safeIndex,
+                                    centerFocused = cleanConfig.scrollAnchorMode == ScrollAnchorMode.ALWAYS_CENTERED
+                                )
                                 LazyVerticalGrid(
                                     columns = GridCells.Fixed(effectiveCols),
                                     state = gridState,
@@ -281,9 +288,11 @@ fun InterchangeableConsoleStage(
 
                             LibraryViewEngine.LIST -> {
                                 val listState = rememberLazyListState()
-                                LaunchedEffect(safeIndex) {
-                                    if (safeIndex in items.indices) listState.animateScrollToItem(safeIndex)
-                                }
+                                KeepStageListItemVisible(
+                                    state = listState,
+                                    focusedIndex = safeIndex,
+                                    centerFocused = cleanConfig.scrollAnchorMode == ScrollAnchorMode.ALWAYS_CENTERED
+                                )
                                 LazyColumn(
                                     state = listState,
                                     contentPadding = PaddingValues(vertical = 4.dp),
@@ -315,9 +324,11 @@ fun InterchangeableConsoleStage(
 
                             LibraryViewEngine.COVER_STRIP -> {
                                 val stripState = rememberLazyListState()
-                                LaunchedEffect(safeIndex) {
-                                    if (safeIndex in items.indices) stripState.animateScrollToItem(safeIndex)
-                                }
+                                KeepStageListItemVisible(
+                                    state = stripState,
+                                    focusedIndex = safeIndex,
+                                    centerFocused = cleanConfig.scrollAnchorMode == ScrollAnchorMode.ALWAYS_CENTERED
+                                )
                                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                     LazyRow(
                                         state = stripState,
@@ -475,6 +486,7 @@ fun InterchangeableGamesStage(
     onGameLongPress: (Int) -> Unit = {},
     onBackClick: (() -> Unit)? = null,
     onOpenSortFilter: (() -> Unit)? = null,
+    onEffectiveGridColumnsChange: (Int) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     if (games.isEmpty()) return
@@ -504,6 +516,11 @@ fun InterchangeableGamesStage(
         val isPortrait = maxHeight > maxWidth && maxWidth < 560.dp
         val outerPad = cleanConfig.outerMarginDp.dp
         val effectiveCols = InterchangeableLibraryLayoutMath.effectiveGridColumns(cleanConfig, isPortrait)
+        LaunchedEffect(effectiveCols, cleanConfig.viewEngine) {
+            if (cleanConfig.viewEngine == LibraryViewEngine.GRID) {
+                onEffectiveGridColumnsChange(effectiveCols)
+            }
+        }
 
         // Dynamic focused-game art backdrop
         if (cleanConfig.showDynamicBackdrop) {
@@ -583,9 +600,11 @@ fun InterchangeableGamesStage(
 
                             LibraryViewEngine.GRID -> {
                                 val gridState = rememberLazyGridState()
-                                LaunchedEffect(safeIndex) {
-                                    if (safeIndex in games.indices) gridState.animateScrollToItem(safeIndex)
-                                }
+                                KeepStageGridItemVisible(
+                                    state = gridState,
+                                    focusedIndex = safeIndex,
+                                    centerFocused = cleanConfig.scrollAnchorMode == ScrollAnchorMode.ALWAYS_CENTERED
+                                )
                                 LazyVerticalGrid(
                                     columns = GridCells.Fixed(effectiveCols),
                                     state = gridState,
@@ -620,9 +639,11 @@ fun InterchangeableGamesStage(
 
                             LibraryViewEngine.LIST -> {
                                 val listState = rememberLazyListState()
-                                LaunchedEffect(safeIndex) {
-                                    if (safeIndex in games.indices) listState.animateScrollToItem(safeIndex)
-                                }
+                                KeepStageListItemVisible(
+                                    state = listState,
+                                    focusedIndex = safeIndex,
+                                    centerFocused = cleanConfig.scrollAnchorMode == ScrollAnchorMode.ALWAYS_CENTERED
+                                )
                                 LazyColumn(
                                     state = listState,
                                     contentPadding = PaddingValues(vertical = 4.dp),
@@ -657,9 +678,11 @@ fun InterchangeableGamesStage(
 
                             LibraryViewEngine.COVER_STRIP -> {
                                 val stripState = rememberLazyListState()
-                                LaunchedEffect(safeIndex) {
-                                    if (safeIndex in games.indices) stripState.animateScrollToItem(safeIndex)
-                                }
+                                KeepStageListItemVisible(
+                                    state = stripState,
+                                    focusedIndex = safeIndex,
+                                    centerFocused = cleanConfig.scrollAnchorMode == ScrollAnchorMode.ALWAYS_CENTERED
+                                )
                                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                     LazyRow(
                                         state = stripState,

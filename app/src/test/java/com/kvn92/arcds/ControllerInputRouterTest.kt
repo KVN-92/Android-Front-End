@@ -309,4 +309,123 @@ class ControllerInputRouterTest {
 
         collectJob.cancel()
     }
+
+    @Test
+    fun hardwareKeyRelease_isAlwaysConsumedEvenWhenDownWasDedupedOrRolled() = runTest {
+        val router = ControllerInputRouter(clockMs = { testScheduler.currentTime })
+        val received = mutableListOf<ControllerCommand>()
+        val collectJob = async(start = CoroutineStart.UNDISPATCHED) {
+            router.events.collect { received.add(it.command) }
+        }
+
+        // Axis emits MOVE_RIGHT first, so synthetic DPAD_RIGHT ACTION_DOWN 10ms later is deduped.
+        router.updateLeftStick(x = 1f, y = 0f, scope = backgroundScope, source = InputSource.HARDWARE_AXIS, isAnalogStick = false)
+        testScheduler.advanceTimeBy(10L)
+        assertTrue(
+            router.handleKeyCommand(
+                command = ControllerCommand.MOVE_RIGHT,
+                isDown = true,
+                isRelease = false,
+                repeatCount = 0,
+                scope = backgroundScope
+            )
+        )
+        // Releasing DPAD_RIGHT must still return true so Android/Compose native focus never steals it.
+        assertTrue(
+            router.handleKeyCommand(
+                command = ControllerCommand.MOVE_RIGHT,
+                isDown = false,
+                isRelease = true,
+                repeatCount = 0,
+                scope = backgroundScope
+            )
+        )
+        // Rolling from MOVE_DOWN to MOVE_LEFT and releasing MOVE_DOWN also returns true.
+        assertTrue(router.handleKeyCommand(ControllerCommand.MOVE_DOWN, isDown = true, isRelease = false, repeatCount = 0, scope = backgroundScope))
+        assertTrue(router.handleKeyCommand(ControllerCommand.MOVE_LEFT, isDown = true, isRelease = false, repeatCount = 0, scope = backgroundScope))
+        assertTrue(router.handleKeyCommand(ControllerCommand.MOVE_DOWN, isDown = false, isRelease = true, repeatCount = 0, scope = backgroundScope))
+        assertTrue(router.handleKeyCommand(ControllerCommand.MOVE_LEFT, isDown = false, isRelease = true, repeatCount = 0, scope = backgroundScope))
+
+        router.cancelAxisRepeat()
+        collectJob.cancel()
+    }
+
+    @Test
+    fun directionalHoldRepeatOwnership_isMutuallyExclusiveBetweenKeyAndAxis() = runTest {
+        val router = ControllerInputRouter(clockMs = { testScheduler.currentTime })
+        val received = mutableListOf<com.kvn92.arcds.core.input.RoutedInputEvent>()
+        val collectJob = async(start = CoroutineStart.UNDISPATCHED) {
+            router.events.collect { received.add(it) }
+        }
+
+        // Hold Hat/Axis RIGHT, then press D-pad KEY DOWN -> axis repeat loop must be canceled immediately.
+        router.updateLeftStick(x = 1f, y = 0f, scope = backgroundScope, source = InputSource.HARDWARE_AXIS, isAnalogStick = false)
+        testScheduler.advanceTimeBy(50L)
+        router.handleKeyCommand(ControllerCommand.MOVE_DOWN, isDown = true, isRelease = false, repeatCount = 0, scope = backgroundScope)
+
+        // Advance past initial hold delay -> only MOVE_DOWN repeats should fire, never MOVE_RIGHT.
+        testScheduler.advanceTimeBy(450L)
+        testScheduler.runCurrent()
+        val repeatsAfterKey = received.filter { it.isRepeat }
+        assertTrue("Expected MOVE_DOWN repeats", repeatsAfterKey.isNotEmpty())
+        assertTrue(
+            "Axis repeat loop leaked MOVE_RIGHT alongside KEY MOVE_DOWN: $repeatsAfterKey",
+            repeatsAfterKey.all { it.command == ControllerCommand.MOVE_DOWN }
+        )
+
+        // Now move Axis LEFT while KEY DOWN was never released -> key hold loop must be canceled.
+        received.clear()
+        router.updateLeftStick(x = -1f, y = 0f, scope = backgroundScope, source = InputSource.HARDWARE_AXIS, isAnalogStick = false)
+        testScheduler.advanceTimeBy(450L)
+        testScheduler.runCurrent()
+        val repeatsAfterAxis = received.filter { it.isRepeat }
+        assertTrue("Expected MOVE_LEFT repeats", repeatsAfterAxis.isNotEmpty())
+        assertTrue(
+            "Key repeat loop leaked MOVE_DOWN alongside AXIS MOVE_LEFT: $repeatsAfterAxis",
+            repeatsAfterAxis.all { it.command == ControllerCommand.MOVE_LEFT }
+        )
+
+        router.cancelAxisRepeat()
+        collectJob.cancel()
+    }
+
+    @Test
+    fun analogStickSnapback_suppressesOppositeOvershootWithinGuardWindowButAllowsDigitalHat() = runTest {
+        val router = ControllerInputRouter(clockMs = { testScheduler.currentTime })
+        val received = mutableListOf<ControllerCommand>()
+        val collectJob = async(start = CoroutineStart.UNDISPATCHED) {
+            router.events.collect { received.add(it.command) }
+        }
+
+        // 1. Strong analog flick RIGHT (>= 0.72), return to center, immediate opposite overshoot LEFT within 110ms -> suppressed
+        router.updateLeftStick(x = 0.95f, y = 0f, scope = backgroundScope, source = InputSource.HARDWARE_AXIS, isAnalogStick = true)
+        testScheduler.advanceTimeBy(40L)
+        router.updateLeftStick(x = 0f, y = 0f, scope = backgroundScope, source = InputSource.HARDWARE_AXIS, isAnalogStick = true)
+        testScheduler.advanceTimeBy(30L)
+        router.updateLeftStick(x = -0.68f, y = 0f, scope = backgroundScope, source = InputSource.HARDWARE_AXIS, isAnalogStick = true)
+        testScheduler.runCurrent()
+        assertEquals(listOf(ControllerCommand.MOVE_RIGHT), received)
+
+        // 2. Deliberate opposite flick AFTER the 110ms snapback guard window fires normally
+        testScheduler.advanceTimeBy(120L)
+        router.updateLeftStick(x = -0.80f, y = 0f, scope = backgroundScope, source = InputSource.HARDWARE_AXIS, isAnalogStick = true)
+        testScheduler.runCurrent()
+        assertEquals(listOf(ControllerCommand.MOVE_RIGHT, ControllerCommand.MOVE_LEFT), received)
+        router.updateLeftStick(x = 0f, y = 0f, scope = backgroundScope, source = InputSource.HARDWARE_AXIS, isAnalogStick = true)
+
+        // 3. Digital Hat quick Right -> Neutral -> Left reversal within 30ms is NEVER suppressed
+        testScheduler.advanceTimeBy(200L)
+        received.clear()
+        router.updateLeftStick(x = 1f, y = 0f, scope = backgroundScope, source = InputSource.HARDWARE_AXIS, isAnalogStick = false)
+        testScheduler.advanceTimeBy(20L)
+        router.updateLeftStick(x = 0f, y = 0f, scope = backgroundScope, source = InputSource.HARDWARE_AXIS, isAnalogStick = false)
+        testScheduler.advanceTimeBy(20L)
+        router.updateLeftStick(x = -1f, y = 0f, scope = backgroundScope, source = InputSource.HARDWARE_AXIS, isAnalogStick = false)
+        testScheduler.runCurrent()
+        assertEquals(listOf(ControllerCommand.MOVE_RIGHT, ControllerCommand.MOVE_LEFT), received)
+
+        router.cancelAxisRepeat()
+        collectJob.cancel()
+    }
 }
+

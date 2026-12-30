@@ -88,6 +88,9 @@ class AppContainer(context: Context) {
     private var storageRefreshJob: Job? = null
     private val didInitialStartupScan = AtomicBoolean(false)
     private val libraryVmInitialized = AtomicBoolean(false)
+    private val stressTestInitialized = AtomicBoolean(false)
+    private val _stressTestActive = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val stressTestActive: kotlinx.coroutines.flow.StateFlow<Boolean> = _stressTestActive
     val deviceCapabilities: DeviceHardwareCapabilities = DeviceOptimizationResolver.probeCapabilities(appContext)
     private val appExceptionHandler = CoroutineExceptionHandler { _, throwable ->
         if (throwable is VirtualMachineError) throw throwable
@@ -108,9 +111,7 @@ class AppContainer(context: Context) {
 
     val consoleCatalog = BuiltInConsoleCatalog()
     val resumeRefreshGate = ResumeRefreshGate()
-    val appStorageManager = AppStorageManager(appContext, consoleCatalog).apply {
-        migrateLegacyStorageIfNeeded()
-    }
+    val appStorageManager = AppStorageManager(appContext, consoleCatalog)
     val developerLogRecorder: DeveloperLogRecorder = DeveloperLogRecorder(
         context = appContext,
         storageManager = appStorageManager,
@@ -506,11 +507,21 @@ class AppContainer(context: Context) {
             onForceGcAndLeakCheck = { runForceGcAndLeakCheck() },
             onSimulateLowMemoryTrim = { simulateLowMemoryTrim() },
             onClearCoilRamCacheAndDumpStats = { clearCoilRamCacheAndDumpStats() },
-            onStartFullAppStressTest = { fullAppStressTestRunner.start() }
+            onStartFullAppStressTest = {
+                _stressTestActive.value = true
+                fullAppStressTestRunner.start()
+            }
         )
     }
 
+    val isStressTestRunning: Boolean
+        get() = stressTestInitialized.get() && fullAppStressTestRunner.isRunning
+
+    val isStressTestScorecardOpen: Boolean
+        get() = stressTestInitialized.get() && fullAppStressTestRunner.isScorecardOpen
+
     val fullAppStressTestRunner: FullAppStressTestRunner by lazy {
+        stressTestInitialized.set(true)
         FullAppStressTestRunner(
             appContext = appContext,
             appScope = appScope,
@@ -546,7 +557,7 @@ class AppContainer(context: Context) {
     }
 
     fun onLauncherPaused() {
-        if (fullAppStressTestRunner.isRunning) {
+        if (isStressTestRunning) {
             fullAppStressTestRunner.abort("Auto-stopped: app moved to background")
         }
         ambientBgmController.setLauncherResumed(false)

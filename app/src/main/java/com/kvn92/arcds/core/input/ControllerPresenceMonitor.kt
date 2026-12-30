@@ -174,17 +174,19 @@ class ControllerPresenceMonitor(
         currentControllerName = initialController
         _state = MutableStateFlow(buildSnapshot())
         state = _state.asStateFlow()
-        startListening()
+        startListening(refreshImmediately = false)
     }
 
-    fun startListening() {
+    fun startListening(refreshImmediately: Boolean = true) {
         if (listenerRegistered) return
         val im = inputManager ?: return
         runCatching {
             im.registerInputDeviceListener(deviceListener, mainHandler)
             listenerRegistered = true
         }
-        refreshConnectedControllers(isHotPlugEvent = false)
+        if (refreshImmediately) {
+            refreshConnectedControllers(isHotPlugEvent = false)
+        }
     }
 
     fun stopListening() {

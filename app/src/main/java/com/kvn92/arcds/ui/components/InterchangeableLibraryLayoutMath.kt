@@ -70,7 +70,8 @@ object InterchangeableLibraryLayoutMath {
         command: ControllerCommand,
         config: LibraryScreenCustomizationConfig,
         isSingleScreen: Boolean,
-        isPortrait: Boolean = false
+        isPortrait: Boolean = false,
+        effectiveColumnsOverride: Int? = null
     ): Int? {
         if (totalCount <= 0) return null
         val cur = currentIndex.coerceIn(0, totalCount - 1)
@@ -127,7 +128,8 @@ object InterchangeableLibraryLayoutMath {
             }
 
             LibraryViewEngine.GRID -> {
-                val cols = effectiveGridColumns(config, isPortrait).coerceAtLeast(1)
+                val cols = (effectiveColumnsOverride?.takeIf { it > 0 } ?: effectiveGridColumns(config, isPortrait))
+                    .coerceAtLeast(1)
                 when (command) {
                     ControllerCommand.MOVE_LEFT, ControllerCommand.RIGHT_STICK_LEFT -> {
                         if (cur > 0) {
@@ -176,15 +178,14 @@ object InterchangeableLibraryLayoutMath {
     }
 
     /**
-     * Sorts and arranges Console Deck items according to [ConsoleSortOrder] and [SmartFoldersPlacement].
-     * Built-in folders (`All`, `Recent`, `Favourites`) and custom collections can be placed at the
-     * Top, Bottom, or Hidden cleanly without losing console sort order.
+     * Arranges Console Deck items cleanly in A–Z alphabetical console order while placing
+     * built-in/custom Smart Folders at the Top, Bottom, or Hidden per [SmartFoldersPlacement].
      */
     fun sortAndOrderConsoleDeck(
         items: List<LibraryDeckItem>,
-        sortOrder: ConsoleSortOrder,
-        smartFoldersPlacement: SmartFoldersPlacement,
-        playTimeByConsoleId: Map<String, Int> = emptyMap()
+        @Suppress("UNUSED_PARAMETER") sortOrder: ConsoleSortOrder = ConsoleSortOrder.ALPHABETICAL,
+        smartFoldersPlacement: SmartFoldersPlacement = SmartFoldersPlacement.TOP,
+        @Suppress("UNUSED_PARAMETER") playTimeByConsoleId: Map<String, Int> = emptyMap()
     ): List<LibraryDeckItem> {
         if (items.isEmpty()) return emptyList()
 
@@ -192,22 +193,10 @@ object InterchangeableLibraryLayoutMath {
         val customFolders = items.filterIsInstance<LibraryDeckItem.CustomCollectionFolder>()
         val consoles = items.filterIsInstance<LibraryDeckItem.ConsoleDeck>()
 
-        val sortedConsoles = when (sortOrder) {
-            ConsoleSortOrder.ALPHABETICAL -> consoles.sortedBy { it.console.name.lowercase() }
-            ConsoleSortOrder.RELEASE_YEAR -> consoles.sortedWith(
-                compareBy<LibraryDeckItem.ConsoleDeck> { it.console.releaseYear }
-                    .thenBy { it.console.name.lowercase() }
-            )
-            ConsoleSortOrder.MOST_GAMES -> consoles.sortedWith(
-                compareByDescending<LibraryDeckItem.ConsoleDeck> { it.gameCount }
-                    .thenBy { it.console.name.lowercase() }
-            )
-            ConsoleSortOrder.MOST_PLAYED -> consoles.sortedWith(
-                compareByDescending<LibraryDeckItem.ConsoleDeck> { playTimeByConsoleId[it.console.id] ?: 0 }
-                    .thenByDescending { it.gameCount }
-                    .thenBy { it.console.name.lowercase() }
-            )
-        }
+        val sortedConsoles = consoles.sortedWith(
+            compareBy<LibraryDeckItem.ConsoleDeck> { it.console.name.lowercase() }
+                .thenBy { it.console.id.lowercase() }
+        )
 
         val smartSection = builtInFolders + customFolders
         return when (smartFoldersPlacement) {
@@ -223,7 +212,7 @@ object InterchangeableLibraryLayoutMath {
         playTimeByConsoleId: Map<String, Int> = emptyMap()
     ): List<LibraryDeckItem> = sortAndOrderConsoleDeck(
         items = items,
-        sortOrder = config.consoleSortOrder,
+        sortOrder = ConsoleSortOrder.ALPHABETICAL,
         smartFoldersPlacement = config.smartFoldersPlacement,
         playTimeByConsoleId = playTimeByConsoleId
     )

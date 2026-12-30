@@ -31,6 +31,9 @@ object AppUpdateInstallPolicy {
         FAILURE
     }
 
+    const val POST_UPDATE_NOTIFICATIONS: Boolean = false
+    const val ALLOW_SHIZUKU_SILENT_SELF_UPDATE: Boolean = false
+
     fun classifyInstallerStatus(status: Int): InstallerOutcome = when (status) {
         PackageInstaller.STATUS_PENDING_USER_ACTION -> InstallerOutcome.PENDING_USER_ACTION
         PackageInstaller.STATUS_SUCCESS -> InstallerOutcome.SUCCESS
@@ -190,6 +193,14 @@ object AppUpdateNotificationHelper {
             NotificationManagerCompat.from(context).cancel(UPDATE_READY_NOTIFICATION_ID)
         }
     }
+
+    fun cancelAllUpdateNotifications(context: Context) {
+        runCatching {
+            val nm = NotificationManagerCompat.from(context)
+            nm.cancel(UPDATE_READY_NOTIFICATION_ID)
+            nm.cancel(UPDATE_COMPLETE_NOTIFICATION_ID)
+        }
+    }
 }
 
 /**
@@ -212,27 +223,19 @@ class AppUpdateInstallReceiver : BroadcastReceiver() {
                     Intent::class.java
                 )
                 if (confirmIntent != null) {
-                    AppUpdateNotificationHelper.postUpdateReadyNotification(
-                        context = context,
-                        versionName = versionName,
-                        installIntent = confirmIntent
-                    )
                     val launched = container?.appUpdater?.launchInstallerConfirmationIntent(confirmIntent) ?: false
                     if (!launched) {
                         runCatching {
                             confirmIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                             context.startActivity(confirmIntent)
                         }.onFailure { err ->
-                            Log.w(TAG, "Direct PackageInstaller confirm launch failed; notification posted.", err)
+                            Log.w(TAG, "Direct PackageInstaller confirm launch failed.", err)
                         }
                     }
                 }
             }
             AppUpdateInstallPolicy.InstallerOutcome.SUCCESS -> {
-                AppUpdateNotificationHelper.postAppUpdatedOpenNotification(
-                    context = context,
-                    versionName = versionName
-                )
+                AppUpdateNotificationHelper.cancelAllUpdateNotifications(context)
                 container?.appUpdater?.onPackageInstallerSuccess(versionName)
             }
             AppUpdateInstallPolicy.InstallerOutcome.USER_ABORTED -> {
@@ -253,9 +256,8 @@ class AppUpdateInstallReceiver : BroadcastReceiver() {
 }
 
 /**
- * Triggered by Android immediately after Console Front-End finishes updating itself
- * (via PackageInstaller dialog, PackageInstaller.Session, or Shizuku silent install).
- * Cleans up staged update APKs and posts an "App Updated — Open App" Android notification.
+ * Triggered by Android immediately after ArcDS finishes updating itself.
+ * Cleans up staged update APKs and clears any stale update notifications without posting extra pop-ups.
  */
 class AppUpdateCompletedReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -264,9 +266,6 @@ class AppUpdateCompletedReceiver : BroadcastReceiver() {
             val cacheUpdatesDir = File(context.cacheDir, "updates")
             cacheUpdatesDir.listFiles()?.forEach { runCatching { it.delete() } }
         }
-        AppUpdateNotificationHelper.postAppUpdatedOpenNotification(
-            context = context,
-            versionName = BuildConfig.VERSION_NAME
-        )
+        AppUpdateNotificationHelper.cancelAllUpdateNotifications(context)
     }
 }

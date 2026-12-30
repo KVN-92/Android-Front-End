@@ -4,8 +4,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kvn92.arcds.core.di.AppContainer
@@ -92,13 +96,41 @@ fun BoundPrimarySurface(
     val systemStatus by container.systemBridge.systemStatus.collectAsStateWithLifecycle()
     val controllerActivityPulse by container.inputRouter.controllerActivityPulse.collectAsStateWithLifecycle()
 
+    // Warm up inactive hub ViewModels on the frame immediately following first draw so the
+    // initial SurfaceSyncGroup commits without constructing all 7 ViewModels synchronously.
+    var secondaryViewModelsReady by remember(container) { mutableStateOf(false) }
+    LaunchedEffect(container) {
+        withFrameNanos {}
+        secondaryViewModelsReady = true
+    }
+
     val libraryState by container.libraryViewModel.uiState.collectAsStateWithLifecycle()
-    val appsState by container.appsViewModel.uiState.collectAsStateWithLifecycle()
-    val rommState by container.rommViewModel.uiState.collectAsStateWithLifecycle()
-    val raState by container.retroAchievementsViewModel.uiState.collectAsStateWithLifecycle()
-    val downloadsState by container.downloadsViewModel.uiState.collectAsStateWithLifecycle()
     val settingsState by container.settingsViewModel.uiState.collectAsStateWithLifecycle()
-    val companionState by container.companionViewModel.uiState.collectAsStateWithLifecycle()
+    val appsState = if (secondaryViewModelsReady || appDrawerState.isOpen) {
+        container.appsViewModel.uiState.collectAsStateWithLifecycle().value
+    } else {
+        com.kvn92.arcds.viewmodel.AppsUiState()
+    }
+    val rommState = if (secondaryViewModelsReady || activeHub == com.kvn92.arcds.data.model.LauncherHub.ROMM) {
+        container.rommViewModel.uiState.collectAsStateWithLifecycle().value
+    } else {
+        com.kvn92.arcds.viewmodel.RommUiState()
+    }
+    val raState = if (secondaryViewModelsReady || activeHub == com.kvn92.arcds.data.model.LauncherHub.RETRO_ACHIEVEMENTS) {
+        container.retroAchievementsViewModel.uiState.collectAsStateWithLifecycle().value
+    } else {
+        com.kvn92.arcds.viewmodel.RetroAchievementsUiState()
+    }
+    val downloadsState = if (secondaryViewModelsReady || activeHub == com.kvn92.arcds.data.model.LauncherHub.DOWNLOADS) {
+        container.downloadsViewModel.uiState.collectAsStateWithLifecycle().value
+    } else {
+        com.kvn92.arcds.viewmodel.DownloadsUiState()
+    }
+    val companionState = if (secondaryViewModelsReady) {
+        container.companionViewModel.uiState.collectAsStateWithLifecycle().value
+    } else {
+        com.kvn92.arcds.viewmodel.CompanionUiState()
+    }
     val controllerPresence by container.controllerPresenceMonitor.state.collectAsStateWithLifecycle()
     val pendingShizukuReturnClose by container.shizukuController.pendingReturnClose.collectAsStateWithLifecycle()
     val shizukuRebootReminder by container.shizukuController.rebootReminder.collectAsStateWithLifecycle()
@@ -107,9 +139,9 @@ fun BoundPrimarySurface(
         PrimaryShellActions(
             onActivatePermission = container.sessionCoordinator::requestPermissionAction,
             onDismissPermissionsChecklist = container.sessionCoordinator::dismissPermissionsChecklist,
-            onSearchQueryChange = container.companionViewModel::updateSearchQuery,
-            onSelectSearchResult = container.companionViewModel::activateSearchResult,
-            onDismissSearchOverlay = container.companionViewModel::closeSearchOverlay,
+            onSearchQueryChange = { q -> container.companionViewModel.updateSearchQuery(q) },
+            onSelectSearchResult = { item -> container.companionViewModel.activateSearchResult(item) },
+            onDismissSearchOverlay = { container.companionViewModel.closeSearchOverlay() },
             onOpenSearch = container.sessionCoordinator::requestOpenSearch,
             onSelectHub = container.sessionCoordinator::selectHub,
             onSelectHubFromLeftPagesMenuTouch = container.sessionCoordinator::selectHubFromLeftPagesMenuTouch,
@@ -240,7 +272,9 @@ fun BoundPrimarySurface(
                     consoleId = consoleId
                 )
                 container.sessionCoordinator.selectHub(com.kvn92.arcds.data.model.LauncherHub.SETTINGS)
-            }
+            },
+            onConsoleGridColumnsChange = container.libraryViewModel::reportConsoleGridColumns,
+            onGamesGridColumnsChange = container.libraryViewModel::reportGamesGridColumns
         )
     }
 
@@ -287,95 +321,97 @@ fun BoundPrimarySurface(
 
     val appsActions = remember(container) {
         PrimaryAppsActions(
-            onItemClick = container.appsViewModel::onAppTapped,
-            onItemLongPress = container.appsViewModel::openAppActionMenuAt,
-            onSelectCategory = container.appsViewModel::selectCategory,
-            onSelectAlphabetBucket = container.appsViewModel::selectAlphabetBucket,
-            onLaunchFromMenu = container.appsViewModel::launchFromMenu,
-            onLaunchOnScreen = container.appsViewModel::launchFromMenuOnScreen,
-            onSetPreferredScreen = container.appsViewModel::setAppPreferredScreen,
-            onSetCustomCategory = container.appsViewModel::setAppCustomCategory,
-            onTogglePinToHome = container.appsViewModel::togglePinnedToHome,
-            onToggleInCollection = container.appsViewModel::toggleAppInCollection,
-            onDismissMenu = container.appsViewModel::dismissAppActionMenu,
-            onDrawerSelectTab = container.appsViewModel::selectAppDrawerTab,
-            onRefresh = container.appsViewModel::refreshFromMenu
+            onItemClick = { container.appsViewModel.onAppTapped(it) },
+            onItemLongPress = { container.appsViewModel.openAppActionMenuAt(it) },
+            onSelectCategory = { cat, user -> container.appsViewModel.selectCategory(cat, user) },
+            onSelectAlphabetBucket = { container.appsViewModel.selectAlphabetBucket(it) },
+            onLaunchFromMenu = { container.appsViewModel.launchFromMenu(it) },
+            onLaunchOnScreen = { app, screen -> container.appsViewModel.launchFromMenuOnScreen(app, screen) },
+            onSetPreferredScreen = { app, screen -> container.appsViewModel.setAppPreferredScreen(app, screen) },
+            onSetCustomCategory = { app, cat -> container.appsViewModel.setAppCustomCategory(app, cat) },
+            onTogglePinToHome = { container.appsViewModel.togglePinnedToHome(it) },
+            onToggleInCollection = { colId, pkg -> container.appsViewModel.toggleAppInCollection(colId, pkg) },
+            onDismissMenu = { container.appsViewModel.dismissAppActionMenu() },
+            onDrawerSelectTab = { container.appsViewModel.selectAppDrawerTab(it) },
+            onRefresh = { container.appsViewModel.refreshFromMenu() }
         )
     }
 
     val rommActions = remember(container) {
         PrimaryRommActions(
-            onSyncClick = container.rommViewModel::syncLibrary,
-            onGameClick = container.rommViewModel::onGameTapped,
-            onDeckItemFocus = container.rommViewModel::onDeckItemFocused,
-            onDeckItemClick = container.rommViewModel::onDeckItemTapped,
-            onBack = container.rommViewModel::closeDetailView,
-            onCycleSort = container.rommViewModel::cycleSort,
-            onCycleFilter = container.rommViewModel::cycleInstallFilter,
-            onSelectSystemFilter = container.rommViewModel::selectSystemFilter,
-            onToggleBatchMode = container.rommViewModel::toggleBatchMode,
-            onToggleSelectAll = container.rommViewModel::toggleSelectAllVisible,
-            onDownloadSelectedBatch = container.rommViewModel::downloadSelectedBatch,
-            onSelectAlphabetBucket = container.rommViewModel::selectAlphabetBucket,
-            onOpenSettings = container.rommViewModel::openSettings,
-            onOpenDownloads = container.rommViewModel::openDownloads,
-            onLoginFocusSlotChange = container.rommViewModel::setRommLoginSlot,
-            onAuthModeChange = container.rommViewModel::setRommLoginAuthMode,
-            onPrioritizeVisibleCovers = container.rommViewModel::prioritizeVisibleCovers,
-            onCheckHighResCached = container.rommViewModel::isHighResCoverCached,
-            onSelectDetailIndex = container.rommViewModel::selectDetailIndex,
-            onActivateDetailIndex = container.rommViewModel::activateDetailIndex,
-            onDetailItemLongPress = container.rommViewModel::onDetailItemLongPress,
-            onTouchScrollVisibleIndexChanged = container.rommViewModel::reportTouchScrollVisibleIndex,
-            onOpenQuickSortFilter = container.rommViewModel::openQuickSortFilterDialog,
-            onSelectSortOption = container.rommViewModel::setSortOption,
-            onSelectInstallFilter = container.rommViewModel::setInstallFilter,
-            onResetSortFilter = container.rommViewModel::resetSortAndFilter,
-            onDismissQuickSortFilter = container.rommViewModel::dismissQuickSortFilterDialog,
-            onActivateActionMenuRow = container.rommViewModel::activateActionMenuRow,
-            onDismissActionMenu = container.rommViewModel::dismissGameActionMenu,
-            onSelectQuickViewPreset = container.rommViewModel::applyQuickFolderViewPreset,
+            onSyncClick = { container.rommViewModel.syncLibrary() },
+            onGameClick = { container.rommViewModel.onGameTapped(it) },
+            onDeckItemFocus = { container.rommViewModel.onDeckItemFocused(it) },
+            onDeckItemClick = { container.rommViewModel.onDeckItemTapped(it) },
+            onBack = { container.rommViewModel.closeDetailView() },
+            onCycleSort = { container.rommViewModel.cycleSort() },
+            onCycleFilter = { container.rommViewModel.cycleInstallFilter() },
+            onSelectSystemFilter = { container.rommViewModel.selectSystemFilter(it) },
+            onToggleBatchMode = { container.rommViewModel.toggleBatchMode() },
+            onToggleSelectAll = { container.rommViewModel.toggleSelectAllVisible() },
+            onDownloadSelectedBatch = { container.rommViewModel.downloadSelectedBatch() },
+            onSelectAlphabetBucket = { container.rommViewModel.selectAlphabetBucket(it) },
+            onOpenSettings = { container.rommViewModel.openSettings() },
+            onOpenDownloads = { container.rommViewModel.openDownloads() },
+            onLoginFocusSlotChange = { container.rommViewModel.setRommLoginSlot(it) },
+            onAuthModeChange = { container.rommViewModel.setRommLoginAuthMode(it) },
+            onPrioritizeVisibleCovers = { container.rommViewModel.prioritizeVisibleCovers(it) },
+            onCheckHighResCached = { container.rommViewModel.isHighResCoverCached(it) },
+            onSelectDetailIndex = { container.rommViewModel.selectDetailIndex(it) },
+            onActivateDetailIndex = { container.rommViewModel.activateDetailIndex(it) },
+            onDetailItemLongPress = { container.rommViewModel.onDetailItemLongPress(it) },
+            onTouchScrollVisibleIndexChanged = { container.rommViewModel.reportTouchScrollVisibleIndex(it) },
+            onOpenQuickSortFilter = { container.rommViewModel.openQuickSortFilterDialog() },
+            onSelectSortOption = { container.rommViewModel.setSortOption(it) },
+            onSelectInstallFilter = { container.rommViewModel.setInstallFilter(it) },
+            onResetSortFilter = { container.rommViewModel.resetSortAndFilter() },
+            onDismissQuickSortFilter = { container.rommViewModel.dismissQuickSortFilterDialog() },
+            onActivateActionMenuRow = { container.rommViewModel.activateActionMenuRow(it) },
+            onDismissActionMenu = { container.rommViewModel.dismissGameActionMenu() },
+            onSelectQuickViewPreset = { container.rommViewModel.applyQuickFolderViewPreset(it) },
             onCustomizeGamesScreen = { consoleId ->
                 container.settingsViewModel.openStudioFromLibraryShortcut(
                     scope = com.kvn92.arcds.data.model.LibraryScreenScope.GAMES_SCREEN,
                     consoleId = consoleId
                 )
                 container.sessionCoordinator.selectHub(com.kvn92.arcds.data.model.LauncherHub.SETTINGS)
-            }
+            },
+            onConsoleGridColumnsChange = { container.rommViewModel.reportConsoleGridColumns(it) },
+            onGamesGridColumnsChange = { container.rommViewModel.reportGamesGridColumns(it) }
         )
     }
 
     val raActions = remember(container) {
         PrimaryRaActions(
-            onRefreshClick = container.retroAchievementsViewModel::refreshProfile,
-            onOpenSettings = container.retroAchievementsViewModel::openSettings,
-            onLoginFocusSlotChange = container.retroAchievementsViewModel::setLoginFocusSlot,
-            onOpenGameChecklist = container.retroAchievementsViewModel::openGameChecklistAt,
-            onOpenRecentUnlock = container.retroAchievementsViewModel::openRecentUnlockAt,
-            onCloseGameChecklist = container.retroAchievementsViewModel::closeGameChecklist,
-            onSelectTab = container.retroAchievementsViewModel::selectTab,
-            onSelectChecklistFilter = container.retroAchievementsViewModel::setChecklistFilter,
-            onRefreshChecklist = container.retroAchievementsViewModel::refreshActiveChecklist,
-            onTogglePinAchievement = container.retroAchievementsViewModel::togglePinAchievement,
-            onPlayLocalGame = container.retroAchievementsViewModel::launchMatchedLocalGame,
-            onOpenGuideForGame = container.retroAchievementsViewModel::openGuideForRaGame
+            onRefreshClick = { container.retroAchievementsViewModel.refreshProfile() },
+            onOpenSettings = { container.retroAchievementsViewModel.openSettings() },
+            onLoginFocusSlotChange = { container.retroAchievementsViewModel.setLoginFocusSlot(it) },
+            onOpenGameChecklist = { container.retroAchievementsViewModel.openGameChecklistAt(it) },
+            onOpenRecentUnlock = { container.retroAchievementsViewModel.openRecentUnlockAt(it) },
+            onCloseGameChecklist = { container.retroAchievementsViewModel.closeGameChecklist() },
+            onSelectTab = { container.retroAchievementsViewModel.selectTab(it) },
+            onSelectChecklistFilter = { container.retroAchievementsViewModel.setChecklistFilter(it) },
+            onRefreshChecklist = { container.retroAchievementsViewModel.refreshActiveChecklist() },
+            onTogglePinAchievement = { gId, aId -> container.retroAchievementsViewModel.togglePinAchievement(gId, aId) },
+            onPlayLocalGame = { container.retroAchievementsViewModel.launchMatchedLocalGame(it) },
+            onOpenGuideForGame = { container.retroAchievementsViewModel.openGuideForRaGame(it) }
         )
     }
 
     val downloadsActions = remember(container) {
         PrimaryDownloadsActions(
-            onSelectCategory = container.downloadsViewModel::selectCategory,
-            onToggleItem = container.downloadsViewModel::togglePauseResumeOrRetry,
-            onCancelItem = container.downloadsViewModel::cancelItem,
-            onPauseAll = container.downloadsViewModel::pauseAll,
-            onResumeAll = container.downloadsViewModel::resumeAll,
-            onClearFinished = container.downloadsViewModel::clearFinished,
-            onOpenRomm = container.downloadsViewModel::openRomm,
-            onTriggerAppUpdate = container.downloadsViewModel::triggerAppUpdate,
-            onOpenWhatsNew = container.downloadsViewModel::openWhatsNew,
-            onStartArtworkScrape = container.downloadsViewModel::startArtworkScrape,
-            onCancelArtworkQueue = container.downloadsViewModel::cancelArtworkQueue,
-            onOpenSettings = container.downloadsViewModel::openSettings
+            onSelectCategory = { cat, user -> container.downloadsViewModel.selectCategory(cat, user) },
+            onToggleItem = { container.downloadsViewModel.togglePauseResumeOrRetry(it) },
+            onCancelItem = { container.downloadsViewModel.cancelItem(it) },
+            onPauseAll = { container.downloadsViewModel.pauseAll() },
+            onResumeAll = { container.downloadsViewModel.resumeAll() },
+            onClearFinished = { container.downloadsViewModel.clearFinished() },
+            onOpenRomm = { container.downloadsViewModel.openRomm() },
+            onTriggerAppUpdate = { container.downloadsViewModel.triggerAppUpdate() },
+            onOpenWhatsNew = { container.downloadsViewModel.openWhatsNew() },
+            onStartArtworkScrape = { container.downloadsViewModel.startArtworkScrape(it) },
+            onCancelArtworkQueue = { container.downloadsViewModel.cancelArtworkQueue() },
+            onOpenSettings = { container.downloadsViewModel.openSettings() }
         )
     }
 
@@ -625,15 +661,18 @@ fun BoundPrimarySurface(
                 dualScreenState = dualScreenDebugState,
                 modifier = Modifier.fillMaxSize()
             )
-            val stressTestState by container.fullAppStressTestRunner.uiState.collectAsStateWithLifecycle()
-            com.kvn92.arcds.ui.components.FullAppStressTestOverlays(
-                state = stressTestState,
-                scorecardScrollEvents = container.fullAppStressTestRunner.scorecardScrollEvents,
-                onDismissScorecard = { container.fullAppStressTestRunner.dismissScorecard() },
-                onExportBundleClick = { container.fullAppStressTestRunner.exportDiagnosticBundleFromScorecard() },
-                onOpenDiagnosticsClick = { container.fullAppStressTestRunner.openDiagnosticsFromScorecard() },
-                modifier = Modifier.fillMaxSize()
-            )
+            val stressTestActive by container.stressTestActive.collectAsStateWithLifecycle()
+            if (stressTestActive) {
+                val stressTestState by container.fullAppStressTestRunner.uiState.collectAsStateWithLifecycle()
+                com.kvn92.arcds.ui.components.FullAppStressTestOverlays(
+                    state = stressTestState,
+                    scorecardScrollEvents = container.fullAppStressTestRunner.scorecardScrollEvents,
+                    onDismissScorecard = { container.fullAppStressTestRunner.dismissScorecard() },
+                    onExportBundleClick = { container.fullAppStressTestRunner.exportDiagnosticBundleFromScorecard() },
+                    onOpenDiagnosticsClick = { container.fullAppStressTestRunner.openDiagnosticsFromScorecard() },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
         }
     }
 }

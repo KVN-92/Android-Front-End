@@ -3628,46 +3628,60 @@ class SettingsViewModel(
         _uiState.update { it.copy(showSteamGridKeyDialog = false) }
     }
 
+    private var updateActionInFlight: Boolean = false
+
     fun handleCheckOrInstallUpdate() {
+        if (updateActionInFlight) return
         val current = _uiState.value.updateState
+        if (current is UpdateFlowState.Downloading ||
+            current is UpdateFlowState.Verifying ||
+            current is UpdateFlowState.Checking
+        ) {
+            return
+        }
+        updateActionInFlight = true
         viewModelScope.launch {
-            when (current) {
-                is UpdateFlowState.UpdateAvailable -> {
-                    appUpdater.downloadUpdateApk(current.info.apkDownloadUrl)
-                        .onSuccess { localPath ->
-                            triggerInstallWithFeedback(localPath, current.info.versionName)
-                        }
-                        .onFailure { err ->
-                            coordinator.postMessage(err.message ?: "Could not download the update APK.")
-                        }
-                }
-                is UpdateFlowState.ReadyToInstall -> {
-                    triggerInstallWithFeedback(current.localApkPath, current.versionName)
-                }
-                is UpdateFlowState.NeedsInstallPermission -> {
-                    if (appUpdater.canRequestPackageInstalls()) {
+            try {
+                when (current) {
+                    is UpdateFlowState.UpdateAvailable -> {
+                        appUpdater.downloadUpdateApk(current.info.apkDownloadUrl)
+                            .onSuccess { localPath ->
+                                triggerInstallWithFeedback(localPath, current.info.versionName)
+                            }
+                            .onFailure { err ->
+                                coordinator.postMessage(err.message ?: "Could not download the update APK.")
+                            }
+                    }
+                    is UpdateFlowState.ReadyToInstall -> {
                         triggerInstallWithFeedback(current.localApkPath, current.versionName)
-                    } else {
-                        _effects.tryEmit(SettingsUiEffect.OpenUnknownSourcesSettings)
-                        coordinator.postMessage("Enable 'Install unknown apps', then tap Install again.")
+                    }
+                    is UpdateFlowState.NeedsInstallPermission -> {
+                        if (appUpdater.canRequestPackageInstalls()) {
+                            triggerInstallWithFeedback(current.localApkPath, current.versionName)
+                        } else {
+                            _effects.tryEmit(SettingsUiEffect.OpenUnknownSourcesSettings)
+                            coordinator.postMessage("Enable 'Install unknown apps', then tap Install again.")
+                        }
+                    }
+                    is UpdateFlowState.Downloading,
+                    is UpdateFlowState.Verifying,
+                    is UpdateFlowState.Checking -> Unit
+                    else -> {
+                        appUpdater.checkForUpdate(BuildConfig.VERSION_CODE)
+                            .onSuccess { release ->
+                                if (release == null) {
+                                    coordinator.postMessage("You're up to date (v${BuildConfig.VERSION_NAME}).")
+                                } else {
+                                    coordinator.postMessage("Update v${release.versionName} ready. Press A again to download.")
+                                }
+                            }
+                            .onFailure { err ->
+                                coordinator.postMessage(err.message ?: "Could not check for updates.")
+                            }
                     }
                 }
-                is UpdateFlowState.Downloading,
-                is UpdateFlowState.Verifying,
-                is UpdateFlowState.Checking -> Unit
-                else -> {
-                    appUpdater.checkForUpdate(BuildConfig.VERSION_CODE)
-                        .onSuccess { release ->
-                            if (release == null) {
-                                coordinator.postMessage("You're up to date (v${BuildConfig.VERSION_NAME}).")
-                            } else {
-                                coordinator.postMessage("Update v${release.versionName} ready. Press A again to download.")
-                            }
-                        }
-                        .onFailure { err ->
-                            coordinator.postMessage(err.message ?: "Could not check for updates.")
-                        }
-                }
+            } finally {
+                updateActionInFlight = false
             }
         }
     }

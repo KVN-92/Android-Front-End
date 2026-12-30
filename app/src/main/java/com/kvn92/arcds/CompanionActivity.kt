@@ -2,6 +2,7 @@ package com.kvn92.arcds
 
 import android.annotation.SuppressLint
 import android.os.Bundle
+import android.view.Choreographer
 import android.view.Display
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -34,14 +35,14 @@ import kotlinx.coroutines.launch
  */
 class CompanionActivity : ComponentActivity() {
     private val container get() = (application as ArcDsApp).container
+    private var hasCommittedFirstFrame: Boolean = false
     @Volatile
     private var activeRefreshRateLockMode: RefreshRateLockMode = RefreshRateLockMode.AUTO_60_PLUS
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        ImmersiveModeController.apply(window, true)
-        applyPreferredRefreshRate(activeRefreshRateLockMode)
+        ImmersiveModeController.prepareEdgeToEdge(window, true)
 
         val currentDisplayId = resolveCurrentDisplayId()
         if (currentDisplayId == Display.DEFAULT_DISPLAY) {
@@ -56,7 +57,9 @@ class CompanionActivity : ComponentActivity() {
                 .distinctUntilChanged()
                 .collect { mode ->
                     activeRefreshRateLockMode = mode
-                    applyPreferredRefreshRate(mode)
+                    if (hasCommittedFirstFrame) {
+                        applyPreferredRefreshRate(mode)
+                    }
                 }
         }
 
@@ -137,7 +140,7 @@ class CompanionActivity : ComponentActivity() {
                 performanceConfig = themePrefs.performanceConfig
             ) {
                 BackHandler(enabled = true) {
-                    if (!container.fullAppStressTestRunner.isRunning) {
+                    if (!container.isStressTestRunning) {
                         container.inputRouter.emitSystemBack()
                     }
                 }
@@ -176,8 +179,20 @@ class CompanionActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        ImmersiveModeController.reapplySystemBarsIfNeeded(window, true)
-        applyPreferredRefreshRate(activeRefreshRateLockMode)
+        if (hasCommittedFirstFrame) {
+            ImmersiveModeController.reapplySystemBarsIfNeeded(window, true)
+            applyPreferredRefreshRate(activeRefreshRateLockMode)
+        } else {
+            Choreographer.getInstance().postFrameCallback {
+                window.decorView.post {
+                    if (!isFinishing && !isDestroyed && !hasCommittedFirstFrame) {
+                        hasCommittedFirstFrame = true
+                        ImmersiveModeController.reapplySystemBarsIfNeeded(window, true)
+                        applyPreferredRefreshRate(activeRefreshRateLockMode)
+                    }
+                }
+            }
+        }
         container.dualScreenEngine.onCompanionActivityResumed(resolveCurrentDisplayId())
         container.sessionCoordinator.recordUserActivity()
         container.appUpdater.setSecondaryActivityStarter { intent, options -> startActivity(intent, options) }
@@ -202,7 +217,7 @@ class CompanionActivity : ComponentActivity() {
             companionHasFocus = hasFocus,
             activeModeName = container.dualScreenEngine.state.value.activeMode.name
         )
-        if (hasFocus) {
+        if (hasFocus && hasCommittedFirstFrame) {
             ImmersiveModeController.reapplySystemBarsIfNeeded(window, true)
             applyPreferredRefreshRate(activeRefreshRateLockMode)
         }
@@ -237,7 +252,7 @@ class CompanionActivity : ComponentActivity() {
     }.getOrDefault(Display.DEFAULT_DISPLAY)
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        if (container.fullAppStressTestRunner.isRunning) {
+        if (container.isStressTestRunning) {
             return true
         }
         val action = ev.actionMasked
@@ -249,8 +264,8 @@ class CompanionActivity : ComponentActivity() {
 
     @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        val stressRunner = container.fullAppStressTestRunner
-        if (stressRunner.isRunning) {
+        if (container.isStressTestRunning) {
+            val stressRunner = container.fullAppStressTestRunner
             if (stressRunner.isAbortKeyCode(event.keyCode)) {
                 when (event.action) {
                     KeyEvent.ACTION_DOWN -> {
@@ -283,7 +298,7 @@ class CompanionActivity : ComponentActivity() {
     }
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
-        if (container.fullAppStressTestRunner.isRunning) {
+        if (container.isStressTestRunning) {
             return true
         }
         if (container.inputRouter.onGenericMotionEvent(event, lifecycleScope)) {

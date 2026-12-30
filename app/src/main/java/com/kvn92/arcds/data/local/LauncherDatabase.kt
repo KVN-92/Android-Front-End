@@ -49,25 +49,33 @@ abstract class LauncherDatabase : RoomDatabase() {
         const val DATABASE_NAME = "arcds.db"
         const val LEGACY_DATABASE_NAME = "console_frontend.db"
         private val migrationLock = Any()
+        @Volatile
+        private var lastCheckedTargetPath: String? = null
 
-        fun migrateLegacyDatabaseIfNeeded(context: Context): Boolean = synchronized(migrationLock) {
+        fun migrateLegacyDatabaseIfNeeded(context: Context): Boolean {
             val appContext = context.applicationContext
             val targetDb = appContext.getDatabasePath(DATABASE_NAME)
-            val legacyDb = appContext.getDatabasePath(LEGACY_DATABASE_NAME)
-            if (targetDb.exists() || !legacyDb.exists()) return@synchronized false
+            val targetPath = targetDb.path
+            if (lastCheckedTargetPath == targetPath) return false
+            return synchronized(migrationLock) {
+                if (lastCheckedTargetPath == targetPath) return@synchronized false
+                val legacyDb = appContext.getDatabasePath(LEGACY_DATABASE_NAME)
+                lastCheckedTargetPath = targetPath
+                if (targetDb.exists() || !legacyDb.exists()) return@synchronized false
 
-            targetDb.parentFile?.mkdirs()
-            val movedMain = moveOrCopyFile(legacyDb, targetDb)
-            if (!movedMain) return@synchronized false
+                targetDb.parentFile?.mkdirs()
+                val movedMain = moveOrCopyFile(legacyDb, targetDb)
+                if (!movedMain) return@synchronized false
 
-            for (suffix in listOf("-wal", "-shm", "-journal")) {
-                val legacySidecar = java.io.File("${legacyDb.path}$suffix")
-                val targetSidecar = java.io.File("${targetDb.path}$suffix")
-                if (legacySidecar.exists() && !targetSidecar.exists()) {
-                    moveOrCopyFile(legacySidecar, targetSidecar)
+                for (suffix in listOf("-wal", "-shm", "-journal")) {
+                    val legacySidecar = java.io.File("${legacyDb.path}$suffix")
+                    val targetSidecar = java.io.File("${targetDb.path}$suffix")
+                    if (legacySidecar.exists() && !targetSidecar.exists()) {
+                        moveOrCopyFile(legacySidecar, targetSidecar)
+                    }
                 }
+                true
             }
-            true
         }
 
         private fun moveOrCopyFile(src: java.io.File, dst: java.io.File): Boolean =

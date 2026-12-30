@@ -20,6 +20,51 @@ import java.net.URI
 import java.net.URLDecoder
 import java.net.URLEncoder
 
+enum class AllFilesSettingsStep {
+    PER_APP_ALL_FILES,
+    GENERAL_ALL_FILES,
+    APP_INFO
+}
+
+/**
+ * Pure-Kotlin fallback policy for Android's All Files Access settings flow.
+ * Detects OEM ROMs that flash and immediately close `ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION`
+ * without throwing an exception, advancing cleanly to the general All Files Access list and App Info.
+ */
+object AllFilesAccessFallbackPolicy {
+    const val INSTANT_BOUNCE_THRESHOLD_MS: Long = 900L
+
+    fun stepsForSdk(sdkInt: Int): List<AllFilesSettingsStep> = if (sdkInt >= 30) {
+        listOf(
+            AllFilesSettingsStep.PER_APP_ALL_FILES,
+            AllFilesSettingsStep.GENERAL_ALL_FILES,
+            AllFilesSettingsStep.APP_INFO
+        )
+    } else {
+        listOf(AllFilesSettingsStep.APP_INFO)
+    }
+
+    fun nextStepAfterReturn(
+        currentStep: AllFilesSettingsStep,
+        sdkInt: Int,
+        elapsedMs: Long,
+        hasAllFilesAccess: Boolean
+    ): AllFilesSettingsStep? {
+        if (hasAllFilesAccess) return null
+        if (elapsedMs < 0L || elapsedMs >= INSTANT_BOUNCE_THRESHOLD_MS) return null
+        return nextStepAfterLaunchFailure(currentStep, sdkInt)
+    }
+
+    fun nextStepAfterLaunchFailure(
+        currentStep: AllFilesSettingsStep,
+        sdkInt: Int
+    ): AllFilesSettingsStep? {
+        val steps = stepsForSdk(sdkInt)
+        val idx = steps.indexOf(currentStep)
+        return if (idx >= 0 && idx + 1 < steps.size) steps[idx + 1] else null
+    }
+}
+
 /**
  * Pure-Kotlin ES-DE folder and media layout constants under `/storage/emulated/0/ArcDS/`.
  * Zero Android imports so JVM unit tests run cleanly.
@@ -769,19 +814,34 @@ class AppStorageManager(
 
     fun defaultLogsDir(): File? = defaultSubdir(AppStorageLayout.SUBDIR_LOGS)
 
-    fun openAllFilesAccessSettings(): Boolean {
-        val packageUri = Uri.parse("package:${context.packageName}")
-        val intents = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            listOf(
-                Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, packageUri),
-                Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
+    fun buildAllFilesAccessIntent(step: AllFilesSettingsStep): Intent {
+        val packageUri = Uri.fromParts("package", context.packageName, null)
+        return when (step) {
+            AllFilesSettingsStep.PER_APP_ALL_FILES -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, packageUri)
+                } else {
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri)
+                }
+            }
+            AllFilesSettingsStep.GENERAL_ALL_FILES -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
+                } else {
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri)
+                }
+            }
+            AllFilesSettingsStep.APP_INFO -> {
                 Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri)
-            )
-        } else {
-            listOf(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri))
+            }
         }
-        for (intent in intents) {
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+
+    fun openAllFilesAccessSettings(): Boolean {
+        for (step in AllFilesAccessFallbackPolicy.stepsForSdk(Build.VERSION.SDK_INT)) {
+            val intent = buildAllFilesAccessIntent(step).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
             val launched = runCatching {
                 context.startActivity(intent)
                 true

@@ -233,21 +233,29 @@ class LauncherPreferencesDataSource(context: Context) {
 
     companion object {
         private val migrationLock = Any()
+        @Volatile
+        private var lastCheckedTargetPath: String? = null
 
-        fun migrateLegacyPreferencesIfNeeded(context: Context): Boolean = synchronized(migrationLock) {
+        fun migrateLegacyPreferencesIfNeeded(context: Context): Boolean {
             val appCtx = context.applicationContext
             val dsDir = File(appCtx.filesDir, "datastore")
-            val legacyFile = File(dsDir, "$LEGACY_PREFS_STORE_NAME.preferences_pb")
             val newFile = File(dsDir, "$ARCDS_PREFS_STORE_NAME.preferences_pb")
-            if (newFile.exists() || !legacyFile.exists()) return@synchronized false
+            val targetPath = newFile.path
+            if (lastCheckedTargetPath == targetPath) return false
+            return synchronized(migrationLock) {
+                if (lastCheckedTargetPath == targetPath) return@synchronized false
+                val legacyFile = File(dsDir, "$LEGACY_PREFS_STORE_NAME.preferences_pb")
+                lastCheckedTargetPath = targetPath
+                if (newFile.exists() || !legacyFile.exists()) return@synchronized false
 
-            dsDir.mkdirs()
-            runCatching {
-                if (legacyFile.renameTo(newFile)) return@runCatching true
-                legacyFile.copyTo(newFile, overwrite = false)
-                legacyFile.delete()
-                true
-            }.getOrDefault(false)
+                dsDir.mkdirs()
+                runCatching {
+                    if (legacyFile.renameTo(newFile)) return@runCatching true
+                    legacyFile.copyTo(newFile, overwrite = false)
+                    legacyFile.delete()
+                    true
+                }.getOrDefault(false)
+            }
         }
     }
 

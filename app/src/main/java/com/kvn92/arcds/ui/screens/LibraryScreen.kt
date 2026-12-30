@@ -172,6 +172,8 @@ fun LibraryScreen(
     ),
     onSelectQuickViewPreset: ((QuickFolderViewPreset) -> Unit)? = null,
     onCustomizeThisScreen: ((String?) -> Unit)? = null,
+    onConsoleGridColumnsChange: (Int) -> Unit = {},
+    onGamesGridColumnsChange: (Int) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var visualDeckIndex by remember { mutableStateOf<Int?>(null) }
@@ -239,7 +241,8 @@ fun LibraryScreen(
                         onDeckItemFocus = onDeckItemFocus,
                         onDeckItemClick = onDeckItemClick,
                         onDeckItemLongPress = onDeckItemLongPress,
-                        onRecentGameClick = onRecentGameClick
+                        onRecentGameClick = onRecentGameClick,
+                        onConsoleGridColumnsChange = onConsoleGridColumnsChange
                     )
                 } else {
                     LibraryDetailContent(
@@ -270,7 +273,8 @@ fun LibraryScreen(
                         onBatchAddToCollection = onBatchAddToCollection,
                         onOpenSupportedFiles = onOpenSupportedFiles,
                         onPrioritizeVisibleCovers = onPrioritizeVisibleCovers,
-                        descriptionScrollEvents = descriptionScrollEvents
+                        descriptionScrollEvents = descriptionScrollEvents,
+                        onGamesGridColumnsChange = onGamesGridColumnsChange
                     )
                 }
             }
@@ -326,27 +330,16 @@ private fun LibraryLandingContent(
     onDeckItemFocus: (Int) -> Unit,
     onDeckItemClick: (Int) -> Unit,
     onDeckItemLongPress: (Int) -> Unit,
-    onRecentGameClick: (GameItem) -> Unit
+    onRecentGameClick: (GameItem) -> Unit,
+    onConsoleGridColumnsChange: (Int) -> Unit = {}
 ) {
     val context = LocalContext.current
-    val orderedDeck = remember(uiState.deckItems, consoleScreenConfig.consoleSortOrder, consoleScreenConfig.smartFoldersPlacement) {
-        InterchangeableLibraryLayoutMath.sortAndOrderConsoleDeck(uiState.deckItems, consoleScreenConfig)
-    }
-    val focusedDeckId = uiState.deckItems.getOrNull(uiState.focusedIndex)?.id
-    val mappedFocusedIndex = remember(orderedDeck, focusedDeckId, uiState.focusedIndex) {
-        val idx = focusedDeckId?.let { id -> orderedDeck.indexOfFirst { it.id == id } } ?: -1
-        if (idx >= 0) idx else uiState.focusedIndex.coerceIn(0, (orderedDeck.size - 1).coerceAtLeast(0))
-    }
-    val mapToOriginalIndex: (Int) -> Int = { orderedIdx ->
-        val itemId = orderedDeck.getOrNull(orderedIdx)?.id
-        val orig = itemId?.let { id -> uiState.deckItems.indexOfFirst { it.id == id } } ?: -1
-        if (orig >= 0) orig else orderedIdx.coerceIn(0, (uiState.deckItems.size - 1).coerceAtLeast(0))
-    }
-
-    val totalDecks = uiState.deckItems.size
-    val displayIndex = (visualDeckIndex ?: uiState.focusedIndex)
+    val deckItems = uiState.deckItems
+    val totalDecks = deckItems.size
+    val safeFocusedIndex = uiState.focusedIndex.coerceIn(0, (totalDecks - 1).coerceAtLeast(0))
+    val displayIndex = (visualDeckIndex ?: safeFocusedIndex)
         .coerceIn(0, (totalDecks - 1).coerceAtLeast(0))
-    val activeDeckId = uiState.deckItems.getOrNull(displayIndex)?.id
+    val activeDeckId = deckItems.getOrNull(displayIndex)?.id
     val recentGamesByConsoleId = remember(uiState.continuePlayingGames) {
         uiState.continuePlayingGames.groupBy { it.consoleId }
     }
@@ -379,7 +372,7 @@ private fun LibraryLandingContent(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        if (orderedDeck.isEmpty()) {
+        if (deckItems.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -396,8 +389,8 @@ private fun LibraryLandingContent(
             }
         } else {
             InterchangeableConsoleStage(
-                items = orderedDeck,
-                focusedIndex = mappedFocusedIndex,
+                items = deckItems,
+                focusedIndex = safeFocusedIndex,
                 config = consoleScreenConfig,
                 isSingleScreenMode = isSingleScreenMode,
                 reduceMotion = reduceMotion,
@@ -405,13 +398,12 @@ private fun LibraryLandingContent(
                 showFloatingPrompts = showFloatingPrompts,
                 recentGamesByConsoleId = recentGamesByConsoleId,
                 continuePlayingGames = uiState.continuePlayingGames,
-                onDeckItemFocus = { onDeckItemFocus(mapToOriginalIndex(it)) },
-                onDeckItemClick = { onDeckItemClick(mapToOriginalIndex(it)) },
-                onDeckItemLongPress = { onDeckItemLongPress(mapToOriginalIndex(it)) },
-                onVisualCenterIndexChange = { idx ->
-                    onVisualDeckIndexChange(idx?.let(mapToOriginalIndex))
-                },
+                onDeckItemFocus = onDeckItemFocus,
+                onDeckItemClick = onDeckItemClick,
+                onDeckItemLongPress = onDeckItemLongPress,
+                onVisualCenterIndexChange = onVisualDeckIndexChange,
                 onRecentGameClick = onRecentGameClick,
+                onEffectiveGridColumnsChange = onConsoleGridColumnsChange,
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -447,7 +439,8 @@ private fun LibraryDetailContent(
     onBatchAddToCollection: (String) -> Unit,
     onOpenSupportedFiles: (String) -> Unit = {},
     onPrioritizeVisibleCovers: (Collection<String>) -> Unit = {},
-    descriptionScrollEvents: SharedFlow<Int>? = null
+    descriptionScrollEvents: SharedFlow<Int>? = null,
+    onGamesGridColumnsChange: (Int) -> Unit = {}
 ) {
     val context = LocalContext.current
     val selectedConsole = uiState.selectedConsole
@@ -703,6 +696,7 @@ private fun LibraryDetailContent(
                         onGameLongPress = onDetailItemLongPress,
                         onBackClick = onBackToConsoles,
                         onOpenSortFilter = onOpenQuickSortFilter,
+                        onEffectiveGridColumnsChange = onGamesGridColumnsChange,
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {

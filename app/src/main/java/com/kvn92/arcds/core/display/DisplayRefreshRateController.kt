@@ -148,6 +148,16 @@ object DisplayRefreshRateController {
 
         runCatching {
             val attrs = window.attributes
+            // Single-mode displays (e.g. fixed 60 Hz panels or emulators) cannot drop to a lower
+            // refresh mode, so mutating preferredDisplayModeId/preferredRefreshRate from system
+            // defaults only triggers a redundant WindowManager SurfaceSyncGroup relayout.
+            if (supported.size <= 1 &&
+                lockMode != RefreshRateLockMode.SYSTEM_DEFAULT &&
+                attrs.preferredDisplayModeId == 0 &&
+                attrs.preferredRefreshRate == 0f
+            ) {
+                return@runCatching
+            }
             val desiredModeId = if (lockMode == RefreshRateLockMode.SYSTEM_DEFAULT) 0 else (result.modeId ?: 0)
             val desiredHz = if (lockMode == RefreshRateLockMode.SYSTEM_DEFAULT) 0f else result.preferredRefreshRateHz
             var changed = false
@@ -161,12 +171,6 @@ object DisplayRefreshRateController {
             }
             if (changed) {
                 window.attributes = attrs
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
-                lockMode != RefreshRateLockMode.SYSTEM_DEFAULT
-            ) {
-                // Keep window frame pacing aligned with requested refresh rate on API 34+
-                window.colorMode = window.colorMode
             }
         }
         return result
