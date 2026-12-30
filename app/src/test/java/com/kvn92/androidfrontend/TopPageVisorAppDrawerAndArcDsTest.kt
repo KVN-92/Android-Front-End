@@ -383,4 +383,34 @@ class TopPageVisorAppDrawerAndArcDsTest {
             0.001f
         )
     }
+
+    @Test
+    fun jewelHaloMedallions_smileArcIsSymmetricAndEachHubHasDistinctOpaqueJewelGradient() {
+        val leftOuter = com.kvn92.androidfrontend.ui.components.computeSmileArcOffsetDp(0, 5, 7.5f)
+        val leftInner = com.kvn92.androidfrontend.ui.components.computeSmileArcOffsetDp(1, 5, 7.5f)
+        val center = com.kvn92.androidfrontend.ui.components.computeSmileArcOffsetDp(2, 5, 7.5f)
+        val rightInner = com.kvn92.androidfrontend.ui.components.computeSmileArcOffsetDp(3, 5, 7.5f)
+        val rightOuter = com.kvn92.androidfrontend.ui.components.computeSmileArcOffsetDp(4, 5, 7.5f)
+
+        assertEquals(0f, leftOuter, 0.001f)
+        assertEquals(0f, rightOuter, 0.001f)
+        assertEquals(leftInner, rightInner, 0.001f)
+        assertTrue(leftInner > leftOuter && center > leftInner)
+        assertEquals(7.5f, center, 0.001f)
+
+        val jewelCores = LauncherHub.entries.map { hub ->
+            val style = com.kvn92.androidfrontend.ui.theme.ConsolePlatformPalette.forHub(hub)
+            val (topLeft, core, bottomRight) =
+                com.kvn92.androidfrontend.ui.components.VerticalCarouselMath.computeJewelCardGradientColors(
+                    primaryAccent = style.primaryAccent,
+                    secondaryAccent = style.secondaryAccent,
+                    saturation = 1f
+                )
+            assertEquals(1f, topLeft.alpha, 0.001f)
+            assertEquals(1f, core.alpha, 0.001f)
+            assertEquals(1f, bottomRight.alpha, 0.001f)
+            core
+        }
+        assertEquals(5, jewelCores.toSet().size)
+    }
 }
