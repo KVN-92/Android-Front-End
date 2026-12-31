@@ -28,20 +28,20 @@ object SettingsSearchEngine {
             hint = "Hide Android Status & Navigation Bars"
         ),
         SettingsRow.CONSOLE_VIEW_MODE to AliasEntry(
-            keywords = listOf("console view", "carousel", "reel carousel", "grid", "list", "console layout"),
-            hint = "Switch Consoles between Carousel, Grid & List"
+            keywords = listOf("console view", "carousel", "cover flow", "coverflow", "reel carousel", "grid", "list", "cylinder", "console layout"),
+            hint = "Switch Consoles between Cover Flow Carousel, Grid & List"
         ),
         SettingsRow.CONSOLE_DENSITY to AliasEntry(
-            keywords = listOf("console density", "grid density", "list density", "xlarge", "large", "medium", "small", "xsmall", "columns", "rows"),
-            hint = "5 Exact-Fit Densities (XLarge to XSmall)"
+            keywords = listOf("console density", "grid density", "list density", "xlarge", "large", "medium", "small", "cylinder", "drum", "columns", "rows"),
+            hint = "Grid (XLarge–Small) & List (XLarge–Medium / Cylinder)"
         ),
         SettingsRow.GAMES_VIEW_MODE to AliasEntry(
-            keywords = listOf("game view", "game library view", "carousel", "grid", "list", "rom view"),
-            hint = "Switch Games between Carousel, Grid & List"
+            keywords = listOf("game view", "game library view", "carousel", "cover flow", "coverflow", "grid", "list", "cylinder", "rom view"),
+            hint = "Switch Games between Cover Flow Carousel, Grid & List"
         ),
         SettingsRow.GAMES_DENSITY to AliasEntry(
-            keywords = listOf("game density", "grid density", "list density", "xlarge", "large", "medium", "small", "xsmall", "columns", "rows"),
-            hint = "5 Exact-Fit Densities (XLarge to XSmall)"
+            keywords = listOf("game density", "grid density", "list density", "xlarge", "large", "medium", "small", "cylinder", "drum", "columns", "rows"),
+            hint = "Grid (XLarge–Small) & List (XLarge–Medium / Cylinder)"
         ),
         SettingsRow.SCREEN_LAUNCH_ROUTING to AliasEntry(
             keywords = listOf("default app screen", "default game screen", "default emulator screen", "top screen", "bottom screen", "dual screen routing"),

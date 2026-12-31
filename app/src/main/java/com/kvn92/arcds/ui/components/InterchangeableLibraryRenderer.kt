@@ -20,6 +20,9 @@ import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -73,6 +76,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -80,6 +84,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
@@ -89,10 +94,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -243,42 +250,80 @@ fun InterchangeableConsoleStage(
                     Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                         when (cleanConfig.viewEngine) {
                             LibraryViewEngine.GRID -> {
-                                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                                BoxWithConstraints(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    val density = LocalDensity.current
                                     val metrics = remember(maxWidth.value, maxHeight.value, cleanConfig.gridDensity, isSingleScreenMode) {
                                         InterchangeableLibraryLayoutMath.computeExactGridMetrics(
                                             viewportWidthDp = maxWidth.value,
                                             viewportHeightDp = maxHeight.value,
                                             density = cleanConfig.gridDensity,
-                                            isSingleScreen = isSingleScreenMode
+                                            isSingleScreen = isSingleScreenMode,
+                                            isGames = false
                                         )
                                     }
                                     LaunchedEffect(metrics.columns) {
                                         onEffectiveGridColumnsChange(metrics.columns)
                                     }
                                     val gridState = rememberLazyGridState()
+                                    var topRow by remember(metrics.columns, metrics.visibleRows) { mutableIntStateOf(0) }
+                                    var programmaticScrolling by remember { mutableStateOf(false) }
+                                    var userTouchScrolled by remember { mutableStateOf(false) }
+                                    LaunchedEffect(gridState.isScrollInProgress) {
+                                        if (gridState.isScrollInProgress && !programmaticScrolling) {
+                                            userTouchScrolled = true
+                                        }
+                                    }
                                     LaunchedEffect(safeIndex, metrics.columns, metrics.visibleRows, items.size, reduceMotion) {
-                                        val targetFirst = InterchangeableLibraryLayoutMath.targetRowAlignedFirstVisibleIndex(
+                                        if (userTouchScrolled) {
+                                            val rowStridePx = with(density) { (metrics.tileHeightDp + metrics.spacingDp).dp.toPx() }
+                                            topRow = InterchangeableLibraryLayoutMath.resolveVisibleTopRowAfterTouchScroll(
+                                                firstVisibleIndex = gridState.firstVisibleItemIndex,
+                                                firstVisibleItemScrollOffsetPx = gridState.firstVisibleItemScrollOffset,
+                                                rowStridePx = rowStridePx,
+                                                columns = metrics.columns,
+                                                totalCount = items.size,
+                                                visibleRows = metrics.visibleRows
+                                            )
+                                            userTouchScrolled = false
+                                        }
+                                        val nextTopRow = InterchangeableLibraryLayoutMath.resolveWindowTopRow(
                                             focusedIndex = safeIndex,
-                                            firstVisibleIndex = gridState.firstVisibleItemIndex,
+                                            currentTopRow = topRow,
                                             columns = metrics.columns,
                                             visibleRows = metrics.visibleRows,
                                             totalCount = items.size
                                         )
-                                        if (targetFirst != null) {
-                                            if (reduceMotion) {
-                                                gridState.scrollToItem(targetFirst, 0)
-                                            } else {
-                                                gridState.animateScrollToItem(targetFirst, 0)
+                                        val targetIndex = (nextTopRow * metrics.columns).coerceIn(0, (items.size - 1).coerceAtLeast(0))
+                                        if (nextTopRow != topRow ||
+                                            gridState.firstVisibleItemIndex != targetIndex ||
+                                            gridState.firstVisibleItemScrollOffset != 0
+                                        ) {
+                                            topRow = nextTopRow
+                                            programmaticScrolling = true
+                                            try {
+                                                if (reduceMotion) {
+                                                    gridState.scrollToItem(targetIndex, 0)
+                                                } else {
+                                                    gridState.animateScrollToItem(targetIndex, 0)
+                                                }
+                                            } finally {
+                                                programmaticScrolling = false
                                             }
                                         }
                                     }
                                     LazyVerticalGrid(
                                         columns = GridCells.Fixed(metrics.columns),
                                         state = gridState,
-                                        contentPadding = PaddingValues(metrics.outerPaddingDp.dp),
+                                        contentPadding = PaddingValues(metrics.popPaddingDp.dp),
                                         horizontalArrangement = Arrangement.spacedBy(metrics.spacingDp.dp),
                                         verticalArrangement = Arrangement.spacedBy(metrics.spacingDp.dp),
-                                        modifier = Modifier.fillMaxSize().testTag("console_grid_view")
+                                        modifier = Modifier
+                                            .size(width = metrics.lockedWidthDp.dp, height = metrics.lockedHeightDp.dp)
+                                            .clipToBounds()
+                                            .testTag("console_grid_view")
                                     ) {
                                         itemsIndexed(items, key = { _, it -> it.id }) { idx, deckItem ->
                                             ConsoleTileCard(
@@ -306,56 +351,106 @@ fun InterchangeableConsoleStage(
                             }
 
                             LibraryViewEngine.LIST -> {
-                                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                                    val metrics = remember(maxHeight.value, cleanConfig.listDisplayDensity) {
-                                        InterchangeableLibraryLayoutMath.computeExactListMetrics(
-                                            viewportHeightDp = maxHeight.value,
-                                            density = cleanConfig.listDisplayDensity
-                                        )
-                                    }
-                                    val listState = rememberLazyListState()
-                                    LaunchedEffect(safeIndex, metrics.visibleRows, items.size, reduceMotion) {
-                                        val targetFirst = InterchangeableLibraryLayoutMath.targetRowAlignedFirstVisibleIndex(
-                                            focusedIndex = safeIndex,
-                                            firstVisibleIndex = listState.firstVisibleItemIndex,
-                                            columns = 1,
-                                            visibleRows = metrics.visibleRows,
-                                            totalCount = items.size
-                                        )
-                                        if (targetFirst != null) {
-                                            if (reduceMotion) {
-                                                listState.scrollToItem(targetFirst, 0)
-                                            } else {
-                                                listState.animateScrollToItem(targetFirst, 0)
+                                if (cleanConfig.listDisplayDensity == LibraryDisplayDensity.CYLINDER) {
+                                    CylinderConsoleStageList(
+                                        items = items,
+                                        focusedIndex = safeIndex,
+                                        isCompactSplit = isSingleScreenMode,
+                                        reduceMotion = reduceMotion,
+                                        onDeckItemFocus = onDeckItemFocus,
+                                        onDeckItemClick = onDeckItemClick,
+                                        onDeckItemLongPress = onDeckItemLongPress,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else {
+                                    BoxWithConstraints(
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        val density = LocalDensity.current
+                                        val metrics = remember(maxHeight.value, cleanConfig.listDisplayDensity) {
+                                            InterchangeableLibraryLayoutMath.computeExactListMetrics(
+                                                viewportHeightDp = maxHeight.value,
+                                                density = cleanConfig.listDisplayDensity
+                                            )
+                                        }
+                                        val listState = rememberLazyListState()
+                                        var topRow by remember(metrics.visibleRows) { mutableIntStateOf(0) }
+                                        var programmaticScrolling by remember { mutableStateOf(false) }
+                                        var userTouchScrolled by remember { mutableStateOf(false) }
+                                        LaunchedEffect(listState.isScrollInProgress) {
+                                            if (listState.isScrollInProgress && !programmaticScrolling) {
+                                                userTouchScrolled = true
                                             }
                                         }
-                                    }
-                                    LazyColumn(
-                                        state = listState,
-                                        contentPadding = PaddingValues(vertical = metrics.outerPaddingDp.dp, horizontal = 4.dp),
-                                        verticalArrangement = Arrangement.spacedBy(metrics.spacingDp.dp),
-                                        modifier = Modifier.fillMaxSize().testTag("console_list_view")
-                                    ) {
-                                        itemsIndexed(items, key = { _, it -> it.id }) { idx, deckItem ->
-                                            ConsoleListRowItem(
-                                                item = deckItem,
-                                                index = idx,
-                                                isFocused = idx == safeIndex,
-                                                config = cleanConfig,
-                                                accentOverride = resolvedAccent,
-                                                sweepPhaseProvider = sweepPhase,
-                                                reduceMotion = reduceMotion,
-                                                exactMetrics = metrics,
-                                                onClick = {
-                                                    if (idx == safeIndex || cleanConfig.tileTapBehavior == TileTapBehavior.INSTANT_LAUNCH) {
-                                                        onDeckItemFocus(idx)
-                                                        onDeckItemClick(idx)
-                                                    } else {
-                                                        onDeckItemFocus(idx)
-                                                    }
-                                                },
-                                                onLongClick = { onDeckItemLongPress(idx) }
+                                        LaunchedEffect(safeIndex, metrics.visibleRows, items.size, reduceMotion) {
+                                            if (userTouchScrolled) {
+                                                val rowStridePx = with(density) { (metrics.rowHeightDp + metrics.spacingDp).dp.toPx() }
+                                                topRow = InterchangeableLibraryLayoutMath.resolveVisibleTopRowAfterTouchScroll(
+                                                    firstVisibleIndex = listState.firstVisibleItemIndex,
+                                                    firstVisibleItemScrollOffsetPx = listState.firstVisibleItemScrollOffset,
+                                                    rowStridePx = rowStridePx,
+                                                    columns = 1,
+                                                    totalCount = items.size,
+                                                    visibleRows = metrics.visibleRows
+                                                )
+                                                userTouchScrolled = false
+                                            }
+                                            val nextTopRow = InterchangeableLibraryLayoutMath.resolveWindowTopRow(
+                                                focusedIndex = safeIndex,
+                                                currentTopRow = topRow,
+                                                columns = 1,
+                                                visibleRows = metrics.visibleRows,
+                                                totalCount = items.size
                                             )
+                                            if (nextTopRow != topRow ||
+                                                listState.firstVisibleItemIndex != nextTopRow ||
+                                                listState.firstVisibleItemScrollOffset != 0
+                                            ) {
+                                                topRow = nextTopRow
+                                                programmaticScrolling = true
+                                                try {
+                                                    if (reduceMotion) {
+                                                        listState.scrollToItem(nextTopRow, 0)
+                                                    } else {
+                                                        listState.animateScrollToItem(nextTopRow, 0)
+                                                    }
+                                                } finally {
+                                                    programmaticScrolling = false
+                                                }
+                                            }
+                                        }
+                                        LazyColumn(
+                                            state = listState,
+                                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                                            verticalArrangement = Arrangement.spacedBy(metrics.spacingDp.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(metrics.lockedHeightDp.dp)
+                                                .clipToBounds()
+                                                .testTag("console_list_view")
+                                        ) {
+                                            itemsIndexed(items, key = { _, it -> it.id }) { idx, deckItem ->
+                                                ConsoleListRowItem(
+                                                    item = deckItem,
+                                                    index = idx,
+                                                    isFocused = idx == safeIndex,
+                                                    config = cleanConfig,
+                                                    accentOverride = resolvedAccent,
+                                                    sweepPhaseProvider = sweepPhase,
+                                                    reduceMotion = reduceMotion,
+                                                    exactMetrics = metrics,
+                                                    onClick = {
+                                                        if (idx == safeIndex || cleanConfig.tileTapBehavior == TileTapBehavior.INSTANT_LAUNCH) {
+                                                            onDeckItemFocus(idx)
+                                                            onDeckItemClick(idx)
+                                                        } else {
+                                                            onDeckItemFocus(idx)
+                                                        }
+                                                    },
+                                                    onLongClick = { onDeckItemLongPress(idx) }
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -619,42 +714,80 @@ fun InterchangeableGamesStage(
                             }
 
                             LibraryViewEngine.GRID -> {
-                                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                                BoxWithConstraints(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    val density = LocalDensity.current
                                     val metrics = remember(maxWidth.value, maxHeight.value, cleanConfig.gridDensity, isSingleScreenMode) {
                                         InterchangeableLibraryLayoutMath.computeExactGridMetrics(
                                             viewportWidthDp = maxWidth.value,
                                             viewportHeightDp = maxHeight.value,
                                             density = cleanConfig.gridDensity,
-                                            isSingleScreen = isSingleScreenMode
+                                            isSingleScreen = isSingleScreenMode,
+                                            isGames = true
                                         )
                                     }
                                     LaunchedEffect(metrics.columns) {
                                         onEffectiveGridColumnsChange(metrics.columns)
                                     }
                                     val gridState = rememberLazyGridState()
+                                    var topRow by remember(metrics.columns, metrics.visibleRows) { mutableIntStateOf(0) }
+                                    var programmaticScrolling by remember { mutableStateOf(false) }
+                                    var userTouchScrolled by remember { mutableStateOf(false) }
+                                    LaunchedEffect(gridState.isScrollInProgress) {
+                                        if (gridState.isScrollInProgress && !programmaticScrolling) {
+                                            userTouchScrolled = true
+                                        }
+                                    }
                                     LaunchedEffect(safeIndex, metrics.columns, metrics.visibleRows, games.size, reduceMotion) {
-                                        val targetFirst = InterchangeableLibraryLayoutMath.targetRowAlignedFirstVisibleIndex(
+                                        if (userTouchScrolled) {
+                                            val rowStridePx = with(density) { (metrics.tileHeightDp + metrics.spacingDp).dp.toPx() }
+                                            topRow = InterchangeableLibraryLayoutMath.resolveVisibleTopRowAfterTouchScroll(
+                                                firstVisibleIndex = gridState.firstVisibleItemIndex,
+                                                firstVisibleItemScrollOffsetPx = gridState.firstVisibleItemScrollOffset,
+                                                rowStridePx = rowStridePx,
+                                                columns = metrics.columns,
+                                                totalCount = games.size,
+                                                visibleRows = metrics.visibleRows
+                                            )
+                                            userTouchScrolled = false
+                                        }
+                                        val nextTopRow = InterchangeableLibraryLayoutMath.resolveWindowTopRow(
                                             focusedIndex = safeIndex,
-                                            firstVisibleIndex = gridState.firstVisibleItemIndex,
+                                            currentTopRow = topRow,
                                             columns = metrics.columns,
                                             visibleRows = metrics.visibleRows,
                                             totalCount = games.size
                                         )
-                                        if (targetFirst != null) {
-                                            if (reduceMotion) {
-                                                gridState.scrollToItem(targetFirst, 0)
-                                            } else {
-                                                gridState.animateScrollToItem(targetFirst, 0)
+                                        val targetIndex = (nextTopRow * metrics.columns).coerceIn(0, (games.size - 1).coerceAtLeast(0))
+                                        if (nextTopRow != topRow ||
+                                            gridState.firstVisibleItemIndex != targetIndex ||
+                                            gridState.firstVisibleItemScrollOffset != 0
+                                        ) {
+                                            topRow = nextTopRow
+                                            programmaticScrolling = true
+                                            try {
+                                                if (reduceMotion) {
+                                                    gridState.scrollToItem(targetIndex, 0)
+                                                } else {
+                                                    gridState.animateScrollToItem(targetIndex, 0)
+                                                }
+                                            } finally {
+                                                programmaticScrolling = false
                                             }
                                         }
                                     }
                                     LazyVerticalGrid(
                                         columns = GridCells.Fixed(metrics.columns),
                                         state = gridState,
-                                        contentPadding = PaddingValues(metrics.outerPaddingDp.dp),
+                                        contentPadding = PaddingValues(metrics.popPaddingDp.dp),
                                         horizontalArrangement = Arrangement.spacedBy(metrics.spacingDp.dp),
                                         verticalArrangement = Arrangement.spacedBy(metrics.spacingDp.dp),
-                                        modifier = Modifier.fillMaxSize().testTag("games_grid_view")
+                                        modifier = Modifier
+                                            .size(width = metrics.lockedWidthDp.dp, height = metrics.lockedHeightDp.dp)
+                                            .clipToBounds()
+                                            .testTag("games_grid_view")
                                     ) {
                                         itemsIndexed(games, key = { _, g -> g.id }) { idx, game ->
                                             GameCoverTileCard(
@@ -684,60 +817,110 @@ fun InterchangeableGamesStage(
                             }
 
                             LibraryViewEngine.LIST -> {
-                                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                                    val metrics = remember(maxHeight.value, cleanConfig.listDisplayDensity) {
-                                        InterchangeableLibraryLayoutMath.computeExactListMetrics(
-                                            viewportHeightDp = maxHeight.value,
-                                            density = cleanConfig.listDisplayDensity
-                                        )
-                                    }
-                                    val listState = rememberLazyListState()
-                                    LaunchedEffect(safeIndex, metrics.visibleRows, games.size, reduceMotion) {
-                                        val targetFirst = InterchangeableLibraryLayoutMath.targetRowAlignedFirstVisibleIndex(
-                                            focusedIndex = safeIndex,
-                                            firstVisibleIndex = listState.firstVisibleItemIndex,
-                                            columns = 1,
-                                            visibleRows = metrics.visibleRows,
-                                            totalCount = games.size
-                                        )
-                                        if (targetFirst != null) {
-                                            if (reduceMotion) {
-                                                listState.scrollToItem(targetFirst, 0)
-                                            } else {
-                                                listState.animateScrollToItem(targetFirst, 0)
+                                if (cleanConfig.listDisplayDensity == LibraryDisplayDensity.CYLINDER) {
+                                    CylinderGamesStageList(
+                                        games = games,
+                                        focusedIndex = safeIndex,
+                                        isCompactSplit = isSingleScreenMode,
+                                        reduceMotion = reduceMotion,
+                                        onGameFocus = onGameFocus,
+                                        onGameClick = onGameClick,
+                                        onGameLongPress = onGameLongPress,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else {
+                                    BoxWithConstraints(
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        val density = LocalDensity.current
+                                        val metrics = remember(maxHeight.value, cleanConfig.listDisplayDensity) {
+                                            InterchangeableLibraryLayoutMath.computeExactListMetrics(
+                                                viewportHeightDp = maxHeight.value,
+                                                density = cleanConfig.listDisplayDensity
+                                            )
+                                        }
+                                        val listState = rememberLazyListState()
+                                        var topRow by remember(metrics.visibleRows) { mutableIntStateOf(0) }
+                                        var programmaticScrolling by remember { mutableStateOf(false) }
+                                        var userTouchScrolled by remember { mutableStateOf(false) }
+                                        LaunchedEffect(listState.isScrollInProgress) {
+                                            if (listState.isScrollInProgress && !programmaticScrolling) {
+                                                userTouchScrolled = true
                                             }
                                         }
-                                    }
-                                    LazyColumn(
-                                        state = listState,
-                                        contentPadding = PaddingValues(vertical = metrics.outerPaddingDp.dp, horizontal = 4.dp),
-                                        verticalArrangement = Arrangement.spacedBy(metrics.spacingDp.dp),
-                                        modifier = Modifier.fillMaxSize().testTag("games_list_view")
-                                    ) {
-                                        itemsIndexed(games, key = { _, g -> g.id }) { idx, game ->
-                                            GameListRowItem(
-                                                game = game,
-                                                index = idx,
-                                                isFocused = idx == safeIndex,
-                                                config = cleanConfig,
-                                                accentOverride = resolvedAccent,
-                                                raProgressLabel = raProgressByGameId[game.id],
-                                                activeEmulatorLabel = if (idx == safeIndex) activeEmulatorLabel else null,
-                                                isCloudRomm = isCloudRomm,
-                                                sweepPhaseProvider = sweepPhase,
-                                                reduceMotion = reduceMotion,
-                                                exactMetrics = metrics,
-                                                stageContext = stageContext,
-                                                onClick = {
-                                                    if (idx == safeIndex || cleanConfig.tileTapBehavior == TileTapBehavior.INSTANT_LAUNCH) {
-                                                        onGameFocus(idx)
-                                                        onGameClick(idx)
-                                                    } else {
-                                                        onGameFocus(idx)
-                                                    }
-                                                },
-                                                onLongClick = { onGameLongPress(idx) }
+                                        LaunchedEffect(safeIndex, metrics.visibleRows, games.size, reduceMotion) {
+                                            if (userTouchScrolled) {
+                                                val rowStridePx = with(density) { (metrics.rowHeightDp + metrics.spacingDp).dp.toPx() }
+                                                topRow = InterchangeableLibraryLayoutMath.resolveVisibleTopRowAfterTouchScroll(
+                                                    firstVisibleIndex = listState.firstVisibleItemIndex,
+                                                    firstVisibleItemScrollOffsetPx = listState.firstVisibleItemScrollOffset,
+                                                    rowStridePx = rowStridePx,
+                                                    columns = 1,
+                                                    totalCount = games.size,
+                                                    visibleRows = metrics.visibleRows
+                                                )
+                                                userTouchScrolled = false
+                                            }
+                                            val nextTopRow = InterchangeableLibraryLayoutMath.resolveWindowTopRow(
+                                                focusedIndex = safeIndex,
+                                                currentTopRow = topRow,
+                                                columns = 1,
+                                                visibleRows = metrics.visibleRows,
+                                                totalCount = games.size
                                             )
+                                            if (nextTopRow != topRow ||
+                                                listState.firstVisibleItemIndex != nextTopRow ||
+                                                listState.firstVisibleItemScrollOffset != 0
+                                            ) {
+                                                topRow = nextTopRow
+                                                programmaticScrolling = true
+                                                try {
+                                                    if (reduceMotion) {
+                                                        listState.scrollToItem(nextTopRow, 0)
+                                                    } else {
+                                                        listState.animateScrollToItem(nextTopRow, 0)
+                                                    }
+                                                } finally {
+                                                    programmaticScrolling = false
+                                                }
+                                            }
+                                        }
+                                        LazyColumn(
+                                            state = listState,
+                                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                                            verticalArrangement = Arrangement.spacedBy(metrics.spacingDp.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(metrics.lockedHeightDp.dp)
+                                                .clipToBounds()
+                                                .testTag("games_list_view")
+                                        ) {
+                                            itemsIndexed(games, key = { _, g -> g.id }) { idx, game ->
+                                                GameListRowItem(
+                                                    game = game,
+                                                    index = idx,
+                                                    isFocused = idx == safeIndex,
+                                                    config = cleanConfig,
+                                                    accentOverride = resolvedAccent,
+                                                    raProgressLabel = raProgressByGameId[game.id],
+                                                    activeEmulatorLabel = if (idx == safeIndex) activeEmulatorLabel else null,
+                                                    isCloudRomm = isCloudRomm,
+                                                    sweepPhaseProvider = sweepPhase,
+                                                    reduceMotion = reduceMotion,
+                                                    exactMetrics = metrics,
+                                                    stageContext = stageContext,
+                                                    onClick = {
+                                                        if (idx == safeIndex || cleanConfig.tileTapBehavior == TileTapBehavior.INSTANT_LAUNCH) {
+                                                            onGameFocus(idx)
+                                                            onGameClick(idx)
+                                                        } else {
+                                                            onGameFocus(idx)
+                                                        }
+                                                    },
+                                                    onLongClick = { onGameLongPress(idx) }
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -1180,14 +1363,18 @@ private fun ConsoleTileCard(
         }
     }
     val tileAccent = if (config.accentColorSource == AccentColorSource.PLATFORM_AUTO) style.primaryAccent else accentOverride
+    val solidConsoleBg = remember(style) { ConsolePlatformPalette.solidCardColorFor(style) }
+    val interactionSource = remember { MutableInteractionSource() }
+    val isHovered by interactionSource.collectIsHoveredAsState()
+    val isPopped = isFocused || isHovered
     val animSpec = remember(config.focusAnimation) { focusSpringFor(config.focusAnimation) }
-    val scale by animateFloatAsState(
-        targetValue = if (exactMetrics == null && isFocused && !reduceMotion) config.focusZoomScale else 1f,
-        animationSpec = animSpec,
-        label = "console_tile_scale"
+    val popScale by animateFloatAsState(
+        targetValue = if (isPopped && !reduceMotion) (exactMetrics?.focusPopScale ?: config.focusZoomScale) else 1f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = 420f),
+        label = "console_tile_pop_scale"
     )
     val tiltDeg by animateFloatAsState(
-        targetValue = if (exactMetrics == null && isFocused && config.subtle3DTiltOnFocus && !reduceMotion) 6f else 0f,
+        targetValue = if (exactMetrics == null && isPopped && config.subtle3DTiltOnFocus && !reduceMotion) 6f else 0f,
         animationSpec = animSpec,
         label = "console_tile_tilt"
     )
@@ -1215,25 +1402,43 @@ private fun ConsoleTileCard(
         LibraryDisplayDensity.LARGE -> 11f
         LibraryDisplayDensity.MEDIUM -> 10f
         LibraryDisplayDensity.SMALL -> 9.5f
-        LibraryDisplayDensity.XSMALL -> 8.5f
+        LibraryDisplayDensity.CYLINDER -> 10f
     }
 
     val colModifier = if (exactMetrics != null) {
         modifier
             .fillMaxWidth()
             .height(exactMetrics.tileHeightDp.dp)
-            .zIndex(if (isFocused) 2f else 0f)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .zIndex(if (isPopped) 10f else 0f)
+            .graphicsLayer {
+                scaleX = popScale
+                scaleY = popScale
+                transformOrigin = TransformOrigin.Center
+            }
+            .hoverable(interactionSource)
+            .combinedClickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
             .testTag("console_tile_${item.id}")
     } else {
         modifier
+            .zIndex(if (isPopped) 10f else 0f)
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                scaleX = popScale
+                scaleY = popScale
                 rotationY = tiltDeg
                 cameraDistance = 14f * density
             }
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .hoverable(interactionSource)
+            .combinedClickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
             .testTag("console_tile_${item.id}")
     }
 
@@ -1246,13 +1451,30 @@ private fun ConsoleTileCard(
             Modifier
                 .fillMaxWidth()
                 .height(exactMetrics.artHeightDp.dp)
-                .clip(shape)
-                .background(tileFinishBrush(config.cardFinish, tileAccent, style.secondaryAccent, LocalConsoleTheme.current))
                 .then(
-                    if (isFocused) {
-                        Modifier
-                            .background(tileAccent.copy(alpha = 0.14f))
-                            .border(2.dp, tileAccent, shape)
+                    if (isPopped) {
+                        Modifier.drawBehind {
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    0f to tileAccent.copy(alpha = 0.42f),
+                                    1f to Color.Transparent
+                                ),
+                                radius = maxOf(size.width, size.height) * 0.78f
+                            )
+                        }
+                    } else Modifier
+                )
+                .shadow(
+                    elevation = if (isPopped) 14.dp else 2.dp,
+                    shape = shape,
+                    ambientColor = tileAccent.copy(alpha = 0.55f),
+                    spotColor = tileAccent.copy(alpha = 0.55f)
+                )
+                .clip(shape)
+                .background(solidConsoleBg)
+                .then(
+                    if (isPopped) {
+                        Modifier.border(2.dp, tileAccent, shape)
                     } else {
                         Modifier.border(1.dp, Color.White.copy(alpha = 0.12f), shape)
                     }
@@ -1262,7 +1484,7 @@ private fun ConsoleTileCard(
                 .fillMaxWidth()
                 .aspectRatio(aspect)
                 .then(
-                    if (isFocused && config.showAmbientTileGlow) {
+                    if (isPopped && config.showAmbientTileGlow) {
                         Modifier.drawBehind {
                             drawCircle(
                                 brush = Brush.radialGradient(
@@ -1275,15 +1497,15 @@ private fun ConsoleTileCard(
                     } else Modifier
                 )
                 .shadow(
-                    elevation = if (isFocused) shadowBaseDp.dp else (shadowBaseDp * 0.35f).dp,
+                    elevation = if (isPopped) shadowBaseDp.dp else (shadowBaseDp * 0.35f).dp,
                     shape = shape,
                     ambientColor = tileAccent.copy(alpha = 0.35f),
                     spotColor = tileAccent.copy(alpha = 0.55f)
                 )
                 .clip(shape)
-                .background(tileFinishBrush(config.cardFinish, tileAccent, style.secondaryAccent, LocalConsoleTheme.current))
+                .background(solidConsoleBg)
                 .focusBorderOverlay(
-                    isFocused = isFocused,
+                    isFocused = isPopped,
                     borderStyle = config.focusBorderStyle,
                     thicknessDp = config.borderThicknessDp,
                     cornerRadiusDp = cornerDp,
@@ -1524,11 +1746,12 @@ private fun ConsoleListRowItem(
     ) {
         if (config.showListThumbnails) {
             val thumbSize = (exactMetrics?.thumbSizeDp ?: (config.listRowDensity.rowHeightDp - 14f)).dp
+            val solidConsoleBg = remember(style) { ConsolePlatformPalette.solidCardColorFor(style) }
             Box(
                 modifier = Modifier
                     .size(thumbSize)
                     .clip(RoundedCornerShape(6.dp))
-                    .background(rowAccent.copy(alpha = 0.16f)),
+                    .background(solidConsoleBg),
                 contentAlignment = Alignment.Center
             ) {
                 when {
@@ -1654,14 +1877,17 @@ private fun GameCoverTileCard(
 ) {
     val style = remember(game.consoleId) { ConsolePlatformPalette.forConsoleId(game.consoleId) }
     val tileAccent = if (config.accentColorSource == AccentColorSource.PLATFORM_AUTO) style.primaryAccent else accentOverride
+    val interactionSource = remember { MutableInteractionSource() }
+    val isHovered by interactionSource.collectIsHoveredAsState()
+    val isPopped = isFocused || isHovered
     val animSpec = remember(config.focusAnimation) { focusSpringFor(config.focusAnimation) }
-    val scale by animateFloatAsState(
-        targetValue = if (exactMetrics == null && isFocused && !reduceMotion) config.focusZoomScale else 1f,
-        animationSpec = animSpec,
-        label = "game_tile_scale"
+    val popScale by animateFloatAsState(
+        targetValue = if (isPopped && !reduceMotion) (exactMetrics?.focusPopScale ?: config.focusZoomScale) else 1f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = 420f),
+        label = "game_tile_pop_scale"
     )
     val tiltDeg by animateFloatAsState(
-        targetValue = if (exactMetrics == null && isFocused && config.subtle3DTiltOnFocus && !reduceMotion) 6f else 0f,
+        targetValue = if (exactMetrics == null && isPopped && config.subtle3DTiltOnFocus && !reduceMotion) 6f else 0f,
         animationSpec = animSpec,
         label = "game_tile_tilt"
     )
@@ -1688,25 +1914,43 @@ private fun GameCoverTileCard(
         LibraryDisplayDensity.LARGE -> 11f
         LibraryDisplayDensity.MEDIUM -> 10f
         LibraryDisplayDensity.SMALL -> 9.5f
-        LibraryDisplayDensity.XSMALL -> 8.5f
+        LibraryDisplayDensity.CYLINDER -> 10f
     }
 
     val colModifier = if (exactMetrics != null) {
         modifier
             .fillMaxWidth()
             .height(exactMetrics.tileHeightDp.dp)
-            .zIndex(if (isFocused) 2f else 0f)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .zIndex(if (isPopped) 10f else 0f)
+            .graphicsLayer {
+                scaleX = popScale
+                scaleY = popScale
+                transformOrigin = TransformOrigin.Center
+            }
+            .hoverable(interactionSource)
+            .combinedClickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
             .testTag("game_tile_${game.id}")
     } else {
         modifier
+            .zIndex(if (isPopped) 10f else 0f)
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                scaleX = popScale
+                scaleY = popScale
                 rotationY = tiltDeg
                 cameraDistance = 14f * density
             }
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .hoverable(interactionSource)
+            .combinedClickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
             .testTag("game_tile_${game.id}")
     }
 
@@ -1717,23 +1961,42 @@ private fun GameCoverTileCard(
     ) {
         val artBoxModifier = if (exactMetrics != null) {
             val borderColor = when {
-                isFocused -> tileAccent
+                isPopped -> tileAccent
                 isBatchSelected -> LauncherColors.StatusGreen
                 else -> Color.White.copy(alpha = 0.12f)
             }
             Modifier
                 .fillMaxWidth()
                 .height(exactMetrics.artHeightDp.dp)
+                .then(
+                    if (isPopped) {
+                        Modifier.drawBehind {
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    0f to tileAccent.copy(alpha = 0.42f),
+                                    1f to Color.Transparent
+                                ),
+                                radius = maxOf(size.width, size.height) * 0.78f
+                            )
+                        }
+                    } else Modifier
+                )
+                .shadow(
+                    elevation = if (isPopped) 14.dp else 2.dp,
+                    shape = shape,
+                    ambientColor = tileAccent.copy(alpha = 0.55f),
+                    spotColor = tileAccent.copy(alpha = 0.55f)
+                )
                 .clip(shape)
                 .background(tileFinishBrush(config.cardFinish, tileAccent, style.secondaryAccent, LocalConsoleTheme.current))
-                .then(if (isFocused) Modifier.background(tileAccent.copy(alpha = 0.10f)) else Modifier)
-                .border(if (isFocused || isBatchSelected) 2.dp else 1.dp, borderColor, shape)
+                .then(if (isPopped) Modifier.background(tileAccent.copy(alpha = 0.10f)) else Modifier)
+                .border(if (isPopped || isBatchSelected) 2.dp else 1.dp, borderColor, shape)
         } else {
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(aspect)
                 .then(
-                    if (isFocused && config.showAmbientTileGlow) {
+                    if (isPopped && config.showAmbientTileGlow) {
                         Modifier.drawBehind {
                             drawCircle(
                                 brush = Brush.radialGradient(
@@ -1746,7 +2009,7 @@ private fun GameCoverTileCard(
                     } else Modifier
                 )
                 .shadow(
-                    elevation = if (isFocused) shadowBaseDp.dp else (shadowBaseDp * 0.3f).dp,
+                    elevation = if (isPopped) shadowBaseDp.dp else (shadowBaseDp * 0.3f).dp,
                     shape = shape,
                     ambientColor = tileAccent.copy(alpha = 0.32f),
                     spotColor = tileAccent.copy(alpha = 0.56f)
@@ -1754,7 +2017,7 @@ private fun GameCoverTileCard(
                 .clip(shape)
                 .background(tileFinishBrush(config.cardFinish, tileAccent, style.secondaryAccent, LocalConsoleTheme.current))
                 .focusBorderOverlay(
-                    isFocused = isFocused,
+                    isFocused = isPopped,
                     borderStyle = config.focusBorderStyle,
                     thicknessDp = config.borderThicknessDp,
                     cornerRadiusDp = cornerDp,

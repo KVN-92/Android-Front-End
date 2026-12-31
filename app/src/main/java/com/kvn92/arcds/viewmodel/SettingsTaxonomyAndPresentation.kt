@@ -590,21 +590,25 @@ object SettingsPresentationBuilder {
                 row = row,
                 title = row.title,
                 subtitle = "Applies to Library & RomM consoles",
-                bottomDescription = "Switch Console Menu between the 11-card 3D Reel Carousel, exact-fit Grid, or flat List. Single-Screen splits 50/50 with art on the right; Dual-Screen uses the full primary display.",
+                bottomDescription = "Switch Console Menu between the 11-card 3D Cover Flow Carousel, adaptive exact-fit Grid, or List (flat densities or 3D Cylinder). Single-Screen splits 50/50 with art on the right; Dual-Screen uses the full primary display.",
                 iconKey = SettingsRowIconKey.VIEW_CAROUSEL,
                 control = SettingsControlKind.Stepper(prefs.consoleViewMode.label)
             )
             SettingsRow.CONSOLE_DENSITY -> {
                 val activeDensity = if (prefs.consoleViewMode == LibraryViewMode.LIST) {
-                    prefs.consoleListDensity
+                    prefs.consoleListDensity.coerceForList()
                 } else {
-                    prefs.consoleGridDensity
+                    prefs.consoleGridDensity.coerceForGrid()
                 }
                 val subtitle = when (prefs.consoleViewMode) {
                     LibraryViewMode.GRID ->
-                        "Grid • ${activeDensity.dualGridColumns}×${activeDensity.dualGridRows} Dual / ${activeDensity.singleGridColumns}×${activeDensity.singleGridRows} Split"
+                        "Grid • Adaptive ${activeDensity.label} (zero cutoff)"
                     LibraryViewMode.LIST ->
-                        "List • ${activeDensity.listVisibleRows} rows per screen"
+                        if (activeDensity == LibraryDisplayDensity.CYLINDER) {
+                            "List • 3D Cylinder drum with spring-bounce focus"
+                        } else {
+                            "List • Adaptive ${activeDensity.label} (zero cutoff)"
+                        }
                     LibraryViewMode.CAROUSEL ->
                         "Used when Console View is Grid or List"
                 }
@@ -612,7 +616,7 @@ object SettingsPresentationBuilder {
                     row = row,
                     title = row.title,
                     subtitle = subtitle,
-                    bottomDescription = "Choose XLarge, Large, Medium, Small, or XSmall exact-fit density for Console Grid or List with zero cutoff. Grid and List remember their own densities independently.",
+                    bottomDescription = "Grid supports XLarge, Large, Medium, or Small adaptive zero-cutoff density with focus pop-out. List supports XLarge, Large, Medium, or Cylinder (3D curved drum). Grid and List remember their choices independently.",
                     iconKey = SettingsRowIconKey.VIEW_DENSITY,
                     control = SettingsControlKind.Stepper(activeDensity.label)
                 )
@@ -621,21 +625,25 @@ object SettingsPresentationBuilder {
                 row = row,
                 title = row.title,
                 subtitle = "Applies to Library & RomM games",
-                bottomDescription = "Switch Game Library between the 11-card 3D Reel Carousel, exact-fit Grid, or flat List. Single-Screen splits 50/50 with box art & info on the left; Dual-Screen uses the full primary display.",
+                bottomDescription = "Switch Game Library between the 11-card 3D Cover Flow Carousel, adaptive exact-fit Grid, or List (flat densities or 3D Cylinder). Single-Screen splits 50/50 with box art & info on the left; Dual-Screen uses the full primary display.",
                 iconKey = SettingsRowIconKey.VIEW_CAROUSEL,
                 control = SettingsControlKind.Stepper(prefs.gamesViewMode.label)
             )
             SettingsRow.GAMES_DENSITY -> {
                 val activeDensity = if (prefs.gamesViewMode == LibraryViewMode.LIST) {
-                    prefs.gamesListDensity
+                    prefs.gamesListDensity.coerceForList()
                 } else {
-                    prefs.gamesGridDensity
+                    prefs.gamesGridDensity.coerceForGrid()
                 }
                 val subtitle = when (prefs.gamesViewMode) {
                     LibraryViewMode.GRID ->
-                        "Grid • ${activeDensity.dualGridColumns}×${activeDensity.dualGridRows} Dual / ${activeDensity.singleGridColumns}×${activeDensity.singleGridRows} Split"
+                        "Grid • Adaptive ${activeDensity.label} (zero cutoff)"
                     LibraryViewMode.LIST ->
-                        "List • ${activeDensity.listVisibleRows} rows per screen"
+                        if (activeDensity == LibraryDisplayDensity.CYLINDER) {
+                            "List • 3D Cylinder drum with spring-bounce focus"
+                        } else {
+                            "List • Adaptive ${activeDensity.label} (zero cutoff)"
+                        }
                     LibraryViewMode.CAROUSEL ->
                         "Used when Game Library View is Grid or List"
                 }
@@ -643,7 +651,7 @@ object SettingsPresentationBuilder {
                     row = row,
                     title = row.title,
                     subtitle = subtitle,
-                    bottomDescription = "Choose XLarge, Large, Medium, Small, or XSmall exact-fit density for Game Grid or List with zero cutoff. Grid and List remember their own densities independently.",
+                    bottomDescription = "Grid supports XLarge, Large, Medium, or Small adaptive zero-cutoff density with focus pop-out. List supports XLarge, Large, Medium, or Cylinder (3D curved drum). Grid and List remember their choices independently.",
                     iconKey = SettingsRowIconKey.VIEW_DENSITY,
                     control = SettingsControlKind.Stepper(activeDensity.label)
                 )

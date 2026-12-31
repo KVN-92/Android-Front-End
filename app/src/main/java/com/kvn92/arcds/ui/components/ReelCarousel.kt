@@ -1,7 +1,6 @@
 package com.kvn92.arcds.ui.components
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.calculateTargetValue
 import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.animation.core.spring
@@ -11,18 +10,16 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Gamepad
@@ -42,13 +39,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -61,6 +61,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -71,19 +72,18 @@ import com.kvn92.arcds.data.model.ConsoleHardwareSilhouette
 import com.kvn92.arcds.data.model.GameItem
 import com.kvn92.arcds.data.model.LibraryDeckItem
 import com.kvn92.arcds.ui.theme.CollectorDisplayFontFamily
-import com.kvn92.arcds.ui.theme.CollectorHudMonoFontFamily
 import com.kvn92.arcds.ui.theme.ConsolePlatformPalette
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
 /**
- * Pure-Kotlin 11-card 3D Reel Carousel geometry faithful to `reelcarousell.framer.website`,
- * adapted to display **5 smaller receding cards on each side** of a **large center focused card**
- * (`-5..+5`, circular wrapping, color-preserving opacity fade, thin border, zero thick 3D slab).
+ * Pure-Kotlin 11-card 3D Cover Flow geometry modeled after `warm-radish-595504.framer.app`,
+ * displaying **5 cards per side** of a vivid center focused hero (`-5..+5`, circular wrap,
+ * steeper `±65°` uniform wing tilt, pinhole perspective foreshortening, gentle side desaturation,
+ * dark depth shade, horizontal glossy floor reflection, and tactile bounce spring).
  * Free of Android/Compose imports for JVM unit testing.
  */
 object ReelCarouselMath {
@@ -92,22 +92,25 @@ object ReelCarouselMath {
     const val VISIBLE_CUTOFF = 5.88f
 
     const val CONSOLE_CARD_ASPECT = 4f / 3f
-    const val GAME_CARD_ASPECT = 3f / 4f
-    const val CARD_CORNER_RADIUS_DP = 10f
+    const val GAME_CARD_ASPECT = 4f / 5f
+    const val CARD_CORNER_RADIUS_DP = 14f
 
-    const val COMPOSE_CAMERA_DISTANCE_FACTOR = 14f
+    const val MAX_TILT_DEG = 65f
+    const val COVER_FLOW_SPRING_DAMPING = 0.68f
+    const val COVER_FLOW_SPRING_STIFFNESS = 380f
 
-    // Cumulative perspective-weighted step factors from slot 0..5.
-    // Slot 1 stands clearly clear of the hero; outer slots tighten smoothly toward the edge.
-    private val CUMULATIVE_FLANK_FRACTIONS = floatArrayOf(
-        0.00f,
-        0.34f,
-        0.58f,
-        0.76f,
-        0.90f,
-        1.00f,
-        1.08f
-    )
+    const val PERSPECTIVE_MULTIPLIER = 3.2f
+    const val Z_STEP_FIRST_RATIO = 0.68f
+    const val Z_STEP_TAIL_RATIO = 0.11f
+
+    const val DESATURATION_MAX = 0.35f
+    const val SHADE_AT_ONE = 0.55f
+    const val SHADE_MAX = 0.88f
+    const val REFLECTION_HEIGHT_FRACTION = 0.42f
+    const val REFLECTION_GAP_DP = 8f
+    const val REFLECTION_TOP_ALPHA = 0.32f
+
+    const val COMPOSE_CAMERA_DISTANCE_FACTOR = 16f
 
     fun visibleSlots(
         visualPosition: Float,
@@ -156,28 +159,21 @@ object ReelCarouselMath {
     }
 
     /**
-     * Large center focused card (`1.00`) dropping sharply to smaller receding flanking cards:
-     * `0 -> 1.00`, `1 -> 0.66`, `2 -> 0.56`, `3 -> 0.48`, `4 -> 0.41`, `5 -> 0.35`, `6 -> 0.30`.
+     * Exact pinhole-camera perspective foreshortening replicating `perspective(P) translateZ(-z)`.
+     * Strictly monotonically decreasing from `1.0` at center through wing 5 and beyond.
      */
     fun scaleFor(offset: Float): Float {
-        val a = abs(offset)
-        return when {
-            a <= 1f -> {
-                val eased = (1f - cos(a * PI.toFloat())) * 0.5f
-                1.00f + (0.66f - 1.00f) * eased
-            }
-            a <= 2f -> lerpSmooth(0.66f, 0.56f, a - 1f)
-            a <= 3f -> lerpSmooth(0.56f, 0.48f, a - 2f)
-            a <= 4f -> lerpSmooth(0.48f, 0.41f, a - 3f)
-            a <= 5f -> lerpSmooth(0.41f, 0.35f, a - 4f)
-            a <= 6f -> lerpSmooth(0.35f, 0.30f, a - 5f)
-            else -> 0.30f
+        val ad = abs(offset)
+        val zDepth = if (ad <= 1f) {
+            ad * Z_STEP_FIRST_RATIO
+        } else {
+            Z_STEP_FIRST_RATIO + (ad - 1f) * Z_STEP_TAIL_RATIO
         }
+        return (PERSPECTIVE_MULTIPLIER / (PERSPECTIVE_MULTIPLIER + zDepth)).coerceIn(0.60f, 1f)
     }
 
     /**
-     * Progressive inward CoverFlow tilt angle (signed):
-     * - Magnitude: `0° -> 32° -> 44° -> 52° -> 58° -> 63° -> 66°` (capped at `66°` so no card flips edge-on).
+     * Cover Flow uniform wing tilt reaching `±65°` at `|offset| >= 1`.
      * - Horizontal (`rotationY`): left cards (`offset < 0`) tilt `+`, right cards (`offset > 0`) tilt `-`.
      * - Vertical (`rotationX`): top cards (`offset < 0`) tilt `-`, bottom cards (`offset > 0`) tilt `+`.
      */
@@ -187,45 +183,53 @@ object ReelCarouselMath {
         reduceMotion: Boolean = false
     ): Float {
         if (reduceMotion) return 0f
-        val a = abs(offset)
-        if (a < 0.0001f) return 0f
-        val mag = when {
-            a <= 1f -> lerpSmooth(0f, 32f, a)
-            a <= 2f -> lerpSmooth(32f, 44f, a - 1f)
-            a <= 3f -> lerpSmooth(44f, 52f, a - 2f)
-            a <= 4f -> lerpSmooth(52f, 58f, a - 3f)
-            a <= 5f -> lerpSmooth(58f, 63f, a - 4f)
-            else -> lerpSmooth(63f, 66f, (a - 5f).coerceIn(0f, 1f))
-        }.coerceIn(0f, 66f)
+        val clamped = offset.coerceIn(-1f, 1f)
+        if (abs(clamped) < 0.0001f) return 0f
         return if (isHorizontal) {
-            if (offset > 0f) -mag else mag
+            -clamped * MAX_TILT_DEG
         } else {
-            if (offset > 0f) mag else -mag
+            clamped * MAX_TILT_DEG
         }
     }
 
     /**
-     * Color-preserving opacity fade matching Reel Carousel over a dark OLED canvas:
-     * `0 -> 1.00`, `1 -> 0.78`, `2 -> 0.58`, `3 -> 0.42`, `4 -> 0.28`, `5 -> 0.18`, fading out by `5.88`.
+     * Progressive black shading overlay matching the Cover Flow depth falloff:
+     * `0.00` at focus -> `0.55` at wing 1 -> up to `0.88` at wing 5.
+     */
+    fun shadeAlphaFor(offset: Float): Float {
+        val ad = abs(offset)
+        return if (ad <= 1f) {
+            SHADE_AT_ONE * ad
+        } else {
+            (SHADE_AT_ONE + 0.0825f * (ad - 1f)).coerceAtMost(SHADE_MAX)
+        }
+    }
+
+    /**
+     * Gentle grayscale desaturation on unfocused cards (`0.00` -> `0.35`) so signature brand hues
+     * stay recognizable while the center card pops in full vivid color.
+     */
+    fun desaturationFor(offset: Float): Float =
+        DESATURATION_MAX * abs(offset).coerceIn(0f, 1f)
+
+    /**
+     * Full opacity across active slots `-5..+5` (outer 10% stage fade handles smooth edge feathering),
+     * tapering to `0f` cleanly between `5.0` and `VISIBLE_CUTOFF`.
      */
     fun alphaFor(offset: Float): Float {
-        val a = abs(offset)
+        val ad = abs(offset)
         return when {
-            a <= 1f -> lerpSmooth(1.00f, 0.78f, a)
-            a <= 2f -> lerpSmooth(0.78f, 0.58f, a - 1f)
-            a <= 3f -> lerpSmooth(0.58f, 0.42f, a - 2f)
-            a <= 4f -> lerpSmooth(0.42f, 0.28f, a - 3f)
-            a <= 5f -> lerpSmooth(0.28f, 0.18f, a - 4f)
-            a < VISIBLE_CUTOFF -> lerpSmooth(0.18f, 0f, (a - 5f) / (VISIBLE_CUTOFF - 5f))
+            ad <= 5f -> 1f
+            ad < VISIBLE_CUTOFF -> lerpSmooth(1f, 0f, (ad - 5f) / (VISIBLE_CUTOFF - 5f))
             else -> 0f
         }.coerceIn(0f, 1f)
     }
 
-    fun zIndexFor(offset: Float): Float = 100f - abs(offset) * 10f
+    fun zIndexFor(offset: Float): Float = 1000f - abs(offset) * 10f
 
     /**
-     * Solves `(heroWidthPx, heroHeightPx)` so the centered hero card feels bold and dominant
-     * while reserving enough primary-axis room for all 5 receding cards on each side without clipping.
+     * Solves `(heroWidthPx, heroHeightPx)` keeping the center card bold while leaving room for
+     * horizontal floor reflections + caption or vertical 50/50 split flanking cards.
      */
     fun solveHeroCardSizePx(
         viewportWidthPx: Float,
@@ -237,23 +241,19 @@ object ReelCarouselMath {
         val safeH = viewportHeightPx.coerceAtLeast(120f)
         val aspect = cardAspect.coerceIn(0.45f, 2.2f)
         return if (isHorizontal) {
-            val heroHFromHeight = safeH * 0.68f
-            val maxHeroWFromWidth = safeW * 0.42f
-            val heroH = minOf(heroHFromHeight, maxHeroWFromWidth / aspect).coerceAtLeast(72f)
-            val heroW = heroH * aspect
+            val heroH = minOf(safeH * 0.54f, (safeW * 0.34f) / aspect).coerceAtLeast(72f)
+            val heroW = (heroH * aspect).coerceAtLeast(72f)
             heroW to heroH
         } else {
-            val heroWFromWidth = safeW * 0.80f
-            val maxHeroHFromHeight = safeH * 0.34f
-            val heroW = minOf(heroWFromWidth, maxHeroHFromHeight * aspect).coerceAtLeast(72f)
-            val heroH = heroW / aspect
+            val heroW = minOf(safeW * 0.68f, (safeH * 0.42f) * aspect).coerceAtLeast(72f)
+            val heroH = (heroW / aspect).coerceAtLeast(72f)
             heroW to heroH
         }
     }
 
     /**
-     * Computes signed center translation along the carousel axis for fractional slot [offset],
-     * placing all 5 flanking cards clearly between the hero edge and the safe viewport margin.
+     * Computes signed center translation along the active carousel axis with a clear breathing gap
+     * between hero and wing 1 and guaranteed containment strictly inside `±0.5 * viewport`.
      */
     fun translationPxFor(
         offset: Float,
@@ -261,25 +261,27 @@ object ReelCarouselMath {
         viewportPrimarySpanPx: Float,
         reduceMotion: Boolean = false
     ): Float {
-        val a = abs(offset)
-        if (a < 0.0001f) return 0f
+        val ad = abs(offset)
+        if (ad < 0.0001f) return 0f
         val safeViewport = viewportPrimarySpanPx.coerceAtLeast(heroPrimarySpanPx + 32f)
-        val outerAngleRad = (if (reduceMotion) 0f else 63f) * (PI.toFloat() / 180f)
-        val outerProjectedHalf = 0.5f * heroPrimarySpanPx * scaleFor(5f) * cos(outerAngleRad).coerceAtLeast(0.42f)
-        val maxFlankReach = (safeViewport * 0.47f - outerProjectedHalf).coerceAtLeast(heroPrimarySpanPx * 0.60f)
-
-        val frac = interpolateFlankFraction(a)
-        val raw = maxFlankReach * frac
+        val cosTilt = cos(MAX_TILT_DEG * (PI.toFloat() / 180f))
+        val wing1Half = if (reduceMotion) {
+            heroPrimarySpanPx * 0.42f
+        } else {
+            heroPrimarySpanPx * scaleFor(1f) * cosTilt * 0.5f
+        }
+        val gap = (heroPrimarySpanPx * 0.08f).coerceIn(10f, 26f)
+        val firstOffset = (heroPrimarySpanPx * 0.5f + wing1Half + gap)
+            .coerceAtMost(safeViewport * 0.30f)
+        val maxOuter = safeViewport * 0.455f
+        val wingStep = ((maxOuter - firstOffset) / 4f)
+            .coerceIn(heroPrimarySpanPx * 0.07f, heroPrimarySpanPx * 0.28f)
+        val raw = if (ad <= 1f) {
+            ad * firstOffset
+        } else {
+            firstOffset + (ad - 1f) * wingStep
+        }
         return if (offset < 0f) -raw else raw
-    }
-
-    private fun interpolateFlankFraction(absOffset: Float): Float {
-        val clamped = absOffset.coerceIn(0f, 6f)
-        val lo = clamped.toInt().coerceIn(0, 5)
-        val hi = (lo + 1).coerceIn(1, 6)
-        val t = clamped - lo.toFloat()
-        return CUMULATIVE_FLANK_FRACTIONS[lo] +
-            (CUMULATIVE_FLANK_FRACTIONS[hi] - CUMULATIVE_FLANK_FRACTIONS[lo]) * t
     }
 
     private fun lerpSmooth(a: Float, b: Float, t: Float): Float {
@@ -299,7 +301,9 @@ data class ReelCardItem(
     val consoleId: String?,
     val silhouette: ConsoleHardwareSilhouette?,
     val fitArtwork: Boolean,
-    val fallbackLabel: String
+    val fallbackLabel: String,
+    val isConsole: Boolean = false,
+    val solidBackgroundColor: Color? = null
 )
 
 private fun LibraryDeckItem.toReelCardItem(isCloudRomm: Boolean): ReelCardItem = when (this) {
@@ -322,7 +326,9 @@ private fun LibraryDeckItem.toReelCardItem(isCloudRomm: Boolean): ReelCardItem =
             consoleId = c.id,
             silhouette = null,
             fitArtwork = true,
-            fallbackLabel = c.shortName.ifBlank { c.id.uppercase() }
+            fallbackLabel = c.shortName.ifBlank { c.id.uppercase() },
+            isConsole = true,
+            solidBackgroundColor = ConsolePlatformPalette.solidCardColorFor(style)
         )
     }
     is LibraryDeckItem.BuiltInFolder -> {
@@ -342,7 +348,9 @@ private fun LibraryDeckItem.toReelCardItem(isCloudRomm: Boolean): ReelCardItem =
             consoleId = null,
             silhouette = kind.silhouette,
             fitArtwork = true,
-            fallbackLabel = kind.badgeText
+            fallbackLabel = kind.badgeText,
+            isConsole = true,
+            solidBackgroundColor = ConsolePlatformPalette.solidCardColorFor(style)
         )
     }
     is LibraryDeckItem.CustomCollectionFolder -> {
@@ -358,7 +366,9 @@ private fun LibraryDeckItem.toReelCardItem(isCloudRomm: Boolean): ReelCardItem =
             consoleId = null,
             silhouette = ConsoleHardwareSilhouette.COLLECTION_BINDER,
             fitArtwork = true,
-            fallbackLabel = "LIST"
+            fallbackLabel = "LIST",
+            isConsole = true,
+            solidBackgroundColor = ConsolePlatformPalette.solidCardColorFor(style)
         )
     }
 }
@@ -383,14 +393,16 @@ private fun GameItem.toReelCardItem(isCloudRomm: Boolean): ReelCardItem {
         consoleId = consoleId,
         silhouette = null,
         fitArtwork = false,
-        fallbackLabel = consoleId.uppercase()
+        fallbackLabel = consoleId.uppercase(),
+        isConsole = false,
+        solidBackgroundColor = Color(0xFF0D1017)
     )
 }
 
 /**
- * Console Menu wrapper for the 11-card 3D Reel Carousel:
- * - Single-Screen mode: exact 50/50 split with Vertical Reel on the LEFT and [ConsoleDetailsCard] on the RIGHT.
- * - Dual-Screen mode: 100% full primary screen Horizontal Reel (metadata lives on Screen 2).
+ * Console Menu wrapper for the 11-card 3D Cover Flow Carousel:
+ * - Single-Screen mode: exact 50/50 split with Vertical Cover Flow on the LEFT and [ConsoleDetailsCard] on the RIGHT.
+ * - Dual-Screen mode: 100% full primary screen Horizontal Cover Flow with glossy floor reflection & title caption.
  */
 @Composable
 fun ReelConsoleCarousel(
@@ -479,7 +491,7 @@ fun ReelConsoleCarousel(
 }
 
 /**
- * Games Library wrapper for the 11-card 3D Reel Carousel (`3:4` portrait box-art cards).
+ * Games Library wrapper for the 11-card 3D Cover Flow Carousel (`4:5` portrait box-art cards).
  * Parent layout handles the 50/50 left metadata split in Single-Screen mode and 100% width in Dual-Screen mode.
  */
 @Composable
@@ -542,7 +554,7 @@ fun Reel3DCarouselStage(
     val currentOnVisualCenter by rememberUpdatedState(onVisualCenterIndexChange)
     val density = LocalDensity.current
 
-    // Sync smooth spring whenever controller/external focusedIndex changes.
+    // Underdamped bounce spring for tactile overshoot when switching Cover Flow cards.
     LaunchedEffect(safeFocused, count, reduceMotion) {
         val target = if (infiniteLoop) {
             positionAnim.value + VerticalCarouselMath.shortestCircularOffset(
@@ -559,8 +571,8 @@ fun Reel3DCarouselStage(
             positionAnim.animateTo(
                 targetValue = target,
                 animationSpec = spring(
-                    dampingRatio = 0.88f,
-                    stiffness = 280f
+                    dampingRatio = ReelCarouselMath.COVER_FLOW_SPRING_DAMPING,
+                    stiffness = ReelCarouselMath.COVER_FLOW_SPRING_STIFFNESS
                 )
             )
         }
@@ -585,7 +597,7 @@ fun Reel3DCarouselStage(
         }
     }
 
-    BoxWithConstraints(
+    Box(
         modifier = modifier
             .fillMaxSize()
             .pointerInput(isHorizontal, count, infiniteLoop, reduceMotion) {
@@ -633,210 +645,252 @@ fun Reel3DCarouselStage(
                                 positionAnim.animateTo(
                                     targetValue = targetFloat,
                                     animationSpec = spring(
-                                        dampingRatio = 0.88f,
-                                        stiffness = Spring.StiffnessMediumLow
+                                        dampingRatio = ReelCarouselMath.COVER_FLOW_SPRING_DAMPING,
+                                        stiffness = ReelCarouselMath.COVER_FLOW_SPRING_STIFFNESS
                                     )
                                 )
                             }
                         }
                     }
                 }
-            },
-        contentAlignment = Alignment.Center
+            }
     ) {
-        val widthPx = with(density) { maxWidth.toPx() }
-        val heightPx = with(density) { maxHeight.toPx() }
-        val (heroWidthPx, heroHeightPx) = ReelCarouselMath.solveHeroCardSizePx(
-            viewportWidthPx = widthPx,
-            viewportHeightPx = heightPx,
-            cardAspect = cardAspect,
-            isHorizontal = isHorizontal
-        )
-        val heroWidthDp = with(density) { heroWidthPx.toDp() }
-        val heroHeightDp = with(density) { heroHeightPx.toDp() }
-        val heroPrimaryPx = if (isHorizontal) heroWidthPx else heroHeightPx
-        val viewportPrimaryPx = if (isHorizontal) widthPx else heightPx
-        val cornerShape = RoundedCornerShape(ReelCarouselMath.CARD_CORNER_RADIUS_DP.dp)
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    val edgeMask = if (isHorizontal) {
+                        Brush.horizontalGradient(
+                            0.00f to Color.Transparent,
+                            0.10f to Color.Black,
+                            0.90f to Color.Black,
+                            1.00f to Color.Transparent
+                        )
+                    } else {
+                        Brush.verticalGradient(
+                            0.00f to Color.Transparent,
+                            0.10f to Color.Black,
+                            0.90f to Color.Black,
+                            1.00f to Color.Transparent
+                        )
+                    }
+                    drawRect(brush = edgeMask, blendMode = BlendMode.DstIn)
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            val widthPx = with(density) { maxWidth.toPx() }
+            val heightPx = with(density) { maxHeight.toPx() }
+            val (heroWidthPx, heroHeightPx) = ReelCarouselMath.solveHeroCardSizePx(
+                viewportWidthPx = widthPx,
+                viewportHeightPx = heightPx,
+                cardAspect = cardAspect,
+                isHorizontal = isHorizontal
+            )
+            val heroWidthDp = with(density) { heroWidthPx.toDp() }
+            val heroHeightDp = with(density) { heroHeightPx.toDp() }
+            val reflectionHeightDp = with(density) { (heroHeightPx * ReelCarouselMath.REFLECTION_HEIGHT_FRACTION).toDp() }
+            val heroPrimaryPx = if (isHorizontal) heroWidthPx else heroHeightPx
+            val viewportPrimaryPx = if (isHorizontal) widthPx else heightPx
+            val cornerShape = RoundedCornerShape(ReelCarouselMath.CARD_CORNER_RADIUS_DP.dp)
+            val verticalTrackShiftPx = if (isHorizontal) -heightPx * 0.07f else 0f
 
-        visibleSlots.forEach { slot ->
-            val item = items.getOrNull(slot.index) ?: return@forEach
-            key(item.id) {
-                val offset = slot.offset
-                val scale = ReelCarouselMath.scaleFor(offset)
-                val alpha = ReelCarouselMath.alphaFor(offset)
-                val angleDeg = ReelCarouselMath.tiltAngleDegrees(
-                    offset = offset,
-                    isHorizontal = isHorizontal,
-                    reduceMotion = reduceMotion
-                )
-                val tx = if (isHorizontal) {
-                    ReelCarouselMath.translationPxFor(offset, heroPrimaryPx, viewportPrimaryPx, reduceMotion)
-                } else {
-                    0f
-                }
-                val ty = if (!isHorizontal) {
-                    ReelCarouselMath.translationPxFor(offset, heroPrimaryPx, viewportPrimaryPx, reduceMotion)
-                } else {
-                    0f
-                }
-                val focusWeight = (1f - abs(offset)).coerceIn(0f, 1f)
-                val isCentered = abs(offset) < 0.35f
-                val borderColor = Color(0xFFF7F5F1).copy(alpha = 0.14f + 0.10f * focusWeight)
-                val effectiveBorderColor = if (focusWeight > 0.05f) {
-                    androidx.compose.ui.graphics.lerp(borderColor, item.accent.copy(alpha = 0.85f), focusWeight)
-                } else {
-                    borderColor
-                }
-                val borderWidth = (1f + 0.6f * focusWeight).dp
-
-                Box(
-                    modifier = Modifier
-                        .zIndex(ReelCarouselMath.zIndexFor(offset))
-                        .requiredSize(width = heroWidthDp, height = heroHeightDp)
-                        .graphicsLayer {
-                            translationX = tx
-                            translationY = ty
-                            scaleX = scale
-                            scaleY = scale
-                            if (isHorizontal) {
-                                rotationY = angleDeg
-                                rotationX = 0f
-                            } else {
-                                rotationX = angleDeg
-                                rotationY = 0f
-                            }
-                            cameraDistance = ReelCarouselMath.COMPOSE_CAMERA_DISTANCE_FACTOR * density.density
-                            transformOrigin = TransformOrigin.Center
-                            this.alpha = alpha
+            visibleSlots.forEach { slot ->
+                val item = items.getOrNull(slot.index) ?: return@forEach
+                key(item.id) {
+                    val offset = slot.offset
+                    val scale = ReelCarouselMath.scaleFor(offset)
+                    val alpha = ReelCarouselMath.alphaFor(offset)
+                    val shadeAlpha = ReelCarouselMath.shadeAlphaFor(offset)
+                    val desaturation = ReelCarouselMath.desaturationFor(offset)
+                    val angleDeg = ReelCarouselMath.tiltAngleDegrees(
+                        offset = offset,
+                        isHorizontal = isHorizontal,
+                        reduceMotion = reduceMotion
+                    )
+                    val tx = if (isHorizontal) {
+                        ReelCarouselMath.translationPxFor(offset, heroPrimaryPx, viewportPrimaryPx, reduceMotion)
+                    } else {
+                        0f
+                    }
+                    val ty = if (!isHorizontal) {
+                        ReelCarouselMath.translationPxFor(offset, heroPrimaryPx, viewportPrimaryPx, reduceMotion)
+                    } else {
+                        verticalTrackShiftPx
+                    }
+                    val focusWeight = (1f - abs(offset)).coerceIn(0f, 1f)
+                    val isCentered = abs(offset) < 0.35f
+                    val baseBg = item.solidBackgroundColor ?: Color(0xFF0D1017)
+                    val cardBg = remember(baseBg, desaturation) { desaturateCardColor(baseBg, desaturation) }
+                    val artColorFilter = remember(desaturation) {
+                        if (desaturation > 0.01f) {
+                            ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(1f - desaturation) })
+                        } else {
+                            null
                         }
-                        .then(
-                            if (focusWeight > 0.12f) {
-                                Modifier.drawBehind {
-                                    drawRoundRect(
-                                        brush = Brush.radialGradient(
-                                            colors = listOf(
-                                                item.accent.copy(alpha = 0.30f * focusWeight),
-                                                Color.Transparent
-                                            ),
-                                            center = Offset(size.width * 0.5f, size.height * 0.5f),
-                                            radius = maxOf(size.width, size.height) * 0.82f
-                                        ),
-                                        topLeft = Offset(-size.width * 0.12f, -size.height * 0.12f),
-                                        size = androidx.compose.ui.geometry.Size(size.width * 1.24f, size.height * 1.24f),
-                                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(28f, 28f)
-                                    )
-                                }
-                            } else {
-                                Modifier
-                            }
-                        )
-                        .shadow(
-                            elevation = (10f + 22f * focusWeight).dp,
-                            shape = cornerShape,
-                            ambientColor = Color.Black.copy(alpha = 0.72f),
-                            spotColor = Color.Black.copy(alpha = 0.78f),
-                            clip = false
-                        )
-                        .clip(cornerShape)
-                        .background(
-                            Brush.linearGradient(
-                                colorStops = arrayOf(
-                                    0.00f to item.accent.copy(alpha = 0.78f),
-                                    0.22f to item.accent.copy(alpha = 0.28f),
-                                    0.78f to Color(0xFF0B0B0B)
-                                ),
-                                start = Offset.Zero,
-                                end = Offset(heroWidthPx * 0.85f, heroHeightPx)
-                            )
-                        )
-                        .border(borderWidth, effectiveBorderColor, cornerShape)
-                        .combinedClickable(
-                            onClick = {
-                                if (isCentered) {
-                                    currentOnClick(slot.index)
-                                } else {
-                                    currentOnFocus(slot.index)
-                                }
-                            },
-                            onLongClick = { currentOnLongPress(slot.index) }
-                        )
-                        .semantics {
-                            contentDescription = item.title
-                            role = Role.Button
-                        }
-                        .testTag("reel_card_${item.id}")
-                ) {
-                    ReelCardArtwork(item = item)
+                    }
 
-                    // Bottom readability scrim (matching Reel Carousel)
                     Box(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    colorStops = arrayOf(
-                                        0.42f to Color.Transparent,
-                                        0.94f to Color(0xEB080808)
-                                    )
-                                )
-                            )
-                    )
-
-                    // Minimalist bottom-left accent dot + bold title + uppercase mono subtitle
-                    Column(
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                            .zIndex(ReelCarouselMath.zIndexFor(offset))
+                            .requiredSize(width = heroWidthDp, height = heroHeightDp)
+                            .graphicsLayer {
+                                clip = false
+                                translationX = tx
+                                translationY = ty
+                                scaleX = scale
+                                scaleY = scale
+                                if (isHorizontal) {
+                                    rotationY = angleDeg
+                                    rotationX = 0f
+                                } else {
+                                    rotationX = angleDeg
+                                    rotationY = 0f
+                                }
+                                cameraDistance = ReelCarouselMath.COMPOSE_CAMERA_DISTANCE_FACTOR * density.density
+                                transformOrigin = TransformOrigin.Center
+                                this.alpha = alpha
+                            }
+                            .testTag("reel_card_${item.id}")
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        // Clean art-only card face with platform accent rim ONLY on focused hero
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(cornerShape)
+                                .background(cardBg)
+                                .then(
+                                    if (focusWeight > 0.05f) {
+                                        Modifier.border(
+                                            width = 1.5.dp,
+                                            color = item.accent.copy(alpha = 0.92f * focusWeight),
+                                            shape = cornerShape
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                                .combinedClickable(
+                                    onClick = {
+                                        if (isCentered) {
+                                            currentOnClick(slot.index)
+                                        } else {
+                                            currentOnFocus(slot.index)
+                                        }
+                                    },
+                                    onLongClick = { currentOnLongPress(slot.index) }
+                                )
+                                .semantics {
+                                    contentDescription = item.title
+                                    role = Role.Button
+                                }
                         ) {
+                            ReelCardArtwork(
+                                item = item,
+                                colorFilter = artColorFilter
+                            )
+                            if (shadeAlpha > 0.005f) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(Color.Black.copy(alpha = shadeAlpha))
+                                )
+                            }
+                        }
+
+                        // Horizontal (Dual-Screen 100%) glossy mirrored floor reflection
+                        if (isHorizontal) {
+                            val reflShiftPx = (heroHeightPx - heroHeightPx * ReelCarouselMath.REFLECTION_HEIGHT_FRACTION) * 0.5f
                             Box(
                                 modifier = Modifier
-                                    .size(6.dp)
-                                    .clip(CircleShape)
-                                    .background(item.accent)
-                            )
-                            Text(
-                                text = item.title,
-                                fontFamily = CollectorDisplayFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = if (isHorizontal) 15.sp else 14.sp,
-                                lineHeight = 18.sp,
-                                letterSpacing = (-0.2).sp,
-                                color = Color(0xFFF7F5F1),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        if (item.subtitle.isNotBlank()) {
-                            Text(
-                                text = item.subtitle,
-                                fontFamily = CollectorHudMonoFontFamily,
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 9.5.sp,
-                                letterSpacing = 0.9.sp,
-                                color = Color(0xFFA8A39A),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(start = 12.dp)
-                            )
+                                    .align(Alignment.TopCenter)
+                                    .offset(y = heroHeightDp + ReelCarouselMath.REFLECTION_GAP_DP.dp)
+                                    .requiredSize(width = heroWidthDp, height = reflectionHeightDp)
+                                    .graphicsLayer {
+                                        clip = true
+                                        compositingStrategy = CompositingStrategy.Offscreen
+                                    }
+                                    .drawWithContent {
+                                        drawContent()
+                                        drawRect(
+                                            brush = Brush.verticalGradient(
+                                                0.00f to Color.Black.copy(alpha = ReelCarouselMath.REFLECTION_TOP_ALPHA),
+                                                0.88f to Color.Transparent,
+                                                1.00f to Color.Transparent
+                                            ),
+                                            blendMode = BlendMode.DstIn
+                                        )
+                                    }
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopCenter)
+                                        .requiredSize(width = heroWidthDp, height = heroHeightDp)
+                                        .graphicsLayer {
+                                            scaleY = -1f
+                                            translationY = reflShiftPx
+                                            transformOrigin = TransformOrigin.Center
+                                        }
+                                        .clip(cornerShape)
+                                        .background(cardBg)
+                                ) {
+                                    ReelCardArtwork(
+                                        item = item,
+                                        colorFilter = artColorFilter
+                                    )
+                                    if (shadeAlpha > 0.005f) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .background(Color.Black.copy(alpha = shadeAlpha))
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
         }
+
+        // Clean centered title caption in Horizontal Dual-Screen mode (no arrows/dots)
+        if (isHorizontal) {
+            val focusedTitle = items.getOrNull(visualCenterIndex)?.title.orEmpty()
+            Text(
+                text = focusedTitle,
+                fontFamily = CollectorDisplayFontFamily,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 16.sp,
+                letterSpacing = (-0.15).sp,
+                color = Color(0xFFF7F5F1),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 32.dp, vertical = 12.dp)
+                    .fillMaxWidth()
+            )
+        }
     }
 }
 
+private fun desaturateCardColor(color: Color, amount: Float): Color {
+    val t = amount.coerceIn(0f, 1f)
+    if (t <= 0.001f) return color
+    val luma = 0.299f * color.red + 0.587f * color.green + 0.114f * color.blue
+    return lerp(color, Color(luma, luma, luma, color.alpha), t)
+}
+
 @Composable
-private fun ReelCardArtwork(item: ReelCardItem) {
+private fun ReelCardArtwork(
+    item: ReelCardItem,
+    colorFilter: ColorFilter? = null
+) {
     val context = LocalContext.current
-    val artScale = if (item.fitArtwork) ContentScale.Fit else ContentScale.Crop
-    val artPadding = if (item.fitArtwork) Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 42.dp) else Modifier
+    val artScale = if (item.isConsole || item.fitArtwork) ContentScale.Fit else ContentScale.Crop
+    val artPadding = if (item.isConsole) Modifier.padding(12.dp) else Modifier
     when {
         item.imageUrl != null -> {
             AsyncImage(
@@ -846,6 +900,7 @@ private fun ReelCardArtwork(item: ReelCardItem) {
                     .build(),
                 contentDescription = item.title,
                 contentScale = artScale,
+                colorFilter = colorFilter,
                 modifier = Modifier
                     .fillMaxSize()
                     .then(artPadding)
@@ -859,12 +914,13 @@ private fun ReelCardArtwork(item: ReelCardItem) {
                     .build(),
                 contentDescription = item.title,
                 contentScale = artScale,
+                colorFilter = colorFilter,
                 modifier = Modifier
                     .fillMaxSize()
                     .then(artPadding)
             )
         }
-        item.consoleId != null -> {
+        item.isConsole && item.consoleId != null -> {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -900,15 +956,29 @@ private fun ReelCardArtwork(item: ReelCardItem) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .then(artPadding),
+                    .padding(12.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Gamepad,
-                    contentDescription = item.title,
-                    tint = Color.White.copy(alpha = 0.78f),
-                    modifier = Modifier.size(40.dp)
-                )
+                if (item.fallbackLabel.isNotBlank()) {
+                    Text(
+                        text = item.fallbackLabel,
+                        fontFamily = CollectorDisplayFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 20.sp,
+                        letterSpacing = 0.8.sp,
+                        color = Color.White.copy(alpha = 0.80f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.Gamepad,
+                        contentDescription = item.title,
+                        tint = Color.White.copy(alpha = 0.78f),
+                        modifier = Modifier.size(40.dp)
+                    )
+                }
             }
         }
     }

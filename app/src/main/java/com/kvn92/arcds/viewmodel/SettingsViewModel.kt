@@ -2681,11 +2681,16 @@ class SettingsViewModel(
 
     fun cycleConsoleDensity(forward: Boolean = true) {
         val prefs = _uiState.value.preferences
-        val densities = com.kvn92.arcds.data.model.LibraryDisplayDensity.entries
-        val active = if (prefs.consoleViewMode == com.kvn92.arcds.data.model.LibraryViewMode.LIST) {
-            prefs.consoleListDensity
+        val isList = prefs.consoleViewMode == com.kvn92.arcds.data.model.LibraryViewMode.LIST
+        val densities = if (isList) {
+            com.kvn92.arcds.data.model.LibraryDisplayDensity.listEntries
         } else {
-            prefs.consoleGridDensity
+            com.kvn92.arcds.data.model.LibraryDisplayDensity.gridEntries
+        }
+        val active = if (isList) {
+            prefs.consoleListDensity.coerceForList()
+        } else {
+            prefs.consoleGridDensity.coerceForGrid()
         }
         val idx = densities.indexOf(active).coerceAtLeast(0)
         val next = if (forward) densities[(idx + 1) % densities.size] else densities[(idx - 1 + densities.size) % densities.size]
@@ -2695,7 +2700,7 @@ class SettingsViewModel(
                 com.kvn92.arcds.data.model.LibraryViewMode.LIST -> preferencesDataSource.setConsoleListDensity(next)
                 com.kvn92.arcds.data.model.LibraryViewMode.CAROUSEL -> {
                     preferencesDataSource.setConsoleGridDensity(next)
-                    preferencesDataSource.setConsoleListDensity(next)
+                    preferencesDataSource.setConsoleListDensity(next.coerceForList())
                 }
             }
         }
@@ -2714,11 +2719,16 @@ class SettingsViewModel(
 
     fun cycleGamesDensity(forward: Boolean = true) {
         val prefs = _uiState.value.preferences
-        val densities = com.kvn92.arcds.data.model.LibraryDisplayDensity.entries
-        val active = if (prefs.gamesViewMode == com.kvn92.arcds.data.model.LibraryViewMode.LIST) {
-            prefs.gamesListDensity
+        val isList = prefs.gamesViewMode == com.kvn92.arcds.data.model.LibraryViewMode.LIST
+        val densities = if (isList) {
+            com.kvn92.arcds.data.model.LibraryDisplayDensity.listEntries
         } else {
-            prefs.gamesGridDensity
+            com.kvn92.arcds.data.model.LibraryDisplayDensity.gridEntries
+        }
+        val active = if (isList) {
+            prefs.gamesListDensity.coerceForList()
+        } else {
+            prefs.gamesGridDensity.coerceForGrid()
         }
         val idx = densities.indexOf(active).coerceAtLeast(0)
         val next = if (forward) densities[(idx + 1) % densities.size] else densities[(idx - 1 + densities.size) % densities.size]
@@ -2728,7 +2738,7 @@ class SettingsViewModel(
                 com.kvn92.arcds.data.model.LibraryViewMode.LIST -> preferencesDataSource.setGamesListDensity(next)
                 com.kvn92.arcds.data.model.LibraryViewMode.CAROUSEL -> {
                     preferencesDataSource.setGamesGridDensity(next)
-                    preferencesDataSource.setGamesListDensity(next)
+                    preferencesDataSource.setGamesListDensity(next.coerceForList())
                 }
             }
         }

@@ -676,11 +676,11 @@ class LauncherBackupManager(
                         ?: existingPrefs.consoleViewMode
                 )
                 preferencesDataSource.setConsoleGridDensity(
-                    payload.preferences.consoleGridDensity?.let { LibraryDisplayDensity.fromStored(it) }
+                    payload.preferences.consoleGridDensity?.let { LibraryDisplayDensity.fromStoredForGrid(it) }
                         ?: existingPrefs.consoleGridDensity
                 )
                 preferencesDataSource.setConsoleListDensity(
-                    payload.preferences.consoleListDensity?.let { LibraryDisplayDensity.fromStored(it) }
+                    payload.preferences.consoleListDensity?.let { LibraryDisplayDensity.fromStoredForList(it) }
                         ?: existingPrefs.consoleListDensity
                 )
                 preferencesDataSource.setGamesViewMode(
@@ -688,11 +688,11 @@ class LauncherBackupManager(
                         ?: existingPrefs.gamesViewMode
                 )
                 preferencesDataSource.setGamesGridDensity(
-                    payload.preferences.gamesGridDensity?.let { LibraryDisplayDensity.fromStored(it) }
+                    payload.preferences.gamesGridDensity?.let { LibraryDisplayDensity.fromStoredForGrid(it) }
                         ?: existingPrefs.gamesGridDensity
                 )
                 preferencesDataSource.setGamesListDensity(
-                    payload.preferences.gamesListDensity?.let { LibraryDisplayDensity.fromStored(it) }
+                    payload.preferences.gamesListDensity?.let { LibraryDisplayDensity.fromStoredForList(it) }
                         ?: existingPrefs.gamesListDensity
                 )
                 preferencesDataSource.setUiSoundPack(restoredSound)

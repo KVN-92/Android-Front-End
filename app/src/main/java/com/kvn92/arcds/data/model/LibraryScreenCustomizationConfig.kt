@@ -59,7 +59,7 @@ enum class LibraryViewMode(val label: String) {
 }
 
 /**
- * Five exact-fit viewport densities for Grid and List views across Dual-Screen (100%) and Single-Screen (50/50).
+ * Adaptive exact-fit viewport densities for Grid (XLarge..Small) and List (XLarge..Medium + 3D Cylinder).
  */
 enum class LibraryDisplayDensity(
     val label: String,
@@ -72,8 +72,8 @@ enum class LibraryDisplayDensity(
     XLARGE("XLarge", 3, 2, 2, 2, 4),
     LARGE("Large", 4, 2, 2, 3, 6),
     MEDIUM("Medium", 5, 3, 3, 3, 8),
-    SMALL("Small", 6, 3, 3, 4, 10),
-    XSMALL("XSmall", 8, 4, 4, 5, 13);
+    SMALL("Small", 6, 3, 3, 4, 8),
+    CYLINDER("Cylinder", 5, 3, 3, 3, 7);
 
     fun gridColumns(isSingleScreen: Boolean): Int =
         if (isSingleScreen) singleGridColumns else dualGridColumns
@@ -81,9 +81,31 @@ enum class LibraryDisplayDensity(
     fun gridRows(isSingleScreen: Boolean): Int =
         if (isSingleScreen) singleGridRows else dualGridRows
 
+    fun coerceForGrid(): LibraryDisplayDensity = if (this in gridEntries) this else MEDIUM
+
+    fun coerceForList(): LibraryDisplayDensity = if (this in listEntries) this else MEDIUM
+
     companion object {
-        fun fromStored(raw: String?): LibraryDisplayDensity =
-            entries.firstOrNull { it.name == raw } ?: MEDIUM
+        val gridEntries: List<LibraryDisplayDensity> = listOf(XLARGE, LARGE, MEDIUM, SMALL)
+        val listEntries: List<LibraryDisplayDensity> = listOf(XLARGE, LARGE, MEDIUM, CYLINDER)
+
+        fun fromStored(raw: String?): LibraryDisplayDensity = when (raw) {
+            "XSMALL" -> SMALL
+            "CYLINDER" -> CYLINDER
+            else -> entries.firstOrNull { it.name == raw } ?: MEDIUM
+        }
+
+        fun fromStoredForGrid(raw: String?): LibraryDisplayDensity = when (raw) {
+            "XSMALL" -> SMALL
+            "CYLINDER" -> MEDIUM
+            else -> gridEntries.firstOrNull { it.name == raw } ?: MEDIUM
+        }
+
+        fun fromStoredForList(raw: String?): LibraryDisplayDensity = when (raw) {
+            "SMALL", "XSMALL" -> MEDIUM
+            "CYLINDER" -> CYLINDER
+            else -> listEntries.firstOrNull { it.name == raw } ?: MEDIUM
+        }
     }
 }
 
@@ -656,6 +678,8 @@ data class LibraryScreenCustomizationConfig(
         backdropDimPercent = backdropDimPercent.coerceIn(MIN_BACKDROP_DIM, MAX_BACKDROP_DIM),
         backdropBlurDp = backdropBlurDp.coerceIn(MIN_BACKDROP_BLUR_DP, MAX_BACKDROP_BLUR_DP).roundToInt().toFloat(),
         unfocusedDimPercent = unfocusedDimPercent.coerceIn(MIN_UNFOCUSED_DIM, MAX_UNFOCUSED_DIM),
+        gridDensity = gridDensity.coerceForGrid(),
+        listDisplayDensity = listDisplayDensity.coerceForList(),
         carouselConfig = carouselConfig.sanitized()
     )
 
@@ -989,14 +1013,16 @@ data class LibraryScreenCustomizationConfig(
             listDensity: LibraryDisplayDensity
         ): LibraryScreenCustomizationConfig {
             val base = defaultFor(scope, isSingleScreen)
+            val safeGridDensity = gridDensity.coerceForGrid()
+            val safeListDensity = listDensity.coerceForList()
             return base.copy(
                 viewEngine = viewMode.toViewEngine(),
                 metadataPlacement = if (isSingleScreen) MetadataPlacement.SIDE_SPLIT else MetadataPlacement.OFF,
                 metadataPaneSide = if (scope == LibraryScreenScope.CONSOLE_SCREEN) MetadataPaneSide.RIGHT else MetadataPaneSide.LEFT,
                 splitLeftPaneWeight = 0.50f,
-                gridDensity = gridDensity,
-                listDisplayDensity = listDensity,
-                gridColumns = gridDensity.gridColumns(isSingleScreen),
+                gridDensity = safeGridDensity,
+                listDisplayDensity = safeListDensity,
+                gridColumns = safeGridDensity.gridColumns(isSingleScreen),
                 showFolderHeaderBar = false,
                 showRecentlyPlayedShelf = false,
                 carouselConfig = base.carouselConfig.copy(
@@ -1203,8 +1229,8 @@ data class LibraryScreenCustomizationConfig(
                 tileSpacingDp = values["tileSpacingDp"]?.toFloatOrNull() ?: fallback.tileSpacingDp,
                 listRowStyle = values["listRowStyle"]?.let { ListRowStyle.fromStored(it) } ?: fallback.listRowStyle,
                 listRowDensity = values["listRowDensity"]?.let { ListRowDensity.fromStored(it) } ?: fallback.listRowDensity,
-                gridDensity = values["gridDensity"]?.let { LibraryDisplayDensity.fromStored(it) } ?: fallback.gridDensity,
-                listDisplayDensity = values["listDisplayDensity"]?.let { LibraryDisplayDensity.fromStored(it) } ?: fallback.listDisplayDensity,
+                gridDensity = values["gridDensity"]?.let { LibraryDisplayDensity.fromStoredForGrid(it) } ?: fallback.gridDensity,
+                listDisplayDensity = values["listDisplayDensity"]?.let { LibraryDisplayDensity.fromStoredForList(it) } ?: fallback.listDisplayDensity,
                 tileArtSource = values["tileArtSource"]?.let { TileArtSource.fromStored(it) } ?: fallback.tileArtSource,
                 boxArtFitMode = values["boxArtFitMode"]?.let { BoxArtFitMode.fromStored(it) } ?: fallback.boxArtFitMode,
                 missingArtFallback = values["missingArtFallback"]?.let { MissingArtFallbackStyle.fromStored(it) }

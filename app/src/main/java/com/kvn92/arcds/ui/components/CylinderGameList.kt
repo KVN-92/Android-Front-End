@@ -1,0 +1,751 @@
+package com.kvn92.arcds.ui.components
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Gamepad
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.kvn92.arcds.data.model.ConsoleHardwareSilhouette
+import com.kvn92.arcds.data.model.GameItem
+import com.kvn92.arcds.data.model.LibraryDeckItem
+import com.kvn92.arcds.ui.theme.CollectorDisplayFontFamily
+import com.kvn92.arcds.ui.theme.ConsolePlatformPalette
+import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+/**
+ * Pure-Kotlin transform math for the straight-on invisible horizontal cylinder list (`CylinderGameList`).
+ * Free of Android/Compose imports so JVM unit tests can assert pitch, Z pop-out, culling, and dimming.
+ */
+object CylinderListMath {
+    const val ANGULAR_STEP_DEG = 13.5f
+    const val DEFAULT_RADIUS_DP = 320f
+    const val CULL_ANGLE_DEG = 82f
+
+    const val CENTER_SCALE = 1.09f
+    const val CENTER_POP_Z_DP = 36f
+
+    const val SPRING_DAMPING_RATIO = 0.64f
+    const val SPRING_STIFFNESS = 460f
+
+    const val ROW_HEIGHT_DP = 74f
+    const val ROW_CORNER_RADIUS_DP = 14f
+    const val ROW_WIDTH_FRACTION = 0.76f
+    const val COMPACT_SPLIT_ROW_WIDTH_FRACTION = 0.92f
+
+    const val THUMB_WIDTH_DP = 44f
+    const val THUMB_HEIGHT_DP = 56f
+    const val THUMB_CORNER_RADIUS_DP = 8f
+
+    const val COMPOSE_CAMERA_DISTANCE_FACTOR = 16f
+
+    data class CylinderRowTransform(
+        val index: Int,
+        val angleDeg: Float,
+        val rotationXDeg: Float,
+        val rotationYDeg: Float,
+        val rotationZDeg: Float,
+        val translationYPx: Float,
+        val translationZPx: Float,
+        val scale: Float,
+        val alpha: Float,
+        val dimOverlayAlpha: Float,
+        val focusWeight: Float,
+        val shadowElevationDp: Float,
+        val zIndex: Float
+    )
+
+    fun visibleIndices(visualPosition: Float, count: Int): List<Int> {
+        if (count <= 0) return emptyList()
+        val out = ArrayList<Int>(minOf(count, 16))
+        for (i in 0 until count) {
+            val angleDeg = (i.toFloat() - visualPosition) * ANGULAR_STEP_DEG
+            if (abs(angleDeg) <= CULL_ANGLE_DEG) {
+                out += i
+            }
+        }
+        return out
+    }
+
+    /**
+     * Computes the straight-on horizontal cylinder transform for row [index] relative to [visualPosition].
+     * Returns `null` once `|angle| > 82°` so off-drum rows are cleanly culled.
+     *
+     * Because Compose's `GraphicsLayerScope` has no perspective-projecting `translationZ` property,
+     * positive `translationZ` pop-out is accurately mapped into pinhole perspective scale (`P / (P - z)`)
+     * paired with elevated `shadowElevation` and `zIndex`.
+     */
+    fun computeRowTransform(
+        index: Int,
+        visualPosition: Float,
+        radiusPx: Float,
+        centerPopZPx: Float,
+        reduceMotion: Boolean = false
+    ): CylinderRowTransform? {
+        val delta = index.toFloat() - visualPosition
+        val angleDeg = delta * ANGULAR_STEP_DEG
+        if (abs(angleDeg) > CULL_ANGLE_DEG) return null
+
+        val angleRad = angleDeg * (PI.toFloat() / 180f)
+        val rotationXDeg = if (reduceMotion) 0f else -angleDeg
+        val translationYPx = radiusPx * sin(angleRad)
+
+        val focusWeight = (1f - abs(delta)).coerceIn(0f, 1f)
+        val smoothFocus = focusWeight * focusWeight * (3f - 2f * focusWeight)
+
+        val surfaceZ = radiusPx * (cos(angleRad) - 1f)
+        val translationZPx = surfaceZ + centerPopZPx * smoothFocus
+
+        val perspP = (radiusPx * 2.8f).coerceAtLeast(centerPopZPx * 4f + 1f)
+        val perspFactor = if (reduceMotion) {
+            1f
+        } else {
+            (perspP / (perspP - translationZPx)).coerceIn(0.84f, 1.045f)
+        }
+        val distScale = 0.80f + 0.20f * cos(angleRad).coerceAtLeast(0f)
+        val baseScale = distScale * (1f + (CENTER_SCALE - 1f) * smoothFocus)
+        val finalScale = baseScale * perspFactor
+
+        val normalizedAngle = (abs(angleDeg) / CULL_ANGLE_DEG).coerceIn(0f, 1f)
+        val dimOverlayAlpha = ((1f - smoothFocus) * 0.22f + normalizedAngle * 0.56f).coerceIn(0f, 0.76f)
+        val alpha = (1f - normalizedAngle * 0.64f).coerceIn(0.18f, 1f)
+        val shadowElevationDp = 4f + 22f * smoothFocus
+        val zIndex = 1000f - abs(delta) * 10f + smoothFocus * 50f
+
+        return CylinderRowTransform(
+            index = index,
+            angleDeg = angleDeg,
+            rotationXDeg = rotationXDeg,
+            rotationYDeg = 0f,
+            rotationZDeg = 0f,
+            translationYPx = translationYPx,
+            translationZPx = translationZPx,
+            scale = finalScale,
+            alpha = alpha,
+            dimOverlayAlpha = dimOverlayAlpha,
+            focusWeight = smoothFocus,
+            shadowElevationDp = shadowElevationDp,
+            zIndex = zIndex
+        )
+    }
+}
+
+@Immutable
+data class CylinderListItem(
+    val id: String,
+    val title: String,
+    val accentColor: Color,
+    val boxArtUrl: String? = null,
+    val bundledArtRes: Int? = null,
+    val solidThumbBg: Color? = null,
+    val consoleId: String? = null,
+    val silhouette: ConsoleHardwareSilhouette? = null,
+    val monogram: String = "",
+    val fitThumbArt: Boolean = false
+)
+
+/**
+ * Sample dataset of 12 retro & modern console games with distinct accent colors so [CylinderGameList]
+ * renders immediately in standalone previews.
+ */
+val sampleCylinderGames: List<CylinderListItem> = listOf(
+    CylinderListItem(id = "chrono_trigger", title = "Chrono Trigger", accentColor = Color(0xFF8B7AE6), consoleId = "snes", monogram = "SNES"),
+    CylinderListItem(id = "mario_64", title = "Super Mario 64", accentColor = Color(0xFF34D399), consoleId = "n64", monogram = "N64"),
+    CylinderListItem(id = "wind_waker", title = "The Wind Waker", accentColor = Color(0xFF7C6CE6), consoleId = "gc", monogram = "GC"),
+    CylinderListItem(id = "sotn", title = "Castlevania: Symphony of the Night", accentColor = Color(0xFF60A5FA), consoleId = "psx", monogram = "PS1"),
+    CylinderListItem(id = "mgs3", title = "Metal Gear Solid 3", accentColor = Color(0xFF3B82F6), consoleId = "ps2", monogram = "PS2"),
+    CylinderListItem(id = "metroid_fusion", title = "Metroid Fusion", accentColor = Color(0xFF6366F1), consoleId = "gba", monogram = "GBA"),
+    CylinderListItem(id = "hollow_knight", title = "Hollow Knight", accentColor = Color(0xFFFF4D5A), consoleId = "switch", monogram = "NSW"),
+    CylinderListItem(id = "jet_set_radio", title = "Jet Set Radio", accentColor = Color(0xFFFB923C), consoleId = "dreamcast", monogram = "DC"),
+    CylinderListItem(id = "sonic_2", title = "Sonic the Hedgehog 2", accentColor = Color(0xFF2563EB), consoleId = "genesis", monogram = "MD"),
+    CylinderListItem(id = "heartgold", title = "Pokémon HeartGold", accentColor = Color(0xFF94A3B8), consoleId = "nds", monogram = "NDS"),
+    CylinderListItem(id = "albw", title = "A Link Between Worlds", accentColor = Color(0xFFEC4899), consoleId = "3ds", monogram = "3DS"),
+    CylinderListItem(id = "halo_ce", title = "Halo: Combat Evolved", accentColor = Color(0xFF22C55E), consoleId = "xbox", monogram = "XBOX")
+)
+
+private fun GameItem.toCylinderListItem(): CylinderListItem {
+    val style = ConsolePlatformPalette.forConsoleId(consoleId)
+    return CylinderListItem(
+        id = id,
+        title = displayTitle,
+        accentColor = style.primaryAccent,
+        boxArtUrl = boxArtUrl?.takeIf { it.isNotBlank() }
+            ?: heroArtUrl?.takeIf { it.isNotBlank() }
+            ?: screenshotUrl?.takeIf { it.isNotBlank() },
+        bundledArtRes = null,
+        solidThumbBg = Color(0xFF101520),
+        consoleId = consoleId,
+        monogram = style.monogram,
+        fitThumbArt = false
+    )
+}
+
+private fun LibraryDeckItem.toCylinderListItem(): CylinderListItem = when (this) {
+    is LibraryDeckItem.ConsoleDeck -> {
+        val style = ConsolePlatformPalette.forConsoleId(console.id)
+        CylinderListItem(
+            id = id,
+            title = console.name,
+            accentColor = style.primaryAccent,
+            boxArtUrl = console.photoUrl?.takeIf { it.isNotBlank() },
+            bundledArtRes = ConsoleBundledArtwork.hardwareArtRes(console.id),
+            solidThumbBg = ConsolePlatformPalette.solidCardColorFor(style),
+            consoleId = console.id,
+            monogram = style.monogram,
+            fitThumbArt = true
+        )
+    }
+    is LibraryDeckItem.BuiltInFolder -> {
+        val style = ConsolePlatformPalette.forConsoleId(kind.paletteKey)
+        CylinderListItem(
+            id = id,
+            title = kind.title,
+            accentColor = style.primaryAccent,
+            bundledArtRes = ConsoleBundledArtwork.folderArtRes(kind.paletteKey),
+            solidThumbBg = ConsolePlatformPalette.solidCardColorFor(style),
+            silhouette = kind.silhouette,
+            monogram = kind.badgeText,
+            fitThumbArt = true
+        )
+    }
+    is LibraryDeckItem.CustomCollectionFolder -> {
+        val style = ConsolePlatformPalette.forConsoleId("folder_collection")
+        CylinderListItem(
+            id = id,
+            title = collection.name,
+            accentColor = style.primaryAccent,
+            bundledArtRes = ConsoleBundledArtwork.folderArtRes("folder_collection"),
+            solidThumbBg = ConsolePlatformPalette.solidCardColorFor(style),
+            silhouette = ConsoleHardwareSilhouette.COLLECTION_BINDER,
+            monogram = "LIST",
+            fitThumbArt = true
+        )
+    }
+}
+
+/**
+ * Convenience wrapper mapping ArcDS [GameItem] lists into [CylinderGameList] with internal key
+ * handling disabled (so `MainActivity`'s global controller dispatcher doesn't double-step).
+ */
+@Composable
+fun CylinderGamesStageList(
+    games: List<GameItem>,
+    focusedIndex: Int,
+    isCompactSplit: Boolean,
+    reduceMotion: Boolean,
+    onGameFocus: (Int) -> Unit,
+    onGameClick: (Int) -> Unit,
+    onGameLongPress: (Int) -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val cylinderItems = remember(games) { games.map { it.toCylinderListItem() } }
+    CylinderGameList(
+        items = cylinderItems,
+        focusedIndex = focusedIndex,
+        isCompactSplit = isCompactSplit,
+        reduceMotion = reduceMotion,
+        enableInternalKeyHandling = false,
+        onFocusChange = onGameFocus,
+        onLaunchItem = onGameClick,
+        onLongPressItem = onGameLongPress,
+        modifier = modifier.testTag("games_cylinder_list_view")
+    )
+}
+
+/**
+ * Convenience wrapper mapping ArcDS [LibraryDeckItem] consoles/folders into [CylinderGameList]
+ * with solid dark-tinted console card thumbnails and global controller routing preserved.
+ */
+@Composable
+fun CylinderConsoleStageList(
+    items: List<LibraryDeckItem>,
+    focusedIndex: Int,
+    isCompactSplit: Boolean,
+    reduceMotion: Boolean,
+    onDeckItemFocus: (Int) -> Unit,
+    onDeckItemClick: (Int) -> Unit,
+    onDeckItemLongPress: (Int) -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val cylinderItems = remember(items) { items.map { it.toCylinderListItem() } }
+    CylinderGameList(
+        items = cylinderItems,
+        focusedIndex = focusedIndex,
+        isCompactSplit = isCompactSplit,
+        reduceMotion = reduceMotion,
+        enableInternalKeyHandling = false,
+        onFocusChange = onDeckItemFocus,
+        onLaunchItem = onDeckItemClick,
+        onLongPressItem = onDeckItemLongPress,
+        modifier = modifier.testTag("console_cylinder_list_view")
+    )
+}
+
+/**
+ * Standalone, controller-friendly straight-on 3D invisible horizontal cylinder list.
+ * Pitch rotates around `rotationX` only (`rotationY = 0f`, `rotationZ = 0f`), packing rows tightly
+ * (`13.5°` step, `320.dp` radius, culled past `82°`) with an underdamped spring-bounce scroll curve
+ * (`dampingRatio = 0.64f`, `stiffness = 460f`).
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun CylinderGameList(
+    items: List<CylinderListItem> = sampleCylinderGames,
+    focusedIndex: Int = 0,
+    isCompactSplit: Boolean = false,
+    reduceMotion: Boolean = false,
+    enableInternalKeyHandling: Boolean = true,
+    onFocusChange: (Int) -> Unit = {},
+    onLaunchItem: (Int) -> Unit = {},
+    onLongPressItem: (Int) -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    if (items.isEmpty()) return
+    val count = items.size
+    val safeFocused = focusedIndex.coerceIn(0, count - 1)
+    val positionAnim = remember { Animatable(safeFocused.toFloat()) }
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val focusRequester = remember { FocusRequester() }
+
+    val currentFocused by rememberUpdatedState(safeFocused)
+    val currentCount by rememberUpdatedState(count)
+    val currentOnFocus by rememberUpdatedState(onFocusChange)
+    val currentOnLaunch by rememberUpdatedState(onLaunchItem)
+    val currentOnLongPress by rememberUpdatedState(onLongPressItem)
+
+    // Spring-bounce rotation & center pop-out animation on focus changes.
+    LaunchedEffect(safeFocused, count, reduceMotion) {
+        val target = safeFocused.toFloat()
+        if (reduceMotion) {
+            positionAnim.snapTo(target)
+        } else if (abs(target - positionAnim.value) > 0.001f) {
+            positionAnim.animateTo(
+                targetValue = target,
+                animationSpec = spring(
+                    dampingRatio = CylinderListMath.SPRING_DAMPING_RATIO,
+                    stiffness = CylinderListMath.SPRING_STIFFNESS
+                )
+            )
+        }
+    }
+
+    LaunchedEffect(enableInternalKeyHandling) {
+        if (enableInternalKeyHandling) {
+            runCatching { focusRequester.requestFocus() }
+        }
+    }
+
+    val visibleIndices by remember(count) {
+        derivedStateOf { CylinderListMath.visibleIndices(positionAnim.value, count) }
+    }
+
+    val rowShape = RoundedCornerShape(CylinderListMath.ROW_CORNER_RADIUS_DP.dp)
+    val thumbShape = RoundedCornerShape(CylinderListMath.THUMB_CORNER_RADIUS_DP.dp)
+    val widthFraction = if (isCompactSplit) {
+        CylinderListMath.COMPACT_SPLIT_ROW_WIDTH_FRACTION
+    } else {
+        CylinderListMath.ROW_WIDTH_FRACTION
+    }
+
+    val keyModifier = if (enableInternalKeyHandling) {
+        Modifier
+            .focusRequester(focusRequester)
+            .focusable()
+            .onPreviewKeyEvent { keyEvent ->
+                if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (keyEvent.key) {
+                    Key.DirectionUp -> {
+                        val next = (currentFocused - 1).coerceAtLeast(0)
+                        if (next != currentFocused) {
+                            currentOnFocus(next)
+                        }
+                        true
+                    }
+                    Key.DirectionDown -> {
+                        val next = (currentFocused + 1).coerceAtMost(currentCount - 1)
+                        if (next != currentFocused) {
+                            currentOnFocus(next)
+                        }
+                        true
+                    }
+                    Key.ButtonA, Key.DirectionCenter, Key.Enter -> {
+                        currentOnLaunch(currentFocused)
+                        true
+                    }
+                    else -> false
+                }
+            }
+    } else {
+        Modifier
+    }
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxSize()
+            .then(keyModifier)
+            .pointerInput(count, reduceMotion) {
+                val radiusPx = with(density) { CylinderListMath.DEFAULT_RADIUS_DP.dp.toPx() }
+                val stepPx = (radiusPx * sin(CylinderListMath.ANGULAR_STEP_DEG * (PI.toFloat() / 180f)))
+                    .coerceAtLeast(48f)
+                detectVerticalDragGestures(
+                    onVerticalDrag = { change, dragAmount ->
+                        change.consume()
+                        val next = (positionAnim.value - dragAmount / stepPx)
+                            .coerceIn(0f, (currentCount - 1).toFloat())
+                        scope.launch { positionAnim.snapTo(next) }
+                    },
+                    onDragEnd = {
+                        val snapped = positionAnim.value.roundToInt().coerceIn(0, currentCount - 1)
+                        currentOnFocus(snapped)
+                        scope.launch {
+                            if (reduceMotion) {
+                                positionAnim.snapTo(snapped.toFloat())
+                            } else {
+                                positionAnim.animateTo(
+                                    targetValue = snapped.toFloat(),
+                                    animationSpec = spring(
+                                        dampingRatio = CylinderListMath.SPRING_DAMPING_RATIO,
+                                        stiffness = CylinderListMath.SPRING_STIFFNESS
+                                    )
+                                )
+                            }
+                        }
+                    },
+                    onDragCancel = {
+                        val snapped = positionAnim.value.roundToInt().coerceIn(0, currentCount - 1)
+                        currentOnFocus(snapped)
+                        scope.launch {
+                            if (reduceMotion) {
+                                positionAnim.snapTo(snapped.toFloat())
+                            } else {
+                                positionAnim.animateTo(
+                                    targetValue = snapped.toFloat(),
+                                    animationSpec = spring(
+                                        dampingRatio = CylinderListMath.SPRING_DAMPING_RATIO,
+                                        stiffness = CylinderListMath.SPRING_STIFFNESS
+                                    )
+                                )
+                            }
+                        }
+                    }
+                )
+            }
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0.00f to Color.Transparent,
+                        0.08f to Color.Black,
+                        0.92f to Color.Black,
+                        1.00f to Color.Transparent
+                    ),
+                    blendMode = BlendMode.DstIn
+                )
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        val radiusPx = with(density) { CylinderListMath.DEFAULT_RADIUS_DP.dp.toPx() }
+        val centerPopZPx = with(density) { CylinderListMath.CENTER_POP_Z_DP.dp.toPx() }
+        val rowWidthDp = (maxWidth * widthFraction).coerceAtLeast(180.dp)
+
+        visibleIndices.forEach { idx ->
+            val item = items.getOrNull(idx) ?: return@forEach
+            val transform = CylinderListMath.computeRowTransform(
+                index = idx,
+                visualPosition = positionAnim.value,
+                radiusPx = radiusPx,
+                centerPopZPx = centerPopZPx,
+                reduceMotion = reduceMotion
+            ) ?: return@forEach
+
+            key(item.id) {
+                val isCentered = abs(idx.toFloat() - positionAnim.value) < 0.35f
+                val focusWeight = transform.focusWeight
+                val borderColor = if (focusWeight > 0.08f) {
+                    androidx.compose.ui.graphics.lerp(
+                        Color.White.copy(alpha = 0.10f),
+                        item.accentColor,
+                        focusWeight
+                    )
+                } else {
+                    Color.White.copy(alpha = 0.10f)
+                }
+                val borderWidth = (1f + 1.25f * focusWeight).dp
+
+                Box(
+                    modifier = Modifier
+                        .zIndex(transform.zIndex)
+                        .width(rowWidthDp)
+                        .height(CylinderListMath.ROW_HEIGHT_DP.dp)
+                        .graphicsLayer {
+                            translationY = transform.translationYPx
+                            scaleX = transform.scale
+                            scaleY = transform.scale
+                            rotationX = transform.rotationXDeg
+                            rotationY = 0f
+                            rotationZ = 0f
+                            cameraDistance = CylinderListMath.COMPOSE_CAMERA_DISTANCE_FACTOR * density.density
+                            transformOrigin = TransformOrigin.Center
+                            alpha = transform.alpha
+                        }
+                        .shadow(
+                            elevation = transform.shadowElevationDp.dp,
+                            shape = rowShape,
+                            ambientColor = if (focusWeight > 0.25f) {
+                                item.accentColor.copy(alpha = 0.48f)
+                            } else {
+                                Color.Black.copy(alpha = 0.65f)
+                            },
+                            spotColor = if (focusWeight > 0.25f) {
+                                item.accentColor.copy(alpha = 0.62f)
+                            } else {
+                                Color.Black.copy(alpha = 0.72f)
+                            }
+                        )
+                        .clip(rowShape)
+                        .background(
+                            Brush.verticalGradient(
+                                0.0f to Color(0xEC1A2232),
+                                1.0f to Color(0xF20B0F17)
+                            )
+                        )
+                        .then(
+                            if (focusWeight > 0.05f) {
+                                Modifier.background(item.accentColor.copy(alpha = 0.12f * focusWeight))
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .border(borderWidth, borderColor, rowShape)
+                        .combinedClickable(
+                            onClick = {
+                                if (isCentered) {
+                                    currentOnLaunch(idx)
+                                } else {
+                                    currentOnFocus(idx)
+                                }
+                            },
+                            onLongClick = { currentOnLongPress(idx) }
+                        )
+                        .semantics {
+                            contentDescription = item.title
+                            role = Role.Button
+                        }
+                        .testTag("cylinder_row_${item.id}")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        // Left rectangular box art thumbnail (44.dp wide, 8.dp corners)
+                        Box(
+                            modifier = Modifier
+                                .size(
+                                    width = CylinderListMath.THUMB_WIDTH_DP.dp,
+                                    height = CylinderListMath.THUMB_HEIGHT_DP.dp
+                                )
+                                .clip(thumbShape)
+                                .background(
+                                    item.solidThumbBg ?: item.accentColor.copy(alpha = 0.22f)
+                                )
+                                .border(
+                                    width = 1.dp,
+                                    color = if (focusWeight > 0.25f) {
+                                        item.accentColor.copy(alpha = 0.65f)
+                                    } else {
+                                        Color.White.copy(alpha = 0.14f)
+                                    },
+                                    shape = thumbShape
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CylinderRowThumbnail(item = item)
+                        }
+
+                        // Optically dead-centered title across full card width
+                        Text(
+                            text = item.title,
+                            fontFamily = CollectorDisplayFontFamily,
+                            fontSize = (18f + 2f * focusWeight).sp,
+                            fontWeight = if (focusWeight > 0.45f) FontWeight.Bold else FontWeight.Medium,
+                            color = if (focusWeight > 0.45f) Color(0xFFF7F5F1) else Color(0xFFD6DAE2),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(horizontal = 10.dp)
+                        )
+
+                        // Trailing spacer matching left thumbnail width for optical centering
+                        Spacer(modifier = Modifier.width(CylinderListMath.THUMB_WIDTH_DP.dp))
+                    }
+
+                    // Dynamic distance-based black dimming overlay scrim
+                    if (transform.dimOverlayAlpha > 0.005f) {
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .background(Color.Black.copy(alpha = transform.dimOverlayAlpha))
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CylinderRowThumbnail(item: CylinderListItem) {
+    val context = LocalContext.current
+    val artScale = if (item.fitThumbArt) ContentScale.Fit else ContentScale.Crop
+    val artPad = if (item.fitThumbArt) Modifier.padding(3.dp) else Modifier
+    when {
+        !item.boxArtUrl.isNullOrBlank() -> {
+            AsyncImage(
+                model = ImageRequest.Builder(context)
+                    .data(item.boxArtUrl)
+                    .crossfade(true)
+                    .build(),
+                contentDescription = null,
+                contentScale = artScale,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(artPad)
+            )
+        }
+        item.bundledArtRes != null -> {
+            AsyncImage(
+                model = ImageRequest.Builder(context)
+                    .data(item.bundledArtRes)
+                    .crossfade(true)
+                    .build(),
+                contentDescription = null,
+                contentScale = artScale,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(artPad)
+            )
+        }
+        item.silhouette != null -> {
+            ConsoleSilhouetteEmblem(
+                silhouette = item.silhouette,
+                primaryAccent = Color.White.copy(alpha = 0.92f),
+                secondaryAccent = item.accentColor,
+                strokeAlpha = 0.9f,
+                modifier = Modifier.fillMaxSize(0.72f)
+            )
+        }
+        item.monogram.isNotBlank() -> {
+            Text(
+                text = item.monogram.take(4),
+                fontFamily = CollectorDisplayFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 10.sp,
+                color = Color.White.copy(alpha = 0.92f),
+                maxLines = 1
+            )
+        }
+        else -> {
+            Icon(
+                imageVector = Icons.Rounded.Gamepad,
+                contentDescription = null,
+                tint = item.accentColor,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
+
+@Preview(
+    name = "CylinderGameList (16:9 Landscape)",
+    widthDp = 854,
+    heightDp = 480,
+    showBackground = true,
+    backgroundColor = 0xFF000000
+)
+@Composable
+fun CylinderGameListPreview() {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+    ) {
+        CylinderGameList(
+            items = sampleCylinderGames,
+            focusedIndex = 3,
+            enableInternalKeyHandling = false
+        )
+    }
+}

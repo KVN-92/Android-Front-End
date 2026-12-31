@@ -20,6 +20,9 @@ val LocalPlatformStyle = compositionLocalOf { ConsolePlatformPalette.defaultStyl
 
 object ConsolePlatformPalette {
 
+    const val DEFAULT_CARD_DARK_TINT = 0.15f
+    private val CARD_TINT_OBSIDIAN = Color(0xFF0A0C10)
+
     val defaultStyle = PlatformVisualStyle(
         key = "default",
         primaryAccent = Color(0xFF38BDF8),
@@ -470,6 +473,20 @@ object ConsolePlatformPalette {
             monogram = mono
         )
     }
+
+    fun solidCardColorFor(
+        style: PlatformVisualStyle,
+        darkTint: Float = DEFAULT_CARD_DARK_TINT
+    ): Color = androidx.compose.ui.graphics.lerp(
+        style.primaryAccent,
+        CARD_TINT_OBSIDIAN,
+        darkTint.coerceIn(0f, 1f)
+    ).copy(alpha = 1f)
+
+    fun solidCardColor(
+        consoleId: String?,
+        darkTint: Float = DEFAULT_CARD_DARK_TINT
+    ): Color = solidCardColorFor(forConsoleId(consoleId), darkTint)
 
     val appDrawerStyle: PlatformVisualStyle = PlatformVisualStyle(
         key = "hub_apps",

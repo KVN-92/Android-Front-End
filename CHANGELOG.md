@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+## [v0.1.0-alpha.68] - 2026-12-30
+
+### Added
+- **3D Cover Flow Carousel Upgrade, Bounce Physics & Solid Dark-Tinted Console Cards:** Upgraded the 11-card Carousel (`-5..+5`, circular wrap) to a Cover Flow presentation with steeper `±65°` uniform wing tilt, pinhole perspective foreshortening, gentle side desaturation (`35%`) + progressive shading (`55% → 88%`), outer `10%` edge fade, underdamped spring bounce (`dampingRatio = 0.68f`, `stiffness = 380f`), art-only card faces with a `1.5dp` hero accent border, glossy mirrored floor reflection + centered caption in Dual-Screen horizontal mode, and `4:5` portrait game cards. Unified console card & thumbnail backgrounds across Carousel, Grid, and List to a solid brand color darkened by `15%` toward obsidian (`#0A0C10`).
+  ![Cover Flow Carousel with 65-degree wings, solid dark-tinted console cards, and floor reflections](docs/changelog/feature-coverflow-bounce-solid-cards.webp)
+- **3D Cylinder List (`CylinderGameList`) & Updated Density Rosters:** Added a standalone, controller-friendly straight-on 3D horizontal cylinder list (`rotationX` only, `rotationY = 0°`, `rotationZ = 0°`, `13.5°` angular step, `320dp` radius, culled past `82°`, spring-bounce `dampingRatio = 0.64f` / `stiffness = 460f`, `1.09×` center pop-out with `+36dp` Z-lift perspective & console-accent highlight rim, cyber-slate glass rows with `44dp` box art thumbnails and optically dead-centered titles, D-pad & vertical touch-drag snap, plus a 12-game sample preview dataset). Streamlined density selectors by removing **XSmall** from Grid (`XLarge`, `Large`, `Medium`, `Small`) and replacing **Small / XSmall** in List with **Cylinder** (`XLarge`, `Large`, `Medium`, `Cylinder`), with automatic migration for saved preferences.
+  ![3D Cylinder List drum and viewport-locked adaptive Grid with focus pop-out](docs/changelog/feature-cylinder-list-adaptive-grid.webp)
+
+### Fixed
+- **Adaptive Zero-Bleed Grid & List Scaling, Focus/Hover Pop-Out & Scroll-Up Cursor Fix:** Upgraded Grid and List metrics to scale columns/rows adaptively across screen sizes while preserving `4:3` console and `3:4` game aspect ratios, locking and clipping each scroll viewport strictly to exact whole-row dimensions (`popPaddingDp < spacingDp`) so zero off-screen cards bleed or cut off. Added spring-animated pop-out enlargement, radial accent glow, and elevated shadow on focused or cursor-hovered Grid tiles, and replaced raw `firstVisibleItemIndex` checks with explicit `topRow` window tracking (with touch-scroll resync) so pressing Up after scrolling down always keeps the cursor inside the visible viewport.
+
 ## [v0.1.0-alpha.67] - 2026-12-30
 
 ### Added

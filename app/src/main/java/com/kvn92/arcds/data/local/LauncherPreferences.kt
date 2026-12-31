@@ -592,11 +592,11 @@ class LauncherPreferencesDataSource(context: Context) {
                     ?.takeIf { it.isNotBlank() }
                     ?.let { LibraryScreenCustomizationConfig.fromJson(it, LibraryScreenCustomizationConfig.DefaultGamesSingleScreen) },
                 consoleViewMode = LibraryViewMode.fromStored(prefs[Keys.CONSOLE_VIEW_MODE], LibraryViewMode.CAROUSEL),
-                consoleGridDensity = LibraryDisplayDensity.fromStored(prefs[Keys.CONSOLE_GRID_DENSITY]),
-                consoleListDensity = LibraryDisplayDensity.fromStored(prefs[Keys.CONSOLE_LIST_DENSITY]),
+                consoleGridDensity = LibraryDisplayDensity.fromStoredForGrid(prefs[Keys.CONSOLE_GRID_DENSITY]),
+                consoleListDensity = LibraryDisplayDensity.fromStoredForList(prefs[Keys.CONSOLE_LIST_DENSITY]),
                 gamesViewMode = LibraryViewMode.fromStored(prefs[Keys.GAMES_VIEW_MODE], LibraryViewMode.LIST),
-                gamesGridDensity = LibraryDisplayDensity.fromStored(prefs[Keys.GAMES_GRID_DENSITY]),
-                gamesListDensity = LibraryDisplayDensity.fromStored(prefs[Keys.GAMES_LIST_DENSITY]),
+                gamesGridDensity = LibraryDisplayDensity.fromStoredForGrid(prefs[Keys.GAMES_GRID_DENSITY]),
+                gamesListDensity = LibraryDisplayDensity.fromStoredForList(prefs[Keys.GAMES_LIST_DENSITY]),
                 uiSoundPack = parsedSound,
                 uiSfxEnabled = prefs[Keys.UI_SFX_ENABLED] ?: true,
                 uiSfxVolume = (prefs[Keys.UI_SFX_VOLUME] ?: 0.80f).coerceIn(0f, 1f),
@@ -702,11 +702,11 @@ class LauncherPreferencesDataSource(context: Context) {
     }
 
     suspend fun setConsoleGridDensity(density: LibraryDisplayDensity) {
-        dataStore.edit { it[Keys.CONSOLE_GRID_DENSITY] = density.name }
+        dataStore.edit { it[Keys.CONSOLE_GRID_DENSITY] = density.coerceForGrid().name }
     }
 
     suspend fun setConsoleListDensity(density: LibraryDisplayDensity) {
-        dataStore.edit { it[Keys.CONSOLE_LIST_DENSITY] = density.name }
+        dataStore.edit { it[Keys.CONSOLE_LIST_DENSITY] = density.coerceForList().name }
     }
 
     suspend fun setGamesViewMode(mode: LibraryViewMode) {
@@ -714,11 +714,11 @@ class LauncherPreferencesDataSource(context: Context) {
     }
 
     suspend fun setGamesGridDensity(density: LibraryDisplayDensity) {
-        dataStore.edit { it[Keys.GAMES_GRID_DENSITY] = density.name }
+        dataStore.edit { it[Keys.GAMES_GRID_DENSITY] = density.coerceForGrid().name }
     }
 
     suspend fun setGamesListDensity(density: LibraryDisplayDensity) {
-        dataStore.edit { it[Keys.GAMES_LIST_DENSITY] = density.name }
+        dataStore.edit { it[Keys.GAMES_LIST_DENSITY] = density.coerceForList().name }
     }
 
     suspend fun setDefaultAppLaunchScreen(screen: AppLaunchScreen) {
