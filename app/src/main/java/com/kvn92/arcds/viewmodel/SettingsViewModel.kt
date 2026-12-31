@@ -34,7 +34,6 @@ import com.kvn92.arcds.core.system.EmulatorOptimizationMode
 import com.kvn92.arcds.core.system.EmulatorPresetCatalog
 import com.kvn92.arcds.core.system.InstalledAppInfo
 import com.kvn92.arcds.core.system.LauncherBackupManager
-import com.kvn92.arcds.core.system.LayoutDefaultsLogFormatter
 import com.kvn92.arcds.core.system.ObtainiumPackEntry
 import com.kvn92.arcds.core.system.ObtainiumPackParser
 import com.kvn92.arcds.core.system.ObtainiumPackSyncService
@@ -72,9 +71,6 @@ import com.kvn92.arcds.data.model.EmulatorProfile
 import com.kvn92.arcds.data.model.FloatingPromptMode
 import com.kvn92.arcds.data.model.LauncherHub
 import com.kvn92.arcds.data.model.LauncherPermissionId
-import com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig
-import com.kvn92.arcds.data.model.LibraryScreenScope
-import com.kvn92.arcds.data.model.LibraryScreenStarterPreset
 import com.kvn92.arcds.data.model.PerformanceTelemetrySnapshot
 import com.kvn92.arcds.data.model.PermissionsReadinessResolver
 import com.kvn92.arcds.data.model.PermissionsReadinessSnapshot
@@ -246,7 +242,6 @@ data class SettingsUiState(
     val shizukuExcludedEmulators: List<ShizukuExcludedEmulatorUi> = emptyList(),
     val shizukuTestResultMessage: String = "",
     val isTestingShizuku: Boolean = false,
-    val unifiedScreenStudio: UnifiedScreenStudioUiState = UnifiedScreenStudioUiState(),
     val isSettingsSearchOpen: Boolean = false,
     val settingsSearchQuery: String = "",
     val settingsSearchFocusedIndex: Int = 0,
@@ -329,7 +324,7 @@ data class SettingsUiState(
             appPickerConsoleId != null || showSteamGridKeyDialog || showRommDialog || showRaDialog ||
             showScraperQueueModal || showCreditsModal || showControllerShortcutsGuide ||
             showDeveloperLogsModal || showScreenRoutingModal || showShizukuGuide ||
-            pendingFolderResetRow != null || unifiedScreenStudio.isOpen
+            pendingFolderResetRow != null
 
     val hasAppUpdateAvailable: Boolean
         get() = updateState is UpdateFlowState.UpdateAvailable ||
@@ -756,32 +751,6 @@ class SettingsViewModel(
             SettingsUiEvent.AutoGrantPermissionsViaShizuku -> autoGrantPermissionsViaShizuku()
             SettingsUiEvent.CopyShizukuAdbCommand -> copyShizukuAdbCommand()
 
-            is SettingsUiEvent.OpenScreenStudio -> openScreenStudio(event.scope)
-            is SettingsUiEvent.SelectStudioTab -> selectStudioTab(event.tab)
-            is SettingsUiEvent.FocusStudioRow -> focusStudioRow(event.index)
-            is SettingsUiEvent.AdjustStudioRow -> adjustStudioRow(event.row, event.delta)
-            is SettingsUiEvent.ResetStudioRow -> resetStudioRow(event.row)
-            SettingsUiEvent.ResetStudioDefaults -> resetActiveStudioToDefaults()
-            is SettingsUiEvent.LoadStudioSlot -> loadStudioCustomSlot(event.slotIndex)
-            is SettingsUiEvent.SaveStudioSlot -> saveStudioCustomSlot(event.slotIndex)
-            is SettingsUiEvent.ClearStudioSlot -> clearStudioCustomSlot(event.slotIndex)
-            SettingsUiEvent.CopyStudioToOtherProfile -> copyStudioToOtherProfile()
-            SettingsUiEvent.CopyStudioFromOtherScreen -> copyStyleFromOtherScreen()
-            SettingsUiEvent.ClearStudioConsoleOverride -> clearStudioConsoleOverride()
-            SettingsUiEvent.OpenStudioShareCode -> openStudioShareCodeDialog()
-            SettingsUiEvent.DismissStudioShareCode -> dismissStudioShareCodeDialog()
-            is SettingsUiEvent.ImportStudioShareCode -> importStudioShareCode(event.rawCode)
-            SettingsUiEvent.ToggleStudioDemoDeck -> toggleStudioDemoDeck()
-            SettingsUiEvent.ToggleStudioModifiedOnly -> toggleStudioModifiedOnly()
-            SettingsUiEvent.ToggleStudioCompareSaved -> toggleStudioCompareSaved()
-            is SettingsUiEvent.ToggleStudioAutoSpin -> toggleStudioAutoSpin(event.previewCount)
-            is SettingsUiEvent.SetStudioPreviewIndex -> setStudioPreviewIndex(event.index)
-            SettingsUiEvent.ExportLayoutLog -> exportLayoutDefaultsLog()
-            is SettingsUiEvent.SaveStudio -> saveUnifiedStudio(event.closeAfterSave)
-            SettingsUiEvent.RequestCloseStudio -> requestCloseUnifiedStudio()
-            SettingsUiEvent.DismissStudioDiscardConfirm -> dismissStudioDiscardConfirm()
-            SettingsUiEvent.DiscardAndCloseStudio -> discardAndCloseUnifiedStudio()
-
             SettingsUiEvent.SubPageHapticTick -> triggerSubPageHapticTick()
             SettingsUiEvent.SubPageHapticConfirm -> triggerSubPageHapticConfirm()
             SettingsUiEvent.SubPageHapticBoundary -> triggerSubPageHapticBoundary()
@@ -820,14 +789,6 @@ class SettingsViewModel(
 
     override fun onBack(): Boolean {
         val state = _uiState.value
-        if (state.unifiedScreenStudio.isOpen) {
-            when {
-                state.unifiedScreenStudio.showShareCodeDialog -> dismissStudioShareCodeDialog()
-                state.unifiedScreenStudio.showDiscardConfirm -> dismissStudioDiscardConfirm()
-                else -> requestCloseUnifiedStudio()
-            }
-            return true
-        }
         if (state.isSettingsSearchOpen) {
             dismissSettingsSearch()
             return true
@@ -907,10 +868,6 @@ class SettingsViewModel(
 
     override fun onDirectionOrConfirm(command: ControllerCommand) {
         val state = _uiState.value
-        if (state.unifiedScreenStudio.isOpen) {
-            handleUnifiedStudioDirectionOrConfirm(command)
-            return
-        }
         if (state.isSettingsSearchOpen) {
             handleSettingsSearchCommand(command)
             return
@@ -1123,10 +1080,6 @@ class SettingsViewModel(
 
     override fun onSecondaryAction(command: ControllerCommand) {
         val state = _uiState.value
-        if (state.unifiedScreenStudio.isOpen) {
-            handleUnifiedStudioSecondaryAction(command)
-            return
-        }
         if (state.isSettingsSearchOpen) {
             when (command) {
                 ControllerCommand.ACTION_Y -> {
@@ -2149,8 +2102,6 @@ class SettingsViewModel(
             SettingsRow.THEME_PACK -> cycleThemePack(forward = true)
             SettingsRow.ANIMATED_BACKGROUND -> cycleAnimatedBackground(forward = true)
             SettingsRow.REDUCE_MOTION -> toggleReduceMotion()
-            SettingsRow.CONSOLE_MENU_EDITOR -> openScreenStudio(LibraryScreenScope.CONSOLE_SCREEN)
-            SettingsRow.GAME_LIBRARY_EDITOR -> openScreenStudio(LibraryScreenScope.GAMES_SCREEN)
 
             // 2. Display
             SettingsRow.SCREEN_MODE -> cycleHardwareScreenMode(forward = true)
@@ -4103,528 +4054,6 @@ class SettingsViewModel(
     private fun publishCurrentFocus() {
         val state = _uiState.value
         coordinator.publishFocusedPreview(SettingsPresentationBuilder.buildFocusedItemPreview(state))
-    }
-
-    // ─────────────────────────────────────────────────────────────────────────
-    // UNIFIED 7-TAB SCREEN STUDIO (CONSOLE MENU EDITOR & GAME LIBRARY EDITOR)
-    // ─────────────────────────────────────────────────────────────────────────
-
-    private var studioAutoSpinJob: Job? = null
-
-    fun openScreenStudio(
-        scope: LibraryScreenScope,
-        singleScreenOverride: Boolean? = null,
-        consoleOverrideId: String? = null
-    ) {
-        stopStudioAutoSpin()
-        val state = _uiState.value
-        val prefs = state.preferences
-        val useSingle = singleScreenOverride ?: !state.hasDualScreen
-        val savedSingle = if (scope == LibraryScreenScope.CONSOLE_SCREEN) {
-            prefs.singleScreenConsoleConfig
-        } else {
-            prefs.singleScreenGamesConfig
-        }
-        val savedDual = if (scope == LibraryScreenScope.CONSOLE_SCREEN) {
-            prefs.dualScreenConsoleConfig
-        } else {
-            prefs.dualScreenGamesConfig
-        }
-        val slots = if (scope == LibraryScreenScope.CONSOLE_SCREEN) {
-            prefs.customConsoleSlots()
-        } else {
-            prefs.customGamesSlots()
-        }
-        val consoleOptions = state.consoleEmulatorRows.map { it.consoleId to it.consoleName }
-            .ifEmpty {
-                listOf(
-                    "snes" to "Super Nintendo",
-                    "ps1" to "PlayStation",
-                    "gba" to "Game Boy Advance",
-                    "gc" to "Nintendo GameCube",
-                    "psp" to "PlayStation Portable",
-                    "switch" to "Nintendo Switch"
-                )
-            }
-        val targetRow = if (scope == LibraryScreenScope.CONSOLE_SCREEN) {
-            SettingsRow.CONSOLE_MENU_EDITOR
-        } else {
-            SettingsRow.GAME_LIBRARY_EDITOR
-        }
-        _uiState.update { current ->
-            current.copy(
-                selectedCategory = SettingsCategory.APPEARANCE,
-                focusedIndex = targetRow.ordinal,
-                unifiedScreenStudio = UnifiedScreenStudioReducer.open(
-                    scope = scope,
-                    isSingleScreen = useSingle,
-                    savedSingle = savedSingle,
-                    savedDual = savedDual,
-                    savedOverrides = prefs.gamesPerConsoleOverrides,
-                    savedConsoleLogoVariant = prefs.consoleLogoVariant,
-                    customSlots = slots,
-                    overrideConsoleId = consoleOverrideId,
-                    availableOverrideConsoles = consoleOptions
-                )
-            )
-        }
-        haptics.confirm()
-    }
-
-    /**
-     * Deep-links straight from a Library / RomM folder Sort & Filter overlay into the
-     * matching Settings Studio (returning cleanly to Settings -> Appearance on Back).
-     */
-    fun openStudioFromLibraryShortcut(
-        scope: LibraryScreenScope,
-        consoleId: String? = null
-    ) {
-        val isSingle = !_uiState.value.hasDualScreen
-        openScreenStudio(scope = scope, singleScreenOverride = isSingle, consoleOverrideId = consoleId)
-    }
-
-    fun selectStudioTab(tab: StudioTab) {
-        _uiState.update { it.copy(unifiedScreenStudio = UnifiedScreenStudioReducer.selectTab(it.unifiedScreenStudio, tab)) }
-        haptics.tick()
-    }
-
-    fun stepStudioTab(delta: Int) {
-        _uiState.update { it.copy(unifiedScreenStudio = UnifiedScreenStudioReducer.stepTab(it.unifiedScreenStudio, delta)) }
-        haptics.tick()
-    }
-
-    fun focusStudioRow(index: Int) {
-        _uiState.update { state ->
-            val maxIdx = (state.unifiedScreenStudio.visibleRows.size - 1).coerceAtLeast(0)
-            state.copy(unifiedScreenStudio = state.unifiedScreenStudio.copy(focusedRowIndex = index.coerceIn(0, maxIdx)))
-        }
-        haptics.tick()
-    }
-
-    fun adjustStudioRow(row: ScreenStudioRow, delta: Int) {
-        _uiState.update { state ->
-            state.copy(unifiedScreenStudio = UnifiedScreenStudioReducer.adjustRow(state.unifiedScreenStudio, row, delta))
-        }
-        haptics.tick()
-    }
-
-    fun updateStudioConfig(transform: (LibraryScreenCustomizationConfig) -> LibraryScreenCustomizationConfig) {
-        _uiState.update { state ->
-            state.copy(unifiedScreenStudio = UnifiedScreenStudioReducer.updateActiveConfig(state.unifiedScreenStudio, transform))
-        }
-    }
-
-    fun resetStudioRow(row: ScreenStudioRow) {
-        _uiState.update { state ->
-            state.copy(unifiedScreenStudio = UnifiedScreenStudioReducer.resetRow(state.unifiedScreenStudio, row))
-        }
-        haptics.tick()
-    }
-
-    fun resetFocusedStudioRow() {
-        val row = _uiState.value.unifiedScreenStudio.focusedRow ?: return
-        resetStudioRow(row)
-    }
-
-    fun resetActiveStudioToDefaults() {
-        _uiState.update { state ->
-            val studio = state.unifiedScreenStudio
-            val def = studio.defaultConfigForActiveProfile
-            val resetLogo = if (studio.scope == LibraryScreenScope.CONSOLE_SCREEN) {
-                ConsoleLogoVariant.COLORED
-            } else {
-                studio.draftConsoleLogoVariant
-            }
-            state.copy(
-                unifiedScreenStudio = UnifiedScreenStudioReducer.updateActiveConfig(studio) { def }
-                    .copy(
-                        draftConsoleLogoVariant = resetLogo,
-                        statusBanner = "Reset ${studio.scope.label} to defaults"
-                    )
-            )
-        }
-        haptics.confirm()
-    }
-
-    fun applyStudioStarterPreset(preset: LibraryScreenStarterPreset) {
-        _uiState.update { state ->
-            val studio = state.unifiedScreenStudio
-            val cfg = LibraryScreenCustomizationConfig.forStarterPreset(
-                preset = preset,
-                scope = studio.scope,
-                isSingleScreen = studio.activeProfileSingleScreen
-            )
-            state.copy(
-                unifiedScreenStudio = UnifiedScreenStudioReducer.updateActiveConfig(studio) { cfg }
-                    .copy(statusBanner = "Applied ${preset.label}")
-            )
-        }
-        haptics.confirm()
-    }
-
-    fun loadStudioCustomSlot(slotIndex: Int) {
-        val slot = _uiState.value.unifiedScreenStudio.customSlots.getOrNull(slotIndex) ?: return
-        _uiState.update { state ->
-            state.copy(
-                unifiedScreenStudio = UnifiedScreenStudioReducer.updateActiveConfig(state.unifiedScreenStudio) { slot }
-                    .copy(statusBanner = "Loaded Custom Slot ${slotIndex + 1}")
-            )
-        }
-        haptics.confirm()
-    }
-
-    fun saveStudioCustomSlot(slotIndex: Int) {
-        if (slotIndex !in 0..2) return
-        val studio = _uiState.value.unifiedScreenStudio
-        val configToSave = studio.activeDraftConfig
-        viewModelScope.launch {
-            preferencesDataSource.setCustomScreenPresetSlot(studio.scope, slotIndex, configToSave)
-            _uiState.update { state ->
-                val nextSlots = state.unifiedScreenStudio.customSlots.toMutableList()
-                while (nextSlots.size < 3) nextSlots.add(null)
-                nextSlots[slotIndex] = configToSave
-                state.copy(
-                    unifiedScreenStudio = state.unifiedScreenStudio.copy(
-                        customSlots = nextSlots,
-                        statusBanner = "Saved to Slot ${slotIndex + 1}"
-                    )
-                )
-            }
-            haptics.confirm()
-        }
-    }
-
-    fun clearStudioCustomSlot(slotIndex: Int) {
-        if (slotIndex !in 0..2) return
-        val scope = _uiState.value.unifiedScreenStudio.scope
-        viewModelScope.launch {
-            preferencesDataSource.setCustomScreenPresetSlot(scope, slotIndex, null)
-            _uiState.update { state ->
-                val nextSlots = state.unifiedScreenStudio.customSlots.toMutableList()
-                while (nextSlots.size < 3) nextSlots.add(null)
-                nextSlots[slotIndex] = null
-                state.copy(
-                    unifiedScreenStudio = state.unifiedScreenStudio.copy(
-                        customSlots = nextSlots,
-                        statusBanner = "Cleared Slot ${slotIndex + 1}"
-                    )
-                )
-            }
-            haptics.tick()
-        }
-    }
-
-    fun copyStudioToOtherProfile() {
-        _uiState.update { state ->
-            state.copy(unifiedScreenStudio = UnifiedScreenStudioReducer.copyToOtherProfile(state.unifiedScreenStudio))
-        }
-        haptics.confirm()
-    }
-
-    fun copyStyleFromOtherScreen() {
-        val state = _uiState.value
-        val studio = state.unifiedScreenStudio
-        val isSingle = studio.activeProfileSingleScreen
-        val sourceCfg = if (studio.scope == LibraryScreenScope.CONSOLE_SCREEN) {
-            state.preferences.resolveGamesScreenConfig(isSingle)
-        } else {
-            state.preferences.resolveConsoleScreenConfig(isSingle)
-        }
-        _uiState.update { cur ->
-            cur.copy(
-                unifiedScreenStudio = UnifiedScreenStudioReducer.updateActiveConfig(cur.unifiedScreenStudio) { sourceCfg }
-                    .copy(
-                        statusBanner = if (studio.scope == LibraryScreenScope.CONSOLE_SCREEN) {
-                            "Copied style from Games Screen"
-                        } else {
-                            "Copied style from Console Screen"
-                        }
-                    )
-            )
-        }
-        haptics.confirm()
-    }
-
-    fun clearStudioConsoleOverride() {
-        _uiState.update { state ->
-            state.copy(unifiedScreenStudio = UnifiedScreenStudioReducer.clearActiveConsoleOverride(state.unifiedScreenStudio))
-        }
-        haptics.tick()
-    }
-
-    fun toggleStudioModifiedOnly() {
-        _uiState.update { state ->
-            val studio = state.unifiedScreenStudio
-            state.copy(
-                unifiedScreenStudio = studio.copy(
-                    showModifiedOnly = !studio.showModifiedOnly,
-                    focusedRowIndex = 0
-                )
-            )
-        }
-        haptics.tick()
-    }
-
-    fun toggleStudioDemoDeck() {
-        _uiState.update { state ->
-            val studio = state.unifiedScreenStudio
-            state.copy(unifiedScreenStudio = studio.copy(useDemoDeck = !studio.useDemoDeck, previewIndex = 0))
-        }
-        haptics.tick()
-    }
-
-    fun toggleStudioCompareSaved() {
-        _uiState.update { state ->
-            val studio = state.unifiedScreenStudio
-            state.copy(unifiedScreenStudio = studio.copy(isComparingSaved = !studio.isComparingSaved))
-        }
-        haptics.tick()
-    }
-
-    fun toggleStudioAutoSpin(previewCount: Int = 8) {
-        val currentlyOn = _uiState.value.unifiedScreenStudio.isAutoSpinEnabled
-        if (currentlyOn) {
-            stopStudioAutoSpin()
-        } else {
-            _uiState.update { it.copy(unifiedScreenStudio = it.unifiedScreenStudio.copy(isAutoSpinEnabled = true)) }
-            studioAutoSpinJob?.cancel()
-            studioAutoSpinJob = viewModelScope.launch {
-                while (true) {
-                    delay(1450L)
-                    val cur = _uiState.value.unifiedScreenStudio
-                    if (!cur.isOpen || !cur.isAutoSpinEnabled) break
-                    stepStudioPreview(+1, previewCount.coerceAtLeast(1))
-                }
-            }
-        }
-        haptics.tick()
-    }
-
-    private fun stopStudioAutoSpin() {
-        studioAutoSpinJob?.cancel()
-        studioAutoSpinJob = null
-        _uiState.update { state ->
-            if (state.unifiedScreenStudio.isAutoSpinEnabled) {
-                state.copy(unifiedScreenStudio = state.unifiedScreenStudio.copy(isAutoSpinEnabled = false))
-            } else state
-        }
-    }
-
-    fun stepStudioPreview(delta: Int, totalCount: Int = 8) {
-        if (totalCount <= 0) return
-        _uiState.update { state ->
-            val cur = state.unifiedScreenStudio.previewIndex
-            val next = ((cur + delta) % totalCount + totalCount) % totalCount
-            state.copy(unifiedScreenStudio = state.unifiedScreenStudio.copy(previewIndex = next))
-        }
-    }
-
-    fun setStudioPreviewIndex(index: Int) {
-        _uiState.update { state ->
-            state.copy(unifiedScreenStudio = state.unifiedScreenStudio.copy(previewIndex = index.coerceAtLeast(0)))
-        }
-    }
-
-    fun openStudioShareCodeDialog() {
-        _uiState.update { it.copy(unifiedScreenStudio = it.unifiedScreenStudio.copy(showShareCodeDialog = true)) }
-        haptics.confirm()
-    }
-
-    fun dismissStudioShareCodeDialog() {
-        _uiState.update { it.copy(unifiedScreenStudio = it.unifiedScreenStudio.copy(showShareCodeDialog = false)) }
-        haptics.back()
-    }
-
-    fun importStudioShareCode(rawCode: String): Boolean {
-        val studio = _uiState.value.unifiedScreenStudio
-        val decoded = LibraryScreenCustomizationConfig.fromShareCode(
-            rawCode,
-            studio.defaultConfigForActiveProfile
-        ) ?: return false
-        _uiState.update { state ->
-            state.copy(
-                unifiedScreenStudio = UnifiedScreenStudioReducer.updateActiveConfig(state.unifiedScreenStudio) { decoded }
-                    .copy(showShareCodeDialog = false, statusBanner = "Imported Share Code")
-            )
-        }
-        haptics.confirm()
-        return true
-    }
-
-    fun saveUnifiedStudio(closeAfterSave: Boolean = true) {
-        val studio = _uiState.value.unifiedScreenStudio
-        stopStudioAutoSpin()
-        viewModelScope.launch {
-            if (studio.scope == LibraryScreenScope.CONSOLE_SCREEN) {
-                preferencesDataSource.setConsoleScreenConfigs(studio.draftSingleConfig, studio.draftDualConfig)
-                preferencesDataSource.setConsoleLogoVariant(studio.draftConsoleLogoVariant)
-            } else {
-                preferencesDataSource.setGamesScreenConfigs(studio.draftSingleConfig, studio.draftDualConfig)
-                preferencesDataSource.setGamesPerConsoleOverrides(studio.draftOverrides)
-            }
-            _uiState.update { state ->
-                val nextStudio = if (closeAfterSave) {
-                    UnifiedScreenStudioUiState()
-                } else {
-                    state.unifiedScreenStudio.copy(
-                        savedSingleConfig = studio.draftSingleConfig,
-                        savedDualConfig = studio.draftDualConfig,
-                        savedOverrides = studio.draftOverrides,
-                        savedConsoleLogoVariant = studio.draftConsoleLogoVariant,
-                        showDiscardConfirm = false,
-                        statusBanner = "Saved changes"
-                    )
-                }
-                state.copy(unifiedScreenStudio = nextStudio)
-            }
-            haptics.confirm()
-            if (closeAfterSave) {
-                coordinator.postMessage("Saved ${studio.scope.label}")
-                publishCurrentFocus()
-            }
-        }
-    }
-
-    fun requestCloseUnifiedStudio() {
-        val studio = _uiState.value.unifiedScreenStudio
-        if (studio.hasUnsavedChanges) {
-            _uiState.update { it.copy(unifiedScreenStudio = it.unifiedScreenStudio.copy(showDiscardConfirm = true)) }
-            haptics.tick()
-        } else {
-            discardAndCloseUnifiedStudio()
-        }
-    }
-
-    fun dismissStudioDiscardConfirm() {
-        _uiState.update { it.copy(unifiedScreenStudio = it.unifiedScreenStudio.copy(showDiscardConfirm = false)) }
-        haptics.back()
-    }
-
-    fun discardAndCloseUnifiedStudio() {
-        stopStudioAutoSpin()
-        _uiState.update { state ->
-            state.copy(unifiedScreenStudio = UnifiedScreenStudioUiState())
-        }
-        haptics.back()
-        publishCurrentFocus()
-    }
-
-    fun exportLayoutDefaultsLog() {
-        val state = _uiState.value
-        val activeStudio = state.unifiedScreenStudio.takeIf { it.isOpen }
-        val activeModeLabel = dualScreenEngine.state.value.activeMode.name
-        val appVersionLabel = "v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})"
-        val deviceLabel = "${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE}, SDK ${Build.VERSION.SDK_INT})"
-        val timestampDisplay = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
-
-        val report = LayoutDefaultsLogFormatter.formatSnapshot(
-            preferences = state.preferences,
-            studioDraft = activeStudio,
-            activeDisplayModeLabel = activeModeLabel,
-            appVersionLabel = appVersionLabel,
-            deviceLabel = deviceLabel,
-            timestampDisplay = timestampDisplay
-        )
-
-        viewModelScope.launch {
-            val savedPath = runCatching {
-                val recorder = developerLogRecorder
-                if (recorder != null) {
-                    recorder.writeLayoutDefaultsLog(report)
-                } else {
-                    val dir = appStorageManager.defaultLogsDir()
-                    if (dir != null) {
-                        val file = java.io.File(dir, LayoutDefaultsLogFormatter.LATEST_LOG_FILE_NAME)
-                        file.writeText(report, Charsets.UTF_8)
-                        "/${AppStorageLayout.ROOT_FOLDER_NAME}/${AppStorageLayout.SUBDIR_LOGS}/${file.name}"
-                    } else {
-                        null
-                    }
-                }
-            }.getOrNull()
-
-            val copied = systemBridge.copyToClipboard("ArcDS Layout Defaults Log", report)
-            val banner = when {
-                savedPath != null && copied -> "Saved $savedPath (+ copied to clipboard)"
-                savedPath != null -> "Saved $savedPath"
-                copied -> "Layout log copied to clipboard (enable All Files Access for /ArcDS/logs/)"
-                else -> "Could not write layout log"
-            }
-
-            _uiState.update { current ->
-                current.copy(
-                    unifiedScreenStudio = if (current.unifiedScreenStudio.isOpen) {
-                        current.unifiedScreenStudio.copy(statusBanner = banner)
-                    } else {
-                        current.unifiedScreenStudio
-                    }
-                )
-            }
-            coordinator.postMessage(banner)
-            haptics.confirm()
-        }
-    }
-
-    private fun handleUnifiedStudioDirectionOrConfirm(command: ControllerCommand) {
-        val studio = _uiState.value.unifiedScreenStudio
-        if (studio.showDiscardConfirm) {
-            when (command) {
-                ControllerCommand.CONFIRM -> saveUnifiedStudio(closeAfterSave = true)
-                ControllerCommand.BACK -> dismissStudioDiscardConfirm()
-                else -> Unit
-            }
-            return
-        }
-        if (studio.showShareCodeDialog) return
-
-        when (command) {
-            ControllerCommand.MOVE_UP -> {
-                _uiState.update { it.copy(unifiedScreenStudio = UnifiedScreenStudioReducer.moveFocus(it.unifiedScreenStudio, -1)) }
-                haptics.tick()
-            }
-            ControllerCommand.MOVE_DOWN -> {
-                _uiState.update { it.copy(unifiedScreenStudio = UnifiedScreenStudioReducer.moveFocus(it.unifiedScreenStudio, +1)) }
-                haptics.tick()
-            }
-            ControllerCommand.MOVE_LEFT -> {
-                val row = studio.focusedRow ?: return
-                adjustStudioRow(row, -1)
-            }
-            ControllerCommand.MOVE_RIGHT -> {
-                val row = studio.focusedRow ?: return
-                adjustStudioRow(row, +1)
-            }
-            ControllerCommand.CONFIRM -> {
-                val row = studio.focusedRow ?: return
-                when (row) {
-                    ScreenStudioRow.CLEAR_CONSOLE_OVERRIDE -> clearStudioConsoleOverride()
-                    ScreenStudioRow.COPY_TO_OTHER_PROFILE -> copyStudioToOtherProfile()
-                    ScreenStudioRow.COPY_FROM_OTHER_SCREEN -> copyStyleFromOtherScreen()
-                    ScreenStudioRow.SHARE_CODE_TOOL -> openStudioShareCodeDialog()
-                    ScreenStudioRow.EXPORT_LAYOUT_LOG -> exportLayoutDefaultsLog()
-                    ScreenStudioRow.RESET_SCREEN_DEFAULTS -> resetActiveStudioToDefaults()
-                    ScreenStudioRow.CUSTOM_SLOT_1 -> if (studio.customSlots.getOrNull(0) != null) loadStudioCustomSlot(0) else saveStudioCustomSlot(0)
-                    ScreenStudioRow.CUSTOM_SLOT_2 -> if (studio.customSlots.getOrNull(1) != null) loadStudioCustomSlot(1) else saveStudioCustomSlot(1)
-                    ScreenStudioRow.CUSTOM_SLOT_3 -> if (studio.customSlots.getOrNull(2) != null) loadStudioCustomSlot(2) else saveStudioCustomSlot(2)
-                    else -> adjustStudioRow(row, +1)
-                }
-            }
-            else -> Unit
-        }
-    }
-
-    private fun handleUnifiedStudioSecondaryAction(command: ControllerCommand) {
-        when (command) {
-            ControllerCommand.PREV_HUB -> stepStudioTab(-1)
-            ControllerCommand.NEXT_HUB -> stepStudioTab(+1)
-            ControllerCommand.RIGHT_STICK_LEFT, ControllerCommand.RIGHT_STICK_UP -> stepStudioPreview(-1)
-            ControllerCommand.RIGHT_STICK_RIGHT, ControllerCommand.RIGHT_STICK_DOWN -> stepStudioPreview(+1)
-            ControllerCommand.ACTION_X, ControllerCommand.HOLD_ACTION_X -> toggleStudioCompareSaved()
-            ControllerCommand.ACTION_Y -> resetFocusedStudioRow()
-            ControllerCommand.TRIGGER_L2 -> toggleStudioModifiedOnly()
-            ControllerCommand.TRIGGER_R2 -> saveUnifiedStudio(closeAfterSave = false)
-            else -> Unit
-        }
     }
 
     fun openBluetoothSettingsOrRequestPermission() {

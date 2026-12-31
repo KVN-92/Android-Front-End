@@ -41,6 +41,7 @@ import com.kvn92.arcds.data.model.CompanionSurfaceMode
 import com.kvn92.arcds.data.model.LauncherHub
 import com.kvn92.arcds.data.model.LeftPagesMenuState
 import com.kvn92.arcds.data.model.LibraryDeckItem
+import com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig
 import com.kvn92.arcds.ui.components.ArcDsBootRevealOverlay
 import com.kvn92.arcds.ui.components.AtmosphericBackdrop
 import com.kvn92.arcds.ui.components.CompanionAppDrawerSurface
@@ -233,13 +234,8 @@ fun CompanionScreen(
                     }
                 )
         ) {
-            val companionBackdropBrightness = when {
-                uiState.activeHub == LauncherHub.SETTINGS &&
-                    browsingContext.settingsState.unifiedScreenStudio.isOpen ->
-                    browsingContext.settingsState.unifiedScreenStudio.displayedPreviewConfig.carouselConfig.backdropBrightnessPercent
-                else ->
-                    browsingContext.settingsState.preferences.dualScreenConsoleConfig.carouselConfig.backdropBrightnessPercent
-            }
+            val companionBackdropBrightness =
+                LibraryScreenCustomizationConfig.DefaultConsoleDualScreen.carouselConfig.backdropBrightnessPercent
             AtmosphericBackdrop(
                 artUrl = companionGameArtUrl,
                 platformStyle = platformStyle,

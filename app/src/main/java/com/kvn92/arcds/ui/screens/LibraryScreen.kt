@@ -81,7 +81,6 @@ import com.kvn92.arcds.data.model.LibrarySortOption
 import com.kvn92.arcds.data.model.LibraryViewEngine
 import com.kvn92.arcds.data.model.MetadataPaneSide
 import com.kvn92.arcds.data.model.MetadataPlacement
-import com.kvn92.arcds.data.model.QuickFolderViewPreset
 import com.kvn92.arcds.data.model.SmartCollectionType
 import com.kvn92.arcds.ui.components.AlphabetFastScrollBar
 import com.kvn92.arcds.ui.components.AppShortcutCard
@@ -163,29 +162,28 @@ fun LibraryScreen(
     onResetSortFilter: () -> Unit = {},
     onDismissQuickSortFilter: () -> Unit = {},
     descriptionScrollEvents: SharedFlow<Int>? = null,
-    carouselConfig: CarouselCustomizationConfig = CarouselCustomizationConfig.Default,
-    consoleScreenConfig: LibraryScreenCustomizationConfig = LibraryScreenCustomizationConfig.defaultFor(
-        LibraryScreenScope.CONSOLE_SCREEN,
-        isSingleScreenMode
-    ).copy(carouselConfig = carouselConfig),
-    gamesScreenConfig: LibraryScreenCustomizationConfig = LibraryScreenCustomizationConfig.defaultFor(
-        LibraryScreenScope.GAMES_SCREEN,
-        isSingleScreenMode
-    ),
-    onSelectQuickViewPreset: ((QuickFolderViewPreset) -> Unit)? = null,
-    onCustomizeThisScreen: ((String?) -> Unit)? = null,
     onConsoleGridColumnsChange: (Int) -> Unit = {},
     onGamesGridColumnsChange: (Int) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val consoleScreenConfig = remember(isSingleScreenMode) {
+        LibraryScreenCustomizationConfig.defaultFor(
+            LibraryScreenScope.CONSOLE_SCREEN,
+            isSingleScreenMode
+        )
+    }
+    val gamesScreenConfig = remember(isSingleScreenMode) {
+        LibraryScreenCustomizationConfig.defaultFor(
+            LibraryScreenScope.GAMES_SCREEN,
+            isSingleScreenMode
+        )
+    }
     var visualDeckIndex by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(uiState.focusedIndex, uiState.isInDetailView, uiState.deckItems.size) {
         visualDeckIndex = null
         onVisualDeckIndexChange(null)
     }
 
-    val selectedConsole = uiState.selectedConsole
-    val landingActiveIndex = visualDeckIndex ?: uiState.focusedIndex
     val activeStyle = ConsolePlatformPalette.forHub(com.kvn92.arcds.data.model.LauncherHub.LIBRARY)
     val reduceMotion = LocalReduceMotion.current
 
@@ -251,10 +249,6 @@ fun LibraryScreen(
             }
 
             if (uiState.showQuickSortFilterDialog) {
-                val activePreset = QuickFolderViewPreset.entries.firstOrNull {
-                    it.viewEngine == gamesScreenConfig.viewEngine &&
-                        it.metadataPlacement == gamesScreenConfig.metadataPlacement
-                }
                 QuickSortFilterDialog(
                     title = "Sort & Filter Library",
                     sortLabels = LibrarySortOption.entries.map { it.label },
@@ -273,16 +267,7 @@ fun LibraryScreen(
                         onOpenSearch()
                     },
                     onResetDefault = onResetSortFilter,
-                    onDismiss = onDismissQuickSortFilter,
-                    viewModePresets = if (onSelectQuickViewPreset != null) QuickFolderViewPreset.entries else emptyList(),
-                    activeViewModePreset = activePreset,
-                    onSelectViewModePreset = onSelectQuickViewPreset,
-                    onCustomizeThisScreen = onCustomizeThisScreen?.let { cb ->
-                        {
-                            onDismissQuickSortFilter()
-                            cb(selectedConsole?.id)
-                        }
-                    }
+                    onDismiss = onDismissQuickSortFilter
                 )
             }
         }

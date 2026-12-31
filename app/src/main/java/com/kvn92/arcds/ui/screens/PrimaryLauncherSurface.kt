@@ -304,8 +304,6 @@ class PrimaryLibraryActions(
     val onSelectFilterOption: (LibraryFilterOption) -> Unit = {},
     val onResetSortFilter: () -> Unit = {},
     val onDismissQuickSortFilter: () -> Unit = {},
-    val onSelectQuickViewPreset: (com.kvn92.arcds.data.model.QuickFolderViewPreset) -> Unit = {},
-    val onCustomizeGamesScreen: (String?) -> Unit = {},
     val onConsoleGridColumnsChange: (Int) -> Unit = {},
     val onGamesGridColumnsChange: (Int) -> Unit = {}
 )
@@ -398,8 +396,6 @@ class PrimaryRommActions(
     val onDismissQuickSortFilter: () -> Unit = {},
     val onActivateActionMenuRow: (Int) -> Unit = {},
     val onDismissActionMenu: () -> Unit = {},
-    val onSelectQuickViewPreset: (com.kvn92.arcds.data.model.QuickFolderViewPreset) -> Unit = {},
-    val onCustomizeGamesScreen: (String?) -> Unit = {},
     val onConsoleGridColumnsChange: (Int) -> Unit = {},
     val onGamesGridColumnsChange: (Int) -> Unit = {}
 )
@@ -568,8 +564,6 @@ fun PrimaryLauncherSurface(
         activeHub == LauncherHub.ROMM -> "romm:${rommUiState.isInDetailView}:${rommUiState.selectedConsole?.id}:${rommUiState.deckFocusedIndex}:${rommUiState.focusedIndex}:${rommUiState.alphabetBar.isFocused}"
         activeHub == LauncherHub.RETRO_ACHIEVEMENTS -> "ra:${raUiState.selectedGame?.gameId}:${raUiState.focusedIndex}:${raUiState.checklistFilter.name}:${raUiState.checklistFocusedIndex}"
         activeHub == LauncherHub.DOWNLOADS -> "dl:${downloadsUiState.paneFocus.name}:${downloadsUiState.selectedCategory.name}:${downloadsUiState.focusedIndex}"
-        activeHub == LauncherHub.SETTINGS && settingsUiState.unifiedScreenStudio.isOpen ->
-            "ustudio:${settingsUiState.unifiedScreenStudio.scope.name}:${settingsUiState.unifiedScreenStudio.activeTab.name}:${settingsUiState.unifiedScreenStudio.focusedRowIndex}:${settingsUiState.unifiedScreenStudio.showDiscardConfirm}"
         activeHub == LauncherHub.SETTINGS && settingsUiState.isSettingsSearchOpen ->
             "setsearch:${settingsUiState.settingsSearchFocusedIndex}"
         activeHub == LauncherHub.SETTINGS && settingsUiState.activeDeveloperSheet != null ->
@@ -916,16 +910,6 @@ fun PrimaryLauncherSurface(
                 } else {
                     activeArtUrl
                 }
-                val activeConsoleScreenConfig = settingsUiState.preferences.resolveConsoleScreenConfig(isSingleScreenMode)
-                val activeLibraryGamesConfig = settingsUiState.preferences.resolveGamesScreenConfig(
-                    isSingleScreen = isSingleScreenMode,
-                    consoleId = libraryUiState.selectedConsole?.id
-                )
-                val activeRommGamesConfig = settingsUiState.preferences.resolveGamesScreenConfig(
-                    isSingleScreen = isSingleScreenMode,
-                    consoleId = rommUiState.selectedConsole?.id
-                )
-                val activeCarouselConfig = activeConsoleScreenConfig.carouselConfig
                 AtmosphericBackdrop(
                     artUrl = backdropArtUrl,
                     platformStyle = activeStyle,
@@ -934,7 +918,7 @@ fun PrimaryLauncherSurface(
                     debounceMs = if (activeHub == LauncherHub.ROMM && rommUiState.isInDetailView) 200L else 120L,
                     lowResHint = activeHub == LauncherHub.ROMM,
                     pauseAnimation = isBackdropOccluded,
-                    backdropBrightnessPercent = activeCarouselConfig.backdropBrightnessPercent
+                    backdropBrightnessPercent = com.kvn92.arcds.data.model.CarouselCustomizationConfig.Default.backdropBrightnessPercent
                 )
 
                 AnimatedContent(
@@ -965,8 +949,7 @@ fun PrimaryLauncherSurface(
                         !isTouchOnlyMode
                     val isFullBleedSurface =
                         (hub == LauncherHub.LIBRARY && !libraryUiState.isInDetailView) ||
-                            (hub == LauncherHub.ROMM && rommUiState.isConfigured && !rommUiState.isInDetailView) ||
-                            (hub == LauncherHub.SETTINGS && settingsUiState.unifiedScreenStudio.isOpen)
+                            (hub == LauncherHub.ROMM && rommUiState.isConfigured && !rommUiState.isInDetailView)
                     val hubContainerModifier = if (isFullBleedSurface) {
                         Modifier.fillMaxSize()
                     } else {
@@ -1017,13 +1000,7 @@ fun PrimaryLauncherSurface(
                             descriptionScrollEvents = shellActions.descriptionScrollEvents,
                             isSingleScreenMode = isSingleScreenMode,
                             isTouchOnlyMode = isTouchOnlyMode,
-                            showFloatingPrompts = effectiveShowFloatingPrompts &&
-                                (if (libraryUiState.isInDetailView) activeLibraryGamesConfig.showControllerHints else activeConsoleScreenConfig.showControllerHints),
-                            carouselConfig = activeCarouselConfig,
-                            consoleScreenConfig = activeConsoleScreenConfig,
-                            gamesScreenConfig = activeLibraryGamesConfig,
-                            onSelectQuickViewPreset = libraryActions.onSelectQuickViewPreset,
-                            onCustomizeThisScreen = libraryActions.onCustomizeGamesScreen,
+                            showFloatingPrompts = effectiveShowFloatingPrompts,
                             onConsoleGridColumnsChange = libraryActions.onConsoleGridColumnsChange,
                             onGamesGridColumnsChange = libraryActions.onGamesGridColumnsChange
                         )
@@ -1066,13 +1043,7 @@ fun PrimaryLauncherSurface(
                             onActivateActionMenuRow = rommActions.onActivateActionMenuRow,
                             onDismissActionMenu = rommActions.onDismissActionMenu,
                             descriptionScrollEvents = shellActions.descriptionScrollEvents,
-                            showFloatingPrompts = effectiveShowFloatingPrompts &&
-                                (if (rommUiState.isInDetailView) activeRommGamesConfig.showControllerHints else activeConsoleScreenConfig.showControllerHints),
-                            carouselConfig = activeCarouselConfig,
-                            consoleScreenConfig = activeConsoleScreenConfig,
-                            gamesScreenConfig = activeRommGamesConfig,
-                            onSelectQuickViewPreset = rommActions.onSelectQuickViewPreset,
-                            onCustomizeThisScreen = rommActions.onCustomizeGamesScreen,
+                            showFloatingPrompts = effectiveShowFloatingPrompts,
                             onConsoleGridColumnsChange = rommActions.onConsoleGridColumnsChange,
                             onGamesGridColumnsChange = rommActions.onGamesGridColumnsChange
                         )
@@ -1117,10 +1088,7 @@ fun PrimaryLauncherSurface(
                             uiState = settingsUiState,
                             onEvent = onSettingsEvent,
                             subPageCommands = settingsSubPageCommands,
-                            showFloatingPrompts = effectiveShowFloatingPrompts,
-                            previewLibraryDeckItems = libraryUiState.deckItems,
-                            previewLibraryGames = libraryUiState.gamesInConsole.ifEmpty { libraryUiState.continuePlayingGames },
-                            isSingleScreenMode = isSingleScreenMode
+                            showFloatingPrompts = effectiveShowFloatingPrompts
                         )
                         }
                     }

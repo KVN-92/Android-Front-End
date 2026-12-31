@@ -8,16 +8,10 @@ import com.kvn92.arcds.data.model.CarouselCardAspect
 import com.kvn92.arcds.data.model.CarouselControlId
 import com.kvn92.arcds.data.model.CarouselCustomizationConfig
 import com.kvn92.arcds.data.model.CarouselIdleEffect
-import com.kvn92.arcds.data.model.CarouselProfileTarget
 import com.kvn92.arcds.data.model.CarouselStarterPreset
 import com.kvn92.arcds.data.model.CarouselTiltDirection
-import com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig
-import com.kvn92.arcds.data.model.LibraryScreenScope
 import com.kvn92.arcds.ui.components.CarouselDynamicMath
 import com.kvn92.arcds.ui.components.VerticalCarouselMath
-import com.kvn92.arcds.viewmodel.ScreenStudioRow
-import com.kvn92.arcds.viewmodel.StudioTab
-import com.kvn92.arcds.viewmodel.UnifiedScreenStudioReducer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -360,55 +354,6 @@ class CarouselCustomizerStudioTest {
             config = CarouselCustomizationConfig.Default.copy(visibleCardCount = 9)
         )
         assertTrue(slots5.size < slots9.size)
-    }
-
-    @Test
-    fun unifiedStudioReducerHandlesCarouselControlsCompareCopyResetAndUnsavedDialog() {
-        var state = UnifiedScreenStudioReducer.open(
-            scope = LibraryScreenScope.CONSOLE_SCREEN,
-            isSingleScreen = true,
-            savedSingle = LibraryScreenCustomizationConfig.DefaultConsoleSingleScreen,
-            savedDual = LibraryScreenCustomizationConfig.DefaultConsoleDualScreen,
-            savedOverrides = emptyMap(),
-            customSlots = listOf(null, null, null),
-            availableOverrideConsoles = emptyList()
-        )
-        assertTrue(state.isOpen)
-        assertFalse(state.hasUnsavedChanges)
-
-        state = UnifiedScreenStudioReducer.selectTab(state, StudioTab.ENGINE)
-        assertTrue(ScreenStudioRow.CAROUSEL_HERO_SCALE in state.visibleRows)
-
-        // Adjusting 3D carousel hero scale marks draft dirty while keeping Dual untouched
-        state = UnifiedScreenStudioReducer.adjustRow(state, ScreenStudioRow.CAROUSEL_HERO_SCALE, +2)
-        assertTrue(state.hasUnsavedChanges)
-        val tweakedScale = state.draftSingleConfig.carouselConfig.heroScale
-        assertTrue(tweakedScale > CarouselCustomizationConfig.DEFAULT_HERO_SCALE)
-
-        // Compare toggles displayedPreviewConfig back to saved baseline without losing draft
-        state = state.copy(isComparingSaved = true)
-        assertEquals(
-            CarouselCustomizationConfig.DEFAULT_HERO_SCALE,
-            state.displayedPreviewConfig.carouselConfig.heroScale,
-            0.001f
-        )
-        state = state.copy(isComparingSaved = false)
-        assertEquals(tweakedScale, state.displayedPreviewConfig.carouselConfig.heroScale, 0.001f)
-
-        // Copy Single -> Dual propagates 3D carousel tweaks
-        state = UnifiedScreenStudioReducer.copyToOtherProfile(state)
-        assertEquals(tweakedScale, state.draftDualConfig.carouselConfig.heroScale, 0.001f)
-
-        // Per-control reset restores CAROUSEL_HERO_SCALE to default
-        state = UnifiedScreenStudioReducer.resetRow(state, ScreenStudioRow.CAROUSEL_HERO_SCALE)
-        assertEquals(
-            CarouselCustomizationConfig.DEFAULT_HERO_SCALE,
-            state.draftSingleConfig.carouselConfig.heroScale,
-            0.001f
-        )
-
-        // Dual draft still holds tweakedScale so studio accurately reports unsaved changes
-        assertTrue(state.hasUnsavedChanges)
     }
 
     @Test

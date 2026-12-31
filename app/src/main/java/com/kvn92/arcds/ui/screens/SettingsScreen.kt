@@ -67,8 +67,6 @@ import androidx.compose.ui.unit.sp
 import com.kvn92.arcds.core.input.ControllerCommand
 import com.kvn92.arcds.core.system.EmulatorOptimizationMode
 import com.kvn92.arcds.data.model.DeveloperLogSeverity
-import com.kvn92.arcds.data.model.GameItem
-import com.kvn92.arcds.data.model.LibraryDeckItem
 import com.kvn92.arcds.data.model.PerformanceHealthStatus
 import com.kvn92.arcds.data.model.RomDownloadTarget
 import com.kvn92.arcds.data.model.SettingsPaneFocus
@@ -84,7 +82,6 @@ import com.kvn92.arcds.ui.components.KeepListItemVisible
 import com.kvn92.arcds.ui.components.ScraperQueueModal
 import com.kvn92.arcds.ui.components.SlidingCenterRailRowLayout
 import com.kvn92.arcds.ui.components.StylizedPageTitle
-import com.kvn92.arcds.ui.components.UnifiedScreenStudioWindow
 import com.kvn92.arcds.ui.components.XboxCurvedBladeShape
 import com.kvn92.arcds.ui.components.consoleClickable
 import com.kvn92.arcds.ui.components.drawRightCurvedHighlight
@@ -113,10 +110,7 @@ fun SettingsScreen(
     onEvent: (SettingsUiEvent) -> Unit,
     modifier: Modifier = Modifier,
     subPageCommands: SharedFlow<ControllerCommand> = remember { MutableSharedFlow() },
-    showFloatingPrompts: Boolean = true,
-    previewLibraryDeckItems: List<LibraryDeckItem> = emptyList(),
-    previewLibraryGames: List<GameItem> = emptyList(),
-    isSingleScreenMode: Boolean = !uiState.hasDualScreen
+    showFloatingPrompts: Boolean = true
 ) {
     val theme = LocalConsoleTheme.current
     val accent = LocalPlatformStyle.current.primaryAccent
@@ -868,47 +862,6 @@ fun SettingsScreen(
                 onHapticTick = { onEvent(SettingsUiEvent.SubPageHapticTick) },
                 onHapticConfirm = { onEvent(SettingsUiEvent.SubPageHapticConfirm) },
                 onHapticBoundary = { onEvent(SettingsUiEvent.SubPageHapticBoundary) }
-            )
-        }
-
-        AnimatedVisibility(
-            visible = uiState.unifiedScreenStudio.isOpen,
-            enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(170)),
-            exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(140))
-        ) {
-            UnifiedScreenStudioWindow(
-                studioState = uiState.unifiedScreenStudio,
-                isDualScreenActive = !isSingleScreenMode,
-                reduceMotion = reduceMotion,
-                realConsoleDeck = previewLibraryDeckItems,
-                realGames = previewLibraryGames,
-                onSelectTab = { onEvent(SettingsUiEvent.SelectStudioTab(it)) },
-                onFocusRow = { onEvent(SettingsUiEvent.FocusStudioRow(it)) },
-                onAdjustRow = { row, delta -> onEvent(SettingsUiEvent.AdjustStudioRow(row, delta)) },
-                onResetRow = { onEvent(SettingsUiEvent.ResetStudioRow(it)) },
-                onResetDefaults = { onEvent(SettingsUiEvent.ResetStudioDefaults) },
-                onLoadSlot = { onEvent(SettingsUiEvent.LoadStudioSlot(it)) },
-                onSaveSlot = { onEvent(SettingsUiEvent.SaveStudioSlot(it)) },
-                onClearSlot = { onEvent(SettingsUiEvent.ClearStudioSlot(it)) },
-                onCopyToOtherProfile = { onEvent(SettingsUiEvent.CopyStudioToOtherProfile) },
-                onCopyFromOtherScreen = { onEvent(SettingsUiEvent.CopyStudioFromOtherScreen) },
-                onClearConsoleOverride = { onEvent(SettingsUiEvent.ClearStudioConsoleOverride) },
-                onOpenShareCode = { onEvent(SettingsUiEvent.OpenStudioShareCode) },
-                onDismissShareCode = { onEvent(SettingsUiEvent.DismissStudioShareCode) },
-                onImportShareCode = { code ->
-                    onEvent(SettingsUiEvent.ImportStudioShareCode(code))
-                    true
-                },
-                onExportLayoutLog = { onEvent(SettingsUiEvent.ExportLayoutLog) },
-                onToggleDemoDeck = { onEvent(SettingsUiEvent.ToggleStudioDemoDeck) },
-                onToggleModifiedOnly = { onEvent(SettingsUiEvent.ToggleStudioModifiedOnly) },
-                onToggleCompareSaved = { onEvent(SettingsUiEvent.ToggleStudioCompareSaved) },
-                onToggleAutoSpin = { onEvent(SettingsUiEvent.ToggleStudioAutoSpin(it)) },
-                onSetPreviewIndex = { onEvent(SettingsUiEvent.SetStudioPreviewIndex(it)) },
-                onSave = { onEvent(SettingsUiEvent.SaveStudio(it)) },
-                onRequestClose = { onEvent(SettingsUiEvent.RequestCloseStudio) },
-                onDismissDiscardConfirm = { onEvent(SettingsUiEvent.DismissStudioDiscardConfirm) },
-                onDiscardAndClose = { onEvent(SettingsUiEvent.DiscardAndCloseStudio) }
             )
         }
 

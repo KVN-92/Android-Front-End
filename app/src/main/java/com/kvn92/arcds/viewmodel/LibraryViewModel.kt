@@ -221,20 +221,6 @@ class LibraryViewModel(
     @Volatile
     private var latestDualScreenCarouselReverseScroll: Boolean = false
     @Volatile
-    private var latestSingleConsoleConfig: com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig =
-        com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig.DefaultConsoleSingleScreen
-    @Volatile
-    private var latestDualConsoleConfig: com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig =
-        com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig.DefaultConsoleDualScreen
-    @Volatile
-    private var latestSingleGamesConfig: com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig =
-        com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig.DefaultGamesSingleScreen
-    @Volatile
-    private var latestDualGamesConfig: com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig =
-        com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig.DefaultGamesDualScreen
-    @Volatile
-    private var latestGamesOverrides: Map<String, com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig> = emptyMap()
-    @Volatile
     private var reportedConsoleGridColumns: Int? = null
     @Volatile
     private var reportedGamesGridColumns: Int? = null
@@ -353,25 +339,6 @@ class LibraryViewModel(
                 val prefs = values[2] as com.kvn92.arcds.data.local.LauncherPreferences
                 val displayEnv = values[6] as com.kvn92.arcds.core.display.DisplayEnvironmentState
                 val isSingleMode = displayEnv.activeMode == ActiveScreenMode.SINGLE_LANDSCAPE
-                latestSingleScreenCarouselInfiniteLoop = prefs.singleScreenConsoleConfig.carouselConfig.infiniteLoop
-                latestDualScreenCarouselInfiniteLoop = prefs.dualScreenConsoleConfig.carouselConfig.infiniteLoop
-                latestSingleScreenCarouselReverseScroll = prefs.singleScreenConsoleConfig.carouselConfig.reverseScroll
-                latestDualScreenCarouselReverseScroll = prefs.dualScreenConsoleConfig.carouselConfig.reverseScroll
-                if (latestSingleConsoleConfig.gridColumns != prefs.singleScreenConsoleConfig.gridColumns ||
-                    latestDualConsoleConfig.gridColumns != prefs.dualScreenConsoleConfig.gridColumns
-                ) {
-                    reportedConsoleGridColumns = null
-                }
-                if (latestSingleGamesConfig.gridColumns != prefs.singleScreenGamesConfig.gridColumns ||
-                    latestDualGamesConfig.gridColumns != prefs.dualScreenGamesConfig.gridColumns
-                ) {
-                    reportedGamesGridColumns = null
-                }
-                latestSingleConsoleConfig = prefs.singleScreenConsoleConfig
-                latestDualConsoleConfig = prefs.dualScreenConsoleConfig
-                latestSingleGamesConfig = prefs.singleScreenGamesConfig
-                latestDualGamesConfig = prefs.dualScreenGamesConfig
-                latestGamesOverrides = prefs.gamesPerConsoleOverrides
                 @Suppress("UNCHECKED_CAST")
                 val profiles = values[3] as List<com.kvn92.arcds.data.local.entity.EmulatorProfileEntity>
                 @Suppress("UNCHECKED_CAST")
@@ -400,7 +367,10 @@ class LibraryViewModel(
                     showRecent = true,
                     showFavourites = true
                 )
-                val activeConsoleCfg = prefs.resolveConsoleScreenConfig(isSingleMode)
+                val activeConsoleCfg = com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig.defaultFor(
+                    com.kvn92.arcds.data.model.LibraryScreenScope.CONSOLE_SCREEN,
+                    isSingleMode
+                )
                 val deckItems = com.kvn92.arcds.ui.components.InterchangeableLibraryLayoutMath.sortAndOrderConsoleDeck(
                     items = rawDeckItems,
                     config = activeConsoleCfg
@@ -1284,29 +1254,20 @@ class LibraryViewModel(
     }
 
     private fun resolveActiveConsoleConfig(isSingleScreen: Boolean) =
-        (if (isSingleScreen) latestSingleConsoleConfig else latestDualConsoleConfig).sanitized()
+        com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig.defaultFor(
+            com.kvn92.arcds.data.model.LibraryScreenScope.CONSOLE_SCREEN,
+            isSingleScreen
+        )
 
-    private fun resolveActiveGamesConfig(isSingleScreen: Boolean, consoleId: String?): com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig {
-        val base = if (isSingleScreen) latestSingleGamesConfig else latestDualGamesConfig
-        val clean = consoleId?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
-        val scopedKey = clean?.let { "${if (isSingleScreen) "single" else "dual"}:$it" }
-        return ((scopedKey?.let { latestGamesOverrides[it] } ?: clean?.let { latestGamesOverrides[it] }) ?: base).sanitized()
-    }
-
-    fun applyQuickFolderViewPreset(preset: com.kvn92.arcds.data.model.QuickFolderViewPreset) {
-        val isSingle = dualScreenEngine.state.value.activeMode == ActiveScreenMode.SINGLE_LANDSCAPE
-        val consoleId = _uiState.value.selectedConsole?.id
-        val current = resolveActiveGamesConfig(isSingle, consoleId)
-        val updated = preset.applyTo(current)
-        viewModelScope.launch {
-            if (consoleId != null && latestGamesOverrides.containsKey("${if (isSingle) "single" else "dual"}:${consoleId.lowercase()}")) {
-                preferencesDataSource.setGamesConsoleOverride(consoleId, isSingle, updated)
-            } else {
-                preferencesDataSource.setGamesScreenConfig(isSingle, updated)
-            }
-            haptics.confirm()
-        }
-    }
+    @Suppress("UNUSED_PARAMETER")
+    private fun resolveActiveGamesConfig(
+        isSingleScreen: Boolean,
+        consoleId: String?
+    ): com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig =
+        com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig.defaultFor(
+            com.kvn92.arcds.data.model.LibraryScreenScope.GAMES_SCREEN,
+            isSingleScreen
+        )
 
     private fun handleTopLevelInput(state: LibraryUiState, command: ControllerCommand) {
         val count = state.deckItems.size

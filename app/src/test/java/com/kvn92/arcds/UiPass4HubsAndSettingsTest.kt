@@ -55,12 +55,12 @@ class UiPass4HubsAndSettingsTest {
         )
 
         val allSections = SettingsCategory.entries.flatMap { it.sections }
-        assertEquals(18, SettingsSubSectionId.entries.size)
+        assertEquals(17, SettingsSubSectionId.entries.size)
         assertEquals(SettingsSubSectionId.entries.size, allSections.size)
         assertTrue(allSections.all { it.rows.isNotEmpty() })
 
         val flattened = SettingsCategory.entries.flatMap { it.rows }
-        assertEquals(43, SettingsRow.entries.size)
+        assertEquals(41, SettingsRow.entries.size)
         assertEquals(SettingsRow.entries.size, flattened.size)
         assertEquals(flattened.size, flattened.toSet().size)
         assertEquals(SettingsRow.entries.toSet(), flattened.toSet())
@@ -77,9 +77,7 @@ class UiPass4HubsAndSettingsTest {
             listOf(
                 SettingsRow.THEME_PACK,
                 SettingsRow.ANIMATED_BACKGROUND,
-                SettingsRow.REDUCE_MOTION,
-                SettingsRow.CONSOLE_MENU_EDITOR,
-                SettingsRow.GAME_LIBRARY_EDITOR
+                SettingsRow.REDUCE_MOTION
             ),
             SettingsCategory.APPEARANCE.rows
         )
@@ -195,8 +193,8 @@ class UiPass4HubsAndSettingsTest {
             preferences = com.kvn92.arcds.data.local.LauncherPreferences(developerModeUnlocked = true)
         )
         assertEquals(
-            SettingsRow.CONSOLE_MENU_EDITOR,
-            com.kvn92.arcds.viewmodel.SettingsSearchEngine.search("logo style", unlockedState).first().row
+            SettingsRow.CONTROLLER_LAYOUT,
+            com.kvn92.arcds.viewmodel.SettingsSearchEngine.search("button glyph", unlockedState).first().row
         )
         assertEquals(
             SettingsRow.ROMM_SERVER,

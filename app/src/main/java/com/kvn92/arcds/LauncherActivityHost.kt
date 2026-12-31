@@ -249,14 +249,6 @@ fun BoundPrimarySurface(
             onSelectFilterOption = container.libraryViewModel::setFilterOption,
             onResetSortFilter = container.libraryViewModel::resetSortAndFilter,
             onDismissQuickSortFilter = container.libraryViewModel::dismissQuickSortFilterDialog,
-            onSelectQuickViewPreset = container.libraryViewModel::applyQuickFolderViewPreset,
-            onCustomizeGamesScreen = { consoleId ->
-                container.settingsViewModel.openStudioFromLibraryShortcut(
-                    scope = com.kvn92.arcds.data.model.LibraryScreenScope.GAMES_SCREEN,
-                    consoleId = consoleId
-                )
-                container.sessionCoordinator.selectHub(com.kvn92.arcds.data.model.LauncherHub.SETTINGS)
-            },
             onConsoleGridColumnsChange = container.libraryViewModel::reportConsoleGridColumns,
             onGamesGridColumnsChange = container.libraryViewModel::reportGamesGridColumns
         )
@@ -352,14 +344,6 @@ fun BoundPrimarySurface(
             onDismissQuickSortFilter = { container.rommViewModel.dismissQuickSortFilterDialog() },
             onActivateActionMenuRow = { container.rommViewModel.activateActionMenuRow(it) },
             onDismissActionMenu = { container.rommViewModel.dismissGameActionMenu() },
-            onSelectQuickViewPreset = { container.rommViewModel.applyQuickFolderViewPreset(it) },
-            onCustomizeGamesScreen = { consoleId ->
-                container.settingsViewModel.openStudioFromLibraryShortcut(
-                    scope = com.kvn92.arcds.data.model.LibraryScreenScope.GAMES_SCREEN,
-                    consoleId = consoleId
-                )
-                container.sessionCoordinator.selectHub(com.kvn92.arcds.data.model.LauncherHub.SETTINGS)
-            },
             onConsoleGridColumnsChange = { container.rommViewModel.reportConsoleGridColumns(it) },
             onGamesGridColumnsChange = { container.rommViewModel.reportGamesGridColumns(it) }
         )

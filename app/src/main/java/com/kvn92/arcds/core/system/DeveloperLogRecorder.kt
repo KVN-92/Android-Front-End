@@ -472,40 +472,6 @@ class DeveloperLogRecorder(
         }
     }
 
-    suspend fun writeLayoutDefaultsLog(body: String): String = withContext(ioDispatcher) {
-        val stamp = synchronized(DATE_FORMAT_LOCK) { CRASH_FILE_FORMAT.format(Date()) }
-        val latestName = LayoutDefaultsLogFormatter.LATEST_LOG_FILE_NAME
-        val snapshotName = "${LayoutDefaultsLogFormatter.SNAPSHOT_FILE_PREFIX}$stamp.log"
-
-        runCatching {
-            if (!privateLogsDir.exists()) privateLogsDir.mkdirs()
-            File(privateLogsDir, latestName).writeText(body, Charsets.UTF_8)
-            File(privateLogsDir, snapshotName).writeText(body, Charsets.UTF_8)
-        }
-
-        var externalAppDir: File? = null
-        runCatching {
-            appContext.getExternalFilesDir(AppStorageLayout.SUBDIR_LOGS)?.let { extDir ->
-                if (!extDir.exists()) extDir.mkdirs()
-                File(extDir, latestName).writeText(body, Charsets.UTF_8)
-                File(extDir, snapshotName).writeText(body, Charsets.UTF_8)
-                externalAppDir = extDir
-            }
-        }
-
-        var publicDirWritten: File? = null
-        runCatching {
-            storageManager.defaultLogsDir()?.let { publicDir ->
-                File(publicDir, latestName).writeText(body, Charsets.UTF_8)
-                File(publicDir, snapshotName).writeText(body, Charsets.UTF_8)
-                publicDirWritten = publicDir
-            }
-        }
-
-        val chosenDir = publicDirWritten ?: externalAppDir ?: privateLogsDir
-        "${displayPathFor(chosenDir)}/$latestName"
-    }
-
     private fun loadEntriesFromDisk(): List<DeveloperLogEntry> =
         readEntriesFromDir(privateLogsDir)
 

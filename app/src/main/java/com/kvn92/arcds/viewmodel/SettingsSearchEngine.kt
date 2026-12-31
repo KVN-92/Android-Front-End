@@ -23,14 +23,6 @@ object SettingsSearchEngine {
     )
 
     private val ALIASES_BY_ROW: Map<SettingsRow, AliasEntry> = mapOf(
-        SettingsRow.CONSOLE_MENU_EDITOR to AliasEntry(
-            keywords = listOf("logo style", "console logo", "colored logo", "white logo", "black logo", "carousel", "3d wheel", "hub layout"),
-            hint = "Includes Console Logo Style & 3D Carousel"
-        ),
-        SettingsRow.GAME_LIBRARY_EDITOR to AliasEntry(
-            keywords = listOf("box art", "grid columns", "cover strip", "list view", "aspect ratio", "card finish", "library customization"),
-            hint = "Grid, List, Cover Strip & Card Styling"
-        ),
         SettingsRow.SCREEN_LAUNCH_ROUTING to AliasEntry(
             keywords = listOf("default app screen", "default game screen", "default emulator screen", "top screen", "bottom screen", "dual screen routing"),
             hint = "Includes Default App & Game Launch Screen"

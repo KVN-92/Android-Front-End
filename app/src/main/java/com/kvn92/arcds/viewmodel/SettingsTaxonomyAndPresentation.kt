@@ -10,7 +10,6 @@ import com.kvn92.arcds.data.model.AppLaunchScreen
 import com.kvn92.arcds.data.model.DeveloperLogEntry
 import com.kvn92.arcds.data.model.FocusedItemPreview
 import com.kvn92.arcds.data.model.LauncherHub
-import com.kvn92.arcds.data.model.LibraryScreenScope
 import com.kvn92.arcds.data.model.PerformanceHealthStatus
 import com.kvn92.arcds.data.model.RomDownloadTarget
 import com.kvn92.arcds.data.model.RommAuthMode
@@ -21,15 +20,13 @@ import com.kvn92.arcds.data.remote.impl.UpdateFlowState
 import kotlin.math.roundToInt
 
 /**
- * Pruned 8+1 Settings taxonomy (26 everyday rows + 7 condensed Developer rows).
+ * Pruned 8+1 Settings taxonomy (24 everyday rows + 7 condensed Developer rows).
  */
 enum class SettingsRow(val title: String) {
-    // 1. Appearance (5 rows)
+    // 1. Appearance (3 rows)
     THEME_PACK("Console Theme Pack"),
     ANIMATED_BACKGROUND("Animated Background"),
     REDUCE_MOTION("Reduce Motion"),
-    CONSOLE_MENU_EDITOR("Console Menu Editor"),
-    GAME_LIBRARY_EDITOR("Game Library Editor"),
 
     // 2. Display (1–4 rows)
     SCREEN_MODE("Display Mode"),
@@ -88,7 +85,6 @@ enum class SettingsRow(val title: String) {
 
 enum class SettingsSubSectionId {
     THEME_AND_MOTION,
-    MENU_LAYOUT_EDITORS,
     SCREEN_AND_REFRESH,
     DUAL_SCREEN_EXPERIENCE,
     SOUND_AND_MUSIC,
@@ -127,14 +123,6 @@ enum class SettingsCategory(
                     SettingsRow.THEME_PACK,
                     SettingsRow.ANIMATED_BACKGROUND,
                     SettingsRow.REDUCE_MOTION
-                )
-            ),
-            SettingsSubSection(
-                id = SettingsSubSectionId.MENU_LAYOUT_EDITORS,
-                title = "Menu & Layout Editors",
-                rows = listOf(
-                    SettingsRow.CONSOLE_MENU_EDITOR,
-                    SettingsRow.GAME_LIBRARY_EDITOR
                 )
             )
         )
@@ -389,8 +377,6 @@ enum class SettingsRowIconKey {
     PALETTE,
     AUTO_AWESOME,
     MOTION,
-    CONSOLE_STUDIO,
-    LIBRARY_STUDIO,
     DISPLAY,
     SPEED,
     ROUTING,
@@ -516,7 +502,6 @@ object SettingsPresentationBuilder {
 
     fun buildRow(row: SettingsRow, state: SettingsUiState): SettingsRowPresentation {
         val prefs = state.preferences
-        val isSingle = !state.hasDualScreen
         return when (row) {
             // 1. APPEARANCE
             SettingsRow.THEME_PACK -> SettingsRowPresentation(
@@ -543,34 +528,6 @@ object SettingsPresentationBuilder {
                 iconKey = SettingsRowIconKey.MOTION,
                 control = SettingsControlKind.Toggle(prefs.reduceMotion)
             )
-            SettingsRow.CONSOLE_MENU_EDITOR -> {
-                val consoleCfg = prefs.resolveConsoleScreenConfig(isSingle)
-                SettingsRowPresentation(
-                    row = row,
-                    title = row.title,
-                    subtitle = "${consoleCfg.shortSummary()} • ${prefs.consoleLogoVariant.displayName} Logos",
-                    bottomDescription = "Customize your Console Menu layout (3D Carousel, Grid, List, or Cover Strip), metadata split, card styling, and Console Logo Style.",
-                    iconKey = SettingsRowIconKey.CONSOLE_STUDIO,
-                    control = SettingsControlKind.ModalOrAction(
-                        badgeLabel = consoleCfg.viewEngine.shortLabel,
-                        isHighlighted = true
-                    )
-                )
-            }
-            SettingsRow.GAME_LIBRARY_EDITOR -> {
-                val gamesCfg = prefs.resolveGamesScreenConfig(isSingle)
-                SettingsRowPresentation(
-                    row = row,
-                    title = row.title,
-                    subtitle = gamesCfg.shortSummary(),
-                    bottomDescription = "Customize Game Library folders with live preview, box-art aspect ratios, card finishes, HUD badges, and per-console overrides.",
-                    iconKey = SettingsRowIconKey.LIBRARY_STUDIO,
-                    control = SettingsControlKind.ModalOrAction(
-                        badgeLabel = gamesCfg.viewEngine.shortLabel,
-                        isHighlighted = true
-                    )
-                )
-            }
 
             // 2. DISPLAY
             SettingsRow.SCREEN_MODE -> {
@@ -998,8 +955,8 @@ object SettingsPresentationBuilder {
             SettingsRow.EXPORT_BACKUP -> SettingsRowPresentation(
                 row = row,
                 title = row.title,
-                subtitle = "Layouts, settings, cores & collections",
-                bottomDescription = "Save a portable JSON snapshot of your launcher preferences, Console & Game Library studio layouts, custom emulator cores, and collections (API keys & passwords excluded).",
+                subtitle = "Settings, cores & collections",
+                bottomDescription = "Save a portable JSON snapshot of your launcher preferences, custom emulator cores, and collections (API keys & passwords excluded).",
                 iconKey = SettingsRowIconKey.BACKUP_EXPORT,
                 control = SettingsControlKind.ModalOrAction(
                     badgeLabel = if (state.isBackupBusy) "Working…" else "Export"
@@ -1401,33 +1358,6 @@ sealed interface SettingsUiEvent {
     data object TestShizukuConnection : SettingsUiEvent
     data object AutoGrantPermissionsViaShizuku : SettingsUiEvent
     data object CopyShizukuAdbCommand : SettingsUiEvent
-
-    // Unified Screen Studio (Console Menu Editor & Game Library Editor)
-    data class OpenScreenStudio(val scope: LibraryScreenScope) : SettingsUiEvent
-    data class SelectStudioTab(val tab: StudioTab) : SettingsUiEvent
-    data class FocusStudioRow(val index: Int) : SettingsUiEvent
-    data class AdjustStudioRow(val row: ScreenStudioRow, val delta: Int) : SettingsUiEvent
-    data class ResetStudioRow(val row: ScreenStudioRow) : SettingsUiEvent
-    data object ResetStudioDefaults : SettingsUiEvent
-    data class LoadStudioSlot(val slotIndex: Int) : SettingsUiEvent
-    data class SaveStudioSlot(val slotIndex: Int) : SettingsUiEvent
-    data class ClearStudioSlot(val slotIndex: Int) : SettingsUiEvent
-    data object CopyStudioToOtherProfile : SettingsUiEvent
-    data object CopyStudioFromOtherScreen : SettingsUiEvent
-    data object ClearStudioConsoleOverride : SettingsUiEvent
-    data object OpenStudioShareCode : SettingsUiEvent
-    data object DismissStudioShareCode : SettingsUiEvent
-    data class ImportStudioShareCode(val rawCode: String) : SettingsUiEvent
-    data object ToggleStudioDemoDeck : SettingsUiEvent
-    data object ToggleStudioModifiedOnly : SettingsUiEvent
-    data object ToggleStudioCompareSaved : SettingsUiEvent
-    data class ToggleStudioAutoSpin(val previewCount: Int) : SettingsUiEvent
-    data class SetStudioPreviewIndex(val index: Int) : SettingsUiEvent
-    data object ExportLayoutLog : SettingsUiEvent
-    data class SaveStudio(val closeAfterSave: Boolean) : SettingsUiEvent
-    data object RequestCloseStudio : SettingsUiEvent
-    data object DismissStudioDiscardConfirm : SettingsUiEvent
-    data object DiscardAndCloseStudio : SettingsUiEvent
 
     // Sub-page haptics
     data object SubPageHapticTick : SettingsUiEvent

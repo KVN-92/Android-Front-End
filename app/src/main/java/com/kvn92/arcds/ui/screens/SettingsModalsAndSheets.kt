@@ -36,7 +36,6 @@ import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.CloudSync
-import androidx.compose.material.icons.rounded.DashboardCustomize
 import androidx.compose.material.icons.rounded.DisplaySettings
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.FolderSpecial
@@ -60,7 +59,6 @@ import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Vibration
-import androidx.compose.material.icons.rounded.ViewCarousel
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.Icon
@@ -136,7 +134,6 @@ internal fun resolveSettingsCategoryIcon(category: SettingsCategory): ImageVecto
 
 internal fun resolveSettingsSubSectionIcon(sectionId: SettingsSubSectionId): ImageVector = when (sectionId) {
     SettingsSubSectionId.THEME_AND_MOTION -> Icons.Rounded.Palette
-    SettingsSubSectionId.MENU_LAYOUT_EDITORS -> Icons.Rounded.DashboardCustomize
     SettingsSubSectionId.SCREEN_AND_REFRESH -> Icons.Rounded.DisplaySettings
     SettingsSubSectionId.DUAL_SCREEN_EXPERIENCE -> Icons.Rounded.PhonelinkSetup
     SettingsSubSectionId.SOUND_AND_MUSIC -> Icons.AutoMirrored.Rounded.VolumeUp
@@ -159,8 +156,6 @@ internal fun resolveSettingsRowIcon(key: SettingsRowIconKey): ImageVector = when
     SettingsRowIconKey.PALETTE -> Icons.Rounded.Palette
     SettingsRowIconKey.AUTO_AWESOME -> Icons.Rounded.AutoAwesome
     SettingsRowIconKey.MOTION -> Icons.Rounded.Animation
-    SettingsRowIconKey.CONSOLE_STUDIO -> Icons.Rounded.ViewCarousel
-    SettingsRowIconKey.LIBRARY_STUDIO -> Icons.Rounded.DashboardCustomize
     SettingsRowIconKey.DISPLAY -> Icons.Rounded.DisplaySettings
     SettingsRowIconKey.SPEED -> Icons.Rounded.Speed
     SettingsRowIconKey.ROUTING -> Icons.Rounded.PhonelinkSetup
@@ -735,7 +730,7 @@ internal fun ConfirmBackupRestoreDialog(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "Apply preferences, Console Menu & Game Library studio layouts, custom emulator cores, and collections from this snapshot?",
+                text = "Apply preferences, custom emulator cores, and collections from this snapshot?",
                 style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
                 color = LauncherColors.TextSecondary
             )

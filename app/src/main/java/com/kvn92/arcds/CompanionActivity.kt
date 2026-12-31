@@ -118,7 +118,6 @@ class CompanionActivity : ComponentActivity() {
                             reduceMotion = prefs.reduceMotion,
                             buttonGlyphStyle = prefs.buttonGlyphStyle,
                             batterySaverMode = prefs.batterySaverMode,
-                            consoleLogoVariant = prefs.consoleLogoVariant,
                             performanceConfig = DeviceOptimizationResolver.resolveConfig(
                                 caps = container.deviceCapabilities,
                                 profileMode = prefs.optimizationProfileMode,

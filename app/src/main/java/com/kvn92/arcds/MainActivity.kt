@@ -399,7 +399,6 @@ class MainActivity : ComponentActivity() {
                             reduceMotion = prefs.reduceMotion,
                             buttonGlyphStyle = prefs.buttonGlyphStyle,
                             batterySaverMode = prefs.batterySaverMode,
-                            consoleLogoVariant = prefs.consoleLogoVariant,
                             performanceConfig = DeviceOptimizationResolver.resolveConfig(
                                 caps = container.deviceCapabilities,
                                 profileMode = prefs.optimizationProfileMode,
@@ -816,7 +815,6 @@ class MainActivity : ComponentActivity() {
                                 reduceMotion = prefs.reduceMotion,
                                 buttonGlyphStyle = prefs.buttonGlyphStyle,
                                 batterySaverMode = prefs.batterySaverMode,
-                                consoleLogoVariant = prefs.consoleLogoVariant,
                                 performanceConfig = DeviceOptimizationResolver.resolveConfig(
                                     caps = container.deviceCapabilities,
                                     profileMode = prefs.optimizationProfileMode,

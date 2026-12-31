@@ -11,7 +11,6 @@ import com.kvn92.arcds.data.model.ConsoleSortOrder
 import com.kvn92.arcds.data.model.FocusBorderStyle
 import com.kvn92.arcds.data.model.LibraryDeckItem
 import com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig
-import com.kvn92.arcds.data.model.LibraryScreenScope
 import com.kvn92.arcds.data.model.LibraryViewEngine
 import com.kvn92.arcds.data.model.MetadataPaneSide
 import com.kvn92.arcds.data.model.MetadataPlacement
@@ -20,12 +19,7 @@ import com.kvn92.arcds.data.model.SmartFoldersPlacement
 import com.kvn92.arcds.data.model.UnifiedLibraryLookBundle
 import com.kvn92.arcds.ui.components.InterchangeableLibraryLayoutMath
 import com.kvn92.arcds.ui.components.LibraryStudioDemoData
-import com.kvn92.arcds.data.model.ConsoleLogoVariant
-import com.kvn92.arcds.viewmodel.ScreenStudioRow
-import com.kvn92.arcds.viewmodel.StudioTab
-import com.kvn92.arcds.viewmodel.UnifiedScreenStudioReducer
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -136,95 +130,6 @@ class InterchangeableLibraryStudioTest {
         assertEquals(overrideMapJson, decoded.preferences.gamesPerConsoleOverridesJson)
         assertEquals(consoleCfg.toJson(), decoded.preferences.customConsoleSlot1Json)
         assertEquals(gamesCfg.toJson(), decoded.preferences.customGamesSlot2Json)
-    }
-
-    @Test
-    fun consoleMenuStudioEmbedsConsoleLogoStyleInCardTabAndGamesStudioOmitsIt() {
-        var consoleStudio = UnifiedScreenStudioReducer.open(
-            scope = LibraryScreenScope.CONSOLE_SCREEN,
-            isSingleScreen = true,
-            savedSingle = LibraryScreenCustomizationConfig.DefaultConsoleSingleScreen,
-            savedDual = LibraryScreenCustomizationConfig.DefaultConsoleDualScreen,
-            savedOverrides = emptyMap(),
-            customSlots = listOf(null, null, null),
-            availableOverrideConsoles = emptyList(),
-            savedConsoleLogoVariant = ConsoleLogoVariant.COLORED
-        )
-        consoleStudio = UnifiedScreenStudioReducer.selectTab(consoleStudio, StudioTab.CARD)
-        assertTrue(ScreenStudioRow.CONSOLE_LOGO_STYLE in consoleStudio.visibleRows)
-        assertFalse(consoleStudio.hasUnsavedChanges)
-
-        consoleStudio = UnifiedScreenStudioReducer.adjustRow(consoleStudio, ScreenStudioRow.CONSOLE_LOGO_STYLE, +1)
-        assertEquals(ConsoleLogoVariant.WHITE, consoleStudio.draftConsoleLogoVariant)
-        assertTrue(consoleStudio.hasUnsavedChanges)
-
-        consoleStudio = UnifiedScreenStudioReducer.resetRow(consoleStudio, ScreenStudioRow.CONSOLE_LOGO_STYLE)
-        assertEquals(ConsoleLogoVariant.COLORED, consoleStudio.draftConsoleLogoVariant)
-
-        var gamesStudio = UnifiedScreenStudioReducer.open(
-            scope = LibraryScreenScope.GAMES_SCREEN,
-            isSingleScreen = true,
-            savedSingle = LibraryScreenCustomizationConfig.DefaultGamesSingleScreen,
-            savedDual = LibraryScreenCustomizationConfig.DefaultGamesDualScreen,
-            savedOverrides = emptyMap(),
-            customSlots = listOf(null, null, null),
-            availableOverrideConsoles = emptyList()
-        )
-        gamesStudio = UnifiedScreenStudioReducer.selectTab(gamesStudio, StudioTab.CARD)
-        assertFalse(ScreenStudioRow.CONSOLE_LOGO_STYLE in gamesStudio.visibleRows)
-    }
-
-    @Test
-    fun studioReducerDynamicallySwitchesEngineRowsAndSupportsModifiedFilterAndOverrides() {
-        var studio = UnifiedScreenStudioReducer.open(
-            scope = LibraryScreenScope.GAMES_SCREEN,
-            isSingleScreen = true,
-            savedSingle = LibraryScreenCustomizationConfig.DefaultGamesSingleScreen,
-            savedDual = LibraryScreenCustomizationConfig.DefaultGamesDualScreen,
-            savedOverrides = emptyMap(),
-            customSlots = listOf(null, null, null),
-            availableOverrideConsoles = listOf("ps1" to "PlayStation", "snes" to "Super Nintendo")
-        )
-
-        // Default Games Screen engine is LIST -> Engine tab shows LIST rows, not 3D Carousel rows
-        studio = UnifiedScreenStudioReducer.selectTab(studio, StudioTab.ENGINE)
-        assertTrue(ScreenStudioRow.LIST_ROW_STYLE in studio.visibleRows)
-        assertFalse(ScreenStudioRow.CAROUSEL_ORIENTATION in studio.visibleRows)
-
-        // Switch Games Screen to 3D Carousel -> Engine tab dynamically exposes 3D Carousel controls!
-        studio = UnifiedScreenStudioReducer.updateActiveConfig(studio) {
-            it.copy(viewEngine = LibraryViewEngine.CAROUSEL_3D)
-        }
-        assertTrue(ScreenStudioRow.CAROUSEL_ORIENTATION in studio.visibleRows)
-        assertFalse(ScreenStudioRow.LIST_ROW_STYLE in studio.visibleRows)
-
-        // Modified filter shows only tweaked controls in LAYOUT tab
-        studio = UnifiedScreenStudioReducer.selectTab(studio, StudioTab.LAYOUT).copy(showModifiedOnly = true)
-        assertEquals(listOf(ScreenStudioRow.VIEW_ENGINE), studio.visibleRows)
-
-        // Single-row reset restores VIEW_ENGINE to default LIST
-        studio = UnifiedScreenStudioReducer.resetRow(studio, ScreenStudioRow.VIEW_ENGINE)
-        assertEquals(LibraryViewEngine.LIST, studio.activeDraftConfig.viewEngine)
-
-        // Copy to other profile clones Single -> Dual
-        studio = UnifiedScreenStudioReducer.updateActiveConfig(studio) {
-            it.copy(viewEngine = LibraryViewEngine.GRID, gridColumns = 6)
-        }
-        studio = UnifiedScreenStudioReducer.copyToOtherProfile(studio)
-        assertEquals(LibraryViewEngine.GRID, studio.draftDualConfig.viewEngine)
-        assertEquals(6, studio.draftDualConfig.gridColumns)
-
-        // Per-console override create + clear
-        studio = studio.copy(overrideConsoleId = "ps1")
-        studio = UnifiedScreenStudioReducer.updateActiveConfig(studio) {
-            it.copy(boxArtAspect = BoxArtAspectMode.SQUARE_1_1)
-        }
-        assertTrue(studio.hasActiveConsoleOverride)
-        assertEquals(BoxArtAspectMode.SQUARE_1_1, studio.activeDraftConfig.boxArtAspect)
-
-        studio = UnifiedScreenStudioReducer.clearActiveConsoleOverride(studio)
-        assertFalse(studio.hasActiveConsoleOverride)
-        assertEquals(BoxArtAspectMode.AUTO, studio.activeDraftConfig.boxArtAspect)
     }
 
     @Test
