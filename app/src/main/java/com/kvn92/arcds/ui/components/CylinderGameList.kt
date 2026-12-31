@@ -1,7 +1,10 @@
 package com.kvn92.arcds.ui.components
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -27,12 +30,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
@@ -150,7 +156,8 @@ object CylinderListMath {
         visualPosition: Float,
         radiusPx: Float,
         centerPopZPx: Float,
-        reduceMotion: Boolean = false
+        reduceMotion: Boolean = false,
+        spotlightIntensity: Float = 1f
     ): CylinderRowTransform? {
         val delta = index.toFloat() - visualPosition
         val angleDeg = delta * ANGULAR_STEP_DEG
@@ -185,7 +192,10 @@ object CylinderListMath {
         val finalScale = baseScale * perspFactor
 
         val normalizedAngle = (abs(angleDeg) / CULL_ANGLE_DEG).coerceIn(0f, 1f)
-        val dimOverlayAlpha = ((1f - smoothFocus) * 0.24f + normalizedAngle * 0.56f).coerceIn(0f, 0.78f)
+        val spot = spotlightIntensity.coerceIn(0f, 1f)
+        val baseUnfocusedDim = (1f - smoothFocus) * (0.48f + 0.42f * normalizedAngle)
+        val scrollDim = (1f - spot) * (0.48f * smoothFocus + 0.14f * (1f - smoothFocus))
+        val dimOverlayAlpha = (baseUnfocusedDim + scrollDim).coerceIn(0f, 0.92f)
         val alpha = (1f - normalizedAngle * 0.64f).coerceIn(0.18f, 1f)
         val shadowElevationDp = 4f + 28f * smoothFocus
         val zIndex = 1000f - abs(delta) * 10f + smoothFocus * 50f
@@ -420,6 +430,30 @@ fun CylinderGameList(
     val visualCenterIndex by remember(count) {
         derivedStateOf { positionAnim.value.roundToInt().coerceIn(0, count - 1) }
     }
+    var isTouchDragging by remember { mutableStateOf(false) }
+    val isSettledAtFocus by remember(safeFocused, count) {
+        derivedStateOf {
+            !isTouchDragging &&
+                abs(safeFocused.toFloat() - positionAnim.value) < 0.04f &&
+                abs(positionAnim.velocity) < 0.35f
+        }
+    }
+    val spotlightAnim = remember { Animatable(1f) }
+    LaunchedEffect(isSettledAtFocus, reduceMotion) {
+        if (reduceMotion) {
+            spotlightAnim.snapTo(if (isSettledAtFocus) 1f else 0f)
+        } else if (!isSettledAtFocus) {
+            spotlightAnim.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(durationMillis = 80, easing = LinearOutSlowInEasing)
+            )
+        } else {
+            spotlightAnim.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
+            )
+        }
+    }
     val visibleIndices by remember(count) {
         derivedStateOf {
             CardSurfaceLightingMath.visibleWindowIndices(
@@ -432,6 +466,11 @@ fun CylinderGameList(
     }
 
     val cylTheme = LocalConsoleTheme.current
+    val stageAccent = items.getOrNull(visualCenterIndex)?.accentColor ?: Color(0xFF38BDF8)
+    val stageSpotlightRenderer = rememberStageSpotlightRenderer(
+        accent = stageAccent,
+        isLightTheme = cylTheme.isLight
+    )
     val rowShape = remember { RoundedCornerShape(CylinderListMath.ROW_CORNER_RADIUS_DP.dp) }
     val thumbShape = remember { RoundedCornerShape(CylinderListMath.THUMB_CORNER_RADIUS_DP.dp) }
     val rowBgBrush = remember(cylTheme.pack) {
@@ -490,6 +529,7 @@ fun CylinderGameList(
                 val stepPx = (radiusPx * sin(CylinderListMath.ANGULAR_STEP_DEG * (PI.toFloat() / 180f)))
                     .coerceAtLeast(48f)
                 detectVerticalDragGestures(
+                    onDragStart = { isTouchDragging = true },
                     onVerticalDrag = { change, dragAmount ->
                         change.consume()
                         val next = (positionAnim.value - dragAmount / stepPx)
@@ -497,6 +537,7 @@ fun CylinderGameList(
                         scope.launch { positionAnim.snapTo(next) }
                     },
                     onDragEnd = {
+                        isTouchDragging = false
                         val snapped = positionAnim.value.roundToInt().coerceIn(0, currentCount - 1)
                         currentOnFocus(snapped)
                         scope.launch {
@@ -514,6 +555,7 @@ fun CylinderGameList(
                         }
                     },
                     onDragCancel = {
+                        isTouchDragging = false
                         val snapped = positionAnim.value.roundToInt().coerceIn(0, currentCount - 1)
                         currentOnFocus(snapped)
                         scope.launch {
@@ -552,7 +594,30 @@ fun CylinderGameList(
         val rowCornerRadiusPx = with(density) { CylinderListMath.ROW_CORNER_RADIUS_DP.dp.toPx() }
         val thumbCornerRadiusPx = with(density) { CylinderListMath.THUMB_CORNER_RADIUS_DP.dp.toPx() }
         val rowWidthDp = (maxWidth * widthFraction).coerceAtLeast(180.dp)
+        val rowWidthPx = with(density) { rowWidthDp.toPx() }
+        val rowHeightPx = with(density) { CylinderListMath.ROW_HEIGHT_DP.dp.toPx() }
+        val widthPx = with(density) { maxWidth.toPx() }
+        val heightPx = with(density) { maxHeight.toPx() }
         val positionProvider = remember(positionAnim) { { positionAnim.value } }
+        val spotlightProvider = remember(spotlightAnim) { { spotlightAnim.value } }
+
+        // Soft feathered theater stage spotlight strictly behind the centered hero row when settled
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawBehind {
+                    val heroH = rowHeightPx * CylinderListMath.CENTER_SCALE
+                    stageSpotlightRenderer.drawStageBeamAndPool(
+                        scope = this,
+                        heroCenterX = widthPx * 0.5f,
+                        heroTopY = (heightPx - heroH) * 0.5f,
+                        heroBottomY = (heightPx + heroH) * 0.5f,
+                        heroWidth = rowWidthPx,
+                        intensity = spotlightProvider(),
+                        isHorizontal = false
+                    )
+                }
+        )
 
         visibleIndices.forEach { idx ->
             val item = items.getOrNull(idx) ?: return@forEach
@@ -562,6 +627,7 @@ fun CylinderGameList(
                     item = item,
                     isFocusedRow = idx == visualCenterIndex,
                     positionProvider = positionProvider,
+                    spotlightProvider = spotlightProvider,
                     radiusPx = radiusPx,
                     centerPopZPx = centerPopZPx,
                     rowWidthDp = rowWidthDp,
@@ -594,6 +660,7 @@ private fun CylinderRowSlot(
     item: CylinderListItem,
     isFocusedRow: Boolean,
     positionProvider: () -> Float,
+    spotlightProvider: () -> Float,
     radiusPx: Float,
     centerPopZPx: Float,
     rowWidthDp: Dp,
@@ -609,6 +676,7 @@ private fun CylinderRowSlot(
 ) {
     val density = LocalDensity.current.density
     val currentPosition by rememberUpdatedState(positionProvider)
+    val currentSpotlight by rememberUpdatedState(spotlightProvider)
     val focusedAccent = remember(cylTheme.pack, item.accentColor) {
         cylTheme.readableAccent(item.accentColor)
     }
@@ -639,7 +707,8 @@ private fun CylinderRowSlot(
                         visualPosition = currentPosition(),
                         radiusPx = radiusPx,
                         centerPopZPx = centerPopZPx,
-                        reduceMotion = reduceMotion
+                        reduceMotion = reduceMotion,
+                        spotlightIntensity = currentSpotlight()
                     )
                     placeable.place(0, 0, zIndex = t?.zIndex ?: -1000f)
                 }
@@ -652,7 +721,8 @@ private fun CylinderRowSlot(
                     visualPosition = currentPosition(),
                     radiusPx = radiusPx,
                     centerPopZPx = centerPopZPx,
-                    reduceMotion = reduceMotion
+                    reduceMotion = reduceMotion,
+                    spotlightIntensity = currentSpotlight()
                 )
                 if (t == null) {
                     alpha = 0f
@@ -668,20 +738,48 @@ private fun CylinderRowSlot(
                     alpha = t.alpha
                 }
             }
-            .clip(rowShape)
-            .drawWithContent {
+            .drawBehind {
                 val pos = currentPosition()
+                val spot = currentSpotlight()
                 val t = CylinderListMath.computeRowTransform(
                     index = idx,
                     visualPosition = pos,
                     radiusPx = radiusPx,
                     centerPopZPx = centerPopZPx,
-                    reduceMotion = reduceMotion
+                    reduceMotion = reduceMotion,
+                    spotlightIntensity = spot
+                ) ?: return@drawBehind
+                if (t.focusWeight > 0.08f) {
+                    val shadowSample = CardSurfaceLightingMath.computeShadowSample(
+                        offset = idx.toFloat() - pos,
+                        tiltAngleDeg = t.rotationXDeg,
+                        isHorizontal = false,
+                        focusSpotlightIntensity = spot * t.focusWeight,
+                        isLightTheme = cylTheme.isLight
+                    )
+                    lightingRenderer.drawDirectionalCastShadow(
+                        scope = this,
+                        shadow = shadowSample,
+                        isHorizontal = false
+                    )
+                }
+            }
+            .clip(rowShape)
+            .drawWithContent {
+                val pos = currentPosition()
+                val spot = currentSpotlight()
+                val t = CylinderListMath.computeRowTransform(
+                    index = idx,
+                    visualPosition = pos,
+                    radiusPx = radiusPx,
+                    centerPopZPx = centerPopZPx,
+                    reduceMotion = reduceMotion,
+                    spotlightIntensity = spot
                 ) ?: return@drawWithContent
                 val focusWeight = t.focusWeight
                 drawRect(brush = rowBgBrush)
                 if (focusWeight > 0.05f) {
-                    drawRect(color = item.accentColor.copy(alpha = 0.12f * focusWeight))
+                    drawRect(color = item.accentColor.copy(alpha = 0.14f * focusWeight * (0.4f + 0.6f * spot)))
                 }
                 drawContent()
 
@@ -690,7 +788,8 @@ private fun CylinderRowSlot(
                     tiltAngleDeg = t.rotationXDeg,
                     isHorizontal = false,
                     isLightTheme = cylTheme.isLight,
-                    reduceMotion = reduceMotion
+                    reduceMotion = reduceMotion,
+                    focusSpotlightIntensity = spot
                 )
                 val dimAlpha = (t.dimOverlayAlpha * dimFactor).coerceIn(0f, 0.92f)
                 lightingRenderer.drawSurfaceLighting(
@@ -702,11 +801,11 @@ private fun CylinderRowSlot(
                 )
 
                 val borderColor = if (focusWeight > 0.08f) {
-                    lerp(cylTheme.hairlineBorder, focusedAccent, focusWeight)
+                    lerp(cylTheme.hairlineBorder, focusedAccent, focusWeight * (0.45f + 0.55f * spot))
                 } else {
                     cylTheme.hairlineBorder
                 }
-                val borderWidthPx = (1f + 1.25f * focusWeight) * density
+                val borderWidthPx = (1f + 1.5f * focusWeight) * density
                 lightingRenderer.drawAnimatedBorderAndBevel(
                     scope = this,
                     sample = lightSample,

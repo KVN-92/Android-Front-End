@@ -59,7 +59,7 @@ enum class LibraryViewMode(val label: String) {
 }
 
 /**
- * Adaptive exact-fit viewport densities for Grid (XLarge..Small) and List (XLarge..Medium + 3D Cylinder).
+ * Adaptive exact-fit viewport densities for Grid (Large..Small) and List (Large..Medium + 3D Cylinder).
  */
 enum class LibraryDisplayDensity(
     val label: String,
@@ -69,7 +69,6 @@ enum class LibraryDisplayDensity(
     val singleGridRows: Int,
     val listVisibleRows: Int
 ) {
-    XLARGE("XLarge", 3, 2, 2, 2, 4),
     LARGE("Large", 4, 2, 2, 3, 6),
     MEDIUM("Medium", 5, 3, 3, 3, 8),
     SMALL("Small", 6, 3, 3, 4, 8),
@@ -86,8 +85,8 @@ enum class LibraryDisplayDensity(
     fun coerceForList(): LibraryDisplayDensity = if (this in listEntries) this else MEDIUM
 
     companion object {
-        val gridEntries: List<LibraryDisplayDensity> = listOf(XLARGE, LARGE, MEDIUM, SMALL)
-        val listEntries: List<LibraryDisplayDensity> = listOf(XLARGE, LARGE, MEDIUM, CYLINDER)
+        val gridEntries: List<LibraryDisplayDensity> = listOf(LARGE, MEDIUM, SMALL)
+        val listEntries: List<LibraryDisplayDensity> = listOf(LARGE, MEDIUM, CYLINDER)
 
         fun fromStored(raw: String?): LibraryDisplayDensity = when (raw) {
             "XSMALL" -> SMALL

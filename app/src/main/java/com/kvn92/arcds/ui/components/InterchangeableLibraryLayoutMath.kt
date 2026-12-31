@@ -286,7 +286,8 @@ object InterchangeableLibraryLayoutMath {
         val popPaddingDp: Float = 4f,
         val lockedWidthDp: Float = 0f,
         val lockedHeightDp: Float = 0f,
-        val focusPopScale: Float = 1.06f
+        val focusPopScale: Float = 1.06f,
+        val verticalSpacingDp: Float = spacingDp
     )
 
     /**
@@ -315,68 +316,109 @@ object InterchangeableLibraryLayoutMath {
         boxAspectOverride: Float? = null
     ): ExactGridMetrics {
         val safeDensity = density.coerceForGrid()
-        val spacingDp = when (safeDensity) {
-            com.kvn92.arcds.data.model.LibraryDisplayDensity.XLARGE -> 14f
+        val targetRows = when (safeDensity) {
+            com.kvn92.arcds.data.model.LibraryDisplayDensity.LARGE -> 2
+            com.kvn92.arcds.data.model.LibraryDisplayDensity.MEDIUM -> 3
+            else -> 4
+        }
+        val baseSpacingDp = when (safeDensity) {
             com.kvn92.arcds.data.model.LibraryDisplayDensity.LARGE -> 12f
             com.kvn92.arcds.data.model.LibraryDisplayDensity.MEDIUM -> 10f
             else -> 8f
         }
-        val popPaddingDp = (spacingDp * 0.55f).coerceIn(5f, 8f)
+        val popPaddingDp = when (safeDensity) {
+            com.kvn92.arcds.data.model.LibraryDisplayDensity.LARGE -> 7f
+            com.kvn92.arcds.data.model.LibraryDisplayDensity.MEDIUM -> 6f
+            else -> 5f
+        }
         val titleH = when (safeDensity) {
-            com.kvn92.arcds.data.model.LibraryDisplayDensity.XLARGE -> 24f
-            com.kvn92.arcds.data.model.LibraryDisplayDensity.LARGE -> 22f
-            com.kvn92.arcds.data.model.LibraryDisplayDensity.MEDIUM -> 20f
-            else -> 18f
+            com.kvn92.arcds.data.model.LibraryDisplayDensity.LARGE -> 21f
+            com.kvn92.arcds.data.model.LibraryDisplayDensity.MEDIUM -> 19f
+            else -> 17f
         }
         val reflectionStripHeightDp = 10f
+        val nonArtH = reflectionStripHeightDp + titleH
         val baseAspect = if (isGames) 3f / 4f else 4f / 3f
         val aspect = boxAspectOverride?.coerceIn(0.55f, 1.65f) ?: baseAspect
+        val safePad = outerPaddingDp.coerceAtLeast(0f)
+        val availW = (viewportWidthDp - safePad * 2f).coerceAtLeast(80f)
+        val availH = (viewportHeightDp - safePad * 2f).coerceAtLeast(80f)
+        val innerW = (availW - popPaddingDp * 2f).coerceAtLeast(64f)
+        val innerH = (availH - popPaddingDp * 2f).coerceAtLeast(64f)
+
+        val rowBudgetH = kotlin.math.floor((innerH - baseSpacingDp * (targetRows - 1)) / targetRows)
+        val artHFromRows = (rowBudgetH - nonArtH).coerceAtLeast(36f)
+        val idealTileW = artHFromRows * aspect
+
         val isCompactSplit = isSingleScreen || viewportWidthDp < 560f
-        val cols = when {
+        val minCols = when {
             isCompactSplit -> when (safeDensity) {
-                com.kvn92.arcds.data.model.LibraryDisplayDensity.XLARGE -> 2
+                com.kvn92.arcds.data.model.LibraryDisplayDensity.LARGE -> 2
+                com.kvn92.arcds.data.model.LibraryDisplayDensity.MEDIUM -> 3
+                else -> 4
+            }
+            !isGames || aspect > 1.15f -> when (safeDensity) {
                 com.kvn92.arcds.data.model.LibraryDisplayDensity.LARGE -> 3
                 com.kvn92.arcds.data.model.LibraryDisplayDensity.MEDIUM -> 4
                 else -> 5
             }
-            !isGames || aspect > 1.15f -> when (safeDensity) {
-                com.kvn92.arcds.data.model.LibraryDisplayDensity.XLARGE -> 2
-                com.kvn92.arcds.data.model.LibraryDisplayDensity.LARGE -> 3
-                com.kvn92.arcds.data.model.LibraryDisplayDensity.MEDIUM -> 4
+            else -> when (safeDensity) {
+                com.kvn92.arcds.data.model.LibraryDisplayDensity.LARGE -> 4
+                com.kvn92.arcds.data.model.LibraryDisplayDensity.MEDIUM -> 5
                 else -> 6
             }
-            else -> when (safeDensity) {
-                com.kvn92.arcds.data.model.LibraryDisplayDensity.XLARGE -> 3
+        }
+        val maxCols = if (isCompactSplit) {
+            when (safeDensity) {
                 com.kvn92.arcds.data.model.LibraryDisplayDensity.LARGE -> 4
                 com.kvn92.arcds.data.model.LibraryDisplayDensity.MEDIUM -> 6
                 else -> 8
             }
+        } else {
+            when (safeDensity) {
+                com.kvn92.arcds.data.model.LibraryDisplayDensity.LARGE -> 6
+                com.kvn92.arcds.data.model.LibraryDisplayDensity.MEDIUM -> 9
+                else -> 11
+            }
         }
-        val safePad = outerPaddingDp.coerceAtLeast(0f)
-        val innerW = (viewportWidthDp - safePad * 2f - popPaddingDp * 2f).coerceAtLeast(80f)
-        val innerH = (viewportHeightDp - safePad * 2f - popPaddingDp * 2f).coerceAtLeast(80f)
 
-        val tileWidthDp = kotlin.math.floor((innerW - spacingDp * (cols - 1)) / cols).coerceAtLeast(44f)
-        var artHeightDp = kotlin.math.floor(tileWidthDp / aspect).coerceAtLeast(44f)
-        var tileHeightDp = artHeightDp + reflectionStripHeightDp + titleH
-        val maxSingleCardHeight = (innerH * 0.90f).coerceAtLeast(64f + reflectionStripHeightDp + titleH)
-        if (tileHeightDp > maxSingleCardHeight) {
-            artHeightDp = (maxSingleCardHeight - reflectionStripHeightDp - titleH).coerceAtLeast(44f)
-            tileHeightDp = artHeightDp + reflectionStripHeightDp + titleH
-        }
-        val visibleRows = kotlin.math.floor((innerH + spacingDp) / (tileHeightDp + spacingDp))
+        val rawCols = kotlin.math.round((innerW + baseSpacingDp) / (idealTileW + baseSpacingDp)).toInt()
+        val cols = rawCols.coerceIn(minCols, maxCols)
+
+        val maxTileWByCols = kotlin.math.floor((innerW - baseSpacingDp * (cols - 1)) / cols).coerceAtLeast(40f)
+        val prelimTileW = minOf(kotlin.math.floor(idealTileW), maxTileWByCols).coerceAtLeast(40f)
+        val artHeightDp = minOf(artHFromRows, kotlin.math.floor(prelimTileW / aspect)).coerceAtLeast(36f)
+        val tileWidthDp = minOf(maxTileWByCols, kotlin.math.round(artHeightDp * aspect)).coerceAtLeast(40f)
+        val tileHeightDp = artHeightDp + nonArtH
+
+        val visibleRows = kotlin.math.floor((innerH + baseSpacingDp) / (tileHeightDp + baseSpacingDp))
             .toInt()
             .coerceAtLeast(1)
 
-        val lockedWidthDp = viewportWidthDp.coerceAtLeast(80f)
-        val lockedHeightDp = viewportHeightDp.coerceAtLeast(80f)
+        val slackW = (innerW - cols * tileWidthDp).coerceAtLeast(0f)
+        val hSpacingDp = if (cols > 1) {
+            (slackW / (cols - 1)).coerceIn(baseSpacingDp, baseSpacingDp * 2.5f)
+        } else {
+            baseSpacingDp
+        }
+        val slackH = (innerH - visibleRows * tileHeightDp).coerceAtLeast(0f)
+        val vSpacingDp = if (visibleRows > 1) {
+            (slackH / (visibleRows - 1)).coerceIn(baseSpacingDp, baseSpacingDp * 2.2f)
+        } else {
+            baseSpacingDp
+        }
+
+        val lockedWidthDp = (cols * tileWidthDp + (cols - 1) * hSpacingDp + popPaddingDp * 2f)
+            .coerceAtMost(availW)
+        val lockedHeightDp = (visibleRows * tileHeightDp + (visibleRows - 1) * vSpacingDp + popPaddingDp * 2f)
+            .coerceAtMost(availH)
         val focusPopScale = (1f + (2f * (popPaddingDp - 0.5f) / maxOf(tileWidthDp, tileHeightDp)))
             .coerceIn(1.045f, 1.075f)
 
         return ExactGridMetrics(
             columns = cols,
             visibleRows = visibleRows,
-            spacingDp = spacingDp,
+            spacingDp = hSpacingDp,
             outerPaddingDp = safePad,
             tileWidthDp = tileWidthDp,
             tileHeightDp = tileHeightDp,
@@ -385,7 +427,8 @@ object InterchangeableLibraryLayoutMath {
             popPaddingDp = popPaddingDp,
             lockedWidthDp = lockedWidthDp,
             lockedHeightDp = lockedHeightDp,
-            focusPopScale = focusPopScale
+            focusPopScale = focusPopScale,
+            verticalSpacingDp = vSpacingDp
         )
     }
 
@@ -396,7 +439,6 @@ object InterchangeableLibraryLayoutMath {
     ): ExactListMetrics {
         val safeDensity = density.coerceForList()
         val (targetRowH, spacingDp, titleFontSp, metaFontSp) = when (safeDensity) {
-            com.kvn92.arcds.data.model.LibraryDisplayDensity.XLARGE -> Quadruple(88f, 8f, 18f, 12f)
             com.kvn92.arcds.data.model.LibraryDisplayDensity.LARGE -> Quadruple(64f, 6f, 15.5f, 11f)
             else -> Quadruple(48f, 5f, 14f, 10.5f)
         }

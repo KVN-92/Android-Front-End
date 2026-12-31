@@ -92,16 +92,16 @@ class ReelCarouselAndLibraryViewsTest {
         assertEquals(65f, ReelCarouselMath.tiltAngleDegrees(+3f, isHorizontal = false), 0.0001f)
         assertEquals(0f, ReelCarouselMath.tiltAngleDegrees(3f, isHorizontal = true, reduceMotion = true), 0.0001f)
 
-        // Stage darkening & scroll dimming falloffs
+        // Deep theater darkening & scroll dimming falloffs
         assertEquals(0f, ReelCarouselMath.shadeAlphaFor(0f), 0.0001f)
-        assertEquals(0.52f, ReelCarouselMath.shadeAlphaFor(1f), 0.0001f)
-        assertEquals(0.82f, ReelCarouselMath.shadeAlphaFor(4f), 0.001f)
-        assertEquals(0.32f, ReelCarouselMath.stageShadeAlphaFor(0f, 0f), 0.001f)
+        assertEquals(0.75f, ReelCarouselMath.shadeAlphaFor(1f), 0.0001f)
+        assertEquals(0.92f, ReelCarouselMath.shadeAlphaFor(4f), 0.001f)
+        assertEquals(0.58f, ReelCarouselMath.stageShadeAlphaFor(0f, 0f), 0.001f)
         assertEquals(0f, ReelCarouselMath.stageShadeAlphaFor(0f, 1f), 0.0001f)
         assertTrue(ReelCarouselMath.stageShadeAlphaFor(2f, 0f) > ReelCarouselMath.stageShadeAlphaFor(2f, 1f))
         assertEquals(0f, ReelCarouselMath.desaturationFor(0f), 0.0001f)
-        assertEquals(0.35f, ReelCarouselMath.desaturationFor(1f), 0.0001f)
-        assertEquals(0.35f, ReelCarouselMath.desaturationFor(4f), 0.0001f)
+        assertEquals(0.50f, ReelCarouselMath.desaturationFor(1f), 0.0001f)
+        assertEquals(0.50f, ReelCarouselMath.desaturationFor(4f), 0.0001f)
 
         // Edge opacity stays solid through buffer 5 and feathers to 0 strictly off-screen by VISIBLE_CUTOFF
         assertEquals(1f, ReelCarouselMath.alphaFor(0f), 0.0001f)
@@ -148,7 +148,6 @@ class ReelCarouselAndLibraryViewsTest {
     fun densityRostersAndLegacyMigrationsAreEnforced() {
         assertEquals(
             listOf(
-                LibraryDisplayDensity.XLARGE,
                 LibraryDisplayDensity.LARGE,
                 LibraryDisplayDensity.MEDIUM,
                 LibraryDisplayDensity.SMALL
@@ -157,7 +156,6 @@ class ReelCarouselAndLibraryViewsTest {
         )
         assertEquals(
             listOf(
-                LibraryDisplayDensity.XLARGE,
                 LibraryDisplayDensity.LARGE,
                 LibraryDisplayDensity.MEDIUM,
                 LibraryDisplayDensity.CYLINDER
@@ -165,7 +163,10 @@ class ReelCarouselAndLibraryViewsTest {
             LibraryDisplayDensity.listEntries
         )
 
-        // Legacy string migrations
+        // Legacy string migrations (XLARGE falls back cleanly to MEDIUM, NOT LARGE)
+        assertEquals(LibraryDisplayDensity.MEDIUM, LibraryDisplayDensity.fromStored("XLARGE"))
+        assertEquals(LibraryDisplayDensity.MEDIUM, LibraryDisplayDensity.fromStoredForGrid("XLARGE"))
+        assertEquals(LibraryDisplayDensity.MEDIUM, LibraryDisplayDensity.fromStoredForList("XLARGE"))
         assertEquals(LibraryDisplayDensity.SMALL, LibraryDisplayDensity.fromStored("XSMALL"))
         assertEquals(LibraryDisplayDensity.SMALL, LibraryDisplayDensity.fromStoredForGrid("XSMALL"))
         assertEquals(LibraryDisplayDensity.MEDIUM, LibraryDisplayDensity.fromStoredForGrid("CYLINDER"))
@@ -217,6 +218,16 @@ class ReelCarouselAndLibraryViewsTest {
                     assertTrue("focusPopScale >= 1.04 (${m.focusPopScale})", m.focusPopScale >= 1.04f)
                     assertTrue("columns >= 2", m.columns >= 2)
                     assertTrue("visibleRows >= 1", m.visibleRows >= 1)
+                    val nextRowTop = m.popPaddingDp + m.visibleRows * (m.tileHeightDp + m.verticalSpacingDp)
+                    assertTrue(
+                        "nextRowTop ($nextRowTop) must be >= lockedHeightDp (${m.lockedHeightDp}) for zero bottom cutoff ($density ${vpW}x$vpH isGames=$isGames)",
+                        nextRowTop >= m.lockedHeightDp
+                    )
+                }
+                if (vpW == 854f && vpH == 480f) {
+                    assertEquals(2, perDensity[0].visibleRows) // LARGE
+                    assertEquals(3, perDensity[1].visibleRows) // MEDIUM
+                    assertEquals(4, perDensity[2].visibleRows) // SMALL
                 }
                 for (i in 0 until perDensity.lastIndex) {
                     assertTrue(
@@ -231,7 +242,6 @@ class ReelCarouselAndLibraryViewsTest {
             }
 
             for (density in listOf(
-                LibraryDisplayDensity.XLARGE,
                 LibraryDisplayDensity.LARGE,
                 LibraryDisplayDensity.MEDIUM
             )) {
@@ -431,9 +441,9 @@ class ReelCarouselAndLibraryViewsTest {
             focusSpotlightIntensity = 1f
         )
 
-        // Overhead spotlight acts strictly as a subtle grazing top-edge catchlight (zero white hotspot) on the focused card
-        assertEquals(0.065f, centerDark.spotlightAlpha, 0.001f)
-        assertEquals(0.045f, centerLight.spotlightAlpha, 0.001f)
+        // Overhead spotlight acts strictly as a crisp grazing top-edge shoulder wash (zero center white dot) on the focused card
+        assertEquals(0.16f, centerDark.spotlightAlpha, 0.001f)
+        assertEquals(0.11f, centerLight.spotlightAlpha, 0.001f)
         assertEquals(0f, centerSpinning.spotlightAlpha, 0.0001f)
         assertEquals(0f, leftWing.spotlightAlpha, 0.0001f)
         assertEquals(0f, rightWing.spotlightAlpha, 0.0001f)
@@ -450,14 +460,14 @@ class ReelCarouselAndLibraryViewsTest {
 
         // Reduce motion locks spotlight center calmly near the top edge
         assertEquals(0.50f, reduced.spotlightCenterX, 0.001f)
-        assertEquals(0.12f, reduced.spotlightCenterY, 0.001f)
+        assertEquals(0.08f, reduced.spotlightCenterY, 0.001f)
 
         // Specular sheen responds to tilt angle and rim/crease bounds are strictly respected
-        assertTrue(leftWing.sheenAlpha > centerDark.sheenAlpha)
+        assertTrue(leftWing.sheenAlpha > centerSpinning.sheenAlpha)
         for (sample in listOf(centerDark, centerSpinning, centerLight, leftWing, rightWing, vertTop, reduced)) {
-            assertTrue(sample.spotlightAlpha in 0f..0.08f)
-            assertTrue(sample.sheenAlpha in 0f..0.18f)
-            assertTrue(sample.rimEdgeAlpha in 0f..0.36f)
+            assertTrue(sample.spotlightAlpha in 0f..0.18f)
+            assertTrue(sample.sheenAlpha in 0f..0.22f)
+            assertTrue(sample.rimEdgeAlpha in 0f..0.56f)
             assertTrue(
                 "creaseShadeAlpha ${sample.creaseShadeAlpha} exceeded cap",
                 sample.creaseShadeAlpha in 0f..com.kvn92.arcds.ui.components.CardSurfaceLightingMath.MAX_CREASE_SHADE_ALPHA
@@ -798,6 +808,14 @@ class ReelCarouselAndLibraryViewsTest {
         val rawSinY = radiusPx * kotlin.math.sin(Math.toRadians(CylinderListMath.ANGULAR_STEP_DEG.toDouble())).toFloat()
         assertTrue("neighbor +1 should part vertically past raw sinY ($rawSinY), got ${next.translationYPx}", next.translationYPx > rawSinY)
         assertTrue("neighbor -1 should part vertically past -raw sinY (-$rawSinY), got ${prev.translationYPx}", prev.translationYPx < -rawSinY)
+
+        val outer = CylinderListMath.computeRowTransform(9, 3f, radiusPx, popZPx, spotlightIntensity = 1f)!!
+        val centerScrolling = CylinderListMath.computeRowTransform(3, 3f, radiusPx, popZPx, spotlightIntensity = 0f)!!
+        assertEquals(0f, center.dimOverlayAlpha, 0.0001f)
+        assertTrue("±1 neighbor dim ${next.dimOverlayAlpha} should be >= 0.54", next.dimOverlayAlpha >= 0.54f)
+        assertTrue("±1 neighbor dim ${prev.dimOverlayAlpha} should be >= 0.54", prev.dimOverlayAlpha >= 0.54f)
+        assertTrue("step 6 outer dim ${outer.dimOverlayAlpha} should be >= 0.88", outer.dimOverlayAlpha >= 0.88f)
+        assertEquals(0.48f, centerScrolling.dimOverlayAlpha, 0.001f)
     }
 
     @Test

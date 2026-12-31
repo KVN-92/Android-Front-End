@@ -133,14 +133,14 @@ object ReelCarouselMath {
     const val Z_STEP_FIRST_RATIO = 0.68f
     const val Z_STEP_TAIL_RATIO = 0.48f
 
-    const val DESATURATION_MAX = 0.35f
-    const val SHADE_AT_ONE = 0.52f
-    const val SHADE_MAX = 0.82f
-    const val SCROLL_STAGE_DIM_CENTER = 0.32f
-    const val SCROLL_STAGE_DIM_WING_BOOST = 0.12f
+    const val DESATURATION_MAX = 0.50f
+    const val SHADE_AT_ONE = 0.75f
+    const val SHADE_MAX = 0.92f
+    const val SCROLL_STAGE_DIM_CENTER = 0.58f
+    const val SCROLL_STAGE_DIM_WING_BOOST = 0.14f
     const val REFLECTION_HEIGHT_FRACTION = 0.44f
     const val REFLECTION_GAP_DP = 2f
-    const val REFLECTION_TOP_ALPHA = 0.42f
+    const val REFLECTION_TOP_ALPHA = 0.56f
 
     const val COMPOSE_CAMERA_DISTANCE_FACTOR = 16f
 
@@ -226,21 +226,21 @@ object ReelCarouselMath {
     }
 
     /**
-     * Progressive resting darkening overlay keeping cover art recognizable while spotlighting focus:
-     * `0.00` at focus -> `0.52` at wing 1 -> `0.82` at wing 4.
+     * Deep theater darkening overlay keeping unfocused silhouettes dramatic while spotlighting focus:
+     * `0.00` at focus -> `0.75` at wing 1 -> `0.92` at wing 4.
      */
     fun shadeAlphaFor(offset: Float): Float {
         val ad = abs(offset)
         return if (ad <= 1f) {
             SHADE_AT_ONE * ad
         } else {
-            (SHADE_AT_ONE + 0.10f * (ad - 1f)).coerceAtMost(SHADE_MAX)
+            (SHADE_AT_ONE + ((SHADE_MAX - SHADE_AT_ONE) / 3f) * (ad - 1f)).coerceAtMost(SHADE_MAX)
         }
     }
 
     /**
-     * Theater stage dimming combining resting wing falloff with scroll-state darkening:
-     * while spinning (`spotlightIntensity == 0f`), passing center dims `~32%` and wings deepen;
+     * Theater stage dimming combining deep resting wing falloff with scroll-state darkening:
+     * while spinning (`spotlightIntensity == 0f`), passing center dims `58%` and wings reach `84–94%`;
      * when stopped (`spotlightIntensity == 1f`), only the focused center card lifts to `0%` dim.
      */
     fun stageShadeAlphaFor(offset: Float, spotlightIntensity: Float): Float {
@@ -251,7 +251,7 @@ object ReelCarouselMath {
             SCROLL_STAGE_DIM_CENTER * centerWeight +
                 SCROLL_STAGE_DIM_WING_BOOST * (1f - centerWeight)
             )
-        return (base + scrollDim).coerceIn(0f, 0.86f)
+        return (base + scrollDim).coerceIn(0f, 0.94f)
     }
 
     /**
@@ -1197,7 +1197,7 @@ private fun ReelCarouselCardSlot(
                         val wallBg = desaturateCardColor(lerp(baseBg, Color.Black, 0.42f), desaturation)
                         val bevelColor = lerp(Color.White, item.accent, 0.35f).copy(alpha = 0.42f)
                         val metallicStripe = lerp(Color.White, item.accent, 0.28f).copy(alpha = 0.16f)
-                        val wallShadowAlpha = (shadeAlpha * 0.85f + shadowSample.spineShadowBoost).coerceIn(0f, 0.94f)
+                        val wallShadowAlpha = (shadeAlpha * 0.85f + shadowSample.spineShadowBoost).coerceIn(0f, 0.96f)
                         if (geometry.isHorizontal) {
                             val leftX = if (offset > 0.05f) size.width else -slabDepthPx
                             val seamX = if (offset > 0.05f) leftX else -1.2f * densityVal
@@ -1338,7 +1338,7 @@ private fun ReelCarouselCardSlot(
                         if (shadeAlpha > 0.005f || shadowSample.spineShadowBoost > 0.005f) {
                             drawRect(
                                 color = Color.Black.copy(
-                                    alpha = (shadeAlpha * 0.88f + shadowSample.spineShadowBoost).coerceIn(0f, 0.94f)
+                                    alpha = (shadeAlpha * 0.88f + shadowSample.spineShadowBoost).coerceIn(0f, 0.96f)
                                 ),
                                 topLeft = Offset(leftX, 0f),
                                 size = Size(projectedDepthPx, size.height)
@@ -1360,7 +1360,7 @@ private fun ReelCarouselCardSlot(
                         if (shadeAlpha > 0.005f || shadowSample.spineShadowBoost > 0.005f) {
                             drawRect(
                                 color = Color.Black.copy(
-                                    alpha = (shadeAlpha * 0.90f + shadowSample.spineShadowBoost).coerceIn(0f, 0.94f)
+                                    alpha = (shadeAlpha * 0.90f + shadowSample.spineShadowBoost).coerceIn(0f, 0.96f)
                                 ),
                                 topLeft = Offset(leftX, 0f),
                                 size = Size(projectedDepthPx, size.height)
@@ -1390,7 +1390,7 @@ private fun ReelCarouselCardSlot(
                     if (shadeAlpha > 0.005f || shadowSample.spineShadowBoost > 0.005f) {
                         drawRect(
                             color = Color.Black.copy(
-                                alpha = (shadeAlpha * 0.88f + shadowSample.spineShadowBoost).coerceIn(0f, 0.94f)
+                                alpha = (shadeAlpha * 0.88f + shadowSample.spineShadowBoost).coerceIn(0f, 0.96f)
                             ),
                             topLeft = Offset(0f, topY),
                             size = Size(size.width, projectedDepthPx)
@@ -1491,7 +1491,7 @@ private fun ReelCarouselCardSlot(
                         if (shadeAlpha > 0.005f || shadowSample.spineShadowBoost > 0.005f) {
                             drawRect(
                                 color = Color.Black.copy(
-                                    alpha = (shadeAlpha * 0.90f + shadowSample.spineShadowBoost).coerceIn(0f, 0.94f)
+                                    alpha = (shadeAlpha * 0.90f + shadowSample.spineShadowBoost).coerceIn(0f, 0.96f)
                                 )
                             )
                         }
@@ -1689,9 +1689,9 @@ private fun ReelCarouselCardSlot(
                         val cw = (1f - abs(off)).coerceIn(0f, 1f)
                         val spot = currentSpotlightIntensity()
                         alpha = (
-                            cw * (0.42f + 0.58f * spot) +
-                                (1f - cw) * (0.36f - (abs(off) * 0.06f)).coerceAtLeast(0.14f)
-                            ).coerceIn(0.12f, 1f)
+                            cw * (0.18f + 0.82f * spot) +
+                                (1f - cw) * (0.12f - abs(off) * 0.025f).coerceAtLeast(0.04f)
+                            ).coerceIn(0.04f, 1f)
                     }
                     .drawWithCache {
                         val reflectionMask = Brush.verticalGradient(

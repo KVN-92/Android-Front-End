@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+## [v0.1.0-alpha.74] - 2026-12-31
+
+### Added
+- **Studio Theater Spotlight Beam, Lit Floor Pool & High-Contrast Cast Shadows (Carousel, Grid & Cylinder):** Upgraded stage lighting to studio white tinted `25%` with the active console's brand color across both AGSL `RuntimeShader` (Android 13+) and zero-allocation gradient fallbacks (Android 10–12). Boosted the 3D Carousel overhead volumetric cone (`0.14 → 0.36` peak), bright elliptical floor pool (`0.24 → 0.50` peak), hero Fresnel floor reflection (`0.42 → 0.56` top alpha while dimming wing reflections down to `~0.04–0.12`), grazing top-edge shoulder wash + bright specular top rim crest (still zero white dot in the middle of cover art), and all 3 directional cast shadow layers (`contact` up to `0.80`, `penumbra` up to `0.68`, `neighbor occlusion` up to `0.62`, `spine shadow boost` up to `0.38`). Added matching dramatic overhead halo (`0.40`), bright elliptical shelf pool (`0.46`), heavy 2-layer drop shadow (`0.64` / `0.76`), grazing top-crest wash, glass sheen, and crisp rim catchlight to Grid tiles, plus a stop-activated stage spotlight and directional cast shadow behind the enlarged Cylinder List hero row.
+  ![Deep theater blackout with studio spotlight cone, bright floor pool, zero-cutoff exact whole-row Grid, and darkened 3D Cylinder List](docs/changelog/feature-theater-blackout-spotlight-exact-grid.webp)
+- **Stop-Activated Grid Stage Dimming:** Moving the cursor or scrolling in Grid view now turns off the spotlight (`65ms`) and dims the active/passing tile (`55%` Dark/OLED, `28%` Light), blooming cleanly back on (`220ms`) once cursor movement stops (`130ms` debounce) — matching the Carousel stage experience.
+
+### Changed
+- **Deep Unfocused & Scroll-State Darkening Across All Views:** Darkened Carousel unfocused wings from `52% → 82%` up to **`75%` (wing 1) → `92%` (wing 4)** (with `50%` wing desaturation) and passing center while scrolling from `32%` to **`58%`** (wings `84–94%`). Darkened unfocused Grid tiles from `28%` up to **`65%`** (`RGB` brightness scaling on transparent frameless 3D boxes so edges stay crisp). Deepened Cylinder List outer drum rows (`~55%` on `±1` neighbors ramping to **`~90%`**) and added scroll-state dimming (`48%` passing center) that clears to `0%` once settled.
+
+### Removed
+- **Removed `XLarge` Density Entirely:** Deleted `XLARGE` from `LibraryDisplayDensity` and all Settings / Quick Settings selectors (Grid densities are now **`Large`**, **`Medium`**, **`Small`**; List densities are **`Large`**, **`Medium`**, **`Cylinder`**). `Large`, `Medium`, and `Small` keep their own proportions, and any previously stored `"XLARGE"` setting falls back cleanly to **`Medium`**.
+
+### Fixed
+- **Zero Bottom Cutoff in Grid View (`Large = 2 rows`, `Medium = 3 rows`, `Small = 4 rows`):** Rebuilt `computeExactGridMetrics` as an exact whole-row solver that derives tile sizes from `targetRows` (`2` / `3` / `4` full rows on landscape), auto-fits columns to each console's physical box aspect ratio, distributes remaining slack into balanced horizontal/vertical spacing, and locks `LazyVerticalGrid` strictly to `(lockedWidthDp, lockedHeightDp)` so `0%` of an off-screen row can ever peek or slice at the bottom.
+
 ## [v0.1.0-alpha.73] - 2026-12-31
 
 ### Added
