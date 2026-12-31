@@ -1,9 +1,12 @@
 package com.kvn92.arcds.ui.components
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.calculateTargetValue
 import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -89,6 +92,7 @@ import com.kvn92.arcds.data.model.LibraryDeckItem
 import com.kvn92.arcds.data.model.PhysicalBoxSpec
 import com.kvn92.arcds.ui.theme.CollectorDisplayFontFamily
 import com.kvn92.arcds.ui.theme.ConsolePlatformPalette
+import com.kvn92.arcds.ui.theme.LocalBatterySaver
 import com.kvn92.arcds.ui.theme.LocalConsoleTheme
 import kotlinx.coroutines.launch
 import kotlin.math.PI
@@ -98,16 +102,16 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * Pure-Kotlin 11-card 3D Cover Flow geometry modeled after `warm-radish-595504.framer.app`,
- * displaying **5 cards per side** of a vivid center focused hero (`-5..+5`, circular wrap,
- * steeper `±65°` uniform wing tilt, pinhole perspective foreshortening, gentle side desaturation,
- * dark depth shade, horizontal glossy floor reflection, and tactile bounce spring).
+ * Pure-Kotlin 19-card edge-to-edge 3D Cover Flow geometry displaying **9 cards per side**
+ * of a vivid center focused hero (`-9..+9`, plus 2 off-screen buffer cards per side `±10..±11`,
+ * circular wrap, uniform `±65°` wing tilt, deep pinhole perspective taper down to `~52%`,
+ * gentler depth darkening `0.36 -> 0.80`, zero bezel chop, glossy floor reflection, and bounce spring).
  * Free of Android/Compose imports for JVM unit testing.
  */
 object ReelCarouselMath {
-    const val FLANKS_PER_SIDE = 5
-    const val MAX_RENDER_OFFSET = 6
-    const val VISIBLE_CUTOFF = 5.88f
+    const val FLANKS_PER_SIDE = 9
+    const val MAX_RENDER_OFFSET = 11
+    const val VISIBLE_CUTOFF = 11.45f
 
     const val CONSOLE_CARD_ASPECT = 4f / 3f
     const val GAME_CARD_ASPECT = 4f / 5f
@@ -119,11 +123,11 @@ object ReelCarouselMath {
 
     const val PERSPECTIVE_MULTIPLIER = 3.2f
     const val Z_STEP_FIRST_RATIO = 0.68f
-    const val Z_STEP_TAIL_RATIO = 0.11f
+    const val Z_STEP_TAIL_RATIO = 0.284f
 
     const val DESATURATION_MAX = 0.35f
-    const val SHADE_AT_ONE = 0.55f
-    const val SHADE_MAX = 0.88f
+    const val SHADE_AT_ONE = 0.36f
+    const val SHADE_MAX = 0.80f
     const val REFLECTION_HEIGHT_FRACTION = 0.42f
     const val REFLECTION_GAP_DP = 8f
     const val REFLECTION_TOP_ALPHA = 0.32f
@@ -178,7 +182,8 @@ object ReelCarouselMath {
 
     /**
      * Exact pinhole-camera perspective foreshortening replicating `perspective(P) translateZ(-z)`.
-     * Strictly monotonically decreasing from `1.0` at center through wing 5 and beyond.
+     * Strictly monotonically decreasing from `1.0` at center down to `~0.52` at wing 9 and `~0.476`
+     * at off-screen buffer 11.
      */
     fun scaleFor(offset: Float): Float {
         val ad = abs(offset)
@@ -187,7 +192,7 @@ object ReelCarouselMath {
         } else {
             Z_STEP_FIRST_RATIO + (ad - 1f) * Z_STEP_TAIL_RATIO
         }
-        return (PERSPECTIVE_MULTIPLIER / (PERSPECTIVE_MULTIPLIER + zDepth)).coerceIn(0.60f, 1f)
+        return (PERSPECTIVE_MULTIPLIER / (PERSPECTIVE_MULTIPLIER + zDepth)).coerceIn(0.45f, 1f)
     }
 
     /**
@@ -211,15 +216,15 @@ object ReelCarouselMath {
     }
 
     /**
-     * Progressive black shading overlay matching the Cover Flow depth falloff:
-     * `0.00` at focus -> `0.55` at wing 1 -> up to `0.88` at wing 5.
+     * Gentler progressive darkening overlay keeping cover art and console hues recognizable
+     * right up to the bezel: `0.00` at focus -> `0.36` at wing 1 -> `0.80` at wing 9.
      */
     fun shadeAlphaFor(offset: Float): Float {
         val ad = abs(offset)
         return if (ad <= 1f) {
             SHADE_AT_ONE * ad
         } else {
-            (SHADE_AT_ONE + 0.0825f * (ad - 1f)).coerceAtMost(SHADE_MAX)
+            (SHADE_AT_ONE + 0.055f * (ad - 1f)).coerceAtMost(SHADE_MAX)
         }
     }
 
@@ -231,14 +236,14 @@ object ReelCarouselMath {
         DESATURATION_MAX * abs(offset).coerceIn(0f, 1f)
 
     /**
-     * Full opacity across active slots `-5..+5` (outer 10% stage fade handles smooth edge feathering),
-     * tapering to `0f` cleanly between `5.0` and `VISIBLE_CUTOFF`.
+     * Solid opaque cards across all visible and bezel-bleeding slots (`-10.2..+10.2`),
+     * feathering to `0f` strictly off-screen before [VISIBLE_CUTOFF].
      */
     fun alphaFor(offset: Float): Float {
         val ad = abs(offset)
         return when {
-            ad <= 5f -> 1f
-            ad < VISIBLE_CUTOFF -> lerpSmooth(1f, 0f, (ad - 5f) / (VISIBLE_CUTOFF - 5f))
+            ad <= 10.2f -> 1f
+            ad < VISIBLE_CUTOFF -> lerpSmooth(1f, 0f, (ad - 10.2f) / (VISIBLE_CUTOFF - 10.2f))
             else -> 0f
         }.coerceIn(0f, 1f)
     }
@@ -270,8 +275,9 @@ object ReelCarouselMath {
     }
 
     /**
-     * Computes signed center translation along the active carousel axis with a clear breathing gap
-     * between hero and wing 1 and guaranteed containment strictly inside `±0.5 * viewport`.
+     * Computes signed center translation along the active carousel axis packing 8 wings cleanly
+     * inside `< 0.5 * viewport`, landing wing 9 right across the physical bezel (`0.51 * viewport`),
+     * and keeping buffer cards `10..11` strictly off-screen for zero pop-in.
      */
     fun translationPxFor(
         offset: Float,
@@ -290,10 +296,10 @@ object ReelCarouselMath {
         }
         val gap = (heroPrimarySpanPx * 0.08f).coerceIn(10f, 26f)
         val firstOffset = (heroPrimarySpanPx * 0.5f + wing1Half + gap)
-            .coerceAtMost(safeViewport * 0.30f)
-        val maxOuter = safeViewport * 0.455f
-        val wingStep = ((maxOuter - firstOffset) / 4f)
-            .coerceIn(heroPrimarySpanPx * 0.07f, heroPrimarySpanPx * 0.28f)
+            .coerceAtMost(safeViewport * 0.28f)
+        val edgeTarget = safeViewport * 0.51f
+        val wingStep = ((edgeTarget - firstOffset) / 8f)
+            .coerceIn(heroPrimarySpanPx * 0.042f, heroPrimarySpanPx * 0.25f)
         val raw = if (ad <= 1f) {
             ad * firstOffset
         } else {
@@ -638,6 +644,38 @@ fun Reel3DCarouselStage(
     }
     val cornerShape = remember { RoundedCornerShape(ReelCarouselMath.CARD_CORNER_RADIUS_DP.dp) }
     val positionProvider = remember(positionAnim) { { positionAnim.value } }
+    var isTouchDragging by remember { mutableStateOf(false) }
+    val isSettledAtFocus by remember(safeFocused, count, infiniteLoop) {
+        derivedStateOf {
+            val dist = abs(
+                CardSurfaceLightingMath.offsetForIndex(
+                    index = safeFocused,
+                    visualPosition = positionAnim.value,
+                    count = count,
+                    infiniteLoop = infiniteLoop
+                )
+            )
+            !isTouchDragging && dist < 0.035f && abs(positionAnim.velocity) < 0.35f
+        }
+    }
+    val spotlightAnim = remember { Animatable(1f) }
+    LaunchedEffect(isSettledAtFocus, reduceMotion) {
+        if (reduceMotion) {
+            spotlightAnim.snapTo(if (isSettledAtFocus) 1f else 0f)
+        } else if (!isSettledAtFocus) {
+            spotlightAnim.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(durationMillis = 80, easing = LinearOutSlowInEasing)
+            )
+        } else {
+            spotlightAnim.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 250, easing = FastOutSlowInEasing)
+            )
+        }
+    }
+    val spotlightIntensityProvider = remember(spotlightAnim) { { spotlightAnim.value } }
+    val batterySaver = LocalBatterySaver.current
 
     Box(
         modifier = modifier
@@ -650,22 +688,31 @@ fun Reel3DCarouselStage(
                     velocityTracker.addPosition(down.uptimeMillis, down.position)
                     val stepPx = (if (isHorizontal) size.width * 0.22f else size.height * 0.18f).coerceAtLeast(64f)
                     var dragged = false
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!change.pressed) {
-                            velocityTracker.addPosition(change.uptimeMillis, change.position)
-                            break
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                velocityTracker.addPosition(change.uptimeMillis, change.position)
+                                break
+                            }
+                            val delta = change.positionChange()
+                            val axisDelta = if (isHorizontal) delta.x else delta.y
+                            if (abs(axisDelta) > 0.5f) {
+                                if (!dragged) {
+                                    dragged = true
+                                    isTouchDragging = true
+                                }
+                                change.consume()
+                                velocityTracker.addPosition(change.uptimeMillis, change.position)
+                                val nextPos = positionAnim.value - (axisDelta / stepPx)
+                                val clamped = if (infiniteLoop) nextPos else nextPos.coerceIn(0f, (currentCount - 1).toFloat())
+                                scope.launch { positionAnim.snapTo(clamped) }
+                            }
                         }
-                        val delta = change.positionChange()
-                        val axisDelta = if (isHorizontal) delta.x else delta.y
-                        if (abs(axisDelta) > 0.5f) {
-                            dragged = true
-                            change.consume()
-                            velocityTracker.addPosition(change.uptimeMillis, change.position)
-                            val nextPos = positionAnim.value - (axisDelta / stepPx)
-                            val clamped = if (infiniteLoop) nextPos else nextPos.coerceIn(0f, (currentCount - 1).toFloat())
-                            scope.launch { positionAnim.snapTo(clamped) }
+                    } finally {
+                        if (dragged) {
+                            isTouchDragging = false
                         }
                     }
                     if (dragged && currentCount > 1) {
@@ -698,30 +745,7 @@ fun Reel3DCarouselStage(
             }
     ) {
         BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                .drawWithCache {
-                    val edgeMask = if (isHorizontal) {
-                        Brush.horizontalGradient(
-                            0.00f to Color.Transparent,
-                            0.10f to Color.Black,
-                            0.90f to Color.Black,
-                            1.00f to Color.Transparent
-                        )
-                    } else {
-                        Brush.verticalGradient(
-                            0.00f to Color.Transparent,
-                            0.10f to Color.Black,
-                            0.90f to Color.Black,
-                            1.00f to Color.Transparent
-                        )
-                    }
-                    onDrawWithContent {
-                        drawContent()
-                        drawRect(brush = edgeMask, blendMode = BlendMode.DstIn)
-                    }
-                },
+            modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center
         ) {
             val widthPx = with(density) { maxWidth.toPx() }
@@ -774,7 +798,9 @@ fun Reel3DCarouselStage(
                         saturationFilters = saturationFilters,
                         saturationSteps = saturationSteps,
                         isLightTheme = theme.isLight,
+                        batterySaver = batterySaver,
                         positionProvider = positionProvider,
+                        spotlightIntensityProvider = spotlightIntensityProvider,
                         onFocus = { currentOnFocus(slotIndex) },
                         onClick = { currentOnClick(slotIndex) },
                         onLongClick = { currentOnLongPress(slotIndex) }
@@ -830,7 +856,9 @@ private fun ReelCarouselCardSlot(
     saturationFilters: Array<ColorFilter?>,
     saturationSteps: Int,
     isLightTheme: Boolean,
+    batterySaver: Boolean,
     positionProvider: () -> Float,
+    spotlightIntensityProvider: () -> Float,
     onFocus: () -> Unit,
     onClick: () -> Unit,
     onLongClick: () -> Unit
@@ -838,6 +866,7 @@ private fun ReelCarouselCardSlot(
     val density = LocalDensity.current
     val densityVal = density.density
     val currentPosition by rememberUpdatedState(positionProvider)
+    val currentSpotlightIntensity by rememberUpdatedState(spotlightIntensityProvider)
     val spec = if (item.isPhysicalGameBox) item.boxSpec else null
 
     val (cardWidthPx, cardHeightPx) = remember(spec, geometry) {
@@ -991,7 +1020,6 @@ private fun ReelCarouselCardSlot(
                 this.alpha = alpha
             }
             .drawBehind {
-                if (spec == null || maxProjectedDepthPx <= 0.5f * densityVal) return@drawBehind
                 val offset = CardSurfaceLightingMath.offsetForIndex(
                     index = slotIndex,
                     visualPosition = currentPosition(),
@@ -1003,6 +1031,22 @@ private fun ReelCarouselCardSlot(
                     isHorizontal = geometry.isHorizontal,
                     reduceMotion = geometry.reduceMotion
                 )
+                val shadowSample = computeCardShadow(
+                    offset = offset,
+                    angleDeg = angleDeg,
+                    geometry = geometry,
+                    bottomAlignOffsetPx = bottomAlignOffsetPx,
+                    spotIntensity = currentSpotlightIntensity(),
+                    batterySaver = batterySaver,
+                    isLightTheme = isLightTheme
+                )
+                // Layer 1: directional floor/drop cast shadow behind every card (console & physical box).
+                lightingRenderer.drawDirectionalCastShadow(
+                    scope = this,
+                    shadow = shadowSample,
+                    isHorizontal = geometry.isHorizontal
+                )
+                if (spec == null || maxProjectedDepthPx <= 0.5f * densityVal) return@drawBehind
                 val absAngle = abs(angleDeg)
                 if (absAngle <= 2f) return@drawBehind
                 val sinA = sin(Math.toRadians(absAngle.toDouble())).toFloat()
@@ -1073,9 +1117,11 @@ private fun ReelCarouselCardSlot(
                             topLeft = Offset(leftX, 0f),
                             size = Size(1f * densityVal, size.height)
                         )
-                        if (shadeAlpha > 0.005f) {
+                        if (shadeAlpha > 0.005f || shadowSample.spineShadowBoost > 0.005f) {
                             drawRect(
-                                color = Color.Black.copy(alpha = (shadeAlpha * 0.88f).coerceIn(0f, 0.94f)),
+                                color = Color.Black.copy(
+                                    alpha = (shadeAlpha * 0.88f + shadowSample.spineShadowBoost).coerceIn(0f, 0.94f)
+                                ),
                                 topLeft = Offset(leftX, 0f),
                                 size = Size(projectedDepthPx, size.height)
                             )
@@ -1093,9 +1139,11 @@ private fun ReelCarouselCardSlot(
                             topLeft = Offset(-1.5f * densityVal, 0f),
                             size = Size(1.5f * densityVal, size.height)
                         )
-                        if (shadeAlpha > 0.005f) {
+                        if (shadeAlpha > 0.005f || shadowSample.spineShadowBoost > 0.005f) {
                             drawRect(
-                                color = Color.Black.copy(alpha = (shadeAlpha * 0.90f).coerceIn(0f, 0.94f)),
+                                color = Color.Black.copy(
+                                    alpha = (shadeAlpha * 0.90f + shadowSample.spineShadowBoost).coerceIn(0f, 0.94f)
+                                ),
                                 topLeft = Offset(leftX, 0f),
                                 size = Size(projectedDepthPx, size.height)
                             )
@@ -1121,9 +1169,11 @@ private fun ReelCarouselCardSlot(
                         end = Offset(size.width, topY + projectedDepthPx * 0.65f),
                         strokeWidth = 1f
                     )
-                    if (shadeAlpha > 0.005f) {
+                    if (shadeAlpha > 0.005f || shadowSample.spineShadowBoost > 0.005f) {
                         drawRect(
-                            color = Color.Black.copy(alpha = (shadeAlpha * 0.88f).coerceIn(0f, 0.94f)),
+                            color = Color.Black.copy(
+                                alpha = (shadeAlpha * 0.88f + shadowSample.spineShadowBoost).coerceIn(0f, 0.94f)
+                            ),
                             topLeft = Offset(0f, topY),
                             size = Size(size.width, projectedDepthPx)
                         )
@@ -1172,6 +1222,16 @@ private fun ReelCarouselCardSlot(
                             count = geometry.count,
                             infiniteLoop = geometry.infiniteLoop
                         )
+                        val angleDeg = ReelCarouselMath.tiltAngleDegrees(offset, true, geometry.reduceMotion)
+                        val shadowSample = computeCardShadow(
+                            offset = offset,
+                            angleDeg = angleDeg,
+                            geometry = geometry,
+                            bottomAlignOffsetPx = bottomAlignOffsetPx,
+                            spotIntensity = currentSpotlightIntensity(),
+                            batterySaver = batterySaver,
+                            isLightTheme = isLightTheme
+                        )
                         val desat = ReelCarouselMath.desaturationFor(offset)
                         val shadeAlpha = ReelCarouselMath.shadeAlphaFor(offset)
                         drawRect(color = desaturateCardColor(spineBaseColor, desat))
@@ -1209,8 +1269,12 @@ private fun ReelCarouselCardSlot(
                             topLeft = Offset(size.width - 1.5f * densityVal, 0f),
                             size = Size(1.5f * densityVal, size.height)
                         )
-                        if (shadeAlpha > 0.005f) {
-                            drawRect(color = Color.Black.copy(alpha = (shadeAlpha * 0.90f).coerceIn(0f, 0.94f)))
+                        if (shadeAlpha > 0.005f || shadowSample.spineShadowBoost > 0.005f) {
+                            drawRect(
+                                color = Color.Black.copy(
+                                    alpha = (shadeAlpha * 0.90f + shadowSample.spineShadowBoost).coerceIn(0f, 0.94f)
+                                )
+                            )
                         }
                     }
             ) {
@@ -1294,12 +1358,25 @@ private fun ReelCarouselCardSlot(
                     )
                     val shadeAlpha = ReelCarouselMath.shadeAlphaFor(offset)
                     val focusWeight = (1f - abs(offset)).coerceIn(0f, 1f)
+                    val spotIntensity = currentSpotlightIntensity()
+                    val shadowSample = computeCardShadow(
+                        offset = offset,
+                        angleDeg = angleDeg,
+                        geometry = geometry,
+                        bottomAlignOffsetPx = bottomAlignOffsetPx,
+                        spotIntensity = spotIntensity,
+                        batterySaver = batterySaver,
+                        isLightTheme = isLightTheme
+                    )
                     val lightSample = CardSurfaceLightingMath.sampleFor(
                         offset = offset,
                         tiltAngleDeg = angleDeg,
                         isHorizontal = geometry.isHorizontal,
                         isLightTheme = isLightTheme,
-                        reduceMotion = geometry.reduceMotion
+                        reduceMotion = geometry.reduceMotion,
+                        focusSpotlightIntensity = spotIntensity,
+                        lightLeanX = shadowSample.shadowDirX,
+                        lightLeanY = shadowSample.shadowDirY
                     )
                     if (frontFaceLayer != null) {
                         val layerSize = IntSize(
@@ -1312,7 +1389,8 @@ private fun ReelCarouselCardSlot(
                                 scope = this,
                                 sample = lightSample,
                                 shadeAlpha = shadeAlpha,
-                                isHorizontal = true
+                                isHorizontal = true,
+                                shadow = shadowSample
                             )
                             lightingRenderer.drawCardBevelAndRim(
                                 scope = this,
@@ -1329,7 +1407,8 @@ private fun ReelCarouselCardSlot(
                             scope = this,
                             sample = lightSample,
                             shadeAlpha = shadeAlpha,
-                            isHorizontal = false
+                            isHorizontal = false,
+                            shadow = shadowSample
                         )
                         lightingRenderer.drawCardBevelAndRim(
                             scope = this,
@@ -1402,6 +1481,55 @@ private fun ReelCarouselCardSlot(
             )
         }
     }
+}
+
+private fun computeCardShadow(
+    offset: Float,
+    angleDeg: Float,
+    geometry: ReelStageGeometry,
+    bottomAlignOffsetPx: Float,
+    spotIntensity: Float,
+    batterySaver: Boolean,
+    isLightTheme: Boolean
+): CardShadowSample {
+    val tx = if (geometry.isHorizontal) {
+        ReelCarouselMath.translationPxFor(
+            offset,
+            geometry.heroPrimaryPx,
+            geometry.viewportPrimaryPx,
+            geometry.reduceMotion
+        )
+    } else {
+        0f
+    }
+    val ty = if (!geometry.isHorizontal) {
+        ReelCarouselMath.translationPxFor(
+            offset,
+            geometry.heroPrimaryPx,
+            geometry.viewportPrimaryPx,
+            geometry.reduceMotion
+        )
+    } else {
+        geometry.verticalTrackShiftPx + bottomAlignOffsetPx
+    }
+    val cardNormX = (0.5f + tx / geometry.widthPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
+    val cardNormY = (0.5f + ty / geometry.heightPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
+    val phase = if (geometry.reduceMotion || batterySaver) {
+        DualSpotlightTrajectory.STATIC_PHASE
+    } else {
+        DualSpotlightTrajectory.phaseForUptimeMs(android.os.SystemClock.uptimeMillis())
+    }
+    val dualSpots = DualSpotlightTrajectory.sample(phase)
+    return CardSurfaceLightingMath.computeShadowSample(
+        offset = offset,
+        tiltAngleDeg = angleDeg,
+        isHorizontal = geometry.isHorizontal,
+        focusSpotlightIntensity = spotIntensity,
+        cardNormX = cardNormX,
+        cardNormY = cardNormY,
+        dualSpotlights = dualSpots,
+        isLightTheme = isLightTheme
+    )
 }
 
 private fun desaturateCardColor(color: Color, amount: Float): Color {

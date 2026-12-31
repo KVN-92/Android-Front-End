@@ -99,7 +99,7 @@ data class CompanionAppDrawerActions(
 @Composable
 fun CompanionScreen(
     uiState: CompanionUiState,
-    animatedBackground: AnimatedBackgroundStyle = AnimatedBackgroundStyle.OFF,
+    animatedBackground: AnimatedBackgroundStyle = AnimatedBackgroundStyle.DUAL_SPOTLIGHTS,
     backgroundMotion: BackgroundMotionMode = BackgroundMotionMode.ANIMATED,
     leftPagesMenuState: LeftPagesMenuState = LeftPagesMenuState(),
     browsingContext: CompanionBrowsingContext = CompanionBrowsingContext(),
@@ -143,10 +143,17 @@ fun CompanionScreen(
         focusedConsoleId?.let(ConsolePlatformPalette::forConsoleId)
             ?: ConsolePlatformPalette.forHub(uiState.activeHub)
     }
+    val backdropPlatformStyle = when {
+        leftPagesMenuState.isPresenting -> LeftPagesNeonPalette.platformStyleForHub(leftPagesMenuState.hoveredHub)
+        animatedBackground == AnimatedBackgroundStyle.DUAL_SPOTLIGHTS ->
+            ConsolePlatformPalette.spotlightStyleForConsoleOrSignature(focusedConsoleId)
+        else -> platformStyle
+    }
     val accent = platformStyle.primaryAccent
 
     val companionGameArtUrl = when {
         uiState.surfaceMode != CompanionSurfaceMode.BROWSING_HUB -> null
+        animatedBackground == AnimatedBackgroundStyle.DUAL_SPOTLIGHTS -> null
         uiState.activeHub == LauncherHub.LIBRARY && browsingContext.libraryState.isInDetailView -> {
             val g = browsingContext.libraryState.gamesInConsole.getOrNull(browsingContext.libraryState.focusedIndex)
             g?.heroArtUrl?.takeIf { it.isNotBlank() } ?: g?.boxArtUrl?.takeIf { it.isNotBlank() }
@@ -254,7 +261,7 @@ fun CompanionScreen(
                 androidx.compose.runtime.CompositionLocalProvider(LocalConsoleTheme provides gameScreenTheme) {
                     AtmosphericBackdrop(
                         artUrl = companionGameArtUrl,
-                        platformStyle = platformStyle,
+                        platformStyle = backdropPlatformStyle,
                         wallpaperUrl = null,
                         animatedBackground = animatedBackground,
                         backgroundMotion = backgroundMotion,
@@ -275,7 +282,7 @@ fun CompanionScreen(
             } else {
                 AtmosphericBackdrop(
                     artUrl = companionGameArtUrl,
-                    platformStyle = platformStyle,
+                    platformStyle = backdropPlatformStyle,
                     wallpaperUrl = null,
                     animatedBackground = animatedBackground,
                     backgroundMotion = backgroundMotion,

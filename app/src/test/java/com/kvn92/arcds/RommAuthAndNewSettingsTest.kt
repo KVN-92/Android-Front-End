@@ -132,8 +132,9 @@ class RommAuthAndNewSettingsTest {
         assertEquals(5, ButtonGlyphStyle.entries.size)
         assertEquals(ButtonGlyphStyle.AYN, ButtonGlyphStyle.entries.first())
 
-        assertEquals(17, AnimatedBackgroundStyle.entries.size)
-        assertEquals(AnimatedBackgroundStyle.OBSIDIAN_MIST, AnimatedBackgroundStyle.entries.first())
+        assertEquals(18, AnimatedBackgroundStyle.entries.size)
+        assertEquals(AnimatedBackgroundStyle.DUAL_SPOTLIGHTS, AnimatedBackgroundStyle.entries.first())
+        assertTrue(AnimatedBackgroundStyle.OBSIDIAN_MIST in AnimatedBackgroundStyle.entries)
         assertTrue(AnimatedBackgroundStyle.MONOLITH_TOWERS in AnimatedBackgroundStyle.entries)
         assertTrue(AnimatedBackgroundStyle.LIQUID_MESH in AnimatedBackgroundStyle.entries)
         assertTrue(AnimatedBackgroundStyle.SONIC_RIPPLE_RINGS in AnimatedBackgroundStyle.entries)
@@ -141,17 +142,31 @@ class RommAuthAndNewSettingsTest {
         assertTrue(AnimatedBackgroundStyle.RETRO_PIXEL_CASCADE in AnimatedBackgroundStyle.entries)
         assertTrue(AnimatedBackgroundStyle.TOPOGRAPHIC_CONTOURS in AnimatedBackgroundStyle.entries)
         assertEquals(2, com.kvn92.arcds.data.model.BackgroundMotionMode.entries.size)
-        assertEquals(AnimatedBackgroundStyle.OBSIDIAN_MIST, AnimatedBackgroundStyle.fromStored("THEME_DEFAULT"))
+        assertEquals(AnimatedBackgroundStyle.DUAL_SPOTLIGHTS, AnimatedBackgroundStyle.fromStored("THEME_DEFAULT"))
 
         assertEquals(3, com.kvn92.arcds.data.model.ConsoleLogoVariant.entries.size)
 
         val defaults = com.kvn92.arcds.data.local.LauncherPreferences()
         assertEquals(com.kvn92.arcds.data.model.ConsoleThemePack.DARK, defaults.themePack)
-        assertEquals(AnimatedBackgroundStyle.OBSIDIAN_MIST, defaults.animatedBackground)
+        assertEquals(AnimatedBackgroundStyle.DUAL_SPOTLIGHTS, defaults.animatedBackground)
         assertEquals(com.kvn92.arcds.data.model.BackgroundMotionMode.ANIMATED, defaults.backgroundMotionMode)
         assertEquals(
             com.kvn92.arcds.data.model.ConsoleLogoVariant.COLORED,
             defaults.consoleLogoVariant
+        )
+
+        val sigCyan = Color(0xFF38BDF8)
+        assertEquals(sigCyan, com.kvn92.arcds.ui.theme.ConsolePlatformPalette.spotlightStyleForConsoleOrSignature(null).primaryAccent)
+        assertEquals(sigCyan, com.kvn92.arcds.ui.theme.ConsolePlatformPalette.spotlightStyleForConsoleOrSignature("").primaryAccent)
+        assertEquals(sigCyan, com.kvn92.arcds.ui.theme.ConsolePlatformPalette.spotlightStyleForConsoleOrSignature("folder_all").primaryAccent)
+        assertEquals(sigCyan, com.kvn92.arcds.ui.theme.ConsolePlatformPalette.spotlightStyleForConsoleOrSignature("hub_settings").primaryAccent)
+        assertEquals(
+            com.kvn92.arcds.ui.theme.ConsolePlatformPalette.forConsoleId("n64").primaryAccent,
+            com.kvn92.arcds.ui.theme.ConsolePlatformPalette.spotlightStyleForConsoleOrSignature("n64").primaryAccent
+        )
+        assertEquals(
+            com.kvn92.arcds.ui.theme.ConsolePlatformPalette.forConsoleId("ps2").primaryAccent,
+            com.kvn92.arcds.ui.theme.ConsolePlatformPalette.spotlightStyleForConsoleOrSignature("ps2").primaryAccent
         )
 
         // BackdropLayerPolicy resolves OFF to null, keeps every visual style intact, and strictly suppresses animated backgrounds over game art

@@ -239,6 +239,7 @@ data class EffectiveOptimizationConfig(
         if (heavyAnimatedAssetsAllowed) return requested
         return when (requested) {
             AnimatedBackgroundStyle.OFF -> AnimatedBackgroundStyle.OFF
+            AnimatedBackgroundStyle.DUAL_SPOTLIGHTS -> AnimatedBackgroundStyle.DUAL_SPOTLIGHTS
             AnimatedBackgroundStyle.OBSIDIAN_MIST -> AnimatedBackgroundStyle.OBSIDIAN_MIST
             // Heavy multi-pass procedural shaders selectively downgraded on budget chipsets while animating
             AnimatedBackgroundStyle.FLOATING_CONTROLLERS,

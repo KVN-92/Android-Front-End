@@ -479,3 +479,92 @@ internal fun DrawScope.drawTopographicContours(
         }
     }
 }
+
+/**
+ * Normalized screen-space coordinates `(0..1)` for the two slow-drifting background spotlights.
+ */
+data class DualSpotlightPositions(
+    val x1: Float,
+    val y1: Float,
+    val x2: Float,
+    val y2: Float
+)
+
+/**
+ * Pure-Kotlin harmonic trajectory shared between the moving background Dual Spotlights and
+ * the 3D carousel's live directional shadow lean so both stay synchronized at 60/120 FPS.
+ */
+object DualSpotlightTrajectory {
+    const val CYCLE_DURATION_MS = 28_000L
+    const val STATIC_PHASE = 0.24f
+
+    fun phaseForUptimeMs(uptimeMs: Long): Float =
+        ((uptimeMs % CYCLE_DURATION_MS).coerceAtLeast(0L).toFloat() / CYCLE_DURATION_MS.toFloat())
+
+    fun sample(phase: Float): DualSpotlightPositions {
+        val p = ((phase % 1f) + 1f) % 1f
+        val twoPi = (2.0 * PI).toFloat()
+        val x1 = (0.24f + 0.13f * cos(twoPi * p) + 0.03f * sin(twoPi * 2f * p)).coerceIn(0.06f, 0.42f)
+        val y1 = (0.40f + 0.20f * sin(twoPi * p + 0.6f)).coerceIn(0.16f, 0.66f)
+        val x2 = (0.76f + 0.13f * cos(twoPi * p + PI.toFloat()) - 0.03f * sin(twoPi * 2f * p)).coerceIn(0.58f, 0.94f)
+        val y2 = (0.58f + 0.20f * cos(twoPi * p + 0.4f)).coerceIn(0.32f, 0.84f)
+        return DualSpotlightPositions(x1 = x1, y1 = y1, x2 = x2, y2 = y2)
+    }
+}
+
+/**
+ * Draws two soft dim Gaussian pools of light drifting smoothly across a clean theme canvas
+ * with zero per-frame allocations (reusing pre-cached unit radial brushes).
+ */
+internal fun DrawScope.drawDualSpotlights(
+    phase: Float,
+    spot1UnitBrush: Brush,
+    spot2UnitBrush: Brush,
+    isOled: Boolean,
+    isLight: Boolean,
+    safeScale: Float
+) {
+    val w = size.width
+    val h = size.height
+    if (w <= 0f || h <= 0f) return
+    val pos = DualSpotlightTrajectory.sample(phase)
+    val twoPi = (2.0 * PI).toFloat()
+    val breath = 0.5f + 0.5f * sin(phase * twoPi)
+    val maxDim = maxOf(w, h)
+    val r1 = maxDim * (0.44f + 0.03f * breath)
+    val r2 = maxDim * (0.40f + 0.03f * (1f - breath))
+    val alpha1 = (when {
+        isOled -> 0.17f
+        isLight -> 0.18f
+        else -> 0.22f
+    } * safeScale).coerceIn(0.08f, 0.27f)
+    val alpha2 = (when {
+        isOled -> 0.14f
+        isLight -> 0.15f
+        else -> 0.18f
+    } * safeScale).coerceIn(0.06f, 0.23f)
+
+    withTransform({
+        translate(left = w * pos.x1, top = h * pos.y1)
+        scale(scaleX = r1, scaleY = r1, pivot = Offset.Zero)
+    }) {
+        drawCircle(
+            brush = spot1UnitBrush,
+            radius = 1f,
+            center = Offset.Zero,
+            alpha = alpha1
+        )
+    }
+    withTransform({
+        translate(left = w * pos.x2, top = h * pos.y2)
+        scale(scaleX = r2, scaleY = r2, pivot = Offset.Zero)
+    }) {
+        drawCircle(
+            brush = spot2UnitBrush,
+            radius = 1f,
+            center = Offset.Zero,
+            alpha = alpha2
+        )
+    }
+}
+

@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [v0.1.0-alpha.72] - 2026-12-31
+
+### Added
+- **New Default `Dual Spotlights` Animated Background (Screen 1 & Screen 2):** Added **Dual Spotlights** as the new default background style across `OLED`, `Dark`, and `Light` (one-time migration from `Soft Mist` / `Theme Default`, with every other background still selectable in **Animated** or `0 FPS` **Static** mode). Renders two soft, dim, slow-drifting round pools of light synced via `SystemClock.uptimeMillis()` on a clean canvas (suppressing extra static washes and corner blooms) that automatically match the focused console's palette (including games inside `All Games`, `Recent`, `Favourites`, and `Collections`) or fall back to ArcDS's signature **Electric Cyan** (`#38BDF8` / `#06B6D4`) on folder cards, `Settings`, `Downloads`, `Achievements`, and empty views. Always visible on **Screen 2** while browsing (even behind the game dossier, keeping low-glare dark during active gameplay) and on **Screen 1** everywhere except Single-Screen Game Library (which keeps full-bleed game art).
+- **Stop-Activated Focused Card Overhead Spotlight & 3-Layer Light-Steered Directional Shadows:** Updated the 3D carousel lighting so the overhead spotlight illuminates strictly the centered focused card (plus its subtle top rim crest and single-pass mirrored floor reflection) when at rest — fading swiftly off (`~80ms`) as soon as you drag or spin and blooming smoothly back on (`~250ms`) once settled. Added 3-layer directional shadows steered downward and outward away from the center spotlight plus a subtle live lean away from the drifting background **Dual Spotlights**: (1) tight contact + diffused cast floor/drop penumbra shadows on every console and physical game box card, (2) card-on-card overlap occlusion cast onto tucked neighbor edges/faces, and (3) directional face & extruded spine/edge self-shadowing on receding angled surfaces (soft ambient depth persists while spinning and deepens at rest). Works via the existing single-pass AGSL `RuntimeShader` (Android 13+) and zero-allocation gradient fallback (Android 10–12).
+  ![Dual Spotlights background, stop-activated hero spotlight, 3-layer directional shadows, and 19-card edge-to-edge 3D carousel](docs/changelog/feature-dual-spotlights-edge-carousel.webp)
+
+### Changed
+- **True Edge-to-Edge 19-Card 3D Carousel (9 Wings per Side, Zero Clipping or Pop-In):** Expanded Cover Flow wings from `5` to **`9` visible wing cards per side** (`-9..+9`, `19` visible slots) plus **`2` hidden off-screen buffer cards per side** (`±10..±11`, `VISIBLE_CUTOFF = 11.45f`) while keeping small lists strictly deduplicated. Removed the outer `10%` transparent `DstIn` edge-chop mask and `CompositingStrategy.Offscreen` pass, stripped outer padding and horizontal cutout insets around the Games Carousel (keeping metadata panes neatly padded) so both Consoles and Games bleed solid flush to the screen edges in Dual-Screen and Single-Screen 50/50 split modes, packed wings smoothly down to `~52%` scale at wing `9`, and softened wing darkening (`0.36 → 0.80`) so box art and brand hues stay vivid right up to the bezel.
+
 ## [v0.1.0-alpha.71] - 2026-12-31
 
 ### Added

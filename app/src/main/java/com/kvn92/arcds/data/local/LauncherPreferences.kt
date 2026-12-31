@@ -86,7 +86,7 @@ data class LauncherPreferences(
     val raApiKey: String = "",
     val lastRaSyncEpochMs: Long = 0L,
     val themePack: ConsoleThemePack = ConsoleThemePack.DARK,
-    val animatedBackground: AnimatedBackgroundStyle = AnimatedBackgroundStyle.OBSIDIAN_MIST,
+    val animatedBackground: AnimatedBackgroundStyle = AnimatedBackgroundStyle.DUAL_SPOTLIGHTS,
     val backgroundMotionMode: BackgroundMotionMode = BackgroundMotionMode.ANIMATED,
     val consoleLogoVariant: ConsoleLogoVariant = ConsoleLogoVariant.COLORED,
     val singleScreenCarouselConfig: CarouselCustomizationConfig = CarouselCustomizationConfig.Default,
@@ -409,6 +409,7 @@ class LauncherPreferencesDataSource(context: Context) {
         val OLED_CONTROLLERS_DEFAULT_MIGRATED = booleanPreferencesKey("oled_controllers_default_migrated")
         val CALM_MIST_DEFAULT_MIGRATED = booleanPreferencesKey("calm_mist_default_migrated")
         val BRIGHT_CONSOLE_WASH_DEFAULT_MIGRATED = booleanPreferencesKey("bright_console_wash_default_migrated")
+        val MIGRATED_DUAL_SPOTLIGHTS_DEFAULT_V1 = booleanPreferencesKey("migrated_dual_spotlights_default_v1")
         val SHIZUKU_ENABLED = booleanPreferencesKey("shizuku_enabled")
         val SHIZUKU_CLOSE_ON_GAME_SWITCH = booleanPreferencesKey("shizuku_close_on_game_switch")
         val SHIZUKU_CLOSE_ON_LAUNCHER_RETURN = booleanPreferencesKey("shizuku_close_on_launcher_return")
@@ -449,7 +450,15 @@ class LauncherPreferencesDataSource(context: Context) {
             val parsedMode = ScreenModePreference.entries.firstOrNull { it.name == modeName }
                 ?: ScreenModePreference.AUTO
             val parsedTheme = ConsoleThemePack.fromStored(prefs[Keys.THEME_PACK])
-            val parsedBg = AnimatedBackgroundStyle.fromStored(prefs[Keys.ANIMATED_BACKGROUND])
+            val rawBg = prefs[Keys.ANIMATED_BACKGROUND]
+            val dualSpotlightsMigrated = prefs[Keys.MIGRATED_DUAL_SPOTLIGHTS_DEFAULT_V1] ?: false
+            val parsedBg = if (!dualSpotlightsMigrated &&
+                (rawBg == null || rawBg.equals(AnimatedBackgroundStyle.OBSIDIAN_MIST.name, ignoreCase = true) || rawBg.equals("THEME_DEFAULT", ignoreCase = true))
+            ) {
+                AnimatedBackgroundStyle.DUAL_SPOTLIGHTS
+            } else {
+                AnimatedBackgroundStyle.fromStored(rawBg)
+            }
             val parsedMotion = BackgroundMotionMode.fromStored(prefs[Keys.BACKGROUND_MOTION_MODE])
             val logoVariantName = prefs[Keys.CONSOLE_LOGO_VARIANT]
             val parsedLogoVariant = ConsoleLogoVariant.entries.firstOrNull { it.name == logoVariantName }
@@ -805,7 +814,10 @@ class LauncherPreferencesDataSource(context: Context) {
     }
 
     suspend fun setAnimatedBackground(style: AnimatedBackgroundStyle) {
-        dataStore.edit { it[Keys.ANIMATED_BACKGROUND] = style.name }
+        dataStore.edit {
+            it[Keys.ANIMATED_BACKGROUND] = style.name
+            it[Keys.MIGRATED_DUAL_SPOTLIGHTS_DEFAULT_V1] = true
+        }
     }
 
     suspend fun setBackgroundMotionMode(mode: BackgroundMotionMode) {
@@ -1331,15 +1343,16 @@ class LauncherPreferencesDataSource(context: Context) {
         dataStore.edit { prefs ->
             if (prefs[Keys.OLED_CONTROLLERS_DEFAULT_MIGRATED] != true) {
                 prefs[Keys.THEME_PACK] = ConsoleThemePack.DARK.name
-                prefs[Keys.ANIMATED_BACKGROUND] = AnimatedBackgroundStyle.OBSIDIAN_MIST.name
+                prefs[Keys.ANIMATED_BACKGROUND] = AnimatedBackgroundStyle.DUAL_SPOTLIGHTS.name
                 prefs[Keys.OLED_CONTROLLERS_DEFAULT_MIGRATED] = true
                 prefs[Keys.CALM_MIST_DEFAULT_MIGRATED] = true
                 prefs[Keys.BRIGHT_CONSOLE_WASH_DEFAULT_MIGRATED] = true
+                prefs[Keys.MIGRATED_DUAL_SPOTLIGHTS_DEFAULT_V1] = true
             } else {
                 if (prefs[Keys.CALM_MIST_DEFAULT_MIGRATED] != true) {
                     val existingBg = prefs[Keys.ANIMATED_BACKGROUND]
                     if (existingBg == null || existingBg == AnimatedBackgroundStyle.FLOATING_CONTROLLERS.name) {
-                        prefs[Keys.ANIMATED_BACKGROUND] = AnimatedBackgroundStyle.OBSIDIAN_MIST.name
+                        prefs[Keys.ANIMATED_BACKGROUND] = AnimatedBackgroundStyle.DUAL_SPOTLIGHTS.name
                     }
                     prefs[Keys.CALM_MIST_DEFAULT_MIGRATED] = true
                 }
@@ -1351,6 +1364,16 @@ class LauncherPreferencesDataSource(context: Context) {
                         prefs[Keys.THEME_PACK] = ConsoleThemePack.fromStored(migratedTheme).name
                     }
                     prefs[Keys.BRIGHT_CONSOLE_WASH_DEFAULT_MIGRATED] = true
+                }
+                if (prefs[Keys.MIGRATED_DUAL_SPOTLIGHTS_DEFAULT_V1] != true) {
+                    val existingBg = prefs[Keys.ANIMATED_BACKGROUND]
+                    if (existingBg == null ||
+                        existingBg.equals(AnimatedBackgroundStyle.OBSIDIAN_MIST.name, ignoreCase = true) ||
+                        existingBg.equals("THEME_DEFAULT", ignoreCase = true)
+                    ) {
+                        prefs[Keys.ANIMATED_BACKGROUND] = AnimatedBackgroundStyle.DUAL_SPOTLIGHTS.name
+                    }
+                    prefs[Keys.MIGRATED_DUAL_SPOTLIGHTS_DEFAULT_V1] = true
                 }
             }
         }

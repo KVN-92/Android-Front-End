@@ -898,12 +898,10 @@ fun PrimaryLauncherSurface(
                         }
                     )
             ) {
-                val isBackdropOccluded = activeHub == LauncherHub.SETTINGS ||
-                    hasModalOpen ||
+                val isBackdropOccluded = hasModalOpen ||
                     isQuickPanelOpen ||
                     isRightDrawerOpen ||
                     isCenteredPopupOpen ||
-                    whatsNewDigest != null ||
                     isPermissionsChecklistOpen ||
                     settingsUiState.showDeveloperLogsModal ||
                     settingsUiState.showAboutArcDsModal ||
@@ -915,9 +913,23 @@ fun PrimaryLauncherSurface(
                         (activeHub == LauncherHub.ROMM && rommUiState.isInDetailView)
                     )
                 val backdropArtUrl = if (isSingleScreenGameLibrary) activeArtUrl else null
+                val focusedConsoleIdForSpotlights = resolveFocusedConsoleIdForSpotlights(
+                    activeHub = activeHub,
+                    libraryUiState = libraryUiState,
+                    rommUiState = rommUiState,
+                    visualLibraryDeckIndex = visualLibraryDeckIndex,
+                    visualRommDeckIndex = visualRommDeckIndex
+                )
+                val backdropPlatformStyle = if (
+                    settingsUiState.preferences.animatedBackground == com.kvn92.arcds.data.model.AnimatedBackgroundStyle.DUAL_SPOTLIGHTS
+                ) {
+                    ConsolePlatformPalette.spotlightStyleForConsoleOrSignature(focusedConsoleIdForSpotlights)
+                } else {
+                    activeStyle
+                }
                 AtmosphericBackdrop(
                     artUrl = backdropArtUrl,
-                    platformStyle = activeStyle,
+                    platformStyle = backdropPlatformStyle,
                     wallpaperUrl = null,
                     animatedBackground = settingsUiState.preferences.animatedBackground,
                     backgroundMotion = settingsUiState.preferences.backgroundMotionMode,
@@ -1941,6 +1953,32 @@ private fun resolveEmulatorProfilesPrompts(state: SettingsUiState): Map<String, 
             }
         }
     }
+}
+
+private fun resolveFocusedConsoleIdForSpotlights(
+    activeHub: LauncherHub,
+    libraryUiState: LibraryUiState,
+    rommUiState: RommUiState,
+    visualLibraryDeckIndex: Int? = null,
+    visualRommDeckIndex: Int? = null
+): String? = when (activeHub) {
+    LauncherHub.LIBRARY -> libraryUiState.selectedConsole?.id
+        ?: if (libraryUiState.isInDetailView) {
+            libraryUiState.gamesInConsole.getOrNull(libraryUiState.focusedIndex)?.consoleId
+        } else {
+            val activeIndex = visualLibraryDeckIndex ?: libraryUiState.focusedIndex
+            (libraryUiState.deckItems.getOrNull(activeIndex) as? LibraryDeckItem.ConsoleDeck)?.console?.id
+        }
+    LauncherHub.ROMM -> rommUiState.selectedConsole?.id
+        ?: if (rommUiState.isInDetailView) {
+            rommUiState.cloudGames.getOrNull(rommUiState.focusedIndex)?.consoleId
+        } else {
+            val activeIndex = visualRommDeckIndex ?: rommUiState.deckFocusedIndex
+            (rommUiState.deckItems.getOrNull(activeIndex) as? LibraryDeckItem.ConsoleDeck)?.console?.id
+        }
+    LauncherHub.RETRO_ACHIEVEMENTS,
+    LauncherHub.DOWNLOADS,
+    LauncherHub.SETTINGS -> null
 }
 
 private fun resolveActiveAtmosphere(

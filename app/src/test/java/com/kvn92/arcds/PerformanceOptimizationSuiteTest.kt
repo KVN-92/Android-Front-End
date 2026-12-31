@@ -140,6 +140,10 @@ class PerformanceOptimizationSuiteTest {
             liteCfg.resolveEffectiveAnimatedBackground(AnimatedBackgroundStyle.AURORA_CURTAINS)
         )
         assertEquals(
+            AnimatedBackgroundStyle.DUAL_SPOTLIGHTS,
+            liteCfg.resolveEffectiveAnimatedBackground(AnimatedBackgroundStyle.DUAL_SPOTLIGHTS)
+        )
+        assertEquals(
             AnimatedBackgroundStyle.OFF,
             liteCfg.resolveEffectiveAnimatedBackground(AnimatedBackgroundStyle.OFF)
         )

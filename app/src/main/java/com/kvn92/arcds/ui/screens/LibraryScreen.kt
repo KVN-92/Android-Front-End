@@ -589,11 +589,22 @@ private fun LibraryDetailContent(
             val useInterchangeableGamesStage = uiState.collectionApps.isEmpty() &&
                 uiState.gamesInConsole.isNotEmpty()
 
+            val isGamesCarousel = useInterchangeableGamesStage &&
+                gamesScreenConfig.viewEngine == com.kvn92.arcds.data.model.LibraryViewEngine.CAROUSEL_3D
+            val gamesCutoutModifier = when {
+                isGamesCarousel && !isSingleScreenMode -> Modifier
+                isGamesCarousel && gamesScreenConfig.metadataPaneSide == com.kvn92.arcds.data.model.MetadataPaneSide.LEFT ->
+                    Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Start))
+                isGamesCarousel ->
+                    Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.End))
+                else -> Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+            }
+
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                    .then(gamesCutoutModifier)
             ) {
                 if (useInterchangeableGamesStage) {
                     InterchangeableGamesStage(

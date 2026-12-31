@@ -652,11 +652,21 @@ private fun RommDetailContent(
                 }
             }
 
+            val isGamesCarousel = gamesScreenConfig.viewEngine == com.kvn92.arcds.data.model.LibraryViewEngine.CAROUSEL_3D
+            val gamesCutoutModifier = when {
+                isGamesCarousel && !isSingleScreenMode -> Modifier
+                isGamesCarousel && gamesScreenConfig.metadataPaneSide == com.kvn92.arcds.data.model.MetadataPaneSide.LEFT ->
+                    Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Start))
+                isGamesCarousel ->
+                    Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.End))
+                else -> Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+            }
+
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                    .then(gamesCutoutModifier)
             ) {
                 InterchangeableGamesStage(
                     games = uiState.cloudGames,

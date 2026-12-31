@@ -76,6 +76,7 @@ object BackdropLayerPolicy {
      * Reduce Motion, Battery Saver, or idle rest pauses animation.
      */
     fun staticKeyframePhaseFor(style: AnimatedBackgroundStyle): Float = when (style) {
+        AnimatedBackgroundStyle.DUAL_SPOTLIGHTS -> DualSpotlightTrajectory.STATIC_PHASE
         AnimatedBackgroundStyle.OBSIDIAN_MIST -> 0.22f
         AnimatedBackgroundStyle.OFF -> 0f
         AnimatedBackgroundStyle.SILK_WAVES -> 0.36f
@@ -117,7 +118,7 @@ fun AtmosphericBackdrop(
     platformStyle: PlatformVisualStyle,
     modifier: Modifier = Modifier,
     wallpaperUrl: String? = null,
-    animatedBackground: AnimatedBackgroundStyle = AnimatedBackgroundStyle.OBSIDIAN_MIST,
+    animatedBackground: AnimatedBackgroundStyle = AnimatedBackgroundStyle.DUAL_SPOTLIGHTS,
     backgroundMotion: BackgroundMotionMode = BackgroundMotionMode.ANIMATED,
     debounceMs: Long = 120L,
     lowResHint: Boolean = false,
@@ -173,6 +174,7 @@ fun AtmosphericBackdrop(
         BackdropThemePalette.resolve(theme.pack, primaryColor, secondaryColor)
     }
     val showAnimatedBg = BackdropLayerPolicy.shouldShowAnimatedBackground(debouncedArt)
+    val isCleanDualSpotlights = animatedBackground == AnimatedBackgroundStyle.DUAL_SPOTLIGHTS && showAnimatedBg
     val animatedBgAlpha by animateFloatAsState(
         targetValue = if (showAnimatedBg) 1f else 0f,
         animationSpec = tween(durationMillis = if (reduceMotion) 0 else 220),
@@ -189,8 +191,8 @@ fun AtmosphericBackdrop(
             .fillMaxSize()
             .background(theme.background)
     ) {
-        // Layer 0 (Dark & Light themes): Tunable console color wash (0% on OLED for pure #000000)
-        if (backdropPalette.washMultiplier > 0f && brightnessScale > 0.005f) {
+        // Layer 0 (Dark & Light themes): Tunable console color wash (suppressed for OLED and clean Dual Spotlights)
+        if (!isCleanDualSpotlights && backdropPalette.washMultiplier > 0f && brightnessScale > 0.005f) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -275,7 +277,7 @@ fun AtmosphericBackdrop(
             }
         }
 
-        // Layer 3: Theme-aware blooms (non-OLED) and CRT scanlines cached across draws
+        // Layer 3: Theme-aware blooms (non-OLED, non-Dual-Spotlights) and CRT scanlines cached across draws
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -283,8 +285,8 @@ fun AtmosphericBackdrop(
                     val w = size.width
                     val h = size.height
                     val bloomScale = theme.bloomAlphaMultiplier * (0.40f + 0.60f * brightnessScale)
-                    val drawBlooms = w > 0f && h > 0f && bloomScale > 0.01f && !isOled && perfConfig.backdropBloomsEnabled
-                    val drawOledCenterGlow = w > 0f && h > 0f && isOled && debouncedArt.isNullOrBlank() && perfConfig.backdropBloomsEnabled
+                    val drawBlooms = !isCleanDualSpotlights && w > 0f && h > 0f && bloomScale > 0.01f && !isOled && perfConfig.backdropBloomsEnabled
+                    val drawOledCenterGlow = !isCleanDualSpotlights && w > 0f && h > 0f && isOled && debouncedArt.isNullOrBlank() && perfConfig.backdropBloomsEnabled
                     val centerBloom = when {
                         drawBlooms -> Brush.radialGradient(
                             colors = listOf(primaryColor.copy(alpha = (0.19f * bloomScale).coerceAtMost(0.44f)), Color.Transparent),
@@ -442,9 +444,10 @@ fun AnimatedBackgroundLayer(
     LaunchedEffect(shouldAnimate, resolvedStyle, staticPhase) {
         if (!shouldAnimate) phaseState.floatValue = staticPhase
     }
-    LaunchedEffect(shouldAnimate, isPhysicsControllers, effectiveTargetFps, targetFrameIntervalNs) {
+    LaunchedEffect(shouldAnimate, isPhysicsControllers, resolvedStyle, effectiveTargetFps, targetFrameIntervalNs) {
         if (!shouldAnimate || isPhysicsControllers) return@LaunchedEffect
-        if (effectiveTargetFps <= 24) {
+        val isDualSpotlights = resolvedStyle == AnimatedBackgroundStyle.DUAL_SPOTLIGHTS
+        if (effectiveTargetFps <= 24 && !isDualSpotlights) {
             val sleepMs = BackgroundFramePacing.delayMsForFps(effectiveTargetFps)
             var lastTickNs = System.nanoTime()
             while (isActive) {
@@ -459,7 +462,11 @@ fun AnimatedBackgroundLayer(
             while (isActive) {
                 withFrameNanos { frameNanos ->
                     if (BackgroundFramePacing.shouldRenderFrame(frameNanos, lastRenderedNanos, targetFrameIntervalNs)) {
-                        if (lastRenderedNanos != 0L) {
+                        if (isDualSpotlights) {
+                            phaseState.floatValue = DualSpotlightTrajectory.phaseForUptimeMs(
+                                android.os.SystemClock.uptimeMillis()
+                            )
+                        } else if (lastRenderedNanos != 0L) {
                             val dtMs = ((frameNanos - lastRenderedNanos) / 1_000_000f).coerceIn(0f, 140f)
                             phaseState.floatValue = (phaseState.floatValue + dtMs / 22_000f) % 1f
                         }
@@ -515,6 +522,31 @@ fun AnimatedBackgroundLayer(
     }
     // Cached normalized unit radial brushes positioned/scaled with canvas transforms so
     // slow backdrops perform zero per-frame Brush or color-stop array allocations.
+    val dualSpot1UnitBrush = remember(drawPrimary) {
+        Brush.radialGradient(
+            colorStops = arrayOf(
+                0.00f to drawPrimary.copy(alpha = 1f),
+                0.32f to drawPrimary.copy(alpha = 0.56f),
+                0.66f to drawPrimary.copy(alpha = 0.17f),
+                1.00f to Color.Transparent
+            ),
+            center = Offset.Zero,
+            radius = 1f
+        )
+    }
+    val dualSpot2UnitBrush = remember(drawPrimary, drawSecondary) {
+        val companion = androidx.compose.ui.graphics.lerp(drawPrimary, drawSecondary, 0.38f)
+        Brush.radialGradient(
+            colorStops = arrayOf(
+                0.00f to companion.copy(alpha = 1f),
+                0.32f to companion.copy(alpha = 0.56f),
+                0.66f to companion.copy(alpha = 0.17f),
+                1.00f to Color.Transparent
+            ),
+            center = Offset.Zero,
+            radius = 1f
+        )
+    }
     val obsidianCoreBrush = remember(safeScale) {
         Brush.radialGradient(
             colorStops = arrayOf(
@@ -572,6 +604,16 @@ fun AnimatedBackgroundLayer(
         val phase = phaseState.floatValue
 
         when (resolvedStyle) {
+            AnimatedBackgroundStyle.DUAL_SPOTLIGHTS -> {
+                drawDualSpotlights(
+                    phase = phase,
+                    spot1UnitBrush = dualSpot1UnitBrush,
+                    spot2UnitBrush = dualSpot2UnitBrush,
+                    isOled = theme.isOled,
+                    isLight = isLight,
+                    safeScale = safeScale
+                )
+            }
             AnimatedBackgroundStyle.OBSIDIAN_MIST -> {
                 // Serene OLED-native soft obsidian radial mist with slow ambient breathe.
                 // Uses ONLY the focused console's single primary hue (no competing violet wash).

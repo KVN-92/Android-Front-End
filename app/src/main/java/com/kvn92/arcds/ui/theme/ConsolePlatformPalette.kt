@@ -533,4 +533,19 @@ object ConsolePlatformPalette {
             monogram = "SYS"
         )
     }
+
+    val arcDsSignatureSpotlightStyle = PlatformVisualStyle(
+        key = "arcds_signature",
+        primaryAccent = Color(0xFF38BDF8),
+        secondaryAccent = Color(0xFF06B6D4),
+        eraLabel = "ARCDS OS",
+        monogram = "ARC"
+    )
+
+    fun spotlightStyleForConsoleOrSignature(consoleId: String?): PlatformVisualStyle {
+        val clean = consoleId?.trim()?.lowercase()?.takeIf {
+            it.isNotBlank() && !it.startsWith("folder_") && !it.startsWith("hub_") && it != "default"
+        }
+        return if (clean != null) forConsoleId(clean) else arcDsSignatureSpotlightStyle
+    }
 }

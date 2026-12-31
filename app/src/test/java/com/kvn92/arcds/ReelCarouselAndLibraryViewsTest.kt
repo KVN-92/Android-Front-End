@@ -43,25 +43,29 @@ class ReelCarouselAndLibraryViewsTest {
     }
 
     @Test
-    fun coverFlowShowsElevenUniqueSlotsWithFivePerSideAndWrapsCircularly() {
-        assertEquals(5, ReelCarouselMath.FLANKS_PER_SIDE)
+    fun coverFlowShowsNineteenVisibleSlotsWithNinePerSideAndWrapsCircularly() {
+        assertEquals(9, ReelCarouselMath.FLANKS_PER_SIDE)
+        assertEquals(11, ReelCarouselMath.MAX_RENDER_OFFSET)
         assertEquals(65f, ReelCarouselMath.MAX_TILT_DEG, 0.0001f)
         assertEquals(0.80f, ReelCarouselMath.GAME_CARD_ASPECT, 0.0001f)
         assertEquals(0.68f, ReelCarouselMath.COVER_FLOW_SPRING_DAMPING, 0.0001f)
 
-        val slots = ReelCarouselMath.visibleSlots(visualPosition = 0f, count = 20, infiniteLoop = true)
-        assertEquals(11, slots.size)
+        val slots = ReelCarouselMath.visibleSlots(visualPosition = 0f, count = 30, infiniteLoop = true)
+        assertEquals(23, slots.size)
+        val visibleAtRest = slots.filter { abs(it.offset) <= 9.01f }
+        assertEquals(19, visibleAtRest.size)
         val indices = slots.map { it.index }
         assertEquals(indices.size, indices.toSet().size)
         assertTrue(0 in indices)
-        assertTrue(15 in indices && 19 in indices)
-        assertTrue(1 in indices && 5 in indices)
+        assertTrue(21 in indices && 29 in indices)
+        assertTrue(1 in indices && 9 in indices)
+        assertTrue(19 in indices && 11 in indices)
 
-        val midScroll = ReelCarouselMath.visibleSlots(visualPosition = 3.5f, count = 20, infiniteLoop = true)
-        assertTrue(midScroll.size >= 11)
+        val midScroll = ReelCarouselMath.visibleSlots(visualPosition = 3.5f, count = 30, infiniteLoop = true)
+        assertTrue(midScroll.size >= 22)
         assertEquals(midScroll.size, midScroll.map { it.index }.toSet().size)
 
-        for (count in 1..10) {
+        for (count in 1..20) {
             val small = ReelCarouselMath.visibleSlots(visualPosition = 0f, count = count, infiniteLoop = count > 2)
             assertEquals("count=$count", count, small.size)
             assertEquals("count=$count unique", count, small.map { it.index }.toSet().size)
@@ -69,35 +73,37 @@ class ReelCarouselAndLibraryViewsTest {
     }
 
     @Test
-    fun coverFlowPerspectiveScaleTiltShadeDesaturationAndContainmentHold() {
+    fun coverFlowPerspectiveScaleTiltShadeDesaturationAndEdgeToEdgeHold() {
         assertEquals(1f, ReelCarouselMath.scaleFor(0f), 0.0001f)
         var prevScale = ReelCarouselMath.scaleFor(0f)
-        for (step in 1..5) {
+        for (step in 1..9) {
             val s = ReelCarouselMath.scaleFor(step.toFloat())
             assertTrue("scale at $step should be < $prevScale, got $s", s < prevScale)
-            assertTrue("scale at $step should be >= 0.60, got $s", s >= 0.60f)
+            assertTrue("scale at $step should be >= 0.50, got $s", s >= 0.50f)
             prevScale = s
         }
+        assertTrue("scale at wing 9 should be ~0.52, got ${ReelCarouselMath.scaleFor(9f)}", ReelCarouselMath.scaleFor(9f) in 0.50f..0.54f)
 
         // Uniform steeper +-65 deg wing tilt
         assertEquals(65f, ReelCarouselMath.tiltAngleDegrees(-1f, isHorizontal = true), 0.0001f)
         assertEquals(-65f, ReelCarouselMath.tiltAngleDegrees(+1f, isHorizontal = true), 0.0001f)
-        assertEquals(-65f, ReelCarouselMath.tiltAngleDegrees(+4f, isHorizontal = true), 0.0001f)
+        assertEquals(-65f, ReelCarouselMath.tiltAngleDegrees(+8f, isHorizontal = true), 0.0001f)
         assertEquals(-65f, ReelCarouselMath.tiltAngleDegrees(-1f, isHorizontal = false), 0.0001f)
         assertEquals(65f, ReelCarouselMath.tiltAngleDegrees(+3f, isHorizontal = false), 0.0001f)
         assertEquals(0f, ReelCarouselMath.tiltAngleDegrees(3f, isHorizontal = true, reduceMotion = true), 0.0001f)
 
-        // Shade & gentle desaturation falloffs
+        // Gentler progressive darkening & desaturation falloffs
         assertEquals(0f, ReelCarouselMath.shadeAlphaFor(0f), 0.0001f)
-        assertEquals(0.55f, ReelCarouselMath.shadeAlphaFor(1f), 0.0001f)
-        assertEquals(0.88f, ReelCarouselMath.shadeAlphaFor(5f), 0.001f)
+        assertEquals(0.36f, ReelCarouselMath.shadeAlphaFor(1f), 0.0001f)
+        assertEquals(0.80f, ReelCarouselMath.shadeAlphaFor(9f), 0.001f)
         assertEquals(0f, ReelCarouselMath.desaturationFor(0f), 0.0001f)
         assertEquals(0.35f, ReelCarouselMath.desaturationFor(1f), 0.0001f)
-        assertEquals(0.35f, ReelCarouselMath.desaturationFor(5f), 0.0001f)
+        assertEquals(0.35f, ReelCarouselMath.desaturationFor(9f), 0.0001f)
 
-        // Edge opacity stays vivid inside -5..+5 and fades out by VISIBLE_CUTOFF
+        // Edge opacity stays solid through buffer 10 and feathers to 0 strictly off-screen by VISIBLE_CUTOFF
         assertEquals(1f, ReelCarouselMath.alphaFor(0f), 0.0001f)
-        assertEquals(1f, ReelCarouselMath.alphaFor(5f), 0.0001f)
+        assertEquals(1f, ReelCarouselMath.alphaFor(9f), 0.0001f)
+        assertEquals(1f, ReelCarouselMath.alphaFor(10f), 0.0001f)
         assertEquals(0f, ReelCarouselMath.alphaFor(ReelCarouselMath.VISIBLE_CUTOFF), 0.0001f)
 
         val viewports = listOf(
@@ -113,10 +119,20 @@ class ReelCarouselAndLibraryViewsTest {
                     val (heroW, heroH) = ReelCarouselMath.solveHeroCardSizePx(w, h, aspect, isHoriz)
                     val heroPrimary = if (isHoriz) heroW else heroH
                     val viewportPrimary = if (isHoriz) w else h
-                    val edgeTranslation = abs(ReelCarouselMath.translationPxFor(5f, heroPrimary, viewportPrimary))
+                    val wing8 = abs(ReelCarouselMath.translationPxFor(8f, heroPrimary, viewportPrimary))
+                    val wing9 = abs(ReelCarouselMath.translationPxFor(9f, heroPrimary, viewportPrimary))
+                    val buffer11 = abs(ReelCarouselMath.translationPxFor(11f, heroPrimary, viewportPrimary))
                     assertTrue(
-                        "edgeTranslation=$edgeTranslation exceeded half viewport ${viewportPrimary * 0.5f} for ${w}x$h horiz=$isHoriz aspect=$aspect",
-                        edgeTranslation < viewportPrimary * 0.5f
+                        "wing8=$wing8 must fit inside half viewport ${viewportPrimary * 0.5f} for ${w}x$h horiz=$isHoriz aspect=$aspect",
+                        wing8 < viewportPrimary * 0.5f
+                    )
+                    assertTrue(
+                        "wing9=$wing9 must reach viewport edge (>= ${viewportPrimary * 0.49f}) for ${w}x$h horiz=$isHoriz aspect=$aspect",
+                        wing9 >= viewportPrimary * 0.49f
+                    )
+                    assertTrue(
+                        "buffer11=$buffer11 must stay off-screen (> ${viewportPrimary * 0.5f}) for ${w}x$h horiz=$isHoriz aspect=$aspect",
+                        buffer11 > viewportPrimary * 0.5f
                     )
                 }
             }
@@ -343,62 +359,84 @@ class ReelCarouselAndLibraryViewsTest {
             offset = 0f,
             tiltAngleDeg = 0f,
             isHorizontal = true,
-            isLightTheme = false
+            isLightTheme = false,
+            focusSpotlightIntensity = 1f
+        )
+        val centerSpinning = com.kvn92.arcds.ui.components.CardSurfaceLightingMath.sampleFor(
+            offset = 0f,
+            tiltAngleDeg = 0f,
+            isHorizontal = true,
+            isLightTheme = false,
+            focusSpotlightIntensity = 0f
         )
         val centerLight = com.kvn92.arcds.ui.components.CardSurfaceLightingMath.sampleFor(
             offset = 0f,
             tiltAngleDeg = 0f,
             isHorizontal = true,
-            isLightTheme = true
+            isLightTheme = true,
+            focusSpotlightIntensity = 1f
         )
         val leftWing = com.kvn92.arcds.ui.components.CardSurfaceLightingMath.sampleFor(
             offset = -2f,
             tiltAngleDeg = 65f,
             isHorizontal = true,
-            isLightTheme = false
+            isLightTheme = false,
+            focusSpotlightIntensity = 1f,
+            lightLeanX = -0.6f,
+            lightLeanY = 0.7f
         )
         val rightWing = com.kvn92.arcds.ui.components.CardSurfaceLightingMath.sampleFor(
             offset = 2f,
             tiltAngleDeg = -65f,
             isHorizontal = true,
-            isLightTheme = false
+            isLightTheme = false,
+            focusSpotlightIntensity = 1f,
+            lightLeanX = 0.6f,
+            lightLeanY = 0.7f
         )
         val vertTop = com.kvn92.arcds.ui.components.CardSurfaceLightingMath.sampleFor(
             offset = -1.5f,
             tiltAngleDeg = -65f,
             isHorizontal = false,
-            isLightTheme = false
+            isLightTheme = false,
+            focusSpotlightIntensity = 1f,
+            lightLeanX = 0.2f,
+            lightLeanY = -0.5f
         )
         val reduced = com.kvn92.arcds.ui.components.CardSurfaceLightingMath.sampleFor(
             offset = 1f,
             tiltAngleDeg = 0f,
             isHorizontal = true,
             isLightTheme = false,
-            reduceMotion = true
+            reduceMotion = true,
+            focusSpotlightIntensity = 1f
         )
 
-        // Spotlight peaks dead-center and fades smoothly on wings; softer in Light theme
-        assertTrue(centerDark.spotlightAlpha > leftWing.spotlightAlpha)
-        assertTrue(centerDark.spotlightAlpha > rightWing.spotlightAlpha)
-        assertTrue(centerDark.spotlightAlpha > centerLight.spotlightAlpha)
+        // Overhead spotlight illuminates strictly the centered focused card and shuts off completely while spinning
+        assertEquals(0.30f, centerDark.spotlightAlpha, 0.001f)
+        assertEquals(0.21f, centerLight.spotlightAlpha, 0.001f)
+        assertEquals(0f, centerSpinning.spotlightAlpha, 0.0001f)
+        assertEquals(0f, leftWing.spotlightAlpha, 0.0001f)
+        assertEquals(0f, rightWing.spotlightAlpha, 0.0001f)
+        assertEquals(0f, vertTop.spotlightAlpha, 0.0001f)
         assertEquals(0.50f, centerDark.spotlightCenterX, 0.001f)
         assertEquals(0f, centerDark.tiltSign, 0.001f)
         assertEquals(-1f, leftWing.tiltSign, 0.001f)
         assertEquals(1f, rightWing.tiltSign, 0.001f)
 
-        // Spotlight shifts horizontally on horizontal cards and vertically on vertical cards
+        // Spotlight center shifts gently opposite the directional light lean
         assertTrue(leftWing.spotlightCenterX > centerDark.spotlightCenterX)
         assertTrue(rightWing.spotlightCenterX < centerDark.spotlightCenterX)
-        assertTrue(vertTop.spotlightCenterY > 0.44f)
+        assertTrue(vertTop.spotlightCenterY > centerDark.spotlightCenterY)
 
         // Reduce motion locks spotlight center calmly
         assertEquals(0.50f, reduced.spotlightCenterX, 0.001f)
-        assertEquals(0.32f, reduced.spotlightCenterY, 0.001f)
+        assertEquals(0.26f, reduced.spotlightCenterY, 0.001f)
 
         // Specular sheen responds to tilt angle and rim/crease bounds are strictly respected
         assertTrue(leftWing.sheenAlpha > centerDark.sheenAlpha)
-        for (sample in listOf(centerDark, centerLight, leftWing, rightWing, vertTop, reduced)) {
-            assertTrue(sample.spotlightAlpha in 0f..0.30f)
+        for (sample in listOf(centerDark, centerSpinning, centerLight, leftWing, rightWing, vertTop, reduced)) {
+            assertTrue(sample.spotlightAlpha in 0f..0.32f)
             assertTrue(sample.sheenAlpha in 0f..0.24f)
             assertTrue(sample.rimEdgeAlpha in 0f..0.36f)
             assertTrue(
@@ -412,23 +450,117 @@ class ReelCarouselAndLibraryViewsTest {
     }
 
     @Test
+    fun dualSpotlightTrajectoryAndDirectionalShadowsRespondToSpinStopAndLightPosition() {
+        val cycleMs = com.kvn92.arcds.ui.components.DualSpotlightTrajectory.CYCLE_DURATION_MS
+        assertEquals(0f, com.kvn92.arcds.ui.components.DualSpotlightTrajectory.phaseForUptimeMs(0L), 0.0001f)
+        assertEquals(0f, com.kvn92.arcds.ui.components.DualSpotlightTrajectory.phaseForUptimeMs(cycleMs), 0.0001f)
+        assertEquals(0.5f, com.kvn92.arcds.ui.components.DualSpotlightTrajectory.phaseForUptimeMs(cycleMs / 2L), 0.001f)
+
+        for (step in 0..10) {
+            val phase = step / 10f
+            val spots = com.kvn92.arcds.ui.components.DualSpotlightTrajectory.sample(phase)
+            assertTrue("x1 out of bounds at $phase: ${spots.x1}", spots.x1 in 0f..1f)
+            assertTrue("y1 out of bounds at $phase: ${spots.y1}", spots.y1 in 0f..1f)
+            assertTrue("x2 out of bounds at $phase: ${spots.x2}", spots.x2 in 0f..1f)
+            assertTrue("y2 out of bounds at $phase: ${spots.y2}", spots.y2 in 0f..1f)
+            val dx = spots.x1 - spots.x2
+            val dy = spots.y1 - spots.y2
+            val dist = kotlin.math.sqrt(dx * dx + dy * dy)
+            assertTrue("dual spotlights should stay separated at phase=$phase (dist=$dist)", dist > 0.25f)
+        }
+
+        val spotsStatic = com.kvn92.arcds.ui.components.DualSpotlightTrajectory.sample(
+            com.kvn92.arcds.ui.components.DualSpotlightTrajectory.STATIC_PHASE
+        )
+        val wingSpin = com.kvn92.arcds.ui.components.CardSurfaceLightingMath.computeShadowSample(
+            offset = 2f,
+            tiltAngleDeg = -65f,
+            isHorizontal = true,
+            focusSpotlightIntensity = 0f,
+            cardNormX = 0.72f,
+            cardNormY = 0.45f,
+            dualSpotlights = spotsStatic,
+            isLightTheme = false
+        )
+        val wingStop = com.kvn92.arcds.ui.components.CardSurfaceLightingMath.computeShadowSample(
+            offset = 2f,
+            tiltAngleDeg = -65f,
+            isHorizontal = true,
+            focusSpotlightIntensity = 1f,
+            cardNormX = 0.72f,
+            cardNormY = 0.45f,
+            dualSpotlights = spotsStatic,
+            isLightTheme = false
+        )
+        val leftStop = com.kvn92.arcds.ui.components.CardSurfaceLightingMath.computeShadowSample(
+            offset = -2f,
+            tiltAngleDeg = 65f,
+            isHorizontal = true,
+            focusSpotlightIntensity = 1f,
+            cardNormX = 0.28f,
+            cardNormY = 0.45f,
+            dualSpotlights = spotsStatic,
+            isLightTheme = false
+        )
+
+        // Spinning retains soft ambient depth; stopping with spotlight on deepens all 3 layers outward
+        assertTrue(wingSpin.contactShadowAlpha > 0f)
+        assertTrue(wingSpin.castPenumbraAlpha > 0f)
+        assertTrue(wingSpin.neighborOcclusionAlpha > 0f)
+        assertTrue(wingSpin.selfShadowAlpha > 0f)
+        assertTrue(wingStop.contactShadowAlpha > wingSpin.contactShadowAlpha)
+        assertTrue(wingStop.castPenumbraAlpha > wingSpin.castPenumbraAlpha)
+        assertTrue(wingStop.neighborOcclusionAlpha > wingSpin.neighborOcclusionAlpha)
+        assertTrue(wingStop.selfShadowAlpha > wingSpin.selfShadowAlpha)
+        assertTrue(wingStop.spineShadowBoost > wingSpin.spineShadowBoost)
+        assertTrue(abs(wingStop.castOffsetXFraction) > abs(wingSpin.castOffsetXFraction))
+
+        // Outward directional cast direction: left wings cast left, right wings cast right
+        assertTrue(leftStop.castOffsetXFraction < 0f)
+        assertTrue(wingStop.castOffsetXFraction > 0f)
+
+        // Background Dual Spotlights nudge cast shadow direction away from the light source
+        val centerLeftLight = com.kvn92.arcds.ui.components.CardSurfaceLightingMath.computeShadowSample(
+            offset = 0f,
+            tiltAngleDeg = 0f,
+            isHorizontal = true,
+            focusSpotlightIntensity = 1f,
+            cardNormX = 0.5f,
+            cardNormY = 0.5f,
+            dualSpotlights = com.kvn92.arcds.ui.components.DualSpotlightPositions(0.1f, 0.3f, 0.2f, 0.7f)
+        )
+        val centerRightLight = com.kvn92.arcds.ui.components.CardSurfaceLightingMath.computeShadowSample(
+            offset = 0f,
+            tiltAngleDeg = 0f,
+            isHorizontal = true,
+            focusSpotlightIntensity = 1f,
+            cardNormX = 0.5f,
+            cardNormY = 0.5f,
+            dualSpotlights = com.kvn92.arcds.ui.components.DualSpotlightPositions(0.9f, 0.3f, 0.8f, 0.7f)
+        )
+        assertTrue(centerLeftLight.shadowDirX > 0f)
+        assertTrue(centerRightLight.shadowDirX < 0f)
+    }
+
+    @Test
     fun visibleWindowIndicesCoverEveryCarouselAndCylinderSlotAcrossFractionalPositions() {
-        val positions = listOf(0f, 0.49f, 0.51f, 3.5f, 19.49f)
+        val positions = listOf(0f, 0.49f, 0.51f, 3.5f, 29.49f)
         for (pos in positions) {
-            val center = kotlin.math.round(pos).toInt().coerceIn(0, 19)
+            val center = kotlin.math.round(pos).toInt().coerceIn(0, 29)
             val window = com.kvn92.arcds.ui.components.CardSurfaceLightingMath.visibleWindowIndices(
                 centerIndex = center,
-                count = 20,
+                count = 30,
                 halfWindow = ReelCarouselMath.MAX_RENDER_OFFSET,
                 infiniteLoop = true
             )
-            val reelSlots = ReelCarouselMath.visibleSlots(pos, count = 20, infiniteLoop = true).map { it.index }
+            assertEquals(ReelCarouselMath.MAX_RENDER_OFFSET * 2 + 1, window.size)
+            val reelSlots = ReelCarouselMath.visibleSlots(pos, count = 30, infiniteLoop = true).map { it.index }
             for (idx in reelSlots) {
                 assertTrue("pos=$pos missing reel slot $idx from $window", idx in window)
             }
             assertEquals(window.size, window.toSet().size)
         }
-        for (count in 1..10) {
+        for (count in 1..20) {
             val window = com.kvn92.arcds.ui.components.CardSurfaceLightingMath.visibleWindowIndices(
                 centerIndex = 0,
                 count = count,

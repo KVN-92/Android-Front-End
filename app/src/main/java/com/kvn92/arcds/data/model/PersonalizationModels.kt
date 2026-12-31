@@ -130,6 +130,7 @@ enum class BackgroundMotionMode(val displayName: String, val description: String
  * Every visual style renders in both Animated and 0-FPS Static compositions tuned to OLED, Dark, and Light.
  */
 enum class AnimatedBackgroundStyle(val displayName: String, val description: String) {
+    DUAL_SPOTLIGHTS("Dual Spotlights", "Two dim console-colored pools of light drifting slowly across the canvas"),
     OBSIDIAN_MIST("Soft Mist", "Calm slow-breathing console mist adapted to your active theme"),
     OFF("Plain Canvas", "Clean theme canvas with zero procedural pattern"),
     SILK_WAVES("Silk Waves", "Flowing PS3/PSP XMB-style luminous ribbons"),
@@ -151,8 +152,8 @@ enum class AnimatedBackgroundStyle(val displayName: String, val description: Str
     companion object {
         fun fromStored(raw: String?): AnimatedBackgroundStyle {
             val normalized = raw?.trim()?.uppercase()
-            if (normalized.isNullOrEmpty() || normalized == "THEME_DEFAULT") return OBSIDIAN_MIST
-            return entries.firstOrNull { it.name.equals(normalized, ignoreCase = true) } ?: OBSIDIAN_MIST
+            if (normalized.isNullOrEmpty() || normalized == "THEME_DEFAULT") return DUAL_SPOTLIGHTS
+            return entries.firstOrNull { it.name.equals(normalized, ignoreCase = true) } ?: DUAL_SPOTLIGHTS
         }
     }
 }

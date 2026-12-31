@@ -56,7 +56,7 @@ data class BackupPreferencesSnapshot(
     val rommAuthMode: String = RommAuthMode.ACCOUNT.name,
     val raUsername: String,
     val themePack: String = ConsoleThemePack.DARK.name,
-    val animatedBackground: String = AnimatedBackgroundStyle.OBSIDIAN_MIST.name,
+    val animatedBackground: String = AnimatedBackgroundStyle.DUAL_SPOTLIGHTS.name,
     val backgroundMotionMode: String = BackgroundMotionMode.ANIMATED.name,
     val consoleLogoVariant: String = ConsoleLogoVariant.COLORED.name,
     val uiSoundPack: String = UiSoundPack.OBSIDIAN_TACTILE.name,

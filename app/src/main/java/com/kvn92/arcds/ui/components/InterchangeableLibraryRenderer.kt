@@ -654,11 +654,12 @@ fun InterchangeableGamesStage(
     ) {
         val isPortrait = maxHeight > maxWidth && maxWidth < 560.dp
         val outerPad = if (cleanConfig.metadataPlacement == MetadataPlacement.OFF) 4.dp else 8.dp
+        val isEdgeToEdgeCarousel = cleanConfig.viewEngine == LibraryViewEngine.CAROUSEL_3D && !cleanConfig.showFolderHeaderBar
 
         val browserStage: @Composable (Modifier) -> Unit = { stageMod ->
             Column(
                 modifier = stageMod,
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(if (isEdgeToEdgeCarousel) 0.dp else 8.dp)
             ) {
                 if (cleanConfig.showFolderHeaderBar) {
                     GameFolderHeaderBar(
@@ -675,7 +676,7 @@ fun InterchangeableGamesStage(
 
                 Row(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(if (isEdgeToEdgeCarousel) 0.dp else 6.dp)
                 ) {
                     Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
                         when (cleanConfig.viewEngine) {
@@ -987,13 +988,13 @@ fun InterchangeableGamesStage(
         // Compose with independent Metadata Placement (Side Split Left/Right, Bottom Compact/Detailed, or Off)
         when (cleanConfig.metadataPlacement) {
             MetadataPlacement.OFF -> {
-                browserStage(Modifier.fillMaxSize().padding(outerPad))
+                browserStage(if (isEdgeToEdgeCarousel) Modifier.fillMaxSize() else Modifier.fillMaxSize().padding(outerPad))
             }
 
             MetadataPlacement.BOTTOM_COMPACT, MetadataPlacement.BOTTOM_DETAILED -> {
                 Column(
-                    modifier = Modifier.fillMaxSize().padding(outerPad),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = if (isEdgeToEdgeCarousel) Modifier.fillMaxSize() else Modifier.fillMaxSize().padding(outerPad),
+                    verticalArrangement = Arrangement.spacedBy(if (isEdgeToEdgeCarousel) 0.dp else 8.dp)
                 ) {
                     browserStage(Modifier.fillMaxWidth().weight(1f))
                     GameBottomInfoBar(
@@ -1002,7 +1003,7 @@ fun InterchangeableGamesStage(
                         detailed = cleanConfig.metadataPlacement == MetadataPlacement.BOTTOM_DETAILED,
                         emulatorLabel = if (cleanConfig.showEmulatorPill) activeEmulatorLabel else null,
                         raProgressLabel = if (cleanConfig.showRaProgressBadge) raProgressByGameId[focusedGame.id] else null,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = if (isEdgeToEdgeCarousel) Modifier.fillMaxWidth().padding(outerPad) else Modifier.fillMaxWidth()
                     )
                 }
             }
@@ -1010,8 +1011,8 @@ fun InterchangeableGamesStage(
             MetadataPlacement.SIDE_SPLIT -> {
                 if (isPortrait) {
                     Column(
-                        modifier = Modifier.fillMaxSize().padding(outerPad),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        modifier = if (isEdgeToEdgeCarousel) Modifier.fillMaxSize() else Modifier.fillMaxSize().padding(outerPad),
+                        verticalArrangement = Arrangement.spacedBy(if (isEdgeToEdgeCarousel) 0.dp else 10.dp)
                     ) {
                         GameMetadataPane(
                             game = focusedGame,
@@ -1022,7 +1023,7 @@ fun InterchangeableGamesStage(
                             reduceMotion = reduceMotion,
                             descriptionScrollEvents = stageContext.descriptionScrollEvents,
                             prefer3dBoxArt = stageContext.prefer3dBoxArt,
-                            modifier = Modifier.fillMaxWidth().weight(0.38f)
+                            modifier = (if (isEdgeToEdgeCarousel) Modifier.fillMaxWidth().weight(0.38f).padding(outerPad) else Modifier.fillMaxWidth().weight(0.38f))
                         )
                         browserStage(Modifier.fillMaxWidth().weight(0.62f))
                     }
@@ -1039,12 +1040,12 @@ fun InterchangeableGamesStage(
                             reduceMotion = reduceMotion,
                             descriptionScrollEvents = stageContext.descriptionScrollEvents,
                             prefer3dBoxArt = stageContext.prefer3dBoxArt,
-                            modifier = paneMod.fillMaxHeight()
+                            modifier = (if (isEdgeToEdgeCarousel) paneMod.fillMaxHeight().padding(outerPad) else paneMod.fillMaxHeight())
                         )
                     }
                     Row(
-                        modifier = Modifier.fillMaxSize().padding(outerPad),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = if (isEdgeToEdgeCarousel) Modifier.fillMaxSize() else Modifier.fillMaxSize().padding(outerPad),
+                        horizontalArrangement = Arrangement.spacedBy(if (isEdgeToEdgeCarousel) 0.dp else 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (cleanConfig.metadataPaneSide == MetadataPaneSide.LEFT) {
