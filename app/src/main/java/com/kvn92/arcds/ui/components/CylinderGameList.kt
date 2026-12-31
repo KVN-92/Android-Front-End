@@ -4,7 +4,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -13,7 +12,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -35,8 +33,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.BlendMode
@@ -45,6 +43,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -52,6 +51,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -63,16 +63,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import coil.size.Precision
 import com.kvn92.arcds.data.model.ConsoleHardwareSilhouette
 import com.kvn92.arcds.data.model.GameItem
 import com.kvn92.arcds.data.model.LibraryDeckItem
 import com.kvn92.arcds.ui.theme.CollectorDisplayFontFamily
 import com.kvn92.arcds.ui.theme.ConsolePlatformPalette
+import com.kvn92.arcds.ui.theme.ConsoleThemeTokens
+import com.kvn92.arcds.ui.theme.LocalConsoleTheme
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
@@ -406,12 +409,32 @@ fun CylinderGameList(
         }
     }
 
+    val visualCenterIndex by remember(count) {
+        derivedStateOf { positionAnim.value.roundToInt().coerceIn(0, count - 1) }
+    }
     val visibleIndices by remember(count) {
-        derivedStateOf { CylinderListMath.visibleIndices(positionAnim.value, count) }
+        derivedStateOf {
+            CardSurfaceLightingMath.visibleWindowIndices(
+                centerIndex = visualCenterIndex,
+                count = count,
+                halfWindow = 6,
+                infiniteLoop = false
+            )
+        }
     }
 
-    val rowShape = RoundedCornerShape(CylinderListMath.ROW_CORNER_RADIUS_DP.dp)
-    val thumbShape = RoundedCornerShape(CylinderListMath.THUMB_CORNER_RADIUS_DP.dp)
+    val cylTheme = LocalConsoleTheme.current
+    val rowShape = remember { RoundedCornerShape(CylinderListMath.ROW_CORNER_RADIUS_DP.dp) }
+    val thumbShape = remember { RoundedCornerShape(CylinderListMath.THUMB_CORNER_RADIUS_DP.dp) }
+    val rowBgBrush = remember(cylTheme.pack) {
+        Brush.verticalGradient(
+            when {
+                cylTheme.isOled -> listOf(Color(0xF0090D14), Color(0xF504060A))
+                cylTheme.isLight -> listOf(Color(0xFAFFFFFF), Color(0xF2E9EFF7))
+                else -> listOf(Color(0xEC1A2232), Color(0xF20B0F17))
+            }
+        )
+    }
     val widthFraction = if (isCompactSplit) {
         CylinderListMath.COMPACT_SPLIT_ROW_WIDTH_FRACTION
     } else {
@@ -502,175 +525,260 @@ fun CylinderGameList(
                 )
             }
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            .drawWithContent {
-                drawContent()
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        0.00f to Color.Transparent,
-                        0.08f to Color.Black,
-                        0.92f to Color.Black,
-                        1.00f to Color.Transparent
-                    ),
-                    blendMode = BlendMode.DstIn
+            .drawWithCache {
+                val edgeFade = Brush.verticalGradient(
+                    0.00f to Color.Transparent,
+                    0.08f to Color.Black,
+                    0.92f to Color.Black,
+                    1.00f to Color.Transparent
                 )
+                onDrawWithContent {
+                    drawContent()
+                    drawRect(brush = edgeFade, blendMode = BlendMode.DstIn)
+                }
             },
         contentAlignment = Alignment.Center
     ) {
         val radiusPx = with(density) { CylinderListMath.DEFAULT_RADIUS_DP.dp.toPx() }
         val centerPopZPx = with(density) { CylinderListMath.CENTER_POP_Z_DP.dp.toPx() }
+        val rowCornerRadiusPx = with(density) { CylinderListMath.ROW_CORNER_RADIUS_DP.dp.toPx() }
+        val thumbCornerRadiusPx = with(density) { CylinderListMath.THUMB_CORNER_RADIUS_DP.dp.toPx() }
         val rowWidthDp = (maxWidth * widthFraction).coerceAtLeast(180.dp)
+        val positionProvider = remember(positionAnim) { { positionAnim.value } }
 
         visibleIndices.forEach { idx ->
             val item = items.getOrNull(idx) ?: return@forEach
-            val transform = CylinderListMath.computeRowTransform(
-                index = idx,
-                visualPosition = positionAnim.value,
-                radiusPx = radiusPx,
-                centerPopZPx = centerPopZPx,
-                reduceMotion = reduceMotion
-            ) ?: return@forEach
-
             key(item.id) {
-                val isCentered = abs(idx.toFloat() - positionAnim.value) < 0.35f
-                val focusWeight = transform.focusWeight
-                val cylTheme = com.kvn92.arcds.ui.theme.LocalConsoleTheme.current
-                val borderColor = if (focusWeight > 0.08f) {
-                    androidx.compose.ui.graphics.lerp(
-                        cylTheme.hairlineBorder,
-                        cylTheme.readableAccent(item.accentColor),
-                        focusWeight
+                CylinderRowSlot(
+                    idx = idx,
+                    item = item,
+                    isFocusedRow = idx == visualCenterIndex,
+                    positionProvider = positionProvider,
+                    radiusPx = radiusPx,
+                    centerPopZPx = centerPopZPx,
+                    rowWidthDp = rowWidthDp,
+                    rowCornerRadiusPx = rowCornerRadiusPx,
+                    thumbCornerRadiusPx = thumbCornerRadiusPx,
+                    rowShape = rowShape,
+                    thumbShape = thumbShape,
+                    rowBgBrush = rowBgBrush,
+                    cylTheme = cylTheme,
+                    reduceMotion = reduceMotion,
+                    onClick = {
+                        val isCentered = abs(idx.toFloat() - positionAnim.value) < 0.35f
+                        if (isCentered) {
+                            currentOnLaunch(idx)
+                        } else {
+                            currentOnFocus(idx)
+                        }
+                    },
+                    onLongClick = { currentOnLongPress(idx) }
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun CylinderRowSlot(
+    idx: Int,
+    item: CylinderListItem,
+    isFocusedRow: Boolean,
+    positionProvider: () -> Float,
+    radiusPx: Float,
+    centerPopZPx: Float,
+    rowWidthDp: Dp,
+    rowCornerRadiusPx: Float,
+    thumbCornerRadiusPx: Float,
+    rowShape: RoundedCornerShape,
+    thumbShape: RoundedCornerShape,
+    rowBgBrush: Brush,
+    cylTheme: ConsoleThemeTokens,
+    reduceMotion: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
+) {
+    val density = LocalDensity.current.density
+    val currentPosition by rememberUpdatedState(positionProvider)
+    val focusedAccent = remember(cylTheme.pack, item.accentColor) {
+        cylTheme.readableAccent(item.accentColor)
+    }
+    val lightingRenderer = rememberCardSurfaceLightingRenderer(
+        accent = focusedAccent,
+        isLightTheme = cylTheme.isLight
+    )
+    val dimBaseColor = if (cylTheme.isLight) Color(0xFFDCE3EE) else Color.Black
+    val dimFactor = if (cylTheme.isLight) 0.68f else 1f
+    val thumbBg = remember(cylTheme.pack, item.consoleId, item.silhouette, item.bundledArtRes, item.solidThumbBg, item.accentColor) {
+        if (cylTheme.isLight && item.consoleId != null && item.silhouette == null && item.bundledArtRes == null) {
+            Color(0xFFE2E8F0)
+        } else {
+            item.solidThumbBg ?: item.accentColor.copy(alpha = 0.22f)
+        }
+    }
+    val thumbBorderStroke = remember(density) {
+        androidx.compose.ui.graphics.drawscope.Stroke(width = 1f * density)
+    }
+
+    Box(
+        modifier = Modifier
+            .layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                layout(placeable.width, placeable.height) {
+                    val t = CylinderListMath.computeRowTransform(
+                        index = idx,
+                        visualPosition = currentPosition(),
+                        radiusPx = radiusPx,
+                        centerPopZPx = centerPopZPx,
+                        reduceMotion = reduceMotion
                     )
+                    placeable.place(0, 0, zIndex = t?.zIndex ?: -1000f)
+                }
+            }
+            .width(rowWidthDp)
+            .height(CylinderListMath.ROW_HEIGHT_DP.dp)
+            .graphicsLayer {
+                val t = CylinderListMath.computeRowTransform(
+                    index = idx,
+                    visualPosition = currentPosition(),
+                    radiusPx = radiusPx,
+                    centerPopZPx = centerPopZPx,
+                    reduceMotion = reduceMotion
+                )
+                if (t == null) {
+                    alpha = 0f
+                } else {
+                    translationY = t.translationYPx
+                    scaleX = t.scale
+                    scaleY = t.scale
+                    rotationX = t.rotationXDeg
+                    rotationY = 0f
+                    rotationZ = 0f
+                    cameraDistance = CylinderListMath.COMPOSE_CAMERA_DISTANCE_FACTOR * density
+                    transformOrigin = TransformOrigin.Center
+                    alpha = t.alpha
+                }
+            }
+            .clip(rowShape)
+            .drawWithContent {
+                val pos = currentPosition()
+                val t = CylinderListMath.computeRowTransform(
+                    index = idx,
+                    visualPosition = pos,
+                    radiusPx = radiusPx,
+                    centerPopZPx = centerPopZPx,
+                    reduceMotion = reduceMotion
+                ) ?: return@drawWithContent
+                val focusWeight = t.focusWeight
+                drawRect(brush = rowBgBrush)
+                if (focusWeight > 0.05f) {
+                    drawRect(color = item.accentColor.copy(alpha = 0.12f * focusWeight))
+                }
+                drawContent()
+
+                val lightSample = CardSurfaceLightingMath.sampleFor(
+                    offset = idx.toFloat() - pos,
+                    tiltAngleDeg = t.rotationXDeg,
+                    isHorizontal = false,
+                    isLightTheme = cylTheme.isLight,
+                    reduceMotion = reduceMotion
+                )
+                val dimAlpha = (t.dimOverlayAlpha * dimFactor).coerceIn(0f, 0.92f)
+                lightingRenderer.drawSurfaceLighting(
+                    scope = this,
+                    sample = lightSample,
+                    shadeAlpha = dimAlpha,
+                    isHorizontal = false,
+                    dimColor = dimBaseColor
+                )
+
+                val borderColor = if (focusWeight > 0.08f) {
+                    lerp(cylTheme.hairlineBorder, focusedAccent, focusWeight)
                 } else {
                     cylTheme.hairlineBorder
                 }
-                val borderWidth = (1f + 1.25f * focusWeight).dp
-
-                Box(
-                    modifier = Modifier
-                        .zIndex(transform.zIndex)
-                        .width(rowWidthDp)
-                        .height(CylinderListMath.ROW_HEIGHT_DP.dp)
-                        .graphicsLayer {
-                            translationY = transform.translationYPx
-                            scaleX = transform.scale
-                            scaleY = transform.scale
-                            rotationX = transform.rotationXDeg
-                            rotationY = 0f
-                            rotationZ = 0f
-                            cameraDistance = CylinderListMath.COMPOSE_CAMERA_DISTANCE_FACTOR * density.density
-                            transformOrigin = TransformOrigin.Center
-                            alpha = transform.alpha
-                        }
-                        .shadow(
-                            elevation = transform.shadowElevationDp.dp,
-                            shape = rowShape,
-                            ambientColor = if (focusWeight > 0.25f) {
-                                item.accentColor.copy(alpha = 0.48f)
-                            } else {
-                                Color.Black.copy(alpha = 0.65f)
-                            },
-                            spotColor = if (focusWeight > 0.25f) {
-                                item.accentColor.copy(alpha = 0.62f)
-                            } else {
-                                Color.Black.copy(alpha = 0.72f)
-                            }
-                        )
-                        .clip(rowShape)
-                        .background(
-                            Brush.verticalGradient(
-                                when {
-                                    cylTheme.isOled -> listOf(Color(0xF0090D14), Color(0xF504060A))
-                                    cylTheme.isLight -> listOf(Color(0xFAFFFFFF), Color(0xF2E9EFF7))
-                                    else -> listOf(Color(0xEC1A2232), Color(0xF20B0F17))
-                                }
-                            )
-                        )
-                        .then(
-                            if (focusWeight > 0.05f) {
-                                Modifier.background(item.accentColor.copy(alpha = 0.12f * focusWeight))
-                            } else {
-                                Modifier
-                            }
-                        )
-                        .border(borderWidth, borderColor, rowShape)
-                        .combinedClickable(
-                            onClick = {
-                                if (isCentered) {
-                                    currentOnLaunch(idx)
-                                } else {
-                                    currentOnFocus(idx)
-                                }
-                            },
-                            onLongClick = { currentOnLongPress(idx) }
-                        )
-                        .semantics {
-                            contentDescription = item.title
-                            role = Role.Button
-                        }
-                        .testTag("cylinder_row_${item.id}")
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        // Left rectangular box art thumbnail (44.dp wide, 8.dp corners)
-                        Box(
-                            modifier = Modifier
-                                .size(
-                                    width = CylinderListMath.THUMB_WIDTH_DP.dp,
-                                    height = CylinderListMath.THUMB_HEIGHT_DP.dp
-                                )
-                                .clip(thumbShape)
-                                .background(
-                                    if (cylTheme.isLight && item.consoleId != null && item.silhouette == null && item.bundledArtRes == null) Color(0xFFE2E8F0) else (item.solidThumbBg ?: item.accentColor.copy(alpha = 0.22f))
-                                )
-                                .border(
-                                    width = 1.dp,
-                                    color = if (focusWeight > 0.25f) {
-                                        cylTheme.readableAccent(item.accentColor).copy(alpha = 0.65f)
-                                    } else {
-                                        cylTheme.hairlineBorder
-                                    },
-                                    shape = thumbShape
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            CylinderRowThumbnail(item = item)
-                        }
-
-                        // Optically dead-centered title across full card width
-                        Text(
-                            text = item.title,
-                            fontFamily = CollectorDisplayFontFamily,
-                            fontSize = (18f + 2f * focusWeight).sp,
-                            fontWeight = if (focusWeight > 0.45f) FontWeight.Bold else FontWeight.Medium,
-                            color = if (focusWeight > 0.45f) cylTheme.textStrong else cylTheme.textSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(horizontal = 10.dp)
-                        )
-
-                        // Trailing spacer matching left thumbnail width for optical centering
-                        Spacer(modifier = Modifier.width(CylinderListMath.THUMB_WIDTH_DP.dp))
-                    }
-
-                    // Dynamic distance-based dimming overlay scrim (mist in Light theme)
-                    if (transform.dimOverlayAlpha > 0.005f) {
-                        val dimBase = if (cylTheme.isLight) Color(0xFFDCE3EE) else Color.Black
-                        val dimAlpha = if (cylTheme.isLight) transform.dimOverlayAlpha * 0.68f else transform.dimOverlayAlpha
-                        Box(
-                            modifier = Modifier
-                                .matchParentSize()
-                                .background(dimBase.copy(alpha = dimAlpha))
-                        )
-                    }
-                }
+                val borderWidthPx = (1f + 1.25f * focusWeight) * density
+                lightingRenderer.drawAnimatedBorderAndBevel(
+                    scope = this,
+                    sample = lightSample,
+                    cornerRadiusPx = rowCornerRadiusPx,
+                    borderColor = borderColor,
+                    borderWidthPx = borderWidthPx
+                )
             }
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
+            .semantics {
+                contentDescription = item.title
+                role = Role.Button
+            }
+            .testTag("cylinder_row_${item.id}")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Left rectangular box art thumbnail (44.dp wide, 8.dp corners)
+            Box(
+                modifier = Modifier
+                    .size(
+                        width = CylinderListMath.THUMB_WIDTH_DP.dp,
+                        height = CylinderListMath.THUMB_HEIGHT_DP.dp
+                    )
+                    .clip(thumbShape)
+                    .background(thumbBg)
+                    .drawWithContent {
+                        drawContent()
+                        val t = CylinderListMath.computeRowTransform(
+                            index = idx,
+                            visualPosition = currentPosition(),
+                            radiusPx = radiusPx,
+                            centerPopZPx = centerPopZPx,
+                            reduceMotion = reduceMotion
+                        )
+                        val fw = t?.focusWeight ?: 0f
+                        val col = if (fw > 0.25f) {
+                            focusedAccent.copy(alpha = 0.65f)
+                        } else {
+                            cylTheme.hairlineBorder
+                        }
+                        val sw = thumbBorderStroke.width
+                        val inset = sw * 0.5f
+                        drawRoundRect(
+                            color = col,
+                            topLeft = androidx.compose.ui.geometry.Offset(inset, inset),
+                            size = androidx.compose.ui.geometry.Size(size.width - sw, size.height - sw),
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(thumbCornerRadiusPx, thumbCornerRadiusPx),
+                            style = thumbBorderStroke
+                        )
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                CylinderRowThumbnail(item = item)
+            }
+
+            // Optically dead-centered title across full card width (fixed fontSize avoids per-frame re-layout)
+            Text(
+                text = item.title,
+                fontFamily = CollectorDisplayFontFamily,
+                fontSize = 19.sp,
+                fontWeight = if (isFocusedRow) FontWeight.Bold else FontWeight.Medium,
+                color = if (isFocusedRow) cylTheme.textStrong else cylTheme.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 10.dp)
+            )
+
+            // Trailing spacer matching left thumbnail width for optical centering
+            Spacer(modifier = Modifier.width(CylinderListMath.THUMB_WIDTH_DP.dp))
         }
     }
 }
@@ -680,13 +788,32 @@ private fun CylinderRowThumbnail(item: CylinderListItem) {
     val context = LocalContext.current
     val artScale = if (item.fitThumbArt) ContentScale.Fit else ContentScale.Crop
     val artPad = if (item.fitThumbArt) Modifier.padding(3.dp) else Modifier
+    val urlRequest = remember(item.boxArtUrl, context) {
+        item.boxArtUrl?.takeIf { it.isNotBlank() }?.let { url ->
+            ImageRequest.Builder(context)
+                .data(url)
+                .size(160, 200)
+                .precision(Precision.INEXACT)
+                .allowRgb565(true)
+                .crossfade(false)
+                .build()
+        }
+    }
+    val resRequest = remember(item.bundledArtRes, context) {
+        item.bundledArtRes?.let { resId ->
+            ImageRequest.Builder(context)
+                .data(resId)
+                .size(160, 200)
+                .precision(Precision.INEXACT)
+                .allowRgb565(true)
+                .crossfade(false)
+                .build()
+        }
+    }
     when {
-        !item.boxArtUrl.isNullOrBlank() -> {
+        urlRequest != null -> {
             AsyncImage(
-                model = ImageRequest.Builder(context)
-                    .data(item.boxArtUrl)
-                    .crossfade(true)
-                    .build(),
+                model = urlRequest,
                 contentDescription = null,
                 contentScale = artScale,
                 modifier = Modifier
@@ -694,12 +821,9 @@ private fun CylinderRowThumbnail(item: CylinderListItem) {
                     .then(artPad)
             )
         }
-        item.bundledArtRes != null -> {
+        resRequest != null -> {
             AsyncImage(
-                model = ImageRequest.Builder(context)
-                    .data(item.bundledArtRes)
-                    .crossfade(true)
-                    .build(),
+                model = resRequest,
                 contentDescription = null,
                 contentScale = artScale,
                 modifier = Modifier

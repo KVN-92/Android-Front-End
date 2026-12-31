@@ -338,6 +338,121 @@ class ReelCarouselAndLibraryViewsTest {
     }
 
     @Test
+    fun cardSurfaceLightingMathTracksFocusTiltAndCapsCreaseShading() {
+        val centerDark = com.kvn92.arcds.ui.components.CardSurfaceLightingMath.sampleFor(
+            offset = 0f,
+            tiltAngleDeg = 0f,
+            isHorizontal = true,
+            isLightTheme = false
+        )
+        val centerLight = com.kvn92.arcds.ui.components.CardSurfaceLightingMath.sampleFor(
+            offset = 0f,
+            tiltAngleDeg = 0f,
+            isHorizontal = true,
+            isLightTheme = true
+        )
+        val leftWing = com.kvn92.arcds.ui.components.CardSurfaceLightingMath.sampleFor(
+            offset = -2f,
+            tiltAngleDeg = 65f,
+            isHorizontal = true,
+            isLightTheme = false
+        )
+        val rightWing = com.kvn92.arcds.ui.components.CardSurfaceLightingMath.sampleFor(
+            offset = 2f,
+            tiltAngleDeg = -65f,
+            isHorizontal = true,
+            isLightTheme = false
+        )
+        val vertTop = com.kvn92.arcds.ui.components.CardSurfaceLightingMath.sampleFor(
+            offset = -1.5f,
+            tiltAngleDeg = -65f,
+            isHorizontal = false,
+            isLightTheme = false
+        )
+        val reduced = com.kvn92.arcds.ui.components.CardSurfaceLightingMath.sampleFor(
+            offset = 1f,
+            tiltAngleDeg = 0f,
+            isHorizontal = true,
+            isLightTheme = false,
+            reduceMotion = true
+        )
+
+        // Spotlight peaks dead-center and fades smoothly on wings; softer in Light theme
+        assertTrue(centerDark.spotlightAlpha > leftWing.spotlightAlpha)
+        assertTrue(centerDark.spotlightAlpha > rightWing.spotlightAlpha)
+        assertTrue(centerDark.spotlightAlpha > centerLight.spotlightAlpha)
+        assertEquals(0.50f, centerDark.spotlightCenterX, 0.001f)
+        assertEquals(0f, centerDark.tiltSign, 0.001f)
+        assertEquals(-1f, leftWing.tiltSign, 0.001f)
+        assertEquals(1f, rightWing.tiltSign, 0.001f)
+
+        // Spotlight shifts horizontally on horizontal cards and vertically on vertical cards
+        assertTrue(leftWing.spotlightCenterX > centerDark.spotlightCenterX)
+        assertTrue(rightWing.spotlightCenterX < centerDark.spotlightCenterX)
+        assertTrue(vertTop.spotlightCenterY > 0.44f)
+
+        // Reduce motion locks spotlight center calmly
+        assertEquals(0.50f, reduced.spotlightCenterX, 0.001f)
+        assertEquals(0.32f, reduced.spotlightCenterY, 0.001f)
+
+        // Specular sheen responds to tilt angle and rim/crease bounds are strictly respected
+        assertTrue(leftWing.sheenAlpha > centerDark.sheenAlpha)
+        for (sample in listOf(centerDark, centerLight, leftWing, rightWing, vertTop, reduced)) {
+            assertTrue(sample.spotlightAlpha in 0f..0.30f)
+            assertTrue(sample.sheenAlpha in 0f..0.24f)
+            assertTrue(sample.rimEdgeAlpha in 0f..0.36f)
+            assertTrue(
+                "creaseShadeAlpha ${sample.creaseShadeAlpha} exceeded cap",
+                sample.creaseShadeAlpha in 0f..com.kvn92.arcds.ui.components.CardSurfaceLightingMath.MAX_CREASE_SHADE_ALPHA
+            )
+            assertTrue(sample.spotlightCenterX in 0f..1f)
+            assertTrue(sample.spotlightCenterY in 0f..1f)
+            assertTrue(sample.sheenPosition in 0f..1f)
+        }
+    }
+
+    @Test
+    fun visibleWindowIndicesCoverEveryCarouselAndCylinderSlotAcrossFractionalPositions() {
+        val positions = listOf(0f, 0.49f, 0.51f, 3.5f, 19.49f)
+        for (pos in positions) {
+            val center = kotlin.math.round(pos).toInt().coerceIn(0, 19)
+            val window = com.kvn92.arcds.ui.components.CardSurfaceLightingMath.visibleWindowIndices(
+                centerIndex = center,
+                count = 20,
+                halfWindow = ReelCarouselMath.MAX_RENDER_OFFSET,
+                infiniteLoop = true
+            )
+            val reelSlots = ReelCarouselMath.visibleSlots(pos, count = 20, infiniteLoop = true).map { it.index }
+            for (idx in reelSlots) {
+                assertTrue("pos=$pos missing reel slot $idx from $window", idx in window)
+            }
+            assertEquals(window.size, window.toSet().size)
+        }
+        for (count in 1..10) {
+            val window = com.kvn92.arcds.ui.components.CardSurfaceLightingMath.visibleWindowIndices(
+                centerIndex = 0,
+                count = count,
+                halfWindow = ReelCarouselMath.MAX_RENDER_OFFSET,
+                infiniteLoop = count > 2
+            )
+            assertEquals((0 until count).toList(), window)
+        }
+        for (pos in listOf(0f, 0.49f, 0.51f, 5.5f, 11.49f)) {
+            val center = kotlin.math.round(pos).toInt().coerceIn(0, 11)
+            val cylWindow = com.kvn92.arcds.ui.components.CardSurfaceLightingMath.visibleWindowIndices(
+                centerIndex = center,
+                count = 12,
+                halfWindow = 6,
+                infiniteLoop = false
+            )
+            val cylSlots = CylinderListMath.visibleIndices(pos, count = 12)
+            for (idx in cylSlots) {
+                assertTrue("pos=$pos missing cylinder slot $idx from $cylWindow", idx in cylWindow)
+            }
+        }
+    }
+
+    @Test
     fun legacyViewModeMappingAndUserSelectionSplitsWork() {
         assertEquals(LibraryViewMode.CAROUSEL, LibraryViewMode.fromStored("CAROUSEL"))
         assertEquals(LibraryViewMode.CAROUSEL, LibraryViewMode.fromStored("CAROUSEL_3D"))

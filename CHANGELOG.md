@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [v0.1.0-alpha.71] - 2026-12-31
+
+### Added
+- **Realistic AGSL & Gradient 3D Card Surface Lighting (Spotlight, Specular Sheen & Rim Catchlights):** Added scroll-synced radial spotlights directly across focused card faces, angle-responsive directional specular sheen ribbons, crisp matte inner bevels with exposed-edge rim highlights, and capped natural ambient crease shading (`≤ 34%`) across 3D Cover Flow console cards, 1:1 physical retail game boxes, and 3D Cylinder List rows — powered by a single-pass GPU `RuntimeShader` (AGSL on Android 13+) with zero-allocation unit-space gradient fallbacks on Android 10–12 across `OLED`, `Dark`, and `Light` themes.
+  ![Realistic 3D card spotlight, specular sheen, rim catchlights, and single-pass floor reflections](docs/changelog/feature-carousel-lighting-renderthread.webp)
+
+### Changed
+- **RenderThread-Locked Zero-Recomposition 3D Carousels & Single-Pass Floor Reflections:** Moved all per-frame 3D carousel and cylinder transforms (`rotationX`/`rotationY`, `translationX`/`translationY`, `scale`, `alpha`, `cameraDistance`, continuous `zIndex`, physical retail box spine/edge extrusion, and surface lighting) into deferred `Modifier.layout`, `Modifier.graphicsLayer`, and `drawWithCache` / `drawBehind` phases with integer-midpoint window tracking so scrolling runs with zero per-frame Compose recomposition or brush/filter allocations. Replaced duplicate horizontal reflection `AsyncImage` instances with single-render `GraphicsLayer` mirroring, eliminated per-frame text re-layout and multi-row dynamic elevation shadows in `CylinderGameList`, and size-capped/cached Coil image requests.
+
 ## [v0.1.0-alpha.70] - 2026-12-31
 
 ### Added
