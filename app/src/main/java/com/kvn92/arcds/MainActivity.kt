@@ -39,8 +39,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
-import com.kvn92.arcds.core.debug.DebugTargetScreen
-import com.kvn92.arcds.core.debug.WindowScreenshotCapturer
 import com.kvn92.arcds.core.display.DisplayRefreshRateController
 import com.kvn92.arcds.core.display.ImmersiveModeController
 import com.kvn92.arcds.core.display.LauncherOrientationPolicy
@@ -163,12 +161,6 @@ class MainActivity : ComponentActivity() {
         )
     }
 
-    private val recordAudioPermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        container.debugVoiceJournalEngine.onMicPermissionResult(granted)
-    }
-
     private val guideFilePickerLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -186,8 +178,10 @@ class MainActivity : ComponentActivity() {
         val target = pendingLocalArtTarget
         pendingLocalArtTarget = null
         if (uri != null && target != null) {
-            val stream = runCatching { contentResolver.openInputStream(uri) }.getOrNull()
-            container.libraryViewModel.importLocalArtwork(target.first, target.second, stream)
+            val resolver = applicationContext.contentResolver
+            container.libraryViewModel.importLocalArtworkFromProvider(target.first, target.second) {
+                resolver.openInputStream(uri)
+            }
         }
     }
 
@@ -199,6 +193,22 @@ class MainActivity : ComponentActivity() {
         if (uri != null && !targetGameId.isNullOrBlank()) {
             container.systemBridge.persistSafDocumentReadPermission(uri)
             container.libraryViewModel.attachVideoSnap(targetGameId, uri.toString())
+        }
+    }
+
+    private val backupExportPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            container.settingsViewModel.exportLauncherBackupToUri(uri)
+        }
+    }
+
+    private val backupRestorePickerLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            container.settingsViewModel.inspectLauncherBackupFromUri(uri)
         }
     }
 
@@ -310,6 +320,17 @@ class MainActivity : ComponentActivity() {
                     SettingsUiEffect.OpenUnknownSourcesSettings -> {
                         container.appUpdater.openUnknownAppSourcesSettings()
                     }
+                    is SettingsUiEffect.LaunchBackupExportPicker -> {
+                        runCatching { backupExportPickerLauncher.launch(effect.suggestedFileName) }
+                            .onFailure { container.sessionCoordinator.postMessage("Backup picker unavailable on this device.") }
+                    }
+                    SettingsUiEffect.LaunchBackupRestorePicker -> {
+                        runCatching {
+                            backupRestorePickerLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                        }.onFailure {
+                            container.sessionCoordinator.postMessage("Restore picker unavailable on this device.")
+                        }
+                    }
                 }
             }
         }
@@ -368,18 +389,6 @@ class MainActivity : ComponentActivity() {
                 }
         }
 
-        lifecycleScope.launch {
-            container.debugMicPermissionRequests.collect {
-                if (isActivityResumedInForeground && !isFinishing && !isDestroyed) {
-                    runCatching {
-                        recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                    }.onFailure {
-                        container.debugVoiceJournalEngine.onMicPermissionResult(false)
-                    }
-                }
-            }
-        }
-
         setContent {
             val themePrefsFlow = remember(container) {
                 container.preferencesDataSource.preferencesFlow
@@ -412,7 +421,6 @@ class MainActivity : ComponentActivity() {
                 performanceConfig = themePrefs.performanceConfig
             ) {
                 val displayState by container.dualScreenEngine.state.collectAsStateWithLifecycle()
-                val debugState by container.debugStyleInspectorController.uiState.collectAsStateWithLifecycle()
                 var statusBanner by remember { mutableStateOf<String?>(null) }
 
                 LaunchedEffect(Unit) {
@@ -475,12 +483,6 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     swapFaceButtons = themePrefs.swapFaceButtons,
-                    debugModeEnabled = debugState.isDevModeEnabled && !debugState.runtimeContext.isGameplayActive,
-                    isDebugOpen = debugState.isOpen,
-                    onToggleDebugInspector = {
-                        container.haptics.confirm()
-                        container.debugStyleInspectorController.toggleOpen()
-                    },
                     modifier = when {
                         displayState.activeMode == ActiveScreenMode.SIMULATED_DUAL_PORTRAIT ->
                             Modifier
@@ -550,9 +552,6 @@ class MainActivity : ComponentActivity() {
         container.emulatorLauncher.setForegroundActivityStarter { intent, options -> startActivity(intent, options) }
         container.appUpdater.setForegroundActivityStarter { intent, options -> startActivity(intent, options) }
         container.systemBridge.setForegroundActivityStarter { intent -> startActivity(intent) }
-        container.debugStyleInspectorController.registerScreenshotCapturer(DebugTargetScreen.PRIMARY) {
-            WindowScreenshotCapturer.captureOwnActivityWindow(this@MainActivity)
-        }
 
         val returnedAllFilesStep = pendingAllFilesSettingsStep
         if (returnedAllFilesStep != null && allFilesLaunchSawPause) {
@@ -679,7 +678,6 @@ class MainActivity : ComponentActivity() {
         container.emulatorLauncher.setForegroundActivityStarter(null)
         container.appUpdater.setForegroundActivityStarter(null)
         container.systemBridge.setForegroundActivityStarter(null)
-        container.debugStyleInspectorController.registerScreenshotCapturer(DebugTargetScreen.PRIMARY, null)
         container.onLauncherPaused()
         container.inputRouter.cancelAxisRepeat()
     }

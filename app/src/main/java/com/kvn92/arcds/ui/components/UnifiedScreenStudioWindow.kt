@@ -43,6 +43,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -51,10 +52,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.kvn92.arcds.data.model.GameItem
 import com.kvn92.arcds.data.model.LibraryDeckItem
+import com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig
 import com.kvn92.arcds.data.model.LibraryScreenScope
+import com.kvn92.arcds.ui.theme.LocalConsoleLogoVariant
 import com.kvn92.arcds.ui.theme.LocalConsoleTheme
 import com.kvn92.arcds.viewmodel.ScreenStudioRow
 import com.kvn92.arcds.viewmodel.StudioTab
@@ -156,22 +162,29 @@ fun UnifiedScreenStudioWindow(
                 modifier = Modifier.fillMaxSize()
             )
         } else if (isWideSingleScreen) {
+            val previewLogoVariant = if (studioState.scope == LibraryScreenScope.CONSOLE_SCREEN) {
+                studioState.displayedConsoleLogoVariant
+            } else {
+                LocalConsoleLogoVariant.current
+            }
             Row(modifier = Modifier.fillMaxSize()) {
-                LibraryCustomizationLivePreviewStage(
-                    scope = studioState.scope,
-                    config = studioState.displayedPreviewConfig,
-                    isSingleScreenProfile = studioState.activeProfileSingleScreen,
-                    focusedIndex = studioState.previewIndex,
-                    realConsoleDeck = realConsoleDeck,
-                    realGames = realGames,
-                    useDemoDeck = studioState.useDemoDeck,
-                    reduceMotion = reduceMotion,
-                    compareSavedBadge = studioState.isComparingSaved,
-                    onFocusedIndexChange = onSetPreviewIndex,
-                    modifier = Modifier
-                        .weight(0.50f)
-                        .fillMaxHeight()
-                )
+                CompositionLocalProvider(LocalConsoleLogoVariant provides previewLogoVariant) {
+                    LibraryCustomizationLivePreviewStage(
+                        scope = studioState.scope,
+                        config = studioState.displayedPreviewConfig,
+                        isSingleScreenProfile = studioState.activeProfileSingleScreen,
+                        focusedIndex = studioState.previewIndex,
+                        realConsoleDeck = realConsoleDeck,
+                        realGames = realGames,
+                        useDemoDeck = studioState.useDemoDeck,
+                        reduceMotion = reduceMotion,
+                        compareSavedBadge = studioState.isComparingSaved,
+                        onFocusedIndexChange = onSetPreviewIndex,
+                        modifier = Modifier
+                            .weight(0.50f)
+                            .fillMaxHeight()
+                    )
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxHeight()
@@ -207,22 +220,29 @@ fun UnifiedScreenStudioWindow(
                 )
             }
         } else {
+            val previewLogoVariant = if (studioState.scope == LibraryScreenScope.CONSOLE_SCREEN) {
+                studioState.displayedConsoleLogoVariant
+            } else {
+                LocalConsoleLogoVariant.current
+            }
             Column(modifier = Modifier.fillMaxSize()) {
-                LibraryCustomizationLivePreviewStage(
-                    scope = studioState.scope,
-                    config = studioState.displayedPreviewConfig,
-                    isSingleScreenProfile = studioState.activeProfileSingleScreen,
-                    focusedIndex = studioState.previewIndex,
-                    realConsoleDeck = realConsoleDeck,
-                    realGames = realGames,
-                    useDemoDeck = studioState.useDemoDeck,
-                    reduceMotion = reduceMotion,
-                    compareSavedBadge = studioState.isComparingSaved,
-                    onFocusedIndexChange = onSetPreviewIndex,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(0.38f)
-                )
+                CompositionLocalProvider(LocalConsoleLogoVariant provides previewLogoVariant) {
+                    LibraryCustomizationLivePreviewStage(
+                        scope = studioState.scope,
+                        config = studioState.displayedPreviewConfig,
+                        isSingleScreenProfile = studioState.activeProfileSingleScreen,
+                        focusedIndex = studioState.previewIndex,
+                        realConsoleDeck = realConsoleDeck,
+                        realGames = realGames,
+                        useDemoDeck = studioState.useDemoDeck,
+                        reduceMotion = reduceMotion,
+                        compareSavedBadge = studioState.isComparingSaved,
+                        onFocusedIndexChange = onSetPreviewIndex,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(0.38f)
+                    )
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -262,7 +282,7 @@ fun UnifiedScreenStudioWindow(
         if (studioState.showDiscardConfirm) {
             StudioConfirmDialog(
                 title = "Unsaved Changes",
-                message = "Save your ${studioState.scope.label} customization before returning to the Library Customization Hub?",
+                message = "Save your ${studioState.scope.label} customization before returning to Settings?",
                 confirmLabel = "Save & Exit",
                 secondaryLabel = "Discard",
                 cancelLabel = "Keep Editing",
@@ -347,7 +367,7 @@ private fun StudioSingleColumnEditor(
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Back to Hub",
+                    contentDescription = "Back to Settings",
                     tint = Color.White
                 )
             }
@@ -613,7 +633,8 @@ private fun StudioSingleColumnEditor(
                             val isModified = UnifiedScreenStudioReducer.isRowModified(
                                 row = row,
                                 config = studioState.activeDraftConfig,
-                                defaultConfig = studioState.defaultConfigForActiveProfile
+                                defaultConfig = studioState.defaultConfigForActiveProfile,
+                                consoleLogoVariant = studioState.draftConsoleLogoVariant
                             )
                             val valueText = UnifiedScreenStudioReducer.valueLabel(studioState, row)
                             StudioOneLineRow(
@@ -654,3 +675,87 @@ private fun StudioSingleColumnEditor(
         )
     }
 }
+
+/**
+ * Live interactive preview stage shared by [UnifiedScreenStudioWindow] (Single-Screen split)
+ * and [com.kvn92.arcds.ui.screens.CompanionBrowsingSurface] (Dual-Screen Screen 2 live stage).
+ */
+@Composable
+fun LibraryCustomizationLivePreviewStage(
+    scope: LibraryScreenScope,
+    config: LibraryScreenCustomizationConfig,
+    isSingleScreenProfile: Boolean,
+    focusedIndex: Int,
+    realConsoleDeck: List<LibraryDeckItem>,
+    realGames: List<GameItem>,
+    useDemoDeck: Boolean,
+    reduceMotion: Boolean,
+    compareSavedBadge: Boolean = false,
+    onFocusedIndexChange: (Int) -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val consoleTheme = LocalConsoleTheme.current
+    val effectiveConsoles = remember(realConsoleDeck, useDemoDeck) {
+        if (useDemoDeck || realConsoleDeck.isEmpty()) LibraryStudioDemoData.demoConsoles else realConsoleDeck
+    }
+    val orderedConsoles = remember(effectiveConsoles, config.smartFoldersPlacement, config.consoleSortOrder) {
+        InterchangeableLibraryLayoutMath.sortAndOrderConsoleDeck(effectiveConsoles, config)
+    }
+    val effectiveGames = remember(realGames, useDemoDeck) {
+        if (useDemoDeck || realGames.isEmpty()) LibraryStudioDemoData.demoGames else realGames
+    }
+
+    Box(
+        modifier = modifier
+            .background(consoleTheme.pageBackground)
+            .testTag("studio_live_preview_stage_${scope.name.lowercase()}")
+    ) {
+        if (scope == LibraryScreenScope.CONSOLE_SCREEN) {
+            val safeIdx = focusedIndex.coerceIn(0, (orderedConsoles.size - 1).coerceAtLeast(0))
+            InterchangeableConsoleStage(
+                items = orderedConsoles,
+                focusedIndex = safeIdx,
+                config = config,
+                isSingleScreenMode = isSingleScreenProfile,
+                reduceMotion = reduceMotion,
+                onDeckItemFocus = onFocusedIndexChange,
+                onDeckItemClick = onFocusedIndexChange,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            val safeIdx = focusedIndex.coerceIn(0, (effectiveGames.size - 1).coerceAtLeast(0))
+            InterchangeableGamesStage(
+                games = effectiveGames,
+                focusedIndex = safeIdx,
+                folderTitle = if (useDemoDeck || realGames.isEmpty()) "Demo Library" else "Game Library",
+                config = config,
+                isSingleScreenMode = isSingleScreenProfile,
+                reduceMotion = reduceMotion,
+                onGameFocus = onFocusedIndexChange,
+                onGameClick = onFocusedIndexChange,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        if (compareSavedBadge) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(12.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(consoleTheme.cardSurfaceStrong)
+                    .border(1.dp, consoleTheme.primaryAccent, RoundedCornerShape(8.dp))
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
+            ) {
+                Text(
+                    text = "COMPARING SAVED",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = consoleTheme.primaryAccent
+                )
+            }
+        }
+    }
+}
+

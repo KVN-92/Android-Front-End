@@ -634,9 +634,10 @@ class FullAppStressTestRunner(
                                 val settingsVm = settingsViewModelProvider()
                                 for (cat in listOf(
                                     SettingsCategory.APPEARANCE,
-                                    SettingsCategory.AUDIO_CONTROLS,
+                                    SettingsCategory.AUDIO,
+                                    SettingsCategory.CONTROLS,
                                     SettingsCategory.LIBRARY_MEDIA,
-                                    SettingsCategory.DEVELOPER
+                                    SettingsCategory.SYSTEM
                                 )) {
                                     if (SystemClock.elapsedRealtime() >= phaseDeadline - 1_000L) break
                                     withMain { settingsVm.selectCategory(cat, focusContent = false) }

@@ -86,9 +86,11 @@ import com.kvn92.arcds.ui.components.GAME_LOW_RES_WIDTH
 import com.kvn92.arcds.ui.components.GAME_THUMB_TARGET_HEIGHT
 import com.kvn92.arcds.ui.components.GAME_THUMB_TARGET_WIDTH
 import com.kvn92.arcds.ui.components.GameBoxArtCard
+import com.kvn92.arcds.core.artwork.ArtworkPrefetchCoordinator
 import com.kvn92.arcds.ui.components.InterchangeableConsoleStage
 import com.kvn92.arcds.ui.components.InterchangeableGamesStage
 import com.kvn92.arcds.ui.components.InterchangeableLibraryLayoutMath
+import com.kvn92.arcds.ui.components.LibraryFolderDepthTransition
 import com.kvn92.arcds.ui.components.StylizedPageTitle
 import com.kvn92.arcds.ui.components.VerticalConsoleCarousel
 import com.kvn92.arcds.ui.components.consoleClickable
@@ -207,39 +209,10 @@ fun RommScreen(
 
     CompositionLocalProvider(LocalPlatformStyle provides activeStyle) {
         Box(modifier = modifier.fillMaxSize()) {
-            AnimatedContent(
-                targetState = uiState.isInDetailView,
-                transitionSpec = {
-                    if (reduceMotion) {
-                        EnterTransition.None togetherWith ExitTransition.None
-                    } else if (!initialState && targetState) {
-                        (fadeIn(tween(200)) +
-                            scaleIn(tween(220, easing = FastOutSlowInEasing), initialScale = 0.94f) +
-                            slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { if (isSingleScreenMode) it / 14 else 0 })
-                            .togetherWith(
-                                fadeOut(tween(135)) +
-                                    scaleOut(tween(170), targetScale = 1.05f) +
-                                    slideOutHorizontally(tween(170)) { if (isSingleScreenMode) -it / 18 else 0 }
-                            )
-                    } else {
-                        (fadeIn(tween(180)) +
-                            scaleIn(tween(200, easing = FastOutSlowInEasing), initialScale = 1.05f) +
-                            slideInHorizontally(tween(200, easing = FastOutSlowInEasing)) { if (isSingleScreenMode) -it / 18 else 0 })
-                            .togetherWith(
-                                fadeOut(tween(130)) +
-                                    scaleOut(tween(160), targetScale = 0.94f) +
-                                    slideOutHorizontally(tween(160)) { if (isSingleScreenMode) it / 14 else 0 }
-                            )
-                    }
-                },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(
-                        start = if (uiState.isInDetailView) 10.dp else 0.dp,
-                        end = if (uiState.isInDetailView) 10.dp else 0.dp,
-                        top = if (uiState.isInDetailView) 6.dp else 0.dp,
-                        bottom = if (uiState.isInDetailView) 4.dp else 0.dp
-                    ),
+            LibraryFolderDepthTransition(
+                isInDetailView = uiState.isInDetailView,
+                reduceMotion = reduceMotion,
+                isSingleScreenMode = isSingleScreenMode,
                 label = "rommFolderDepthZoom"
             ) { inDetail ->
                 if (!inDetail) {
@@ -372,26 +345,13 @@ private fun RommLandingContent(
     // Pre-warm Page 1's 20 ultra-lightweight low-res covers after hovering 120ms on a console folder.
     LaunchedEffect(activeDeckId, uiState.previewCoverUrlsByDeckId) {
         val urls = activeDeckId?.let { uiState.previewCoverUrlsByDeckId[it] }.orEmpty()
-        if (urls.isEmpty()) return@LaunchedEffect
-        delay(120L)
-        val loader = context.imageLoader
-        val disposables = mutableListOf<Disposable>()
-        try {
-            urls.forEach { url ->
-                disposables += loader.enqueue(
-                    ImageRequest.Builder(context)
-                        .data(url)
-                        .size(GAME_LOW_RES_WIDTH, GAME_LOW_RES_HEIGHT)
-                        .precision(Precision.INEXACT)
-                        .allowRgb565(true)
-                        .crossfade(false)
-                        .build()
-                )
-            }
-            kotlinx.coroutines.awaitCancellation()
-        } finally {
-            disposables.forEach { it.dispose() }
-        }
+        ArtworkPrefetchCoordinator.prefetchThumbnails(
+            context = context,
+            urls = urls,
+            widthPx = GAME_LOW_RES_WIDTH,
+            heightPx = GAME_LOW_RES_HEIGHT,
+            settleDelayMs = 120L
+        )
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -545,27 +505,19 @@ private fun RommDetailContent(
     LaunchedEffect(displayPage, detailKey, totalGames) {
         val nextPageStart = GamesGridLayoutMath.pageStartIndex(displayPage + 1)
         if (nextPageStart >= totalGames) return@LaunchedEffect
-        delay(300L)
-        val loader = context.imageLoader
         val end = (nextPageStart + GamesGridLayoutMath.ITEMS_PER_PAGE).coerceAtMost(totalGames)
-        val disposables = mutableListOf<Disposable>()
-        try {
+        val urls = buildList {
             for (i in nextPageStart until end) {
-                val url = uiState.cloudGames[i].boxArtUrl?.takeIf { it.isNotBlank() } ?: continue
-                disposables += loader.enqueue(
-                    ImageRequest.Builder(context)
-                        .data(url)
-                        .size(GAME_LOW_RES_WIDTH, GAME_LOW_RES_HEIGHT)
-                        .precision(Precision.INEXACT)
-                        .allowRgb565(true)
-                        .crossfade(false)
-                        .build()
-                )
+                uiState.cloudGames[i].boxArtUrl?.takeIf { it.isNotBlank() }?.let(::add)
             }
-            kotlinx.coroutines.awaitCancellation()
-        } finally {
-            disposables.forEach { it.dispose() }
         }
+        ArtworkPrefetchCoordinator.prefetchThumbnails(
+            context = context,
+            urls = urls,
+            widthPx = GAME_LOW_RES_WIDTH,
+            heightPx = GAME_LOW_RES_HEIGHT,
+            settleDelayMs = 300L
+        )
     }
 
     Column(

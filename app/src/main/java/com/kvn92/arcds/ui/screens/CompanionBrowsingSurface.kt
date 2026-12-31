@@ -53,6 +53,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -95,7 +96,6 @@ import com.kvn92.arcds.ui.components.ConsoleDetailsTransitionLogic
 import com.kvn92.arcds.ui.components.ConsoleHardwareEmblem
 import com.kvn92.arcds.ui.components.ConsolePlateShapes
 import com.kvn92.arcds.ui.components.ConsolePulsingLoader
-import com.kvn92.arcds.ui.components.CarouselCustomizerPreviewStage
 import com.kvn92.arcds.ui.components.KeepListItemVisible
 import com.kvn92.arcds.ui.components.LibraryCustomizationLivePreviewStage
 import com.kvn92.arcds.ui.components.PrewarmConsoleDetailsLogos
@@ -104,6 +104,7 @@ import com.kvn92.arcds.ui.theme.CollectorDisplayFontFamily
 import com.kvn92.arcds.ui.theme.CollectorHudMonoFontFamily
 import com.kvn92.arcds.ui.theme.ConsolePlatformPalette
 import com.kvn92.arcds.ui.theme.LauncherColors
+import com.kvn92.arcds.ui.theme.LocalConsoleLogoVariant
 import com.kvn92.arcds.ui.theme.LocalConsoleTheme
 import com.kvn92.arcds.ui.theme.LocalReduceMotion
 import com.kvn92.arcds.viewmodel.AppsUiState
@@ -139,9 +140,7 @@ data class CompanionBrowsingActions(
     val onTogglePinRaAchievement: (raGameId: String, achievementId: String) -> Unit = { _, _ -> },
     val onRefreshRaChecklist: () -> Unit = {},
     val onToggleDownloadItem: (String) -> Unit = {},
-    val onCancelDownloadItem: (String) -> Unit = {},
-    val onCarouselPreviewFocusChanged: (Int, Int) -> Unit = { _, _ -> },
-    val onCarouselPreviewSpinFeedback: () -> Unit = {}
+    val onCancelDownloadItem: (String) -> Unit = {}
 )
 
 /**
@@ -219,12 +218,16 @@ fun CompanionBrowsingSurface(
             )
             LauncherHub.SETTINGS -> {
                 val studio = context.settingsState.unifiedScreenStudio
-                val hubState = context.settingsState.libraryCustomizationHub
                 val previewGames = context.libraryState.gamesInConsole.ifEmpty {
                     context.libraryState.continuePlayingGames
                 }
-                when {
-                    studio.isOpen -> {
+                if (studio.isOpen) {
+                    val previewLogoVariant = if (studio.scope == LibraryScreenScope.CONSOLE_SCREEN) {
+                        studio.displayedConsoleLogoVariant
+                    } else {
+                        LocalConsoleLogoVariant.current
+                    }
+                    CompositionLocalProvider(LocalConsoleLogoVariant provides previewLogoVariant) {
                         LibraryCustomizationLivePreviewStage(
                             scope = studio.scope,
                             config = studio.displayedPreviewConfig,
@@ -238,48 +241,12 @@ fun CompanionBrowsingSurface(
                             modifier = Modifier.fillMaxSize()
                         )
                     }
-                    hubState.isOpen -> {
-                        val scope = hubState.previewScope
-                        val cfg = if (scope == LibraryScreenScope.CONSOLE_SCREEN) {
-                            context.settingsState.preferences.resolveConsoleScreenConfig(hubState.activeProfileSingleScreen)
-                        } else {
-                            context.settingsState.preferences.resolveGamesScreenConfig(hubState.activeProfileSingleScreen)
-                        }
-                        val idx = if (scope == LibraryScreenScope.GAMES_SCREEN) {
-                            hubState.previewGameIndex
-                        } else {
-                            hubState.previewConsoleIndex
-                        }
-                        LibraryCustomizationLivePreviewStage(
-                            scope = scope,
-                            config = cfg,
-                            isSingleScreenProfile = hubState.activeProfileSingleScreen,
-                            focusedIndex = idx,
-                            realConsoleDeck = context.libraryState.deckItems,
-                            realGames = previewGames,
-                            useDemoDeck = hubState.useDemoDeck,
-                            reduceMotion = reduceMotion,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                    context.settingsState.carouselCustomizer.isOpen -> {
-                        CarouselCustomizerPreviewStage(
-                            state = context.settingsState.carouselCustomizer,
-                            libraryDeckItems = context.libraryState.deckItems,
-                            animatedBackground = context.settingsState.preferences.animatedBackground,
-                            onPreviewFocusChanged = actions.onCarouselPreviewFocusChanged,
-                            onSpinFeedback = actions.onCarouselPreviewSpinFeedback,
-                            isDedicatedSecondScreen = true,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                    else -> {
-                        CompanionSettingsExpansion(
-                            settingsState = context.settingsState,
-                            preview = context.focusedPreview,
-                            accent = accent
-                        )
-                    }
+                } else {
+                    CompanionSettingsExpansion(
+                        settingsState = context.settingsState,
+                        preview = context.focusedPreview,
+                        accent = accent
+                    )
                 }
             }
         }

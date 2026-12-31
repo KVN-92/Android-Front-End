@@ -120,9 +120,8 @@ fun DownloadsScreen(
     val theme = LocalConsoleTheme.current
     val accent = LocalPlatformStyle.current.primaryAccent
     val reduceMotion = LocalReduceMotion.current
-    val isOled = theme.pack == ConsoleThemePack.OLED_PITCH_BLACK
     val isRailExpanded = uiState.paneFocus == DownloadsPaneFocus.RAIL
-    val animDurationMs = if (reduceMotion) 0 else 200
+    val animDurationMs = theme.railDurationMs(reduceMotion)
 
     val expandedContentAlpha by animateFloatAsState(
         targetValue = if (isRailExpanded) 1f else 0f,
@@ -130,7 +129,7 @@ fun DownloadsScreen(
         label = "downloadsRailExpandedAlpha"
     )
     val rightPaneAlpha by animateFloatAsState(
-        targetValue = if (isRailExpanded) 0.52f else 1f,
+        targetValue = if (isRailExpanded) theme.inactivePaneAlpha else 1f,
         animationSpec = tween(durationMillis = animDurationMs, easing = FastOutSlowInEasing),
         label = "downloadsRightPaneAlpha"
     )
@@ -188,23 +187,7 @@ fun DownloadsScreen(
                 animationSpec = tween(durationMillis = animDurationMs, easing = FastOutSlowInEasing),
                 label = "downloadsRailEdgeFocus"
             )
-            val railSurfaceBrush = remember(theme.glassSurfaceStrong, isOled) {
-                if (isOled) {
-                    Brush.horizontalGradient(
-                        listOf(
-                            Color(0xFF000000).copy(alpha = 0.72f),
-                            Color(0xFF06090F).copy(alpha = 0.56f)
-                        )
-                    )
-                } else {
-                    Brush.horizontalGradient(
-                        listOf(
-                            theme.glassSurfaceStrong.copy(alpha = 0.62f),
-                            theme.glassSurfaceStrong.copy(alpha = 0.34f)
-                        )
-                    )
-                }
-            }
+            val railSurfaceBrush = remember(theme) { theme.railSurfaceBrush() }
 
             Row(modifier = Modifier.fillMaxSize()) {
                 // Curved Left Blade Rail matching SettingsScreen
@@ -243,7 +226,7 @@ fun DownloadsScreen(
                             val isHovered by interactionSource.collectIsHoveredAsState()
                             val selected = category == uiState.selectedCategory
                             val highlighted = selected || isHovered
-                            val popAnimMs = if (reduceMotion) 0 else 200
+                            val popAnimMs = theme.railDurationMs(reduceMotion)
                             val expandedPopProgress by animateFloatAsState(
                                 targetValue = if ((selected || isHovered) && isRailExpanded) 1f else 0f,
                                 animationSpec = tween(durationMillis = popAnimMs, easing = FastOutSlowInEasing),
@@ -295,7 +278,7 @@ fun DownloadsScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .heightIn(min = 38.dp)
+                                    .heightIn(min = 48.dp)
                                     .background(
                                         if (highlightAlpha > 0.01f) {
                                             Brush.horizontalGradient(
@@ -557,6 +540,7 @@ private fun DownloadsQueuePane(
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(0.dp),
                     contentPadding = PaddingValues(
                         top = 2.dp,
                         bottom = if (showFloatingPrompts) 52.dp else 28.dp

@@ -11,26 +11,44 @@ import com.kvn92.arcds.data.model.AnimatedBackgroundStyle
  */
 enum class OptimizationProfileMode(
     val displayName: String,
-    val description: String
+    val description: String,
+    val shortLabel: String = displayName
 ) {
     AUTO(
-        displayName = "Auto (Device Profile)",
-        description = "Automatically detects your handheld hardware and applies a tailored 60 FPS profile"
+        displayName = "Auto",
+        description = "Automatically detects your handheld hardware and applies a tailored 60 FPS profile",
+        shortLabel = "Auto"
     ),
     HIGH_END(
-        displayName = "Performance (High-End)",
-        description = "Full visual richness, 60 FPS live backgrounds, 6x parallel scraping, and full art cache"
+        displayName = "Performance",
+        description = "Full visual richness, 60 FPS live backgrounds, 6x parallel scraping, and full art cache",
+        shortLabel = "Performance"
     ),
     BALANCED(
-        displayName = "Balanced (Mid-Range)",
-        description = "Tuned 30 FPS live backdrops and balanced caches for steady 60 FPS navigation"
+        displayName = "Balanced",
+        description = "Tuned 30 FPS live backdrops and balanced caches for steady 60 FPS navigation",
+        shortLabel = "Balanced"
     ),
     LITE_HANDHELD(
-        displayName = "Lite (Budget Handheld)",
-        description = "Selectively disables only the heaviest animated shaders while keeping smooth 60 FPS UI motion"
+        displayName = "Lite Handheld",
+        description = "Selectively disables only the heaviest animated shaders while keeping smooth 60 FPS UI motion",
+        shortLabel = "Lite"
+    ),
+    BATTERY_SAVER(
+        displayName = "Battery Saver",
+        description = "Freezes animated backgrounds, pauses video autoplay and hover prefetch, narrows CoverFlow wings, and slows telemetry for maximum battery life",
+        shortLabel = "Battery Saver"
     );
 
     companion object {
+        /** Primary user-facing modes stepped in Settings -> System -> Performance Mode. */
+        val SETTINGS_MODES: List<OptimizationProfileMode> = listOf(
+            AUTO,
+            HIGH_END,
+            BALANCED,
+            BATTERY_SAVER
+        )
+
         fun fromStored(raw: String?): OptimizationProfileMode =
             entries.firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) } ?: AUTO
     }
@@ -337,8 +355,10 @@ object DeviceOptimizationResolver {
             OptimizationProfileMode.AUTO -> detectedTier
             OptimizationProfileMode.HIGH_END -> DeviceHardwareTier.HIGH_END
             OptimizationProfileMode.BALANCED -> DeviceHardwareTier.BALANCED
-            OptimizationProfileMode.LITE_HANDHELD -> DeviceHardwareTier.LITE_HANDHELD
+            OptimizationProfileMode.LITE_HANDHELD,
+            OptimizationProfileMode.BATTERY_SAVER -> DeviceHardwareTier.LITE_HANDHELD
         }
+        val effectiveBatterySaver = batterySaverMode || profileMode == OptimizationProfileMode.BATTERY_SAVER
 
         // Base budgets per hardware tier
         var heavyAssets = effectiveTier != DeviceHardwareTier.LITE_HANDHELD
@@ -415,9 +435,11 @@ object DeviceOptimizationResolver {
             }
         }
 
-        if (batterySaverMode) {
+        if (effectiveBatterySaver) {
             backdropFps = 0
+            particleScale = 0f
             videoAutoPlay = false
+            heavyAssets = false
             bloomsEnabled = false
             lowResDecode = true
         }

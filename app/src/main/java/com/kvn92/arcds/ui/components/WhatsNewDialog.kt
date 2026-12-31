@@ -112,22 +112,6 @@ private sealed interface WhatsNewListItem {
     ) : WhatsNewListItem
 }
 
-private val CHANGELOG_GROUP_ORDER = listOf(
-    ChangelogCategory.ADDED,
-    ChangelogCategory.IMPROVED,
-    ChangelogCategory.FIXED,
-    ChangelogCategory.REMOVED,
-    ChangelogCategory.OTHER
-)
-
-private fun categoryGroupLabel(category: ChangelogCategory): String = when (category) {
-    ChangelogCategory.ADDED -> "New"
-    ChangelogCategory.IMPROVED -> "Improved"
-    ChangelogCategory.FIXED -> "Fixed"
-    ChangelogCategory.REMOVED -> "Cleaned Up"
-    ChangelogCategory.OTHER -> "Highlights"
-}
-
 private fun resolveChangelogScreenshotModel(
     path: String,
     bundledFiles: Set<String>
@@ -180,9 +164,8 @@ fun WhatsNewDialog(
 
     val accent = LocalPlatformStyle.current.primaryAccent
     val theme = LocalConsoleTheme.current
-    val isOled = theme.pack == ConsoleThemePack.OLED_PITCH_BLACK
-    val pageBg = if (isOled) Color(0xFF000000) else theme.background.copy(alpha = 0.98f)
-    val cardBg = if (isOled) Color(0xFF080B10) else theme.backgroundElevated.copy(alpha = 0.92f)
+    val pageBg = theme.pageBackground
+    val cardBg = theme.cardSurface
     val listState = rememberLazyListState()
     var focusedIndex by remember { mutableIntStateOf(0) }
 
@@ -200,79 +183,46 @@ fun WhatsNewDialog(
     }
     val safeChipIndex = selectedHistoryIndex.coerceIn(0, (versionChips.size - 1).coerceAtLeast(0))
 
-    val viewScreenshots = remember(digest, activeTab, safeChipIndex) {
-        ChangelogParser.screenshotsForView(
+    val viewSnapshot = remember(digest, activeTab, safeChipIndex) {
+        ChangelogParser.resolveViewSnapshot(
             digest = digest,
             isFullTab = activeTab == WhatsNewTab.FULL,
             historyChipIndex = safeChipIndex
         )
     }
+    val viewScreenshots = viewSnapshot.screenshots
+    val displayedVersionTag = viewSnapshot.displayedVersionTag
+    val addedCount = viewSnapshot.addedCount
+    val improvedCount = viewSnapshot.improvedCount
+    val fixedCount = viewSnapshot.fixedCount
+    val removedCount = viewSnapshot.removedCount
+    val remainingHiddenCount = viewSnapshot.remainingHiddenCount
 
-    val displayedEntries = remember(digest, safeChipIndex, hasAllNewRollupChip) {
-        if (safeChipIndex == 0 && hasAllNewRollupChip) {
-            digest.allEntries
-        } else {
-            val sectionIdx = (if (hasAllNewRollupChip) safeChipIndex - 1 else safeChipIndex)
-                .coerceIn(0, (digest.historySections.size - 1).coerceAtLeast(0))
-            digest.historySections.getOrNull(sectionIdx)?.let { ChangelogParser.parseEntries(it) }
-                ?: digest.allEntries
-        }
-    }
-
-    val displayedHighlights = remember(digest, displayedEntries, safeChipIndex, hasAllNewRollupChip) {
-        if (safeChipIndex == 0 && (hasAllNewRollupChip || activeTab == WhatsNewTab.SUMMARY)) {
-            digest.highlights
-        } else {
-            ChangelogParser.pickBalancedHighlights(displayedEntries, 6)
-        }
-    }
-
-    val displayedVersionTag = remember(digest, safeChipIndex, hasAllNewRollupChip) {
-        if (safeChipIndex == 0 && hasAllNewRollupChip) {
-            digest.currentVersionTag
-        } else {
-            val sectionIdx = (if (hasAllNewRollupChip) safeChipIndex - 1 else safeChipIndex)
-                .coerceIn(0, (digest.historySections.size - 1).coerceAtLeast(0))
-            digest.historySections.getOrNull(sectionIdx)?.versionTag ?: digest.currentVersionTag
-        }
-    }
-
-    val addedCount = remember(displayedEntries) { displayedEntries.count { it.category == ChangelogCategory.ADDED } }
-    val improvedCount = remember(displayedEntries) { displayedEntries.count { it.category == ChangelogCategory.IMPROVED } }
-    val fixedCount = remember(displayedEntries) { displayedEntries.count { it.category == ChangelogCategory.FIXED } }
-    val removedCount = remember(displayedEntries) { displayedEntries.count { it.category == ChangelogCategory.REMOVED } }
-    val remainingHiddenCount = (displayedEntries.size - displayedHighlights.size).coerceAtLeast(0)
-
-    // Group visible entries cleanly by category (New -> Improved -> Fixed -> Cleaned Up -> Highlights)
-    val groupedListItems = remember(activeTab, displayedVersionTag, displayedHighlights, displayedEntries, remainingHiddenCount) {
-        val source = if (activeTab == WhatsNewTab.SUMMARY) displayedHighlights else displayedEntries
+    val groupedListItems = remember(activeTab, viewSnapshot) {
         val isFullMode = activeTab == WhatsNewTab.FULL
-        val byCategory = source.groupBy { it.category }
         val result = mutableListOf<WhatsNewListItem>()
         var nextFocusIdx = 0
-        for (category in CHANGELOG_GROUP_ORDER) {
-            val groupEntries = byCategory[category].orEmpty()
-            if (groupEntries.isEmpty()) continue
+        for (group in viewSnapshot.groupedEntries) {
             result += WhatsNewListItem.SectionHeader(
-                category = category,
-                label = categoryGroupLabel(category),
-                count = groupEntries.size,
-                stableKey = "hdr_${activeTab.name}_${displayedVersionTag}_${category.name}"
+                category = group.category,
+                label = group.label,
+                count = group.entries.size,
+                stableKey = "hdr_${activeTab.name}_${viewSnapshot.displayedVersionTag}_${group.category.name}"
             )
-            groupEntries.forEachIndexed { localIdx, entry ->
+            group.entries.forEachIndexed { localIdx, entry ->
                 val fIdx = nextFocusIdx++
                 result += WhatsNewListItem.EntryRow(
                     focusIndex = fIdx,
                     entry = entry,
                     isFullMode = isFullMode,
-                    stableKey = "row_${activeTab.name}_${displayedVersionTag}_${category.name}_${localIdx}_${entry.headline}"
+                    stableKey = "row_${activeTab.name}_${viewSnapshot.displayedVersionTag}_${group.category.name}_${localIdx}_${entry.headline}"
                 )
             }
         }
-        if (activeTab == WhatsNewTab.SUMMARY && remainingHiddenCount > 0) {
+        if (activeTab == WhatsNewTab.SUMMARY && viewSnapshot.remainingHiddenCount > 0) {
             result += WhatsNewListItem.ExpandFullRow(
                 focusIndex = nextFocusIdx,
-                remainingCount = remainingHiddenCount
+                remainingCount = viewSnapshot.remainingHiddenCount
             )
         }
         result
@@ -369,7 +319,7 @@ fun WhatsNewDialog(
             .background(pageBg)
             .testTag("whats_new_fullscreen_page")
     ) {
-        if (!isOled) {
+        if (!theme.isOled) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()

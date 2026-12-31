@@ -426,11 +426,11 @@ private fun RetroAchievementsTrophyRoomPage(
                             TrophyRoomTab.CLOSEST_TO_MASTERY -> LauncherColors.AccentAmber
                             else -> accent
                         }
-                        val activeText = if (tabColor.luminance() > 0.45f) Color(0xFF0A0D12) else Color.White
+                        val activeText = theme.onAccentColor(tabColor)
                         Row(
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
-                                .heightIn(min = 36.dp)
+                                .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(9.dp))
                                 .background(if (active) tabColor else theme.glassSurface)
                                 .border(

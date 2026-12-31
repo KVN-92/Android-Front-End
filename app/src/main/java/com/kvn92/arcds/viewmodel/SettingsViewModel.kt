@@ -1,5 +1,6 @@
 package com.kvn92.arcds.viewmodel
 
+import android.net.Uri
 import android.os.Build
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -26,10 +27,6 @@ import com.kvn92.arcds.core.system.DeveloperLogRecorder
 import com.kvn92.arcds.core.system.DeviceHardwareCapabilities
 import com.kvn92.arcds.core.system.DeviceOptimizationResolver
 import com.kvn92.arcds.core.system.EffectiveOptimizationConfig
-import com.kvn92.arcds.core.system.OptimizationProfileMode
-import com.kvn92.arcds.core.system.PerformanceTelemetryRecorder
-import com.kvn92.arcds.core.system.RefreshRateLockMode
-import com.kvn92.arcds.core.system.WallpaperPerformanceMode
 import com.kvn92.arcds.core.system.EmulatorCyclingPolicy
 import com.kvn92.arcds.core.system.EmulatorLaunchMeta
 import com.kvn92.arcds.core.system.EmulatorLauncher
@@ -41,6 +38,10 @@ import com.kvn92.arcds.core.system.LayoutDefaultsLogFormatter
 import com.kvn92.arcds.core.system.ObtainiumPackEntry
 import com.kvn92.arcds.core.system.ObtainiumPackParser
 import com.kvn92.arcds.core.system.ObtainiumPackSyncService
+import com.kvn92.arcds.core.system.OptimizationProfileMode
+import com.kvn92.arcds.core.system.PerformanceTelemetryRecorder
+import com.kvn92.arcds.core.system.RefreshRateLockMode
+import com.kvn92.arcds.core.system.ReleaseSummaryDigest
 import com.kvn92.arcds.core.system.SafRomScanner
 import com.kvn92.arcds.core.system.SaveSnapshotManager
 import com.kvn92.arcds.core.system.StorageUriUtils
@@ -61,35 +62,30 @@ import com.kvn92.arcds.data.model.AppLaunchScreen
 import com.kvn92.arcds.data.model.AppStorageState
 import com.kvn92.arcds.data.model.BulkScrapeQueueState
 import com.kvn92.arcds.data.model.ButtonGlyphStyle
-import com.kvn92.arcds.data.model.CarouselControlId
-import com.kvn92.arcds.data.model.CarouselCustomizationConfig
-import com.kvn92.arcds.data.model.CarouselProfileTarget
-import com.kvn92.arcds.data.model.CarouselStarterPreset
 import com.kvn92.arcds.data.model.CompanionGameDimMode
 import com.kvn92.arcds.data.model.ConsoleLogoVariant
 import com.kvn92.arcds.data.model.ConsoleThemePack
+import com.kvn92.arcds.data.model.ControllerLayoutPreset
 import com.kvn92.arcds.data.model.DeveloperLogEntry
 import com.kvn92.arcds.data.model.DeveloperLogFormatter
 import com.kvn92.arcds.data.model.EmulatorProfile
-import com.kvn92.arcds.data.model.PerformanceHealthStatus
-import com.kvn92.arcds.data.model.PerformanceTelemetrySnapshot
 import com.kvn92.arcds.data.model.FloatingPromptMode
-import com.kvn92.arcds.data.model.FocusedItemPreview
 import com.kvn92.arcds.data.model.LauncherHub
-import com.kvn92.arcds.data.model.LayoutDensityPreset
+import com.kvn92.arcds.data.model.LauncherPermissionId
 import com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig
 import com.kvn92.arcds.data.model.LibraryScreenScope
 import com.kvn92.arcds.data.model.LibraryScreenStarterPreset
+import com.kvn92.arcds.data.model.PerformanceTelemetrySnapshot
 import com.kvn92.arcds.data.model.PermissionsReadinessResolver
 import com.kvn92.arcds.data.model.PermissionsReadinessSnapshot
 import com.kvn92.arcds.data.model.PreferredAppScreen
 import com.kvn92.arcds.data.model.RomDownloadTarget
+import com.kvn92.arcds.data.model.RommAuthMode
 import com.kvn92.arcds.data.model.ScrapeQueueMode
 import com.kvn92.arcds.data.model.ScreenModePreference
 import com.kvn92.arcds.data.model.SettingsPaneFocus
 import com.kvn92.arcds.data.model.ShortcutSlotAction
 import com.kvn92.arcds.data.model.UiSoundPack
-import com.kvn92.arcds.data.model.UnifiedLibraryLookBundle
 import com.kvn92.arcds.data.remote.impl.BuiltInConsoleCatalog
 import com.kvn92.arcds.data.remote.impl.GitHubAppUpdater
 import com.kvn92.arcds.data.remote.impl.HttpRetroAchievementsClient
@@ -107,322 +103,23 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.UUID
 import kotlin.math.roundToInt
-
-enum class SettingsRow(val title: String) {
-    SCREEN_MODE("Display Mode"),
-    REFRESH_RATE_LOCK("Dual-Screen Refresh Rate"),
-    APP_LAUNCH_SCREEN("Default Android App Screen"),
-    EMULATOR_LAUNCH_SCREEN("Default Game / Emulator Screen"),
-    SCREEN_LAUNCH_ROUTING("Screen Launch Routing"),
-    COMPANION_GAME_DIM("Bottom Screen During Games"),
-    ROM_FOLDER("ROM Folder"),
-    SECONDARY_ROM_FOLDER("SD Card ROM Folder"),
-    ROM_DOWNLOAD_TARGET("New Downloads Folder"),
-    SCAN_ROMS("Scan ROM Folder"),
-    ARTWORK_FOLDER("Game Art & Media Folder (ES-DE)"),
-    EMULATOR_PROFILES("Emulator Profiles"),
-    ROMM_SERVER("RomM Server & Login"),
-    RETRO_ACHIEVEMENTS("RetroAchievements Account"),
-    SCRAPE_ARTWORK("Artwork Scrape Queue"),
-    STEAMGRIDDB_KEY("SteamGridDB API Key"),
-    CLEAR_ARTWORK_CACHE("Clear Offline Artwork Cache"),
-    THEME_PACK("Console Theme Pack"),
-    ANIMATED_BACKGROUND("Animated Background"),
-    WALLPAPER_PERFORMANCE("Video & Wallpaper Performance"),
-    CONSOLE_LOGO_VARIANT("Console Logo Style"),
-    LIBRARY_CUSTOMIZATION("Library Customization"),
-    REDUCE_MOTION("Reduce Motion"),
-    BATTERY_SAVER_MODE("Battery Saver Mode"),
-    FLOATING_PROMPTS("Floating Button Prompts"),
-    UI_SOUND_PACK("UI Sound Pack"),
-    UI_SFX_VOLUME("UI SFX Volume"),
-    AMBIENT_BGM("Ambient Background Music"),
-    AMBIENT_BGM_VOLUME("Ambient BGM Volume"),
-    OPTIMIZATION_PROFILE("Device Optimization Profile"),
-    PERMISSIONS_CHECKLIST("Permissions & Readiness"),
-    SHIZUKU_CONTROL("Shizuku (Optional)"),
-    SEAMLESS_EMULATOR_SWITCH("Seamless Auto-Close on Switch"),
-    CHECK_UPDATES("Check for App Updates"),
-    WHATS_NEW("What's New (Changelog)"),
-    ARTWORK_CREDITS("Artwork & Open-Source Credits"),
-    INPUT_MODE("Input Mode"),
-    BUTTON_GLYPH_STYLE("Button Glyph Style"),
-    SWAP_FACE_BUTTONS("Swap A/B & X/Y Buttons"),
-    HAPTICS_INTENSITY("Vibration Strength"),
-    SHORTCUT_L3("L3 Stick Click Shortcut"),
-    SHORTCUT_R3("R3 Stick Click Shortcut"),
-    CONTROLLER_SHORTCUTS_GUIDE("Controller Shortcuts Guide"),
-    DEVELOPER_VIEW_LOGS("Developer Logs & Performance"),
-    DEV_SPIKE_PROFILER("Spike & Leak Profiler"),
-    DEV_TRACE_INPUT("Gamepad & Focus Trace"),
-    DEV_TRACE_LAUNCH("Launch Intent Inspector"),
-    DEV_TRACE_NETWORK_MEDIA("RomM, Scraper & Artwork Timing"),
-    DEV_TRACE_DUAL_SCREEN("Dual-Screen & Companion Logger"),
-    DEV_TRACE_VIDEO("Video Preview Playback Tracer"),
-    DEV_OVERLAY_HUD("Live Telemetry HUD Pill"),
-    DEV_OVERLAY_INPUT_FOCUS("Input & Focus Overlay"),
-    DEV_OVERLAY_ARTWORK_INFO("Artwork Cache & Size Tags"),
-    DEV_OVERLAY_DISPLAY_FOCUS("Dual-Screen Display & Focus Pill"),
-    DEV_EXPORT_FULL_BUNDLE("Export Full Diagnostic Bundle"),
-    DEV_FULL_APP_STRESS_TEST("2-Minute Full-App Stress Test"),
-    DEV_FORCE_GC_LEAK_CHECK("Force Memory Cleanup & Leak Check"),
-    DEV_SIMULATE_LOW_MEMORY("Test Low-Memory Recovery"),
-    DEV_CLEAR_COIL_RAM_CACHE("Clear In-Memory Artwork & Log Stats")
-}
-
-enum class SettingsSubSectionId {
-    APPEARANCE,
-    DISPLAY,
-    AUDIO,
-    CONTROLS,
-    ROM_FOLDERS_SCANNING,
-    ARTWORK_CACHE,
-    EMULATORS,
-    SERVICES,
-    SYSTEM,
-    DEVELOPER,
-    DEVELOPER_TRACERS,
-    DEVELOPER_OVERLAYS,
-    DEVELOPER_MAINTENANCE
-}
 
 enum class EmulatorFilterTab(val label: String) {
     ALL("All"),
     INSTALLED("Installed"),
     MISSING("Missing"),
     CUSTOM("Custom")
-}
-
-data class SettingsSubSection(
-    val id: SettingsSubSectionId,
-    val title: String,
-    val rows: List<SettingsRow>
-)
-
-enum class SettingsCategory(
-    val label: String,
-    val sections: List<SettingsSubSection>
-) {
-    APPEARANCE(
-        label = "Appearance",
-        sections = listOf(
-            SettingsSubSection(
-                id = SettingsSubSectionId.APPEARANCE,
-                title = "Appearance",
-                rows = listOf(
-                    SettingsRow.THEME_PACK,
-                    SettingsRow.ANIMATED_BACKGROUND,
-                    SettingsRow.WALLPAPER_PERFORMANCE,
-                    SettingsRow.CONSOLE_LOGO_VARIANT,
-                    SettingsRow.LIBRARY_CUSTOMIZATION,
-                    SettingsRow.REDUCE_MOTION,
-                    SettingsRow.BATTERY_SAVER_MODE
-                )
-            ),
-            SettingsSubSection(
-                id = SettingsSubSectionId.DISPLAY,
-                title = "Display",
-                rows = listOf(
-                    SettingsRow.SCREEN_MODE,
-                    SettingsRow.REFRESH_RATE_LOCK,
-                    SettingsRow.APP_LAUNCH_SCREEN,
-                    SettingsRow.EMULATOR_LAUNCH_SCREEN,
-                    SettingsRow.SCREEN_LAUNCH_ROUTING,
-                    SettingsRow.COMPANION_GAME_DIM
-                )
-            )
-        )
-    ),
-    AUDIO_CONTROLS(
-        label = "Audio & Controls",
-        sections = listOf(
-            SettingsSubSection(
-                id = SettingsSubSectionId.AUDIO,
-                title = "Audio",
-                rows = listOf(
-                    SettingsRow.UI_SOUND_PACK,
-                    SettingsRow.UI_SFX_VOLUME,
-                    SettingsRow.AMBIENT_BGM,
-                    SettingsRow.AMBIENT_BGM_VOLUME
-                )
-            ),
-            SettingsSubSection(
-                id = SettingsSubSectionId.CONTROLS,
-                title = "Controls",
-                rows = listOf(
-                    SettingsRow.INPUT_MODE,
-                    SettingsRow.BUTTON_GLYPH_STYLE,
-                    SettingsRow.SWAP_FACE_BUTTONS,
-                    SettingsRow.FLOATING_PROMPTS,
-                    SettingsRow.HAPTICS_INTENSITY,
-                    SettingsRow.SHORTCUT_L3,
-                    SettingsRow.SHORTCUT_R3,
-                    SettingsRow.CONTROLLER_SHORTCUTS_GUIDE
-                )
-            )
-        )
-    ),
-    LIBRARY_MEDIA(
-        label = "Library & Media",
-        sections = listOf(
-            SettingsSubSection(
-                id = SettingsSubSectionId.ROM_FOLDERS_SCANNING,
-                title = "ROM Folders & Scanning",
-                rows = listOf(
-                    SettingsRow.ROM_FOLDER,
-                    SettingsRow.SECONDARY_ROM_FOLDER,
-                    SettingsRow.ROM_DOWNLOAD_TARGET,
-                    SettingsRow.SCAN_ROMS
-                )
-            ),
-            SettingsSubSection(
-                id = SettingsSubSectionId.ARTWORK_CACHE,
-                title = "Artwork & Cache",
-                rows = listOf(
-                    SettingsRow.ARTWORK_FOLDER,
-                    SettingsRow.SCRAPE_ARTWORK,
-                    SettingsRow.CLEAR_ARTWORK_CACHE
-                )
-            )
-        )
-    ),
-    EMULATORS(
-        label = "Emulators",
-        sections = listOf(
-            SettingsSubSection(
-                id = SettingsSubSectionId.EMULATORS,
-                title = "Emulators",
-                rows = listOf(
-                    SettingsRow.EMULATOR_PROFILES
-                )
-            )
-        )
-    ),
-    SERVICES(
-        label = "Services",
-        sections = listOf(
-            SettingsSubSection(
-                id = SettingsSubSectionId.SERVICES,
-                title = "Services",
-                rows = listOf(
-                    SettingsRow.ROMM_SERVER,
-                    SettingsRow.RETRO_ACHIEVEMENTS,
-                    SettingsRow.STEAMGRIDDB_KEY
-                )
-            )
-        )
-    ),
-    SYSTEM(
-        label = "System",
-        sections = listOf(
-            SettingsSubSection(
-                id = SettingsSubSectionId.SYSTEM,
-                title = "System",
-                rows = listOf(
-                    SettingsRow.OPTIMIZATION_PROFILE,
-                    SettingsRow.PERMISSIONS_CHECKLIST,
-                    SettingsRow.SHIZUKU_CONTROL,
-                    SettingsRow.SEAMLESS_EMULATOR_SWITCH,
-                    SettingsRow.CHECK_UPDATES,
-                    SettingsRow.WHATS_NEW,
-                    SettingsRow.ARTWORK_CREDITS
-                )
-            )
-        )
-    ),
-    DEVELOPER(
-        label = "Developer",
-        sections = listOf(
-            SettingsSubSection(
-                id = SettingsSubSectionId.DEVELOPER,
-                title = "Diagnostics & Profiling",
-                rows = listOf(
-                    SettingsRow.DEVELOPER_VIEW_LOGS,
-                    SettingsRow.DEV_SPIKE_PROFILER
-                )
-            ),
-            SettingsSubSection(
-                id = SettingsSubSectionId.DEVELOPER_TRACERS,
-                title = "Subsystem Tracers",
-                rows = listOf(
-                    SettingsRow.DEV_TRACE_INPUT,
-                    SettingsRow.DEV_TRACE_LAUNCH,
-                    SettingsRow.DEV_TRACE_NETWORK_MEDIA,
-                    SettingsRow.DEV_TRACE_DUAL_SCREEN,
-                    SettingsRow.DEV_TRACE_VIDEO
-                )
-            ),
-            SettingsSubSection(
-                id = SettingsSubSectionId.DEVELOPER_OVERLAYS,
-                title = "On-Screen Debug Overlays",
-                rows = listOf(
-                    SettingsRow.DEV_OVERLAY_HUD,
-                    SettingsRow.DEV_OVERLAY_INPUT_FOCUS,
-                    SettingsRow.DEV_OVERLAY_ARTWORK_INFO,
-                    SettingsRow.DEV_OVERLAY_DISPLAY_FOCUS
-                )
-            ),
-            SettingsSubSection(
-                id = SettingsSubSectionId.DEVELOPER_MAINTENANCE,
-                title = "Maintenance & Stress Tests",
-                rows = listOf(
-                    SettingsRow.DEV_FULL_APP_STRESS_TEST,
-                    SettingsRow.DEV_EXPORT_FULL_BUNDLE,
-                    SettingsRow.DEV_FORCE_GC_LEAK_CHECK,
-                    SettingsRow.DEV_SIMULATE_LOW_MEMORY,
-                    SettingsRow.DEV_CLEAR_COIL_RAM_CACHE
-                )
-            )
-        )
-    );
-
-    val rows: List<SettingsRow>
-        get() = sections.flatMap { it.rows }
-
-    fun visibleSections(
-        hasRemovableSdCard: Boolean,
-        hasDualScreen: Boolean = true
-    ): List<SettingsSubSection> =
-        sections.mapNotNull { section ->
-            val filtered = section.rows.filterNot { row ->
-                (!hasRemovableSdCard && row in SD_CARD_ONLY_ROWS) ||
-                    (!hasDualScreen && row in DUAL_SCREEN_ONLY_ROWS)
-            }
-            if (filtered.isEmpty()) null else section.copy(rows = filtered)
-        }
-
-    fun visibleRows(
-        hasRemovableSdCard: Boolean,
-        hasDualScreen: Boolean = true
-    ): List<SettingsRow> =
-        visibleSections(hasRemovableSdCard, hasDualScreen).flatMap { it.rows }
-
-    companion object {
-        val SD_CARD_ONLY_ROWS: Set<SettingsRow> = setOf(
-            SettingsRow.SECONDARY_ROM_FOLDER,
-            SettingsRow.ROM_DOWNLOAD_TARGET
-        )
-
-        val DUAL_SCREEN_ONLY_ROWS: Set<SettingsRow> = setOf(
-            SettingsRow.APP_LAUNCH_SCREEN,
-            SettingsRow.EMULATOR_LAUNCH_SCREEN,
-            SettingsRow.SCREEN_LAUNCH_ROUTING,
-            SettingsRow.COMPANION_GAME_DIM
-        )
-
-        fun categoryForRow(row: SettingsRow): SettingsCategory =
-            entries.first { row in it.rows }
-
-        fun subSectionForRow(row: SettingsRow): SettingsSubSection =
-            categoryForRow(row).sections.first { row in it.rows }
-    }
 }
 
 data class EmulatorOptionUi(
@@ -462,7 +159,7 @@ data class ConsoleEmulatorAssignment(
 
 enum class ShizukuGuideChapter(val label: String, val subtitle: String) {
     WITH_VS_WITHOUT("With vs. Without", "Differences & Save Safety"),
-    STATUS_CONTROLS("Status & Controls", "Live status & 8 toggles"),
+    STATUS_CONTROLS("Status & Controls", "Live status & power toggles"),
     SETUP_TUTORIAL("Setup Guide", "5-step offline tutorial"),
     EXCLUDED_EMULATORS("Excluded Emulators", "Auto-close exclusions"),
     TROUBLESHOOTING("Reboots & FAQ", "Wireless ADB & tips")
@@ -481,6 +178,8 @@ sealed interface SettingsUiEffect {
     data class LaunchSafFolderPicker(val initialUri: String? = null) : SettingsUiEffect
     data class LaunchSecondaryRomFolderPicker(val initialUri: String? = null) : SettingsUiEffect
     data object LaunchArtworkFolderPicker : SettingsUiEffect
+    data class LaunchBackupExportPicker(val suggestedFileName: String) : SettingsUiEffect
+    data object LaunchBackupRestorePicker : SettingsUiEffect
     data object OpenUnknownSourcesSettings : SettingsUiEffect
 }
 
@@ -547,9 +246,20 @@ data class SettingsUiState(
     val shizukuExcludedEmulators: List<ShizukuExcludedEmulatorUi> = emptyList(),
     val shizukuTestResultMessage: String = "",
     val isTestingShizuku: Boolean = false,
-    val carouselCustomizer: CarouselCustomizerUiState = CarouselCustomizerUiState(),
-    val libraryCustomizationHub: LibraryCustomizationHubUiState = LibraryCustomizationHubUiState(),
     val unifiedScreenStudio: UnifiedScreenStudioUiState = UnifiedScreenStudioUiState(),
+    val isSettingsSearchOpen: Boolean = false,
+    val settingsSearchQuery: String = "",
+    val settingsSearchFocusedIndex: Int = 0,
+    val settingsSearchKeyboardPulse: Long = 0L,
+    val pendingBackupRestore: BackupRestorePreview? = null,
+    val pendingBackupRestoreFocusedIndex: Int = 1,
+    val isBackupBusy: Boolean = false,
+    val showAboutArcDsModal: Boolean = false,
+    val aboutArcDsSection: AboutArcDsSection = AboutArcDsSection.WHATS_NEW,
+    val aboutChangelogDigest: ReleaseSummaryDigest? = null,
+    val activeDeveloperSheet: DeveloperGroupSheet? = null,
+    val developerSheetFocusedIndex: Int = 0,
+    val developerUnlockTapCount: Int = 0,
     val deviceCapabilities: DeviceHardwareCapabilities = DeviceHardwareCapabilities(
         manufacturer = Build.MANUFACTURER.orEmpty(),
         model = Build.MODEL.orEmpty(),
@@ -567,14 +277,35 @@ data class SettingsUiState(
             caps = deviceCapabilities,
             profileMode = preferences.optimizationProfileMode,
             wallpaperMode = preferences.wallpaperPerformanceMode,
-            batterySaverMode = preferences.batterySaverMode
+            batterySaverMode = preferences.effectiveBatterySaverMode
         )
 
     val hasDualScreen: Boolean
         get() = displayState.activeMode != ActiveScreenMode.SINGLE_LANDSCAPE
 
+    val visibleCategories: List<SettingsCategory>
+        get() = SettingsCategory.visibleCategories(preferences)
+
+    val visibleSections: List<SettingsSubSection>
+        get() = selectedCategory.visibleSections(this)
+
+    val visibleRowsInSelectedCategory: List<SettingsRow>
+        get() = visibleSections.flatMap { it.rows }
+
     val focusedRow: SettingsRow
         get() = SettingsRow.entries.getOrElse(focusedIndex) { SettingsRow.THEME_PACK }
+
+    val rowPresentations: Map<SettingsRow, SettingsRowPresentation>
+        get() = SettingsPresentationBuilder.buildAll(this)
+
+    val focusedRowPresentation: SettingsRowPresentation
+        get() = rowPresentations[focusedRow] ?: SettingsPresentationBuilder.buildRow(focusedRow, this)
+
+    val settingsSearchResults: List<SettingsSearchResult>
+        get() = if (isSettingsSearchOpen) SettingsSearchEngine.search(settingsSearchQuery, this) else emptyList()
+
+    val developerSheetItems: List<DeveloperSheetItemPresentation>
+        get() = activeDeveloperSheet?.let { SettingsPresentationBuilder.buildDeveloperSheetItems(it, this) }.orEmpty()
 
     val hasFocusedCustomFolderOverride: Boolean
         get() = when (focusedRow) {
@@ -593,11 +324,12 @@ data class SettingsUiState(
         }
 
     val hasOpenModal: Boolean
-        get() = showEmulatorDialog || showCustomEmulatorDialog || appPickerConsoleId != null ||
-            showSteamGridKeyDialog || showRommDialog || showRaDialog || showScraperQueueModal ||
-            showCreditsModal || showControllerShortcutsGuide || showDeveloperLogsModal ||
-            showScreenRoutingModal || showShizukuGuide || pendingFolderResetRow != null ||
-            carouselCustomizer.isOpen || libraryCustomizationHub.isOpen || unifiedScreenStudio.isOpen
+        get() = isSettingsSearchOpen || pendingBackupRestore != null || showAboutArcDsModal ||
+            activeDeveloperSheet != null || showEmulatorDialog || showCustomEmulatorDialog ||
+            appPickerConsoleId != null || showSteamGridKeyDialog || showRommDialog || showRaDialog ||
+            showScraperQueueModal || showCreditsModal || showControllerShortcutsGuide ||
+            showDeveloperLogsModal || showScreenRoutingModal || showShizukuGuide ||
+            pendingFolderResetRow != null || unifiedScreenStudio.isOpen
 
     val hasAppUpdateAvailable: Boolean
         get() = updateState is UpdateFlowState.UpdateAvailable ||
@@ -668,8 +400,6 @@ class SettingsViewModel(
     private val _subPageCommands = MutableSharedFlow<ControllerCommand>(extraBufferCapacity = 16)
     val subPageCommands: SharedFlow<ControllerCommand> = _subPageCommands.asSharedFlow()
 
-    private var carouselDemoSpinJob: Job? = null
-
     init {
         coordinator.registerHandler(LauncherHub.SETTINGS, this)
 
@@ -718,19 +448,14 @@ class SettingsViewModel(
         viewModelScope.launch {
             appStorageManager.storageState.collect { storage ->
                 _uiState.update { current ->
-                    val visibleRows = current.selectedCategory.visibleRows(
-                        hasRemovableSdCard = storage.hasRemovableSdCard,
-                        hasDualScreen = current.hasDualScreen
-                    )
-                    val safeFocusedIndex = if (current.focusedRow in visibleRows || visibleRows.isEmpty()) {
-                        current.focusedIndex
+                    val nextWithStorage = current.copy(storageState = storage)
+                    val visibleRows = nextWithStorage.selectedCategory.visibleRows(nextWithStorage)
+                    val safeFocusedIndex = if (nextWithStorage.focusedRow in visibleRows || visibleRows.isEmpty()) {
+                        nextWithStorage.focusedIndex
                     } else {
                         visibleRows.first().ordinal
                     }
-                    current.copy(
-                        storageState = storage,
-                        focusedIndex = safeFocusedIndex
-                    )
+                    nextWithStorage.copy(focusedIndex = safeFocusedIndex)
                 }
                 if (coordinator.activeHub.value == LauncherHub.SETTINGS) {
                     publishCurrentFocus()
@@ -833,24 +558,29 @@ class SettingsViewModel(
                         isDualScreen = hasDualScreen
                     )
                     coordinator.updateVisiblePermissions(readiness.items.map { it.id })
-                    val visibleRows = current.selectedCategory.visibleRows(
-                        hasRemovableSdCard = current.storageState.hasRemovableSdCard,
-                        hasDualScreen = hasDualScreen
-                    )
-                    val safeFocusedIndex = if (current.focusedRow in visibleRows || visibleRows.isEmpty()) {
-                        current.focusedIndex
+
+                    val visibleCats = SettingsCategory.visibleCategories(data.prefs)
+                    val safeCategory = if (current.selectedCategory in visibleCats) {
+                        current.selectedCategory
                     } else {
-                        visibleRows.first().ordinal
+                        SettingsCategory.SYSTEM
                     }
-                    current.copy(
+                    val draftNext = current.copy(
                         preferences = data.prefs,
                         displayState = data.display,
                         systemStatus = data.status,
                         permissionsReadiness = readiness,
-                        focusedIndex = safeFocusedIndex,
+                        selectedCategory = safeCategory,
                         pass2ServicesConnected = remoteServices.connectedCount,
                         updateState = data.updateState
                     )
+                    val visibleRows = safeCategory.visibleRows(draftNext)
+                    val safeFocusedIndex = if (draftNext.focusedRow in visibleRows || visibleRows.isEmpty()) {
+                        draftNext.focusedIndex
+                    } else {
+                        visibleRows.first().ordinal
+                    }
+                    draftNext.copy(focusedIndex = safeFocusedIndex)
                 }
                 if (coordinator.activeHub.value == LauncherHub.SETTINGS) {
                     publishCurrentFocus()
@@ -910,6 +640,154 @@ class SettingsViewModel(
         }
     }
 
+    /**
+     * Single sealed event entry point for SettingsScreen and all Settings sub-pages.
+     */
+    fun onEvent(event: SettingsUiEvent) {
+        when (event) {
+            is SettingsUiEvent.SelectCategory -> selectCategory(event.category, event.focusContent)
+            is SettingsUiEvent.FocusRow -> focusRow(event.row)
+            is SettingsUiEvent.ActivateRow -> activateRow(event.row)
+            is SettingsUiEvent.StepRow -> stepRow(event.row, event.forward)
+            SettingsUiEvent.TapVersionCard -> tapVersionCardForDeveloperUnlock()
+
+            SettingsUiEvent.OpenSearch -> openSettingsSearch()
+            SettingsUiEvent.DismissSearch -> dismissSettingsSearch()
+            is SettingsUiEvent.UpdateSearchQuery -> updateSettingsSearchQuery(event.query)
+            is SettingsUiEvent.FocusSearchResult -> focusSettingsSearchResult(event.index)
+            is SettingsUiEvent.SelectSearchResult -> selectSettingsSearchResult(event.row)
+
+            is SettingsUiEvent.RequestResetCustomFolder -> requestResetCustomFolder(event.row)
+            SettingsUiEvent.ConfirmFolderReset -> confirmResetCustomFolder()
+            SettingsUiEvent.DismissFolderReset -> dismissFolderResetDialog()
+
+            SettingsUiEvent.ConfirmBackupRestore -> confirmRestoreLauncherBackup()
+            SettingsUiEvent.DismissBackupRestore -> dismissBackupRestoreDialog()
+
+            is SettingsUiEvent.SelectAboutSection -> selectAboutArcDsSection(event.section)
+            SettingsUiEvent.DismissAboutModal -> dismissAboutArcDsModal()
+
+            is SettingsUiEvent.FocusDeveloperSheetItem -> focusDeveloperSheetItem(event.index)
+            is SettingsUiEvent.ActivateDeveloperSheetItem -> activateDeveloperSheetItem(event.index)
+            SettingsUiEvent.DismissDeveloperSheet -> dismissDeveloperGroupSheet()
+
+            is SettingsUiEvent.SaveSteamGridKey -> saveSteamGridDbApiKey(event.apiKey)
+            SettingsUiEvent.DismissSteamGridKeyDialog -> dismissSteamGridKeyDialog()
+            is SettingsUiEvent.SaveRommConfig -> saveRommConfig(
+                baseUrl = event.baseUrl,
+                username = event.username,
+                password = event.password,
+                apiToken = event.apiToken,
+                authMode = event.authMode
+            )
+            SettingsUiEvent.ToggleRomDownloadTarget -> toggleRomDownloadTarget()
+            SettingsUiEvent.DismissRommDialog -> dismissRommDialog()
+            is SettingsUiEvent.SaveRaConfig -> saveRetroAchievementsConfig(event.username, event.apiKey)
+            SettingsUiEvent.DismissRaDialog -> dismissRaDialog()
+            is SettingsUiEvent.StartScrapeQueue -> startScrapeQueue(event.mode)
+            SettingsUiEvent.CancelScrapeQueue -> cancelScrapeQueue()
+            SettingsUiEvent.DismissScrapeQueueModal -> dismissScraperQueueModal()
+            SettingsUiEvent.DismissControllerShortcutsGuide -> dismissControllerShortcutsGuide()
+
+            is SettingsUiEvent.CopyDeveloperLogEntry -> copyDeveloperLogEntry(event.entry)
+            SettingsUiEvent.CopyAllDeveloperLogs -> copyAllDeveloperLogs()
+            SettingsUiEvent.CopyPerformanceReport -> copyPerformanceReport()
+            SettingsUiEvent.ExportDeveloperLogs -> exportDeveloperLogs()
+            SettingsUiEvent.ExportFullDiagnosticBundle -> exportFullDiagnosticBundle()
+            SettingsUiEvent.ForceGcAndLeakCheck -> forceGcAndLeakCheck()
+            SettingsUiEvent.ClearDeveloperLogs -> clearDeveloperLogs()
+            SettingsUiEvent.DismissDeveloperLogsModal -> dismissDeveloperLogsModal()
+
+            SettingsUiEvent.OpenEmulatorProfiles -> {
+                haptics.confirm()
+                _uiState.update { openEmulatorProfilesState(it) }
+            }
+            SettingsUiEvent.DismissEmulatorDialog -> dismissEmulatorDialog()
+            is SettingsUiEvent.CycleEmulator -> cycleEmulatorForConsole(event.consoleId, event.forward)
+            is SettingsUiEvent.SelectEmulatorFilterTab -> selectEmulatorFilterTab(event.tab)
+            is SettingsUiEvent.FocusEmulatorConsole -> focusEmulatorConsole(event.index, event.enterCoresPane)
+            is SettingsUiEvent.SelectEmulatorProfile -> selectEmulatorForConsole(event.consoleId, event.profileId)
+            is SettingsUiEvent.OptimizeEmulatorMode -> optimizeEmulatorsForMode(event.mode)
+            SettingsUiEvent.RefreshObtainiumPack -> refreshObtainiumEmulationPack()
+            is SettingsUiEvent.GetEmulatorOption -> openGetEmulatorLink(event.option)
+            SettingsUiEvent.GetRetroArch -> openGetRetroArchLink()
+            is SettingsUiEvent.RemoveCustomEmulator -> removeCustomEmulatorForConsole(event.consoleId, event.profileId)
+            is SettingsUiEvent.OpenAppPickerForConsole -> openAppPickerForConsole(event.consoleId)
+            SettingsUiEvent.DismissAppPicker -> dismissAppPicker()
+            is SettingsUiEvent.AssignInstalledAppAsEmulator -> assignInstalledAppAsEmulator(event.consoleId, event.app)
+            SettingsUiEvent.OpenCustomEmulatorDialog -> openCustomEmulatorDialog()
+            SettingsUiEvent.DismissCustomEmulatorDialog -> dismissCustomEmulatorDialog()
+            is SettingsUiEvent.SaveCustomEmulator -> saveCustomEmulator(
+                consoleId = event.consoleId,
+                displayName = event.displayName,
+                packageName = event.packageName,
+                activityName = event.activityName,
+                launchAction = event.launchAction,
+                uriExtraKey = event.uriExtraKey,
+                setAsDefault = event.setAsDefault
+            )
+            is SettingsUiEvent.DeleteCustomEmulator -> deleteCustomEmulator(event.profileId)
+            is SettingsUiEvent.ToggleEmulatorBrand -> toggleEmulatorBrand(event.brand)
+            SettingsUiEvent.ExpandEmulatorRail -> expandEmulatorRail()
+            is SettingsUiEvent.ActivateEmulatorHeaderItem -> activateEmulatorHeaderItem(event.index)
+            SettingsUiEvent.NavigateBackInEmulatorProfiles -> navigateBackInEmulatorProfiles()
+
+            SettingsUiEvent.OpenScreenRouting -> openScreenRoutingModal()
+            SettingsUiEvent.DismissScreenRouting -> dismissScreenRoutingModal()
+            is SettingsUiEvent.SetDefaultAppScreen -> setDefaultAppLaunchScreenExplicit(event.screen)
+            is SettingsUiEvent.SetDefaultEmulatorScreen -> setDefaultEmulatorLaunchScreenExplicit(event.screen)
+            is SettingsUiEvent.CycleAppPreferredScreen -> cycleAppPreferredLaunchScreen(event.app)
+            is SettingsUiEvent.ResetAppPreferredScreen -> resetAppPreferredLaunchScreen(event.app)
+            is SettingsUiEvent.CycleEmulatorPreferredScreen -> cycleEmulatorProfilePreferredScreen(event.profileId)
+            is SettingsUiEvent.ResetEmulatorPreferredScreen -> resetEmulatorProfilePreferredScreen(event.profileId)
+
+            SettingsUiEvent.DismissShizukuGuide -> dismissShizukuGuide()
+            is SettingsUiEvent.SelectShizukuChapter -> selectShizukuGuideChapter(event.chapter)
+            SettingsUiEvent.ToggleShizukuMasterEnabled -> toggleShizukuMasterEnabled()
+            is SettingsUiEvent.ToggleShizukuFeature -> toggleShizukuFeature(event.feature)
+            is SettingsUiEvent.ToggleShizukuExcludedPackage -> toggleShizukuExcludedPackage(event.packageName)
+            SettingsUiEvent.GetShizuku -> openGetShizuku()
+            SettingsUiEvent.OpenShizukuApp -> openShizukuApp()
+            SettingsUiEvent.OpenDeveloperOptionsForShizuku -> openDeveloperOptionsForShizuku()
+            SettingsUiEvent.OpenAboutPhoneForShizuku -> openAboutPhoneForShizuku()
+            SettingsUiEvent.RequestShizukuPermission -> requestShizukuPermission()
+            SettingsUiEvent.RefreshShizukuStatus -> refreshShizukuStatus()
+            SettingsUiEvent.TestShizukuConnection -> testShizukuConnection()
+            SettingsUiEvent.AutoGrantPermissionsViaShizuku -> autoGrantPermissionsViaShizuku()
+            SettingsUiEvent.CopyShizukuAdbCommand -> copyShizukuAdbCommand()
+
+            is SettingsUiEvent.OpenScreenStudio -> openScreenStudio(event.scope)
+            is SettingsUiEvent.SelectStudioTab -> selectStudioTab(event.tab)
+            is SettingsUiEvent.FocusStudioRow -> focusStudioRow(event.index)
+            is SettingsUiEvent.AdjustStudioRow -> adjustStudioRow(event.row, event.delta)
+            is SettingsUiEvent.ResetStudioRow -> resetStudioRow(event.row)
+            SettingsUiEvent.ResetStudioDefaults -> resetActiveStudioToDefaults()
+            is SettingsUiEvent.LoadStudioSlot -> loadStudioCustomSlot(event.slotIndex)
+            is SettingsUiEvent.SaveStudioSlot -> saveStudioCustomSlot(event.slotIndex)
+            is SettingsUiEvent.ClearStudioSlot -> clearStudioCustomSlot(event.slotIndex)
+            SettingsUiEvent.CopyStudioToOtherProfile -> copyStudioToOtherProfile()
+            SettingsUiEvent.CopyStudioFromOtherScreen -> copyStyleFromOtherScreen()
+            SettingsUiEvent.ClearStudioConsoleOverride -> clearStudioConsoleOverride()
+            SettingsUiEvent.OpenStudioShareCode -> openStudioShareCodeDialog()
+            SettingsUiEvent.DismissStudioShareCode -> dismissStudioShareCodeDialog()
+            is SettingsUiEvent.ImportStudioShareCode -> importStudioShareCode(event.rawCode)
+            SettingsUiEvent.ToggleStudioDemoDeck -> toggleStudioDemoDeck()
+            SettingsUiEvent.ToggleStudioModifiedOnly -> toggleStudioModifiedOnly()
+            SettingsUiEvent.ToggleStudioCompareSaved -> toggleStudioCompareSaved()
+            is SettingsUiEvent.ToggleStudioAutoSpin -> toggleStudioAutoSpin(event.previewCount)
+            is SettingsUiEvent.SetStudioPreviewIndex -> setStudioPreviewIndex(event.index)
+            SettingsUiEvent.ExportLayoutLog -> exportLayoutDefaultsLog()
+            is SettingsUiEvent.SaveStudio -> saveUnifiedStudio(event.closeAfterSave)
+            SettingsUiEvent.RequestCloseStudio -> requestCloseUnifiedStudio()
+            SettingsUiEvent.DismissStudioDiscardConfirm -> dismissStudioDiscardConfirm()
+            SettingsUiEvent.DiscardAndCloseStudio -> discardAndCloseUnifiedStudio()
+
+            SettingsUiEvent.SubPageHapticTick -> triggerSubPageHapticTick()
+            SettingsUiEvent.SubPageHapticConfirm -> triggerSubPageHapticConfirm()
+            SettingsUiEvent.SubPageHapticBoundary -> triggerSubPageHapticBoundary()
+        }
+    }
+
     override fun onHubActivated() {
         val latestPerf = performanceTelemetryRecorder?.snapshot?.value
         _uiState.update { state ->
@@ -930,10 +808,7 @@ class SettingsViewModel(
         val state = _uiState.value
         if (state.hasOpenModal) return false
         if (action == ShortcutSlotAction.JUMP_TOP_OR_BOTTOM && state.paneFocus == SettingsPaneFocus.CONTENT) {
-            val catRows = state.selectedCategory.visibleRows(
-                hasRemovableSdCard = state.storageState.hasRemovableSdCard,
-                hasDualScreen = state.hasDualScreen
-            )
+            val catRows = state.selectedCategory.visibleRows(state)
             if (catRows.isNotEmpty()) {
                 val target = if (state.focusedRow == catRows.last()) catRows.first().ordinal else catRows.last().ordinal
                 jumpTo(target)
@@ -953,20 +828,20 @@ class SettingsViewModel(
             }
             return true
         }
-        if (state.libraryCustomizationHub.isOpen) {
-            if (state.libraryCustomizationHub.showResetAllConfirm) {
-                dismissResetAllLibraryCustomizations()
-            } else {
-                closeLibraryCustomizationHub()
-            }
+        if (state.isSettingsSearchOpen) {
+            dismissSettingsSearch()
             return true
         }
-        if (state.carouselCustomizer.isOpen) {
-            if (state.carouselCustomizer.showDiscardDialog) {
-                dismissCarouselDiscardDialog()
-            } else {
-                requestCloseCarouselCustomizer()
-            }
+        if (state.pendingBackupRestore != null) {
+            dismissBackupRestoreDialog()
+            return true
+        }
+        if (state.activeDeveloperSheet != null) {
+            dismissDeveloperGroupSheet()
+            return true
+        }
+        if (state.showAboutArcDsModal) {
+            dismissAboutArcDsModal()
             return true
         }
         if (state.pendingFolderResetRow != null) {
@@ -1036,12 +911,20 @@ class SettingsViewModel(
             handleUnifiedStudioDirectionOrConfirm(command)
             return
         }
-        if (state.libraryCustomizationHub.isOpen) {
-            handleLibraryHubDirectionOrConfirm(command)
+        if (state.isSettingsSearchOpen) {
+            handleSettingsSearchCommand(command)
             return
         }
-        if (state.carouselCustomizer.isOpen) {
-            handleCarouselCustomizerDirectionOrConfirm(command)
+        if (state.pendingBackupRestore != null) {
+            handleBackupRestoreDialogCommand(command)
+            return
+        }
+        if (state.activeDeveloperSheet != null) {
+            handleDeveloperSheetCommand(command)
+            return
+        }
+        if (state.showAboutArcDsModal) {
+            handleAboutArcDsCommand(command)
             return
         }
         if (state.pendingFolderResetRow != null) {
@@ -1063,7 +946,7 @@ class SettingsViewModel(
         }
 
         if (state.paneFocus == SettingsPaneFocus.RAIL) {
-            val categories = SettingsCategory.entries
+            val categories = state.visibleCategories
             val catIdx = categories.indexOf(state.selectedCategory).coerceAtLeast(0)
             when (command) {
                 ControllerCommand.MOVE_UP -> {
@@ -1080,73 +963,22 @@ class SettingsViewModel(
                         selectCategory(categories[catIdx + 1], focusContent = false)
                     }
                 }
-                ControllerCommand.CONFIRM -> {
-                    when (state.selectedCategory) {
-                        SettingsCategory.EMULATORS -> {
-                            _uiState.update { current ->
-                                openEmulatorProfilesState(
-                                    current.copy(
-                                        paneFocus = SettingsPaneFocus.RAIL,
-                                        focusedIndex = SettingsRow.EMULATOR_PROFILES.ordinal
-                                    )
-                                )
-                            }
-                            haptics.confirm()
-                        }
-                        else -> {
-                            _uiState.update { current ->
-                                val catRows = current.selectedCategory.visibleRows(
-                                    hasRemovableSdCard = current.storageState.hasRemovableSdCard,
-                                    hasDualScreen = current.hasDualScreen
-                                )
-                                val validIdx = if (current.focusedRow in catRows) {
-                                    current.focusedIndex
-                                } else {
-                                    catRows.first().ordinal
-                                }
-                                current.copy(
-                                    focusedIndex = validIdx,
-                                    paneFocus = SettingsPaneFocus.CONTENT
-                                )
-                            }
-                            haptics.confirm()
-                            publishCurrentFocus()
-                        }
-                    }
-                }
+                ControllerCommand.CONFIRM,
                 ControllerCommand.MOVE_RIGHT -> {
-                    when (state.selectedCategory) {
-                        SettingsCategory.EMULATORS -> {
-                            _uiState.update { current ->
-                                openEmulatorProfilesState(
-                                    current.copy(
-                                        paneFocus = SettingsPaneFocus.RAIL,
-                                        focusedIndex = SettingsRow.EMULATOR_PROFILES.ordinal
-                                    )
-                                )
-                            }
-                            haptics.confirm()
+                    _uiState.update { current ->
+                        val catRows = current.selectedCategory.visibleRows(current)
+                        val validIdx = if (current.focusedRow in catRows) {
+                            current.focusedIndex
+                        } else {
+                            (catRows.firstOrNull() ?: current.selectedCategory.rows.first()).ordinal
                         }
-                        else -> {
-                            _uiState.update { current ->
-                                val catRows = current.selectedCategory.visibleRows(
-                                    hasRemovableSdCard = current.storageState.hasRemovableSdCard,
-                                    hasDualScreen = current.hasDualScreen
-                                )
-                                val validIdx = if (current.focusedRow in catRows) {
-                                    current.focusedIndex
-                                } else {
-                                    catRows.first().ordinal
-                                }
-                                current.copy(
-                                    focusedIndex = validIdx,
-                                    paneFocus = SettingsPaneFocus.CONTENT
-                                )
-                            }
-                            haptics.confirm()
-                            publishCurrentFocus()
-                        }
+                        current.copy(
+                            focusedIndex = validIdx,
+                            paneFocus = SettingsPaneFocus.CONTENT
+                        )
                     }
+                    haptics.confirm()
+                    publishCurrentFocus()
                 }
                 ControllerCommand.MOVE_LEFT -> haptics.boundaryThud()
                 else -> Unit
@@ -1154,10 +986,8 @@ class SettingsViewModel(
             return
         }
 
-        val catRows = state.selectedCategory.visibleRows(
-            hasRemovableSdCard = state.storageState.hasRemovableSdCard,
-            hasDualScreen = state.hasDualScreen
-        )
+        val catRows = state.selectedCategory.visibleRows(state)
+        if (catRows.isEmpty()) return
         val currentRow = state.focusedRow
         val catRowIdx = catRows.indexOf(currentRow).takeIf { it >= 0 } ?: 0
         val activeRow = catRows.getOrElse(catRowIdx) { catRows.first() }
@@ -1189,32 +1019,21 @@ class SettingsViewModel(
                     haptics.boundaryThud()
                 }
             }
-            ControllerCommand.MOVE_RIGHT -> handleHorizontalStep(activeRow, forward = true)
+            ControllerCommand.MOVE_RIGHT -> {
+                if (canRowStepHorizontally(activeRow, state)) {
+                    handleHorizontalStep(activeRow, forward = true)
+                } else {
+                    haptics.boundaryThud()
+                }
+            }
             ControllerCommand.CONFIRM -> activateRow(activeRow)
             else -> Unit
         }
     }
 
     fun selectCategory(category: SettingsCategory, focusContent: Boolean = false) {
-        if (category == SettingsCategory.EMULATORS && focusContent) {
-            _uiState.update { current ->
-                openEmulatorProfilesState(
-                    current.copy(
-                        selectedCategory = category,
-                        focusedIndex = SettingsRow.EMULATOR_PROFILES.ordinal,
-                        paneFocus = SettingsPaneFocus.RAIL
-                    )
-                )
-            }
-            haptics.confirm()
-            publishCurrentFocus()
-            return
-        }
         _uiState.update { current ->
-            val visibleRows = category.visibleRows(
-                hasRemovableSdCard = current.storageState.hasRemovableSdCard,
-                hasDualScreen = current.hasDualScreen
-            )
+            val visibleRows = category.visibleRows(current)
             val firstRow = visibleRows.firstOrNull() ?: category.rows.first()
             val keepCurrentRow = current.focusedRow in visibleRows
             current.copy(
@@ -1224,6 +1043,19 @@ class SettingsViewModel(
             )
         }
         if (focusContent) haptics.confirm() else haptics.tick()
+        publishCurrentFocus()
+    }
+
+    fun focusRow(row: SettingsRow) {
+        val category = SettingsCategory.categoryForRow(row)
+        _uiState.update {
+            it.copy(
+                focusedIndex = row.ordinal,
+                selectedCategory = category,
+                paneFocus = SettingsPaneFocus.CONTENT
+            )
+        }
+        haptics.tick()
         publishCurrentFocus()
     }
 
@@ -1239,18 +1071,15 @@ class SettingsViewModel(
     }
 
     private fun cycleCategory(forward: Boolean) {
-        val categories = SettingsCategory.entries
         val currentState = _uiState.value
+        val categories = currentState.visibleCategories
+        if (categories.isEmpty()) return
         val idx = categories.indexOf(currentState.selectedCategory).coerceAtLeast(0)
         val next = if (forward) (idx + 1) % categories.size else (idx - 1 + categories.size) % categories.size
         val nextCategory = categories[next]
         val keepContentFocus = currentState.paneFocus == SettingsPaneFocus.CONTENT
-        // Never auto-open the fullscreen Emulators workspace during LB/RB cycling; stay on preview instead.
         _uiState.update { current ->
-            val visibleRows = nextCategory.visibleRows(
-                hasRemovableSdCard = current.storageState.hasRemovableSdCard,
-                hasDualScreen = current.hasDualScreen
-            )
+            val visibleRows = nextCategory.visibleRows(current)
             val firstRow = visibleRows.firstOrNull() ?: nextCategory.rows.first()
             val keepCurrentRow = current.focusedRow in visibleRows
             current.copy(
@@ -1266,25 +1095,16 @@ class SettingsViewModel(
     private fun handleHorizontalStep(row: SettingsRow, forward: Boolean) {
         val delta = if (forward) 0.10f else -0.10f
         when (row) {
-            SettingsRow.SCREEN_MODE -> cycleScreenMode(forward)
-            SettingsRow.REFRESH_RATE_LOCK -> cycleRefreshRateLockMode(forward)
-            SettingsRow.APP_LAUNCH_SCREEN -> cycleDefaultAppLaunchScreen()
-            SettingsRow.EMULATOR_LAUNCH_SCREEN -> cycleDefaultEmulatorLaunchScreen()
-            SettingsRow.COMPANION_GAME_DIM -> cycleCompanionGameDimMode(forward)
             SettingsRow.THEME_PACK -> cycleThemePack(forward)
             SettingsRow.ANIMATED_BACKGROUND -> cycleAnimatedBackground(forward)
-            SettingsRow.WALLPAPER_PERFORMANCE -> cycleWallpaperPerformanceMode(forward)
-            SettingsRow.CONSOLE_LOGO_VARIANT -> cycleConsoleLogoVariant(forward)
-            SettingsRow.FLOATING_PROMPTS -> cycleFloatingPromptMode(forward)
+            SettingsRow.SCREEN_MODE -> cycleHardwareScreenMode(forward)
+            SettingsRow.REFRESH_RATE_LOCK -> cycleRefreshRateLockMode(forward)
+            SettingsRow.COMPANION_GAME_DIM -> cycleCompanionGameDimMode(forward)
             SettingsRow.UI_SOUND_PACK -> cycleUiSoundPack(forward)
             SettingsRow.UI_SFX_VOLUME -> setUiSfxVolume(_uiState.value.preferences.uiSfxVolume + delta)
-            SettingsRow.AMBIENT_BGM_VOLUME -> setAmbientBgmVolume(_uiState.value.preferences.ambientBgmVolume + delta)
-            SettingsRow.OPTIMIZATION_PROFILE -> cycleOptimizationProfileMode(forward)
-            SettingsRow.SEAMLESS_EMULATOR_SWITCH -> toggleSeamlessAutoCloseOnSwitch()
-            SettingsRow.ROM_DOWNLOAD_TARGET -> toggleRomDownloadTarget()
-            SettingsRow.INPUT_MODE -> cycleInputMode(forward)
-            SettingsRow.BUTTON_GLYPH_STYLE -> cycleButtonGlyphStyle(forward)
-            SettingsRow.SWAP_FACE_BUTTONS -> toggleSwapFaceButtons()
+            SettingsRow.MENU_MUSIC_VOLUME -> stepMenuMusicVolume(forward)
+            SettingsRow.CONTROLLER_LAYOUT -> cycleControllerLayout(forward)
+            SettingsRow.FLOATING_PROMPTS -> cycleFloatingPromptMode(forward)
             SettingsRow.HAPTICS_INTENSITY -> {
                 val prefs = _uiState.value.preferences
                 if (!prefs.hapticsEnabled && forward) {
@@ -1296,6 +1116,7 @@ class SettingsViewModel(
             }
             SettingsRow.SHORTCUT_L3 -> cycleShortcutL3Action(forward)
             SettingsRow.SHORTCUT_R3 -> cycleShortcutR3Action(forward)
+            SettingsRow.PERFORMANCE_MODE -> cyclePerformanceMode(forward)
             else -> haptics.boundaryThud()
         }
     }
@@ -1306,12 +1127,51 @@ class SettingsViewModel(
             handleUnifiedStudioSecondaryAction(command)
             return
         }
-        if (state.libraryCustomizationHub.isOpen) {
-            handleLibraryHubSecondaryAction(command)
+        if (state.isSettingsSearchOpen) {
+            when (command) {
+                ControllerCommand.ACTION_Y -> {
+                    haptics.confirm()
+                    _uiState.update { it.copy(settingsSearchKeyboardPulse = it.settingsSearchKeyboardPulse + 1L) }
+                }
+                ControllerCommand.ACTION_X -> {
+                    if (state.settingsSearchQuery.isNotEmpty()) {
+                        updateSettingsSearchQuery("")
+                    } else {
+                        haptics.boundaryThud()
+                    }
+                }
+                ControllerCommand.RIGHT_STICK_UP -> handleSettingsSearchCommand(ControllerCommand.MOVE_UP)
+                ControllerCommand.RIGHT_STICK_DOWN -> handleSettingsSearchCommand(ControllerCommand.MOVE_DOWN)
+                else -> Unit
+            }
             return
         }
-        if (state.carouselCustomizer.isOpen) {
-            handleCarouselCustomizerSecondaryAction(command)
+        if (state.pendingBackupRestore != null) {
+            when (command) {
+                ControllerCommand.RIGHT_STICK_LEFT,
+                ControllerCommand.RIGHT_STICK_UP -> handleBackupRestoreDialogCommand(ControllerCommand.MOVE_LEFT)
+                ControllerCommand.RIGHT_STICK_RIGHT,
+                ControllerCommand.RIGHT_STICK_DOWN -> handleBackupRestoreDialogCommand(ControllerCommand.MOVE_RIGHT)
+                else -> Unit
+            }
+            return
+        }
+        if (state.activeDeveloperSheet != null) {
+            when (command) {
+                ControllerCommand.RIGHT_STICK_UP -> handleDeveloperSheetCommand(ControllerCommand.MOVE_UP)
+                ControllerCommand.RIGHT_STICK_DOWN -> handleDeveloperSheetCommand(ControllerCommand.MOVE_DOWN)
+                else -> Unit
+            }
+            return
+        }
+        if (state.showAboutArcDsModal) {
+            when (command) {
+                ControllerCommand.PREV_HUB -> selectAboutArcDsSection(AboutArcDsSection.WHATS_NEW)
+                ControllerCommand.NEXT_HUB -> selectAboutArcDsSection(AboutArcDsSection.CREDITS)
+                ControllerCommand.RIGHT_STICK_UP -> _subPageCommands.tryEmit(ControllerCommand.MOVE_UP)
+                ControllerCommand.RIGHT_STICK_DOWN -> _subPageCommands.tryEmit(ControllerCommand.MOVE_DOWN)
+                else -> Unit
+            }
             return
         }
         if (state.pendingFolderResetRow != null) {
@@ -1350,8 +1210,12 @@ class SettingsViewModel(
                 ControllerCommand.TRIGGER_L2,
                 ControllerCommand.TRIGGER_R2,
                 ControllerCommand.ACTION_X,
-                ControllerCommand.ACTION_Y -> if (state.showDeveloperLogsModal) {
-                    _subPageCommands.tryEmit(command)
+                ControllerCommand.ACTION_Y -> if (state.showDeveloperLogsModal || state.showRommDialog) {
+                    if (state.showRommDialog && command == ControllerCommand.ACTION_X && state.storageState.hasRemovableSdCard) {
+                        toggleRomDownloadTarget()
+                    } else {
+                        _subPageCommands.tryEmit(command)
+                    }
                 }
                 ControllerCommand.RIGHT_STICK_UP -> _subPageCommands.tryEmit(ControllerCommand.MOVE_UP)
                 ControllerCommand.RIGHT_STICK_DOWN -> _subPageCommands.tryEmit(ControllerCommand.MOVE_DOWN)
@@ -1398,13 +1262,16 @@ class SettingsViewModel(
             ControllerCommand.RIGHT_STICK_RIGHT -> onDirectionOrConfirm(ControllerCommand.MOVE_RIGHT)
             ControllerCommand.PREV_HUB -> cycleCategory(forward = false)
             ControllerCommand.NEXT_HUB -> cycleCategory(forward = true)
+            ControllerCommand.ACTION_Y -> openSettingsSearch()
             ControllerCommand.ACTION_X,
             ControllerCommand.HOLD_ACTION_X -> {
                 val focusedRow = state.focusedRow
                 if (state.paneFocus == SettingsPaneFocus.CONTENT && hasCustomFolderOverride(focusedRow)) {
                     requestResetCustomFolder(focusedRow)
+                } else if (state.displayState.hasSecondaryDisplay || state.hasDualScreen) {
+                    cycleHardwareScreenMode(forward = true)
                 } else {
-                    cycleScreenMode(forward = true)
+                    haptics.boundaryThud()
                 }
             }
             else -> Unit
@@ -1420,6 +1287,411 @@ class SettingsViewModel(
             else -> false
         }
     }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // QUICK SETTINGS SEARCH (`Y`)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    fun openSettingsSearch() {
+        haptics.confirm()
+        _uiState.update {
+            it.copy(
+                isSettingsSearchOpen = true,
+                settingsSearchQuery = "",
+                settingsSearchFocusedIndex = 0,
+                settingsSearchKeyboardPulse = 0L
+            )
+        }
+    }
+
+    fun dismissSettingsSearch() {
+        if (!_uiState.value.isSettingsSearchOpen) return
+        haptics.back()
+        _uiState.update {
+            it.copy(
+                isSettingsSearchOpen = false,
+                settingsSearchQuery = "",
+                settingsSearchFocusedIndex = 0
+            )
+        }
+    }
+
+    fun updateSettingsSearchQuery(query: String) {
+        _uiState.update {
+            it.copy(
+                settingsSearchQuery = query,
+                settingsSearchFocusedIndex = 0
+            )
+        }
+    }
+
+    fun focusSettingsSearchResult(index: Int) {
+        val results = _uiState.value.settingsSearchResults
+        if (results.isEmpty()) return
+        val clamped = index.coerceIn(0, results.lastIndex)
+        if (clamped == _uiState.value.settingsSearchFocusedIndex) return
+        haptics.tick()
+        _uiState.update { it.copy(settingsSearchFocusedIndex = clamped) }
+    }
+
+    fun selectSettingsSearchResult(row: SettingsRow) {
+        val targetCategory = SettingsCategory.categoryForRow(row)
+        _uiState.update {
+            it.copy(
+                isSettingsSearchOpen = false,
+                settingsSearchQuery = "",
+                settingsSearchFocusedIndex = 0,
+                selectedCategory = targetCategory,
+                focusedIndex = row.ordinal,
+                paneFocus = SettingsPaneFocus.CONTENT
+            )
+        }
+        haptics.confirm()
+        publishCurrentFocus()
+    }
+
+    private fun handleSettingsSearchCommand(command: ControllerCommand) {
+        val state = _uiState.value
+        val results = state.settingsSearchResults
+        when (command) {
+            ControllerCommand.MOVE_UP -> {
+                if (results.isEmpty() || state.settingsSearchFocusedIndex <= 0) {
+                    haptics.boundaryThud()
+                } else {
+                    haptics.tick()
+                    _uiState.update { it.copy(settingsSearchFocusedIndex = state.settingsSearchFocusedIndex - 1) }
+                }
+            }
+            ControllerCommand.MOVE_DOWN -> {
+                if (results.isEmpty() || state.settingsSearchFocusedIndex >= results.lastIndex) {
+                    haptics.boundaryThud()
+                } else {
+                    haptics.tick()
+                    _uiState.update { it.copy(settingsSearchFocusedIndex = state.settingsSearchFocusedIndex + 1) }
+                }
+            }
+            ControllerCommand.CONFIRM -> {
+                val target = results.getOrNull(state.settingsSearchFocusedIndex)
+                if (target != null) {
+                    selectSettingsSearchResult(target.row)
+                } else {
+                    haptics.confirm()
+                    _uiState.update { it.copy(settingsSearchKeyboardPulse = it.settingsSearchKeyboardPulse + 1L) }
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // LAUNCHER BACKUP & RESTORE (SAF JSON)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    fun requestExportLauncherBackup() {
+        if (_uiState.value.isBackupBusy) return
+        val dateStamp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        val fileName = "arcds_backup_$dateStamp.json"
+        _effects.tryEmit(SettingsUiEffect.LaunchBackupExportPicker(fileName))
+    }
+
+    fun requestRestoreLauncherBackup() {
+        if (_uiState.value.isBackupBusy) return
+        _effects.tryEmit(SettingsUiEffect.LaunchBackupRestorePicker)
+    }
+
+    fun exportLauncherBackupToUri(destinationUri: Uri) {
+        if (_uiState.value.isBackupBusy) return
+        _uiState.update { it.copy(isBackupBusy = true) }
+        viewModelScope.launch {
+            backupManager.exportToUri(destinationUri)
+                .onSuccess {
+                    _uiState.update { it.copy(isBackupBusy = false) }
+                    haptics.confirm()
+                    coordinator.postMessage("Launcher backup exported (API keys & passwords excluded).")
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isBackupBusy = false) }
+                    haptics.boundaryThud()
+                    coordinator.postMessage(err.message ?: "Could not export launcher backup.")
+                }
+        }
+    }
+
+    fun inspectLauncherBackupFromUri(sourceUri: Uri) {
+        if (_uiState.value.isBackupBusy) return
+        _uiState.update { it.copy(isBackupBusy = true) }
+        viewModelScope.launch {
+            backupManager.inspectBackupUri(sourceUri)
+                .onSuccess { payload ->
+                    val formattedExportTime = if (payload.exportedAtEpochMs > 0L) {
+                        SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(payload.exportedAtEpochMs))
+                    } else {
+                        "Snapshot"
+                    }
+                    _uiState.update {
+                        it.copy(
+                            isBackupBusy = false,
+                            pendingBackupRestore = BackupRestorePreview(
+                                exportedAtIso = formattedExportTime,
+                                appVersionName = payload.appVersionName.ifBlank { "ArcDS" },
+                                gamesCount = payload.games.size,
+                                collectionsCount = payload.collections.size,
+                                customEmulatorsCount = payload.customEmulators.size,
+                                sourceUriString = sourceUri.toString()
+                            ),
+                            pendingBackupRestoreFocusedIndex = 1
+                        )
+                    }
+                    haptics.confirm()
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isBackupBusy = false) }
+                    haptics.boundaryThud()
+                    coordinator.postMessage(err.message ?: "Invalid or unreadable ArcDS backup file.")
+                }
+        }
+    }
+
+    fun dismissBackupRestoreDialog() {
+        if (_uiState.value.pendingBackupRestore == null) return
+        haptics.back()
+        _uiState.update {
+            it.copy(
+                pendingBackupRestore = null,
+                pendingBackupRestoreFocusedIndex = 1
+            )
+        }
+    }
+
+    fun confirmRestoreLauncherBackup() {
+        val preview = _uiState.value.pendingBackupRestore ?: return
+        val uri = runCatching { Uri.parse(preview.sourceUriString) }.getOrNull()
+        if (uri == null) {
+            dismissBackupRestoreDialog()
+            return
+        }
+        _uiState.update {
+            it.copy(
+                pendingBackupRestore = null,
+                isBackupBusy = true
+            )
+        }
+        viewModelScope.launch {
+            backupManager.restoreFromUri(uri)
+                .onSuccess { summary ->
+                    val latestPrefs = preferencesDataSource.preferencesFlow.first()
+                    artworkDiskCache.setCustomArtworkFolderUri(latestPrefs.artworkFolderUri)
+                    refreshArtworkCacheStats()
+                    _uiState.update { it.copy(isBackupBusy = false) }
+                    haptics.confirm()
+                    coordinator.postMessage(
+                        "Backup restored: layouts, preferences, ${summary.collectionsRestored} collections & ${summary.customEmulatorsRestored} custom cores."
+                    )
+                    publishCurrentFocus()
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isBackupBusy = false) }
+                    haptics.boundaryThud()
+                    coordinator.postMessage(err.message ?: "Could not restore launcher backup.")
+                }
+        }
+    }
+
+    private fun handleBackupRestoreDialogCommand(command: ControllerCommand) {
+        val idx = _uiState.value.pendingBackupRestoreFocusedIndex
+        when (command) {
+            ControllerCommand.MOVE_LEFT,
+            ControllerCommand.MOVE_UP -> {
+                if (idx != 0) {
+                    _uiState.update { it.copy(pendingBackupRestoreFocusedIndex = 0) }
+                    haptics.tick()
+                } else {
+                    haptics.boundaryThud()
+                }
+            }
+            ControllerCommand.MOVE_RIGHT,
+            ControllerCommand.MOVE_DOWN -> {
+                if (idx != 1) {
+                    _uiState.update { it.copy(pendingBackupRestoreFocusedIndex = 1) }
+                    haptics.tick()
+                } else {
+                    haptics.boundaryThud()
+                }
+            }
+            ControllerCommand.CONFIRM -> {
+                if (idx == 1) confirmRestoreLauncherBackup() else dismissBackupRestoreDialog()
+            }
+            else -> Unit
+        }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // 5-TAP DEVELOPER UNLOCK, UNIFIED ABOUT ARCDS & CONDENSED DEVELOPER SHEETS
+    // ─────────────────────────────────────────────────────────────────────────
+
+    fun tapVersionCardForDeveloperUnlock() {
+        val state = _uiState.value
+        if (state.preferences.isDeveloperTabVisible) {
+            haptics.tick()
+            coordinator.postMessage("Developer options are already active.")
+            return
+        }
+        val nextCount = state.developerUnlockTapCount + 1
+        if (nextCount >= 5) {
+            _uiState.update { it.copy(developerUnlockTapCount = 0) }
+            haptics.confirm()
+            viewModelScope.launch {
+                preferencesDataSource.setDeveloperModeUnlocked(true)
+            }
+            coordinator.postMessage("Developer options unlocked in Settings.")
+        } else {
+            _uiState.update { it.copy(developerUnlockTapCount = nextCount) }
+            haptics.tick()
+            val remaining = 5 - nextCount
+            if (remaining in 1..3) {
+                coordinator.postMessage("$remaining tap${if (remaining == 1) "" else "s"} away from Developer options.")
+            }
+        }
+    }
+
+    fun hideDeveloperOptions() {
+        haptics.confirm()
+        _uiState.update {
+            it.copy(
+                activeDeveloperSheet = null,
+                developerUnlockTapCount = 0,
+                selectedCategory = SettingsCategory.SYSTEM,
+                focusedIndex = SettingsRow.PERFORMANCE_MODE.ordinal,
+                paneFocus = SettingsPaneFocus.RAIL
+            )
+        }
+        viewModelScope.launch {
+            preferencesDataSource.hideDeveloperOptionsAndResetDiagnostics()
+        }
+        coordinator.postMessage("Developer options hidden and active diagnostics turned off.")
+        publishCurrentFocus()
+    }
+
+    fun openAboutArcDsModal(initialSection: AboutArcDsSection = AboutArcDsSection.WHATS_NEW) {
+        val digest = ChangelogParser.buildSummaryDigest(
+            markdown = changelogProvider(),
+            currentVersionName = BuildConfig.VERSION_NAME,
+            isPostUpdate = false
+        )
+        haptics.confirm()
+        _uiState.update {
+            it.copy(
+                showAboutArcDsModal = true,
+                aboutArcDsSection = initialSection,
+                aboutChangelogDigest = digest
+            )
+        }
+    }
+
+    fun selectAboutArcDsSection(section: AboutArcDsSection) {
+        if (_uiState.value.aboutArcDsSection == section) return
+        haptics.tick()
+        _uiState.update { it.copy(aboutArcDsSection = section) }
+    }
+
+    fun dismissAboutArcDsModal() {
+        if (!_uiState.value.showAboutArcDsModal) return
+        haptics.back()
+        _uiState.update { it.copy(showAboutArcDsModal = false) }
+    }
+
+    private fun handleAboutArcDsCommand(command: ControllerCommand) {
+        when (command) {
+            ControllerCommand.MOVE_LEFT -> selectAboutArcDsSection(AboutArcDsSection.WHATS_NEW)
+            ControllerCommand.MOVE_RIGHT -> selectAboutArcDsSection(AboutArcDsSection.CREDITS)
+            ControllerCommand.MOVE_UP,
+            ControllerCommand.MOVE_DOWN,
+            ControllerCommand.CONFIRM -> _subPageCommands.tryEmit(command)
+            else -> Unit
+        }
+    }
+
+    fun openDeveloperGroupSheet(sheet: DeveloperGroupSheet) {
+        haptics.confirm()
+        _uiState.update {
+            it.copy(
+                activeDeveloperSheet = sheet,
+                developerSheetFocusedIndex = 0
+            )
+        }
+    }
+
+    fun dismissDeveloperGroupSheet() {
+        if (_uiState.value.activeDeveloperSheet == null) return
+        haptics.back()
+        _uiState.update {
+            it.copy(
+                activeDeveloperSheet = null,
+                developerSheetFocusedIndex = 0
+            )
+        }
+        publishCurrentFocus()
+    }
+
+    fun focusDeveloperSheetItem(index: Int) {
+        val items = _uiState.value.developerSheetItems
+        if (items.isEmpty()) return
+        val clamped = index.coerceIn(0, items.lastIndex)
+        if (clamped == _uiState.value.developerSheetFocusedIndex) return
+        haptics.tick()
+        _uiState.update { it.copy(developerSheetFocusedIndex = clamped) }
+    }
+
+    fun activateDeveloperSheetItem(index: Int) {
+        val state = _uiState.value
+        val sheet = state.activeDeveloperSheet ?: return
+        val items = SettingsPresentationBuilder.buildDeveloperSheetItems(sheet, state)
+        if (items.isEmpty()) return
+        val clamped = index.coerceIn(0, items.lastIndex)
+        _uiState.update { it.copy(developerSheetFocusedIndex = clamped) }
+        when (items[clamped].id) {
+            "trace_input" -> toggleDeveloperTraceInput()
+            "trace_launch" -> toggleDeveloperTraceLaunch()
+            "trace_network_media" -> toggleDeveloperTraceNetworkMedia()
+            "trace_dual_screen" -> toggleDeveloperTraceDualScreen()
+            "trace_video" -> toggleDeveloperTraceVideo()
+            "overlay_hud" -> toggleDeveloperOverlayHud()
+            "overlay_input_focus" -> toggleDeveloperOverlayInputFocus()
+            "overlay_artwork_info" -> toggleDeveloperOverlayArtworkInfo()
+            "overlay_display_focus" -> toggleDeveloperOverlayDisplayFocus()
+            "maint_export_bundle" -> exportFullDiagnosticBundle()
+            "maint_stress_test" -> {
+                dismissDeveloperGroupSheet()
+                startFullAppStressTest()
+            }
+            "maint_force_gc" -> forceGcAndLeakCheck()
+            "maint_low_memory" -> simulateLowMemoryTrim()
+            "maint_clear_ram" -> clearCoilRamCacheAndDumpStats()
+        }
+    }
+
+    private fun handleDeveloperSheetCommand(command: ControllerCommand) {
+        val state = _uiState.value
+        val items = state.developerSheetItems
+        if (items.isEmpty()) return
+        val idx = state.developerSheetFocusedIndex.coerceIn(0, items.lastIndex)
+        when (command) {
+            ControllerCommand.MOVE_UP -> {
+                if (idx <= 0) haptics.boundaryThud() else focusDeveloperSheetItem(idx - 1)
+            }
+            ControllerCommand.MOVE_DOWN -> {
+                if (idx >= items.lastIndex) haptics.boundaryThud() else focusDeveloperSheetItem(idx + 1)
+            }
+            ControllerCommand.CONFIRM,
+            ControllerCommand.MOVE_LEFT,
+            ControllerCommand.MOVE_RIGHT -> activateDeveloperSheetItem(idx)
+            else -> Unit
+        }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // EMULATOR PROFILES WORKSPACE
+    // ─────────────────────────────────────────────────────────────────────────
 
     fun selectEmulatorFilterTab(tab: EmulatorFilterTab) {
         if (_uiState.value.emulatorFilterTab == tab) return
@@ -1469,7 +1741,6 @@ class SettingsViewModel(
         .indexOfFirst { it is EmulatorRailEntry.BrandHeader && it.brand == brand }
         .coerceAtLeast(0)
 
-    /** Fresh Emulator Profiles entry state: every brand folder collapsed, focus on the first brand header. */
     private fun openEmulatorProfilesState(state: SettingsUiState): SettingsUiState {
         val rows = state.consoleEmulatorRows
         val firstHeader = buildEmulatorRailEntries(rows, null).firstOrNull() as? EmulatorRailEntry.BrandHeader
@@ -1511,7 +1782,6 @@ class SettingsViewModel(
         haptics.tick()
     }
 
-    /** Touch: tap a brand folder header (single-accordion toggle). */
     fun toggleEmulatorBrand(brand: EmulatorBrandGroup) {
         val state = _uiState.value
         val rows = state.consoleEmulatorRows
@@ -1531,14 +1801,12 @@ class SettingsViewModel(
         if (nextExpanded != null) haptics.confirm() else haptics.back()
     }
 
-    /** Touch: tap the condensed left rail to return focus to the brand / console list. */
     fun expandEmulatorRail() {
         if (_uiState.value.emulatorPaneFocus == EmulatorProfilesPaneFocus.CORES) {
             handleEmulatorDialogCommand(ControllerCommand.BACK)
         }
     }
 
-    /** Header presets: 0 = Optimize RA, 1 = Optimize Perf, 2 = Refresh Pack, 3 = Back. */
     fun activateEmulatorHeaderItem(index: Int) {
         _uiState.update { it.copy(emulatorHeaderFocusedIndex = index.coerceIn(0, EMULATOR_HEADER_LAST_INDEX)) }
         when (index) {
@@ -1556,7 +1824,6 @@ class SettingsViewModel(
         }
     }
 
-    /** Android system Back mirrors the controller `B` hierarchy. */
     fun navigateBackInEmulatorProfiles() = handleEmulatorDialogCommand(ControllerCommand.BACK)
 
     fun selectEmulatorForConsole(consoleId: String, profileId: String) {
@@ -1684,7 +1951,6 @@ class SettingsViewModel(
         val consoleIdx = state.emulatorDialogFocusedIndex.coerceIn(0, rows.lastIndex)
         val activeRow = rows[consoleIdx]
         val options = activeRow.availableOptions
-        // Right pane indices: 0..options.lastIndex = emulators & RetroArch cores; options.size = "Choose Another App on Device…"
         val pickAppIndex = options.size
 
         when (state.emulatorPaneFocus) {
@@ -1879,12 +2145,48 @@ class SettingsViewModel(
         }
         haptics.confirm()
         when (row) {
-            SettingsRow.SCREEN_MODE -> cycleScreenMode(forward = true)
+            // 1. Appearance
+            SettingsRow.THEME_PACK -> cycleThemePack(forward = true)
+            SettingsRow.ANIMATED_BACKGROUND -> cycleAnimatedBackground(forward = true)
+            SettingsRow.REDUCE_MOTION -> toggleReduceMotion()
+            SettingsRow.CONSOLE_MENU_EDITOR -> openScreenStudio(LibraryScreenScope.CONSOLE_SCREEN)
+            SettingsRow.GAME_LIBRARY_EDITOR -> openScreenStudio(LibraryScreenScope.GAMES_SCREEN)
+
+            // 2. Display
+            SettingsRow.SCREEN_MODE -> cycleHardwareScreenMode(forward = true)
             SettingsRow.REFRESH_RATE_LOCK -> cycleRefreshRateLockMode(forward = true)
-            SettingsRow.APP_LAUNCH_SCREEN -> cycleDefaultAppLaunchScreen()
-            SettingsRow.EMULATOR_LAUNCH_SCREEN -> cycleDefaultEmulatorLaunchScreen()
             SettingsRow.SCREEN_LAUNCH_ROUTING -> openScreenRoutingModal()
             SettingsRow.COMPANION_GAME_DIM -> cycleCompanionGameDimMode(forward = true)
+
+            // 3. Audio
+            SettingsRow.UI_SOUND_PACK -> cycleUiSoundPack(forward = true)
+            SettingsRow.UI_SFX_VOLUME -> setUiSfxVolume(
+                if (_uiState.value.preferences.uiSfxVolume >= 0.99f) 0.2f else _uiState.value.preferences.uiSfxVolume + 0.2f
+            )
+            SettingsRow.MENU_MUSIC_VOLUME -> {
+                val current = _uiState.value.preferences.effectiveMenuMusicPercent
+                val next = if (current >= 100) 0 else current + 20
+                setMenuMusicVolumePercent(next)
+            }
+
+            // 4. Controls
+            SettingsRow.CONTROLLER_LAYOUT -> cycleControllerLayout(forward = true)
+            SettingsRow.FLOATING_PROMPTS -> cycleFloatingPromptMode(forward = true)
+            SettingsRow.HAPTICS_INTENSITY -> {
+                val prefs = _uiState.value.preferences
+                if (!prefs.hapticsEnabled) {
+                    val resumeAt = if (prefs.hapticsIntensity > 0.01f) prefs.hapticsIntensity else 0.60f
+                    setHapticsIntensity(resumeAt)
+                } else {
+                    val next = if (prefs.hapticsIntensity >= 0.99f) 0f else (prefs.hapticsIntensity + 0.20f).coerceAtMost(1f)
+                    setHapticsIntensity(next)
+                }
+            }
+            SettingsRow.SHORTCUT_L3 -> cycleShortcutL3Action(forward = true)
+            SettingsRow.SHORTCUT_R3 -> cycleShortcutR3Action(forward = true)
+            SettingsRow.CONTROLLER_SHORTCUTS_GUIDE -> openControllerShortcutsGuide()
+
+            // 5. Library & Media
             SettingsRow.ROM_FOLDER -> _effects.tryEmit(
                 SettingsUiEffect.LaunchSafFolderPicker(
                     initialUri = StorageUriUtils.buildInitialDocumentUriForVolume("primary")
@@ -1903,81 +2205,87 @@ class SettingsViewModel(
                     )
                 }
             }
-            SettingsRow.ROM_DOWNLOAD_TARGET -> toggleRomDownloadTarget()
             SettingsRow.SCAN_ROMS -> scanRomFolder()
             SettingsRow.ARTWORK_FOLDER -> _effects.tryEmit(SettingsUiEffect.LaunchArtworkFolderPicker)
-            SettingsRow.EMULATOR_PROFILES -> _uiState.update { openEmulatorProfilesState(it) }
-            SettingsRow.ROMM_SERVER -> _uiState.update { it.copy(showRommDialog = true) }
-            SettingsRow.RETRO_ACHIEVEMENTS -> _uiState.update { it.copy(showRaDialog = true) }
             SettingsRow.SCRAPE_ARTWORK -> _uiState.update { it.copy(showScraperQueueModal = true) }
             SettingsRow.STEAMGRIDDB_KEY -> _uiState.update { it.copy(showSteamGridKeyDialog = true) }
             SettingsRow.CLEAR_ARTWORK_CACHE -> clearArtworkCache()
-            SettingsRow.THEME_PACK -> cycleThemePack(forward = true)
-            SettingsRow.ANIMATED_BACKGROUND -> cycleAnimatedBackground(forward = true)
-            SettingsRow.WALLPAPER_PERFORMANCE -> cycleWallpaperPerformanceMode(forward = true)
-            SettingsRow.CONSOLE_LOGO_VARIANT -> cycleConsoleLogoVariant(forward = true)
-            SettingsRow.LIBRARY_CUSTOMIZATION -> openLibraryCustomizationHub()
-            SettingsRow.REDUCE_MOTION -> toggleReduceMotion()
-            SettingsRow.BATTERY_SAVER_MODE -> toggleBatterySaverMode()
-            SettingsRow.FLOATING_PROMPTS -> cycleFloatingPromptMode(forward = true)
-            SettingsRow.UI_SOUND_PACK -> cycleUiSoundPack(forward = true)
-            SettingsRow.UI_SFX_VOLUME -> setUiSfxVolume(
-                if (_uiState.value.preferences.uiSfxVolume >= 0.99f) 0.2f else _uiState.value.preferences.uiSfxVolume + 0.2f
-            )
-            SettingsRow.AMBIENT_BGM -> toggleAmbientBgm()
-            SettingsRow.AMBIENT_BGM_VOLUME -> setAmbientBgmVolume(
-                if (_uiState.value.preferences.ambientBgmVolume >= 0.99f) 0.1f else _uiState.value.preferences.ambientBgmVolume + 0.15f
-            )
-            SettingsRow.OPTIMIZATION_PROFILE -> cycleOptimizationProfileMode(forward = true)
-            SettingsRow.PERMISSIONS_CHECKLIST -> coordinator.openPermissionsChecklist(firstRun = false)
+
+            // 6. Emulators
+            SettingsRow.EMULATOR_PROFILES -> _uiState.update { openEmulatorProfilesState(it) }
+            SettingsRow.AUTO_CLOSE_EMULATORS -> toggleAutoCloseBackgroundEmulators()
             SettingsRow.SHIZUKU_CONTROL -> openShizukuGuide()
-            SettingsRow.SEAMLESS_EMULATOR_SWITCH -> toggleSeamlessAutoCloseOnSwitch()
+
+            // 7. Services
+            SettingsRow.ROMM_SERVER -> _uiState.update { it.copy(showRommDialog = true) }
+            SettingsRow.RETRO_ACHIEVEMENTS -> _uiState.update { it.copy(showRaDialog = true) }
+
+            // 8. System
+            SettingsRow.PERFORMANCE_MODE -> cyclePerformanceMode(forward = true)
+            SettingsRow.PERMISSIONS_CHECKLIST -> coordinator.openPermissionsChecklist(firstRun = false)
+            SettingsRow.EXPORT_BACKUP -> requestExportLauncherBackup()
+            SettingsRow.RESTORE_BACKUP -> requestRestoreLauncherBackup()
             SettingsRow.CHECK_UPDATES -> handleCheckOrInstallUpdate()
-            SettingsRow.WHATS_NEW -> openWhatsNew()
-            SettingsRow.ARTWORK_CREDITS -> _uiState.update { it.copy(showCreditsModal = true) }
-            SettingsRow.INPUT_MODE -> cycleInputMode(forward = true)
-            SettingsRow.BUTTON_GLYPH_STYLE -> cycleButtonGlyphStyle(forward = true)
-            SettingsRow.SWAP_FACE_BUTTONS -> toggleSwapFaceButtons()
-            SettingsRow.HAPTICS_INTENSITY -> {
-                val prefs = _uiState.value.preferences
-                if (!prefs.hapticsEnabled) {
-                    val resumeAt = if (prefs.hapticsIntensity > 0.01f) prefs.hapticsIntensity else 0.60f
-                    setHapticsIntensity(resumeAt)
-                } else {
-                    val next = if (prefs.hapticsIntensity >= 0.99f) 0f else (prefs.hapticsIntensity + 0.20f).coerceAtMost(1f)
-                    setHapticsIntensity(next)
-                }
-            }
-            SettingsRow.SHORTCUT_L3 -> cycleShortcutL3Action(forward = true)
-            SettingsRow.SHORTCUT_R3 -> cycleShortcutR3Action(forward = true)
-            SettingsRow.CONTROLLER_SHORTCUTS_GUIDE -> openControllerShortcutsGuide()
+            SettingsRow.ABOUT_ARCDS -> openAboutArcDsModal()
+
+            // 9. Developer
             SettingsRow.DEVELOPER_VIEW_LOGS -> _uiState.update {
                 it.copy(showDeveloperLogsModal = true, developerLogStatus = "")
             }
             SettingsRow.DEV_SPIKE_PROFILER -> toggleDeveloperSpikeProfiler()
-            SettingsRow.DEV_TRACE_INPUT -> toggleDeveloperTraceInput()
-            SettingsRow.DEV_TRACE_LAUNCH -> toggleDeveloperTraceLaunch()
-            SettingsRow.DEV_TRACE_NETWORK_MEDIA -> toggleDeveloperTraceNetworkMedia()
-            SettingsRow.DEV_TRACE_DUAL_SCREEN -> toggleDeveloperTraceDualScreen()
-            SettingsRow.DEV_TRACE_VIDEO -> toggleDeveloperTraceVideo()
-            SettingsRow.DEV_OVERLAY_HUD -> toggleDeveloperOverlayHud()
-            SettingsRow.DEV_OVERLAY_INPUT_FOCUS -> toggleDeveloperOverlayInputFocus()
-            SettingsRow.DEV_OVERLAY_ARTWORK_INFO -> toggleDeveloperOverlayArtworkInfo()
-            SettingsRow.DEV_OVERLAY_DISPLAY_FOCUS -> toggleDeveloperOverlayDisplayFocus()
-            SettingsRow.DEV_EXPORT_FULL_BUNDLE -> exportFullDiagnosticBundle()
-            SettingsRow.DEV_FULL_APP_STRESS_TEST -> startFullAppStressTest()
-            SettingsRow.DEV_FORCE_GC_LEAK_CHECK -> forceGcAndLeakCheck()
-            SettingsRow.DEV_SIMULATE_LOW_MEMORY -> simulateLowMemoryTrim()
-            SettingsRow.DEV_CLEAR_COIL_RAM_CACHE -> clearCoilRamCacheAndDumpStats()
+            SettingsRow.DEV_DUAL_SCREEN_SIMULATOR -> togglePortraitDualScreenSimulator()
+            SettingsRow.DEV_SUBSYSTEM_TRACERS -> openDeveloperGroupSheet(DeveloperGroupSheet.SUBSYSTEM_TRACERS)
+            SettingsRow.DEV_DEBUG_OVERLAYS -> openDeveloperGroupSheet(DeveloperGroupSheet.DEBUG_OVERLAYS)
+            SettingsRow.DEV_MAINTENANCE_SUITE -> openDeveloperGroupSheet(DeveloperGroupSheet.MAINTENANCE_SUITE)
+            SettingsRow.DEV_HIDE_OPTIONS -> hideDeveloperOptions()
         }
         publishCurrentFocus()
     }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // PREFERENCE MUTATIONS & SUB-PAGE LOGIC
+    // ─────────────────────────────────────────────────────────────────────────
 
     fun setScreenMode(mode: ScreenModePreference) {
         viewModelScope.launch {
             preferencesDataSource.setScreenModePreference(mode)
         }
         haptics.confirm()
+    }
+
+    private fun cycleHardwareScreenMode(forward: Boolean) {
+        val modes = SettingsPresentationBuilder.HARDWARE_SCREEN_MODES
+        val currentIdx = modes.indexOf(_uiState.value.preferences.screenModePreference)
+        val nextIdx = when {
+            currentIdx < 0 -> 0
+            forward -> (currentIdx + 1) % modes.size
+            else -> (currentIdx - 1 + modes.size) % modes.size
+        }
+        val next = modes[nextIdx]
+        setScreenMode(next)
+        coordinator.postMessage("Display mode: ${next.label}.")
+    }
+
+    fun togglePortraitDualScreenSimulator() {
+        val current = _uiState.value.preferences.screenModePreference
+        val next = if (current == ScreenModePreference.SIMULATED_DUAL_PORTRAIT) {
+            ScreenModePreference.AUTO
+        } else {
+            ScreenModePreference.SIMULATED_DUAL_PORTRAIT
+        }
+        viewModelScope.launch {
+            if (next == ScreenModePreference.SIMULATED_DUAL_PORTRAIT) {
+                preferencesDataSource.setDeveloperModeUnlocked(true)
+            }
+            preferencesDataSource.setScreenModePreference(next)
+        }
+        coordinator.postMessage(
+            if (next == ScreenModePreference.SIMULATED_DUAL_PORTRAIT) {
+                "Portrait Dual-Screen Simulator ON."
+            } else {
+                "Portrait Dual-Screen Simulator OFF (returned to Auto)."
+            }
+        )
     }
 
     fun toggleSwapDisplays() {
@@ -1987,29 +2295,11 @@ class SettingsViewModel(
         }
     }
 
-    private fun cycleDefaultAppLaunchScreen() {
-        val next = if (_uiState.value.preferences.defaultAppLaunchScreen == AppLaunchScreen.TOP_PRIMARY) {
-            AppLaunchScreen.BOTTOM_SECONDARY
-        } else {
-            AppLaunchScreen.TOP_PRIMARY
-        }
-        setDefaultAppLaunchScreenExplicit(next)
-    }
-
     fun setDefaultAppLaunchScreenExplicit(screen: AppLaunchScreen) {
         viewModelScope.launch {
             preferencesDataSource.setDefaultAppLaunchScreen(screen)
         }
         coordinator.postMessage("Default Android app screen: ${screen.label}.")
-    }
-
-    private fun cycleDefaultEmulatorLaunchScreen() {
-        val next = if (_uiState.value.preferences.defaultEmulatorLaunchScreen == AppLaunchScreen.TOP_PRIMARY) {
-            AppLaunchScreen.BOTTOM_SECONDARY
-        } else {
-            AppLaunchScreen.TOP_PRIMARY
-        }
-        setDefaultEmulatorLaunchScreenExplicit(next)
     }
 
     fun setDefaultEmulatorLaunchScreenExplicit(screen: AppLaunchScreen) {
@@ -2096,10 +2386,9 @@ class SettingsViewModel(
             when (feature) {
                 ShizukuPowerFeature.MASTER_ENABLED ->
                     preferencesDataSource.setShizukuEnabled(!prefs.shizukuEnabled)
-                ShizukuPowerFeature.SEAMLESS_AUTO_CLOSE_ON_SWITCH ->
-                    preferencesDataSource.setSeamlessAutoCloseEmulatorsOnSwitch(!prefs.seamlessAutoCloseEmulatorsOnSwitch)
+                ShizukuPowerFeature.SEAMLESS_AUTO_CLOSE_ON_SWITCH,
                 ShizukuPowerFeature.CLOSE_ON_GAME_SWITCH ->
-                    preferencesDataSource.setShizukuCloseOnGameSwitch(!prefs.shizukuCloseOnGameSwitch)
+                    preferencesDataSource.setAutoCloseBackgroundEmulators(!prefs.seamlessAutoCloseEmulatorsOnSwitch)
                 ShizukuPowerFeature.LIVE_PROCESS_CHECK ->
                     preferencesDataSource.setShizukuLiveProcessCheck(!prefs.shizukuLiveProcessCheck)
                 ShizukuPowerFeature.DUAL_SCREEN_FORCE_LAUNCH ->
@@ -2369,7 +2658,23 @@ class SettingsViewModel(
         viewModelScope.launch {
             preferencesDataSource.setCompanionGameDimMode(next)
         }
+        haptics.tick()
         coordinator.postMessage("Bottom screen during games: ${next.label}.")
+    }
+
+    fun setControllerLayout(preset: ControllerLayoutPreset) {
+        viewModelScope.launch {
+            preferencesDataSource.setControllerLayout(preset)
+        }
+        haptics.tick()
+        coordinator.postMessage("Controller layout: ${preset.label} (${preset.subtitle}).")
+    }
+
+    private fun cycleControllerLayout(forward: Boolean) {
+        val values = ControllerLayoutPreset.entries
+        val idx = values.indexOf(_uiState.value.preferences.controllerLayout).coerceAtLeast(0)
+        val next = if (forward) values[(idx + 1) % values.size] else values[(idx - 1 + values.size) % values.size]
+        setControllerLayout(next)
     }
 
     fun toggleSwapFaceButtons() {
@@ -2393,17 +2698,6 @@ class SettingsViewModel(
         )
     }
 
-    fun toggleBatterySaverMode() {
-        val next = !_uiState.value.preferences.batterySaverMode
-        viewModelScope.launch {
-            preferencesDataSource.setBatterySaverMode(next)
-        }
-        coordinator.postMessage(
-            if (next) "Battery Saver enabled — backgrounds frozen, prebaking paused, cache & polling trimmed."
-            else "Battery Saver disabled — standard adaptive optimizations active."
-        )
-    }
-
     fun cycleFloatingPromptMode(forward: Boolean = true) {
         val modes = FloatingPromptMode.entries
         val idx = modes.indexOf(_uiState.value.preferences.floatingPromptMode).coerceAtLeast(0)
@@ -2411,58 +2705,22 @@ class SettingsViewModel(
         viewModelScope.launch {
             preferencesDataSource.setFloatingPromptMode(next)
         }
-        coordinator.postMessage("Button glyph prompts: ${next.label}.")
+        haptics.tick()
+        coordinator.postMessage("Floating button prompts: ${next.label}.")
     }
 
     fun toggleFloatingPrompts() {
         cycleFloatingPromptMode(forward = true)
     }
 
-    fun toggleAutoCheckUpdates() {
-        val next = !_uiState.value.preferences.autoCheckUpdatesEnabled
-        viewModelScope.launch {
-            preferencesDataSource.setAutoCheckUpdatesEnabled(next)
-        }
-        coordinator.postMessage(
-            if (next) "Auto-check for updates enabled (checks on launch every 24h)."
-            else "Auto-check for updates turned off."
-        )
-    }
-
-    fun toggleIncludePrereleases() {
-        val next = !_uiState.value.preferences.includePrereleases
-        viewModelScope.launch {
-            preferencesDataSource.setIncludePrereleases(next)
-        }
-        coordinator.postMessage(
-            if (next) "Pre-release updates enabled." else "Switched to stable releases only."
-        )
-    }
-
     fun setInputModePreference(pref: InputModePreference) {
         viewModelScope.launch { preferencesDataSource.setInputModePreference(pref) }
         haptics.tick()
-        coordinator.postMessage("Input mode: ${pref.label}.")
-    }
-
-    private fun cycleInputMode(forward: Boolean) {
-        val values = InputModePreference.entries
-        val idx = values.indexOf(_uiState.value.preferences.inputModePreference).coerceAtLeast(0)
-        val next = if (forward) (idx + 1) % values.size else (idx - 1 + values.size) % values.size
-        setInputModePreference(values[next])
     }
 
     fun setButtonGlyphStyle(style: ButtonGlyphStyle) {
         viewModelScope.launch { preferencesDataSource.setButtonGlyphStyle(style) }
         haptics.tick()
-        coordinator.postMessage("Button icons: ${style.displayName}.")
-    }
-
-    private fun cycleButtonGlyphStyle(forward: Boolean) {
-        val values = ButtonGlyphStyle.entries
-        val idx = values.indexOf(_uiState.value.preferences.buttonGlyphStyle).coerceAtLeast(0)
-        val next = if (forward) (idx + 1) % values.size else (idx - 1 + values.size) % values.size
-        setButtonGlyphStyle(values[next])
     }
 
     fun toggleHaptics() {
@@ -2528,22 +2786,23 @@ class SettingsViewModel(
         }
     }
 
-    private fun toggleRomDownloadTarget() {
+    fun toggleRomDownloadTarget() {
         val prefs = _uiState.value.preferences
         val next = if (prefs.romDownloadTarget == RomDownloadTarget.INTERNAL) {
             if (prefs.secondaryRomFolderUri.isNullOrBlank()) {
                 haptics.boundaryThud()
-                coordinator.postMessage("Add an SD Card / extra ROM folder first to download there.")
+                coordinator.postMessage("Connect an SD Card ROM Folder in Library & Media first to save downloads there.")
                 return
             }
             RomDownloadTarget.SECONDARY_SD
         } else {
             RomDownloadTarget.INTERNAL
         }
+        haptics.confirm()
         viewModelScope.launch {
             preferencesDataSource.setRomDownloadTarget(next)
         }
-        coordinator.postMessage("New downloads will save to ${next.label}.")
+        coordinator.postMessage("New RomM downloads will save to ${next.label}.")
     }
 
     fun onArtworkFolderSelected(uriString: String?) {
@@ -2632,7 +2891,7 @@ class SettingsViewModel(
                 SettingsRow.SECONDARY_ROM_FOLDER -> {
                     preferencesDataSource.setSecondaryRomFolderUri(null)
                     preferencesDataSource.setRomDownloadTarget(RomDownloadTarget.INTERNAL)
-                    coordinator.postMessage("SD Card / extra ROM folder removed. Re-scanning library...")
+                    coordinator.postMessage("SD Card ROM folder removed. Re-scanning library...")
                     scanRomFolder()
                 }
                 SettingsRow.ARTWORK_FOLDER -> {
@@ -2683,11 +2942,7 @@ class SettingsViewModel(
             username = prefs.rommUsername,
             password = prefs.rommPassword,
             apiToken = trimmedToken,
-            authMode = if (trimmedToken.isNotEmpty()) {
-                com.kvn92.arcds.data.model.RommAuthMode.API_TOKEN
-            } else {
-                com.kvn92.arcds.data.model.RommAuthMode.ACCOUNT
-            }
+            authMode = if (trimmedToken.isNotEmpty()) RommAuthMode.API_TOKEN else RommAuthMode.ACCOUNT
         )
     }
 
@@ -2696,7 +2951,7 @@ class SettingsViewModel(
         username: String,
         password: String,
         apiToken: String,
-        authMode: com.kvn92.arcds.data.model.RommAuthMode
+        authMode: RommAuthMode
     ) {
         val trimmedUrl = baseUrl.trim()
         val trimmedUser = username.trim()
@@ -2930,23 +3185,10 @@ class SettingsViewModel(
         setAnimatedBackground(values[next])
     }
 
-    fun setWallpaperPerformanceMode(mode: WallpaperPerformanceMode) {
-        viewModelScope.launch { preferencesDataSource.setWallpaperPerformanceMode(mode) }
-        haptics.tick()
-        coordinator.postMessage("Video & Wallpaper Performance: ${mode.displayName}.")
-    }
-
-    private fun cycleWallpaperPerformanceMode(forward: Boolean) {
-        val values = WallpaperPerformanceMode.entries
-        val idx = values.indexOf(_uiState.value.preferences.wallpaperPerformanceMode).coerceAtLeast(0)
-        val next = if (forward) (idx + 1) % values.size else (idx - 1 + values.size) % values.size
-        setWallpaperPerformanceMode(values[next])
-    }
-
     fun setRefreshRateLockMode(mode: RefreshRateLockMode) {
         viewModelScope.launch { preferencesDataSource.setRefreshRateLockMode(mode) }
         haptics.tick()
-        coordinator.postMessage("Dual-Screen Refresh Rate: ${mode.displayName}.")
+        coordinator.postMessage("Screen Refresh Rate: ${mode.displayName}.")
     }
 
     private fun cycleRefreshRateLockMode(forward: Boolean) {
@@ -2956,52 +3198,48 @@ class SettingsViewModel(
         setRefreshRateLockMode(values[next])
     }
 
-    fun setOptimizationProfileMode(mode: OptimizationProfileMode) {
-        viewModelScope.launch { preferencesDataSource.setOptimizationProfileMode(mode) }
+    fun setPerformanceMode(mode: OptimizationProfileMode) {
+        viewModelScope.launch { preferencesDataSource.setPerformanceMode(mode) }
         haptics.tick()
-        coordinator.postMessage("Optimization profile: ${mode.displayName}.")
+        coordinator.postMessage("Performance Mode: ${mode.displayName}.")
     }
 
-    private fun cycleOptimizationProfileMode(forward: Boolean) {
-        val values = OptimizationProfileMode.entries
-        val idx = values.indexOf(_uiState.value.preferences.optimizationProfileMode).coerceAtLeast(0)
-        val next = if (forward) (idx + 1) % values.size else (idx - 1 + values.size) % values.size
-        setOptimizationProfileMode(values[next])
+    fun setOptimizationProfileMode(mode: OptimizationProfileMode) {
+        setPerformanceMode(mode)
+    }
+
+    private fun cyclePerformanceMode(forward: Boolean) {
+        val modes = OptimizationProfileMode.SETTINGS_MODES
+        val prefs = _uiState.value.preferences
+        val current = when {
+            prefs.batterySaverMode && prefs.optimizationProfileMode != OptimizationProfileMode.BATTERY_SAVER ->
+                OptimizationProfileMode.BATTERY_SAVER
+            prefs.optimizationProfileMode in modes -> prefs.optimizationProfileMode
+            else -> OptimizationProfileMode.HIGH_END
+        }
+        val idx = modes.indexOf(current).coerceAtLeast(0)
+        val next = if (forward) modes[(idx + 1) % modes.size] else modes[(idx - 1 + modes.size) % modes.size]
+        setPerformanceMode(next)
+    }
+
+    fun toggleAutoCloseBackgroundEmulators() {
+        val next = !_uiState.value.preferences.seamlessAutoCloseEmulatorsOnSwitch
+        viewModelScope.launch { preferencesDataSource.setAutoCloseBackgroundEmulators(next) }
+        haptics.confirm()
+        coordinator.postMessage(
+            if (next) "Auto-Close Background Emulators ON (Screen 2 stays protected)."
+            else "Auto-Close Background Emulators OFF."
+        )
     }
 
     fun toggleSeamlessAutoCloseOnSwitch() {
-        val next = !_uiState.value.preferences.seamlessAutoCloseEmulatorsOnSwitch
-        viewModelScope.launch { preferencesDataSource.setSeamlessAutoCloseEmulatorsOnSwitch(next) }
-        haptics.confirm()
-        coordinator.postMessage(
-            if (next) "Seamless Auto-Close on Switch enabled (Screen 2 stays protected)."
-            else "Seamless Auto-Close on Switch off."
-        )
+        toggleAutoCloseBackgroundEmulators()
     }
 
     fun setConsoleLogoVariant(variant: ConsoleLogoVariant) {
         viewModelScope.launch { preferencesDataSource.setConsoleLogoVariant(variant) }
         haptics.tick()
         coordinator.postMessage("Console logos: ${variant.displayName}.")
-    }
-
-    private fun cycleConsoleLogoVariant(forward: Boolean) {
-        val values = ConsoleLogoVariant.entries
-        val idx = values.indexOf(_uiState.value.preferences.consoleLogoVariant).coerceAtLeast(0)
-        val next = if (forward) (idx + 1) % values.size else (idx - 1 + values.size) % values.size
-        setConsoleLogoVariant(values[next])
-    }
-
-    fun setLayoutDensity(preset: LayoutDensityPreset) {
-        viewModelScope.launch { preferencesDataSource.setLayoutDensity(preset) }
-        haptics.tick()
-    }
-
-    private fun cycleLayoutDensity(forward: Boolean) {
-        val values = LayoutDensityPreset.entries
-        val idx = values.indexOf(_uiState.value.preferences.layoutDensity).coerceAtLeast(0)
-        val next = if (forward) (idx + 1) % values.size else (idx - 1 + values.size) % values.size
-        setLayoutDensity(values[next])
     }
 
     fun cycleShortcutL3Action(forward: Boolean) {
@@ -3046,18 +3284,6 @@ class SettingsViewModel(
         _uiState.update { it.copy(developerLogStatus = msg) }
         coordinator.postMessage(msg)
         if (ok) haptics.confirm() else haptics.boundaryThud()
-    }
-
-    fun copyLatestDeveloperLog() {
-        val latest = _uiState.value.developerLogs.firstOrNull()
-        if (latest == null) {
-            val msg = "No crashes or errors recorded yet."
-            _uiState.update { it.copy(developerLogStatus = msg) }
-            coordinator.postMessage(msg)
-            haptics.boundaryThud()
-            return
-        }
-        copyDeveloperLogEntry(latest)
     }
 
     fun copyAllDeveloperLogs() {
@@ -3131,61 +3357,101 @@ class SettingsViewModel(
 
     fun toggleDeveloperSpikeProfiler() {
         val next = !_uiState.value.preferences.developerSpikeProfilerEnabled
-        viewModelScope.launch { preferencesDataSource.setDeveloperSpikeProfilerEnabled(next) }
+        haptics.confirm()
+        viewModelScope.launch {
+            if (next) preferencesDataSource.setDeveloperModeUnlocked(true)
+            preferencesDataSource.setDeveloperSpikeProfilerEnabled(next)
+        }
         coordinator.postMessage(if (next) "Spike & Leak Profiler ON (auto-pauses in games)." else "Spike & Leak Profiler OFF.")
     }
 
     fun toggleDeveloperTraceInput() {
         val next = !_uiState.value.preferences.developerTraceInputEnabled
-        viewModelScope.launch { preferencesDataSource.setDeveloperTraceInputEnabled(next) }
+        haptics.confirm()
+        viewModelScope.launch {
+            if (next) preferencesDataSource.setDeveloperModeUnlocked(true)
+            preferencesDataSource.setDeveloperTraceInputEnabled(next)
+        }
         coordinator.postMessage(if (next) "Gamepad & Focus Trace ON." else "Gamepad & Focus Trace OFF.")
     }
 
     fun toggleDeveloperTraceLaunch() {
         val next = !_uiState.value.preferences.developerTraceLaunchEnabled
-        viewModelScope.launch { preferencesDataSource.setDeveloperTraceLaunchEnabled(next) }
+        haptics.confirm()
+        viewModelScope.launch {
+            if (next) preferencesDataSource.setDeveloperModeUnlocked(true)
+            preferencesDataSource.setDeveloperTraceLaunchEnabled(next)
+        }
         coordinator.postMessage(if (next) "Launch Intent Inspector ON." else "Launch Intent Inspector OFF.")
     }
 
     fun toggleDeveloperTraceNetworkMedia() {
         val next = !_uiState.value.preferences.developerTraceNetworkMediaEnabled
-        viewModelScope.launch { preferencesDataSource.setDeveloperTraceNetworkMediaEnabled(next) }
+        haptics.confirm()
+        viewModelScope.launch {
+            if (next) preferencesDataSource.setDeveloperModeUnlocked(true)
+            preferencesDataSource.setDeveloperTraceNetworkMediaEnabled(next)
+        }
         coordinator.postMessage(if (next) "RomM, Scraper & Artwork Timing ON." else "RomM, Scraper & Artwork Timing OFF.")
     }
 
     fun toggleDeveloperTraceDualScreen() {
         val next = !_uiState.value.preferences.developerTraceDualScreenEnabled
-        viewModelScope.launch { preferencesDataSource.setDeveloperTraceDualScreenEnabled(next) }
+        haptics.confirm()
+        viewModelScope.launch {
+            if (next) preferencesDataSource.setDeveloperModeUnlocked(true)
+            preferencesDataSource.setDeveloperTraceDualScreenEnabled(next)
+        }
         coordinator.postMessage(if (next) "Dual-Screen & Companion Logger ON." else "Dual-Screen & Companion Logger OFF.")
     }
 
     fun toggleDeveloperTraceVideo() {
         val next = !_uiState.value.preferences.developerTraceVideoEnabled
-        viewModelScope.launch { preferencesDataSource.setDeveloperTraceVideoEnabled(next) }
+        haptics.confirm()
+        viewModelScope.launch {
+            if (next) preferencesDataSource.setDeveloperModeUnlocked(true)
+            preferencesDataSource.setDeveloperTraceVideoEnabled(next)
+        }
         coordinator.postMessage(if (next) "Video Preview Playback Tracer ON." else "Video Preview Playback Tracer OFF.")
     }
 
     fun toggleDeveloperOverlayHud() {
         val next = !_uiState.value.preferences.developerOverlayHudEnabled
-        viewModelScope.launch { preferencesDataSource.setDeveloperOverlayHudEnabled(next) }
+        haptics.confirm()
+        viewModelScope.launch {
+            if (next) preferencesDataSource.setDeveloperModeUnlocked(true)
+            preferencesDataSource.setDeveloperOverlayHudEnabled(next)
+        }
         coordinator.postMessage(if (next) "Live Telemetry HUD Pill ON." else "Live Telemetry HUD Pill OFF.")
     }
 
     fun toggleDeveloperOverlayInputFocus() {
         val next = !_uiState.value.preferences.developerOverlayInputFocusEnabled
-        viewModelScope.launch { preferencesDataSource.setDeveloperOverlayInputFocusEnabled(next) }
+        haptics.confirm()
+        viewModelScope.launch {
+            if (next) preferencesDataSource.setDeveloperModeUnlocked(true)
+            preferencesDataSource.setDeveloperOverlayInputFocusEnabled(next)
+        }
         coordinator.postMessage(if (next) "Input & Focus Overlay ON." else "Input & Focus Overlay OFF.")
     }
 
     fun toggleDeveloperOverlayArtworkInfo() {
         val next = !_uiState.value.preferences.developerOverlayArtworkInfoEnabled
-        viewModelScope.launch { preferencesDataSource.setDeveloperOverlayArtworkInfoEnabled(next) }
+        haptics.confirm()
+        viewModelScope.launch {
+            if (next) preferencesDataSource.setDeveloperModeUnlocked(true)
+            preferencesDataSource.setDeveloperOverlayArtworkInfoEnabled(next)
+        }
         coordinator.postMessage(if (next) "Artwork Cache & Size Tags ON." else "Artwork Cache & Size Tags OFF.")
     }
 
     fun toggleDeveloperOverlayDisplayFocus() {
         val next = !_uiState.value.preferences.developerOverlayDisplayFocusEnabled
-        viewModelScope.launch { preferencesDataSource.setDeveloperOverlayDisplayFocusEnabled(next) }
+        haptics.confirm()
+        viewModelScope.launch {
+            if (next) preferencesDataSource.setDeveloperModeUnlocked(true)
+            preferencesDataSource.setDeveloperOverlayDisplayFocusEnabled(next)
+        }
         coordinator.postMessage(if (next) "Dual-Screen Display & Focus Pill ON." else "Dual-Screen Display & Focus Pill OFF.")
     }
 
@@ -3241,6 +3507,9 @@ class SettingsViewModel(
     }
 
     fun openDeveloperDiagnosticsModal() {
+        viewModelScope.launch {
+            preferencesDataSource.setDeveloperModeUnlocked(true)
+        }
         selectCategory(SettingsCategory.DEVELOPER, focusContent = true)
         _uiState.update {
             it.copy(
@@ -3277,25 +3546,35 @@ class SettingsViewModel(
 
     private fun cycleUiSoundPack(forward: Boolean) {
         val values = UiSoundPack.entries
-        val idx = values.indexOf(_uiState.value.preferences.uiSoundPack).coerceAtLeast(0)
+        val prefs = _uiState.value.preferences
+        val effectiveCurrent = if (prefs.uiSfxEnabled) prefs.uiSoundPack else UiSoundPack.MUTED
+        val idx = values.indexOf(effectiveCurrent).coerceAtLeast(0)
         val next = if (forward) (idx + 1) % values.size else (idx - 1 + values.size) % values.size
         setUiSoundPack(values[next])
     }
 
     fun setUiSfxVolume(volume: Float) {
-        val clamped = ((volume.coerceIn(0f, 1f) * 20f).toInt() / 20f)
+        val clamped = ((volume.coerceIn(0f, 1f) * 20f).roundToInt() / 20f)
         viewModelScope.launch { preferencesDataSource.setUiSfxVolume(clamped) }
+        haptics.tick()
     }
 
-    fun toggleAmbientBgm() {
-        val next = !_uiState.value.preferences.ambientBgmEnabled
-        viewModelScope.launch { preferencesDataSource.setAmbientBgmEnabled(next) }
-        coordinator.postMessage(if (next) "Ambient BGM enabled." else "Ambient BGM muted.")
+    fun setMenuMusicVolumePercent(percent: Int) {
+        val stepped = ((percent.coerceIn(0, 100) + 5) / 10) * 10
+        viewModelScope.launch {
+            preferencesDataSource.setMenuMusicVolumePercent(stepped)
+        }
+        haptics.tick()
     }
 
-    fun setAmbientBgmVolume(volume: Float) {
-        val clamped = ((volume.coerceIn(0f, 1f) * 20f).toInt() / 20f)
-        viewModelScope.launch { preferencesDataSource.setAmbientBgmVolume(clamped) }
+    private fun stepMenuMusicVolume(forward: Boolean) {
+        val current = _uiState.value.preferences.effectiveMenuMusicPercent
+        val next = (current + if (forward) 10 else -10).coerceIn(0, 100)
+        if (next == current) {
+            haptics.boundaryThud()
+        } else {
+            setMenuMusicVolumePercent(next)
+        }
     }
 
     fun cycleEmulatorForConsole(consoleId: String, forward: Boolean = true) {
@@ -3336,7 +3615,9 @@ class SettingsViewModel(
         haptics.confirm()
         _uiState.update { it.copy(appPickerConsoleId = consoleId.lowercase()) }
         viewModelScope.launch {
-            val installed = systemBridge.loadInstalledApps()
+            val installed = withContext(Dispatchers.IO) {
+                systemBridge.loadInstalledApps()
+            }
             _uiState.update { it.copy(installedAppsForPicker = installed) }
         }
     }
@@ -3776,8 +4057,6 @@ class SettingsViewModel(
                 )
             }
 
-            // Two clear sections: standalone Emulators first (installed first, then mode rank),
-            // followed by deduplicated RetroArch Cores (installed first, then mode rank).
             val standaloneSorted = mapped
                 .filter { !it.second.isRetroArchCore }
                 .sortedWith(
@@ -3818,788 +4097,19 @@ class SettingsViewModel(
         }
     }
 
-    private fun cycleScreenMode(forward: Boolean) {
-        val modes = ScreenModePreference.entries
-        val currentIdx = modes.indexOf(_uiState.value.preferences.screenModePreference).coerceAtLeast(0)
-        val nextIdx = if (forward) (currentIdx + 1) % modes.size else (currentIdx - 1 + modes.size) % modes.size
-        setScreenMode(modes[nextIdx])
-    }
+    private fun canRowStepHorizontally(row: SettingsRow, state: SettingsUiState): Boolean =
+        (state.rowPresentations[row] ?: SettingsPresentationBuilder.buildRow(row, state)).canStepHorizontally
 
     private fun publishCurrentFocus() {
         val state = _uiState.value
-        val row = SettingsRow.entries.getOrNull(state.focusedIndex) ?: SettingsRow.SCREEN_MODE
-        val description = when (row) {
-            SettingsRow.SCREEN_MODE -> state.preferences.screenModePreference.subtitle
-            SettingsRow.REFRESH_RATE_LOCK -> "${state.preferences.refreshRateLockMode.displayName} — ${state.preferences.refreshRateLockMode.description}."
-            SettingsRow.APP_LAUNCH_SCREEN -> state.preferences.defaultAppLaunchScreen.subtitle
-            SettingsRow.EMULATOR_LAUNCH_SCREEN -> "Default screen for games and emulators when set to Auto (${state.preferences.defaultEmulatorLaunchScreen.label})."
-            SettingsRow.SCREEN_LAUNCH_ROUTING -> "Choose Top or Bottom screen per Android app, emulator, or RetroArch core."
-            SettingsRow.COMPANION_GAME_DIM -> state.preferences.companionGameDimMode.subtitle
-            SettingsRow.ROM_FOLDER -> when {
-                !state.preferences.romRootFolderUri.isNullOrBlank() ->
-                    "Custom: ${StorageUriUtils.shortTreeLabel(state.preferences.romRootFolderUri)}. Press X to reset to ${state.storageState.defaultRomsDisplayPath}."
-                state.storageState.hasAllFilesAccess ->
-                    "Using default ${state.storageState.defaultRomsDisplayPath}. Select to override with a custom folder."
-                else ->
-                    "Grant storage access in Permissions & Readiness for ${state.storageState.defaultRomsDisplayPath}, or pick a custom folder."
-            }
-            SettingsRow.SECONDARY_ROM_FOLDER -> if (!state.preferences.secondaryRomFolderUri.isNullOrBlank()) {
-                "Connected: ${StorageUriUtils.shortTreeLabel(state.preferences.secondaryRomFolderUri)}. Games merge with Internal (Internal wins duplicates). Unplugging keeps play time, favorites & notes. Press X to disconnect."
-            } else {
-                "Optional SD card or extra ROM folder combined into your library alongside Internal storage."
-            }
-            SettingsRow.ROM_DOWNLOAD_TARGET -> if (!state.preferences.secondaryRomFolderUri.isNullOrBlank()) {
-                "New RomM downloads save to ${state.preferences.romDownloadTarget.label}. Press A or Left/Right to switch."
-            } else {
-                "Saving new downloads to Internal (/ArcDS/ROMs). Add an SD Card / extra ROM folder above to switch."
-            }
-            SettingsRow.SCAN_ROMS -> state.romScanSummary.ifBlank { "Scan your active ROM folder into the launcher library." }
-            SettingsRow.ARTWORK_FOLDER -> when {
-                !state.preferences.artworkFolderUri.isNullOrBlank() ->
-                    "Custom: ${StorageUriUtils.shortTreeLabel(state.preferences.artworkFolderUri)}. Press X to reset to ${state.storageState.defaultGameArtDisplayPath}."
-                state.storageState.hasAllFilesAccess ->
-                    "Using default ES-DE ${state.storageState.defaultGameArtDisplayPath} (.nomedia enabled). Select to override."
-                else ->
-                    "Using app-private cache until storage access is granted or a custom folder is chosen."
-            }
-            SettingsRow.EMULATOR_PROFILES -> "Choose which installed emulator launches each console platform."
-            SettingsRow.ROMM_SERVER -> state.preferences.rommBaseUrl.ifBlank { "Enter your RomM IP (e.g. 192.168.1.50:8080) or URL and sign in." }
-            SettingsRow.RETRO_ACHIEVEMENTS -> state.raStatus.ifBlank { "Sign in with your RetroAchievements username and Web API key." }
-            SettingsRow.SCRAPE_ARTWORK -> "Open the cancellable bulk artwork queue (Libretro Thumbnails & SteamGridDB) for box art, hero banners, clear logos, and screenshots."
-            SettingsRow.STEAMGRIDDB_KEY -> if (state.preferences.steamGridDbApiKey.isNotBlank()) {
-                "Optional API key configured for SteamGridDB hero banners, grids, and clear logos."
-            } else {
-                "Optional: add a SteamGridDB API key for additional hero banners and clear logos."
-            }
-            SettingsRow.CLEAR_ARTWORK_CACHE -> "Remove downloaded image cache (${state.artworkCacheLabel}); keeps videos, manuals, and custom art."
-            SettingsRow.THEME_PACK -> "${state.preferences.themePack.displayName} — ${state.preferences.themePack.tagline}."
-            SettingsRow.ANIMATED_BACKGROUND -> "${state.preferences.animatedBackground.displayName} — ${state.preferences.animatedBackground.description}."
-            SettingsRow.WALLPAPER_PERFORMANCE -> "${state.preferences.wallpaperPerformanceMode.displayName} — ${state.preferences.wallpaperPerformanceMode.description} (Effective: ${state.effectiveOptimizationConfig.targetBackdropFps} FPS)."
-            SettingsRow.CONSOLE_LOGO_VARIANT -> "${state.preferences.consoleLogoVariant.displayName} — ${state.preferences.consoleLogoVariant.description}."
-            SettingsRow.LIBRARY_CUSTOMIZATION -> {
-                val isSingle = !state.hasDualScreen
-                val consoleSummary = state.preferences.resolveConsoleScreenConfig(isSingle).shortSummary()
-                val gamesSummary = state.preferences.resolveGamesScreenConfig(isSingle).shortSummary()
-                "Customize Console Screen ($consoleSummary) and Games Screen ($gamesSummary) with interchangeable 3D Carousel, Grid, List, Cover Strip, metadata placement, themes, and presets."
-            }
-            SettingsRow.UI_SOUND_PACK -> "${state.preferences.uiSoundPack.displayName} — ${state.preferences.uiSoundPack.description}."
-            SettingsRow.UI_SFX_VOLUME -> "Independent volume for controller navigation and button sound effects (${(state.preferences.uiSfxVolume * 100).toInt()}%)."
-            SettingsRow.AMBIENT_BGM -> if (state.preferences.ambientBgmEnabled) {
-                "Ambient music enabled; auto-pauses when launching games or leaving the launcher."
-            } else {
-                "Off by default. Enable a subtle synth pad loop or drop tracks into ${state.storageState.defaultMusicDisplayPath}."
-            }
-            SettingsRow.AMBIENT_BGM_VOLUME -> "Independent volume for ambient background music (${(state.preferences.ambientBgmVolume * 100).toInt()}%)."
-            SettingsRow.REDUCE_MOTION -> "Simplify transitions, stop pulsing halos and waves, and skip launch animations."
-            SettingsRow.BATTERY_SAVER_MODE -> "Freeze animated backgrounds, pause background cover prebaking and hover prefetch, trim cache, and lower background polling for maximum battery life."
-            SettingsRow.FLOATING_PROMPTS -> "Show compact console-tinted button prompts in the bottom corners of every screen."
-            SettingsRow.OPTIMIZATION_PROFILE -> "${state.preferences.optimizationProfileMode.description}. Detected: ${state.deviceCapabilities.displayLabel} • Active: ${state.effectiveOptimizationConfig.summaryBadge}."
-            SettingsRow.PERMISSIONS_CHECKLIST -> "Manage all Android permissions (${state.permissionsReadiness.grantedCount}/${state.permissionsReadiness.totalCount} ready): storage, Home role, overlays, brightness, notifications, and battery."
-            SettingsRow.SHIZUKU_CONTROL -> "Optional integration — the launcher works completely fine without it. Compare With vs. Without Shizuku, follow the offline setup guide, or toggle individual background emulator controls."
-            SettingsRow.SEAMLESS_EMULATOR_SWITCH -> "Automatically closes background emulators when launching a different game to free RAM & CPU immediately without opening the Android app switcher (uses Shizuku force-stop when active or standard Android background reclaim; Screen 2 is never closed)."
-            SettingsRow.CHECK_UPDATES -> "Installed v${state.versionName} (build ${state.versionCode}). Automatically checks GitHub pre-releases daily."
-            SettingsRow.WHATS_NEW -> "Read release notes for v${state.versionName} offline anytime."
-            SettingsRow.ARTWORK_CREDITS -> "View creators, artwork sources, and open-source licenses for bundled console illustrations and icons."
-            SettingsRow.INPUT_MODE -> "${state.preferences.inputModePreference.subtitle} • ${state.controllerPresence.settingsStatusSummary()}"
-            SettingsRow.BUTTON_GLYPH_STYLE -> "${state.preferences.buttonGlyphStyle.displayName} button icons (${state.preferences.buttonGlyphStyle.tagline})."
-            SettingsRow.SWAP_FACE_BUTTONS -> "Swap A/B (Confirm/Back) and X/Y actions across physical controllers, the portrait test deck, and on-screen button prompts."
-            SettingsRow.HAPTICS_INTENSITY -> {
-                val pct = (state.preferences.hapticsIntensity * 100f).roundToInt()
-                when {
-                    pct <= 0 -> "Controller vibrations and keyboard haptics are off (0%). Step right to re-enable."
-                    !state.preferences.hapticsEnabled -> "Haptics temporarily muted in Quick Settings (saved strength: $pct%)."
-                    else -> "Adjust vibration strength for navigation, button presses, and keyboard ($pct%)."
-                }
-            }
-            SettingsRow.SHORTCUT_L3 ->
-                "Customize Left Stick Click (L3): ${state.preferences.shortcutL3Action.summary}"
-            SettingsRow.SHORTCUT_R3 ->
-                "Customize Right Stick Click (R3): ${state.preferences.shortcutR3Action.summary}"
-            SettingsRow.CONTROLLER_SHORTCUTS_GUIDE ->
-                "Interactive cheat sheet of all ArcDS controller buttons, START Top Page Bar, SELECT Quick Settings, X/Y Tap & Hold shortcuts, and your live L3/R3 bindings."
-            SettingsRow.DEVELOPER_VIEW_LOGS ->
-                "Opens your saved crash reports, sudden slowdown logs, and live speed/memory/battery stats so you can view, copy, or share what went wrong."
-            SettingsRow.DEV_SPIKE_PROFILER ->
-                "Watches closely for sudden lag, heavy processor or graphics spikes, overheating, fast battery drain, and memory that keeps climbing instead of clearing. Automatically pauses while you play games so emulators stay full speed."
-            SettingsRow.DEV_TRACE_INPUT ->
-                "Records every controller button press, thumbstick move, and menu highlight jump. Turn this on if a button stops responding or the highlight jumps to the wrong spot."
-            SettingsRow.DEV_TRACE_LAUNCH ->
-                "Writes down the exact launch message sent to an emulator, Android app, or app updater. Turn this on if a game fails to boot or an update refuses to open."
-            SettingsRow.DEV_TRACE_NETWORK_MEDIA ->
-                "Tracks how long server syncs, cover downloads, and box-art loading take, and flags huge images that waste memory. Turn this on if covers load slowly or RomM sync stalls."
-            SettingsRow.DEV_TRACE_DUAL_SCREEN ->
-                "Logs when the second screen connects, switches modes, or loses/steals focus from the top screen. Turn this on if Screen 2 goes blank or steals controller input."
-            SettingsRow.DEV_TRACE_VIDEO ->
-                "Watches the gameplay preview video on Screen 2—recording startup delay, buffering, errors, and when it falls back to a screenshot. Turn this on if preview videos freeze or won't play."
-            SettingsRow.DEV_OVERLAY_HUD ->
-                "Shows a tiny live status pill in the corner with frames per second, processor load, memory used, and battery power draw—flashing briefly whenever a spike gets logged."
-            SettingsRow.DEV_OVERLAY_INPUT_FOCUS ->
-                "Shows a small live tag with the last button you pressed, how fast the app reacted, and which screen item is currently highlighted."
-            SettingsRow.DEV_OVERLAY_ARTWORK_INFO ->
-                "Adds a tiny label on game covers showing where the image came from (fast memory, saved storage, or internet) and its pixel size—highlighting overly huge images."
-            SettingsRow.DEV_OVERLAY_DISPLAY_FOCUS ->
-                "Shows a small label on both the top and bottom screens telling you each screen's ID and which screen currently owns controller focus."
-            SettingsRow.DEV_EXPORT_FULL_BUNDLE ->
-                "Packages all your recent crashes, spike logs, speed stats, and active settings (with passwords and API keys hidden) into one ready-to-share text file in your logs folder."
-            SettingsRow.DEV_FULL_APP_STRESS_TEST ->
-                "Runs a 2-minute live autopilot soak test across every console carousel, game list, overlay, hub, Screen 2 companion, database burst, and memory trim—strictly blocking game launches, deletions, and real downloads."
-            SettingsRow.DEV_FORCE_GC_LEAK_CHECK ->
-                "Asks Android to immediately clean up unused memory and checks if anything is stuck refusing to clear—great for spotting slow memory leaks after browsing lots of consoles."
-            SettingsRow.DEV_SIMULATE_LOW_MEMORY ->
-                "Safely pretends your device is running low on memory so you can see how well the app trims cached artwork without crashing or freezing."
-            SettingsRow.DEV_CLEAR_COIL_RAM_CACHE ->
-                "Clears currently loaded cover images from temporary memory and logs how much space was freed, without deleting any downloaded cover files from storage."
-        }
-
-        val category = resolveRowCategory(row)
-        val currentValue = resolveRowCurrentValue(row, state)
-        val canStep = canRowStepHorizontally(row, state)
-        val controlHint = resolveRowControlHint(row, state, canStep)
-
-        coordinator.publishFocusedPreview(
-            FocusedItemPreview(
-                hub = LauncherHub.SETTINGS,
-                title = row.title,
-                subtitle = "$category • ${state.displayState.activeMode.friendlyLabel}",
-                description = description,
-                badgeText = "v${state.versionName}",
-                canLaunch = true,
-                launchTargetId = "setting:${row.name}",
-                settingsCategory = category,
-                settingsValue = currentValue,
-                settingsControlHint = controlHint,
-                settingsCanStep = canStep
-            )
-        )
-    }
-
-    private fun resolveRowCategory(row: SettingsRow): String {
-        val category = SettingsCategory.categoryForRow(row)
-        if (category.sections.size <= 1) return category.label.uppercase()
-        val section = SettingsCategory.subSectionForRow(row)
-        return "${category.label} • ${section.title}".uppercase()
-    }
-
-    private fun canRowStepHorizontally(row: SettingsRow, state: SettingsUiState): Boolean = when (row) {
-        SettingsRow.SCREEN_MODE,
-        SettingsRow.REFRESH_RATE_LOCK,
-        SettingsRow.APP_LAUNCH_SCREEN,
-        SettingsRow.EMULATOR_LAUNCH_SCREEN,
-        SettingsRow.COMPANION_GAME_DIM,
-        SettingsRow.THEME_PACK,
-        SettingsRow.ANIMATED_BACKGROUND,
-        SettingsRow.WALLPAPER_PERFORMANCE,
-        SettingsRow.CONSOLE_LOGO_VARIANT,
-        SettingsRow.FLOATING_PROMPTS,
-        SettingsRow.UI_SOUND_PACK,
-        SettingsRow.UI_SFX_VOLUME,
-        SettingsRow.AMBIENT_BGM_VOLUME,
-        SettingsRow.OPTIMIZATION_PROFILE,
-        SettingsRow.SEAMLESS_EMULATOR_SWITCH,
-        SettingsRow.INPUT_MODE,
-        SettingsRow.BUTTON_GLYPH_STYLE,
-        SettingsRow.SWAP_FACE_BUTTONS,
-        SettingsRow.HAPTICS_INTENSITY,
-        SettingsRow.SHORTCUT_L3,
-        SettingsRow.SHORTCUT_R3 -> true
-        SettingsRow.ROM_DOWNLOAD_TARGET -> !state.preferences.secondaryRomFolderUri.isNullOrBlank()
-        else -> false
-    }
-
-    private fun resolveRowCurrentValue(row: SettingsRow, state: SettingsUiState): String = when (row) {
-        SettingsRow.SCREEN_MODE -> state.preferences.screenModePreference.label
-        SettingsRow.REFRESH_RATE_LOCK -> state.preferences.refreshRateLockMode.shortLabel
-        SettingsRow.APP_LAUNCH_SCREEN -> state.preferences.defaultAppLaunchScreen.label
-        SettingsRow.EMULATOR_LAUNCH_SCREEN -> state.preferences.defaultEmulatorLaunchScreen.label
-        SettingsRow.SCREEN_LAUNCH_ROUTING -> "Manage"
-        SettingsRow.COMPANION_GAME_DIM -> state.preferences.companionGameDimMode.label
-        SettingsRow.ROM_FOLDER -> when {
-            !state.preferences.romRootFolderUri.isNullOrBlank() -> "Custom"
-            state.storageState.hasAllFilesAccess -> "Default"
-            else -> "Choose"
-        }
-        SettingsRow.SECONDARY_ROM_FOLDER -> if (!state.preferences.secondaryRomFolderUri.isNullOrBlank()) "Connected" else "Optional"
-        SettingsRow.ROM_DOWNLOAD_TARGET -> if (
-            state.preferences.romDownloadTarget == RomDownloadTarget.SECONDARY_SD &&
-            !state.preferences.secondaryRomFolderUri.isNullOrBlank()
-        ) "SD Card" else "Internal"
-        SettingsRow.SCAN_ROMS -> if (state.isScanningRoms) "Scanning" else "Scan Now"
-        SettingsRow.ARTWORK_FOLDER -> when {
-            !state.preferences.artworkFolderUri.isNullOrBlank() -> "Custom"
-            state.storageState.hasAllFilesAccess -> "Default"
-            else -> "App Cache"
-        }
-        SettingsRow.EMULATOR_PROFILES -> {
-            val installed = state.consoleEmulatorRows.count { it.isInstalled }
-            "$installed/${state.consoleEmulatorRows.size} Ready"
-        }
-        SettingsRow.ROMM_SERVER -> if (state.preferences.rommBaseUrl.isNotBlank()) "Configured" else "Configure"
-        SettingsRow.RETRO_ACHIEVEMENTS -> if (state.preferences.raUsername.isNotBlank() && state.preferences.raApiKey.isNotBlank()) "Signed In" else "Connect"
-        SettingsRow.SCRAPE_ARTWORK -> if (state.isScrapingArtwork) state.artworkStatus else "Queue"
-        SettingsRow.STEAMGRIDDB_KEY -> if (state.preferences.steamGridDbApiKey.isNotBlank()) "Configured" else "Optional"
-        SettingsRow.CLEAR_ARTWORK_CACHE -> state.artworkCacheLabel
-        SettingsRow.THEME_PACK -> state.preferences.themePack.displayName
-        SettingsRow.ANIMATED_BACKGROUND -> state.preferences.animatedBackground.displayName
-        SettingsRow.WALLPAPER_PERFORMANCE -> state.preferences.wallpaperPerformanceMode.shortLabel
-        SettingsRow.CONSOLE_LOGO_VARIANT -> state.preferences.consoleLogoVariant.displayName
-        SettingsRow.LIBRARY_CUSTOMIZATION -> {
-            val isSingle = !state.hasDualScreen
-            val cEngine = state.preferences.resolveConsoleScreenConfig(isSingle).viewEngine.shortLabel
-            val gEngine = state.preferences.resolveGamesScreenConfig(isSingle).viewEngine.shortLabel
-            "$cEngine / $gEngine"
-        }
-        SettingsRow.REDUCE_MOTION -> if (state.preferences.reduceMotion) "On" else "Off"
-        SettingsRow.BATTERY_SAVER_MODE -> if (state.preferences.batterySaverMode) "On" else "Off"
-        SettingsRow.FLOATING_PROMPTS -> state.preferences.floatingPromptMode.label
-        SettingsRow.UI_SOUND_PACK -> state.preferences.uiSoundPack.displayName
-        SettingsRow.UI_SFX_VOLUME -> "${(state.preferences.uiSfxVolume * 100).toInt()}%"
-        SettingsRow.AMBIENT_BGM -> if (state.preferences.ambientBgmEnabled) "On" else "Off"
-        SettingsRow.AMBIENT_BGM_VOLUME -> "${(state.preferences.ambientBgmVolume * 100).toInt()}%"
-        SettingsRow.OPTIMIZATION_PROFILE -> if (state.preferences.optimizationProfileMode == OptimizationProfileMode.AUTO) {
-            "Auto (${state.effectiveOptimizationConfig.resolvedTier.shortBadge})"
-        } else {
-            state.preferences.optimizationProfileMode.displayName
-        }
-        SettingsRow.PERMISSIONS_CHECKLIST -> "${state.permissionsReadiness.grantedCount}/${state.permissionsReadiness.totalCount} Ready"
-        SettingsRow.SHIZUKU_CONTROL -> state.shizukuStatus.settingsSummaryPill(state.preferences.shizukuEnabled)
-        SettingsRow.SEAMLESS_EMULATOR_SWITCH -> if (state.preferences.seamlessAutoCloseEmulatorsOnSwitch) "On" else "Off"
-        SettingsRow.CHECK_UPDATES -> when (val u = state.updateState) {
-            is UpdateFlowState.Checking -> "Checking..."
-            is UpdateFlowState.Downloading -> "${(u.progressFraction * 100f).toInt()}%"
-            is UpdateFlowState.Verifying -> "Verifying"
-            is UpdateFlowState.UpdateAvailable -> "v${u.info.versionName}"
-            is UpdateFlowState.UpToDate -> "v${state.versionName} • OK"
-            else -> "v${state.versionName}"
-        }
-        SettingsRow.WHATS_NEW -> "Changelog"
-        SettingsRow.ARTWORK_CREDITS -> "Credits"
-        SettingsRow.INPUT_MODE -> state.preferences.inputModePreference.label
-        SettingsRow.BUTTON_GLYPH_STYLE -> state.preferences.buttonGlyphStyle.displayName
-        SettingsRow.SWAP_FACE_BUTTONS -> if (state.preferences.swapFaceButtons) "Swapped" else "Standard"
-        SettingsRow.HAPTICS_INTENSITY -> {
-            val pct = (state.preferences.hapticsIntensity * 100f).roundToInt()
-            when {
-                pct <= 0 -> "Off"
-                !state.preferences.hapticsEnabled -> "Muted ($pct%)"
-                else -> "$pct%"
-            }
-        }
-        SettingsRow.SHORTCUT_L3 -> state.preferences.shortcutL3Action.label
-        SettingsRow.SHORTCUT_R3 -> state.preferences.shortcutR3Action.label
-        SettingsRow.CONTROLLER_SHORTCUTS_GUIDE -> "View Guide"
-        SettingsRow.DEVELOPER_VIEW_LOGS -> {
-            val perfHealth = state.performanceSnapshot.latest?.health ?: PerformanceHealthStatus.OPTIMAL
-            val count = state.developerLogs.size
-            when {
-                perfHealth != PerformanceHealthStatus.OPTIMAL -> perfHealth.label
-                count > 0 -> "$count Logged"
-                else -> "Clean"
-            }
-        }
-        SettingsRow.DEV_SPIKE_PROFILER -> if (state.preferences.developerSpikeProfilerEnabled) "On" else "Off"
-        SettingsRow.DEV_TRACE_INPUT -> if (state.preferences.developerTraceInputEnabled) "On" else "Off"
-        SettingsRow.DEV_TRACE_LAUNCH -> if (state.preferences.developerTraceLaunchEnabled) "On" else "Off"
-        SettingsRow.DEV_TRACE_NETWORK_MEDIA -> if (state.preferences.developerTraceNetworkMediaEnabled) "On" else "Off"
-        SettingsRow.DEV_TRACE_DUAL_SCREEN -> if (state.preferences.developerTraceDualScreenEnabled) "On" else "Off"
-        SettingsRow.DEV_TRACE_VIDEO -> if (state.preferences.developerTraceVideoEnabled) "On" else "Off"
-        SettingsRow.DEV_OVERLAY_HUD -> if (state.preferences.developerOverlayHudEnabled) "On" else "Off"
-        SettingsRow.DEV_OVERLAY_INPUT_FOCUS -> if (state.preferences.developerOverlayInputFocusEnabled) "On" else "Off"
-        SettingsRow.DEV_OVERLAY_ARTWORK_INFO -> if (state.preferences.developerOverlayArtworkInfoEnabled) "On" else "Off"
-        SettingsRow.DEV_OVERLAY_DISPLAY_FOCUS -> if (state.preferences.developerOverlayDisplayFocusEnabled) "On" else "Off"
-        SettingsRow.DEV_EXPORT_FULL_BUNDLE -> "Export"
-        SettingsRow.DEV_FULL_APP_STRESS_TEST -> "Run 2m Suite"
-        SettingsRow.DEV_FORCE_GC_LEAK_CHECK -> "Run Check"
-        SettingsRow.DEV_SIMULATE_LOW_MEMORY -> "Run Test"
-        SettingsRow.DEV_CLEAR_COIL_RAM_CACHE -> "Clear RAM"
-    }
-
-    private fun resolveRowControlHint(
-        row: SettingsRow,
-        state: SettingsUiState,
-        canStep: Boolean
-    ): String = when {
-        canStep -> "◄ / ► Step Value • Press A to Cycle"
-        hasCustomFolderOverride(row) -> "Press A to Choose • Press X to Reset"
-        row == SettingsRow.ROM_DOWNLOAD_TARGET && state.preferences.secondaryRomFolderUri.isNullOrBlank() ->
-            "Add an SD Card folder above to switch targets"
-        else -> "Press A to Open / Toggle"
-    }
-
-    fun openCarouselCustomizer(previewItemCount: Int = 9) {
-        val state = _uiState.value
-        val initialProfile = if (state.hasDualScreen) {
-            CarouselProfileTarget.DUAL_SCREEN
-        } else {
-            CarouselProfileTarget.SINGLE_SCREEN
-        }
-        carouselDemoSpinJob?.cancel()
-        _uiState.update { current ->
-            current.copy(
-                carouselCustomizer = CarouselCustomizerReducer.open(
-                    savedSingle = current.preferences.singleScreenCarouselConfig,
-                    savedDual = current.preferences.dualScreenCarouselConfig,
-                    initialProfile = initialProfile,
-                    previewItemCount = previewItemCount
-                )
-            )
-        }
-        haptics.panelSlide(opening = true)
-    }
-
-    fun selectCarouselCustomizerProfile(target: CarouselProfileTarget) {
-        _uiState.update { current ->
-            current.copy(
-                carouselCustomizer = CarouselCustomizerReducer.selectProfile(current.carouselCustomizer, target)
-            )
-        }
-        haptics.tick()
-    }
-
-    fun copyCarouselProfileToOther() {
-        _uiState.update { current ->
-            current.copy(
-                carouselCustomizer = CarouselCustomizerReducer.copyActiveToOtherProfile(current.carouselCustomizer)
-            )
-        }
-        haptics.confirm()
-    }
-
-    fun applyCarouselPreset(preset: CarouselStarterPreset) {
-        _uiState.update { current ->
-            current.copy(
-                carouselCustomizer = CarouselCustomizerReducer.applyPreset(current.carouselCustomizer, preset)
-            )
-        }
-        haptics.confirm()
-        triggerCarouselDemoSpin()
-    }
-
-    fun updateActiveCarouselConfig(
-        transform: (CarouselCustomizationConfig) -> CarouselCustomizationConfig,
-        triggerDemoSpin: Boolean = false
-    ) {
-        _uiState.update { current ->
-            current.copy(
-                carouselCustomizer = CarouselCustomizerReducer.updateActiveConfig(current.carouselCustomizer, transform)
-            )
-        }
-        if (triggerDemoSpin) {
-            triggerCarouselDemoSpin()
-        }
-    }
-
-    fun focusCarouselStudioRow(row: CarouselStudioRow) {
-        _uiState.update { current ->
-            current.copy(
-                carouselCustomizer = CarouselCustomizerReducer.focusRow(current.carouselCustomizer, row)
-            )
-        }
-    }
-
-    fun resetSingleCarouselControl(controlId: CarouselControlId) {
-        _uiState.update { current ->
-            current.copy(
-                carouselCustomizer = CarouselCustomizerReducer.resetControl(current.carouselCustomizer, controlId)
-            )
-        }
-        haptics.back()
-    }
-
-    fun resetFocusedCarouselControl() {
-        val controlId = _uiState.value.carouselCustomizer.focusedRow.controlId
-        if (controlId != null) {
-            resetSingleCarouselControl(controlId)
-        } else {
-            haptics.boundaryThud()
-        }
-    }
-
-    fun resetActiveCarouselProfile() {
-        _uiState.update { current ->
-            current.copy(
-                carouselCustomizer = CarouselCustomizerReducer.resetActiveProfile(current.carouselCustomizer)
-            )
-        }
-        haptics.back()
-        triggerCarouselDemoSpin()
-    }
-
-    fun setCarouselCompareSaved(comparing: Boolean) {
-        val current = _uiState.value.carouselCustomizer
-        if (current.isComparingSaved == comparing) return
-        _uiState.update { state ->
-            state.copy(
-                carouselCustomizer = CarouselCustomizerReducer.setComparingSaved(state.carouselCustomizer, comparing)
-            )
-        }
-        haptics.tick()
-    }
-
-    fun toggleCarouselCompareSaved() {
-        setCarouselCompareSaved(!_uiState.value.carouselCustomizer.isComparingSaved)
-    }
-
-    fun stepCarouselPreview(delta: Int, itemCount: Int? = null) {
-        var moved = false
-        _uiState.update { state ->
-            val count = itemCount ?: state.carouselCustomizer.previewItemCount
-            val (next, didMove) = CarouselCustomizerReducer.stepPreview(state.carouselCustomizer, delta, count)
-            moved = didMove
-            state.copy(carouselCustomizer = next)
-        }
-        if (moved) haptics.tick() else haptics.boundaryThud()
-    }
-
-    fun jumpCarouselPreview(index: Int, itemCount: Int? = null, fireFeedback: Boolean = false) {
-        _uiState.update { state ->
-            val count = itemCount ?: state.carouselCustomizer.previewItemCount
-            state.copy(
-                carouselCustomizer = CarouselCustomizerReducer.jumpPreview(
-                    state = state.carouselCustomizer,
-                    index = index,
-                    itemCount = count,
-                    fireTick = fireFeedback
-                )
-            )
-        }
-        if (fireFeedback) haptics.tick()
-    }
-
-    fun fireCarouselPreviewSpinFeedback() {
-        _uiState.update { state ->
-            state.copy(
-                carouselCustomizer = state.carouselCustomizer.copy(
-                    previewSpinTick = state.carouselCustomizer.previewSpinTick + 1L
-                )
-            )
-        }
-        haptics.tick()
-    }
-
-    fun saveCarouselCustomizer() {
-        carouselDemoSpinJob?.cancel()
-        val customizer = _uiState.value.carouselCustomizer
-        val singleToSave = customizer.draftSingle.sanitized()
-        val dualToSave = customizer.draftDual.sanitized()
-        _uiState.update { state ->
-            state.copy(
-                carouselCustomizer = CarouselCustomizerReducer.markSavedAndClose(state.carouselCustomizer)
-            )
-        }
-        haptics.confirm()
-        viewModelScope.launch {
-            preferencesDataSource.setCarouselConfigs(
-                singleScreenConfig = singleToSave,
-                dualScreenConfig = dualToSave
-            )
-        }
-        coordinator.postMessage("3D Carousel style saved")
-        publishCurrentFocus()
-    }
-
-    fun requestCloseCarouselCustomizer() {
-        carouselDemoSpinJob?.cancel()
-        val wasDirty = _uiState.value.carouselCustomizer.isDirty
-        _uiState.update { state ->
-            state.copy(
-                carouselCustomizer = CarouselCustomizerReducer.requestClose(state.carouselCustomizer)
-            )
-        }
-        haptics.back()
-        if (!wasDirty) {
-            publishCurrentFocus()
-        }
-    }
-
-    fun dismissCarouselDiscardDialog() {
-        _uiState.update { state ->
-            state.copy(
-                carouselCustomizer = CarouselCustomizerReducer.dismissDiscardDialog(state.carouselCustomizer)
-            )
-        }
-        haptics.back()
-    }
-
-    fun discardCarouselCustomizerAndClose() {
-        carouselDemoSpinJob?.cancel()
-        _uiState.update { state ->
-            state.copy(
-                carouselCustomizer = CarouselCustomizerReducer.discardAndClose(state.carouselCustomizer)
-            )
-        }
-        haptics.back()
-        coordinator.postMessage("Discarded unsaved 3D Carousel edits")
-        publishCurrentFocus()
-    }
-
-    fun triggerCarouselDemoSpin() {
-        carouselDemoSpinJob?.cancel()
-        if (_uiState.value.preferences.reduceMotion) return
-        carouselDemoSpinJob = viewModelScope.launch {
-            val state0 = _uiState.value.carouselCustomizer
-            if (!state0.isOpen || state0.previewItemCount <= 1) return@launch
-            val dir = if (!state0.displayedConfig.infiniteLoop &&
-                state0.previewFocusedIndex >= state0.previewItemCount - 1
-            ) -1 else 1
-            stepCarouselPreview(dir)
-            delay(175L)
-            val state1 = _uiState.value.carouselCustomizer
-            if (!state1.isOpen) return@launch
-            val dir2 = if (!state1.displayedConfig.infiniteLoop &&
-                state1.previewFocusedIndex + dir !in 0 until state1.previewItemCount
-            ) -dir else dir
-            stepCarouselPreview(dir2)
-        }
-    }
-
-    private fun handleCarouselCustomizerDirectionOrConfirm(command: ControllerCommand) {
-        val customizer = _uiState.value.carouselCustomizer
-        if (customizer.showDiscardDialog) {
-            when (command) {
-                ControllerCommand.MOVE_LEFT,
-                ControllerCommand.MOVE_UP -> {
-                    var moved = false
-                    _uiState.update { state ->
-                        val (next, didMove) = CarouselCustomizerReducer.stepDiscardChoice(state.carouselCustomizer, -1)
-                        moved = didMove
-                        state.copy(carouselCustomizer = next)
-                    }
-                    if (moved) haptics.tick() else haptics.boundaryThud()
-                }
-                ControllerCommand.MOVE_RIGHT,
-                ControllerCommand.MOVE_DOWN -> {
-                    var moved = false
-                    _uiState.update { state ->
-                        val (next, didMove) = CarouselCustomizerReducer.stepDiscardChoice(state.carouselCustomizer, +1)
-                        moved = didMove
-                        state.copy(carouselCustomizer = next)
-                    }
-                    if (moved) haptics.tick() else haptics.boundaryThud()
-                }
-                ControllerCommand.CONFIRM -> {
-                    when (customizer.activeDiscardChoice) {
-                        CarouselDiscardChoice.SAVE_AND_EXIT -> saveCarouselCustomizer()
-                        CarouselDiscardChoice.DISCARD -> discardCarouselCustomizerAndClose()
-                        CarouselDiscardChoice.KEEP_EDITING -> dismissCarouselDiscardDialog()
-                    }
-                }
-                else -> Unit
-            }
-            return
-        }
-
-        when (command) {
-            ControllerCommand.MOVE_UP -> {
-                var moved = false
-                _uiState.update { state ->
-                    val (next, didMove) = CarouselCustomizerReducer.moveFocus(state.carouselCustomizer, -1)
-                    moved = didMove
-                    state.copy(carouselCustomizer = next)
-                }
-                if (moved) haptics.tick() else haptics.boundaryThud()
-            }
-            ControllerCommand.MOVE_DOWN -> {
-                var moved = false
-                _uiState.update { state ->
-                    val (next, didMove) = CarouselCustomizerReducer.moveFocus(state.carouselCustomizer, +1)
-                    moved = didMove
-                    state.copy(carouselCustomizer = next)
-                }
-                if (moved) haptics.tick() else haptics.boundaryThud()
-            }
-            ControllerCommand.MOVE_LEFT,
-            ControllerCommand.MOVE_RIGHT,
-            ControllerCommand.CONFIRM -> {
-                val forward = command != ControllerCommand.MOVE_LEFT
-                var changed = false
-                var demoSpin = false
-                _uiState.update { state ->
-                    val (next, didChange, shouldDemo) = CarouselCustomizerReducer.stepFocusedRow(
-                        state = state.carouselCustomizer,
-                        forward = forward
-                    )
-                    changed = didChange
-                    demoSpin = shouldDemo
-                    state.copy(carouselCustomizer = next)
-                }
-                if (changed) {
-                    if (command == ControllerCommand.CONFIRM) haptics.confirm() else haptics.tick()
-                    if (demoSpin) triggerCarouselDemoSpin()
-                } else {
-                    haptics.boundaryThud()
-                }
-            }
-            else -> Unit
-        }
-    }
-
-    private fun handleCarouselCustomizerSecondaryAction(command: ControllerCommand) {
-        val customizer = _uiState.value.carouselCustomizer
-        if (customizer.showDiscardDialog) {
-            when (command) {
-                ControllerCommand.RIGHT_STICK_LEFT,
-                ControllerCommand.RIGHT_STICK_UP -> handleCarouselCustomizerDirectionOrConfirm(ControllerCommand.MOVE_LEFT)
-                ControllerCommand.RIGHT_STICK_RIGHT,
-                ControllerCommand.RIGHT_STICK_DOWN -> handleCarouselCustomizerDirectionOrConfirm(ControllerCommand.MOVE_RIGHT)
-                else -> Unit
-            }
-            return
-        }
-        when (command) {
-            ControllerCommand.PREV_HUB,
-            ControllerCommand.RIGHT_STICK_LEFT,
-            ControllerCommand.RIGHT_STICK_UP -> stepCarouselPreview(-1)
-            ControllerCommand.NEXT_HUB,
-            ControllerCommand.RIGHT_STICK_RIGHT,
-            ControllerCommand.RIGHT_STICK_DOWN -> stepCarouselPreview(+1)
-            ControllerCommand.ACTION_X,
-            ControllerCommand.HOLD_ACTION_X -> toggleCarouselCompareSaved()
-            ControllerCommand.ACTION_Y -> resetFocusedCarouselControl()
-            ControllerCommand.TRIGGER_L2 -> resetActiveCarouselProfile()
-            ControllerCommand.TRIGGER_R2 -> copyCarouselProfileToOther()
-            else -> Unit
-        }
+        coordinator.publishFocusedPreview(SettingsPresentationBuilder.buildFocusedItemPreview(state))
     }
 
     // ─────────────────────────────────────────────────────────────────────────
-    // LIBRARY CUSTOMIZATION HUB & UNIFIED 7-TAB SCREEN STUDIO
+    // UNIFIED 7-TAB SCREEN STUDIO (CONSOLE MENU EDITOR & GAME LIBRARY EDITOR)
     // ─────────────────────────────────────────────────────────────────────────
 
     private var studioAutoSpinJob: Job? = null
-
-    fun openLibraryCustomizationHub() {
-        val isSingle = !_uiState.value.hasDualScreen
-        _uiState.update { state ->
-            state.copy(
-                libraryCustomizationHub = LibraryCustomizationHubReducer.open(isCurrentlySingleScreen = isSingle),
-                unifiedScreenStudio = UnifiedScreenStudioUiState()
-            )
-        }
-        haptics.confirm()
-    }
-
-    fun closeLibraryCustomizationHub() {
-        stopStudioAutoSpin()
-        _uiState.update { it.copy(libraryCustomizationHub = LibraryCustomizationHubUiState()) }
-        haptics.back()
-        publishCurrentFocus()
-    }
-
-    fun focusHubRow(index: Int) {
-        _uiState.update { state ->
-            state.copy(
-                libraryCustomizationHub = state.libraryCustomizationHub.copy(
-                    focusedRowIndex = index.coerceIn(0, LibraryCustomizationHubRow.entries.lastIndex),
-                    statusBanner = null
-                )
-            )
-        }
-        haptics.tick()
-    }
-
-    fun toggleHubProfile(singleScreen: Boolean) {
-        _uiState.update { state ->
-            state.copy(
-                libraryCustomizationHub = state.libraryCustomizationHub.copy(
-                    activeProfileSingleScreen = singleScreen,
-                    statusBanner = null
-                )
-            )
-        }
-        haptics.tick()
-    }
-
-    fun cycleHubBundle(delta: Int) {
-        _uiState.update { state ->
-            val all = UnifiedLibraryLookBundle.entries
-            val cur = state.libraryCustomizationHub.selectedBundle.ordinal
-            val next = ((cur + delta) % all.size + all.size) % all.size
-            state.copy(
-                libraryCustomizationHub = state.libraryCustomizationHub.copy(
-                    selectedBundle = all[next],
-                    statusBanner = null
-                )
-            )
-        }
-        haptics.tick()
-    }
-
-    fun applySelectedHubBundle() {
-        val hub = _uiState.value.libraryCustomizationHub
-        val bundle = hub.selectedBundle
-        val isSingle = hub.activeProfileSingleScreen
-        viewModelScope.launch {
-            preferencesDataSource.applyUnifiedLibraryBundle(bundle, isSingle)
-            _uiState.update { state ->
-                state.copy(
-                    libraryCustomizationHub = state.libraryCustomizationHub.copy(
-                        statusBanner = "Applied ${bundle.label} (${if (isSingle) "Single" else "Dual"})"
-                    )
-                )
-            }
-            haptics.confirm()
-        }
-    }
-
-    fun toggleHubDemoDeck() {
-        _uiState.update { state ->
-            state.copy(
-                libraryCustomizationHub = state.libraryCustomizationHub.copy(
-                    useDemoDeck = !state.libraryCustomizationHub.useDemoDeck
-                )
-            )
-        }
-        haptics.tick()
-    }
-
-    fun stepHubPreview(delta: Int, totalCount: Int = 8) {
-        if (totalCount <= 0) return
-        _uiState.update { state ->
-            val hub = state.libraryCustomizationHub
-            val nextHub = if (hub.previewScope == LibraryScreenScope.GAMES_SCREEN) {
-                val next = ((hub.previewGameIndex + delta) % totalCount + totalCount) % totalCount
-                hub.copy(previewGameIndex = next)
-            } else {
-                val next = ((hub.previewConsoleIndex + delta) % totalCount + totalCount) % totalCount
-                hub.copy(previewConsoleIndex = next)
-            }
-            state.copy(libraryCustomizationHub = nextHub)
-        }
-        haptics.tick()
-    }
-
-    fun requestResetAllLibraryCustomizations() {
-        _uiState.update { state ->
-            state.copy(
-                libraryCustomizationHub = state.libraryCustomizationHub.copy(showResetAllConfirm = true)
-            )
-        }
-        haptics.tick()
-    }
-
-    fun dismissResetAllLibraryCustomizations() {
-        _uiState.update { state ->
-            state.copy(
-                libraryCustomizationHub = state.libraryCustomizationHub.copy(showResetAllConfirm = false)
-            )
-        }
-        haptics.back()
-    }
-
-    fun confirmResetAllLibraryCustomizations() {
-        viewModelScope.launch {
-            preferencesDataSource.resetAllLibraryCustomizations()
-            _uiState.update { state ->
-                state.copy(
-                    libraryCustomizationHub = state.libraryCustomizationHub.copy(
-                        showResetAllConfirm = false,
-                        statusBanner = "Reset all Console & Games customizations"
-                    )
-                )
-            }
-            haptics.confirm()
-        }
-    }
 
     fun openScreenStudio(
         scope: LibraryScreenScope,
@@ -4609,12 +4119,7 @@ class SettingsViewModel(
         stopStudioAutoSpin()
         val state = _uiState.value
         val prefs = state.preferences
-        val useSingle = singleScreenOverride
-            ?: if (state.libraryCustomizationHub.isOpen) {
-                state.libraryCustomizationHub.activeProfileSingleScreen
-            } else {
-                !state.hasDualScreen
-            }
+        val useSingle = singleScreenOverride ?: !state.hasDualScreen
         val savedSingle = if (scope == LibraryScreenScope.CONSOLE_SCREEN) {
             prefs.singleScreenConsoleConfig
         } else {
@@ -4641,14 +4146,22 @@ class SettingsViewModel(
                     "switch" to "Nintendo Switch"
                 )
             }
+        val targetRow = if (scope == LibraryScreenScope.CONSOLE_SCREEN) {
+            SettingsRow.CONSOLE_MENU_EDITOR
+        } else {
+            SettingsRow.GAME_LIBRARY_EDITOR
+        }
         _uiState.update { current ->
             current.copy(
+                selectedCategory = SettingsCategory.APPEARANCE,
+                focusedIndex = targetRow.ordinal,
                 unifiedScreenStudio = UnifiedScreenStudioReducer.open(
                     scope = scope,
                     isSingleScreen = useSingle,
                     savedSingle = savedSingle,
                     savedDual = savedDual,
                     savedOverrides = prefs.gamesPerConsoleOverrides,
+                    savedConsoleLogoVariant = prefs.consoleLogoVariant,
                     customSlots = slots,
                     overrideConsoleId = consoleOverrideId,
                     availableOverrideConsoles = consoleOptions
@@ -4660,18 +4173,13 @@ class SettingsViewModel(
 
     /**
      * Deep-links straight from a Library / RomM folder Sort & Filter overlay into the
-     * matching Settings Studio (leaving the Hub open underneath so Back returns to Hub/Library cleanly).
+     * matching Settings Studio (returning cleanly to Settings -> Appearance on Back).
      */
     fun openStudioFromLibraryShortcut(
         scope: LibraryScreenScope,
         consoleId: String? = null
     ) {
         val isSingle = !_uiState.value.hasDualScreen
-        _uiState.update { state ->
-            state.copy(
-                libraryCustomizationHub = LibraryCustomizationHubReducer.open(isSingle)
-            )
-        }
         openScreenStudio(scope = scope, singleScreenOverride = isSingle, consoleOverrideId = consoleId)
     }
 
@@ -4722,9 +4230,17 @@ class SettingsViewModel(
         _uiState.update { state ->
             val studio = state.unifiedScreenStudio
             val def = studio.defaultConfigForActiveProfile
+            val resetLogo = if (studio.scope == LibraryScreenScope.CONSOLE_SCREEN) {
+                ConsoleLogoVariant.COLORED
+            } else {
+                studio.draftConsoleLogoVariant
+            }
             state.copy(
                 unifiedScreenStudio = UnifiedScreenStudioReducer.updateActiveConfig(studio) { def }
-                    .copy(statusBanner = "Reset ${studio.scope.label} to defaults")
+                    .copy(
+                        draftConsoleLogoVariant = resetLogo,
+                        statusBanner = "Reset ${studio.scope.label} to defaults"
+                    )
             )
         }
         haptics.confirm()
@@ -4874,7 +4390,7 @@ class SettingsViewModel(
             studioAutoSpinJob?.cancel()
             studioAutoSpinJob = viewModelScope.launch {
                 while (true) {
-                    kotlinx.coroutines.delay(1450L)
+                    delay(1450L)
                     val cur = _uiState.value.unifiedScreenStudio
                     if (!cur.isOpen || !cur.isAutoSpinEnabled) break
                     stepStudioPreview(+1, previewCount.coerceAtLeast(1))
@@ -4941,6 +4457,7 @@ class SettingsViewModel(
         viewModelScope.launch {
             if (studio.scope == LibraryScreenScope.CONSOLE_SCREEN) {
                 preferencesDataSource.setConsoleScreenConfigs(studio.draftSingleConfig, studio.draftDualConfig)
+                preferencesDataSource.setConsoleLogoVariant(studio.draftConsoleLogoVariant)
             } else {
                 preferencesDataSource.setGamesScreenConfigs(studio.draftSingleConfig, studio.draftDualConfig)
                 preferencesDataSource.setGamesPerConsoleOverrides(studio.draftOverrides)
@@ -4953,19 +4470,18 @@ class SettingsViewModel(
                         savedSingleConfig = studio.draftSingleConfig,
                         savedDualConfig = studio.draftDualConfig,
                         savedOverrides = studio.draftOverrides,
+                        savedConsoleLogoVariant = studio.draftConsoleLogoVariant,
                         showDiscardConfirm = false,
                         statusBanner = "Saved changes"
                     )
                 }
-                state.copy(
-                    unifiedScreenStudio = nextStudio,
-                    libraryCustomizationHub = state.libraryCustomizationHub.copy(
-                        activeProfileSingleScreen = studio.activeProfileSingleScreen,
-                        statusBanner = if (closeAfterSave) "Saved ${studio.scope.label}" else state.libraryCustomizationHub.statusBanner
-                    )
-                )
+                state.copy(unifiedScreenStudio = nextStudio)
             }
             haptics.confirm()
+            if (closeAfterSave) {
+                coordinator.postMessage("Saved ${studio.scope.label}")
+                publishCurrentFocus()
+            }
         }
     }
 
@@ -4990,6 +4506,7 @@ class SettingsViewModel(
             state.copy(unifiedScreenStudio = UnifiedScreenStudioUiState())
         }
         haptics.back()
+        publishCurrentFocus()
     }
 
     fun exportLayoutDefaultsLog() {
@@ -4998,8 +4515,7 @@ class SettingsViewModel(
         val activeModeLabel = dualScreenEngine.state.value.activeMode.name
         val appVersionLabel = "v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})"
         val deviceLabel = "${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE}, SDK ${Build.VERSION.SDK_INT})"
-        val timestampDisplay = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US)
-            .format(java.util.Date())
+        val timestampDisplay = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
 
         val report = LayoutDefaultsLogFormatter.formatSnapshot(
             preferences = state.preferences,
@@ -5037,11 +4553,6 @@ class SettingsViewModel(
 
             _uiState.update { current ->
                 current.copy(
-                    libraryCustomizationHub = if (current.libraryCustomizationHub.isOpen) {
-                        current.libraryCustomizationHub.copy(statusBanner = banner)
-                    } else {
-                        current.libraryCustomizationHub
-                    },
                     unifiedScreenStudio = if (current.unifiedScreenStudio.isOpen) {
                         current.unifiedScreenStudio.copy(statusBanner = banner)
                     } else {
@@ -5051,54 +4562,6 @@ class SettingsViewModel(
             }
             coordinator.postMessage(banner)
             haptics.confirm()
-        }
-    }
-
-    private fun handleLibraryHubDirectionOrConfirm(command: ControllerCommand) {
-        val hub = _uiState.value.libraryCustomizationHub
-        if (hub.showResetAllConfirm) {
-            when (command) {
-                ControllerCommand.CONFIRM -> confirmResetAllLibraryCustomizations()
-                ControllerCommand.BACK -> dismissResetAllLibraryCustomizations()
-                else -> Unit
-            }
-            return
-        }
-        when (command) {
-            ControllerCommand.MOVE_UP -> {
-                _uiState.update { it.copy(libraryCustomizationHub = LibraryCustomizationHubReducer.moveFocus(it.libraryCustomizationHub, -1)) }
-                haptics.tick()
-            }
-            ControllerCommand.MOVE_DOWN -> {
-                _uiState.update { it.copy(libraryCustomizationHub = LibraryCustomizationHubReducer.moveFocus(it.libraryCustomizationHub, +1)) }
-                haptics.tick()
-            }
-            ControllerCommand.MOVE_LEFT -> {
-                _uiState.update { it.copy(libraryCustomizationHub = LibraryCustomizationHubReducer.adjustFocusedRow(it.libraryCustomizationHub, -1)) }
-                haptics.tick()
-            }
-            ControllerCommand.MOVE_RIGHT -> {
-                _uiState.update { it.copy(libraryCustomizationHub = LibraryCustomizationHubReducer.adjustFocusedRow(it.libraryCustomizationHub, +1)) }
-                haptics.tick()
-            }
-            ControllerCommand.CONFIRM -> when (hub.focusedRow) {
-                LibraryCustomizationHubRow.PROFILE_SWITCHER -> toggleHubProfile(!hub.activeProfileSingleScreen)
-                LibraryCustomizationHubRow.CUSTOMIZE_CONSOLE_SCREEN -> openScreenStudio(LibraryScreenScope.CONSOLE_SCREEN)
-                LibraryCustomizationHubRow.CUSTOMIZE_GAMES_SCREEN -> openScreenStudio(LibraryScreenScope.GAMES_SCREEN)
-                LibraryCustomizationHubRow.UNIFIED_LOOK_BUNDLE -> applySelectedHubBundle()
-                LibraryCustomizationHubRow.EXPORT_LAYOUT_LOG -> exportLayoutDefaultsLog()
-                LibraryCustomizationHubRow.RESET_ALL -> requestResetAllLibraryCustomizations()
-            }
-            else -> Unit
-        }
-    }
-
-    private fun handleLibraryHubSecondaryAction(command: ControllerCommand) {
-        when (command) {
-            ControllerCommand.PREV_HUB, ControllerCommand.RIGHT_STICK_LEFT, ControllerCommand.RIGHT_STICK_UP -> stepHubPreview(-1)
-            ControllerCommand.NEXT_HUB, ControllerCommand.RIGHT_STICK_RIGHT, ControllerCommand.RIGHT_STICK_DOWN -> stepHubPreview(+1)
-            ControllerCommand.ACTION_Y -> toggleHubDemoDeck()
-            else -> Unit
         }
     }
 
@@ -5161,6 +4624,14 @@ class SettingsViewModel(
             ControllerCommand.TRIGGER_L2 -> toggleStudioModifiedOnly()
             ControllerCommand.TRIGGER_R2 -> saveUnifiedStudio(closeAfterSave = false)
             else -> Unit
+        }
+    }
+
+    fun openBluetoothSettingsOrRequestPermission() {
+        if (!systemBridge.systemStatus.value.hasBluetoothPermission) {
+            coordinator.requestPermissionAction(LauncherPermissionId.BLUETOOTH_CONNECT)
+        } else {
+            systemBridge.openBluetoothSettings()
         }
     }
 

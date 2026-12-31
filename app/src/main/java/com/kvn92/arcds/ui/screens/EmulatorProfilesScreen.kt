@@ -94,6 +94,7 @@ import com.kvn92.arcds.ui.theme.ConsolePlatformPalette
 import com.kvn92.arcds.ui.theme.LauncherColors
 import com.kvn92.arcds.ui.theme.LocalConsoleTheme
 import com.kvn92.arcds.ui.theme.LocalPlatformStyle
+import com.kvn92.arcds.ui.theme.LocalReduceMotion
 import com.kvn92.arcds.viewmodel.ConsoleEmulatorAssignment
 import com.kvn92.arcds.viewmodel.EmulatorBrandGroup
 import com.kvn92.arcds.viewmodel.EmulatorCardSubAction
@@ -157,7 +158,7 @@ fun EmulatorProfilesFullScreenPage(
 
     val theme = LocalConsoleTheme.current
     val accent = LocalPlatformStyle.current.primaryAccent
-    val isOled = theme.pack == ConsoleThemePack.OLED_PITCH_BLACK
+    val reduceMotion = LocalReduceMotion.current
     val railListState = rememberLazyListState()
     val detailListState = rememberLazyListState()
 
@@ -181,8 +182,8 @@ fun EmulatorProfilesFullScreenPage(
         KeepListItemVisible(state = detailListState, focusedIndex = lazyIdx)
     }
 
-    val pageBackground = if (isOled) Color(0xFF000000) else theme.background.copy(alpha = 0.98f)
-    val darkBoxFill = if (isOled) Color(0xFF080A0F) else theme.backgroundElevated.copy(alpha = 0.80f)
+    val pageBackground = theme.pageBackground
+    val darkBoxFill = theme.cardSurface
 
     Column(
         modifier = Modifier
@@ -298,31 +299,24 @@ fun EmulatorProfilesFullScreenPage(
         ) {
             val expandedRailWidth = maxWidth * 0.32f
             val condensedRailWidth = maxOf(maxWidth * 0.10f, 54.dp)
+            val animDurationMs = theme.railDurationMs(reduceMotion)
             val railWidth by animateDpAsState(
                 targetValue = if (coresActive) condensedRailWidth else expandedRailWidth,
-                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                animationSpec = tween(durationMillis = animDurationMs, easing = FastOutSlowInEasing),
                 label = "emulatorRailWidth"
             )
             val railEdgeFocus by animateFloatAsState(
                 targetValue = if (coresActive) 0f else 1f,
-                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                animationSpec = tween(durationMillis = animDurationMs, easing = FastOutSlowInEasing),
                 label = "emulatorRailEdgeFocus"
             )
             val rightPaneAlpha by animateFloatAsState(
-                targetValue = if (coresActive) 1f else 0.52f,
-                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                targetValue = if (coresActive) 1f else theme.inactivePaneAlpha,
+                animationSpec = tween(durationMillis = animDurationMs, easing = FastOutSlowInEasing),
                 label = "emulatorRightPaneAlpha"
             )
             val railCurveShape = remember { XboxCurvedBladeShape(rightCurveDepthDp = 14.dp) }
-            val railSurfaceBrush = remember(theme.glassSurfaceStrong, isOled) {
-                if (isOled) {
-                    Brush.horizontalGradient(listOf(Color(0xFF000000).copy(alpha = 0.72f), Color(0xFF06090F).copy(alpha = 0.56f)))
-                } else {
-                    Brush.horizontalGradient(
-                        listOf(theme.glassSurfaceStrong.copy(alpha = 0.62f), theme.glassSurfaceStrong.copy(alpha = 0.34f))
-                    )
-                }
-            }
+            val railSurfaceBrush = remember(theme) { theme.railSurfaceBrush() }
 
             Row(modifier = Modifier.fillMaxSize()) {
                 // LEFT: curved blade brand rail
@@ -476,7 +470,6 @@ fun EmulatorProfilesFullScreenPage(
                                             focusedSubAction = if (isFocused) focusedSubAction else null,
                                             retroArchInstalled = retroArchInstalled,
                                             accent = accent,
-                                            isOled = isOled,
                                             isObtainiumInstalled = isObtainiumInstalled,
                                             onSelect = { onSelectEmulatorProfile(selectedAssignment.consoleId, option.profileId) },
                                             onGet = { onGetEmulator(option) },
@@ -508,7 +501,6 @@ fun EmulatorProfilesFullScreenPage(
                                             focusedSubAction = if (isFocused) focusedSubAction else null,
                                             retroArchInstalled = retroArchInstalled,
                                             accent = accent,
-                                            isOled = isOled,
                                             isObtainiumInstalled = isObtainiumInstalled,
                                             onSelect = { onSelectEmulatorProfile(selectedAssignment.consoleId, option.profileId) },
                                             onGet = onGetRetroArch,
@@ -523,7 +515,6 @@ fun EmulatorProfilesFullScreenPage(
                                     ChooseOtherAppRow(
                                         focused = coresFocused && focusedCoreIndex == pickAppFlatIndex,
                                         accent = accent,
-                                        isOled = isOled,
                                         onClick = { onOpenChooseOtherApp(selectedAssignment.consoleId) }
                                     )
                                 }
@@ -840,12 +831,13 @@ private fun OptimizePresetTogglePill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val theme = LocalConsoleTheme.current
     val shape = ConsolePlateShapes.Control
-    val activeTextColor = if (activeColor.luminance() > 0.45f) Color(0xFF0A0D12) else Color.White
+    val activeTextColor = theme.onAccentColor(activeColor)
     Row(
         modifier = modifier
             .minimumInteractiveComponentSize()
-            .heightIn(min = 38.dp)
+            .heightIn(min = 48.dp)
             .clip(shape)
             .background(if (active) activeColor else darkBoxFill)
             .border(
@@ -1003,7 +995,6 @@ private fun EmulatorOptionCard(
     isDefault: Boolean,
     focused: Boolean,
     accent: Color,
-    isOled: Boolean,
     isObtainiumInstalled: Boolean,
     onSelect: () -> Unit,
     onGet: () -> Unit,
@@ -1029,9 +1020,9 @@ private fun EmulatorOptionCard(
         PreferredAppScreen.BOTTOM_SECONDARY -> "BOTTOM"
     }
     val cardBg = when {
-        focused -> accent.copy(alpha = if (isOled) 0.18f else 0.15f)
-        isDefault -> if (isOled) Color(0xFF0A0E16) else theme.backgroundElevated.copy(alpha = 0.92f)
-        else -> if (isOled) Color(0xFF06080C) else theme.backgroundElevated.copy(alpha = 0.68f)
+        focused -> accent.copy(alpha = if (theme.isOled) 0.18f else 0.15f)
+        isDefault -> theme.cardSurfaceStrong
+        else -> theme.cardSurface
     }
     val borderColor = when {
         mainFocused -> accent
@@ -1343,14 +1334,13 @@ private fun SmallTagBadge(
 private fun ChooseOtherAppRow(
     focused: Boolean,
     accent: Color,
-    isOled: Boolean,
     onClick: () -> Unit
 ) {
     val theme = LocalConsoleTheme.current
     val shape = RoundedCornerShape(11.dp)
     val bg = when {
-        focused -> accent.copy(alpha = if (isOled) 0.22f else 0.18f)
-        else -> if (isOled) Color(0xFF080A0F) else theme.backgroundElevated.copy(alpha = 0.72f)
+        focused -> accent.copy(alpha = if (theme.isOled) 0.22f else 0.18f)
+        else -> theme.cardSurface
     }
 
     Row(
@@ -1434,9 +1424,8 @@ fun ChooseEmulatorAppFullScreenPage(
 
     val theme = LocalConsoleTheme.current
     val accent = LocalPlatformStyle.current.primaryAccent
-    val isOled = theme.pack == ConsoleThemePack.OLED_PITCH_BLACK
-    val pageBackground = if (isOled) Color(0xFF000000) else theme.background.copy(alpha = 0.98f)
-    val cardFill = if (isOled) Color(0xFF080A0F) else theme.backgroundElevated.copy(alpha = 0.78f)
+    val pageBackground = theme.pageBackground
+    val cardFill = theme.cardSurface
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
 

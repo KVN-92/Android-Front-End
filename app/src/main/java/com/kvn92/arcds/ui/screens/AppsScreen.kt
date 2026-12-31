@@ -121,9 +121,8 @@ fun AppsScreen(
     val theme = LocalConsoleTheme.current
     val accent = LocalPlatformStyle.current.primaryAccent
     val reduceMotion = LocalReduceMotion.current
-    val isOled = theme.pack == ConsoleThemePack.OLED_PITCH_BLACK
     val isRailExpanded = uiState.paneFocus == AppsPaneFocus.RAIL
-    val animDurationMs = if (reduceMotion) 0 else 200
+    val animDurationMs = theme.railDurationMs(reduceMotion)
 
     val expandedContentAlpha by animateFloatAsState(
         targetValue = if (isRailExpanded) 1f else 0f,
@@ -131,7 +130,7 @@ fun AppsScreen(
         label = "appsRailExpandedAlpha"
     )
     val rightPaneAlpha by animateFloatAsState(
-        targetValue = if (isRailExpanded) 0.52f else 1f,
+        targetValue = if (isRailExpanded) theme.inactivePaneAlpha else 1f,
         animationSpec = tween(durationMillis = animDurationMs, easing = FastOutSlowInEasing),
         label = "appsRightPaneAlpha"
     )
@@ -294,23 +293,7 @@ fun AppsScreen(
                 animationSpec = tween(durationMillis = animDurationMs, easing = FastOutSlowInEasing),
                 label = "appsRailEdgeFocus"
             )
-            val railSurfaceBrush = remember(theme.glassSurfaceStrong, isOled) {
-                if (isOled) {
-                    Brush.horizontalGradient(
-                        listOf(
-                            Color(0xFF000000).copy(alpha = 0.72f),
-                            Color(0xFF06090F).copy(alpha = 0.56f)
-                        )
-                    )
-                } else {
-                    Brush.horizontalGradient(
-                        listOf(
-                            theme.glassSurfaceStrong.copy(alpha = 0.62f),
-                            theme.glassSurfaceStrong.copy(alpha = 0.34f)
-                        )
-                    )
-                }
-            }
+            val railSurfaceBrush = remember(theme) { theme.railSurfaceBrush() }
 
             Row(modifier = Modifier.fillMaxSize()) {
                 // Curved Left Blade Category Rail matching SettingsScreen
@@ -350,7 +333,7 @@ fun AppsScreen(
                             val selected = category == uiState.activeFilter
                             val highlighted = selected || isHovered
                             val count = uiState.categoryCounts[category] ?: 0
-                            val popAnimMs = if (reduceMotion) 0 else 200
+                            val popAnimMs = theme.railDurationMs(reduceMotion)
                             val expandedPopProgress by animateFloatAsState(
                                 targetValue = if ((selected || isHovered) && isRailExpanded) 1f else 0f,
                                 animationSpec = tween(durationMillis = popAnimMs, easing = FastOutSlowInEasing),

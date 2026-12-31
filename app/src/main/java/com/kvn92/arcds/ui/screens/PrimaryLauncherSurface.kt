@@ -172,6 +172,7 @@ import com.kvn92.arcds.viewmodel.RommUiState
 import com.kvn92.arcds.viewmodel.ServiceLoginFocusSlot
 import com.kvn92.arcds.viewmodel.SettingsCategory
 import com.kvn92.arcds.viewmodel.SettingsRow
+import com.kvn92.arcds.viewmodel.SettingsUiEvent
 import com.kvn92.arcds.viewmodel.SettingsUiState
 
 @Immutable
@@ -435,62 +436,6 @@ class PrimaryDownloadsActions(
     val onOpenSettings: () -> Unit = {}
 )
 
-@Immutable
-class PrimarySettingsActions(
-    val onRowClick: (SettingsRow) -> Unit,
-    val onSelectCategory: (SettingsCategory, Boolean) -> Unit = { _, _ -> },
-    val onStepRow: (SettingsRow, Boolean) -> Unit = { _, _ -> },
-    val onResetCustomFolder: (SettingsRow) -> Unit = {},
-    val onConfirmFolderReset: () -> Unit = {},
-    val onDismissFolderReset: () -> Unit = {},
-    val onCycleEmulator: (String) -> Unit,
-    val onCycleEmulatorDirection: (String, Boolean) -> Unit = { consoleId, _ -> onCycleEmulator(consoleId) },
-    val onSelectEmulatorFilterTab: (EmulatorFilterTab) -> Unit = {},
-    val onDismissEmulatorDialog: () -> Unit,
-    val onOpenCustomEmulatorDialog: () -> Unit = {},
-    val onDismissCustomEmulatorDialog: () -> Unit = {},
-    val onSaveCustomEmulator: (String, String, String, String, String, String, Boolean) -> Unit = { _, _, _, _, _, _, _ -> },
-    val onDeleteCustomEmulator: (String) -> Unit = {},
-    val onSaveSteamGridKey: (String) -> Unit,
-    val onDismissSteamGridKeyDialog: () -> Unit,
-    val onSaveRommConfig: (String, String, String, String, RommAuthMode) -> Unit,
-    val onDismissRommDialog: () -> Unit,
-    val onSaveRaConfig: (String, String) -> Unit,
-    val onDismissRaDialog: () -> Unit,
-    val onStartScrapeQueue: (ScrapeQueueMode) -> Unit = {},
-    val onCancelScrapeQueue: () -> Unit = {},
-    val onDismissScrapeQueueModal: () -> Unit = {},
-    val onDismissCreditsModal: () -> Unit = {},
-    val onDismissControllerShortcutsGuide: () -> Unit = {},
-    val onCopyDeveloperLogEntry: (DeveloperLogEntry) -> Unit = {},
-    val onCopyAllDeveloperLogs: () -> Unit = {},
-    val onCopyPerformanceReport: () -> Unit = {},
-    val onExportDeveloperLogs: () -> Unit = {},
-    val onExportFullDiagnosticBundle: () -> Unit = {},
-    val onForceGcAndLeakCheck: () -> Unit = {},
-    val onClearDeveloperLogs: () -> Unit = {},
-    val onDismissDeveloperLogsModal: () -> Unit = {},
-    val onFocusEmulatorConsole: (Int, Boolean) -> Unit = { _, _ -> },
-    val onSelectEmulatorProfile: (String, String) -> Unit = { _, _ -> },
-    val onOptimizeEmulatorMode: (EmulatorOptimizationMode) -> Unit = {},
-    val onRefreshObtainiumPack: () -> Unit = {},
-    val onGetEmulatorOption: (EmulatorOptionUi) -> Unit = {},
-    val onGetRetroArch: () -> Unit = {},
-    val onRemoveCustomEmulator: (String, String) -> Unit = { _, _ -> },
-    val onOpenAppPickerForConsole: (String) -> Unit = {},
-    val onDismissAppPicker: () -> Unit = {},
-    val onAssignInstalledAppAsEmulator: (String, InstalledAppInfo) -> Unit = { _, _ -> },
-    val subPageCommands: SharedFlow<ControllerCommand> = MutableSharedFlow(),
-    val onSubPageHapticTick: () -> Unit = {},
-    val onSubPageHapticConfirm: () -> Unit = {},
-    val onSubPageHapticBoundary: () -> Unit = {},
-    val screenRoutingActions: ScreenRoutingActions = ScreenRoutingActions(),
-    val emulatorProfilesActions: EmulatorProfilesActions = EmulatorProfilesActions(),
-    val shizukuGuideActions: ShizukuGuideActions = ShizukuGuideActions(),
-    val carouselCustomizerActions: CarouselCustomizerActions = CarouselCustomizerActions(),
-    val libraryCustomizationActions: LibraryCustomizationActions = LibraryCustomizationActions()
-)
-
 @Composable
 fun PrimaryLauncherSurface(
     shellState: PrimaryShellState,
@@ -507,7 +452,8 @@ fun PrimaryLauncherSurface(
     rommActions: PrimaryRommActions,
     raActions: PrimaryRaActions,
     downloadsActions: PrimaryDownloadsActions,
-    settingsActions: PrimarySettingsActions,
+    onSettingsEvent: (SettingsUiEvent) -> Unit,
+    settingsSubPageCommands: SharedFlow<ControllerCommand> = MutableSharedFlow(),
     modifier: Modifier = Modifier
 ) {
     val activeHub = shellState.activeHub
@@ -624,10 +570,10 @@ fun PrimaryLauncherSurface(
         activeHub == LauncherHub.DOWNLOADS -> "dl:${downloadsUiState.paneFocus.name}:${downloadsUiState.selectedCategory.name}:${downloadsUiState.focusedIndex}"
         activeHub == LauncherHub.SETTINGS && settingsUiState.unifiedScreenStudio.isOpen ->
             "ustudio:${settingsUiState.unifiedScreenStudio.scope.name}:${settingsUiState.unifiedScreenStudio.activeTab.name}:${settingsUiState.unifiedScreenStudio.focusedRowIndex}:${settingsUiState.unifiedScreenStudio.showDiscardConfirm}"
-        activeHub == LauncherHub.SETTINGS && settingsUiState.libraryCustomizationHub.isOpen ->
-            "libhub:${settingsUiState.libraryCustomizationHub.focusedRowIndex}:${settingsUiState.libraryCustomizationHub.activeProfileSingleScreen}:${settingsUiState.libraryCustomizationHub.selectedBundle.name}"
-        activeHub == LauncherHub.SETTINGS && settingsUiState.carouselCustomizer.isOpen ->
-            "cstudio:${settingsUiState.carouselCustomizer.editingProfile.name}:${settingsUiState.carouselCustomizer.focusedRow.name}:${settingsUiState.carouselCustomizer.showDiscardDialog}:${settingsUiState.carouselCustomizer.activeDiscardChoice.name}"
+        activeHub == LauncherHub.SETTINGS && settingsUiState.isSettingsSearchOpen ->
+            "setsearch:${settingsUiState.settingsSearchFocusedIndex}"
+        activeHub == LauncherHub.SETTINGS && settingsUiState.activeDeveloperSheet != null ->
+            "devsheet:${settingsUiState.activeDeveloperSheet.name}:${settingsUiState.developerSheetFocusedIndex}"
         activeHub == LauncherHub.SETTINGS -> "set:${settingsUiState.paneFocus.name}:${settingsUiState.selectedCategory.name}:${settingsUiState.focusedIndex}:${settingsUiState.emulatorDialogFocusedIndex}:${settingsUiState.emulatorPaneFocus.name}:${settingsUiState.emulatorCoreFocusedIndex}"
         else -> ""
     }
@@ -743,12 +689,6 @@ fun PrimaryLauncherSurface(
             previousFocusKey = focusKey
         }
     }
-    LaunchedEffect(settingsUiState.carouselCustomizer.previewSpinTick) {
-        if (settingsUiState.carouselCustomizer.previewSpinTick > 0L) {
-            soundPlayer.playTick()
-        }
-    }
-
     val theme = LocalConsoleTheme.current
     val reduceMotion = LocalReduceMotion.current
     val isRightDrawerOpen = libraryUiState.actionMenuGame != null || appsUiState.actionMenuApp != null
@@ -760,7 +700,10 @@ fun PrimaryLauncherSurface(
         libraryUiState.manageCollectionTarget != null ||
         libraryUiState.activeTextEditField != null ||
         isSearchOverlayOpen ||
-        settingsUiState.pendingFolderResetRow != null
+        settingsUiState.pendingFolderResetRow != null ||
+        settingsUiState.pendingBackupRestore != null ||
+        settingsUiState.isSettingsSearchOpen ||
+        settingsUiState.activeDeveloperSheet != null
     val backdropScrimAlpha = 0.72f
     val hasModalOpen = isQuickPanelOpen ||
         leftPagesMenuState.isVisible ||
@@ -964,6 +907,7 @@ fun PrimaryLauncherSurface(
                     whatsNewDigest != null ||
                     isPermissionsChecklistOpen ||
                     settingsUiState.showDeveloperLogsModal ||
+                    settingsUiState.showAboutArcDsModal ||
                     settingsUiState.showCreditsModal ||
                     settingsUiState.showScraperQueueModal ||
                     settingsUiState.showScreenRoutingModal
@@ -1022,7 +966,7 @@ fun PrimaryLauncherSurface(
                     val isFullBleedSurface =
                         (hub == LauncherHub.LIBRARY && !libraryUiState.isInDetailView) ||
                             (hub == LauncherHub.ROMM && rommUiState.isConfigured && !rommUiState.isInDetailView) ||
-                            (hub == LauncherHub.SETTINGS && (settingsUiState.libraryCustomizationHub.isOpen || settingsUiState.unifiedScreenStudio.isOpen))
+                            (hub == LauncherHub.SETTINGS && settingsUiState.unifiedScreenStudio.isOpen)
                     val hubContainerModifier = if (isFullBleedSurface) {
                         Modifier.fillMaxSize()
                     } else {
@@ -1101,7 +1045,9 @@ fun PrimaryLauncherSurface(
                             onOpenSettings = rommActions.onOpenSettings,
                             onOpenDownloads = rommActions.onOpenDownloads,
                             onOpenSearch = shellActions.onOpenSearch,
-                            onConnectRomm = settingsActions.onSaveRommConfig,
+                            onConnectRomm = { url, user, pass, token, mode ->
+                                onSettingsEvent(SettingsUiEvent.SaveRommConfig(url, user, pass, token, mode))
+                            },
                             onLoginFocusSlotChange = rommActions.onLoginFocusSlotChange,
                             onAuthModeChange = rommActions.onAuthModeChange,
                             onPrioritizeVisibleCovers = rommActions.onPrioritizeVisibleCovers,
@@ -1134,7 +1080,9 @@ fun PrimaryLauncherSurface(
                             uiState = raUiState,
                             onRefreshClick = raActions.onRefreshClick,
                             onOpenSettings = raActions.onOpenSettings,
-                            onConnectRa = settingsActions.onSaveRaConfig,
+                            onConnectRa = { user, key ->
+                                onSettingsEvent(SettingsUiEvent.SaveRaConfig(user, key))
+                            },
                             onLoginFocusSlotChange = raActions.onLoginFocusSlotChange,
                             onSelectTab = raActions.onSelectTab,
                             onOpenGameChecklist = raActions.onOpenGameChecklist,
@@ -1167,59 +1115,9 @@ fun PrimaryLauncherSurface(
                         )
                         LauncherHub.SETTINGS -> SettingsScreen(
                             uiState = settingsUiState,
-                            onActivateRow = settingsActions.onRowClick,
-                            onSelectCategory = settingsActions.onSelectCategory,
-                            onStepRow = settingsActions.onStepRow,
-                            onResetCustomFolder = settingsActions.onResetCustomFolder,
-                            onConfirmFolderReset = settingsActions.onConfirmFolderReset,
-                            onDismissFolderReset = settingsActions.onDismissFolderReset,
-                            onCycleEmulator = settingsActions.onCycleEmulator,
-                            onCycleEmulatorDirection = settingsActions.onCycleEmulatorDirection,
-                            onSelectEmulatorFilterTab = settingsActions.onSelectEmulatorFilterTab,
-                            onDismissEmulatorDialog = settingsActions.onDismissEmulatorDialog,
-                            onOpenCustomEmulatorDialog = settingsActions.onOpenCustomEmulatorDialog,
-                            onDismissCustomEmulatorDialog = settingsActions.onDismissCustomEmulatorDialog,
-                            onSaveCustomEmulator = settingsActions.onSaveCustomEmulator,
-                            onDeleteCustomEmulator = settingsActions.onDeleteCustomEmulator,
-                            onSaveSteamGridKey = settingsActions.onSaveSteamGridKey,
-                            onDismissSteamGridKeyDialog = settingsActions.onDismissSteamGridKeyDialog,
-                            onSaveRommConfig = settingsActions.onSaveRommConfig,
-                            onDismissRommDialog = settingsActions.onDismissRommDialog,
-                            onSaveRaConfig = settingsActions.onSaveRaConfig,
-                            onDismissRaDialog = settingsActions.onDismissRaDialog,
-                            onStartScrapeQueue = settingsActions.onStartScrapeQueue,
-                            onCancelScrapeQueue = settingsActions.onCancelScrapeQueue,
-                            onDismissScrapeQueueModal = settingsActions.onDismissScrapeQueueModal,
-                            onDismissCreditsModal = settingsActions.onDismissCreditsModal,
-                            onDismissControllerShortcutsGuide = settingsActions.onDismissControllerShortcutsGuide,
-                            onCopyDeveloperLogEntry = settingsActions.onCopyDeveloperLogEntry,
-                            onCopyAllDeveloperLogs = settingsActions.onCopyAllDeveloperLogs,
-                            onCopyPerformanceReport = settingsActions.onCopyPerformanceReport,
-                            onExportDeveloperLogs = settingsActions.onExportDeveloperLogs,
-                            onExportFullDiagnosticBundle = settingsActions.onExportFullDiagnosticBundle,
-                            onForceGcAndLeakCheck = settingsActions.onForceGcAndLeakCheck,
-                            onClearDeveloperLogs = settingsActions.onClearDeveloperLogs,
-                            onDismissDeveloperLogsModal = settingsActions.onDismissDeveloperLogsModal,
-                            onFocusEmulatorConsole = settingsActions.onFocusEmulatorConsole,
-                            onSelectEmulatorProfile = settingsActions.onSelectEmulatorProfile,
-                            onOptimizeEmulatorMode = settingsActions.onOptimizeEmulatorMode,
-                            onRefreshObtainiumPack = settingsActions.onRefreshObtainiumPack,
-                            onGetEmulatorOption = settingsActions.onGetEmulatorOption,
-                            onGetRetroArch = settingsActions.onGetRetroArch,
-                            onRemoveCustomEmulator = settingsActions.onRemoveCustomEmulator,
-                            onOpenAppPickerForConsole = settingsActions.onOpenAppPickerForConsole,
-                            onDismissAppPicker = settingsActions.onDismissAppPicker,
-                            onAssignInstalledAppAsEmulator = settingsActions.onAssignInstalledAppAsEmulator,
-                            subPageCommands = settingsActions.subPageCommands,
-                            onSubPageHapticTick = settingsActions.onSubPageHapticTick,
-                            onSubPageHapticConfirm = settingsActions.onSubPageHapticConfirm,
-                            onSubPageHapticBoundary = settingsActions.onSubPageHapticBoundary,
+                            onEvent = onSettingsEvent,
+                            subPageCommands = settingsSubPageCommands,
                             showFloatingPrompts = effectiveShowFloatingPrompts,
-                            screenRoutingActions = settingsActions.screenRoutingActions,
-                            emulatorProfilesActions = settingsActions.emulatorProfilesActions,
-                            shizukuGuideActions = settingsActions.shizukuGuideActions,
-                            carouselCustomizerActions = settingsActions.carouselCustomizerActions,
-                            libraryCustomizationActions = settingsActions.libraryCustomizationActions,
                             previewLibraryDeckItems = libraryUiState.deckItems,
                             previewLibraryGames = libraryUiState.gamesInConsole.ifEmpty { libraryUiState.continuePlayingGames },
                             isSingleScreenMode = isSingleScreenMode
@@ -1696,7 +1594,6 @@ fun PrimaryLauncherSurface(
                     ConsoleToastTone.SUCCESS -> Icons.Rounded.CheckCircle
                     ConsoleToastTone.ACCENT -> Icons.Rounded.Notifications
                 }
-                val isOledToast = theme.pack == com.kvn92.arcds.data.model.ConsoleThemePack.OLED_PITCH_BLACK
                 Row(
                     modifier = Modifier
                         .widthIn(min = 160.dp, max = 520.dp)
@@ -1708,18 +1605,12 @@ fun PrimaryLauncherSurface(
                         )
                         .clip(ConsolePlateShapes.Control)
                         .background(
-                            if (isOledToast) {
-                                Brush.horizontalGradient(
-                                    listOf(Color(0xF204070E), Color(0xE80A101C))
+                            Brush.horizontalGradient(
+                                listOf(
+                                    theme.cardSurfaceStrong.copy(alpha = 0.96f),
+                                    theme.cardSurface.copy(alpha = 0.94f)
                                 )
-                            } else {
-                                Brush.horizontalGradient(
-                                    listOf(
-                                        theme.glassSurfaceStrong.copy(alpha = 0.96f),
-                                        theme.glassSurfaceStrong.copy(alpha = 0.90f)
-                                    )
-                                )
-                            }
+                            )
                         )
                         .background(
                             Brush.horizontalGradient(
@@ -1973,7 +1864,11 @@ private fun resolveFloatingPrompts(
                 put("SELECT", "Quick")
                 put("START", "Pages")
                 put("Y", "Search")
-                put("X", "Apps")
+                if (settingsUiState.focusedRowPresentation.hasCustomFolderOverride) {
+                    put("X", "Reset")
+                } else {
+                    put("X", "Apps")
+                }
                 put("B", "Categories")
                 put("A", "Change")
             }

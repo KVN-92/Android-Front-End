@@ -118,6 +118,8 @@ import com.kvn92.arcds.data.model.ScrollAnchorMode
 import com.kvn92.arcds.data.model.TileArtSource
 import com.kvn92.arcds.data.model.TileTapBehavior
 import com.kvn92.arcds.data.model.TitleDisplayMode
+import com.kvn92.arcds.ui.theme.ConsoleThemeTokens
+import com.kvn92.arcds.ui.theme.LauncherColors
 import com.kvn92.arcds.ui.theme.ConsolePlatformPalette
 import com.kvn92.arcds.ui.theme.LocalConsoleTheme
 import kotlinx.coroutines.delay
@@ -1042,7 +1044,7 @@ private fun GameFolderHeaderBar(
             if (!sortFilterChip.isNullOrBlank()) {
                 Surface(
                     shape = RoundedCornerShape(999.dp),
-                    color = Color(0xAA101726),
+                    color = LocalConsoleTheme.current.cardSurfaceStrong,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(999.dp))
@@ -1158,7 +1160,7 @@ private fun ConsoleTileCard(
                     spotColor = tileAccent.copy(alpha = 0.55f)
                 )
                 .clip(shape)
-                .background(tileFinishBrush(config.cardFinish, tileAccent, style.secondaryAccent))
+                .background(tileFinishBrush(config.cardFinish, tileAccent, style.secondaryAccent, LocalConsoleTheme.current))
                 .focusBorderOverlay(
                     isFocused = isFocused,
                     borderStyle = config.focusBorderStyle,
@@ -1226,7 +1228,7 @@ private fun ConsoleTileCard(
             if (config.showGameCountBadges && shouldShowBadge(config.badgeVisibilityMode, isFocused)) {
                 Surface(
                     shape = RoundedCornerShape(999.dp),
-                    color = Color(0xCC090E18),
+                    color = LocalConsoleTheme.current.cardSurfaceStrong,
                     modifier = Modifier
                         .align(cornerAlignment(config.badgeCornerPlacement))
                         .padding(6.dp)
@@ -1303,11 +1305,12 @@ private fun ConsoleListRowItem(
     val rowHeight = config.listRowDensity.rowHeightDp.dp
     val clampedRadius = config.cornerRadiusDp.coerceAtMost(20f)
     val shape = RoundedCornerShape(clampedRadius.dp)
+    val theme = LocalConsoleTheme.current
     val bgColor = when (config.listRowStyle) {
-        ListRowStyle.GLASS_PILLS -> if (isFocused) rowAccent.copy(alpha = 0.24f) else Color(0x88101622)
+        ListRowStyle.GLASS_PILLS -> if (isFocused) rowAccent.copy(alpha = 0.24f) else theme.glassSurface.copy(alpha = 0.56f)
         ListRowStyle.MINIMAL_CLEAN -> if (isFocused) rowAccent.copy(alpha = 0.16f) else Color.Transparent
-        ListRowStyle.ART_BANNERS -> if (isFocused) rowAccent.copy(alpha = 0.30f) else Color(0xAA0C111B)
-        ListRowStyle.STRIPED -> if (isFocused) rowAccent.copy(alpha = 0.26f) else if (index % 2 == 0) Color(0x66121926) else Color(0x330A0F18)
+        ListRowStyle.ART_BANNERS -> if (isFocused) rowAccent.copy(alpha = 0.30f) else theme.cardSurface
+        ListRowStyle.STRIPED -> if (isFocused) rowAccent.copy(alpha = 0.26f) else if (index % 2 == 0) theme.surface.copy(alpha = 0.42f) else theme.backgroundElevated.copy(alpha = 0.24f)
     }
 
     Row(
@@ -1467,7 +1470,7 @@ private fun GameCoverTileCard(
                     spotColor = tileAccent.copy(alpha = 0.56f)
                 )
                 .clip(shape)
-                .background(tileFinishBrush(config.cardFinish, tileAccent, style.secondaryAccent))
+                .background(tileFinishBrush(config.cardFinish, tileAccent, style.secondaryAccent, LocalConsoleTheme.current))
                 .focusBorderOverlay(
                     isFocused = isFocused,
                     borderStyle = config.focusBorderStyle,
@@ -1597,11 +1600,12 @@ private fun GameListRowItem(
     val artUrl = remember(game, config.tileArtSource) { resolveGameTileArtUrl(game, config.tileArtSource) }
     val discCount = remember(game.discUrisJson) { MultiDiscGrouper.decodeDiscs(game.discUrisJson).size }
 
+    val theme = LocalConsoleTheme.current
     val bgColor = when (config.listRowStyle) {
-        ListRowStyle.GLASS_PILLS -> if (isFocused) rowAccent.copy(alpha = 0.24f) else Color(0x88101622)
+        ListRowStyle.GLASS_PILLS -> if (isFocused) rowAccent.copy(alpha = 0.24f) else theme.glassSurface.copy(alpha = 0.56f)
         ListRowStyle.MINIMAL_CLEAN -> if (isFocused) rowAccent.copy(alpha = 0.16f) else Color.Transparent
-        ListRowStyle.ART_BANNERS -> if (isFocused) rowAccent.copy(alpha = 0.28f) else Color(0xAA0C111B)
-        ListRowStyle.STRIPED -> if (isFocused) rowAccent.copy(alpha = 0.26f) else if (index % 2 == 0) Color(0x66121926) else Color(0x330A0F18)
+        ListRowStyle.ART_BANNERS -> if (isFocused) rowAccent.copy(alpha = 0.28f) else theme.cardSurface
+        ListRowStyle.STRIPED -> if (isFocused) rowAccent.copy(alpha = 0.26f) else if (index % 2 == 0) theme.surface.copy(alpha = 0.42f) else theme.backgroundElevated.copy(alpha = 0.24f)
     }
 
     Box(
@@ -1737,9 +1741,10 @@ private fun GameMetadataPane(
     val infoRatio = (1f - artRatio).coerceAtLeast(0.30f)
     val shape = RoundedCornerShape(18.dp)
 
+    val theme = LocalConsoleTheme.current
     Surface(
         shape = shape,
-        color = Color(0xBB0B101A),
+        color = theme.cardSurface,
         modifier = modifier
             .border(1.dp, accent.copy(alpha = 0.34f), shape)
             .testTag("game_metadata_pane")
@@ -1754,7 +1759,7 @@ private fun GameMetadataPane(
                     .fillMaxWidth()
                     .weight(artRatio)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0x66050810)),
+                    .background(theme.background.copy(alpha = 0.45f)),
                 contentAlignment = Alignment.Center
             ) {
                 if (!displayedArtUrl.isNullOrBlank()) {
@@ -1842,7 +1847,7 @@ private fun GameBottomInfoBar(
 ) {
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = Color(0xCC0C121E),
+        color = LocalConsoleTheme.current.cardSurfaceStrong,
         modifier = modifier
             .border(1.dp, accent.copy(alpha = 0.42f), RoundedCornerShape(14.dp))
             .testTag("game_bottom_info_bar")
@@ -1896,7 +1901,7 @@ private fun RecentlyPlayedMiniShelf(
 ) {
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = Color(0xAA0C111C),
+        color = LocalConsoleTheme.current.cardSurface,
         modifier = Modifier
             .fillMaxWidth()
             .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
@@ -1952,7 +1957,7 @@ private fun AlphabetQuickJumpRail(
 ) {
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = Color(0x99080D16),
+        color = LocalConsoleTheme.current.cardSurface,
         modifier = Modifier
             .fillMaxHeight()
             .width(28.dp)
@@ -1998,7 +2003,7 @@ private fun MissingArtPlaceholder(
             .background(
                 Brush.linearGradient(
                     0f to accent.copy(alpha = 0.34f),
-                    1f to Color(0xFF0A0F1A)
+                    1f to LocalConsoleTheme.current.backgroundElevated
                 )
             )
             .padding(10.dp),
@@ -2094,7 +2099,7 @@ private fun MiniBadgePill(
     if (text.isBlank()) return
     Surface(
         shape = RoundedCornerShape(999.dp),
-        color = Color(0xCC090E18),
+        color = LocalConsoleTheme.current.cardSurfaceStrong,
         modifier = Modifier.border(1.dp, accent.copy(alpha = 0.65f), RoundedCornerShape(999.dp))
     ) {
         Text(
@@ -2111,21 +2116,22 @@ private fun MiniBadgePill(
 private fun tileFinishBrush(
     finish: CarouselCardFinish,
     accent: Color,
-    secondaryAccent: Color
+    secondaryAccent: Color,
+    theme: ConsoleThemeTokens
 ): Brush = when (finish) {
     CarouselCardFinish.JEWEL -> Brush.linearGradient(
         0f to accent.copy(alpha = 0.50f),
-        0.55f to Color(0xFF121A2A),
+        0.55f to theme.surface,
         1f to secondaryAccent.copy(alpha = 0.42f)
     )
     CarouselCardFinish.FROSTED_GLASS -> Brush.linearGradient(
         0f to Color.White.copy(alpha = 0.16f),
         0.5f to accent.copy(alpha = 0.18f),
-        1f to Color(0xCC0C121D)
+        1f to theme.glassSurface
     )
     CarouselCardFinish.OBSIDIAN_DARK -> Brush.linearGradient(
-        0f to Color(0xFF1A202C),
-        1f to Color(0xFF0C1017)
+        0f to theme.surfaceVariant,
+        1f to theme.backgroundElevated
     )
 }
 

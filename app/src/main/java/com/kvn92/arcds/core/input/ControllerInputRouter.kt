@@ -183,32 +183,6 @@ class ControllerInputRouter(
     @Volatile
     var onInputTrace: ((keyLabel: String, action: String, latencyMs: Float) -> Unit)? = null
 
-    /**
-     * When true (Developer Debug Mode enabled and no active game running), SELECT and START
-     * use a 120ms chord window so pressing SELECT+START simultaneously emits TOGGLE_DEBUG_INSPECTOR
-     * without prematurely firing SELECT or the Quick Panel.
-     */
-    @Volatile
-    var isDebugChordEnabled: () -> Boolean = { false }
-
-    /**
-     * True while the transparent Debug Inspector drawer is currently open.
-     * Routes L3 hold/release exclusively to Push-to-Talk Voice Journal while keeping
-     * all other gamepad navigation live on the target screen.
-     */
-    @Volatile
-    var isDebugInspectorOpen: () -> Boolean = { false }
-
-    @Volatile
-    var onDebugVoiceHoldChanged: ((isHeld: Boolean) -> Unit)? = null
-
-    private var isSelectKeyHeld: Boolean = false
-    private var isStartKeyHeld: Boolean = false
-    private var debugChordConsumedCurrentHold: Boolean = false
-    private var pendingDebugChordCommand: ControllerCommand? = null
-    private var pendingDebugChordJob: Job? = null
-    private var isL3DebugVoiceHeld: Boolean = false
-
     private var activeLeftStickDirection: ControllerCommand? = null
     private var leftStickRepeatJob: Job? = null
     private var leftStickPeakDeflection: Float = 0f
@@ -295,15 +269,6 @@ class ControllerInputRouter(
         val holdVariant = FaceButtonHoldPolicy.holdVariantOrNull(command)
         if (isRelease) {
             pulseControllerActivity()
-            if (command == ControllerCommand.LEFT_STICK_CLICK && isL3DebugVoiceHeld) {
-                isL3DebugVoiceHeld = false
-                onDebugVoiceHoldChanged?.invoke(false)
-                return true
-            }
-            if (command == ControllerCommand.SELECT || command == ControllerCommand.TOGGLE_QUICK_PANEL) {
-                handleDebugChordRelease(command, InputSource.HARDWARE_KEY)
-                return true
-            }
             if (holdVariant != null && (
                     activeHardwareFaceHoldJobs.containsKey(command) ||
                         activeHardwareFacePressStartMs.containsKey(command) ||
@@ -332,22 +297,6 @@ class ControllerInputRouter(
         }
 
         if (!isDown) return false
-
-        if (command == ControllerCommand.LEFT_STICK_CLICK && isDebugInspectorOpen()) {
-            if (repeatCount > 0) return true
-            if (!isL3DebugVoiceHeld) {
-                isL3DebugVoiceHeld = true
-                pulseControllerActivity()
-                onDebugVoiceHoldChanged?.invoke(true)
-            }
-            return true
-        }
-
-        if (command == ControllerCommand.SELECT || command == ControllerCommand.TOGGLE_QUICK_PANEL) {
-            if (handleDebugChordDown(command, repeatCount, scope, InputSource.HARDWARE_KEY)) {
-                return true
-            }
-        }
 
         if (holdVariant != null && scope != null && !keyboardActive && shouldDisambiguateFaceHold()) {
             if (repeatCount > 0) return true
@@ -480,19 +429,6 @@ class ControllerInputRouter(
     }
 
     fun onVirtualButtonPress(command: ControllerCommand, scope: CoroutineScope) {
-        if (command == ControllerCommand.LEFT_STICK_CLICK && isDebugInspectorOpen()) {
-            if (!isL3DebugVoiceHeld) {
-                isL3DebugVoiceHeld = true
-                pulseControllerActivity()
-                onDebugVoiceHoldChanged?.invoke(true)
-            }
-            return
-        }
-        if (command == ControllerCommand.SELECT || command == ControllerCommand.TOGGLE_QUICK_PANEL) {
-            if (handleDebugChordDown(command, repeatCount = 0, scope = scope, source = InputSource.VIRTUAL_CONTROLLER)) {
-                return
-            }
-        }
         val holdVariant = FaceButtonHoldPolicy.holdVariantOrNull(command)
         if (holdVariant != null && !keyboardActive && shouldDisambiguateFaceHold()) {
             activeVirtualFaceHoldJobs.remove(command)?.cancel()
@@ -529,17 +465,6 @@ class ControllerInputRouter(
 
     fun onVirtualButtonRelease(command: ControllerCommand, isCanceled: Boolean = false) {
         pulseControllerActivity()
-        if (command == ControllerCommand.LEFT_STICK_CLICK && isL3DebugVoiceHeld) {
-            isL3DebugVoiceHeld = false
-            onDebugVoiceHoldChanged?.invoke(false)
-            return
-        }
-        if (command == ControllerCommand.SELECT || command == ControllerCommand.TOGGLE_QUICK_PANEL) {
-            if (isSelectKeyHeld || isStartKeyHeld || pendingDebugChordCommand != null || debugChordConsumedCurrentHold) {
-                handleDebugChordRelease(command, InputSource.VIRTUAL_CONTROLLER)
-                return
-            }
-        }
         if (activeVirtualFaceHoldJobs.containsKey(command) ||
             activeVirtualFacePressStartMs.containsKey(command) ||
             virtualFaceHoldFired.contains(command)
@@ -564,86 +489,6 @@ class ControllerInputRouter(
 
     fun emitVirtual(command: ControllerCommand) {
         emit(command, InputSource.VIRTUAL_CONTROLLER, isRepeat = false)
-    }
-
-    fun emitToggleDebugInspector() {
-        emit(ControllerCommand.TOGGLE_DEBUG_INSPECTOR, InputSource.VIRTUAL_CONTROLLER, isRepeat = false)
-    }
-
-    private fun handleDebugChordDown(
-        command: ControllerCommand,
-        repeatCount: Int,
-        scope: CoroutineScope?,
-        source: InputSource
-    ): Boolean {
-        if (!isDebugChordEnabled()) return false
-        if (repeatCount > 0) return true
-
-        if (command == ControllerCommand.SELECT) {
-            isSelectKeyHeld = true
-        } else if (command == ControllerCommand.TOGGLE_QUICK_PANEL) {
-            isStartKeyHeld = true
-        }
-
-        val partnerHeld = if (command == ControllerCommand.SELECT) isStartKeyHeld else isSelectKeyHeld
-        if (partnerHeld) {
-            pendingDebugChordJob?.cancel()
-            pendingDebugChordJob = null
-            pendingDebugChordCommand = null
-            if (!debugChordConsumedCurrentHold) {
-                debugChordConsumedCurrentHold = true
-                if (source == InputSource.HARDWARE_KEY) {
-                    emitHardware(ControllerCommand.TOGGLE_DEBUG_INSPECTOR, source, isRepeat = false)
-                } else {
-                    emit(ControllerCommand.TOGGLE_DEBUG_INSPECTOR, source, isRepeat = false)
-                }
-            }
-            return true
-        }
-
-        if (debugChordConsumedCurrentHold) return true
-        if (scope == null) {
-            // Synchronous fallback when no coroutine scope is available (e.g., unit tests without scope)
-            pendingDebugChordCommand = command
-            return true
-        }
-        pendingDebugChordJob?.cancel()
-        pendingDebugChordCommand = command
-        pendingDebugChordJob = scope.launch {
-            delay(DEBUG_CHORD_WINDOW_MS)
-            val pending = pendingDebugChordCommand
-            pendingDebugChordCommand = null
-            pendingDebugChordJob = null
-            if (pending != null && !debugChordConsumedCurrentHold) {
-                if (source == InputSource.HARDWARE_KEY) {
-                    emitHardware(pending, source, isRepeat = false)
-                } else {
-                    emit(pending, source, isRepeat = false)
-                }
-            }
-        }
-        return true
-    }
-
-    private fun handleDebugChordRelease(command: ControllerCommand, source: InputSource) {
-        if (command == ControllerCommand.SELECT) {
-            isSelectKeyHeld = false
-        } else if (command == ControllerCommand.TOGGLE_QUICK_PANEL) {
-            isStartKeyHeld = false
-        }
-        if (pendingDebugChordCommand == command && !debugChordConsumedCurrentHold) {
-            pendingDebugChordJob?.cancel()
-            pendingDebugChordJob = null
-            pendingDebugChordCommand = null
-            if (source == InputSource.HARDWARE_KEY) {
-                emitHardware(command, source, isRepeat = false)
-            } else {
-                emit(command, source, isRepeat = false)
-            }
-        }
-        if (!isSelectKeyHeld && !isStartKeyHeld) {
-            debugChordConsumedCurrentHold = false
-        }
     }
 
     fun emitSystemBack() {
@@ -690,17 +535,6 @@ class ControllerInputRouter(
         virtualHoldRepeatJob?.cancel()
         virtualHoldRepeatJob = null
         activeVirtualHoldCommand = null
-
-        pendingDebugChordJob?.cancel()
-        pendingDebugChordJob = null
-        pendingDebugChordCommand = null
-        isSelectKeyHeld = false
-        isStartKeyHeld = false
-        debugChordConsumedCurrentHold = false
-        if (isL3DebugVoiceHeld) {
-            isL3DebugVoiceHeld = false
-            onDebugVoiceHoldChanged?.invoke(false)
-        }
 
         lastHardwareEmission.clear()
     }
@@ -1067,7 +901,6 @@ class ControllerInputRouter(
         const val ANALOG_SNAPBACK_GUARD_MS = 110L
         const val TRIGGER_DEDUP_WINDOW_MS = 280L
         const val DIRECTION_DEDUP_WINDOW_MS = 180L
-        const val DEBUG_CHORD_WINDOW_MS = 120L
 
         fun mapKeyCodeToCommand(
             keyCode: Int,

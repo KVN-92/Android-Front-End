@@ -113,6 +113,7 @@ data class LibraryUiState(
     val consoles: List<ConsoleInfo> = emptyList(),
     val deckItems: List<LibraryDeckItem> = emptyList(),
     val continuePlayingGames: List<GameItem> = emptyList(),
+    val recentGamesByConsoleId: Map<String, List<GameItem>> = emptyMap(),
     val selectedConsole: ConsoleInfo? = null,
     val selectedSmartCollection: SmartCollectionType? = null,
     val selectedCustomCollection: GameCollection? = null,
@@ -528,6 +529,7 @@ class LibraryViewModel(
                         consoles = consoles,
                         deckItems = deckItems,
                         continuePlayingGames = snap.continuePlaying,
+                        recentGamesByConsoleId = snap.continuePlaying.groupBy { it.consoleId },
                         selectedConsole = selectedConsole,
                         selectedCustomCollection = selectedCustom,
                         manageCollectionTarget = managedTarget,
@@ -2476,6 +2478,23 @@ class LibraryViewModel(
         _effects.tryEmit(LibraryUiEffect.LaunchLocalImagePicker(gameId, slot))
     }
 
+    fun importLocalArtworkFromProvider(
+        gameId: String,
+        slot: LocalArtSlot,
+        openStream: () -> InputStream?
+    ) {
+        viewModelScope.launch {
+            val stream = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { openStream() }.getOrNull()
+            }
+            if (stream == null) {
+                coordinator.postMessage("Could not open selected image.")
+                return@launch
+            }
+            importLocalArtwork(gameId, slot, stream)
+        }
+    }
+
     fun importLocalArtwork(gameId: String, slot: LocalArtSlot, inputStream: InputStream?) {
         if (inputStream == null) return
         viewModelScope.launch {
@@ -2488,8 +2507,10 @@ class LibraryViewModel(
                 romStem = romStem
             )
             runCatching {
-                inputStream.use { stream ->
-                    artworkDiskCache.importFromStream(cacheKey, stream)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    inputStream.use { stream ->
+                        artworkDiskCache.importFromStream(cacheKey, stream)
+                    }
                 }
             }.onSuccess { localUri ->
                 when (slot) {

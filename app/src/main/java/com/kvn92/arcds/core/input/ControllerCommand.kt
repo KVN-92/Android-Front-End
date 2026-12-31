@@ -27,7 +27,6 @@ enum class ControllerCommand {
     RIGHT_STICK_CLICK,
     SELECT,
     TOGGLE_QUICK_PANEL,
-    TOGGLE_DEBUG_INSPECTOR,
     HOME
 }
 

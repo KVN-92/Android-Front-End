@@ -73,10 +73,12 @@ data class BackupPreferencesSnapshot(
     val reduceMotion: Boolean = false,
     val keyboardDualThumbMode: Boolean = false,
     val showFloatingPrompts: Boolean = true,
-    val floatingPromptMode: String = if (showFloatingPrompts) FloatingPromptMode.IDLE_500MS.name else FloatingPromptMode.OFF.name,
+    val floatingPromptMode: String = if (showFloatingPrompts) FloatingPromptMode.AUTO_HIDE.name else FloatingPromptMode.OFF.name,
     val showLibraryAllFolder: Boolean = true,
     val showLibraryRecentFolder: Boolean = true,
     val showLibraryFavouritesFolder: Boolean = true,
+    val optimizationProfileMode: String? = null,
+    val seamlessAutoCloseEmulatorsOnSwitch: Boolean? = null,
     val singleScreenCarouselConfigJson: String? = null,
     val dualScreenCarouselConfigJson: String? = null,
     val customCarouselSlot1Json: String? = null,
@@ -175,7 +177,8 @@ data class BackupRestoreSummary(
     val gamesUpdated: Int,
     val emulatorDefaultsRestored: Int,
     val shortcutsRestored: Int,
-    val collectionsRestored: Int = 0
+    val collectionsRestored: Int = 0,
+    val customEmulatorsRestored: Int = 0
 )
 
 /**
@@ -225,6 +228,8 @@ object LauncherBackupCodec {
                 "showLibraryAllFolder" to payload.preferences.showLibraryAllFolder,
                 "showLibraryRecentFolder" to payload.preferences.showLibraryRecentFolder,
                 "showLibraryFavouritesFolder" to payload.preferences.showLibraryFavouritesFolder,
+                "optimizationProfileMode" to payload.preferences.optimizationProfileMode,
+                "seamlessAutoCloseEmulatorsOnSwitch" to payload.preferences.seamlessAutoCloseEmulatorsOnSwitch,
                 "singleScreenCarouselConfigJson" to payload.preferences.singleScreenCarouselConfigJson,
                 "dualScreenCarouselConfigJson" to payload.preferences.dualScreenCarouselConfigJson,
                 "customCarouselSlot1Json" to payload.preferences.customCarouselSlot1Json,
@@ -364,6 +369,8 @@ object LauncherBackupCodec {
             showLibraryAllFolder = prefsObj.boolVal("showLibraryAllFolder") ?: true,
             showLibraryRecentFolder = prefsObj.boolVal("showLibraryRecentFolder") ?: true,
             showLibraryFavouritesFolder = prefsObj.boolVal("showLibraryFavouritesFolder") ?: true,
+            optimizationProfileMode = prefsObj.str("optimizationProfileMode"),
+            seamlessAutoCloseEmulatorsOnSwitch = prefsObj.boolVal("seamlessAutoCloseEmulatorsOnSwitch"),
             singleScreenCarouselConfigJson = prefsObj.str("singleScreenCarouselConfigJson"),
             dualScreenCarouselConfigJson = prefsObj.str("dualScreenCarouselConfigJson"),
             customCarouselSlot1Json = prefsObj.str("customCarouselSlot1Json"),
@@ -521,6 +528,16 @@ class LauncherBackupManager(
             }
         }
 
+    suspend fun inspectBackupUri(sourceUri: Uri): Result<LauncherBackupPayload> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val jsonText = context.contentResolver.openInputStream(sourceUri)?.bufferedReader(Charsets.UTF_8)
+                    ?.use { it.readText() }
+                    ?: error("Could not read the selected backup file.")
+                LauncherBackupCodec.decode(jsonText).getOrThrow()
+            }
+        }
+
     suspend fun restoreFromUri(sourceUri: Uri): Result<BackupRestoreSummary> =
         withContext(Dispatchers.IO) {
             runCatching {
@@ -670,6 +687,12 @@ class LauncherBackupManager(
                 preferencesDataSource.setShowLibraryAllFolder(payload.preferences.showLibraryAllFolder)
                 preferencesDataSource.setShowLibraryRecentFolder(payload.preferences.showLibraryRecentFolder)
                 preferencesDataSource.setShowLibraryFavouritesFolder(payload.preferences.showLibraryFavouritesFolder)
+                payload.preferences.optimizationProfileMode?.let { modeName ->
+                    preferencesDataSource.setPerformanceMode(OptimizationProfileMode.fromStored(modeName))
+                }
+                payload.preferences.seamlessAutoCloseEmulatorsOnSwitch?.let { autoClose ->
+                    preferencesDataSource.setAutoCloseBackgroundEmulators(autoClose)
+                }
 
                 val restoredRommAuthMode = RommAuthMode.entries.firstOrNull {
                     it.name == payload.preferences.rommAuthMode
@@ -821,7 +844,8 @@ class LauncherBackupManager(
                     gamesUpdated = gamesUpdated,
                     emulatorDefaultsRestored = emuRestored,
                     shortcutsRestored = payload.appShortcuts.size,
-                    collectionsRestored = collectionsRestored
+                    collectionsRestored = collectionsRestored,
+                    customEmulatorsRestored = payload.customEmulators.size
                 )
             }
         }
@@ -896,6 +920,8 @@ class LauncherBackupManager(
                 showLibraryAllFolder = prefs.showLibraryAllFolder,
                 showLibraryRecentFolder = prefs.showLibraryRecentFolder,
                 showLibraryFavouritesFolder = prefs.showLibraryFavouritesFolder,
+                optimizationProfileMode = prefs.optimizationProfileMode.name,
+                seamlessAutoCloseEmulatorsOnSwitch = prefs.seamlessAutoCloseEmulatorsOnSwitch,
                 singleScreenCarouselConfigJson = prefs.singleScreenCarouselConfig.toJson(),
                 dualScreenCarouselConfigJson = prefs.dualScreenCarouselConfig.toJson(),
                 customCarouselSlot1Json = prefs.customCarouselSlot1?.toJson(),

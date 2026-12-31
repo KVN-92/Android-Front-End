@@ -86,8 +86,9 @@ class PerformanceOptimizationTest {
     fun batterySaverPreferenceAndSettingsPlacement_areConsistent() {
         val defaults = LauncherPreferences()
         assertFalse(defaults.batterySaverMode)
-        assertEquals(SettingsCategory.APPEARANCE, SettingsCategory.categoryForRow(SettingsRow.BATTERY_SAVER_MODE))
-        assertEquals(SettingsSubSectionId.APPEARANCE, SettingsCategory.subSectionForRow(SettingsRow.BATTERY_SAVER_MODE).id)
+        assertFalse(defaults.effectiveBatterySaverMode)
+        assertEquals(SettingsCategory.SYSTEM, SettingsCategory.categoryForRow(SettingsRow.PERFORMANCE_MODE))
+        assertEquals(SettingsSubSectionId.PERFORMANCE_AND_READINESS, SettingsCategory.subSectionForRow(SettingsRow.PERFORMANCE_MODE).id)
     }
 
     @Test

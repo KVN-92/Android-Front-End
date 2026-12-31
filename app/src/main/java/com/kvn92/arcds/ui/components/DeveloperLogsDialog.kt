@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -74,6 +75,33 @@ private enum class DeveloperDiagnosticsTab(val label: String) {
     PERFORMANCE("Live Performance")
 }
 
+internal object DeveloperLogsFilterEngine {
+    fun filterEntries(
+        entries: List<DeveloperLogEntry>,
+        category: DeveloperLogFilterCategory
+    ): List<DeveloperLogEntry> =
+        if (category == DeveloperLogFilterCategory.ALL) {
+            entries
+        } else {
+            entries.filter { DeveloperLogCategoryClassifier.matches(it, category) }
+        }
+
+    fun countByCategory(entries: List<DeveloperLogEntry>): Map<DeveloperLogFilterCategory, Int> =
+        DeveloperLogFilterCategory.entries.associateWith { cat ->
+            if (cat == DeveloperLogFilterCategory.ALL) {
+                entries.size
+            } else {
+                entries.count { DeveloperLogCategoryClassifier.matches(it, cat) }
+            }
+        }
+
+    fun cycleCategory(current: DeveloperLogFilterCategory, delta: Int): DeveloperLogFilterCategory {
+        val cats = DeveloperLogFilterCategory.entries
+        val idx = cats.indexOf(current).coerceAtLeast(0)
+        return cats[(idx + delta + cats.size) % cats.size]
+    }
+}
+
 /**
  * Full-screen controller-friendly Developer Diagnostics viewer accessible from
  * Settings -> Developer. Includes two tabs:
@@ -104,9 +132,8 @@ fun DeveloperLogsDialog(
 
     val accent = LocalPlatformStyle.current.primaryAccent
     val theme = LocalConsoleTheme.current
-    val isOled = theme.pack == ConsoleThemePack.OLED_PITCH_BLACK
-    val pageBg = if (isOled) Color(0xFF000000) else theme.background.copy(alpha = 0.98f)
-    val panelBg = if (isOled) Color(0xFF080A0F) else theme.backgroundElevated.copy(alpha = 0.88f)
+    val pageBg = theme.pageBackground
+    val panelBg = theme.cardSurface
     val listState = rememberLazyListState()
     val detailScrollState = rememberScrollState()
     val perfScrollState = rememberScrollState()
@@ -114,20 +141,10 @@ fun DeveloperLogsDialog(
     var selectedCategory by remember { mutableStateOf(DeveloperLogFilterCategory.ALL) }
 
     val filteredEntries = remember(entries, selectedCategory) {
-        if (selectedCategory == DeveloperLogFilterCategory.ALL) {
-            entries
-        } else {
-            entries.filter { DeveloperLogCategoryClassifier.matches(it, selectedCategory) }
-        }
+        DeveloperLogsFilterEngine.filterEntries(entries, selectedCategory)
     }
     val categoryCounts = remember(entries) {
-        DeveloperLogFilterCategory.entries.associateWith { cat ->
-            if (cat == DeveloperLogFilterCategory.ALL) {
-                entries.size
-            } else {
-                entries.count { DeveloperLogCategoryClassifier.matches(it, cat) }
-            }
-        }
+        DeveloperLogsFilterEngine.countByCategory(entries)
     }
 
     var focusedIndex by remember(filteredEntries.size, selectedCategory) { mutableIntStateOf(0) }
@@ -155,18 +172,14 @@ fun DeveloperLogsDialog(
                 }
                 ControllerCommand.TRIGGER_L2 -> {
                     if (activeTab == DeveloperDiagnosticsTab.ISSUES) {
-                        val cats = DeveloperLogFilterCategory.entries
-                        val idx = cats.indexOf(selectedCategory)
-                        selectedCategory = cats[(idx - 1 + cats.size) % cats.size]
+                        selectedCategory = DeveloperLogsFilterEngine.cycleCategory(selectedCategory, -1)
                         focusedIndex = 0
                         onHapticTick()
                     }
                 }
                 ControllerCommand.TRIGGER_R2 -> {
                     if (activeTab == DeveloperDiagnosticsTab.ISSUES) {
-                        val cats = DeveloperLogFilterCategory.entries
-                        val idx = cats.indexOf(selectedCategory)
-                        selectedCategory = cats[(idx + 1) % cats.size]
+                        selectedCategory = DeveloperLogsFilterEngine.cycleCategory(selectedCategory, 1)
                         focusedIndex = 0
                         onHapticTick()
                     }
@@ -645,6 +658,7 @@ private fun IssuesLogTabContent(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .heightIn(min = 48.dp)
                                 .clip(ConsolePlateShapes.Control)
                                 .background(if (isFocused) accent.copy(alpha = 0.16f) else Color.Transparent)
                                 .border(

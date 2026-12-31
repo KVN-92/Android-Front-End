@@ -89,10 +89,12 @@ import com.kvn92.arcds.ui.components.ConsolePlateShapes
 import com.kvn92.arcds.ui.components.GAME_THUMB_TARGET_HEIGHT
 import com.kvn92.arcds.ui.components.GAME_THUMB_TARGET_WIDTH
 import com.kvn92.arcds.ui.components.GameBoxArtCard
+import com.kvn92.arcds.core.artwork.ArtworkPrefetchCoordinator
 import com.kvn92.arcds.ui.components.InterchangeableConsoleStage
 import com.kvn92.arcds.ui.components.InterchangeableGamesStage
 import com.kvn92.arcds.ui.components.InterchangeableLibraryLayoutMath
 import com.kvn92.arcds.ui.components.KeepListItemVisible
+import com.kvn92.arcds.ui.components.LibraryFolderDepthTransition
 import com.kvn92.arcds.ui.components.VerticalConsoleCarousel
 import com.kvn92.arcds.ui.components.consoleClickable
 import androidx.compose.foundation.layout.WindowInsets
@@ -189,41 +191,10 @@ fun LibraryScreen(
 
     CompositionLocalProvider(LocalPlatformStyle provides activeStyle) {
         Box(modifier = modifier.fillMaxSize()) {
-            AnimatedContent(
-                targetState = uiState.isInDetailView,
-                transitionSpec = {
-                    if (reduceMotion) {
-                        EnterTransition.None togetherWith ExitTransition.None
-                    } else if (!initialState && targetState) {
-                        // Choreographed Folder Depth Zoom + Right Wheel Fan IN
-                        (fadeIn(tween(200)) +
-                            scaleIn(tween(220, easing = FastOutSlowInEasing), initialScale = 0.94f) +
-                            slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { if (isSingleScreenMode) it / 14 else 0 })
-                            .togetherWith(
-                                fadeOut(tween(135)) +
-                                    scaleOut(tween(170), targetScale = 1.05f) +
-                                    slideOutHorizontally(tween(170)) { if (isSingleScreenMode) -it / 18 else 0 }
-                            )
-                    } else {
-                        // Choreographed Folder Depth Zoom OUT back to Console Shelf
-                        (fadeIn(tween(180)) +
-                            scaleIn(tween(200, easing = FastOutSlowInEasing), initialScale = 1.05f) +
-                            slideInHorizontally(tween(200, easing = FastOutSlowInEasing)) { if (isSingleScreenMode) -it / 18 else 0 })
-                            .togetherWith(
-                                fadeOut(tween(130)) +
-                                    scaleOut(tween(160), targetScale = 0.94f) +
-                                    slideOutHorizontally(tween(160)) { if (isSingleScreenMode) it / 14 else 0 }
-                            )
-                    }
-                },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(
-                        start = if (uiState.isInDetailView) 10.dp else 0.dp,
-                        end = if (uiState.isInDetailView) 10.dp else 0.dp,
-                        top = if (uiState.isInDetailView) 6.dp else 0.dp,
-                        bottom = if (uiState.isInDetailView) 4.dp else 0.dp
-                    ),
+            LibraryFolderDepthTransition(
+                isInDetailView = uiState.isInDetailView,
+                reduceMotion = reduceMotion,
+                isSingleScreenMode = isSingleScreenMode,
                 label = "libraryFolderDepthZoom"
             ) { inDetail ->
                 if (!inDetail) {
@@ -340,35 +311,18 @@ private fun LibraryLandingContent(
     val displayIndex = (visualDeckIndex ?: safeFocusedIndex)
         .coerceIn(0, (totalDecks - 1).coerceAtLeast(0))
     val activeDeckId = deckItems.getOrNull(displayIndex)?.id
-    val recentGamesByConsoleId = remember(uiState.continuePlayingGames) {
-        uiState.continuePlayingGames.groupBy { it.consoleId }
-    }
-
     val batterySaver = LocalBatterySaver.current
     // Pre-warm Page 1's lightweight grid thumbnails after resting 450ms on a console folder (paused in Battery Saver).
     LaunchedEffect(activeDeckId, uiState.previewCoverUrlsByDeckId, batterySaver) {
         if (batterySaver) return@LaunchedEffect
         val urls = activeDeckId?.let { uiState.previewCoverUrlsByDeckId[it] }.orEmpty().take(12)
-        if (urls.isEmpty()) return@LaunchedEffect
-        delay(450L)
-        val loader = context.imageLoader
-        val disposables = mutableListOf<Disposable>()
-        try {
-            urls.forEach { url ->
-                disposables += loader.enqueue(
-                    ImageRequest.Builder(context)
-                        .data(url)
-                        .size(GAME_THUMB_TARGET_WIDTH, GAME_THUMB_TARGET_HEIGHT)
-                        .precision(Precision.INEXACT)
-                        .allowRgb565(true)
-                        .crossfade(false)
-                        .build()
-                )
-            }
-            kotlinx.coroutines.awaitCancellation()
-        } finally {
-            disposables.forEach { it.dispose() }
-        }
+        ArtworkPrefetchCoordinator.prefetchThumbnails(
+            context = context,
+            urls = urls,
+            widthPx = GAME_THUMB_TARGET_WIDTH,
+            heightPx = GAME_THUMB_TARGET_HEIGHT,
+            settleDelayMs = 450L
+        )
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -396,7 +350,7 @@ private fun LibraryLandingContent(
                 reduceMotion = reduceMotion,
                 isCloudRomm = false,
                 showFloatingPrompts = showFloatingPrompts,
-                recentGamesByConsoleId = recentGamesByConsoleId,
+                recentGamesByConsoleId = uiState.recentGamesByConsoleId,
                 continuePlayingGames = uiState.continuePlayingGames,
                 onDeckItemFocus = onDeckItemFocus,
                 onDeckItemClick = onDeckItemClick,
@@ -506,26 +460,19 @@ private fun LibraryDetailContent(
         if (batterySaver) return@LaunchedEffect
         val nextPageStart = GamesGridLayoutMath.pageStartIndex(displayPage + 1)
         if (nextPageStart >= totalGames) return@LaunchedEffect
-        delay(500L)
-        val loader = context.imageLoader
         val end = (nextPageStart + GamesGridLayoutMath.ITEMS_PER_PAGE).coerceAtMost(totalGames)
-        val disposables = mutableListOf<Disposable>()
-        try {
+        val urls = buildList {
             for (i in nextPageStart until end) {
-                val url = uiState.gamesInConsole[i].boxArtUrl?.takeIf { it.isNotBlank() } ?: continue
-                disposables += loader.enqueue(
-                    ImageRequest.Builder(context)
-                        .data(url)
-                        .size(GAME_THUMB_TARGET_WIDTH, GAME_THUMB_TARGET_HEIGHT)
-                        .precision(Precision.INEXACT)
-                        .allowRgb565(true)
-                        .build()
-                )
+                uiState.gamesInConsole[i].boxArtUrl?.takeIf { it.isNotBlank() }?.let(::add)
             }
-            kotlinx.coroutines.awaitCancellation()
-        } finally {
-            disposables.forEach { it.dispose() }
         }
+        ArtworkPrefetchCoordinator.prefetchThumbnails(
+            context = context,
+            urls = urls,
+            widthPx = GAME_THUMB_TARGET_WIDTH,
+            heightPx = GAME_THUMB_TARGET_HEIGHT,
+            settleDelayMs = 500L
+        )
     }
 
     Column(

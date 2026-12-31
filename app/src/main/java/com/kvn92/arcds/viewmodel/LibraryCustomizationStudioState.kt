@@ -38,75 +38,8 @@ import com.kvn92.arcds.data.model.TileArtSource
 import com.kvn92.arcds.data.model.TileTapBehavior
 import com.kvn92.arcds.data.model.TitleDisplayMode
 import com.kvn92.arcds.data.model.TopHubBarMode
-import com.kvn92.arcds.data.model.UnifiedLibraryLookBundle
+import com.kvn92.arcds.data.model.ConsoleLogoVariant
 import kotlin.math.roundToInt
-
-// ─────────────────────────────────────────────────────────────────────────────
-// LIBRARY CUSTOMIZATION HUB STATE (pure Kotlin)
-// ─────────────────────────────────────────────────────────────────────────────
-
-enum class LibraryCustomizationHubRow(val label: String) {
-    PROFILE_SWITCHER("Active Profile"),
-    CUSTOMIZE_CONSOLE_SCREEN("Customize Console Screen"),
-    CUSTOMIZE_GAMES_SCREEN("Customize Games Screen"),
-    UNIFIED_LOOK_BUNDLE("Unified Look Bundle"),
-    EXPORT_LAYOUT_LOG("Save Layout Log (Dev)"),
-    RESET_ALL("Reset All Customizations")
-}
-
-data class LibraryCustomizationHubUiState(
-    val isOpen: Boolean = false,
-    val focusedRowIndex: Int = 1, // Land on Customize Console Screen by default
-    val activeProfileSingleScreen: Boolean = true,
-    val selectedBundle: UnifiedLibraryLookBundle = UnifiedLibraryLookBundle.ARCDS_CLASSIC,
-    val useDemoDeck: Boolean = false,
-    val previewConsoleIndex: Int = 0,
-    val previewGameIndex: Int = 0,
-    val showResetAllConfirm: Boolean = false,
-    val statusBanner: String? = null
-) {
-    val focusedRow: LibraryCustomizationHubRow
-        get() = LibraryCustomizationHubRow.entries[
-            focusedRowIndex.coerceIn(0, LibraryCustomizationHubRow.entries.lastIndex)
-        ]
-
-    val previewScope: LibraryScreenScope
-        get() = when (focusedRow) {
-            LibraryCustomizationHubRow.CUSTOMIZE_GAMES_SCREEN -> LibraryScreenScope.GAMES_SCREEN
-            else -> LibraryScreenScope.CONSOLE_SCREEN
-        }
-}
-
-object LibraryCustomizationHubReducer {
-
-    fun open(isCurrentlySingleScreen: Boolean): LibraryCustomizationHubUiState =
-        LibraryCustomizationHubUiState(
-            isOpen = true,
-            focusedRowIndex = 1,
-            activeProfileSingleScreen = isCurrentlySingleScreen
-        )
-
-    fun moveFocus(state: LibraryCustomizationHubUiState, delta: Int): LibraryCustomizationHubUiState {
-        if (!state.isOpen) return state
-        val count = LibraryCustomizationHubRow.entries.size
-        val next = ((state.focusedRowIndex + delta) % count + count) % count
-        return state.copy(focusedRowIndex = next, statusBanner = null)
-    }
-
-    fun adjustFocusedRow(state: LibraryCustomizationHubUiState, delta: Int): LibraryCustomizationHubUiState {
-        if (!state.isOpen || delta == 0) return state
-        return when (state.focusedRow) {
-            LibraryCustomizationHubRow.PROFILE_SWITCHER ->
-                state.copy(activeProfileSingleScreen = !state.activeProfileSingleScreen, statusBanner = null)
-            LibraryCustomizationHubRow.UNIFIED_LOOK_BUNDLE -> {
-                val all = UnifiedLibraryLookBundle.entries
-                val nextIdx = ((state.selectedBundle.ordinal + delta) % all.size + all.size) % all.size
-                state.copy(selectedBundle = all[nextIdx], statusBanner = null)
-            }
-            else -> state
-        }
-    }
-}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // UNIFIED 7-TAB SINGLE-COLUMN SCREEN STUDIO (Console Screen & Games Screen)
@@ -182,6 +115,7 @@ enum class ScreenStudioRow(
 
     // ── CARD ─────────────────────────────────────────────────────────────────
     CARD_FINISH(StudioTab.CARD, "Card Finish"),
+    CONSOLE_LOGO_STYLE(StudioTab.CARD, "Console Logo Style"),
     FOCUS_BORDER_STYLE(StudioTab.CARD, "Focus Border Style"),
     FOCUS_BORDER_SWEEP(StudioTab.CARD, "Animated Border Sweep"),
     BORDER_THICKNESS(StudioTab.CARD, "Border Thickness"),
@@ -260,6 +194,8 @@ data class UnifiedScreenStudioUiState(
     val savedDualConfig: LibraryScreenCustomizationConfig = LibraryScreenCustomizationConfig.DefaultConsoleDualScreen,
     val draftOverrides: Map<String, LibraryScreenCustomizationConfig> = emptyMap(),
     val savedOverrides: Map<String, LibraryScreenCustomizationConfig> = emptyMap(),
+    val draftConsoleLogoVariant: ConsoleLogoVariant = ConsoleLogoVariant.COLORED,
+    val savedConsoleLogoVariant: ConsoleLogoVariant = ConsoleLogoVariant.COLORED,
     val customSlots: List<LibraryScreenCustomizationConfig?> = listOf(null, null, null),
     val useDemoDeck: Boolean = false,
     val showModifiedOnly: Boolean = false,
@@ -295,13 +231,17 @@ data class UnifiedScreenStudioUiState(
     val displayedPreviewConfig: LibraryScreenCustomizationConfig
         get() = if (isComparingSaved) activeSavedConfig else activeDraftConfig
 
+    val displayedConsoleLogoVariant: ConsoleLogoVariant
+        get() = if (isComparingSaved) savedConsoleLogoVariant else draftConsoleLogoVariant
+
     val defaultConfigForActiveProfile: LibraryScreenCustomizationConfig
         get() = LibraryScreenCustomizationConfig.defaultFor(scope, activeProfileSingleScreen)
 
     val hasUnsavedChanges: Boolean
         get() = draftSingleConfig.sanitized() != savedSingleConfig.sanitized() ||
             draftDualConfig.sanitized() != savedDualConfig.sanitized() ||
-            draftOverrides != savedOverrides
+            draftOverrides != savedOverrides ||
+            (scope == LibraryScreenScope.CONSOLE_SCREEN && draftConsoleLogoVariant != savedConsoleLogoVariant)
 
     val visibleRows: List<ScreenStudioRow>
         get() = UnifiedScreenStudioReducer.rowsForTab(
@@ -310,7 +250,8 @@ data class UnifiedScreenStudioUiState(
             config = activeDraftConfig,
             defaultConfig = defaultConfigForActiveProfile,
             hasOverrideActive = hasActiveConsoleOverride,
-            showModifiedOnly = showModifiedOnly
+            showModifiedOnly = showModifiedOnly,
+            consoleLogoVariant = draftConsoleLogoVariant
         )
 
     val focusedRow: ScreenStudioRow?
@@ -333,7 +274,8 @@ object UnifiedScreenStudioReducer {
         savedOverrides: Map<String, LibraryScreenCustomizationConfig>,
         customSlots: List<LibraryScreenCustomizationConfig?>,
         overrideConsoleId: String? = null,
-        availableOverrideConsoles: List<Pair<String, String>> = emptyList()
+        availableOverrideConsoles: List<Pair<String, String>> = emptyList(),
+        savedConsoleLogoVariant: ConsoleLogoVariant = ConsoleLogoVariant.COLORED
     ): UnifiedScreenStudioUiState = UnifiedScreenStudioUiState(
         isOpen = true,
         scope = scope,
@@ -348,6 +290,8 @@ object UnifiedScreenStudioReducer {
         savedDualConfig = savedDual.sanitized(),
         draftOverrides = savedOverrides,
         savedOverrides = savedOverrides,
+        draftConsoleLogoVariant = savedConsoleLogoVariant,
+        savedConsoleLogoVariant = savedConsoleLogoVariant,
         customSlots = List(3) { customSlots.getOrNull(it) }
     )
 
@@ -357,7 +301,8 @@ object UnifiedScreenStudioReducer {
         config: LibraryScreenCustomizationConfig,
         defaultConfig: LibraryScreenCustomizationConfig,
         hasOverrideActive: Boolean,
-        showModifiedOnly: Boolean
+        showModifiedOnly: Boolean,
+        consoleLogoVariant: ConsoleLogoVariant = ConsoleLogoVariant.COLORED
     ): List<ScreenStudioRow> {
         val isCarousel = config.viewEngine == LibraryViewEngine.CAROUSEL_3D
         val isConsole = scope == LibraryScreenScope.CONSOLE_SCREEN
@@ -447,6 +392,9 @@ object UnifiedScreenStudioReducer {
 
             StudioTab.CARD -> buildList {
                 add(ScreenStudioRow.CARD_FINISH)
+                if (isConsole) {
+                    add(ScreenStudioRow.CONSOLE_LOGO_STYLE)
+                }
                 add(ScreenStudioRow.FOCUS_BORDER_STYLE)
                 add(ScreenStudioRow.FOCUS_BORDER_SWEEP)
                 add(ScreenStudioRow.BORDER_THICKNESS)
@@ -537,14 +485,15 @@ object UnifiedScreenStudioReducer {
         return if (!showModifiedOnly || tab == StudioTab.PRESETS) {
             baseRows
         } else {
-            baseRows.filter { isRowModified(it, config, defaultConfig) }
+            baseRows.filter { isRowModified(it, config, defaultConfig, consoleLogoVariant) }
         }
     }
 
     fun isRowModified(
         row: ScreenStudioRow,
         config: LibraryScreenCustomizationConfig,
-        defaultConfig: LibraryScreenCustomizationConfig
+        defaultConfig: LibraryScreenCustomizationConfig,
+        consoleLogoVariant: ConsoleLogoVariant = ConsoleLogoVariant.COLORED
     ): Boolean {
         val c = config.sanitized()
         val d = defaultConfig.sanitized()
@@ -589,6 +538,7 @@ object UnifiedScreenStudioReducer {
             ScreenStudioRow.WRAP_ROW_EDGES -> c.wrapRowEdges != d.wrapRowEdges
 
             ScreenStudioRow.CARD_FINISH -> c.cardFinish != d.cardFinish || cc.cardFinish != dc.cardFinish
+            ScreenStudioRow.CONSOLE_LOGO_STYLE -> consoleLogoVariant != ConsoleLogoVariant.COLORED
             ScreenStudioRow.FOCUS_BORDER_STYLE -> c.focusBorderStyle != d.focusBorderStyle
             ScreenStudioRow.FOCUS_BORDER_SWEEP -> c.animatedBorderLightSweep != d.animatedBorderLightSweep || cc.heroBorderLightSweep != dc.heroBorderLightSweep
             ScreenStudioRow.BORDER_THICKNESS -> c.borderThicknessDp != d.borderThicknessDp || cc.cardBorderThicknessDp != dc.cardBorderThicknessDp
@@ -826,6 +776,10 @@ object UnifiedScreenStudioReducer {
                 val next = cycleEnum(it.cardFinish, CarouselCardFinish.entries, delta)
                 it.copy(cardFinish = next, carouselConfig = it.carouselConfig.copy(cardFinish = next))
             }
+            ScreenStudioRow.CONSOLE_LOGO_STYLE -> state.copy(
+                draftConsoleLogoVariant = cycleEnum(state.draftConsoleLogoVariant, ConsoleLogoVariant.entries, delta),
+                statusBanner = null
+            )
             ScreenStudioRow.FOCUS_BORDER_STYLE -> updateActiveConfig(state) {
                 val next = cycleEnum(it.focusBorderStyle, FocusBorderStyle.entries, delta)
                 val carouselBorder = when (next) {
@@ -986,6 +940,12 @@ object UnifiedScreenStudioReducer {
      * Resets a single control back to the screen default (triggered by Y / double-tap on a row).
      */
     fun resetRow(state: UnifiedScreenStudioUiState, row: ScreenStudioRow): UnifiedScreenStudioUiState {
+        if (row == ScreenStudioRow.CONSOLE_LOGO_STYLE) {
+            return state.copy(
+                draftConsoleLogoVariant = ConsoleLogoVariant.COLORED,
+                statusBanner = "Reset ${row.label} to default"
+            )
+        }
         val d = state.defaultConfigForActiveProfile
         val dc = d.carouselConfig
         return updateActiveConfig(state) { c ->
@@ -1155,6 +1115,7 @@ object UnifiedScreenStudioReducer {
             ScreenStudioRow.WRAP_ROW_EDGES -> if (c.wrapRowEdges) "On" else "Off"
 
             ScreenStudioRow.CARD_FINISH -> c.cardFinish.label
+            ScreenStudioRow.CONSOLE_LOGO_STYLE -> state.draftConsoleLogoVariant.displayName
             ScreenStudioRow.FOCUS_BORDER_STYLE -> c.focusBorderStyle.label
             ScreenStudioRow.FOCUS_BORDER_SWEEP -> if (c.animatedBorderLightSweep) "On" else "Off"
             ScreenStudioRow.BORDER_THICKNESS -> "${"%.1f".format(c.borderThicknessDp)} dp"

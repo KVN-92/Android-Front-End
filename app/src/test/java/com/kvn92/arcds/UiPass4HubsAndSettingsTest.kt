@@ -42,7 +42,9 @@ class UiPass4HubsAndSettingsTest {
         assertEquals(
             listOf(
                 SettingsCategory.APPEARANCE,
-                SettingsCategory.AUDIO_CONTROLS,
+                SettingsCategory.DISPLAY,
+                SettingsCategory.AUDIO,
+                SettingsCategory.CONTROLS,
                 SettingsCategory.LIBRARY_MEDIA,
                 SettingsCategory.EMULATORS,
                 SettingsCategory.SERVICES,
@@ -53,23 +55,12 @@ class UiPass4HubsAndSettingsTest {
         )
 
         val allSections = SettingsCategory.entries.flatMap { it.sections }
-        assertEquals(13, SettingsSubSectionId.entries.size)
+        assertEquals(18, SettingsSubSectionId.entries.size)
         assertEquals(SettingsSubSectionId.entries.size, allSections.size)
         assertTrue(allSections.all { it.rows.isNotEmpty() })
 
-        val multiSectionCategories = SettingsCategory.entries.filter { it.sections.size > 1 }
-        assertEquals(
-            listOf(
-                SettingsCategory.APPEARANCE,
-                SettingsCategory.AUDIO_CONTROLS,
-                SettingsCategory.LIBRARY_MEDIA,
-                SettingsCategory.DEVELOPER
-            ),
-            multiSectionCategories
-        )
-
         val flattened = SettingsCategory.entries.flatMap { it.rows }
-        assertEquals(59, SettingsRow.entries.size)
+        assertEquals(43, SettingsRow.entries.size)
         assertEquals(SettingsRow.entries.size, flattened.size)
         assertEquals(flattened.size, flattened.toSet().size)
         assertEquals(SettingsRow.entries.toSet(), flattened.toSet())
@@ -81,93 +72,148 @@ class UiPass4HubsAndSettingsTest {
             assertTrue("Expected $row in ${section.id.name}", row in section.rows)
         }
 
-        // Appearance & Display
-        for (row in listOf(
-            SettingsRow.THEME_PACK,
-            SettingsRow.ANIMATED_BACKGROUND,
-            SettingsRow.WALLPAPER_PERFORMANCE,
-            SettingsRow.CONSOLE_LOGO_VARIANT,
-            SettingsRow.LIBRARY_CUSTOMIZATION,
-            SettingsRow.REDUCE_MOTION,
-            SettingsRow.BATTERY_SAVER_MODE
-        )) {
-            assertEquals(SettingsCategory.APPEARANCE, SettingsCategory.categoryForRow(row))
-            assertEquals(SettingsSubSectionId.APPEARANCE, SettingsCategory.subSectionForRow(row).id)
-        }
-        for (row in listOf(
-            SettingsRow.SCREEN_MODE,
-            SettingsRow.REFRESH_RATE_LOCK,
-            SettingsRow.APP_LAUNCH_SCREEN,
-            SettingsRow.EMULATOR_LAUNCH_SCREEN,
-            SettingsRow.SCREEN_LAUNCH_ROUTING,
-            SettingsRow.COMPANION_GAME_DIM
-        )) {
-            assertEquals(SettingsCategory.APPEARANCE, SettingsCategory.categoryForRow(row))
-            assertEquals(SettingsSubSectionId.DISPLAY, SettingsCategory.subSectionForRow(row).id)
-        }
+        // 1. Appearance
+        assertEquals(
+            listOf(
+                SettingsRow.THEME_PACK,
+                SettingsRow.ANIMATED_BACKGROUND,
+                SettingsRow.REDUCE_MOTION,
+                SettingsRow.CONSOLE_MENU_EDITOR,
+                SettingsRow.GAME_LIBRARY_EDITOR
+            ),
+            SettingsCategory.APPEARANCE.rows
+        )
 
-        // Audio & Controls
-        for (row in listOf(
-            SettingsRow.UI_SOUND_PACK,
-            SettingsRow.UI_SFX_VOLUME,
-            SettingsRow.AMBIENT_BGM,
-            SettingsRow.AMBIENT_BGM_VOLUME
-        )) {
-            assertEquals(SettingsCategory.AUDIO_CONTROLS, SettingsCategory.categoryForRow(row))
-            assertEquals(SettingsSubSectionId.AUDIO, SettingsCategory.subSectionForRow(row).id)
-        }
-        for (row in listOf(
-            SettingsRow.INPUT_MODE,
-            SettingsRow.BUTTON_GLYPH_STYLE,
-            SettingsRow.SWAP_FACE_BUTTONS,
-            SettingsRow.FLOATING_PROMPTS,
-            SettingsRow.HAPTICS_INTENSITY
-        )) {
-            assertEquals(SettingsCategory.AUDIO_CONTROLS, SettingsCategory.categoryForRow(row))
-            assertEquals(SettingsSubSectionId.CONTROLS, SettingsCategory.subSectionForRow(row).id)
-        }
+        // 2. Display
+        assertEquals(
+            listOf(
+                SettingsRow.SCREEN_MODE,
+                SettingsRow.REFRESH_RATE_LOCK,
+                SettingsRow.SCREEN_LAUNCH_ROUTING,
+                SettingsRow.COMPANION_GAME_DIM
+            ),
+            SettingsCategory.DISPLAY.rows
+        )
 
-        // Library & Media
-        for (row in listOf(
-            SettingsRow.ROM_FOLDER,
-            SettingsRow.SECONDARY_ROM_FOLDER,
-            SettingsRow.ROM_DOWNLOAD_TARGET,
-            SettingsRow.SCAN_ROMS
-        )) {
-            assertEquals(SettingsCategory.LIBRARY_MEDIA, SettingsCategory.categoryForRow(row))
-            assertEquals(SettingsSubSectionId.ROM_FOLDERS_SCANNING, SettingsCategory.subSectionForRow(row).id)
-        }
-        for (row in listOf(
-            SettingsRow.ARTWORK_FOLDER,
-            SettingsRow.SCRAPE_ARTWORK,
-            SettingsRow.CLEAR_ARTWORK_CACHE
-        )) {
-            assertEquals(SettingsCategory.LIBRARY_MEDIA, SettingsCategory.categoryForRow(row))
-            assertEquals(SettingsSubSectionId.ARTWORK_CACHE, SettingsCategory.subSectionForRow(row).id)
-        }
+        // 3. Audio & 4. Controls
+        assertEquals(
+            listOf(
+                SettingsRow.UI_SOUND_PACK,
+                SettingsRow.UI_SFX_VOLUME,
+                SettingsRow.MENU_MUSIC_VOLUME
+            ),
+            SettingsCategory.AUDIO.rows
+        )
+        assertEquals(
+            listOf(
+                SettingsRow.CONTROLLER_LAYOUT,
+                SettingsRow.FLOATING_PROMPTS,
+                SettingsRow.HAPTICS_INTENSITY,
+                SettingsRow.SHORTCUT_L3,
+                SettingsRow.SHORTCUT_R3,
+                SettingsRow.CONTROLLER_SHORTCUTS_GUIDE
+            ),
+            SettingsCategory.CONTROLS.rows
+        )
 
-        // Emulators, Services, System, Developer
-        assertEquals(SettingsCategory.EMULATORS, SettingsCategory.categoryForRow(SettingsRow.EMULATOR_PROFILES))
-        assertEquals(SettingsSubSectionId.EMULATORS, SettingsCategory.subSectionForRow(SettingsRow.EMULATOR_PROFILES).id)
-        for (row in listOf(SettingsRow.ROMM_SERVER, SettingsRow.RETRO_ACHIEVEMENTS, SettingsRow.STEAMGRIDDB_KEY)) {
-            assertEquals(SettingsCategory.SERVICES, SettingsCategory.categoryForRow(row))
-            assertEquals(SettingsSubSectionId.SERVICES, SettingsCategory.subSectionForRow(row).id)
-        }
-        for (row in listOf(
-            SettingsRow.OPTIMIZATION_PROFILE,
-            SettingsRow.PERMISSIONS_CHECKLIST,
-            SettingsRow.SHIZUKU_CONTROL,
-            SettingsRow.SEAMLESS_EMULATOR_SWITCH,
-            SettingsRow.CHECK_UPDATES,
-            SettingsRow.WHATS_NEW,
-            SettingsRow.ARTWORK_CREDITS
-        )) {
-            assertEquals(SettingsCategory.SYSTEM, SettingsCategory.categoryForRow(row))
-            assertEquals(SettingsSubSectionId.SYSTEM, SettingsCategory.subSectionForRow(row).id)
-        }
-        assertEquals(SettingsCategory.DEVELOPER, SettingsCategory.categoryForRow(SettingsRow.DEVELOPER_VIEW_LOGS))
-        assertEquals(SettingsSubSectionId.DEVELOPER, SettingsCategory.subSectionForRow(SettingsRow.DEVELOPER_VIEW_LOGS).id)
+        // 5. Library & Media (SteamGridDB key grouped alongside scraper)
+        assertEquals(
+            listOf(
+                SettingsRow.ROM_FOLDER,
+                SettingsRow.SECONDARY_ROM_FOLDER,
+                SettingsRow.SCAN_ROMS,
+                SettingsRow.ARTWORK_FOLDER,
+                SettingsRow.SCRAPE_ARTWORK,
+                SettingsRow.STEAMGRIDDB_KEY,
+                SettingsRow.CLEAR_ARTWORK_CACHE
+            ),
+            SettingsCategory.LIBRARY_MEDIA.rows
+        )
+
+        // 6. Emulators, 7. Services, 8. System, 9. Developer
+        assertEquals(
+            listOf(
+                SettingsRow.EMULATOR_PROFILES,
+                SettingsRow.AUTO_CLOSE_EMULATORS,
+                SettingsRow.SHIZUKU_CONTROL
+            ),
+            SettingsCategory.EMULATORS.rows
+        )
+        assertEquals(
+            listOf(SettingsRow.ROMM_SERVER, SettingsRow.RETRO_ACHIEVEMENTS),
+            SettingsCategory.SERVICES.rows
+        )
+        assertEquals(
+            listOf(
+                SettingsRow.PERFORMANCE_MODE,
+                SettingsRow.PERMISSIONS_CHECKLIST,
+                SettingsRow.EXPORT_BACKUP,
+                SettingsRow.RESTORE_BACKUP,
+                SettingsRow.CHECK_UPDATES,
+                SettingsRow.ABOUT_ARCDS
+            ),
+            SettingsCategory.SYSTEM.rows
+        )
+        assertEquals(7, SettingsCategory.DEVELOPER.rows.size)
         assertTrue(SettingsUiState(showDeveloperLogsModal = true).hasOpenModal)
+    }
+
+    @Test
+    fun settingsDynamicVisibilityHidesDeveloperSingleScreenModeAndMutedSfxVolume() {
+        val defaultPrefs = com.kvn92.arcds.data.local.LauncherPreferences()
+        assertEquals(8, SettingsCategory.visibleCategories(defaultPrefs).size)
+        assertFalse(SettingsCategory.DEVELOPER in SettingsCategory.visibleCategories(defaultPrefs))
+
+        val unlockedPrefs = defaultPrefs.copy(developerModeUnlocked = true)
+        assertEquals(9, SettingsCategory.visibleCategories(unlockedPrefs).size)
+        assertTrue(SettingsCategory.DEVELOPER in SettingsCategory.visibleCategories(unlockedPrefs))
+
+        val simActivePrefs = defaultPrefs.copy(
+            screenModePreference = com.kvn92.arcds.data.model.ScreenModePreference.SIMULATED_DUAL_PORTRAIT
+        )
+        assertTrue(SettingsCategory.DEVELOPER in SettingsCategory.visibleCategories(simActivePrefs))
+
+        // Single-screen hardware hides SCREEN_MODE, SCREEN_LAUNCH_ROUTING, and COMPANION_GAME_DIM
+        val singleScreenDisplayRows = SettingsCategory.DISPLAY.visibleRows(
+            hasRemovableSdCard = false,
+            hasDualScreen = false,
+            hasSecondaryDisplayHardware = false
+        )
+        assertEquals(listOf(SettingsRow.REFRESH_RATE_LOCK), singleScreenDisplayRows)
+
+        // Muted sound pack automatically hides UI_SFX_VOLUME
+        val mutedAudioRows = SettingsCategory.AUDIO.visibleRows(
+            hasRemovableSdCard = false,
+            isUiSfxActive = false
+        )
+        assertEquals(listOf(SettingsRow.UI_SOUND_PACK, SettingsRow.MENU_MUSIC_VOLUME), mutedAudioRows)
+    }
+
+    @Test
+    fun settingsSearchEngineFindsConsolidatedSubSettingsViaKeywordAliases() {
+        val unlockedState = SettingsUiState(
+            preferences = com.kvn92.arcds.data.local.LauncherPreferences(developerModeUnlocked = true)
+        )
+        assertEquals(
+            SettingsRow.CONSOLE_MENU_EDITOR,
+            com.kvn92.arcds.viewmodel.SettingsSearchEngine.search("logo style", unlockedState).first().row
+        )
+        assertEquals(
+            SettingsRow.ROMM_SERVER,
+            com.kvn92.arcds.viewmodel.SettingsSearchEngine.search("download folder", unlockedState).first().row
+        )
+        assertEquals(
+            SettingsRow.PERFORMANCE_MODE,
+            com.kvn92.arcds.viewmodel.SettingsSearchEngine.search("battery saver", unlockedState).first().row
+        )
+        assertEquals(
+            SettingsRow.ABOUT_ARCDS,
+            com.kvn92.arcds.viewmodel.SettingsSearchEngine.search("what's new", unlockedState).first().row
+        )
+        assertEquals(
+            SettingsRow.DEV_MAINTENANCE_SUITE,
+            com.kvn92.arcds.viewmodel.SettingsSearchEngine.search("stress test", unlockedState).first().row
+        )
     }
 
     @Test
@@ -193,18 +239,18 @@ class UiPass4HubsAndSettingsTest {
     }
 
     @Test
-    fun floatingPromptModeSupportsAllFiveOptionsAndLegacyMigration() {
-        assertEquals(5, FloatingPromptMode.entries.size)
-        assertEquals(500L, FloatingPromptMode.IDLE_500MS.idleDelayMs)
-        assertEquals(800L, FloatingPromptMode.IDLE_800MS.idleDelayMs)
-        assertEquals(1000L, FloatingPromptMode.IDLE_1000MS.idleDelayMs)
+    fun floatingPromptModeSupportsThreeCleanOptionsAndLegacyMigration() {
+        assertEquals(3, FloatingPromptMode.entries.size)
+        assertEquals(800L, FloatingPromptMode.AUTO_HIDE.idleDelayMs)
         assertEquals(0L, FloatingPromptMode.ALWAYS_ON.idleDelayMs)
         assertNull(FloatingPromptMode.OFF.idleDelayMs)
         assertFalse(FloatingPromptMode.OFF.enabled)
 
-        assertEquals(FloatingPromptMode.IDLE_500MS, FloatingPromptMode.fromStored(null, legacyEnabled = true))
+        assertEquals(FloatingPromptMode.AUTO_HIDE, FloatingPromptMode.fromStored(null, legacyEnabled = true))
         assertEquals(FloatingPromptMode.OFF, FloatingPromptMode.fromStored(null, legacyEnabled = false))
-        assertEquals(FloatingPromptMode.IDLE_800MS, FloatingPromptMode.fromStored("IDLE_800MS", legacyEnabled = false))
+        assertEquals(FloatingPromptMode.AUTO_HIDE, FloatingPromptMode.fromStored("IDLE_500MS", legacyEnabled = false))
+        assertEquals(FloatingPromptMode.AUTO_HIDE, FloatingPromptMode.fromStored("IDLE_800MS", legacyEnabled = false))
+        assertEquals(FloatingPromptMode.AUTO_HIDE, FloatingPromptMode.fromStored("IDLE_1000MS", legacyEnabled = false))
         assertEquals(FloatingPromptMode.ALWAYS_ON, FloatingPromptMode.fromStored("always_on", legacyEnabled = true))
     }
 

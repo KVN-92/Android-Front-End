@@ -43,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -86,19 +87,19 @@ data class ScreenRoutingActions(
     val onResetEmulatorPreferredScreen: (String) -> Unit = {}
 )
 
-private enum class ScreenRoutingTab(val label: String) {
+internal enum class ScreenRoutingTab(val label: String) {
     APPS("Android Apps"),
     EMULATORS("Emulators & Cores")
 }
 
-private enum class ScreenRoutingFilter(val label: String) {
+internal enum class ScreenRoutingFilter(val label: String) {
     ALL("All"),
     INSTALLED("Installed"),
     TOP("Top Screen"),
     BOTTOM("Bottom Screen")
 }
 
-private data class RoutingEmulatorEntry(
+internal data class RoutingEmulatorEntry(
     val profileId: String,
     val consoleId: String,
     val consoleShortName: String,
@@ -109,44 +110,16 @@ private data class RoutingEmulatorEntry(
     val preferredScreen: PreferredAppScreen
 )
 
-@Composable
-fun ScreenLaunchRoutingFullScreenPage(
-    installedApps: List<InstalledAppInfo>,
-    emulatorProfiles: List<EmulatorProfile>,
-    consoleRows: List<ConsoleEmulatorAssignment>,
-    defaultAppLaunchScreen: AppLaunchScreen,
-    defaultEmulatorLaunchScreen: AppLaunchScreen,
-    buttonGlyphStyle: ButtonGlyphStyle,
-    swapFaceButtons: Boolean,
-    subPageCommands: SharedFlow<ControllerCommand>,
-    actions: ScreenRoutingActions,
-    onHapticTick: () -> Unit = {},
-    onHapticConfirm: () -> Unit = {},
-    onHapticBoundary: () -> Unit = {}
-) {
-    BackHandler(onBack = actions.onDismiss)
-
-    val theme = LocalConsoleTheme.current
-    val accent = LocalPlatformStyle.current.primaryAccent
-    val isOled = theme.pack == ConsoleThemePack.OLED_PITCH_BLACK
-    val pageBackground = if (isOled) Color(0xFF000000) else theme.background.copy(alpha = 0.98f)
-    val cardFill = if (isOled) Color(0xFF05070C) else theme.backgroundElevated.copy(alpha = 0.85f)
-    val focusManager = LocalFocusManager.current
-    val keyboardController = LocalSoftwareKeyboardController.current
-
-    var activeTab by remember { mutableStateOf(ScreenRoutingTab.APPS) }
-    var activeFilter by remember { mutableStateOf(ScreenRoutingFilter.ALL) }
-    var query by remember { mutableStateOf("") }
-    var focusedIndex by remember { mutableIntStateOf(0) }
-    var searchKeyboardPulse by remember { mutableLongStateOf(0L) }
-    val listState = rememberLazyListState()
-
-    val consoleById = remember(consoleRows) { consoleRows.associateBy { it.consoleId.lowercase() } }
-    val emulatorEntries = remember(emulatorProfiles, consoleById) {
+internal object ScreenRoutingListEngine {
+    fun buildEmulatorEntries(
+        emulatorProfiles: List<EmulatorProfile>,
+        consoleRows: List<ConsoleEmulatorAssignment>
+    ): List<RoutingEmulatorEntry> {
+        val consoleById = consoleRows.associateBy { it.consoleId.lowercase() }
         val optionMap = consoleById.values
             .flatMap { row -> row.availableOptions.map { (row.consoleId.lowercase() to it.profileId) to it } }
             .toMap()
-        emulatorProfiles.map { profile ->
+        return emulatorProfiles.map { profile ->
             val consoleRow = consoleById[profile.consoleId.lowercase()]
             val opt = optionMap[profile.consoleId.lowercase() to profile.id]
             RoutingEmulatorEntry(
@@ -167,11 +140,16 @@ fun ScreenLaunchRoutingFullScreenPage(
         )
     }
 
-    val filteredApps = remember(installedApps, activeFilter, query, defaultAppLaunchScreen) {
+    fun filterApps(
+        installedApps: List<InstalledAppInfo>,
+        filter: ScreenRoutingFilter,
+        query: String,
+        defaultAppLaunchScreen: AppLaunchScreen
+    ): List<InstalledAppInfo> {
         val trimmed = query.trim()
-        installedApps.filter { app ->
+        return installedApps.filter { app ->
             val effective = app.shortcut.preferredScreen.resolveEffective(defaultAppLaunchScreen)
-            val matchesFilter = when (activeFilter) {
+            val matchesFilter = when (filter) {
                 ScreenRoutingFilter.ALL, ScreenRoutingFilter.INSTALLED -> true
                 ScreenRoutingFilter.TOP -> effective == AppLaunchScreen.TOP_PRIMARY
                 ScreenRoutingFilter.BOTTOM -> effective == AppLaunchScreen.BOTTOM_SECONDARY
@@ -183,11 +161,16 @@ fun ScreenLaunchRoutingFullScreenPage(
         }
     }
 
-    val filteredEmulators = remember(emulatorEntries, activeFilter, query, defaultEmulatorLaunchScreen) {
+    fun filterEmulators(
+        emulatorEntries: List<RoutingEmulatorEntry>,
+        filter: ScreenRoutingFilter,
+        query: String,
+        defaultEmulatorLaunchScreen: AppLaunchScreen
+    ): List<RoutingEmulatorEntry> {
         val trimmed = query.trim()
-        emulatorEntries.filter { entry ->
+        return emulatorEntries.filter { entry ->
             val effective = entry.preferredScreen.resolveEffective(defaultEmulatorLaunchScreen)
-            val matchesFilter = when (activeFilter) {
+            val matchesFilter = when (filter) {
                 ScreenRoutingFilter.ALL -> true
                 ScreenRoutingFilter.INSTALLED -> entry.isInstalled
                 ScreenRoutingFilter.TOP -> effective == AppLaunchScreen.TOP_PRIMARY
@@ -199,6 +182,56 @@ fun ScreenLaunchRoutingFullScreenPage(
                 entry.packageName.contains(trimmed, ignoreCase = true)
             matchesFilter && matchesQuery
         }
+    }
+
+    fun cycleFilter(current: ScreenRoutingFilter, delta: Int): ScreenRoutingFilter {
+        val filters = ScreenRoutingFilter.entries
+        val idx = filters.indexOf(current).coerceAtLeast(0)
+        return filters[(idx + delta + filters.size) % filters.size]
+    }
+}
+
+@Composable
+fun ScreenLaunchRoutingFullScreenPage(
+    installedApps: List<InstalledAppInfo>,
+    emulatorProfiles: List<EmulatorProfile>,
+    consoleRows: List<ConsoleEmulatorAssignment>,
+    defaultAppLaunchScreen: AppLaunchScreen,
+    defaultEmulatorLaunchScreen: AppLaunchScreen,
+    buttonGlyphStyle: ButtonGlyphStyle,
+    swapFaceButtons: Boolean,
+    subPageCommands: SharedFlow<ControllerCommand>,
+    actions: ScreenRoutingActions,
+    onHapticTick: () -> Unit = {},
+    onHapticConfirm: () -> Unit = {},
+    onHapticBoundary: () -> Unit = {}
+) {
+    BackHandler(onBack = actions.onDismiss)
+
+    val theme = LocalConsoleTheme.current
+    val accent = LocalPlatformStyle.current.primaryAccent
+    val pageBackground = theme.pageBackground
+    val cardFill = theme.cardSurface
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+
+    var activeTab by remember { mutableStateOf(ScreenRoutingTab.APPS) }
+    var activeFilter by remember { mutableStateOf(ScreenRoutingFilter.ALL) }
+    var query by remember { mutableStateOf("") }
+    var focusedIndex by remember { mutableIntStateOf(0) }
+    var searchKeyboardPulse by remember { mutableLongStateOf(0L) }
+    val listState = rememberLazyListState()
+
+    val emulatorEntries = remember(emulatorProfiles, consoleRows) {
+        ScreenRoutingListEngine.buildEmulatorEntries(emulatorProfiles, consoleRows)
+    }
+
+    val filteredApps = remember(installedApps, activeFilter, query, defaultAppLaunchScreen) {
+        ScreenRoutingListEngine.filterApps(installedApps, activeFilter, query, defaultAppLaunchScreen)
+    }
+
+    val filteredEmulators = remember(emulatorEntries, activeFilter, query, defaultEmulatorLaunchScreen) {
+        ScreenRoutingListEngine.filterEmulators(emulatorEntries, activeFilter, query, defaultEmulatorLaunchScreen)
     }
 
     val itemCount = if (activeTab == ScreenRoutingTab.APPS) filteredApps.size else filteredEmulators.size
@@ -237,18 +270,32 @@ fun ScreenLaunchRoutingFullScreenPage(
                     onHapticTick()
                 }
                 ControllerCommand.TRIGGER_L2 -> {
-                    val filters = ScreenRoutingFilter.entries
-                    val idx = filters.indexOf(activeFilter).coerceAtLeast(0)
-                    activeFilter = filters[(idx - 1 + filters.size) % filters.size]
+                    activeFilter = ScreenRoutingListEngine.cycleFilter(activeFilter, -1)
                     focusedIndex = 0
                     onHapticTick()
                 }
                 ControllerCommand.TRIGGER_R2 -> {
-                    val filters = ScreenRoutingFilter.entries
-                    val idx = filters.indexOf(activeFilter).coerceAtLeast(0)
-                    activeFilter = filters[(idx + 1) % filters.size]
+                    activeFilter = ScreenRoutingListEngine.cycleFilter(activeFilter, 1)
                     focusedIndex = 0
                     onHapticTick()
+                }
+                ControllerCommand.LEFT_STICK_CLICK -> {
+                    val next = if (defaultAppLaunchScreen == AppLaunchScreen.TOP_PRIMARY) {
+                        AppLaunchScreen.BOTTOM_SECONDARY
+                    } else {
+                        AppLaunchScreen.TOP_PRIMARY
+                    }
+                    onHapticConfirm()
+                    actions.onSetDefaultAppScreen(next)
+                }
+                ControllerCommand.RIGHT_STICK_CLICK -> {
+                    val next = if (defaultEmulatorLaunchScreen == AppLaunchScreen.TOP_PRIMARY) {
+                        AppLaunchScreen.BOTTOM_SECONDARY
+                    } else {
+                        AppLaunchScreen.TOP_PRIMARY
+                    }
+                    onHapticConfirm()
+                    actions.onSetDefaultEmulatorScreen(next)
                 }
                 ControllerCommand.MOVE_UP,
                 ControllerCommand.RIGHT_STICK_UP -> {
@@ -346,10 +393,58 @@ fun ScreenLaunchRoutingFullScreenPage(
             }
         )
 
-        // Tabs + Global Default Stepper
+        // Side-by-side Global Default Screen Cards (folded in from top-level Display settings)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            GlobalDefaultScreenCard(
+                label = "DEFAULT ANDROID APP SCREEN",
+                glyphHint = "L3",
+                icon = Icons.Rounded.Apps,
+                activeScreen = defaultAppLaunchScreen,
+                accent = accent,
+                cardFill = cardFill,
+                isHighlighted = activeTab == ScreenRoutingTab.APPS,
+                onToggle = {
+                    val next = if (defaultAppLaunchScreen == AppLaunchScreen.TOP_PRIMARY) {
+                        AppLaunchScreen.BOTTOM_SECONDARY
+                    } else {
+                        AppLaunchScreen.TOP_PRIMARY
+                    }
+                    onHapticConfirm()
+                    actions.onSetDefaultAppScreen(next)
+                },
+                testTag = "screen_routing_default_app_toggle",
+                modifier = Modifier.weight(1f)
+            )
+            GlobalDefaultScreenCard(
+                label = "DEFAULT GAME / EMULATOR SCREEN",
+                glyphHint = "R3",
+                icon = Icons.Rounded.SportsEsports,
+                activeScreen = defaultEmulatorLaunchScreen,
+                accent = accent,
+                cardFill = cardFill,
+                isHighlighted = activeTab == ScreenRoutingTab.EMULATORS,
+                onToggle = {
+                    val next = if (defaultEmulatorLaunchScreen == AppLaunchScreen.TOP_PRIMARY) {
+                        AppLaunchScreen.BOTTOM_SECONDARY
+                    } else {
+                        AppLaunchScreen.TOP_PRIMARY
+                    }
+                    onHapticConfirm()
+                    actions.onSetDefaultEmulatorScreen(next)
+                },
+                testTag = "screen_routing_default_emulator_toggle",
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        // Tabs + Filter Chips + Search Bar
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
@@ -366,11 +461,13 @@ fun ScreenLaunchRoutingFullScreenPage(
                     val shape = RoundedCornerShape(8.dp)
                     Box(
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .heightIn(min = 48.dp)
                             .clip(shape)
                             .background(if (selected) accent.copy(alpha = 0.22f) else cardFill)
                             .border(
                                 width = if (selected) 1.5.dp else 1.dp,
-                                color = if (selected) accent else LauncherColors.TextPrimary.copy(alpha = 0.16f),
+                                color = if (selected) accent else theme.glassBorder,
                                 shape = shape
                             )
                             .consoleClickable {
@@ -379,7 +476,8 @@ fun ScreenLaunchRoutingFullScreenPage(
                                 onHapticTick()
                             }
                             .padding(horizontal = 12.dp, vertical = 7.dp)
-                            .testTag("screen_routing_tab_${tab.name.lowercase()}")
+                            .testTag("screen_routing_tab_${tab.name.lowercase()}"),
+                        contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = tab.label,
@@ -400,64 +498,6 @@ fun ScreenLaunchRoutingFullScreenPage(
                 )
             }
 
-            Spacer(modifier = Modifier.weight(1f))
-
-            val isApps = activeTab == ScreenRoutingTab.APPS
-            val activeDefault = if (isApps) defaultAppLaunchScreen else defaultEmulatorLaunchScreen
-            val defaultLabel = if (isApps) "Default App:" else "Default Game:"
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(cardFill)
-                    .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
-                    .consoleClickable {
-                        val next = if (activeDefault == AppLaunchScreen.TOP_PRIMARY) {
-                            AppLaunchScreen.BOTTOM_SECONDARY
-                        } else {
-                            AppLaunchScreen.TOP_PRIMARY
-                        }
-                        onHapticConfirm()
-                        if (isApps) {
-                            actions.onSetDefaultAppScreen(next)
-                        } else {
-                            actions.onSetDefaultEmulatorScreen(next)
-                        }
-                    }
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
-                    .testTag("screen_routing_global_default_toggle"),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = defaultLabel,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = CollectorHudMonoFontFamily,
-                        fontSize = 10.5.sp
-                    ),
-                    color = LauncherColors.TextSecondary
-                )
-                Text(
-                    text = activeDefault.label,
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontFamily = CollectorDisplayFontFamily,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 12.sp
-                    ),
-                    color = if (activeDefault == AppLaunchScreen.BOTTOM_SECONDARY) {
-                        LauncherColors.FocusCyan
-                    } else {
-                        accent
-                    }
-                )
-            }
-        }
-
-        // Filter Chips + Search Bar
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -472,11 +512,13 @@ fun ScreenLaunchRoutingFullScreenPage(
                     val shape = RoundedCornerShape(7.dp)
                     Box(
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .heightIn(min = 48.dp)
                             .clip(shape)
                             .background(if (selected) accent.copy(alpha = 0.18f) else cardFill)
                             .border(
                                 width = 1.dp,
-                                color = if (selected) accent else LauncherColors.TextPrimary.copy(alpha = 0.14f),
+                                color = if (selected) accent else theme.glassBorder,
                                 shape = shape
                             )
                             .consoleClickable {
@@ -485,7 +527,8 @@ fun ScreenLaunchRoutingFullScreenPage(
                                 onHapticTick()
                             }
                             .padding(horizontal = 9.dp, vertical = 5.dp)
-                            .testTag("screen_routing_filter_${filter.name.lowercase()}")
+                            .testTag("screen_routing_filter_${filter.name.lowercase()}"),
+                        contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = filter.label,
@@ -506,7 +549,7 @@ fun ScreenLaunchRoutingFullScreenPage(
                 )
             }
 
-            Spacer(modifier = Modifier.width(6.dp))
+            Spacer(modifier = Modifier.width(4.dp))
 
             Icon(
                 imageVector = Icons.Rounded.Search,
@@ -811,3 +854,104 @@ private fun screenRoutingBadgeColor(
     PreferredAppScreen.TOP_PRIMARY -> accent
     PreferredAppScreen.BOTTOM_SECONDARY -> LauncherColors.FocusCyan
 }
+
+@Composable
+private fun GlobalDefaultScreenCard(
+    label: String,
+    glyphHint: String,
+    icon: ImageVector,
+    activeScreen: AppLaunchScreen,
+    accent: Color,
+    cardFill: Color,
+    isHighlighted: Boolean,
+    onToggle: () -> Unit,
+    testTag: String,
+    modifier: Modifier = Modifier
+) {
+    val theme = LocalConsoleTheme.current
+    val shape = RoundedCornerShape(10.dp)
+    val badgeColor = if (activeScreen == AppLaunchScreen.BOTTOM_SECONDARY) {
+        LauncherColors.FocusCyan
+    } else {
+        accent
+    }
+    val screenLabel = if (activeScreen == AppLaunchScreen.BOTTOM_SECONDARY) {
+        "Bottom Screen"
+    } else {
+        "Top Screen"
+    }
+
+    Row(
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .heightIn(min = 52.dp)
+            .clip(shape)
+            .background(if (isHighlighted) accent.copy(alpha = 0.14f) else cardFill)
+            .border(
+                width = if (isHighlighted) 1.5.dp else 1.dp,
+                color = if (isHighlighted) accent.copy(alpha = 0.72f) else theme.glassBorder,
+                shape = shape
+            )
+            .consoleClickable(onClick = onToggle)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .testTag(testTag),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(accent.copy(alpha = 0.16f))
+                .border(1.dp, accent.copy(alpha = 0.42f), RoundedCornerShape(8.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = CollectorHudMonoFontFamily,
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.4.sp
+                ),
+                color = LauncherColors.TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = screenLabel,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontFamily = CollectorDisplayFontFamily,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    ),
+                    color = badgeColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                ControllerGlyph(
+                    button = glyphHint,
+                    tint = LauncherColors.TextSecondary,
+                    scale = 0.72f
+                )
+            }
+        }
+    }
+}
+

@@ -11,11 +11,13 @@ import com.kvn92.arcds.data.model.CarouselIdleEffect
 import com.kvn92.arcds.data.model.CarouselProfileTarget
 import com.kvn92.arcds.data.model.CarouselStarterPreset
 import com.kvn92.arcds.data.model.CarouselTiltDirection
+import com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig
+import com.kvn92.arcds.data.model.LibraryScreenScope
 import com.kvn92.arcds.ui.components.CarouselDynamicMath
 import com.kvn92.arcds.ui.components.VerticalCarouselMath
-import com.kvn92.arcds.viewmodel.CarouselCustomizerReducer
-import com.kvn92.arcds.viewmodel.CarouselDiscardChoice
-import com.kvn92.arcds.viewmodel.CarouselStudioRow
+import com.kvn92.arcds.viewmodel.ScreenStudioRow
+import com.kvn92.arcds.viewmodel.StudioTab
+import com.kvn92.arcds.viewmodel.UnifiedScreenStudioReducer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -361,72 +363,52 @@ class CarouselCustomizerStudioTest {
     }
 
     @Test
-    fun customizerReducerHandlesProfilesCopyCompareResetAndUnsavedDialog() {
-        var state = CarouselCustomizerReducer.open(
-            savedSingle = CarouselCustomizationConfig.Default,
-            savedDual = CarouselCustomizationConfig.Default,
-            initialProfile = CarouselProfileTarget.SINGLE_SCREEN,
-            previewItemCount = 9
+    fun unifiedStudioReducerHandlesCarouselControlsCompareCopyResetAndUnsavedDialog() {
+        var state = UnifiedScreenStudioReducer.open(
+            scope = LibraryScreenScope.CONSOLE_SCREEN,
+            isSingleScreen = true,
+            savedSingle = LibraryScreenCustomizationConfig.DefaultConsoleSingleScreen,
+            savedDual = LibraryScreenCustomizationConfig.DefaultConsoleDualScreen,
+            savedOverrides = emptyMap(),
+            customSlots = listOf(null, null, null),
+            availableOverrideConsoles = emptyList()
         )
         assertTrue(state.isOpen)
-        assertFalse(state.isDirty)
-        assertTrue(CarouselStudioRow.SPLIT_BALANCE in state.visibleRows)
+        assertFalse(state.hasUnsavedChanges)
 
-        // Applying preset marks Single dirty and keeps Dual untouched
-        state = CarouselCustomizerReducer.applyPreset(state, CarouselStarterPreset.ARCADE_POP)
-        assertTrue(state.isSingleDirty)
-        assertFalse(state.isDualDirty)
-        assertEquals(CarouselStarterPreset.ARCADE_POP, state.matchingPreset)
+        state = UnifiedScreenStudioReducer.selectTab(state, StudioTab.ENGINE)
+        assertTrue(ScreenStudioRow.CAROUSEL_HERO_SCALE in state.visibleRows)
 
-        // Compare toggles displayedConfig to saved baseline without wiping draft
-        state = CarouselCustomizerReducer.setComparingSaved(state, true)
-        assertTrue(state.displayedConfig.visuallyEquals(CarouselCustomizationConfig.Default))
-        state = CarouselCustomizerReducer.setComparingSaved(state, false)
-        assertEquals(CarouselAnimationStyle.ARCADE_SPRING, state.displayedConfig.animationStyle)
+        // Adjusting 3D carousel hero scale marks draft dirty while keeping Dual untouched
+        state = UnifiedScreenStudioReducer.adjustRow(state, ScreenStudioRow.CAROUSEL_HERO_SCALE, +2)
+        assertTrue(state.hasUnsavedChanges)
+        val tweakedScale = state.draftSingleConfig.carouselConfig.heroScale
+        assertTrue(tweakedScale > CarouselCustomizationConfig.DEFAULT_HERO_SCALE)
 
-        // Copy Single -> Dual propagates settings while preserving Dual's split weight
-        state = CarouselCustomizerReducer.copyActiveToOtherProfile(state)
-        assertTrue(state.isDualDirty)
-        assertEquals(CarouselAnimationStyle.ARCADE_SPRING, state.draftDual.animationStyle)
+        // Compare toggles displayedPreviewConfig back to saved baseline without losing draft
+        state = state.copy(isComparingSaved = true)
+        assertEquals(
+            CarouselCustomizationConfig.DEFAULT_HERO_SCALE,
+            state.displayedPreviewConfig.carouselConfig.heroScale,
+            0.001f
+        )
+        state = state.copy(isComparingSaved = false)
+        assertEquals(tweakedScale, state.displayedPreviewConfig.carouselConfig.heroScale, 0.001f)
 
-        // Switching to Dual hides Single-Screen Split row
-        state = CarouselCustomizerReducer.selectProfile(state, CarouselProfileTarget.DUAL_SCREEN)
-        assertFalse(CarouselStudioRow.SPLIT_BALANCE in state.visibleRows)
+        // Copy Single -> Dual propagates 3D carousel tweaks
+        state = UnifiedScreenStudioReducer.copyToOtherProfile(state)
+        assertEquals(tweakedScale, state.draftDualConfig.carouselConfig.heroScale, 0.001f)
 
-        // Per-control reset only resets the selected slider
-        state = CarouselCustomizerReducer.resetControl(state, CarouselControlId.HERO_SCALE)
-        assertEquals(CarouselCustomizationConfig.DEFAULT_HERO_SCALE, state.draftDual.heroScale, 0.001f)
-        assertEquals(CarouselAnimationStyle.ARCADE_SPRING, state.draftDual.animationStyle)
+        // Per-control reset restores CAROUSEL_HERO_SCALE to default
+        state = UnifiedScreenStudioReducer.resetRow(state, ScreenStudioRow.CAROUSEL_HERO_SCALE)
+        assertEquals(
+            CarouselCustomizationConfig.DEFAULT_HERO_SCALE,
+            state.draftSingleConfig.carouselConfig.heroScale,
+            0.001f
+        )
 
-        // Preview step increments previewSpinTick
-        val (stepped, moved) = CarouselCustomizerReducer.stepPreview(state, +1)
-        assertTrue(moved)
-        assertEquals(state.previewSpinTick + 1L, stepped.previewSpinTick)
-        state = stepped
-
-        // Back while dirty opens Unsaved Changes dialog
-        state = CarouselCustomizerReducer.requestClose(state)
-        assertTrue(state.isOpen)
-        assertTrue(state.showDiscardDialog)
-        assertEquals(CarouselDiscardChoice.SAVE_AND_EXIT, state.activeDiscardChoice)
-
-        // Stepping dialog choices cycles Save -> Discard -> Keep Editing
-        val (choice2, _) = CarouselCustomizerReducer.stepDiscardChoice(state, +1)
-        assertEquals(CarouselDiscardChoice.DISCARD, choice2.activeDiscardChoice)
-
-        // Discarding reverts both drafts to saved baseline and closes
-        val discarded = CarouselCustomizerReducer.discardAndClose(choice2)
-        assertFalse(discarded.isOpen)
-        assertFalse(discarded.isDirty)
-        assertTrue(discarded.draftSingle.visuallyEquals(CarouselCustomizationConfig.Default))
-        assertTrue(discarded.draftDual.visuallyEquals(CarouselCustomizationConfig.Default))
-
-        // Saving commits both drafts and closes cleanly
-        val saved = CarouselCustomizerReducer.markSavedAndClose(state)
-        assertFalse(saved.isOpen)
-        assertFalse(saved.isDirty)
-        assertEquals(CarouselAnimationStyle.ARCADE_SPRING, saved.savedSingle.animationStyle)
-        assertEquals(CarouselAnimationStyle.ARCADE_SPRING, saved.savedDual.animationStyle)
+        // Dual draft still holds tweakedScale so studio accurately reports unsaved changes
+        assertTrue(state.hasUnsavedChanges)
     }
 
     @Test

@@ -274,16 +274,16 @@ class BladeAndArtworkUpgradeTest {
     }
 
     @Test
-    fun settingsRow_artworkCreditsLivesInSystemAndOpensModalState() {
+    fun settingsRow_aboutArcDsLivesInSystemAndOpensModalState() {
         assertEquals(
             SettingsCategory.SYSTEM,
-            SettingsCategory.categoryForRow(SettingsRow.ARTWORK_CREDITS)
+            SettingsCategory.categoryForRow(SettingsRow.ABOUT_ARCDS)
         )
         assertEquals(
-            SettingsSubSectionId.SYSTEM,
-            SettingsCategory.subSectionForRow(SettingsRow.ARTWORK_CREDITS).id
+            SettingsSubSectionId.UPDATES_AND_ABOUT,
+            SettingsCategory.subSectionForRow(SettingsRow.ABOUT_ARCDS).id
         )
-        assertTrue(SettingsUiState(showCreditsModal = true).hasOpenModal)
-        assertFalse(SettingsUiState(showCreditsModal = false).hasOpenModal)
+        assertTrue(SettingsUiState(showAboutArcDsModal = true).hasOpenModal)
+        assertFalse(SettingsUiState(showAboutArcDsModal = false).hasOpenModal)
     }
 }

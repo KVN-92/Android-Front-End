@@ -9,7 +9,6 @@ import com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig
 import com.kvn92.arcds.data.model.LibraryScreenScope
 import com.kvn92.arcds.data.model.LibraryViewEngine
 import com.kvn92.arcds.data.model.MetadataPlacement
-import com.kvn92.arcds.viewmodel.LibraryCustomizationHubRow
 import com.kvn92.arcds.viewmodel.ScreenStudioRow
 import com.kvn92.arcds.viewmodel.StudioTab
 import com.kvn92.arcds.viewmodel.UnifiedScreenStudioReducer
@@ -132,8 +131,7 @@ class LayoutDefaultsLogFormatterTest {
     }
 
     @Test
-    fun exportLayoutLogRowIsExposedInHubAndStudioPresetsTab() {
-        assertTrue(LibraryCustomizationHubRow.EXPORT_LAYOUT_LOG in LibraryCustomizationHubRow.entries)
+    fun exportLayoutLogRowIsExposedInStudioPresetsTab() {
         val studio = UnifiedScreenStudioReducer.open(
             scope = LibraryScreenScope.CONSOLE_SCREEN,
             isSingleScreen = true,

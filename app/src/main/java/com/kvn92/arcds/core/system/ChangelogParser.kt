@@ -61,6 +61,23 @@ data class ReleaseSummaryDigest(
     val screenshots: List<ChangelogScreenshot> = emptyList()
 )
 
+data class ChangelogCategoryGroup(
+    val category: ChangelogCategory,
+    val label: String,
+    val entries: List<ChangelogEntry>
+)
+
+data class ChangelogViewSnapshot(
+    val displayedVersionTag: String,
+    val screenshots: List<ChangelogScreenshot>,
+    val addedCount: Int,
+    val improvedCount: Int,
+    val fixedCount: Int,
+    val removedCount: Int,
+    val remainingHiddenCount: Int,
+    val groupedEntries: List<ChangelogCategoryGroup>
+)
+
 /**
  * Parses Keep-a-Changelog formatted `CHANGELOG.md` files (including optional `###` category
  * subheadings and `![Caption](docs/changelog/...)` feature screenshots) and builds concise
@@ -330,6 +347,56 @@ object ChangelogParser {
         val section = digest.historySections.getOrNull(sectionIdx) ?: return digest.screenshots
         return (parseEntries(section).mapNotNull { it.screenshot } + section.screenshots)
             .distinctBy { it.path }
+    }
+
+    fun resolveViewSnapshot(
+        digest: ReleaseSummaryDigest,
+        isFullTab: Boolean,
+        historyChipIndex: Int
+    ): ChangelogViewSnapshot {
+        val hasRollupChip = digest.isPostUpdate && digest.includedVersionCount > 1
+        val displayedEntries = if (historyChipIndex == 0 && hasRollupChip) {
+            digest.allEntries
+        } else {
+            val sectionIdx = (if (hasRollupChip) historyChipIndex - 1 else historyChipIndex)
+                .coerceIn(0, (digest.historySections.size - 1).coerceAtLeast(0))
+            digest.historySections.getOrNull(sectionIdx)?.let(::parseEntries) ?: digest.allEntries
+        }
+        val displayedHighlights = if (historyChipIndex == 0 && (hasRollupChip || !isFullTab)) {
+            digest.highlights
+        } else {
+            pickBalancedHighlights(displayedEntries, 6)
+        }
+        val displayedVersionTag = if (historyChipIndex == 0 && hasRollupChip) {
+            digest.currentVersionTag
+        } else {
+            val sectionIdx = (if (hasRollupChip) historyChipIndex - 1 else historyChipIndex)
+                .coerceIn(0, (digest.historySections.size - 1).coerceAtLeast(0))
+            digest.historySections.getOrNull(sectionIdx)?.versionTag ?: digest.currentVersionTag
+        }
+        val visibleSource = if (isFullTab) displayedEntries else displayedHighlights
+        val byCategory = visibleSource.groupBy { it.category }
+        val order = listOf(
+            ChangelogCategory.ADDED,
+            ChangelogCategory.IMPROVED,
+            ChangelogCategory.FIXED,
+            ChangelogCategory.REMOVED,
+            ChangelogCategory.OTHER
+        )
+        val grouped = order.mapNotNull { category ->
+            val items = byCategory[category].orEmpty()
+            if (items.isEmpty()) null else ChangelogCategoryGroup(category, category.label, items)
+        }
+        return ChangelogViewSnapshot(
+            displayedVersionTag = displayedVersionTag,
+            screenshots = screenshotsForView(digest, isFullTab, historyChipIndex),
+            addedCount = displayedEntries.count { it.category == ChangelogCategory.ADDED },
+            improvedCount = displayedEntries.count { it.category == ChangelogCategory.IMPROVED },
+            fixedCount = displayedEntries.count { it.category == ChangelogCategory.FIXED },
+            removedCount = displayedEntries.count { it.category == ChangelogCategory.REMOVED },
+            remainingHiddenCount = (displayedEntries.size - displayedHighlights.size).coerceAtLeast(0),
+            groupedEntries = grouped
+        )
     }
 
     fun stripMarkdown(text: String): String =

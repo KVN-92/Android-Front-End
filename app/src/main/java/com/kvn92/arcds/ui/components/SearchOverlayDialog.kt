@@ -168,11 +168,12 @@ fun SearchResultRow(
     } else {
         LauncherColors.FocusCyan
     }
+    val rowMod = modifier.fillMaxWidth()
     if (focused) {
         FocusFrame(
             focused = true,
             onClick = onClick,
-            modifier = modifier.fillMaxWidth(),
+            modifier = rowMod,
             cornerRadius = 10.dp,
             accentColor = tint,
             surfaceColor = theme.glassSurface,
@@ -182,8 +183,7 @@ fun SearchResultRow(
         }
     } else {
         Box(
-            modifier = modifier
-                .fillMaxWidth()
+            modifier = rowMod
                 .clip(RoundedCornerShape(10.dp))
                 .background(theme.glassSurface)
                 .border(1.dp, theme.glassBorder, RoundedCornerShape(10.dp))

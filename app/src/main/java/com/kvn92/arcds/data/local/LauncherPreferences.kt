@@ -24,6 +24,7 @@ import com.kvn92.arcds.data.model.CarouselCustomizationConfig
 import com.kvn92.arcds.data.model.CompanionGameDimMode
 import com.kvn92.arcds.data.model.ConsoleLogoVariant
 import com.kvn92.arcds.data.model.ConsoleThemePack
+import com.kvn92.arcds.data.model.ControllerLayoutPreset
 import com.kvn92.arcds.data.model.FloatingPromptMode
 import com.kvn92.arcds.data.model.LayoutDensityPreset
 import com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig
@@ -121,7 +122,7 @@ data class LauncherPreferences(
     val keyboardDualThumbMode: Boolean = false,
     val keyboardClipboardJson: String = "",
     val showFloatingPrompts: Boolean = true,
-    val floatingPromptMode: FloatingPromptMode = if (showFloatingPrompts) FloatingPromptMode.IDLE_500MS else FloatingPromptMode.OFF,
+    val floatingPromptMode: FloatingPromptMode = if (showFloatingPrompts) FloatingPromptMode.AUTO_HIDE else FloatingPromptMode.OFF,
     val permissionsSetupCompleted: Boolean = false,
     val bluetoothPermissionAsked: Boolean = false,
     val notificationsPermissionAsked: Boolean = false,
@@ -162,8 +163,47 @@ data class LauncherPreferences(
     val wallpaperPerformanceMode: WallpaperPerformanceMode = WallpaperPerformanceMode.AUTO,
     val refreshRateLockMode: RefreshRateLockMode = RefreshRateLockMode.AUTO_60_PLUS,
     val seamlessAutoCloseEmulatorsOnSwitch: Boolean = false,
-    val lastAppliedOptimizationPatchVersion: Int = 0
+    val lastAppliedOptimizationPatchVersion: Int = 0,
+    val developerModeUnlocked: Boolean = false
 ) {
+    val controllerLayout: ControllerLayoutPreset
+        get() = ControllerLayoutPreset.resolve(buttonGlyphStyle, swapFaceButtons)
+
+    val effectiveBatterySaverMode: Boolean
+        get() = batterySaverMode || optimizationProfileMode == OptimizationProfileMode.BATTERY_SAVER
+
+    val effectiveMenuMusicPercent: Int
+        get() = if (!ambientBgmEnabled) {
+            0
+        } else {
+            (((ambientBgmVolume * 100f).toInt() + 5) / 10 * 10).coerceIn(10, 100)
+        }
+
+    val activeDeveloperTracersCount: Int
+        get() = listOf(
+            developerTraceInputEnabled,
+            developerTraceLaunchEnabled,
+            developerTraceNetworkMediaEnabled,
+            developerTraceDualScreenEnabled,
+            developerTraceVideoEnabled
+        ).count { it }
+
+    val activeDeveloperOverlaysCount: Int
+        get() = listOf(
+            developerOverlayHudEnabled,
+            developerOverlayInputFocusEnabled,
+            developerOverlayArtworkInfoEnabled,
+            developerOverlayDisplayFocusEnabled
+        ).count { it }
+
+    val hasActiveDeveloperDiagnostic: Boolean
+        get() = developerSpikeProfilerEnabled ||
+            activeDeveloperTracersCount > 0 ||
+            activeDeveloperOverlaysCount > 0 ||
+            screenModePreference == ScreenModePreference.SIMULATED_DUAL_PORTRAIT
+
+    val isDeveloperTabVisible: Boolean
+        get() = developerModeUnlocked || hasActiveDeveloperDiagnostic
     @Suppress("UNCHECKED_CAST")
     fun pinnedAchievementsByGame(): Map<String, Set<String>> {
         if (pinnedRaAchievementsJson.isBlank() || pinnedRaAchievementsJson == "{}") return emptyMap()
@@ -375,6 +415,7 @@ class LauncherPreferencesDataSource(context: Context) {
         val REFRESH_RATE_LOCK_MODE = stringPreferencesKey("refresh_rate_lock_mode")
         val SEAMLESS_AUTO_CLOSE_EMULATORS = booleanPreferencesKey("seamless_auto_close_emulators")
         val LAST_APPLIED_OPT_PATCH_VERSION = intPreferencesKey("last_applied_opt_patch_version")
+        val DEVELOPER_MODE_UNLOCKED = booleanPreferencesKey("developer_mode_unlocked")
     }
 
     val preferencesFlow: Flow<LauncherPreferences> = dataStore.data
@@ -551,10 +592,11 @@ class LauncherPreferencesDataSource(context: Context) {
                 defaultEmulatorLaunchScreen = parsedEmuScreen,
                 companionGameDimMode = parsedDimMode,
                 buttonGlyphStyle = parsedGlyph,
-                inputModePreference = InputModePreference.fromStored(prefs[Keys.INPUT_MODE_PREFERENCE]),
+                inputModePreference = InputModePreference.AUTO,
                 swapFaceButtons = prefs[Keys.SWAP_FACE_BUTTONS] ?: false,
                 reduceMotion = prefs[Keys.REDUCE_MOTION] ?: false,
-                batterySaverMode = prefs[Keys.BATTERY_SAVER_MODE] ?: false,
+                batterySaverMode = (prefs[Keys.BATTERY_SAVER_MODE] ?: false) ||
+                    OptimizationProfileMode.fromStored(prefs[Keys.OPTIMIZATION_PROFILE_MODE]) == OptimizationProfileMode.BATTERY_SAVER,
                 keyboardDualThumbMode = prefs[Keys.KEYBOARD_DUAL_THUMB_MODE] ?: false,
                 keyboardClipboardJson = prefs[Keys.KEYBOARD_CLIPBOARD_JSON] ?: "",
                 showFloatingPrompts = parsedPromptMode.enabled,
@@ -601,9 +643,16 @@ class LauncherPreferencesDataSource(context: Context) {
                     prefs[Keys.SHORTCUT_R3_ACTION],
                     ShortcutSlotAction.BATCH_MULTI_SELECT
                 ),
-                optimizationProfileMode = OptimizationProfileMode.fromStored(
-                    prefs[Keys.OPTIMIZATION_PROFILE_MODE]
-                ),
+                optimizationProfileMode = run {
+                    val rawOpt = prefs[Keys.OPTIMIZATION_PROFILE_MODE]
+                    val legacyBatterySaver = prefs[Keys.BATTERY_SAVER_MODE] ?: false
+                    val parsedWall = WallpaperPerformanceMode.fromStored(prefs[Keys.WALLPAPER_PERFORMANCE_MODE])
+                    if (rawOpt == null && (legacyBatterySaver || parsedWall == WallpaperPerformanceMode.STATIC_ONLY)) {
+                        OptimizationProfileMode.BATTERY_SAVER
+                    } else {
+                        OptimizationProfileMode.fromStored(rawOpt)
+                    }
+                },
                 wallpaperPerformanceMode = WallpaperPerformanceMode.fromStored(
                     prefs[Keys.WALLPAPER_PERFORMANCE_MODE]
                 ),
@@ -611,7 +660,8 @@ class LauncherPreferencesDataSource(context: Context) {
                     prefs[Keys.REFRESH_RATE_LOCK_MODE]
                 ),
                 seamlessAutoCloseEmulatorsOnSwitch = prefs[Keys.SEAMLESS_AUTO_CLOSE_EMULATORS] ?: false,
-                lastAppliedOptimizationPatchVersion = prefs[Keys.LAST_APPLIED_OPT_PATCH_VERSION] ?: 0
+                lastAppliedOptimizationPatchVersion = prefs[Keys.LAST_APPLIED_OPT_PATCH_VERSION] ?: 0,
+                developerModeUnlocked = prefs[Keys.DEVELOPER_MODE_UNLOCKED] ?: false
             )
         }
 
@@ -653,7 +703,7 @@ class LauncherPreferencesDataSource(context: Context) {
 
     suspend fun setShowFloatingPrompts(enabled: Boolean) {
         dataStore.edit {
-            val mode = if (enabled) FloatingPromptMode.IDLE_500MS else FloatingPromptMode.OFF
+            val mode = if (enabled) FloatingPromptMode.AUTO_HIDE else FloatingPromptMode.OFF
             it[Keys.SHOW_FLOATING_PROMPTS] = enabled
             it[Keys.FLOATING_PROMPT_MODE] = mode.name
         }
@@ -1364,6 +1414,69 @@ class LauncherPreferencesDataSource(context: Context) {
 
     suspend fun setSeamlessAutoCloseEmulatorsOnSwitch(enabled: Boolean) {
         dataStore.edit { it[Keys.SEAMLESS_AUTO_CLOSE_EMULATORS] = enabled }
+    }
+
+    suspend fun setAutoCloseBackgroundEmulators(enabled: Boolean) {
+        dataStore.edit {
+            it[Keys.SEAMLESS_AUTO_CLOSE_EMULATORS] = enabled
+            it[Keys.SHIZUKU_CLOSE_ON_GAME_SWITCH] = enabled
+        }
+    }
+
+    suspend fun setPerformanceMode(mode: OptimizationProfileMode) {
+        dataStore.edit {
+            it[Keys.OPTIMIZATION_PROFILE_MODE] = mode.name
+            it[Keys.BATTERY_SAVER_MODE] = (mode == OptimizationProfileMode.BATTERY_SAVER)
+            it[Keys.WALLPAPER_PERFORMANCE_MODE] = when (mode) {
+                OptimizationProfileMode.AUTO -> WallpaperPerformanceMode.AUTO.name
+                OptimizationProfileMode.HIGH_END -> WallpaperPerformanceMode.ULTRA_60FPS.name
+                OptimizationProfileMode.BALANCED -> WallpaperPerformanceMode.BALANCED_30FPS.name
+                OptimizationProfileMode.LITE_HANDHELD -> WallpaperPerformanceMode.ECO_15FPS.name
+                OptimizationProfileMode.BATTERY_SAVER -> WallpaperPerformanceMode.STATIC_ONLY.name
+            }
+        }
+    }
+
+    suspend fun setControllerLayout(preset: ControllerLayoutPreset) {
+        dataStore.edit {
+            it[Keys.BUTTON_GLYPH_STYLE] = preset.glyphStyle.name
+            it[Keys.SWAP_FACE_BUTTONS] = preset.swapFaceButtons
+        }
+    }
+
+    suspend fun setMenuMusicVolumePercent(percent: Int) {
+        val clamped = (percent / 10 * 10).coerceIn(0, 100)
+        dataStore.edit {
+            if (clamped <= 0) {
+                it[Keys.AMBIENT_BGM_ENABLED] = false
+            } else {
+                it[Keys.AMBIENT_BGM_ENABLED] = true
+                it[Keys.AMBIENT_BGM_VOLUME] = (clamped / 100f).coerceIn(0.1f, 1f)
+            }
+        }
+    }
+
+    suspend fun setDeveloperModeUnlocked(unlocked: Boolean) {
+        dataStore.edit { it[Keys.DEVELOPER_MODE_UNLOCKED] = unlocked }
+    }
+
+    suspend fun hideDeveloperOptionsAndResetDiagnostics() {
+        dataStore.edit { prefs ->
+            prefs[Keys.DEVELOPER_MODE_UNLOCKED] = false
+            prefs[Keys.DEV_SPIKE_PROFILER] = false
+            prefs[Keys.DEV_TRACE_INPUT] = false
+            prefs[Keys.DEV_TRACE_LAUNCH] = false
+            prefs[Keys.DEV_TRACE_NETWORK_MEDIA] = false
+            prefs[Keys.DEV_TRACE_DUAL_SCREEN] = false
+            prefs[Keys.DEV_TRACE_VIDEO] = false
+            prefs[Keys.DEV_OVERLAY_HUD] = false
+            prefs[Keys.DEV_OVERLAY_INPUT_FOCUS] = false
+            prefs[Keys.DEV_OVERLAY_ARTWORK_INFO] = false
+            prefs[Keys.DEV_OVERLAY_DISPLAY_FOCUS] = false
+            if (prefs[Keys.SCREEN_MODE] == ScreenModePreference.SIMULATED_DUAL_PORTRAIT.name) {
+                prefs[Keys.SCREEN_MODE] = ScreenModePreference.AUTO.name
+            }
+        }
     }
 
     suspend fun markOptimizationPatchApplied(patchVersion: Int) {

@@ -674,54 +674,13 @@ fun PrewarmConsoleDetailsLogos(
     val context = LocalContext.current
     val logoVariant = LocalConsoleLogoVariant.current
     LaunchedEffect(deckItems, centerIndex, logoVariant, isCloudCollection) {
-        if (deckItems.size <= 1) return@LaunchedEffect
-        val indices = ConsoleDetailsTransitionLogic.neighborIndices(centerIndex, deckItems.size, radius = 2)
-        if (indices.isEmpty()) return@LaunchedEffect
-        withContext(Dispatchers.IO) {
-            val imageLoader = Coil.imageLoader(context)
-            indices.forEach { idx ->
-                val item = deckItems.getOrNull(idx) ?: return@forEach
-                val card = ConsoleDetailsCardData.fromDeckItem(item, isCloudCollection = isCloudCollection)
-                val bundledConsole = ConsoleBundledArtwork.logoRes(card.consoleId, logoVariant)
-                val bundledFolder = ConsoleBundledArtwork.folderLogoRes(card.folderArtKey)
-                val bundledRes = bundledConsole ?: bundledFolder
-                val customUrl = card.logoUrl?.takeIf { url ->
-                    url.isNotBlank() && (
-                        bundledRes == null ||
-                            (!url.startsWith("http://", ignoreCase = true) &&
-                                !url.startsWith("https://", ignoreCase = true))
-                        )
-                }
-                val target: Any = customUrl ?: bundledRes ?: return@forEach
-                val isFolderWordmark = bundledConsole == null && bundledFolder != null
-                val (logoTransformation, _) = resolveConsoleLogoTransformation(
-                    variant = logoVariant,
-                    isFolderWordmark = isFolderWordmark,
-                    hasCustomLogo = customUrl != null,
-                    accent = card.accent,
-                    consoleId = card.consoleId
-                )
-                val cacheKey = ConsoleLogoAspectCache.keyFor(customUrl, bundledRes)
-                val request = ImageRequest.Builder(context)
-                    .data(target)
-                    .size(720, 260)
-                    .precision(Precision.INEXACT)
-                    .allowHardware(false)
-                    .transformations(logoTransformation)
-                    .crossfade(false)
-                    .target(
-                        onSuccess = { drawable ->
-                            val w = drawable.intrinsicWidth.toFloat()
-                            val h = drawable.intrinsicHeight.toFloat()
-                            if (w > 1f && h > 1f) {
-                                ConsoleLogoAspectCache.put(cacheKey, w / h)
-                            }
-                        }
-                    )
-                    .build()
-                imageLoader.enqueue(request)
-            }
-        }
+        com.kvn92.arcds.core.artwork.ArtworkPrefetchCoordinator.prewarmConsoleLogos(
+            context = context,
+            deckItems = deckItems,
+            centerIndex = centerIndex,
+            logoVariant = logoVariant,
+            isCloudCollection = isCloudCollection
+        )
     }
 }
 

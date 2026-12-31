@@ -192,9 +192,6 @@ class AmbientBgmController(
     @Volatile
     private var systemMuted: Boolean = false
 
-    @Volatile
-    private var voiceCaptureDucked: Boolean = false
-
     private var activeSourceKey: String? = null
     private var audioTrack: AudioTrack? = null
     private var mediaPlayer: MediaPlayer? = null
@@ -222,12 +219,6 @@ class AmbientBgmController(
     fun setSystemMuted(muted: Boolean) {
         if (this.systemMuted == muted) return
         this.systemMuted = muted
-        applyLiveVolume()
-    }
-
-    fun setVoiceCaptureDucking(ducked: Boolean) {
-        if (this.voiceCaptureDucked == ducked) return
-        this.voiceCaptureDucked = ducked
         applyLiveVolume()
     }
 
@@ -293,11 +284,7 @@ class AmbientBgmController(
     private fun shouldPlay(): Boolean =
         enabled && isLauncherResumed && !isPlaySessionActive && volume > 0.01f
 
-    private fun effectiveVolume(): Float = when {
-        systemMuted -> 0f
-        voiceCaptureDucked -> (volume * 0.10f).coerceIn(0f, 1f)
-        else -> volume
-    }
+    private fun effectiveVolume(): Float = if (systemMuted) 0f else volume
 
     private fun applyPlaybackState() {
         fadeJob?.cancel()

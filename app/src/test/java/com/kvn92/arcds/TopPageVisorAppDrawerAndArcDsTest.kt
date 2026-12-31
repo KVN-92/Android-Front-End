@@ -400,7 +400,7 @@ class TopPageVisorAppDrawerAndArcDsTest {
 
     @Test
     fun controlsSettingsAndFavoriteFirstDrawerAreCorrectlyWired() {
-        val controlsRows = SettingsCategory.AUDIO_CONTROLS.rows
+        val controlsRows = SettingsCategory.CONTROLS.rows
         assertTrue(SettingsRow.SHORTCUT_L3 in controlsRows)
         assertTrue(SettingsRow.SHORTCUT_R3 in controlsRows)
         assertTrue(SettingsRow.CONTROLLER_SHORTCUTS_GUIDE in controlsRows)

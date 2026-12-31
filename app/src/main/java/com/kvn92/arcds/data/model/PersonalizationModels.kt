@@ -1,5 +1,7 @@
 package com.kvn92.arcds.data.model
 
+import com.kvn92.arcds.core.input.ControllerCommand
+
 /**
  * Built-in console visual theme packs applied strictly inside `ui/theme/`.
  */
@@ -35,6 +37,70 @@ enum class ButtonGlyphStyle(val displayName: String, val tagline: String) {
     PLAYSTATION("PlayStation", "PlayStation ✕ ○ □ △, L1/R1, L2/R2, OPT"),
     XBOX("Xbox", "Xbox A/B/X/Y colors, LB/RB, LT/RT, MENU"),
     DREAMCAST("Sega Dreamcast", "Dreamcast A/B/X/Y colors, L/R, START")
+}
+
+/**
+ * Unified Controller Layout preset combining button glyph icons with physical A/B & X/Y face-button mapping.
+ */
+enum class ControllerLayoutPreset(
+    val displayName: String,
+    val description: String,
+    val glyphStyle: ButtonGlyphStyle,
+    val swapFaceButtons: Boolean
+) {
+    AYN_HANDHELD(
+        displayName = "AYN / Handheld",
+        description = "Handheld A-Right Confirm & B-Down Back with AYN LB/RB/LT/RT glyphs",
+        glyphStyle = ButtonGlyphStyle.AYN,
+        swapFaceButtons = false
+    ),
+    NINTENDO(
+        displayName = "Nintendo",
+        description = "Nintendo A-Right Confirm & B-Down Back with colored Nintendo L/R & ZL/ZR glyphs",
+        glyphStyle = ButtonGlyphStyle.NINTENDO,
+        swapFaceButtons = false
+    ),
+    XBOX(
+        displayName = "Xbox",
+        description = "Xbox A-Down Confirm & B-Right Back with colored Xbox LB/RB/LT/RT glyphs",
+        glyphStyle = ButtonGlyphStyle.XBOX,
+        swapFaceButtons = true
+    ),
+    PLAYSTATION(
+        displayName = "PlayStation",
+        description = "PlayStation Cross-Down Confirm & Circle-Right Back with L1/R1 & L2/R2 glyphs",
+        glyphStyle = ButtonGlyphStyle.PLAYSTATION,
+        swapFaceButtons = true
+    ),
+    XBOX_ICONS_HANDHELD_AB(
+        displayName = "Xbox Icons (A-Right)",
+        description = "Xbox button glyphs paired with handheld A-Right Confirm & B-Down Back",
+        glyphStyle = ButtonGlyphStyle.XBOX,
+        swapFaceButtons = false
+    ),
+    DREAMCAST(
+        displayName = "Sega Dreamcast",
+        description = "Dreamcast A-Down Confirm & B-Right Back with classic Sega glyphs",
+        glyphStyle = ButtonGlyphStyle.DREAMCAST,
+        swapFaceButtons = true
+    );
+
+    val label: String get() = displayName
+    val shortLabel: String get() = displayName
+    val subtitle: String get() = description
+
+    companion object {
+        fun resolve(glyphStyle: ButtonGlyphStyle, swapFaceButtons: Boolean): ControllerLayoutPreset =
+            entries.firstOrNull {
+                it.glyphStyle == glyphStyle && it.swapFaceButtons == swapFaceButtons
+            } ?: when (glyphStyle) {
+                ButtonGlyphStyle.AYN -> AYN_HANDHELD
+                ButtonGlyphStyle.NINTENDO -> NINTENDO
+                ButtonGlyphStyle.PLAYSTATION -> PLAYSTATION
+                ButtonGlyphStyle.XBOX -> if (swapFaceButtons) XBOX else XBOX_ICONS_HANDHELD_AB
+                ButtonGlyphStyle.DREAMCAST -> DREAMCAST
+            }
+    }
 }
 
 /**
@@ -77,21 +143,25 @@ enum class RommAuthMode(val label: String) {
  */
 enum class FloatingPromptMode(
     val label: String,
+    val subtitle: String,
     val idleDelayMs: Long?,
     val enabled: Boolean
 ) {
-    IDLE_500MS("0.5s", 500L, true),
-    IDLE_800MS("0.8s", 800L, true),
-    IDLE_1000MS("1s", 1000L, true),
-    ALWAYS_ON("Always On", 0L, true),
-    OFF("Off", null, false);
+    AUTO_HIDE("Auto-Hide", "Appears after idle pause, hides while navigating", 800L, true),
+    ALWAYS_ON("Always On", "Keeps bottom button prompts visible at all times", 0L, true),
+    OFF("Off", "Hides bottom-corner controller button prompts", null, false);
 
     companion object {
         fun fromStored(name: String?, legacyEnabled: Boolean? = null): FloatingPromptMode {
             if (!name.isNullOrBlank()) {
-                entries.firstOrNull { it.name.equals(name.trim(), ignoreCase = true) }?.let { return it }
+                val normalized = name.trim().uppercase()
+                when (normalized) {
+                    "AUTO_HIDE", "IDLE_500MS", "IDLE_800MS", "IDLE_1000MS" -> return AUTO_HIDE
+                    "ALWAYS_ON" -> return ALWAYS_ON
+                    "OFF" -> return OFF
+                }
             }
-            return if (legacyEnabled == false) OFF else IDLE_500MS
+            return if (legacyEnabled == false) OFF else AUTO_HIDE
         }
     }
 }
@@ -119,6 +189,20 @@ object FloatingPromptOrder {
             normalized[slot]?.takeIf { it.isNotBlank() }?.let { slot to it }
         }
         return left to right
+    }
+
+    fun commandForSlot(slot: String): ControllerCommand? = when (slot.trim().uppercase()) {
+        "A" -> ControllerCommand.CONFIRM
+        "B" -> ControllerCommand.BACK
+        "X" -> ControllerCommand.ACTION_X
+        "Y" -> ControllerCommand.ACTION_Y
+        "LB/RB" -> ControllerCommand.NEXT_HUB
+        "LT/RT" -> ControllerCommand.TRIGGER_R2
+        "SELECT" -> ControllerCommand.SELECT
+        "L3" -> ControllerCommand.LEFT_STICK_CLICK
+        "R3" -> ControllerCommand.RIGHT_STICK_CLICK
+        "START" -> ControllerCommand.TOGGLE_QUICK_PANEL
+        else -> null
     }
 }
 

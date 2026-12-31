@@ -103,6 +103,7 @@ private data class ShizukuComparisonRow(
     val capability: String,
     val withoutShizuku: String,
     val withShizuku: String,
+    val withShizukuSingleScreen: String = withShizuku,
     val dualScreenOnly: Boolean = false
 )
 
@@ -110,12 +111,14 @@ private val SHIZUKU_COMPARISON_ROWS = listOf(
     ShizukuComparisonRow(
         capability = "Launching & switching games",
         withoutShizuku = "Works normally. Emulators stay suspended in Android's background until you close them manually; clicking the same running game resumes it.",
-        withShizuku = "Keeps your game alive when returning home, shows a RUNNING badge on active cards, and asks whether to close/restart background emulators for more resources when launching another game (Screen 2 is never closed)."
+        withShizuku = "Keeps your game alive when returning home, shows a RUNNING badge on active cards, and asks whether to close/restart background emulators for more resources when launching another game (Screen 2 is never closed).",
+        withShizukuSingleScreen = "Keeps your game alive when returning home, shows a RUNNING badge on active cards, and asks whether to close/restart background emulators for more resources when launching another game."
     ),
     ShizukuComparisonRow(
         capability = "Stopping a running emulator",
         withoutShizuku = "Swipe the emulator away from Android Recents.",
-        withShizuku = "Optional instant Stop inside the X Game Action menu and a two-tap Stop guard on the Companion bottom strip."
+        withShizuku = "Optional instant Stop inside the X Game Action menu and a two-tap Stop guard on the Companion bottom strip.",
+        withShizukuSingleScreen = "Optional instant Stop inside the X Game Action menu."
     ),
     ShizukuComparisonRow(
         capability = "Live running status",
@@ -171,9 +174,8 @@ fun ShizukuGuideFullScreenPage(
 
     val theme = LocalConsoleTheme.current
     val accent = LocalPlatformStyle.current.primaryAccent
-    val isOled = theme.pack == ConsoleThemePack.OLED_PITCH_BLACK
-    val pageBackground = if (isOled) Color(0xFF000000) else theme.background.copy(alpha = 0.98f)
-    val cardFill = if (isOled) Color(0xFF05070C) else theme.backgroundElevated.copy(alpha = 0.86f)
+    val pageBackground = theme.pageBackground
+    val cardFill = theme.cardSurface
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
 
@@ -183,17 +185,14 @@ fun ShizukuGuideFullScreenPage(
         SHIZUKU_COMPARISON_ROWS
             .filter { hasDualScreen || !it.dualScreenOnly }
             .map { row ->
-                if (hasDualScreen) row else row.copy(
-                    withShizuku = row.withShizuku
-                        .replace(" (Screen 2 is never closed)", "")
-                        .replace(" and a two-tap Stop guard on the Companion bottom strip", "")
-                )
+                if (hasDualScreen) row else row.copy(withShizuku = row.withShizukuSingleScreen)
             }
     }
 
     val individualFeatures = remember(hasDualScreen) {
         ShizukuPowerFeature.entries.filter { feature ->
             feature != ShizukuPowerFeature.MASTER_ENABLED &&
+                feature != ShizukuPowerFeature.CLOSE_ON_GAME_SWITCH &&
                 (hasDualScreen || feature != ShizukuPowerFeature.DUAL_SCREEN_FORCE_LAUNCH)
         }
     }

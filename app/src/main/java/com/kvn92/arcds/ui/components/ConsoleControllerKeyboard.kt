@@ -89,6 +89,7 @@ import com.kvn92.arcds.data.model.UiSoundPack
 import com.kvn92.arcds.ui.audio.ConsoleUiSoundPlayer
 import com.kvn92.arcds.ui.theme.CollectorHudMonoFontFamily
 import com.kvn92.arcds.ui.theme.LauncherColors
+import com.kvn92.arcds.ui.theme.LauncherControllerPalette
 import com.kvn92.arcds.ui.theme.LocalConsoleTheme
 import com.kvn92.arcds.ui.theme.LocalReduceMotion
 import com.kvn92.arcds.viewmodel.ConsoleKeyboardController
@@ -144,7 +145,7 @@ fun ConsoleControllerKeyboardPanel(
     val theme = LocalConsoleTheme.current
     val reduceMotion = LocalReduceMotion.current
     val density = LocalDensity.current
-    val isOled = theme.pack == ConsoleThemePack.OLED_PITCH_BLACK
+    val isOled = theme.isOled
     val isNumpad = state.inputMode == ConsoleKeyboardInputMode.NUMERIC_ID
     val effectiveDualThumb = state.dualThumbMode && !isNumpad
     val rightCursorColor = LauncherColors.AccentAmber
@@ -176,11 +177,11 @@ fun ConsoleControllerKeyboardPanel(
 
     val panelShape = if (fullScreen) RectangleShape else ConsolePlateShapes.Control
     val panelBg = if (fullScreen) {
-        if (isOled) Color(0xFF000000) else theme.background.copy(alpha = 0.99f)
+        theme.pageBackground
     } else {
-        if (isOled) Color(0xFF020408) else theme.backgroundElevated.copy(alpha = 0.98f)
+        if (isOled) LauncherControllerPalette.DeckOledBackground else theme.backgroundElevated.copy(alpha = 0.98f)
     }
-    val wellBg = if (isOled) Color(0xFF080B12) else Color.Black.copy(alpha = 0.48f)
+    val wellBg = if (isOled) LauncherControllerPalette.WellOledBg else Color.Black.copy(alpha = 0.48f)
     val safeRow = state.focusedRow.coerceIn(0, rows.lastIndex)
     val safeCol = state.focusedCol.coerceIn(0, rows[safeRow].lastIndex)
     val safeRightRow = state.rightFocusedRow.coerceIn(0, rows.lastIndex)
@@ -1030,7 +1031,7 @@ fun ConsoleControllerKeyboardPanel(
                             .sizeIn(minWidth = 54.dp, minHeight = 54.dp)
                             .shadow(10.dp, ConsolePlateShapes.Control)
                             .clip(ConsolePlateShapes.Control)
-                            .background(Color(0xFF1E293B))
+                            .background(LauncherControllerPalette.KeycapPopup)
                             .border(2.dp, accentColor, ConsolePlateShapes.Control)
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                         contentAlignment = Alignment.Center
@@ -1114,8 +1115,8 @@ private fun KeyboardClipboardTray(
     val gridState = rememberLazyGridState()
     val safeFocus = focusedIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0))
     val hasUnpinned = items.any { !it.pinned }
-    val trayBg = if (isOled) Color(0xFF06090F) else Color(0xFF0C111A)
-    val cardBg = if (isOled) Color(0xFF0A0E16) else Color(0xFF141B27)
+    val trayBg = if (isOled) LauncherControllerPalette.ClipboardTrayBgOled else LauncherControllerPalette.ClipboardTrayBg
+    val cardBg = if (isOled) LauncherControllerPalette.ClipboardCardBgOled else LauncherControllerPalette.ClipboardCardBg
 
     LaunchedEffect(safeFocus, items.size) {
         if (items.isNotEmpty()) {
@@ -1400,7 +1401,7 @@ private fun KeyboardKeycap(
     compact: Boolean = false
 ) {
     val theme = LocalConsoleTheme.current
-    val isOled = theme.pack == ConsoleThemePack.OLED_PITCH_BLACK
+    val isOled = theme.isOled
 
     val bg = when {
         isTouchPressed -> focusAccent.copy(alpha = 0.60f)
@@ -1409,19 +1410,19 @@ private fun KeyboardKeycap(
         focused -> focusAccent.copy(alpha = 0.36f)
         tier == KeycapTier.PRIMARY -> accent.copy(alpha = 0.42f)
         tier == KeycapTier.SHIFT_ACTIVE -> LauncherColors.AccentAmber.copy(alpha = 0.48f)
-        tier == KeycapTier.SHIFT -> if (isOled) Color(0xFF281F0E) else Color(0xFF332712)
-        tier == KeycapTier.BACKSPACE -> if (isOled) Color(0xFF2C141A) else Color(0xFF381921)
-        tier == KeycapTier.SPACE -> if (isOled) Color(0xFF10151F) else Color(0xFF161C28)
-        tier == KeycapTier.NUMBER -> if (isOled) Color(0xFF13253B) else Color(0xFF19304B)
-        tier == KeycapTier.CONTEXT_SYMBOL -> if (isOled) Color(0xFF101D29) else Color(0xFF152534)
-        tier == KeycapTier.UTILITY -> if (isOled) Color(0xFF0B0F17) else Color(0xFF101622)
-        else -> if (isOled) Color(0xFF161B24) else Color(0xFF1C2230)
+        tier == KeycapTier.SHIFT -> if (isOled) LauncherControllerPalette.KeycapShiftOled else LauncherControllerPalette.KeycapShift
+        tier == KeycapTier.BACKSPACE -> if (isOled) LauncherControllerPalette.KeycapBackspaceOled else LauncherControllerPalette.KeycapBackspace
+        tier == KeycapTier.SPACE -> if (isOled) LauncherControllerPalette.KeycapSpaceOled else LauncherControllerPalette.KeycapSpace
+        tier == KeycapTier.NUMBER -> if (isOled) LauncherControllerPalette.KeycapNumberOled else LauncherControllerPalette.KeycapNumber
+        tier == KeycapTier.CONTEXT_SYMBOL -> if (isOled) LauncherControllerPalette.KeycapSymbolOled else LauncherControllerPalette.KeycapSymbol
+        tier == KeycapTier.UTILITY -> if (isOled) LauncherControllerPalette.KeycapUtilityOled else LauncherControllerPalette.KeycapUtility
+        else -> if (isOled) LauncherControllerPalette.KeycapSurfaceOled else LauncherControllerPalette.KeycapSurface
     }
     val innerRimColor = when {
         tier == KeycapTier.PRIMARY -> accent.copy(alpha = 0.52f)
-        tier == KeycapTier.SHIFT_ACTIVE -> Color(0xCCFDE68A)
-        tier == KeycapTier.BACKSPACE -> Color(0x55FB7185)
-        tier == KeycapTier.SHIFT -> Color(0x44FCD34D)
+        tier == KeycapTier.SHIFT_ACTIVE -> LauncherControllerPalette.KeycapRimShiftActive
+        tier == KeycapTier.BACKSPACE -> LauncherControllerPalette.KeycapRimBackspace
+        tier == KeycapTier.SHIFT -> LauncherControllerPalette.KeycapRimShift
         else -> Color.White.copy(alpha = 0.055f)
     }
     val fontSize = when {
@@ -1441,13 +1442,13 @@ private fun KeyboardKeycap(
     }
     val textColor = when {
         focused || isTouchPressed || tier == KeycapTier.PRIMARY || tier == KeycapTier.SHIFT_ACTIVE -> Color.White
-        tier == KeycapTier.SHIFT -> Color(0xFFFCD34D)
-        tier == KeycapTier.BACKSPACE -> Color(0xFFFDA4AF)
-        tier == KeycapTier.SPACE -> Color(0xFFCBD5E1)
-        tier == KeycapTier.NUMBER -> Color(0xFFBDE0FF)
-        tier == KeycapTier.CONTEXT_SYMBOL -> Color(0xFFCBE8FF)
-        tier == KeycapTier.UTILITY -> Color(0xFFA9B8CF)
-        else -> Color(0xFFF4F7FC)
+        tier == KeycapTier.SHIFT -> LauncherControllerPalette.KeycapTextShift
+        tier == KeycapTier.BACKSPACE -> LauncherControllerPalette.KeycapTextBackspace
+        tier == KeycapTier.SPACE -> LauncherControllerPalette.KeycapTextSpace
+        tier == KeycapTier.NUMBER -> LauncherControllerPalette.KeycapTextNumber
+        tier == KeycapTier.CONTEXT_SYMBOL -> LauncherControllerPalette.KeycapTextSymbol
+        tier == KeycapTier.UTILITY -> LauncherControllerPalette.KeycapTextUtility
+        else -> LauncherControllerPalette.KeycapTextDefault
     }
 
     Box(
@@ -1470,22 +1471,22 @@ private fun KeyboardKeycap(
                     size = Size(hairline, (size.height - hairline * 2f).coerceAtLeast(1f))
                 )
                 drawRect(
-                    color = Color(0xB8000000),
+                    color = LauncherControllerPalette.KeycapGridShadow,
                     topLeft = Offset.Zero,
                     size = Size(size.width, hairline)
                 )
                 drawRect(
-                    color = Color(0xB8000000),
+                    color = LauncherControllerPalette.KeycapGridShadow,
                     topLeft = Offset(0f, size.height - hairline),
                     size = Size(size.width, hairline)
                 )
                 drawRect(
-                    color = Color(0xB8000000),
+                    color = LauncherControllerPalette.KeycapGridShadow,
                     topLeft = Offset.Zero,
                     size = Size(hairline, size.height)
                 )
                 drawRect(
-                    color = Color(0xB8000000),
+                    color = LauncherControllerPalette.KeycapGridShadow,
                     topLeft = Offset(size.width - hairline, 0f),
                     size = Size(hairline, size.height)
                 )

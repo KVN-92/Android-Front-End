@@ -111,9 +111,8 @@ fun ServiceSplitLoginPage(
     onFocusSlotChanged: (ServiceLoginFocusSlot) -> Unit = {}
 ) {
     val theme = LocalConsoleTheme.current
-    val isOled = theme.pack == ConsoleThemePack.OLED_PITCH_BLACK
-    val panelBg = if (isOled) Color(0xFF000000) else theme.background.copy(alpha = 0.96f)
-    val cardBg = if (isOled) Color(0xFF07090E) else theme.glassSurfaceStrong.copy(alpha = 0.92f)
+    val panelBg = theme.pageBackground
+    val cardBg = theme.cardSurfaceStrong
     val previewPainter = if (LocalInspectionMode.current) painterResource(illustrationResId) else null
 
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -131,7 +130,7 @@ fun ServiceSplitLoginPage(
     var secretKeyboardPulse by remember { mutableStateOf(0L) }
 
     val activeError = validationError ?: statusError?.takeIf { it.isNotBlank() }
-    val buttonTextColor = if (accentColor.luminance() > 0.45f) Color(0xFF0A0D12) else Color.White
+    val buttonTextColor = theme.onAccentColor(accentColor)
 
     fun submitConnect() {
         if (isBusy) return
@@ -467,10 +466,10 @@ fun ServiceSplitLoginPage(
                                 .size(38.dp)
                                 .clip(ConsolePlateShapes.Control)
                                 .background(
-                                    when {
-                                        eyeFocused -> accentColor.copy(alpha = 0.24f)
-                                        isOled -> Color(0xFF0C1018)
-                                        else -> theme.backgroundElevated.copy(alpha = 0.92f)
+                                    if (eyeFocused) {
+                                        accentColor.copy(alpha = 0.24f)
+                                    } else {
+                                        theme.backgroundElevated.copy(alpha = 0.92f)
                                     }
                                 )
                                 .border(

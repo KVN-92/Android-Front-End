@@ -8,7 +8,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import com.kvn92.arcds.core.system.EffectiveOptimizationConfig
 import com.kvn92.arcds.data.model.ButtonGlyphStyle
 import com.kvn92.arcds.data.model.ConsoleLogoVariant
@@ -33,8 +35,50 @@ data class ConsoleThemeTokens(
     val waveIntensity: Float,
     val showScanlines: Boolean,
     val bloomAlphaMultiplier: Float,
-    val showBokehMotes: Boolean
-)
+    val showBokehMotes: Boolean,
+    val pageBackground: Color = if (pack == ConsoleThemePack.OLED_PITCH_BLACK) {
+        Color(0xFF000000)
+    } else {
+        background.copy(alpha = 0.98f)
+    },
+    val cardSurface: Color = if (pack == ConsoleThemePack.OLED_PITCH_BLACK) {
+        Color(0xFF06080D)
+    } else {
+        backgroundElevated.copy(alpha = 0.86f)
+    },
+    val cardSurfaceStrong: Color = if (pack == ConsoleThemePack.OLED_PITCH_BLACK) {
+        Color(0xFF080B11)
+    } else {
+        glassSurfaceStrong.copy(alpha = 0.92f)
+    },
+    val inactivePaneAlpha: Float = 0.52f,
+    val railTransitionDurationMs: Int = 200
+) {
+    val isOled: Boolean
+        get() = pack == ConsoleThemePack.OLED_PITCH_BLACK
+
+    fun railDurationMs(reduceMotion: Boolean): Int =
+        if (reduceMotion) 0 else railTransitionDurationMs
+
+    fun onAccentColor(accent: Color = primaryAccent): Color =
+        if (accent.luminance() > 0.45f) LauncherColors.OnLightAccent else Color.White
+
+    fun railSurfaceBrush(): Brush = if (isOled) {
+        Brush.horizontalGradient(
+            listOf(
+                pageBackground.copy(alpha = 0.72f),
+                cardSurface.copy(alpha = 0.56f)
+            )
+        )
+    } else {
+        Brush.horizontalGradient(
+            listOf(
+                glassSurfaceStrong.copy(alpha = 0.62f),
+                glassSurfaceStrong.copy(alpha = 0.34f)
+            )
+        )
+    }
+}
 
 object ConsoleThemeCatalog {
     fun forPack(pack: ConsoleThemePack): ConsoleThemeTokens = when (pack) {

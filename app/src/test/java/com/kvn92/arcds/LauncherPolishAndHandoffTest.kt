@@ -95,12 +95,10 @@ class LauncherPolishAndHandoffTest {
     fun sdCardSettingsRowsAreHiddenWhenNoSdCardIsDetected() {
         val withoutSd = SettingsCategory.LIBRARY_MEDIA.visibleRows(hasRemovableSdCard = false)
         assertFalse(SettingsRow.SECONDARY_ROM_FOLDER in withoutSd)
-        assertFalse(SettingsRow.ROM_DOWNLOAD_TARGET in withoutSd)
         assertTrue(SettingsRow.ROM_FOLDER in withoutSd)
 
         val withSd = SettingsCategory.LIBRARY_MEDIA.visibleRows(hasRemovableSdCard = true)
         assertTrue(SettingsRow.SECONDARY_ROM_FOLDER in withSd)
-        assertTrue(SettingsRow.ROM_DOWNLOAD_TARGET in withSd)
 
         val storageNoSd = AppStorageState(hasRemovableSdCard = false)
         assertEquals("SD Card", RomDownloadTarget.SECONDARY_SD.label)

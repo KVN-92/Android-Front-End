@@ -20,8 +20,7 @@ import com.kvn92.arcds.data.model.SmartFoldersPlacement
 import com.kvn92.arcds.data.model.UnifiedLibraryLookBundle
 import com.kvn92.arcds.ui.components.InterchangeableLibraryLayoutMath
 import com.kvn92.arcds.ui.components.LibraryStudioDemoData
-import com.kvn92.arcds.viewmodel.LibraryCustomizationHubReducer
-import com.kvn92.arcds.viewmodel.LibraryCustomizationHubRow
+import com.kvn92.arcds.data.model.ConsoleLogoVariant
 import com.kvn92.arcds.viewmodel.ScreenStudioRow
 import com.kvn92.arcds.viewmodel.StudioTab
 import com.kvn92.arcds.viewmodel.UnifiedScreenStudioReducer
@@ -140,21 +139,39 @@ class InterchangeableLibraryStudioTest {
     }
 
     @Test
-    fun hubReducerSwitchesContextAwarePreviewAndBundles() {
-        var hub = LibraryCustomizationHubReducer.open(isCurrentlySingleScreen = true)
-        assertTrue(hub.isOpen)
-        assertEquals(LibraryCustomizationHubRow.CUSTOMIZE_CONSOLE_SCREEN, hub.focusedRow)
-        assertEquals(LibraryScreenScope.CONSOLE_SCREEN, hub.previewScope)
+    fun consoleMenuStudioEmbedsConsoleLogoStyleInCardTabAndGamesStudioOmitsIt() {
+        var consoleStudio = UnifiedScreenStudioReducer.open(
+            scope = LibraryScreenScope.CONSOLE_SCREEN,
+            isSingleScreen = true,
+            savedSingle = LibraryScreenCustomizationConfig.DefaultConsoleSingleScreen,
+            savedDual = LibraryScreenCustomizationConfig.DefaultConsoleDualScreen,
+            savedOverrides = emptyMap(),
+            customSlots = listOf(null, null, null),
+            availableOverrideConsoles = emptyList(),
+            savedConsoleLogoVariant = ConsoleLogoVariant.COLORED
+        )
+        consoleStudio = UnifiedScreenStudioReducer.selectTab(consoleStudio, StudioTab.CARD)
+        assertTrue(ScreenStudioRow.CONSOLE_LOGO_STYLE in consoleStudio.visibleRows)
+        assertFalse(consoleStudio.hasUnsavedChanges)
 
-        hub = LibraryCustomizationHubReducer.moveFocus(hub, +1)
-        assertEquals(LibraryCustomizationHubRow.CUSTOMIZE_GAMES_SCREEN, hub.focusedRow)
-        assertEquals(LibraryScreenScope.GAMES_SCREEN, hub.previewScope)
+        consoleStudio = UnifiedScreenStudioReducer.adjustRow(consoleStudio, ScreenStudioRow.CONSOLE_LOGO_STYLE, +1)
+        assertEquals(ConsoleLogoVariant.WHITE, consoleStudio.draftConsoleLogoVariant)
+        assertTrue(consoleStudio.hasUnsavedChanges)
 
-        hub = LibraryCustomizationHubReducer.moveFocus(hub, +1)
-        assertEquals(LibraryCustomizationHubRow.UNIFIED_LOOK_BUNDLE, hub.focusedRow)
-        val initialBundle = hub.selectedBundle
-        hub = LibraryCustomizationHubReducer.adjustFocusedRow(hub, +1)
-        assertTrue(hub.selectedBundle != initialBundle)
+        consoleStudio = UnifiedScreenStudioReducer.resetRow(consoleStudio, ScreenStudioRow.CONSOLE_LOGO_STYLE)
+        assertEquals(ConsoleLogoVariant.COLORED, consoleStudio.draftConsoleLogoVariant)
+
+        var gamesStudio = UnifiedScreenStudioReducer.open(
+            scope = LibraryScreenScope.GAMES_SCREEN,
+            isSingleScreen = true,
+            savedSingle = LibraryScreenCustomizationConfig.DefaultGamesSingleScreen,
+            savedDual = LibraryScreenCustomizationConfig.DefaultGamesDualScreen,
+            savedOverrides = emptyMap(),
+            customSlots = listOf(null, null, null),
+            availableOverrideConsoles = emptyList()
+        )
+        gamesStudio = UnifiedScreenStudioReducer.selectTab(gamesStudio, StudioTab.CARD)
+        assertFalse(ScreenStudioRow.CONSOLE_LOGO_STYLE in gamesStudio.visibleRows)
     }
 
     @Test

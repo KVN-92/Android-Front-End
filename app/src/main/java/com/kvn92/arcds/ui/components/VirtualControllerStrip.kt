@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.kvn92.arcds.core.input.ControllerCommand
 import com.kvn92.arcds.ui.theme.LauncherColors
+import com.kvn92.arcds.ui.theme.LauncherControllerPalette
 import com.kvn92.arcds.ui.theme.LocalSwapFaceButtons
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -83,15 +84,15 @@ fun VirtualControllerStrip(
     modifier: Modifier = Modifier,
     swapFaceButtons: Boolean = LocalSwapFaceButtons.current
 ) {
-    val chassisSurface = Color(0xFF0E1219)
-    val bezelLine = Color(0xFF232B3A)
+    val chassisSurface = LauncherControllerPalette.PadShellBottom
+    val bezelLine = LauncherControllerPalette.PadBezelLine
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(Color(0xFF090C12), chassisSurface)
+                    colors = listOf(LauncherControllerPalette.PadShellTop, chassisSurface)
                 )
             )
             .border(width = 1.dp, color = bezelLine)
@@ -146,8 +147,8 @@ fun VirtualControllerStrip(
                         .width(16.dp)
                         .height(6.dp)
                         .clip(RoundedCornerShape(3.dp))
-                        .background(Color(0xFF1A212E))
-                        .border(0.5.dp, Color(0xFF2E3749), RoundedCornerShape(3.dp))
+                        .background(LauncherControllerPalette.PadHingeFill)
+                        .border(0.5.dp, LauncherControllerPalette.PadHingeBorder, RoundedCornerShape(3.dp))
                 )
 
                 Row(
@@ -365,10 +366,10 @@ private fun ShoulderKey(
 
     val bg = when {
         pressed -> LauncherColors.FocusCyanSoft
-        isTrigger -> Color(0xFF171D28)
-        else -> Color(0xFF1E2634)
+        isTrigger -> LauncherControllerPalette.PadTriggerFill
+        else -> LauncherControllerPalette.PadShoulderFill
     }
-    val border = if (pressed) LauncherColors.FocusCyan else Color(0xFF333E52)
+    val border = if (pressed) LauncherColors.FocusCyan else LauncherControllerPalette.PadButtonBorder
 
     val pressModifier = if (isTrigger && onPress != null) {
         Modifier.pointerInput(Unit) {
@@ -418,10 +419,10 @@ private fun StickClickPill(
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
-            .background(if (pressed) LauncherColors.FocusCyanSoft else Color(0xFF18202D))
+            .background(if (pressed) LauncherColors.FocusCyanSoft else LauncherControllerPalette.PadButtonFill)
             .border(
                 width = 1.dp,
-                color = if (pressed) LauncherColors.FocusCyan else Color(0xFF334056),
+                color = if (pressed) LauncherColors.FocusCyan else LauncherControllerPalette.PadButtonBorder,
                 shape = RoundedCornerShape(10.dp)
             )
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
@@ -449,10 +450,10 @@ private fun UtilityPillButton(
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
-            .background(if (pressed) LauncherColors.FocusCyanSoft else Color(0xFF1A212E))
+            .background(if (pressed) LauncherColors.FocusCyanSoft else LauncherControllerPalette.PadHingeFill)
             .border(
                 width = 1.dp,
-                color = if (pressed) LauncherColors.FocusCyan else Color(0xFF354258),
+                color = if (pressed) LauncherColors.FocusCyan else LauncherControllerPalette.PadButtonBorder,
                 shape = RoundedCornerShape(10.dp)
             )
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
@@ -483,10 +484,10 @@ private fun SystemIconPillButton(
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
-            .background(if (pressed) LauncherColors.FocusCyanSoft else Color(0xFF1A212E))
+            .background(if (pressed) LauncherColors.FocusCyanSoft else LauncherControllerPalette.PadHingeFill)
             .border(
                 width = 1.dp,
-                color = if (pressed) LauncherColors.FocusCyan else Color(0xFF354258),
+                color = if (pressed) LauncherColors.FocusCyan else LauncherControllerPalette.PadButtonBorder,
                 shape = RoundedCornerShape(10.dp)
             )
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
@@ -521,10 +522,10 @@ private fun AynCenterButton(
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
-            .background(if (pressed) LauncherColors.FocusCyanSoft else Color(0xFF1A2230))
+            .background(if (pressed) LauncherColors.FocusCyanSoft else LauncherControllerPalette.PadCenterFill)
             .border(
                 width = 1.2.dp,
-                color = if (pressed) LauncherColors.FocusCyan else Color(0xFF3A465D),
+                color = if (pressed) LauncherColors.FocusCyan else LauncherControllerPalette.PadCenterBorder,
                 shape = RoundedCornerShape(10.dp)
             )
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
@@ -548,8 +549,8 @@ private fun ChinAccentDot() {
         modifier = Modifier
             .size(8.dp)
             .clip(CircleShape)
-            .background(Color(0xFF171E2A))
-            .border(0.75.dp, Color(0xFF2D374A), CircleShape)
+            .background(LauncherControllerPalette.PadTriggerFill)
+            .border(0.75.dp, LauncherControllerPalette.PadHingeBorder, CircleShape)
     )
 }
 
@@ -560,8 +561,8 @@ private fun SpeakerSlit() {
             .width(20.dp)
             .height(4.dp)
             .clip(RoundedCornerShape(2.dp))
-            .background(Color(0xFF05070A))
-            .border(0.5.dp, Color(0xFF222A38), RoundedCornerShape(2.dp))
+            .background(LauncherControllerPalette.PadSpeakerFill)
+            .border(0.5.dp, LauncherControllerPalette.PadSpeakerBorder, RoundedCornerShape(2.dp))
     )
 }
 
@@ -642,7 +643,7 @@ private fun AnalogThumbstick(
         Canvas(modifier = Modifier.fillMaxSize()) {
             val radius = this.size.minDimension / 2f
             drawCircle(
-                color = Color(0xFF070A0F),
+                color = LauncherControllerPalette.StickWellFill,
                 radius = radius
             )
             drawCircle(
@@ -665,12 +666,12 @@ private fun AnalogThumbstick(
                 .clip(CircleShape)
                 .background(
                     Brush.radialGradient(
-                        colors = listOf(Color(0xFF1F2735), Color(0xFF10151E))
+                        colors = listOf(LauncherControllerPalette.StickKnobTop, LauncherControllerPalette.StickKnobBottom)
                     )
                 )
                 .border(
                     width = 1.8.dp,
-                    color = if (isActive) LauncherColors.FocusCyan else Color(0xFF3A455A),
+                    color = if (isActive) LauncherColors.FocusCyan else LauncherControllerPalette.StickKnobBorder,
                     shape = CircleShape
                 )
         )
@@ -692,7 +693,7 @@ private fun ThorDpad(
         Box(
             modifier = Modifier
                 .size(armSize)
-                .background(Color(0xFF19202D))
+                .background(LauncherControllerPalette.PadButtonFill)
         )
         DpadArm(
             direction = DpadDirection.UP,
@@ -744,10 +745,10 @@ private fun DpadArm(
         modifier = modifier
             .size(armSize)
             .clip(RoundedCornerShape(8.dp))
-            .background(if (pressed) LauncherColors.FocusCyanSoft else Color(0xFF1C2432))
+            .background(if (pressed) LauncherColors.FocusCyanSoft else LauncherControllerPalette.PadButtonFillAlt)
             .border(
                 width = 1.2.dp,
-                color = if (pressed) LauncherColors.FocusCyan else Color(0xFF334056),
+                color = if (pressed) LauncherColors.FocusCyan else LauncherControllerPalette.PadButtonBorder,
                 shape = RoundedCornerShape(8.dp)
             )
             .pointerInput(Unit) {
@@ -816,7 +817,7 @@ private fun ThorAbxyDiamond(
     ) {
         FaceDiamondButton(
             label = "X",
-            accent = Color(0xFF38BDF8),
+            accent = LauncherControllerPalette.FaceBlue,
             buttonSize = btnSize,
             modifier = Modifier.align(Alignment.TopCenter),
             onClick = {
@@ -825,7 +826,7 @@ private fun ThorAbxyDiamond(
         )
         FaceDiamondButton(
             label = "Y",
-            accent = Color(0xFF34D399),
+            accent = LauncherControllerPalette.FaceGreen,
             buttonSize = btnSize,
             modifier = Modifier.align(Alignment.CenterStart),
             onClick = {
@@ -834,7 +835,7 @@ private fun ThorAbxyDiamond(
         )
         FaceDiamondButton(
             label = "A",
-            accent = Color(0xFFF87171),
+            accent = LauncherControllerPalette.FaceRed,
             buttonSize = btnSize,
             modifier = Modifier.align(Alignment.CenterEnd),
             onClick = {
@@ -843,7 +844,7 @@ private fun ThorAbxyDiamond(
         )
         FaceDiamondButton(
             label = "B",
-            accent = Color(0xFFFBBF24),
+            accent = LauncherControllerPalette.FaceYellow,
             buttonSize = btnSize,
             modifier = Modifier.align(Alignment.BottomCenter),
             onClick = {
@@ -867,7 +868,7 @@ private fun FaceDiamondButton(
         modifier = modifier
             .size(buttonSize)
             .clip(CircleShape)
-            .background(if (pressed) accent.copy(alpha = 0.28f) else Color(0xFF19202D))
+            .background(if (pressed) accent.copy(alpha = 0.28f) else LauncherControllerPalette.PadButtonFill)
             .border(
                 width = 1.6.dp,
                 color = if (pressed) accent else accent.copy(alpha = 0.78f),

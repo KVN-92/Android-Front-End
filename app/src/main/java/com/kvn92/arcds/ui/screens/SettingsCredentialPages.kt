@@ -34,9 +34,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.SdStorage
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Icon
@@ -135,11 +137,10 @@ fun IllustratedCredentialFullScreenPage(
 
     val theme = LocalConsoleTheme.current
     val accent = LocalPlatformStyle.current.primaryAccent
-    val isOled = theme.pack == ConsoleThemePack.OLED_PITCH_BLACK
-    val panelBg = if (isOled) Color(0xFF000000) else theme.background.copy(alpha = 0.98f)
-    val cardBg = if (isOled) Color(0xFF07090E) else theme.glassSurfaceStrong.copy(alpha = 0.92f)
+    val panelBg = theme.pageBackground
+    val cardBg = theme.cardSurfaceStrong
     val previewPainter = if (LocalInspectionMode.current) painterResource(illustrationResId) else null
-    val buttonTextColor = if (accent.luminance() > 0.45f) Color(0xFF0A0D12) else Color.White
+    val buttonTextColor = theme.onAccentColor(accent)
 
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
@@ -459,10 +460,10 @@ fun IllustratedCredentialFullScreenPage(
                                             .size(38.dp)
                                             .clip(ConsolePlateShapes.Control)
                                             .background(
-                                                when {
-                                                    isEyeFocused -> accent.copy(alpha = 0.24f)
-                                                    isOled -> Color(0xFF0C1018)
-                                                    else -> theme.backgroundElevated.copy(alpha = 0.92f)
+                                                if (isEyeFocused) {
+                                                    accent.copy(alpha = 0.24f)
+                                                } else {
+                                                    theme.backgroundElevated.copy(alpha = 0.92f)
                                                 }
                                             )
                                             .border(
@@ -625,7 +626,11 @@ fun RommAuthSplitPage(
     onDismiss: (() -> Unit)? = null,
     onHapticTick: () -> Unit = {},
     onHapticConfirm: () -> Unit = {},
-    onHapticBoundary: () -> Unit = {}
+    onHapticBoundary: () -> Unit = {},
+    showDownloadTargetRow: Boolean = false,
+    downloadTargetLabel: String = "Internal Storage",
+    hasSecondaryRomFolder: Boolean = false,
+    onToggleDownloadTarget: () -> Unit = {}
 ) {
     if (onDismiss != null) {
         BackHandler(onBack = onDismiss)
@@ -633,13 +638,12 @@ fun RommAuthSplitPage(
 
     val theme = LocalConsoleTheme.current
     val accent = LocalPlatformStyle.current.primaryAccent
-    val isOled = theme.pack == ConsoleThemePack.OLED_PITCH_BLACK
-    val panelBg = if (isOled) Color(0xFF000000) else theme.background.copy(alpha = 0.98f)
-    val cardBg = if (isOled) Color(0xFF07090E) else theme.glassSurfaceStrong.copy(alpha = 0.92f)
+    val panelBg = theme.pageBackground
+    val cardBg = theme.cardSurfaceStrong
     val previewPainter = if (LocalInspectionMode.current) {
         painterResource(R.drawable.img_romm_login_art_1798170912484)
     } else null
-    val buttonTextColor = if (accent.luminance() > 0.45f) Color(0xFF0A0D12) else Color.White
+    val buttonTextColor = theme.onAccentColor(accent)
 
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
@@ -728,8 +732,14 @@ fun RommAuthSplitPage(
         val latestFocusedSlot by rememberUpdatedState(focusedSlot)
         val latestAuthMode by rememberUpdatedState(authMode)
         val latestHasClear by rememberUpdatedState(hasClear)
+        val latestShowDownloadTarget by rememberUpdatedState(showDownloadTargetRow)
         LaunchedEffect(subPageCommands) {
             subPageCommands.collect { command ->
+                if (command == ControllerCommand.ACTION_X && latestShowDownloadTarget) {
+                    onToggleDownloadTarget()
+                    onHapticConfirm()
+                    return@collect
+                }
                 val currentSlot = latestFocusedSlot
                 val currentMode = latestAuthMode
                 val currentHasClear = latestHasClear
@@ -951,9 +961,9 @@ fun RommAuthSplitPage(
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .heightIn(min = 38.dp)
+                                        .heightIn(min = 48.dp)
                                         .clip(ConsolePlateShapes.Control)
-                                        .background(if (selected) accent.copy(alpha = 0.24f) else Color(0xFF0A0F18))
+                                        .background(if (selected) accent.copy(alpha = 0.24f) else theme.backgroundElevated)
                                         .border(
                                             width = if (tabFocused || selected) 1.5.dp else 1.dp,
                                             color = when {
@@ -1159,9 +1169,10 @@ fun RommAuthSplitPage(
                             )
                             Box(
                                 modifier = Modifier
+                                    .minimumInteractiveComponentSize()
                                     .size(44.dp)
                                     .clip(ConsolePlateShapes.Control)
-                                    .background(if (eyeFocused) accent.copy(alpha = 0.22f) else Color(0xFF0A0F18))
+                                    .background(if (eyeFocused) accent.copy(alpha = 0.22f) else theme.backgroundElevated)
                                     .border(
                                         width = if (eyeFocused) 1.5.dp else 1.dp,
                                         color = if (eyeFocused) accent else theme.glassBorder,
@@ -1185,6 +1196,85 @@ fun RommAuthSplitPage(
                         }
                     }
 
+                    if (showDownloadTargetRow) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clip(ConsolePlateShapes.Control)
+                                .background(theme.backgroundElevated)
+                                .border(1.dp, theme.glassBorder, ConsolePlateShapes.Control)
+                                .consoleClickable {
+                                    onToggleDownloadTarget()
+                                    onHapticConfirm()
+                                }
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                                .testTag("${testTagPrefix}_download_target_row"),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (downloadTargetLabel.contains("SD", ignoreCase = true)) {
+                                    Icons.Rounded.SdStorage
+                                } else {
+                                    Icons.Rounded.Folder
+                                },
+                                contentDescription = null,
+                                tint = accent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = "New Downloads Folder",
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontFamily = CollectorDisplayFontFamily,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = LauncherColors.TextPrimary
+                                )
+                                Text(
+                                    text = if (!hasSecondaryRomFolder && downloadTargetLabel.contains("SD", ignoreCase = true)) {
+                                        "Choose an SD Card ROM folder in Library & Media first"
+                                    } else {
+                                        "Where new RomM games are saved when downloaded"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                    color = LauncherColors.TextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                com.kvn92.arcds.ui.components.ControllerGlyph(
+                                    button = "X",
+                                    tint = accent
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .clip(ConsolePlateShapes.Badge)
+                                        .background(accent.copy(alpha = 0.20f))
+                                        .border(1.dp, accent.copy(alpha = 0.72f), ConsolePlateShapes.Badge)
+                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        text = downloadTargetLabel,
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontFamily = CollectorDisplayFontFamily,
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        color = LauncherColors.TextPrimary
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     Text(
                         text = if (isAccount) {
                             "Tip: Passwords stay strictly on-device and are never included in backups."
@@ -1199,7 +1289,7 @@ fun RommAuthSplitPage(
                         Text(
                             text = statusError,
                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                            color = Color(0xFFFF8F8F)
+                            color = LauncherColors.StatusRed
                         )
                     }
 
@@ -1212,12 +1302,12 @@ fun RommAuthSplitPage(
                             val clearFocused = focusedSlot == com.kvn92.arcds.viewmodel.RommLoginSlot.CLEAR_BUTTON
                             Box(
                                 modifier = Modifier
-                                    .heightIn(min = 42.dp)
+                                    .heightIn(min = 48.dp)
                                     .clip(ConsolePlateShapes.Control)
-                                    .background(Color(0xFFFF6E6E).copy(alpha = if (clearFocused) 0.28f else 0.14f))
+                                    .background(LauncherColors.StatusRed.copy(alpha = if (clearFocused) 0.28f else 0.14f))
                                     .border(
                                         width = if (clearFocused) 1.5.dp else 1.dp,
-                                        color = Color(0xFFFF6E6E).copy(alpha = if (clearFocused) 0.95f else 0.55f),
+                                        color = LauncherColors.StatusRed.copy(alpha = if (clearFocused) 0.95f else 0.55f),
                                         shape = ConsolePlateShapes.Control
                                     )
                                     .consoleClickable(enabled = !isBusy) {
@@ -1230,7 +1320,7 @@ fun RommAuthSplitPage(
                                 Text(
                                     text = "Clear",
                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                    color = Color(0xFFFF9A9A)
+                                    color = LauncherColors.StatusRed
                                 )
                             }
                         }
@@ -1238,7 +1328,7 @@ fun RommAuthSplitPage(
                         val saveFocused = focusedSlot == com.kvn92.arcds.viewmodel.RommLoginSlot.CONNECT_BUTTON
                         Box(
                             modifier = Modifier
-                                .heightIn(min = 42.dp)
+                                .heightIn(min = 48.dp)
                                 .clip(ConsolePlateShapes.Control)
                                 .background(if (isBusy) accent.copy(alpha = 0.45f) else accent)
                                 .border(
@@ -1284,7 +1374,11 @@ fun RommConfigFullScreenPage(
     onDismiss: () -> Unit,
     onHapticTick: () -> Unit = {},
     onHapticConfirm: () -> Unit = {},
-    onHapticBoundary: () -> Unit = {}
+    onHapticBoundary: () -> Unit = {},
+    showDownloadTargetRow: Boolean = false,
+    downloadTargetLabel: String = "Internal Storage",
+    hasSecondaryRomFolder: Boolean = false,
+    onToggleDownloadTarget: () -> Unit = {}
 ) {
     RommAuthSplitPage(
         pageTitle = "RomM Server & Login",
@@ -1301,7 +1395,11 @@ fun RommConfigFullScreenPage(
         onDismiss = onDismiss,
         onHapticTick = onHapticTick,
         onHapticConfirm = onHapticConfirm,
-        onHapticBoundary = onHapticBoundary
+        onHapticBoundary = onHapticBoundary,
+        showDownloadTargetRow = showDownloadTargetRow,
+        downloadTargetLabel = downloadTargetLabel,
+        hasSecondaryRomFolder = hasSecondaryRomFolder,
+        onToggleDownloadTarget = onToggleDownloadTarget
     )
 }
 

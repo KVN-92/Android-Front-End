@@ -292,9 +292,9 @@ class DeveloperSpikeProfilerTest {
     }
 
     @Test
-    fun developerSettingsCategoryExposesAllFifteenRowsAndPreservesLegacySubSection() {
+    fun developerSettingsCategoryExposesCondensedSevenRowsAndGroupedDiagnosticSheets() {
         assertEquals(
-            SettingsSubSectionId.DEVELOPER,
+            SettingsSubSectionId.DEV_DIAGNOSTICS_SIMULATION,
             SettingsCategory.subSectionForRow(SettingsRow.DEVELOPER_VIEW_LOGS).id
         )
         val allDevRows = SettingsCategory.DEVELOPER.visibleSections(
@@ -305,22 +305,36 @@ class DeveloperSpikeProfilerTest {
         val expectedRows = listOf(
             SettingsRow.DEVELOPER_VIEW_LOGS,
             SettingsRow.DEV_SPIKE_PROFILER,
-            SettingsRow.DEV_TRACE_INPUT,
-            SettingsRow.DEV_TRACE_LAUNCH,
-            SettingsRow.DEV_TRACE_NETWORK_MEDIA,
-            SettingsRow.DEV_TRACE_DUAL_SCREEN,
-            SettingsRow.DEV_TRACE_VIDEO,
-            SettingsRow.DEV_OVERLAY_HUD,
-            SettingsRow.DEV_OVERLAY_INPUT_FOCUS,
-            SettingsRow.DEV_OVERLAY_ARTWORK_INFO,
-            SettingsRow.DEV_OVERLAY_DISPLAY_FOCUS,
-            SettingsRow.DEV_FULL_APP_STRESS_TEST,
-            SettingsRow.DEV_EXPORT_FULL_BUNDLE,
-            SettingsRow.DEV_FORCE_GC_LEAK_CHECK,
-            SettingsRow.DEV_SIMULATE_LOW_MEMORY,
-            SettingsRow.DEV_CLEAR_COIL_RAM_CACHE
+            SettingsRow.DEV_DUAL_SCREEN_SIMULATOR,
+            SettingsRow.DEV_SUBSYSTEM_TRACERS,
+            SettingsRow.DEV_DEBUG_OVERLAYS,
+            SettingsRow.DEV_MAINTENANCE_SUITE,
+            SettingsRow.DEV_HIDE_OPTIONS
         )
         assertEquals(expectedRows, allDevRows)
+
+        val baseState = com.kvn92.arcds.viewmodel.SettingsUiState()
+        assertEquals(
+            5,
+            com.kvn92.arcds.viewmodel.SettingsPresentationBuilder.buildDeveloperSheetItems(
+                com.kvn92.arcds.viewmodel.DeveloperGroupSheet.SUBSYSTEM_TRACERS,
+                baseState
+            ).size
+        )
+        assertEquals(
+            4,
+            com.kvn92.arcds.viewmodel.SettingsPresentationBuilder.buildDeveloperSheetItems(
+                com.kvn92.arcds.viewmodel.DeveloperGroupSheet.DEBUG_OVERLAYS,
+                baseState
+            ).size
+        )
+        assertEquals(
+            5,
+            com.kvn92.arcds.viewmodel.SettingsPresentationBuilder.buildDeveloperSheetItems(
+                com.kvn92.arcds.viewmodel.DeveloperGroupSheet.MAINTENANCE_SUITE,
+                baseState
+            ).size
+        )
     }
 
     @Suppress("DEPRECATION")

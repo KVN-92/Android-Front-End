@@ -222,8 +222,8 @@ class FullAppStressTestLogicTest {
         assertEquals("-14MB", FullAppStressScoring.formatSignedDelta(-14.2f, "MB", decimals = 0))
 
         assertEquals(
-            SettingsSubSectionId.DEVELOPER_MAINTENANCE,
-            SettingsCategory.subSectionForRow(SettingsRow.DEV_FULL_APP_STRESS_TEST).id
+            SettingsSubSectionId.DEV_MAINTENANCE_VISIBILITY,
+            SettingsCategory.subSectionForRow(SettingsRow.DEV_MAINTENANCE_SUITE).id
         )
     }
 

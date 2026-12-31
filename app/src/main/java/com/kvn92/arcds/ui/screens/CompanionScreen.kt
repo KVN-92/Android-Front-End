@@ -237,9 +237,6 @@ fun CompanionScreen(
                 uiState.activeHub == LauncherHub.SETTINGS &&
                     browsingContext.settingsState.unifiedScreenStudio.isOpen ->
                     browsingContext.settingsState.unifiedScreenStudio.displayedPreviewConfig.carouselConfig.backdropBrightnessPercent
-                uiState.activeHub == LauncherHub.SETTINGS &&
-                    browsingContext.settingsState.carouselCustomizer.isOpen ->
-                    browsingContext.settingsState.carouselCustomizer.displayedConfig.backdropBrightnessPercent
                 else ->
                     browsingContext.settingsState.preferences.dualScreenConsoleConfig.carouselConfig.backdropBrightnessPercent
             }

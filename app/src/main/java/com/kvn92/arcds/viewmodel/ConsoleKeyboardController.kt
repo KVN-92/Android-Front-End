@@ -298,6 +298,8 @@ class ConsoleKeyboardController(
     private var activeOnTextChanged: ((String) -> Unit)? = null
     private var activeOnSubmit: ((String) -> Unit)? = null
     private var activeOnClosed: (() -> Unit)? = null
+    private var activeOnCanceled: (() -> Unit)? = null
+    private var activeOnSaveAndClose: ((String) -> Unit)? = null
     private var lastAutoInsertedDot: Boolean = false
     private var lastSecretSystemClip: String? = null
     private var lastSyncedClipboardJson: String? = null
@@ -375,11 +377,15 @@ class ConsoleKeyboardController(
         inputMode: ConsoleKeyboardInputMode = ConsoleKeyboardInputMode.GENERAL,
         onTextChanged: (String) -> Unit,
         onSubmit: (String) -> Unit = {},
-        onClosed: () -> Unit = {}
+        onClosed: () -> Unit = {},
+        onCanceled: () -> Unit = {},
+        onSaveAndClose: ((String) -> Unit)? = null
     ) {
         activeOnTextChanged = onTextChanged
         activeOnSubmit = onSubmit
         activeOnClosed = onClosed
+        activeOnCanceled = onCanceled
+        activeOnSaveAndClose = onSaveAndClose
         lastAutoInsertedDot = false
         val importedSystemClip = readClipboardText()
         val prevClips = _state.value.clipboardItems
@@ -489,6 +495,8 @@ class ConsoleKeyboardController(
         activeOnTextChanged = null
         activeOnSubmit = null
         activeOnClosed = null
+        activeOnCanceled = null
+        activeOnSaveAndClose = null
         lastAutoInsertedDot = false
         _state.update {
             it.copy(
@@ -503,6 +511,31 @@ class ConsoleKeyboardController(
         closedCb?.invoke()
     }
 
+    private fun cancelFromBack() {
+        val current = _state.value
+        if (!current.isOpen) return
+        val closedCb = activeOnClosed
+        val canceledCb = activeOnCanceled
+        activeOnTextChanged = null
+        activeOnSubmit = null
+        activeOnClosed = null
+        activeOnCanceled = null
+        activeOnSaveAndClose = null
+        lastAutoInsertedDot = false
+        _state.update {
+            it.copy(
+                isOpen = false,
+                selectionStart = null,
+                selectionEnd = null,
+                isPreviewMenuOpen = false,
+                isClipboardOpen = false
+            )
+        }
+        onBack()
+        closedCb?.invoke()
+        canceledCb?.invoke()
+    }
+
     /**
      * Swaps cleanly from the on-screen Console Controller Keyboard to Android's native IME
      * (e.g. Gboard) while preserving all typed text for the active field.
@@ -511,6 +544,8 @@ class ConsoleKeyboardController(
         val current = _state.value
         if (!current.isOpen) return
         val targetFieldId = current.fieldId
+        activeOnCanceled = null
+        activeOnSaveAndClose = null
         closeKeepingText()
         if (targetFieldId.isNotBlank()) {
             val nextPulse = (_nativeImeSwapRequest.value?.pulse ?: 0L) + 1L
@@ -528,9 +563,13 @@ class ConsoleKeyboardController(
         val current = _state.value
         if (!current.isOpen) return
         val closedCb = activeOnClosed
+        val saveCloseCb = activeOnSaveAndClose
+        val finalText = current.text
         activeOnTextChanged = null
         activeOnSubmit = null
         activeOnClosed = null
+        activeOnCanceled = null
+        activeOnSaveAndClose = null
         lastAutoInsertedDot = false
         _state.update {
             it.copy(
@@ -544,6 +583,7 @@ class ConsoleKeyboardController(
         }
         onConfirm()
         closedCb?.invoke()
+        saveCloseCb?.invoke(finalText)
     }
 
     fun stepCursor(delta: Int) {
@@ -855,7 +895,7 @@ class ConsoleKeyboardController(
             if (current.isPreviewMenuOpen) {
                 dismissPreviewMenu()
             } else {
-                closeKeepingText()
+                cancelFromBack()
             }
             return true
         }
@@ -1621,6 +1661,8 @@ class ConsoleKeyboardController(
         activeOnTextChanged = null
         activeOnSubmit = null
         activeOnClosed = null
+        activeOnCanceled = null
+        activeOnSaveAndClose = null
         _state.update {
             it.copy(
                 isOpen = false,
