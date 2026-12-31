@@ -100,6 +100,8 @@ data class BackupPreferencesSnapshot(
     val consoleViewMode: String? = null,
     val consoleGridDensity: String? = null,
     val consoleListDensity: String? = null,
+    val consoleSortOrder: String? = null,
+    val prefer3dBoxArt: Boolean? = null,
     val gamesViewMode: String? = null,
     val gamesGridDensity: String? = null,
     val gamesListDensity: String? = null
@@ -257,6 +259,8 @@ object LauncherBackupCodec {
                 "consoleViewMode" to payload.preferences.consoleViewMode,
                 "consoleGridDensity" to payload.preferences.consoleGridDensity,
                 "consoleListDensity" to payload.preferences.consoleListDensity,
+                "consoleSortOrder" to payload.preferences.consoleSortOrder,
+                "prefer3dBoxArt" to payload.preferences.prefer3dBoxArt,
                 "gamesViewMode" to payload.preferences.gamesViewMode,
                 "gamesGridDensity" to payload.preferences.gamesGridDensity,
                 "gamesListDensity" to payload.preferences.gamesListDensity
@@ -404,6 +408,8 @@ object LauncherBackupCodec {
             consoleViewMode = prefsObj.str("consoleViewMode"),
             consoleGridDensity = prefsObj.str("consoleGridDensity"),
             consoleListDensity = prefsObj.str("consoleListDensity"),
+            consoleSortOrder = prefsObj.str("consoleSortOrder"),
+            prefer3dBoxArt = prefsObj["prefer3dBoxArt"] as? Boolean,
             gamesViewMode = prefsObj.str("gamesViewMode"),
             gamesGridDensity = prefsObj.str("gamesGridDensity"),
             gamesListDensity = prefsObj.str("gamesListDensity")
@@ -682,6 +688,13 @@ class LauncherBackupManager(
                 preferencesDataSource.setConsoleListDensity(
                     payload.preferences.consoleListDensity?.let { LibraryDisplayDensity.fromStoredForList(it) }
                         ?: existingPrefs.consoleListDensity
+                )
+                preferencesDataSource.setConsoleSortOrder(
+                    payload.preferences.consoleSortOrder?.let { com.kvn92.arcds.data.model.ConsoleSortOrder.fromStored(it) }
+                        ?: existingPrefs.consoleSortOrder
+                )
+                preferencesDataSource.setPrefer3dBoxArt(
+                    payload.preferences.prefer3dBoxArt ?: existingPrefs.prefer3dBoxArt
                 )
                 preferencesDataSource.setGamesViewMode(
                     payload.preferences.gamesViewMode?.let { LibraryViewMode.fromStored(it, existingPrefs.gamesViewMode) }
@@ -985,6 +998,8 @@ class LauncherBackupManager(
                 consoleViewMode = prefs.consoleViewMode.name,
                 consoleGridDensity = prefs.consoleGridDensity.name,
                 consoleListDensity = prefs.consoleListDensity.name,
+                consoleSortOrder = prefs.consoleSortOrder.name,
+                prefer3dBoxArt = prefs.prefer3dBoxArt,
                 gamesViewMode = prefs.gamesViewMode.name,
                 gamesGridDensity = prefs.gamesGridDensity.name,
                 gamesListDensity = prefs.gamesListDensity.name

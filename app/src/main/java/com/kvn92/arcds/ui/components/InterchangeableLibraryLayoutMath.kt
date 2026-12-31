@@ -178,14 +178,14 @@ object InterchangeableLibraryLayoutMath {
     }
 
     /**
-     * Arranges Console Deck items cleanly in A–Z alphabetical console order while placing
+     * Arranges Console Deck items cleanly per [sortOrder] while placing
      * built-in/custom Smart Folders at the Top, Bottom, or Hidden per [SmartFoldersPlacement].
      */
     fun sortAndOrderConsoleDeck(
         items: List<LibraryDeckItem>,
-        @Suppress("UNUSED_PARAMETER") sortOrder: ConsoleSortOrder = ConsoleSortOrder.ALPHABETICAL,
+        sortOrder: ConsoleSortOrder = ConsoleSortOrder.ALPHABETICAL,
         smartFoldersPlacement: SmartFoldersPlacement = SmartFoldersPlacement.TOP,
-        @Suppress("UNUSED_PARAMETER") playTimeByConsoleId: Map<String, Int> = emptyMap()
+        playTimeByConsoleId: Map<String, Int> = emptyMap()
     ): List<LibraryDeckItem> {
         if (items.isEmpty()) return emptyList()
 
@@ -193,10 +193,48 @@ object InterchangeableLibraryLayoutMath {
         val customFolders = items.filterIsInstance<LibraryDeckItem.CustomCollectionFolder>()
         val consoles = items.filterIsInstance<LibraryDeckItem.ConsoleDeck>()
 
-        val sortedConsoles = consoles.sortedWith(
-            compareBy<LibraryDeckItem.ConsoleDeck> { it.console.name.lowercase() }
-                .thenBy { it.console.id.lowercase() }
-        )
+        val sortedConsoles = when (sortOrder) {
+            ConsoleSortOrder.ALPHABETICAL -> consoles.sortedWith(
+                compareBy<LibraryDeckItem.ConsoleDeck> { it.console.name.lowercase() }
+                    .thenBy { it.console.id.lowercase() }
+            )
+            ConsoleSortOrder.RELEASE_YEAR -> consoles.sortedWith(
+                compareBy<LibraryDeckItem.ConsoleDeck> {
+                    if (it.console.releaseYear > 0) it.console.releaseYear else Int.MAX_VALUE
+                }
+                    .thenBy { it.console.name.lowercase() }
+                    .thenBy { it.console.id.lowercase() }
+            )
+            ConsoleSortOrder.BRAND -> consoles.sortedWith(
+                compareBy<LibraryDeckItem.ConsoleDeck> {
+                    com.kvn92.arcds.data.model.ConsolePhysicalCatalog.brandSortKey(it.console.manufacturer).first
+                }
+                    .thenBy {
+                        com.kvn92.arcds.data.model.ConsolePhysicalCatalog.brandSortKey(it.console.manufacturer).second
+                    }
+                    .thenBy {
+                        if (it.console.releaseYear > 0) it.console.releaseYear else Int.MAX_VALUE
+                    }
+                    .thenBy { it.console.name.lowercase() }
+            )
+            ConsoleSortOrder.CONSOLE_TYPE -> consoles.sortedWith(
+                compareBy<LibraryDeckItem.ConsoleDeck> {
+                    com.kvn92.arcds.data.model.ConsolePhysicalCatalog.categoryFor(it.console.id).order
+                }
+                    .thenBy {
+                        if (it.console.releaseYear > 0) it.console.releaseYear else Int.MAX_VALUE
+                    }
+                    .thenBy { it.console.name.lowercase() }
+            )
+            ConsoleSortOrder.MOST_GAMES -> consoles.sortedWith(
+                compareByDescending<LibraryDeckItem.ConsoleDeck> { it.console.gameCount }
+                    .thenBy { it.console.name.lowercase() }
+            )
+            ConsoleSortOrder.MOST_PLAYED -> consoles.sortedWith(
+                compareByDescending<LibraryDeckItem.ConsoleDeck> { playTimeByConsoleId[it.console.id] ?: 0 }
+                    .thenBy { it.console.name.lowercase() }
+            )
+        }
 
         val smartSection = builtInFolders + customFolders
         return when (smartFoldersPlacement) {
@@ -212,7 +250,7 @@ object InterchangeableLibraryLayoutMath {
         playTimeByConsoleId: Map<String, Int> = emptyMap()
     ): List<LibraryDeckItem> = sortAndOrderConsoleDeck(
         items = items,
-        sortOrder = ConsoleSortOrder.ALPHABETICAL,
+        sortOrder = config.consoleSortOrder,
         smartFoldersPlacement = config.smartFoldersPlacement,
         playTimeByConsoleId = playTimeByConsoleId
     )
@@ -273,7 +311,8 @@ object InterchangeableLibraryLayoutMath {
         density: com.kvn92.arcds.data.model.LibraryDisplayDensity,
         isSingleScreen: Boolean,
         outerPaddingDp: Float = 6f,
-        isGames: Boolean = false
+        isGames: Boolean = false,
+        boxAspectOverride: Float? = null
     ): ExactGridMetrics {
         val safeDensity = density.coerceForGrid()
         val spacingDp = when (safeDensity) {
@@ -289,8 +328,9 @@ object InterchangeableLibraryLayoutMath {
             com.kvn92.arcds.data.model.LibraryDisplayDensity.MEDIUM -> 20f
             else -> 18f
         }
-        val aspect = if (isGames) 3f / 4f else 4f / 3f
-        val targetW = if (isGames) {
+        val baseAspect = if (isGames) 3f / 4f else 4f / 3f
+        val aspect = boxAspectOverride?.coerceIn(0.55f, 1.65f) ?: baseAspect
+        val baseTargetW = if (isGames) {
             when (safeDensity) {
                 com.kvn92.arcds.data.model.LibraryDisplayDensity.XLARGE -> 150f
                 com.kvn92.arcds.data.model.LibraryDisplayDensity.LARGE -> 120f
@@ -304,6 +344,11 @@ object InterchangeableLibraryLayoutMath {
                 com.kvn92.arcds.data.model.LibraryDisplayDensity.MEDIUM -> 136f
                 else -> 106f
             }
+        }
+        val targetW = if (isGames && boxAspectOverride != null) {
+            baseTargetW * kotlin.math.sqrt(aspect / 0.75f)
+        } else {
+            baseTargetW
         }
         val safePad = outerPaddingDp.coerceAtLeast(0f)
         val innerW = (viewportWidthDp - safePad * 2f - popPaddingDp * 2f).coerceAtLeast(80f)

@@ -96,7 +96,20 @@ enum class LibrarySortOption(val label: String) {
     TITLE_ASC("A–Z"),
     RECENTLY_PLAYED("Recent"),
     MOST_PLAYED("Most Played"),
-    RELEASE_YEAR("Year")
+    RELEASE_YEAR("Release Year"),
+    CONSOLE("Console");
+
+    companion object {
+        fun optionsFor(isMultiConsoleFolder: Boolean): List<LibrarySortOption> =
+            if (isMultiConsoleFolder) entries.toList() else entries.filter { it != CONSOLE }
+
+        fun rommOptionsFor(isMultiConsoleFolder: Boolean): List<LibrarySortOption> =
+            if (isMultiConsoleFolder) {
+                listOf(TITLE_ASC, RELEASE_YEAR, CONSOLE)
+            } else {
+                listOf(TITLE_ASC, RELEASE_YEAR)
+            }
+    }
 }
 
 enum class LibraryFilterOption(val label: String) {

@@ -16,10 +16,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Gamepad
@@ -32,6 +34,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -39,7 +42,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -68,6 +74,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.kvn92.arcds.data.model.BoxCaseMaterial
+import com.kvn92.arcds.data.model.ConsolePhysicalCatalog
+import com.kvn92.arcds.data.model.PhysicalBoxSpec
 import com.kvn92.arcds.data.model.ConsoleHardwareSilhouette
 import com.kvn92.arcds.data.model.GameItem
 import com.kvn92.arcds.data.model.LibraryDeckItem
@@ -303,7 +312,10 @@ data class ReelCardItem(
     val fitArtwork: Boolean,
     val fallbackLabel: String,
     val isConsole: Boolean = false,
-    val solidBackgroundColor: Color? = null
+    val solidBackgroundColor: Color? = null,
+    val boxSpec: PhysicalBoxSpec? = null,
+    val spineArtUrl: String? = null,
+    val isPhysicalGameBox: Boolean = false
 )
 
 private fun LibraryDeckItem.toReelCardItem(isCloudRomm: Boolean): ReelCardItem = when (this) {
@@ -375,6 +387,7 @@ private fun LibraryDeckItem.toReelCardItem(isCloudRomm: Boolean): ReelCardItem =
 
 private fun GameItem.toReelCardItem(isCloudRomm: Boolean): ReelCardItem {
     val style = ConsolePlatformPalette.forConsoleId(consoleId)
+    val spec = ConsolePhysicalCatalog.boxSpecFor(consoleId)
     val subParts = buildList {
         releaseYear?.let { add(it.toString()) }
         genre?.takeIf { it.isNotBlank() }?.let { add(it.uppercase()) }
@@ -386,16 +399,21 @@ private fun GameItem.toReelCardItem(isCloudRomm: Boolean): ReelCardItem {
         title = displayTitle,
         subtitle = subParts.take(2).joinToString(" · "),
         accent = style.primaryAccent,
+        // Always wrap flat 2D box art on the live 3D Carousel front face (zero double-3D).
         imageUrl = boxArtUrl?.takeIf { it.isNotBlank() }
+            ?: box3dArtUrl?.takeIf { it.isNotBlank() }
             ?: heroArtUrl?.takeIf { it.isNotBlank() }
             ?: screenshotUrl?.takeIf { it.isNotBlank() },
         bundledArtRes = null,
         consoleId = consoleId,
         silhouette = null,
         fitArtwork = false,
-        fallbackLabel = consoleId.uppercase(),
+        fallbackLabel = style.monogram.ifBlank { consoleId.uppercase() },
         isConsole = false,
-        solidBackgroundColor = Color(0xFF0D1017)
+        solidBackgroundColor = Color(spec.spineBackgroundArgb),
+        boxSpec = spec,
+        spineArtUrl = spineArtUrl?.takeIf { it.isNotBlank() },
+        isPhysicalGameBox = true
     )
 }
 
@@ -709,6 +727,32 @@ fun Reel3DCarouselStage(
                         isHorizontal = isHorizontal,
                         reduceMotion = reduceMotion
                     )
+                    val spec = if (item.isPhysicalGameBox) item.boxSpec else null
+                    val (cardWidthPx, cardHeightPx) = if (spec != null) {
+                        val scaleH = ConsolePhysicalCatalog.relativeBoxScaleFactor(spec)
+                        var hPx = (heroHeightPx * scaleH).coerceIn(heroHeightPx * 0.65f, heightPx * 0.78f)
+                        val maxWPx = if (isHorizontal) widthPx * 0.44f else widthPx * 0.82f
+                        val rawWPx = hPx * spec.aspectRatio
+                        val wPx = rawWPx.coerceIn(heroWidthPx * 0.58f, maxWPx)
+                        if (rawWPx > maxWPx) {
+                            hPx = (wPx / spec.aspectRatio).coerceAtLeast(heroHeightPx * 0.48f)
+                        }
+                        wPx to hPx
+                    } else {
+                        heroWidthPx to heroHeightPx
+                    }
+                    val cardWidthDp = with(density) { cardWidthPx.toDp() }
+                    val cardHeightDp = with(density) { cardHeightPx.toDp() }
+                    val cardCornerShape = if (spec != null) {
+                        RoundedCornerShape(spec.cornerRadiusDp.dp)
+                    } else {
+                        cornerShape
+                    }
+                    val bottomAlignOffsetPx = if (isHorizontal && spec != null) {
+                        (heroHeightPx - cardHeightPx) * 0.5f
+                    } else {
+                        0f
+                    }
                     val tx = if (isHorizontal) {
                         ReelCarouselMath.translationPxFor(offset, heroPrimaryPx, viewportPrimaryPx, reduceMotion)
                     } else {
@@ -717,7 +761,16 @@ fun Reel3DCarouselStage(
                     val ty = if (!isHorizontal) {
                         ReelCarouselMath.translationPxFor(offset, heroPrimaryPx, viewportPrimaryPx, reduceMotion)
                     } else {
-                        verticalTrackShiftPx
+                        verticalTrackShiftPx + bottomAlignOffsetPx
+                    }
+                    val absAngle = abs(angleDeg)
+                    val projectedDepthDp = if (spec != null && absAngle > 2f) {
+                        val sinA = kotlin.math.sin(Math.toRadians(absAngle.toDouble())).toFloat()
+                        val depthPx = (cardHeightPx * spec.depthToHeightRatio * sinA)
+                            .coerceIn(2.5f * density.density, 28f * density.density)
+                        with(density) { depthPx.toDp() }
+                    } else {
+                        0.dp
                     }
                     val focusWeight = (1f - abs(offset)).coerceIn(0f, 1f)
                     val isCentered = abs(offset) < 0.35f
@@ -734,7 +787,7 @@ fun Reel3DCarouselStage(
                     Box(
                         modifier = Modifier
                             .zIndex(ReelCarouselMath.zIndexFor(offset))
-                            .requiredSize(width = heroWidthDp, height = heroHeightDp)
+                            .requiredSize(width = cardWidthDp, height = cardHeightDp)
                             .graphicsLayer {
                                 clip = false
                                 translationX = tx
@@ -754,18 +807,71 @@ fun Reel3DCarouselStage(
                             }
                             .testTag("reel_card_${item.id}")
                     ) {
-                        // Clean art-only card face with platform accent rim ONLY on focused hero
+                        // Extruded 3D side walls for physical retail game boxes
+                        if (spec != null && projectedDepthDp > 0.5.dp) {
+                            if (isHorizontal) {
+                                if (offset < -0.05f) {
+                                    PhysicalBoxSpineWall(
+                                        item = item,
+                                        spec = spec,
+                                        depthDp = projectedDepthDp,
+                                        desaturation = desaturation,
+                                        shadeAlpha = shadeAlpha,
+                                        colorFilter = artColorFilter,
+                                        modifier = Modifier
+                                            .align(Alignment.CenterStart)
+                                            .offset(x = -projectedDepthDp)
+                                            .requiredSize(width = projectedDepthDp, height = cardHeightDp)
+                                    )
+                                } else if (offset > 0.05f) {
+                                    PhysicalBoxOpeningEdgeWall(
+                                        spec = spec,
+                                        depthDp = projectedDepthDp,
+                                        desaturation = desaturation,
+                                        shadeAlpha = shadeAlpha,
+                                        modifier = Modifier
+                                            .align(Alignment.CenterEnd)
+                                            .offset(x = projectedDepthDp)
+                                            .requiredSize(width = projectedDepthDp, height = cardHeightDp)
+                                    )
+                                }
+                            } else {
+                                if (offset < -0.05f) {
+                                    PhysicalBoxHorizontalEdgeWall(
+                                        spec = spec,
+                                        desaturation = desaturation,
+                                        shadeAlpha = shadeAlpha,
+                                        modifier = Modifier
+                                            .align(Alignment.TopCenter)
+                                            .offset(y = -projectedDepthDp)
+                                            .requiredSize(width = cardWidthDp, height = projectedDepthDp)
+                                    )
+                                } else if (offset > 0.05f) {
+                                    PhysicalBoxHorizontalEdgeWall(
+                                        spec = spec,
+                                        desaturation = desaturation,
+                                        shadeAlpha = shadeAlpha,
+                                        modifier = Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .offset(y = projectedDepthDp)
+                                            .requiredSize(width = cardWidthDp, height = projectedDepthDp)
+                                    )
+                                }
+                            }
+                        }
+
+                        // Clean art-only front face with platform accent rim ONLY on focused hero
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .clip(cornerShape)
+                                .clip(cardCornerShape)
                                 .background(cardBg)
                                 .then(
                                     if (focusWeight > 0.05f) {
                                         Modifier.border(
                                             width = 1.5.dp,
                                             color = item.accent.copy(alpha = 0.92f * focusWeight),
-                                            shape = cornerShape
+                                            shape = cardCornerShape
                                         )
                                     } else {
                                         Modifier
@@ -799,14 +905,17 @@ fun Reel3DCarouselStage(
                             }
                         }
 
-                        // Horizontal (Dual-Screen 100%) glossy mirrored floor reflection
+                        // Horizontal (Dual-Screen 100%) glossy mirrored floor reflection flush beneath box bottom
                         if (isHorizontal) {
-                            val reflShiftPx = (heroHeightPx - heroHeightPx * ReelCarouselMath.REFLECTION_HEIGHT_FRACTION) * 0.5f
+                            val cardReflHeightDp = with(density) {
+                                (cardHeightPx * ReelCarouselMath.REFLECTION_HEIGHT_FRACTION).toDp()
+                            }
+                            val reflShiftPx = (cardHeightPx - cardHeightPx * ReelCarouselMath.REFLECTION_HEIGHT_FRACTION) * 0.5f
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.TopCenter)
-                                    .offset(y = heroHeightDp + ReelCarouselMath.REFLECTION_GAP_DP.dp)
-                                    .requiredSize(width = heroWidthDp, height = reflectionHeightDp)
+                                    .offset(y = cardHeightDp + ReelCarouselMath.REFLECTION_GAP_DP.dp)
+                                    .requiredSize(width = cardWidthDp, height = cardReflHeightDp)
                                     .graphicsLayer {
                                         clip = true
                                         compositingStrategy = CompositingStrategy.Offscreen
@@ -826,13 +935,13 @@ fun Reel3DCarouselStage(
                                 Box(
                                     modifier = Modifier
                                         .align(Alignment.TopCenter)
-                                        .requiredSize(width = heroWidthDp, height = heroHeightDp)
+                                        .requiredSize(width = cardWidthDp, height = cardHeightDp)
                                         .graphicsLayer {
                                             scaleY = -1f
                                             translationY = reflShiftPx
                                             transformOrigin = TransformOrigin.Center
                                         }
-                                        .clip(cornerShape)
+                                        .clip(cardCornerShape)
                                         .background(cardBg)
                                 ) {
                                     ReelCardArtwork(
@@ -884,12 +993,255 @@ private fun desaturateCardColor(color: Color, amount: Float): Color {
 }
 
 @Composable
+private fun PhysicalBoxSpineWall(
+    item: ReelCardItem,
+    spec: PhysicalBoxSpec,
+    depthDp: androidx.compose.ui.unit.Dp,
+    desaturation: Float,
+    shadeAlpha: Float,
+    colorFilter: ColorFilter?,
+    modifier: Modifier = Modifier
+) {
+    val spineBg = remember(spec.spineBackgroundArgb, desaturation) {
+        desaturateCardColor(Color(spec.spineBackgroundArgb), desaturation)
+    }
+    val spineText = remember(spec.spineTextArgb, desaturation) {
+        desaturateCardColor(Color(spec.spineTextArgb), desaturation)
+    }
+    val spineAccent = remember(spec.spineAccentArgb, desaturation) {
+        desaturateCardColor(Color(spec.spineAccentArgb), desaturation)
+    }
+    val corner = RoundedCornerShape(topStart = spec.cornerRadiusDp.dp, bottomStart = spec.cornerRadiusDp.dp)
+
+    Box(
+        modifier = modifier
+            .clip(corner)
+            .background(spineBg)
+            .drawBehind {
+                when (spec.material) {
+                    BoxCaseMaterial.JEWEL_CASE -> {
+                        val lines = 5
+                        val step = size.height / (lines + 1)
+                        for (i in 1..lines) {
+                            drawLine(
+                                color = Color.White.copy(alpha = 0.14f),
+                                start = Offset(0f, i * step),
+                                end = Offset(size.width, i * step),
+                                strokeWidth = 1f
+                            )
+                        }
+                    }
+                    BoxCaseMaterial.CARDBOARD,
+                    BoxCaseMaterial.LONGBOX_CARDBOARD -> {
+                        drawRect(color = Color.Black.copy(alpha = 0.18f), size = Size(1.5f, size.height))
+                    }
+                    else -> {
+                        drawRect(
+                            brush = Brush.horizontalGradient(
+                                0f to Color.White.copy(alpha = 0.16f),
+                                0.35f to Color.Transparent,
+                                1f to Color.Black.copy(alpha = 0.25f)
+                            )
+                        )
+                    }
+                }
+            }
+    ) {
+        if (!item.spineArtUrl.isNullOrBlank()) {
+            AsyncImage(
+                model = ImageRequest.Builder(LocalContext.current)
+                    .data(item.spineArtUrl)
+                    .crossfade(false)
+                    .build(),
+                contentDescription = null,
+                contentScale = ContentScale.FillBounds,
+                colorFilter = colorFilter,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else if (depthDp >= 7.dp) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 4.dp)
+                    .size(width = (depthDp - 2.dp).coerceAtLeast(4.dp), height = 10.dp)
+                    .background(spineAccent.copy(alpha = 0.85f), RoundedCornerShape(1.5.dp))
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .fillMaxHeight(0.76f)
+                    .graphicsLayer { rotationZ = -90f },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = item.title,
+                    fontFamily = CollectorDisplayFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = if (depthDp >= 12.dp) 8.sp else 6.sp,
+                    color = spineText.copy(alpha = 0.90f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        // Dark crease next to the front cover hinge
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .fillMaxHeight()
+                .width(1.5.dp)
+                .background(Color.Black.copy(alpha = 0.45f))
+        )
+        if (shadeAlpha > 0.005f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = (shadeAlpha * 0.92f).coerceIn(0f, 0.94f)))
+            )
+        }
+    }
+}
+
+@Composable
+private fun PhysicalBoxOpeningEdgeWall(
+    spec: PhysicalBoxSpec,
+    depthDp: androidx.compose.ui.unit.Dp,
+    desaturation: Float,
+    shadeAlpha: Float,
+    modifier: Modifier = Modifier
+) {
+    val edgeBg = remember(spec.edgePlasticArgb, desaturation) {
+        desaturateCardColor(Color(spec.edgePlasticArgb), desaturation)
+    }
+    val corner = RoundedCornerShape(topEnd = spec.cornerRadiusDp.dp, bottomEnd = spec.cornerRadiusDp.dp)
+
+    Box(
+        modifier = modifier
+            .clip(corner)
+            .background(edgeBg)
+            .drawBehind {
+                when (spec.material) {
+                    BoxCaseMaterial.JEWEL_CASE,
+                    BoxCaseMaterial.UMD_CASE -> {
+                        val ribCount = (size.width / 3f).toInt().coerceIn(2, 6)
+                        val ribStep = size.width / (ribCount + 1)
+                        for (i in 1..ribCount) {
+                            val x = i * ribStep
+                            drawLine(
+                                color = Color.White.copy(alpha = 0.24f),
+                                start = Offset(x, 0f),
+                                end = Offset(x, size.height),
+                                strokeWidth = 1f
+                            )
+                        }
+                    }
+                    BoxCaseMaterial.CARDBOARD,
+                    BoxCaseMaterial.LONGBOX_CARDBOARD -> {
+                        // Subtle cardboard tuck flap seam
+                        drawLine(
+                            color = Color.Black.copy(alpha = 0.36f),
+                            start = Offset(size.width * 0.55f, 0f),
+                            end = Offset(size.width * 0.55f, size.height),
+                            strokeWidth = 1f
+                        )
+                        drawLine(
+                            color = Color.White.copy(alpha = 0.12f),
+                            start = Offset(size.width * 0.62f, 0f),
+                            end = Offset(size.width * 0.62f, size.height),
+                            strokeWidth = 1f
+                        )
+                    }
+                    else -> {
+                        // DVD / Switch / DS / Blu-ray clasp seam & thumb notch groove
+                        drawRect(
+                            color = Color.Black.copy(alpha = 0.42f),
+                            topLeft = Offset(size.width * 0.44f, 0f),
+                            size = Size((size.width * 0.14f).coerceAtLeast(1.5f), size.height)
+                        )
+                        if (depthDp >= 5.dp) {
+                            drawRect(
+                                color = Color.Black.copy(alpha = 0.55f),
+                                topLeft = Offset(size.width * 0.24f, size.height * 0.42f),
+                                size = Size(size.width * 0.52f, size.height * 0.16f)
+                            )
+                        }
+                    }
+                }
+            }
+    ) {
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .fillMaxHeight()
+                .width(1.dp)
+                .background(Color.White.copy(alpha = 0.22f))
+        )
+        if (shadeAlpha > 0.005f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = (shadeAlpha * 0.90f).coerceIn(0f, 0.94f)))
+            )
+        }
+    }
+}
+
+@Composable
+private fun PhysicalBoxHorizontalEdgeWall(
+    spec: PhysicalBoxSpec,
+    desaturation: Float,
+    shadeAlpha: Float,
+    modifier: Modifier = Modifier
+) {
+    val edgeBg = remember(spec.edgePlasticArgb, desaturation) {
+        desaturateCardColor(Color(spec.edgePlasticArgb), desaturation)
+    }
+    Box(
+        modifier = modifier
+            .background(edgeBg)
+            .drawBehind {
+                drawLine(
+                    color = Color.White.copy(alpha = 0.16f),
+                    start = Offset(0f, size.height * 0.35f),
+                    end = Offset(size.width, size.height * 0.35f),
+                    strokeWidth = 1f
+                )
+                drawLine(
+                    color = Color.Black.copy(alpha = 0.40f),
+                    start = Offset(0f, size.height * 0.65f),
+                    end = Offset(size.width, size.height * 0.65f),
+                    strokeWidth = 1f
+                )
+            }
+    ) {
+        if (shadeAlpha > 0.005f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = (shadeAlpha * 0.90f).coerceIn(0f, 0.94f)))
+            )
+        }
+    }
+}
+
+@Composable
 private fun ReelCardArtwork(
     item: ReelCardItem,
     colorFilter: ColorFilter? = null
 ) {
     val context = LocalContext.current
-    val artScale = if (item.isConsole || item.fitArtwork) ContentScale.Fit else ContentScale.Crop
+    var loadedAspect by remember(item.imageUrl) { mutableStateOf<Float?>(null) }
+    val artScale = when {
+        item.isConsole || item.fitArtwork -> ContentScale.Fit
+        item.isPhysicalGameBox && item.boxSpec != null -> {
+            if (ConsolePhysicalCatalog.shouldUseCropSmartFit(loadedAspect, item.boxSpec.aspectRatio, tolerance = 0.15f)) {
+                ContentScale.Crop
+            } else {
+                ContentScale.Fit
+            }
+        }
+        else -> ContentScale.Crop
+    }
     val artPadding = if (item.isConsole) Modifier.padding(12.dp) else Modifier
     when {
         item.imageUrl != null -> {
@@ -900,6 +1252,12 @@ private fun ReelCardArtwork(
                     .build(),
                 contentDescription = item.title,
                 contentScale = artScale,
+                onSuccess = { state ->
+                    val sz = state.painter.intrinsicSize
+                    if (sz.width > 0f && sz.height > 0f) {
+                        loadedAspect = sz.width / sz.height
+                    }
+                },
                 colorFilter = colorFilter,
                 modifier = Modifier
                     .fillMaxSize()

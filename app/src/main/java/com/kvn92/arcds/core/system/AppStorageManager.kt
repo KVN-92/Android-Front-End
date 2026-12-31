@@ -89,6 +89,7 @@ object AppStorageLayout {
     const val ESDE_MEDIA_SCREENSHOTS = "screenshots"
     const val ESDE_MEDIA_TITLESCREENS = "titlescreens"
     const val ESDE_MEDIA_3DBOXES = "3dboxes"
+    const val ESDE_MEDIA_SPINES = "spines"
     const val ESDE_MEDIA_BACKCOVERS = "backcovers"
     const val ESDE_MEDIA_MIXIMAGES = "miximages"
     const val ESDE_MEDIA_PHYSICALMEDIA = "physicalmedia"
@@ -112,6 +113,8 @@ object AppStorageLayout {
         ESDE_MEDIA_FANART,
         ESDE_MEDIA_MARQUEES,
         ESDE_MEDIA_SCREENSHOTS,
+        ESDE_MEDIA_3DBOXES,
+        ESDE_MEDIA_SPINES,
         ESDE_MEDIA_VIDEOS,
         ESDE_MEDIA_MANUALS,
         ESDE_MEDIA_CUSTOM
@@ -125,6 +128,7 @@ object AppStorageLayout {
         ESDE_MEDIA_SCREENSHOTS,
         ESDE_MEDIA_TITLESCREENS,
         ESDE_MEDIA_3DBOXES,
+        ESDE_MEDIA_SPINES,
         ESDE_MEDIA_BACKCOVERS,
         ESDE_MEDIA_MIXIMAGES,
         ESDE_MEDIA_PHYSICALMEDIA,

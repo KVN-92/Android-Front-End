@@ -23,6 +23,10 @@ object SettingsSearchEngine {
     )
 
     private val ALIASES_BY_ROW: Map<SettingsRow, AliasEntry> = mapOf(
+        SettingsRow.BOX_ART_STYLE to AliasEntry(
+            keywords = listOf("3d box", "2d", "box art", "cover style", "flat", "3dboxes", "spine", "box style"),
+            hint = "Prefer Transparent 3D Boxes or Flat 2D Covers"
+        ),
         SettingsRow.IMMERSIVE_MODE to AliasEntry(
             keywords = listOf("immersive", "fullscreen", "full screen", "status bar", "navigation bar", "hide bars"),
             hint = "Hide Android Status & Navigation Bars"

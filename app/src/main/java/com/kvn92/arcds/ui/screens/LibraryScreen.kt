@@ -619,7 +619,9 @@ private fun LibraryDetailContent(
                             raTrackedGameIds = uiState.raTrackedGameIds,
                             alphabetBar = uiState.alphabetBar,
                             onSelectAlphabetBucket = onSelectAlphabetBucket,
-                            descriptionScrollEvents = descriptionScrollEvents
+                            descriptionScrollEvents = descriptionScrollEvents,
+                            singleConsoleId = selectedConsole?.id,
+                            prefer3dBoxArt = uiState.prefer3dBoxArt
                         ),
                         modifier = Modifier.fillMaxSize()
                     )

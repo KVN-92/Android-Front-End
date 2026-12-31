@@ -171,10 +171,16 @@ data class LibraryUiState(
     val consoleScreenConfig: com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig =
         com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig.DefaultConsoleSingleScreen,
     val gamesScreenConfig: com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig =
-        com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig.DefaultGamesSingleScreen
+        com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig.DefaultGamesSingleScreen,
+    val consoleSortOrder: com.kvn92.arcds.data.model.ConsoleSortOrder =
+        com.kvn92.arcds.data.model.ConsoleSortOrder.ALPHABETICAL,
+    val prefer3dBoxArt: Boolean = true
 ) {
     val isInDetailView: Boolean
         get() = selectedConsole != null || selectedSmartCollection != null || selectedCustomCollection != null
+
+    val isMultiConsoleFolder: Boolean
+        get() = selectedConsole == null && (selectedSmartCollection != null || selectedCustomCollection != null)
 }
 
 class LibraryViewModel(
@@ -394,7 +400,8 @@ class LibraryViewModel(
                     isSingleScreen = isSingleMode,
                     viewMode = prefs.consoleViewMode,
                     gridDensity = prefs.consoleGridDensity,
-                    listDensity = prefs.consoleListDensity
+                    listDensity = prefs.consoleListDensity,
+                    consoleSortOrder = prefs.consoleSortOrder
                 )
                 val activeGamesCfg = com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig.forUserSelection(
                     scope = com.kvn92.arcds.data.model.LibraryScreenScope.GAMES_SCREEN,
@@ -565,7 +572,9 @@ class LibraryViewModel(
                         alphabetBar = updatedAlphabetBar,
                         previewCoverUrlsByDeckId = snap.previewCoverUrls,
                         consoleScreenConfig = snap.consoleScreenConfig,
-                        gamesScreenConfig = snap.gamesScreenConfig
+                        gamesScreenConfig = snap.gamesScreenConfig,
+                        consoleSortOrder = snap.prefs.consoleSortOrder,
+                        prefer3dBoxArt = snap.prefs.prefer3dBoxArt
                     )
                     if (coordinator.activeHub.value == LauncherHub.LIBRARY) {
                         publishCurrentFocus()
@@ -1682,7 +1691,7 @@ class LibraryViewModel(
     }
 
     private fun stepLibrarySort(delta: Int) {
-        val values = LibrarySortOption.entries
+        val values = LibrarySortOption.optionsFor(_uiState.value.isMultiConsoleFolder)
         val currentIdx = values.indexOf(_uiState.value.sortOption).coerceAtLeast(0)
         val next = values[(currentIdx + delta + values.size) % values.size]
         setSortOption(next)
@@ -1870,12 +1879,17 @@ class LibraryViewModel(
         val consoleIdx = _uiState.value.consoles.indexOfFirst { it.id == consoleId }
         val console = _uiState.value.consoles.getOrNull(consoleIdx) ?: return
         returnLandingSection = LibraryLandingSection.CONSOLE_DECKS
+        val effectiveSort = if (_uiState.value.sortOption == LibrarySortOption.CONSOLE) {
+            LibrarySortOption.TITLE_ASC
+        } else {
+            _uiState.value.sortOption
+        }
         val (games, _) = computeDetailItems(
             selectedConsole = console,
             selectedSmart = null,
             selectedCustom = null,
             games = allGames,
-            sort = _uiState.value.sortOption,
+            sort = effectiveSort,
             filter = _uiState.value.filterOption
         )
         _uiState.update {
@@ -1883,6 +1897,7 @@ class LibraryViewModel(
                 selectedConsole = console,
                 selectedSmartCollection = null,
                 selectedCustomCollection = null,
+                sortOption = effectiveSort,
                 gamesInConsole = games,
                 collectionApps = emptyList(),
                 isBatchMode = false,
@@ -1893,7 +1908,7 @@ class LibraryViewModel(
                     games = games,
                     apps = emptyList(),
                     focusedIndex = 0,
-                    sort = it.sortOption,
+                    sort = effectiveSort,
                     isBarFocused = false,
                     pulseToken = it.alphabetBar.jumpPulseToken
                 )
@@ -2022,9 +2037,14 @@ class LibraryViewModel(
         recomputeDetailAndPublish()
     }
 
-    fun cycleSort() {
-        val values = LibrarySortOption.entries
-        val next = values[(_uiState.value.sortOption.ordinal + 1) % values.size]
+    fun cycleSort(forward: Boolean = true) {
+        val values = LibrarySortOption.optionsFor(_uiState.value.isMultiConsoleFolder)
+        val currentIdx = values.indexOf(_uiState.value.sortOption).coerceAtLeast(0)
+        val next = if (forward) {
+            values[(currentIdx + 1) % values.size]
+        } else {
+            values[(currentIdx - 1 + values.size) % values.size]
+        }
         setSortOption(next)
         coordinator.postMessage("Sort: ${next.label}")
     }
@@ -2131,7 +2151,9 @@ class LibraryViewModel(
                         players = merged.players,
                         rating = merged.rating,
                         videoPreviewUrl = merged.videoPreviewUrl,
-                        metacriticScore = merged.metacriticScore
+                        metacriticScore = merged.metacriticScore,
+                        box3dArtUrl = merged.box3dArtUrl,
+                        spineArtUrl = merged.spineArtUrl
                     )
                     detailHydrationCache.invalidate(id)
                 }
@@ -2871,7 +2893,9 @@ class LibraryViewModel(
                     players = merged.players,
                     rating = merged.rating,
                     videoPreviewUrl = merged.videoPreviewUrl,
-                    metacriticScore = merged.metacriticScore
+                    metacriticScore = merged.metacriticScore,
+                    box3dArtUrl = merged.box3dArtUrl,
+                    spineArtUrl = merged.spineArtUrl
                 )
                 detailHydrationCache.invalidate(fullGame.id)
                 val hasAny = merged.boxArtUrl != null || merged.heroArtUrl != null ||
@@ -3965,7 +3989,7 @@ class LibraryViewModel(
             isFavorite = game.isFavorite,
             canLaunch = true,
             launchTargetId = "game:${game.id}",
-            artUrl = game.boxArtUrl ?: game.heroArtUrl,
+            artUrl = game.preferredBoxArt(_uiState.value.prefer3dBoxArt) ?: game.heroArtUrl,
             emulatorLabel = emulatorLauncher.resolveEffectiveEmulatorLabel(game, allProfiles),
             achievementLabel = raMatch?.let { m -> "RA ${m.hardcoreUnlockedCount}/${m.totalCount} HC" },
             isCloudOnlyRom = isCloud,

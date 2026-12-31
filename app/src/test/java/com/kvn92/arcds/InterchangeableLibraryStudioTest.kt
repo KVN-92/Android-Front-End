@@ -181,13 +181,13 @@ class InterchangeableLibraryStudioTest {
         assertEquals(1, InterchangeableLibraryLayoutMath.moveFocus(0, 6, ControllerCommand.MOVE_RIGHT, horizCarousel, isSingleScreen = true))
         assertNull(InterchangeableLibraryLayoutMath.moveFocus(0, 6, ControllerCommand.MOVE_DOWN, horizCarousel, isSingleScreen = true))
 
-        // Legacy non-alphabetical console sort orders normalize cleanly to ALPHABETICAL
-        val legacyReleaseYear = LibraryScreenCustomizationConfig.DefaultConsoleSingleScreen.copy(
+        // Non-alphabetical console sort orders now persist through sanitized()
+        val releaseYearCfg = LibraryScreenCustomizationConfig.DefaultConsoleSingleScreen.copy(
             consoleSortOrder = ConsoleSortOrder.RELEASE_YEAR
         ).sanitized()
-        assertEquals(ConsoleSortOrder.ALPHABETICAL, legacyReleaseYear.consoleSortOrder)
+        assertEquals(ConsoleSortOrder.RELEASE_YEAR, releaseYearCfg.consoleSortOrder)
 
-        // Deck sorting always keeps consoles A-Z alphabetical and places smart folders at bottom or hides them cleanly
+        // Deck sorting honors consoleSortOrder and places smart folders at bottom or hides them cleanly
         val demoDeck = LibraryStudioDemoData.demoConsoles
         val hiddenSmart = InterchangeableLibraryLayoutMath.sortAndOrderConsoleDeck(
             demoDeck,
@@ -197,10 +197,10 @@ class InterchangeableLibraryStudioTest {
             )
         )
         assertTrue(hiddenSmart.all { it is LibraryDeckItem.ConsoleDeck })
-        val consoleNames = hiddenSmart.map { it.title.lowercase() }
-        assertEquals(consoleNames.sorted(), consoleNames)
+        val years = hiddenSmart.filterIsInstance<LibraryDeckItem.ConsoleDeck>().map { it.console.releaseYear }
+        assertEquals(years.sorted(), years)
 
-        // Sequential Grid & Carousel navigation follows exact displayed alphabetical order
+        // Sequential Grid & Carousel navigation follows exact displayed order
         var focusIdx = 0
         val visited = mutableListOf(hiddenSmart[focusIdx].title)
         val gridConsoleCfg = LibraryScreenCustomizationConfig.DefaultConsoleSingleScreen.copy(

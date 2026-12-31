@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kvn92.arcds.core.di.AppContainer
 import com.kvn92.arcds.data.model.ActiveScreenMode
+import com.kvn92.arcds.data.model.LauncherHub
 import com.kvn92.arcds.ui.components.ArtworkDebugOverlayState
 import com.kvn92.arcds.ui.components.ConsoleControllerKeyboardPanel
 import com.kvn92.arcds.ui.components.DeveloperCompanionDisplayOverlay
@@ -198,7 +199,53 @@ fun BoundPrimarySurface(
                 container.shizukuController.dismissRebootReminder()
                 container.settingsViewModel.openShizukuApp()
             },
-            onDismissShizukuRebootReminder = container.shizukuController::dismissRebootReminder
+            onDismissShizukuRebootReminder = container.shizukuController::dismissRebootReminder,
+            onStepQuickView = { forward ->
+                val hub = container.sessionCoordinator.activeHub.value
+                val inDetail = when (hub) {
+                    LauncherHub.LIBRARY -> container.libraryViewModel.uiState.value.isInDetailView
+                    LauncherHub.ROMM -> container.rommViewModel.uiState.value.isInDetailView
+                    else -> false
+                }
+                if (inDetail) {
+                    container.settingsViewModel.cycleGamesViewMode(forward)
+                } else {
+                    container.settingsViewModel.cycleConsoleViewMode(forward)
+                }
+            },
+            onStepQuickDensity = { forward ->
+                val hub = container.sessionCoordinator.activeHub.value
+                val inDetail = when (hub) {
+                    LauncherHub.LIBRARY -> container.libraryViewModel.uiState.value.isInDetailView
+                    LauncherHub.ROMM -> container.rommViewModel.uiState.value.isInDetailView
+                    else -> false
+                }
+                if (inDetail) {
+                    container.settingsViewModel.cycleGamesDensity(forward)
+                } else {
+                    container.settingsViewModel.cycleConsoleDensity(forward)
+                }
+            },
+            onStepQuickSort = { forward ->
+                when (container.sessionCoordinator.activeHub.value) {
+                    LauncherHub.LIBRARY -> {
+                        if (container.libraryViewModel.uiState.value.isInDetailView) {
+                            container.libraryViewModel.cycleSort(forward)
+                        } else {
+                            container.settingsViewModel.cycleConsoleSortOrder(forward)
+                        }
+                    }
+                    LauncherHub.ROMM -> {
+                        if (container.rommViewModel.uiState.value.isInDetailView) {
+                            container.rommViewModel.cycleSort(forward)
+                        } else {
+                            container.settingsViewModel.cycleConsoleSortOrder(forward)
+                        }
+                    }
+                    else -> Unit
+                }
+            },
+            onSyncQuickPanelContext = container.sessionCoordinator::updateQuickPanelLibraryContext
         )
     }
 
@@ -231,7 +278,7 @@ fun BoundPrimarySurface(
             onCollectionAppClick = container.libraryViewModel::onCollectionAppTapped,
             onSelectAlphabetBucket = container.libraryViewModel::selectAlphabetBucket,
             onBack = container.libraryViewModel::closeDetailView,
-            onCycleSort = container.libraryViewModel::cycleSort,
+            onCycleSort = { container.libraryViewModel.cycleSort() },
             onCycleFilter = container.libraryViewModel::cycleFilter,
             onToggleBatchMode = container.libraryViewModel::toggleBatchMode,
             onBatchHide = container.libraryViewModel::batchSetHidden,

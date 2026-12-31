@@ -53,7 +53,7 @@ interface GameDao {
             "'' AS description, releaseYear, lastPlayedEpochMs, " +
             "playTimeMinutes, isFavorite, customTitle, isHidden, overrideEmulatorProfileId, " +
             "overrideRetroArchCore, discUrisJson, raGameIdOverride, NULL AS guideUriOverride, " +
-            "guideBookmarkPage, '' AS notes, clearLogoUrl, screenshotUrl, NULL AS videoUriOverride, " +
+            "guideBookmarkPage, '' AS notes, clearLogoUrl, screenshotUrl, box3dArtUrl, spineArtUrl, NULL AS videoUriOverride, " +
             "NULL AS videoPreviewUrl, storageSource, isStorageOffline, NULL AS romMd5Hash, " +
             "NULL AS developer, NULL AS publisher, genre, NULL AS players, rating, metacriticScore, playStatus " +
             "FROM games " +
@@ -68,7 +68,7 @@ interface GameDao {
             "'' AS description, releaseYear, lastPlayedEpochMs, " +
             "playTimeMinutes, isFavorite, customTitle, isHidden, overrideEmulatorProfileId, " +
             "overrideRetroArchCore, discUrisJson, raGameIdOverride, NULL AS guideUriOverride, " +
-            "guideBookmarkPage, '' AS notes, clearLogoUrl, screenshotUrl, NULL AS videoUriOverride, " +
+            "guideBookmarkPage, '' AS notes, clearLogoUrl, screenshotUrl, box3dArtUrl, spineArtUrl, NULL AS videoUriOverride, " +
             "NULL AS videoPreviewUrl, storageSource, isStorageOffline, NULL AS romMd5Hash, " +
             "NULL AS developer, NULL AS publisher, genre, NULL AS players, rating, metacriticScore, playStatus " +
             "FROM games " +
@@ -93,7 +93,7 @@ interface GameDao {
             "SUBSTR(description, 1, 2000) AS description, releaseYear, lastPlayedEpochMs, " +
             "playTimeMinutes, isFavorite, customTitle, isHidden, overrideEmulatorProfileId, " +
             "overrideRetroArchCore, discUrisJson, raGameIdOverride, guideUriOverride, " +
-            "guideBookmarkPage, '' AS notes, clearLogoUrl, screenshotUrl, videoUriOverride, " +
+            "guideBookmarkPage, '' AS notes, clearLogoUrl, screenshotUrl, box3dArtUrl, spineArtUrl, videoUriOverride, " +
             "videoPreviewUrl, storageSource, isStorageOffline, romMd5Hash, developer, publisher, " +
             "genre, players, rating, metacriticScore, playStatus " +
             "FROM games " +
@@ -216,6 +216,8 @@ interface GameDao {
     @Query(
         "UPDATE games SET boxArtUrl = :boxArtUrl, heroArtUrl = :heroArtUrl, " +
             "clearLogoUrl = :clearLogoUrl, screenshotUrl = :screenshotUrl, " +
+            "box3dArtUrl = COALESCE(:box3dArtUrl, box3dArtUrl), " +
+            "spineArtUrl = COALESCE(:spineArtUrl, spineArtUrl), " +
             "videoPreviewUrl = COALESCE(:videoPreviewUrl, videoPreviewUrl), " +
             "description = :description, releaseYear = :releaseYear, " +
             "developer = :developer, publisher = :publisher, " +
@@ -237,7 +239,9 @@ interface GameDao {
         players: String?,
         rating: Float?,
         videoPreviewUrl: String? = null,
-        metacriticScore: Int? = null
+        metacriticScore: Int? = null,
+        box3dArtUrl: String? = null,
+        spineArtUrl: String? = null
     )
 
     @Query(

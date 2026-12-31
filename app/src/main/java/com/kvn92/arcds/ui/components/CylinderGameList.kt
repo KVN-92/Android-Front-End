@@ -230,20 +230,20 @@ val sampleCylinderGames: List<CylinderListItem> = listOf(
     CylinderListItem(id = "halo_ce", title = "Halo: Combat Evolved", accentColor = Color(0xFF22C55E), consoleId = "xbox", monogram = "XBOX")
 )
 
-private fun GameItem.toCylinderListItem(): CylinderListItem {
+private fun GameItem.toCylinderListItem(prefer3dBoxArt: Boolean = true): CylinderListItem {
     val style = ConsolePlatformPalette.forConsoleId(consoleId)
     return CylinderListItem(
         id = id,
         title = displayTitle,
         accentColor = style.primaryAccent,
-        boxArtUrl = boxArtUrl?.takeIf { it.isNotBlank() }
+        boxArtUrl = preferredBoxArt(prefer3dBoxArt)?.takeIf { it.isNotBlank() }
             ?: heroArtUrl?.takeIf { it.isNotBlank() }
             ?: screenshotUrl?.takeIf { it.isNotBlank() },
         bundledArtRes = null,
         solidThumbBg = Color(0xFF101520),
         consoleId = consoleId,
         monogram = style.monogram,
-        fitThumbArt = false
+        fitThumbArt = prefer3dBoxArt && !box3dArtUrl.isNullOrBlank()
     )
 }
 
@@ -303,9 +303,12 @@ fun CylinderGamesStageList(
     onGameFocus: (Int) -> Unit,
     onGameClick: (Int) -> Unit,
     onGameLongPress: (Int) -> Unit = {},
+    prefer3dBoxArt: Boolean = true,
     modifier: Modifier = Modifier
 ) {
-    val cylinderItems = remember(games) { games.map { it.toCylinderListItem() } }
+    val cylinderItems = remember(games, prefer3dBoxArt) {
+        games.map { it.toCylinderListItem(prefer3dBoxArt = prefer3dBoxArt) }
+    }
     CylinderGameList(
         items = cylinderItems,
         focusedIndex = focusedIndex,

@@ -1,6 +1,8 @@
 package com.kvn92.arcds
 
 import androidx.compose.ui.graphics.Color
+import com.kvn92.arcds.data.model.ConsoleSortOrder
+import com.kvn92.arcds.data.model.LibraryDeckItem
 import com.kvn92.arcds.data.model.LibraryDisplayDensity
 import com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig
 import com.kvn92.arcds.data.model.LibraryScreenScope
@@ -14,6 +16,7 @@ import com.kvn92.arcds.ui.components.ReelCarouselMath
 import com.kvn92.arcds.ui.components.sampleCylinderGames
 import com.kvn92.arcds.ui.theme.ConsolePlatformPalette
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -366,5 +369,152 @@ class ReelCarouselAndLibraryViewsTest {
         assertEquals(MetadataPlacement.OFF, dualGames.metadataPlacement)
         assertEquals(LibraryDisplayDensity.SMALL, dualGames.gridDensity)
         assertEquals(LibraryDisplayDensity.LARGE, dualGames.listDisplayDensity)
+    }
+
+    @Test
+    fun consolePhysicalCatalog_coversAll55SystemsAndAccurateRatios() {
+        val catalog = com.kvn92.arcds.data.remote.impl.BuiltInConsoleCatalog()
+        val allIds = catalog.allSpecs().map { it.info.id }
+        assertEquals(55, allIds.size)
+        assertEquals(55, com.kvn92.arcds.data.model.ConsolePhysicalCatalog.allSpecs().size)
+
+        // Check representative North American retail box shapes
+        val n64 = com.kvn92.arcds.data.model.ConsolePhysicalCatalog.boxSpecFor("n64")
+        val snes = com.kvn92.arcds.data.model.ConsolePhysicalCatalog.boxSpecFor("snes")
+        val xbox = com.kvn92.arcds.data.model.ConsolePhysicalCatalog.boxSpecFor("xbox")
+        val switchSpec = com.kvn92.arcds.data.model.ConsolePhysicalCatalog.boxSpecFor("switch")
+        val gba = com.kvn92.arcds.data.model.ConsolePhysicalCatalog.boxSpecFor("gba")
+        val saturn = com.kvn92.arcds.data.model.ConsolePhysicalCatalog.boxSpecFor("saturn")
+        val psx = com.kvn92.arcds.data.model.ConsolePhysicalCatalog.boxSpecFor("psx")
+
+        assertTrue("N64 must be wide landscape", n64.aspectRatio > 1.35f && n64.isLandscape)
+        assertTrue("SNES must be wide landscape", snes.aspectRatio > 1.35f && snes.isLandscape)
+        assertEquals(0.71f, xbox.aspectRatio, 0.02f)
+        assertEquals(0.62f, switchSpec.aspectRatio, 0.02f)
+        assertEquals(1.0f, gba.aspectRatio, 0.01f)
+        assertEquals(0.66f, saturn.aspectRatio, 0.02f)
+        assertTrue("PS1 jewel case must be wider than tall", psx.aspectRatio > 1.1f)
+        assertEquals(3f, n64.cornerRadiusDp, 0.01f)
+        assertEquals(5f, xbox.cornerRadiusDp, 0.01f)
+
+        // Relative scale factor clamped safely for handhelds vs tall longboxes
+        assertTrue(com.kvn92.arcds.data.model.ConsolePhysicalCatalog.relativeBoxScaleFactor(xbox) == 1.0f)
+        assertTrue(com.kvn92.arcds.data.model.ConsolePhysicalCatalog.relativeBoxScaleFactor(saturn) > 1.0f)
+        assertTrue(com.kvn92.arcds.data.model.ConsolePhysicalCatalog.relativeBoxScaleFactor(n64) in 0.65f..0.75f)
+        assertTrue(com.kvn92.arcds.data.model.ConsolePhysicalCatalog.relativeBoxScaleFactor(gba) in 0.65f..0.75f)
+
+        // Smart Fit +-15% boundary
+        assertTrue(com.kvn92.arcds.data.model.ConsolePhysicalCatalog.shouldUseCropSmartFit(1.40f, 1.40f))
+        assertTrue(com.kvn92.arcds.data.model.ConsolePhysicalCatalog.shouldUseCropSmartFit(1.25f, 1.40f))
+        assertFalse(com.kvn92.arcds.data.model.ConsolePhysicalCatalog.shouldUseCropSmartFit(0.70f, 1.40f))
+    }
+
+    @Test
+    fun sortAndOrderConsoleDeck_supportsAlphabeticalReleaseYearBrandAndType() {
+        val items = listOf(
+            LibraryDeckItem.BuiltInFolder(com.kvn92.arcds.data.model.BuiltInLibraryFolderKind.ALL, 10),
+            LibraryDeckItem.ConsoleDeck(com.kvn92.arcds.data.model.ConsoleInfo("xbox", "Xbox", "XBOX", 2001, "Microsoft", "")),
+            LibraryDeckItem.ConsoleDeck(com.kvn92.arcds.data.model.ConsoleInfo("switch", "Switch", "NSW", 2017, "Nintendo", "")),
+            LibraryDeckItem.ConsoleDeck(com.kvn92.arcds.data.model.ConsoleInfo("arcade", "Arcade", "ARC", 1978, "Various", "")),
+            LibraryDeckItem.ConsoleDeck(com.kvn92.arcds.data.model.ConsoleInfo("gba", "Game Boy Advance", "GBA", 2001, "Nintendo", "")),
+            LibraryDeckItem.ConsoleDeck(com.kvn92.arcds.data.model.ConsoleInfo("ps2", "PlayStation 2", "PS2", 2000, "Sony", "")),
+            LibraryDeckItem.ConsoleDeck(com.kvn92.arcds.data.model.ConsoleInfo("dreamcast", "Dreamcast", "DC", 1998, "Sega", ""))
+        )
+
+        val byBrand = InterchangeableLibraryLayoutMath.sortAndOrderConsoleDeck(items, ConsoleSortOrder.BRAND)
+        assertTrue(byBrand.first() is LibraryDeckItem.BuiltInFolder)
+        assertEquals(
+            listOf("gba", "switch", "ps2", "dreamcast", "xbox", "arcade"),
+            byBrand.filterIsInstance<LibraryDeckItem.ConsoleDeck>().map { it.console.id }
+        )
+
+        val byType = InterchangeableLibraryLayoutMath.sortAndOrderConsoleDeck(items, ConsoleSortOrder.CONSOLE_TYPE)
+        assertTrue(byType.first() is LibraryDeckItem.BuiltInFolder)
+        assertEquals(
+            listOf("gba", "switch", "dreamcast", "ps2", "xbox", "arcade"),
+            byType.filterIsInstance<LibraryDeckItem.ConsoleDeck>().map { it.console.id }
+        )
+
+        val byYear = InterchangeableLibraryLayoutMath.sortAndOrderConsoleDeck(items, ConsoleSortOrder.RELEASE_YEAR)
+        assertEquals(
+            listOf("arcade", "dreamcast", "ps2", "gba", "xbox", "switch"),
+            byYear.filterIsInstance<LibraryDeckItem.ConsoleDeck>().map { it.console.id }
+        )
+    }
+
+    @Test
+    fun librarySortOption_consoleSortingAndPreferredBoxArtAndScreenScraperSplitWork() {
+        assertTrue(com.kvn92.arcds.data.model.LibrarySortOption.CONSOLE in com.kvn92.arcds.data.model.LibrarySortOption.optionsFor(true))
+        assertFalse(com.kvn92.arcds.data.model.LibrarySortOption.CONSOLE in com.kvn92.arcds.data.model.LibrarySortOption.optionsFor(false))
+        assertTrue(com.kvn92.arcds.data.model.LibrarySortOption.CONSOLE in com.kvn92.arcds.data.model.LibrarySortOption.rommOptionsFor(true))
+        assertFalse(com.kvn92.arcds.data.model.LibrarySortOption.CONSOLE in com.kvn92.arcds.data.model.LibrarySortOption.rommOptionsFor(false))
+
+        val games = listOf(
+            com.kvn92.arcds.data.model.GameItem("1", "xbox", "Halo", boxArtUrl = "2d.png", box3dArtUrl = "3d.png"),
+            com.kvn92.arcds.data.model.GameItem("2", "gba", "Metroid", boxArtUrl = "2d_gba.png", box3dArtUrl = null)
+        )
+        val sortedByConsole = com.kvn92.arcds.core.system.LibraryQueryEngine.applySortAndFilter(
+            games = games,
+            sort = com.kvn92.arcds.data.model.LibrarySortOption.CONSOLE,
+            filter = com.kvn92.arcds.data.model.LibraryFilterOption.ALL
+        )
+        assertEquals(listOf("gba", "xbox"), sortedByConsole.map { it.consoleId })
+
+        assertEquals("3d.png", games[0].preferredBoxArt(prefer3dBoxArt = true))
+        assertEquals("2d.png", games[0].preferredBoxArt(prefer3dBoxArt = false))
+        assertEquals("2d_gba.png", games[1].preferredBoxArt(prefer3dBoxArt = true))
+
+        val ssJson = """
+            {"response":{"jeu":{"medias":[
+              {"type":"box-2D","region":"us","url":"https://example.com/2d.png"},
+              {"type":"box-3D","region":"us","url":"https://example.com/3d.png"},
+              {"type":"box-2D-side","region":"us","url":"https://example.com/spine.png"}
+            ]}}}
+        """.trimIndent()
+        val parsed = com.kvn92.arcds.data.remote.impl.ScreenScraperJsonParser.parseGameInfo(ssJson)
+        assertNotNull(parsed)
+        assertEquals("https://example.com/2d.png", parsed!!.boxArtUrl)
+        assertEquals("https://example.com/3d.png", parsed.box3dArtUrl)
+        assertEquals("https://example.com/spine.png", parsed.spineArtUrl)
+    }
+
+    @Test
+    fun computeExactGridMetrics_autoSizesByConsoleBoxAspectWithoutCutoff() {
+        val n64 = com.kvn92.arcds.data.model.ConsolePhysicalCatalog.boxSpecFor("n64")
+        val xbox = com.kvn92.arcds.data.model.ConsolePhysicalCatalog.boxSpecFor("xbox")
+        val sw = com.kvn92.arcds.data.model.ConsolePhysicalCatalog.boxSpecFor("switch")
+        for (density in LibraryDisplayDensity.gridEntries) {
+            val wideM = InterchangeableLibraryLayoutMath.computeExactGridMetrics(
+                viewportWidthDp = 960f,
+                viewportHeightDp = 500f,
+                density = density,
+                isSingleScreen = false,
+                isGames = true,
+                boxAspectOverride = n64.aspectRatio
+            )
+            val tallM = InterchangeableLibraryLayoutMath.computeExactGridMetrics(
+                viewportWidthDp = 960f,
+                viewportHeightDp = 500f,
+                density = density,
+                isSingleScreen = false,
+                isGames = true,
+                boxAspectOverride = xbox.aspectRatio
+            )
+            val slimM = InterchangeableLibraryLayoutMath.computeExactGridMetrics(
+                viewportWidthDp = 960f,
+                viewportHeightDp = 500f,
+                density = density,
+                isSingleScreen = false,
+                isGames = true,
+                boxAspectOverride = sw.aspectRatio
+            )
+            assertTrue("wide N64 tiles wider than tall Xbox tiles for $density", wideM.tileWidthDp > tallM.tileWidthDp)
+            assertTrue("wide N64 fits fewer or equal cols than slim Switch for $density", wideM.columns <= slimM.columns)
+            for (m in listOf(wideM, tallM, slimM)) {
+                assertTrue(m.lockedWidthDp <= 960.01f)
+                assertTrue(m.lockedHeightDp <= 500.01f)
+                assertTrue(m.visibleRows >= 1)
+            }
+        }
     }
 }

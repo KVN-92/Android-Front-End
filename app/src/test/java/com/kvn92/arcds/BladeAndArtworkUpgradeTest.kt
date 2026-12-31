@@ -37,105 +37,86 @@ import org.junit.Test
 class BladeAndArtworkUpgradeTest {
 
     @Test
-    fun quickSettingsGridModel_hasSlidersFirstAndExact2x3EssentialTiles() {
+    fun quickSettingsGridModel_hasSlidersFirstAndSingleColumnContextRows() {
         val hubs = listOf(LauncherHub.LIBRARY, LauncherHub.ROMM, LauncherHub.SETTINGS)
         val dualModes = listOf(false, true)
 
         for (hub in hubs) {
             for (hasDual in dualModes) {
-                val rows = QuickSettingsGridModel.buildRows(activeHub = hub, hasDualScreen = hasDual)
-                val flat = rows.flatten()
-
-                assertEquals(5, rows.size)
-                assertEquals(listOf(QuickSettingControl.BRIGHTNESS_SLIDER), rows[0])
-                assertEquals(listOf(QuickSettingControl.VOLUME_SLIDER), rows[1])
-                assertEquals(listOf(QuickSettingControl.WIFI, QuickSettingControl.BLUETOOTH), rows[2])
-                assertEquals(listOf(QuickSettingControl.MUTE_AUDIO, QuickSettingControl.AUTO_BRIGHTNESS), rows[3])
-                assertEquals(listOf(QuickSettingControl.HAPTICS, QuickSettingControl.ANDROID_SETTINGS), rows[4])
-                assertEquals(8, flat.size)
+                val baseRows = QuickSettingsGridModel.buildRows(activeHub = hub, hasDualScreen = hasDual)
+                assertEquals(8, baseRows.size)
+                assertTrue(baseRows.all { it.size == 1 })
+                assertEquals(
+                    listOf(
+                        QuickSettingControl.BRIGHTNESS_SLIDER,
+                        QuickSettingControl.VOLUME_SLIDER,
+                        QuickSettingControl.WIFI,
+                        QuickSettingControl.BLUETOOTH,
+                        QuickSettingControl.MUTE_AUDIO,
+                        QuickSettingControl.AUTO_BRIGHTNESS,
+                        QuickSettingControl.HAPTICS,
+                        QuickSettingControl.ANDROID_SETTINGS
+                    ),
+                    baseRows.flatten()
+                )
             }
         }
+
+        val libNoDensity = QuickSettingsGridModel.buildRows(
+            activeHub = LauncherHub.LIBRARY,
+            hasDualScreen = true,
+            libraryContext = com.kvn92.arcds.viewmodel.QuickPanelLibraryContext(
+                isAvailable = true,
+                isInDetailView = false,
+                showDensityRow = false
+            )
+        )
+        assertEquals(10, libNoDensity.size)
+        assertTrue(QuickSettingControl.VIEW_MODE in libNoDensity.flatten())
+        assertTrue(QuickSettingControl.SORT_BY in libNoDensity.flatten())
+        assertFalse(QuickSettingControl.VIEW_DENSITY in libNoDensity.flatten())
+
+        val rommWithDensity = QuickSettingsGridModel.buildRows(
+            activeHub = LauncherHub.ROMM,
+            hasDualScreen = false,
+            libraryContext = com.kvn92.arcds.viewmodel.QuickPanelLibraryContext(
+                isAvailable = true,
+                isInDetailView = true,
+                showDensityRow = true
+            )
+        )
+        assertEquals(11, rommWithDensity.size)
+        assertTrue(QuickSettingControl.VIEW_DENSITY in rommWithDensity.flatten())
     }
 
     @Test
-    fun quickSettingsGridModel_moveFocusPreservesPreferredColumnAndClampsEdges() {
+    fun quickSettingsGridModel_moveFocusStepsVerticallyAndClampsEdges() {
         val rows = QuickSettingsGridModel.buildRows(
             activeHub = LauncherHub.LIBRARY,
-            hasDualScreen = true
+            hasDualScreen = true,
+            libraryContext = com.kvn92.arcds.viewmodel.QuickPanelLibraryContext(
+                isAvailable = true,
+                isInDetailView = true,
+                showDensityRow = true
+            )
         )
-        // Row 0: Brightness, Row 1: Volume, Row 2: [WIFI, BT], Row 3: [MUTE, AUTO], Row 4: [HAPTICS, SETTINGS]
-        val (rightTile, colAfterRight) = QuickSettingsGridModel.moveFocus(
-            rows = rows,
-            currentIndex = 2, // WIFI
-            direction = ControllerCommand.MOVE_RIGHT,
-            preferredColumn = 0
-        )
-        assertEquals(3, rightTile) // BLUETOOTH
-        assertEquals(1, colAfterRight)
+        val (clampedTop, _) = QuickSettingsGridModel.moveFocus(rows, 0, ControllerCommand.MOVE_UP, 0)
+        assertEquals(0, clampedTop)
 
-        // Clamp on right edge
-        val (clampedRight, colAfterClampRight) = QuickSettingsGridModel.moveFocus(
-            rows = rows,
-            currentIndex = rightTile,
-            direction = ControllerCommand.MOVE_RIGHT,
-            preferredColumn = colAfterRight
-        )
-        assertEquals(3, clampedRight)
-        assertEquals(1, colAfterClampRight)
+        val (downToVol, _) = QuickSettingsGridModel.moveFocus(rows, 0, ControllerCommand.MOVE_DOWN, 0)
+        assertEquals(1, downToVol)
 
-        // Up onto full-width Volume slider preserves preferredColumn = 1
-        val (volumeIdx, colOnVolume) = QuickSettingsGridModel.moveFocus(
-            rows = rows,
-            currentIndex = rightTile,
-            direction = ControllerCommand.MOVE_UP,
-            preferredColumn = colAfterRight
-        )
-        assertEquals(1, volumeIdx)
-        assertEquals(1, colOnVolume)
+        val (downToView, _) = QuickSettingsGridModel.moveFocus(rows, downToVol, ControllerCommand.MOVE_DOWN, 0)
+        assertEquals(2, downToView)
 
-        // Down back into 2-column grid lands on right column (BLUETOOTH)
-        val (backToBt, colBackToBt) = QuickSettingsGridModel.moveFocus(
-            rows = rows,
-            currentIndex = volumeIdx,
-            direction = ControllerCommand.MOVE_DOWN,
-            preferredColumn = colOnVolume
-        )
-        assertEquals(3, backToBt)
-        assertEquals(1, colBackToBt)
+        // Single-column left/right stays on the same row
+        val (stayRight, _) = QuickSettingsGridModel.moveFocus(rows, downToView, ControllerCommand.MOVE_RIGHT, 0)
+        assertEquals(2, stayRight)
+        val (stayLeft, _) = QuickSettingsGridModel.moveFocus(rows, downToView, ControllerCommand.MOVE_LEFT, 0)
+        assertEquals(2, stayLeft)
 
-        // Left switches to WIFI (col 0) and clamps on left edge
-        val (wifiIdx, colOnWifi) = QuickSettingsGridModel.moveFocus(
-            rows = rows,
-            currentIndex = backToBt,
-            direction = ControllerCommand.MOVE_LEFT,
-            preferredColumn = colBackToBt
-        )
-        assertEquals(2, wifiIdx)
-        assertEquals(0, colOnWifi)
-        val (clampedLeft, _) = QuickSettingsGridModel.moveFocus(
-            rows = rows,
-            currentIndex = wifiIdx,
-            direction = ControllerCommand.MOVE_LEFT,
-            preferredColumn = colOnWifi
-        )
-        assertEquals(2, clampedLeft)
-
-        // Down twice from BLUETOOTH lands on ANDROID_SETTINGS (last index = 7)
-        val (downToAuto, colAuto) = QuickSettingsGridModel.moveFocus(
-            rows = rows,
-            currentIndex = 3,
-            direction = ControllerCommand.MOVE_DOWN,
-            preferredColumn = 1
-        )
-        assertEquals(5, downToAuto)
-        val (downToSettings, keptCol) = QuickSettingsGridModel.moveFocus(
-            rows = rows,
-            currentIndex = downToAuto,
-            direction = ControllerCommand.MOVE_DOWN,
-            preferredColumn = colAuto
-        )
-        assertEquals(7, downToSettings)
-        assertEquals(1, keptCol)
+        val (clampedBottom, _) = QuickSettingsGridModel.moveFocus(rows, rows.lastIndex, ControllerCommand.MOVE_DOWN, 0)
+        assertEquals(rows.lastIndex, clampedBottom)
     }
 
     @Test

@@ -425,6 +425,16 @@ object RommJsonParser {
             ?: obj.str("path_hero")
         val heroArtUrl = resolveAssetUrl(baseUrl, rawFanart) ?: largeCoverUrl
 
+        val rawBox3d = obj.str("url_box3d")
+            ?: obj.str("path_box3d")
+            ?: ssMeta?.str("box_3d_url")
+        val box3dArtUrl = resolveAssetUrl(baseUrl, rawBox3d)
+
+        val rawSpine = obj.str("url_spine")
+            ?: obj.str("path_spine")
+            ?: ssMeta?.str("box_2d_side_url")
+        val spineArtUrl = resolveAssetUrl(baseUrl, rawSpine)
+
         val multi = obj.boolVal("multi") ?: false
         val gameItem = GameItem(
             id = "romm_$romId",
@@ -434,6 +444,8 @@ object RommJsonParser {
             boxArtUrl = boxCoverUrl,
             heroArtUrl = heroArtUrl,
             screenshotUrl = screenshotUrl,
+            box3dArtUrl = box3dArtUrl,
+            spineArtUrl = spineArtUrl,
             videoPreviewUrl = videoPreviewUrl,
             description = summary.ifBlank { "Hosted on RomM • $fileName" },
             releaseYear = releaseYear,

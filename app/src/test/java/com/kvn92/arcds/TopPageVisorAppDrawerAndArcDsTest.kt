@@ -409,6 +409,18 @@ class TopPageVisorAppDrawerAndArcDsTest {
         assertEquals(GameQuickDrawerRow.Favorite, quickDrawer.first())
 
         assertEquals(8, QuickSettingsGridModel.flattened(LauncherHub.LIBRARY, hasDualScreen = false).size)
+        val withLibContext = QuickSettingsGridModel.flattened(
+            activeHub = LauncherHub.LIBRARY,
+            hasDualScreen = false,
+            libraryContext = com.kvn92.arcds.viewmodel.QuickPanelLibraryContext(
+                isAvailable = true,
+                isInDetailView = true,
+                showDensityRow = true
+            )
+        )
+        assertEquals(11, withLibContext.size)
+        assertTrue(QuickSettingControl.VIEW_MODE in withLibContext)
+        assertTrue(QuickSettingControl.SORT_BY in withLibContext)
         assertTrue(QuickSettingControl.AUTO_BRIGHTNESS in QuickSettingsGridModel.flattened(LauncherHub.LIBRARY, false))
     }
 

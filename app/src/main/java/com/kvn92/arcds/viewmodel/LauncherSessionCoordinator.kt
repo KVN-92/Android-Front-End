@@ -52,12 +52,26 @@ interface HubInputHandler {
 }
 
 /**
- * Focusable controls inside the Floating Right-Side Quick Settings Drawer (START).
- * Streamlined to 8 ultra-minimal essentials: Brightness & Volume sliders + 2x3 tiles.
+ * Context describing whether Library/RomM view, density, and sort controls appear
+ * in the flush Right Quick Settings Drawer.
+ */
+data class QuickPanelLibraryContext(
+    val isAvailable: Boolean = false,
+    val isInDetailView: Boolean = false,
+    val showDensityRow: Boolean = false
+)
+
+/**
+ * Focusable controls inside the Flush Full-Height Right Quick Settings Drawer (START).
+ * Single-column vertical list: Brightness & Volume sliders, context-aware View / Density / Sort
+ * steppers (when on Library or RomM), and compact system toggle rows.
  */
 enum class QuickSettingControl {
     BRIGHTNESS_SLIDER,
     VOLUME_SLIDER,
+    VIEW_MODE,
+    VIEW_DENSITY,
+    SORT_BY,
     WIFI,
     BLUETOOTH,
     MUTE_AUDIO,
@@ -67,24 +81,36 @@ enum class QuickSettingControl {
 }
 
 /**
- * Pure-Kotlin layout and D-pad grid navigation rules shared between Right Quick Settings UI and coordinator.
+ * Pure-Kotlin layout and D-pad navigation rules shared between Right Quick Settings UI and coordinator.
  */
 object QuickSettingsGridModel {
     fun buildRows(
         activeHub: LauncherHub = LauncherHub.LIBRARY,
-        hasDualScreen: Boolean = false
-    ): List<List<QuickSettingControl>> = listOf(
-        listOf(QuickSettingControl.BRIGHTNESS_SLIDER),
-        listOf(QuickSettingControl.VOLUME_SLIDER),
-        listOf(QuickSettingControl.WIFI, QuickSettingControl.BLUETOOTH),
-        listOf(QuickSettingControl.MUTE_AUDIO, QuickSettingControl.AUTO_BRIGHTNESS),
-        listOf(QuickSettingControl.HAPTICS, QuickSettingControl.ANDROID_SETTINGS)
-    )
+        hasDualScreen: Boolean = false,
+        libraryContext: QuickPanelLibraryContext = QuickPanelLibraryContext()
+    ): List<List<QuickSettingControl>> = buildList {
+        add(listOf(QuickSettingControl.BRIGHTNESS_SLIDER))
+        add(listOf(QuickSettingControl.VOLUME_SLIDER))
+        if (libraryContext.isAvailable && (activeHub == LauncherHub.LIBRARY || activeHub == LauncherHub.ROMM)) {
+            add(listOf(QuickSettingControl.VIEW_MODE))
+            if (libraryContext.showDensityRow) {
+                add(listOf(QuickSettingControl.VIEW_DENSITY))
+            }
+            add(listOf(QuickSettingControl.SORT_BY))
+        }
+        add(listOf(QuickSettingControl.WIFI))
+        add(listOf(QuickSettingControl.BLUETOOTH))
+        add(listOf(QuickSettingControl.MUTE_AUDIO))
+        add(listOf(QuickSettingControl.AUTO_BRIGHTNESS))
+        add(listOf(QuickSettingControl.HAPTICS))
+        add(listOf(QuickSettingControl.ANDROID_SETTINGS))
+    }
 
     fun flattened(
         activeHub: LauncherHub = LauncherHub.LIBRARY,
-        hasDualScreen: Boolean = false
-    ): List<QuickSettingControl> = buildRows(activeHub, hasDualScreen).flatten()
+        hasDualScreen: Boolean = false,
+        libraryContext: QuickPanelLibraryContext = QuickPanelLibraryContext()
+    ): List<QuickSettingControl> = buildRows(activeHub, hasDualScreen, libraryContext).flatten()
 
     fun moveFocus(
         rows: List<List<QuickSettingControl>>,
@@ -292,8 +318,20 @@ class LauncherSessionCoordinator(
     private val _toggleAppsFilterRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
     val toggleAppsFilterRequests: SharedFlow<Unit> = _toggleAppsFilterRequests.asSharedFlow()
 
+    private val _quickPanelLibraryContext = MutableStateFlow(QuickPanelLibraryContext())
+    val quickPanelLibraryContext: StateFlow<QuickPanelLibraryContext> = _quickPanelLibraryContext.asStateFlow()
+
     private val _toggleHapticsRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
     val toggleHapticsRequests: SharedFlow<Unit> = _toggleHapticsRequests.asSharedFlow()
+
+    private val _cycleQuickViewRequests = MutableSharedFlow<Boolean>(extraBufferCapacity = 4)
+    val cycleQuickViewRequests: SharedFlow<Boolean> = _cycleQuickViewRequests.asSharedFlow()
+
+    private val _cycleQuickDensityRequests = MutableSharedFlow<Boolean>(extraBufferCapacity = 4)
+    val cycleQuickDensityRequests: SharedFlow<Boolean> = _cycleQuickDensityRequests.asSharedFlow()
+
+    private val _cycleQuickSortRequests = MutableSharedFlow<Boolean>(extraBufferCapacity = 4)
+    val cycleQuickSortRequests: SharedFlow<Boolean> = _cycleQuickSortRequests.asSharedFlow()
 
     private val _toggleMenuSoundsRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
     val toggleMenuSoundsRequests: SharedFlow<Unit> = _toggleMenuSoundsRequests.asSharedFlow()
@@ -756,8 +794,21 @@ class LauncherSessionCoordinator(
         _quickPanelFocusedIndex.value = index.coerceIn(0, quickPanelMaxIndex())
     }
 
+    fun updateQuickPanelLibraryContext(context: QuickPanelLibraryContext) {
+        if (_quickPanelLibraryContext.value == context) return
+        _quickPanelLibraryContext.value = context
+        val maxIdx = quickPanelMaxIndex()
+        if (_quickPanelFocusedIndex.value > maxIdx) {
+            _quickPanelFocusedIndex.value = maxIdx
+        }
+    }
+
     private fun quickPanelMaxIndex(): Int =
-        QuickSettingsGridModel.flattened(_activeHub.value, hasDualScreen).lastIndex.coerceAtLeast(0)
+        QuickSettingsGridModel.flattened(
+            activeHub = _activeHub.value,
+            hasDualScreen = hasDualScreen,
+            libraryContext = _quickPanelLibraryContext.value
+        ).lastIndex.coerceAtLeast(0)
 
     fun openSearchOverlay() {
         recordUserActivity()
@@ -1447,7 +1498,11 @@ class LauncherSessionCoordinator(
             else -> Unit
         }
 
-        val rows = QuickSettingsGridModel.buildRows(_activeHub.value, hasDualScreen)
+        val rows = QuickSettingsGridModel.buildRows(
+            activeHub = _activeHub.value,
+            hasDualScreen = hasDualScreen,
+            libraryContext = _quickPanelLibraryContext.value
+        )
         val flat = rows.flatten()
         val maxIdx = flat.lastIndex.coerceAtLeast(0)
         val index = _quickPanelFocusedIndex.value.coerceIn(0, maxIdx)
@@ -1475,6 +1530,18 @@ class LauncherSessionCoordinator(
                         systemBridge.adjustMediaVolumeStep(-1)
                         haptics.tick()
                     }
+                    QuickSettingControl.VIEW_MODE -> {
+                        _cycleQuickViewRequests.tryEmit(false)
+                        haptics.tick()
+                    }
+                    QuickSettingControl.VIEW_DENSITY -> {
+                        _cycleQuickDensityRequests.tryEmit(false)
+                        haptics.tick()
+                    }
+                    QuickSettingControl.SORT_BY -> {
+                        _cycleQuickSortRequests.tryEmit(false)
+                        haptics.tick()
+                    }
                     else -> {
                         val (next, nextCol) = QuickSettingsGridModel.moveFocus(
                             rows = rows,
@@ -1496,6 +1563,18 @@ class LauncherSessionCoordinator(
                     }
                     QuickSettingControl.VOLUME_SLIDER -> {
                         systemBridge.adjustMediaVolumeStep(1)
+                        haptics.tick()
+                    }
+                    QuickSettingControl.VIEW_MODE -> {
+                        _cycleQuickViewRequests.tryEmit(true)
+                        haptics.tick()
+                    }
+                    QuickSettingControl.VIEW_DENSITY -> {
+                        _cycleQuickDensityRequests.tryEmit(true)
+                        haptics.tick()
+                    }
+                    QuickSettingControl.SORT_BY -> {
+                        _cycleQuickSortRequests.tryEmit(true)
                         haptics.tick()
                     }
                     else -> {
@@ -1558,6 +1637,9 @@ class LauncherSessionCoordinator(
                 when (focusedControl) {
                     QuickSettingControl.BRIGHTNESS_SLIDER -> systemBridge.openWriteSettingsPermission()
                     QuickSettingControl.VOLUME_SLIDER -> systemBridge.toggleMediaMute()
+                    QuickSettingControl.VIEW_MODE -> _cycleQuickViewRequests.tryEmit(true)
+                    QuickSettingControl.VIEW_DENSITY -> _cycleQuickDensityRequests.tryEmit(true)
+                    QuickSettingControl.SORT_BY -> _cycleQuickSortRequests.tryEmit(true)
                     QuickSettingControl.WIFI -> systemBridge.openWifiPanel()
                     QuickSettingControl.BLUETOOTH -> {
                         if (!systemBridge.systemStatus.value.hasBluetoothPermission) {

@@ -25,7 +25,7 @@ class AppStorageLayoutTest {
             AppStorageLayout.allTopLevelSubdirs
         )
         assertEquals(
-            listOf("covers", "fanart", "marquees", "screenshots", "videos", "manuals", "custom"),
+            listOf("covers", "fanart", "marquees", "screenshots", "3dboxes", "spines", "videos", "manuals", "custom"),
             AppStorageLayout.esdePrecreatedSystemMediaDirs
         )
     }
@@ -38,6 +38,7 @@ class AppStorageLayoutTest {
         assertTrue(AppStorageLayout.esdeClearableImageDirs.contains("screenshots"))
         assertTrue(AppStorageLayout.esdeClearableImageDirs.contains("titlescreens"))
         assertTrue(AppStorageLayout.esdeClearableImageDirs.contains("3dboxes"))
+        assertTrue(AppStorageLayout.esdeClearableImageDirs.contains("spines"))
         assertTrue(AppStorageLayout.esdeClearableImageDirs.contains("backcovers"))
         assertTrue(AppStorageLayout.esdeClearableImageDirs.contains("miximages"))
         assertTrue(AppStorageLayout.esdeClearableImageDirs.contains("physicalmedia"))

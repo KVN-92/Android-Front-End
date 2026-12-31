@@ -44,11 +44,23 @@ class DualScreenRedesignTest {
             )
         )
 
-        // Streamlined QuickSettingsGridModel has exactly 2 sliders + 6 essential tiles (no SWAP_SCREENS)
+        // Flush single-column QuickSettingsGridModel has 8 base rows (+ View/Density/Sort on Library/RomM)
         for (hub in LauncherHub.entries) {
             assertEquals(8, QuickSettingsGridModel.buildRows(hub, false).flatten().size)
             assertEquals(8, QuickSettingsGridModel.buildRows(hub, true).flatten().size)
         }
+        assertEquals(
+            11,
+            QuickSettingsGridModel.buildRows(
+                activeHub = LauncherHub.LIBRARY,
+                hasDualScreen = true,
+                libraryContext = com.kvn92.arcds.viewmodel.QuickPanelLibraryContext(
+                    isAvailable = true,
+                    isInDetailView = true,
+                    showDensityRow = true
+                )
+            ).size
+        )
     }
 
     @Test

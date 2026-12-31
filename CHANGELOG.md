@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+## [v0.1.0-alpha.69] - 2026-12-31
+
+### Added
+- **Flush Full-Height Right Quick Settings Drawer with View, Density & Sort Controls:** Redesigned the right-side Quick Settings drawer to sit flush edge-to-edge against the top, right, and bottom of Screen 1 with a crisp `1dp` vertical accent divider (no floating box margins or outer card border). Condensed into a single-column vertical list with slim Brightness/Volume sliders, context-aware **Console/Game View**, **Density** (when in Grid/List), and **Sort By** steppers on Library & RomM, and compact system toggles (`Wi-Fi`, `Bluetooth`, `Mute`, `Auto Brightness`, `Haptics`, `Android Settings`). Added persisted **Console Sort Order** (`A–Z`, `Release Year`, `Brand` — Nintendo → Sony → Sega → Microsoft → Atari → SNK → NEC, and `Console Type` — Handheld → Hybrid → Home Console → Arcade → PC & Other) and multi-console **Sort by Console** (`All`, `Recent`, `Favourites`, Custom Collections, RomM All Cloud).
+  ![Flush full-height Quick Settings drawer with View, Density, and Sort controls over a full-bleed Single-Screen backdrop](docs/changelog/feature-quick-settings-sort-backdrop.webp)
+- **3D Box Art & Spine Scraping (`Room v12`), Auto-Sized Console-Native Grids & 1:1 Physical 3D Game Boxes:** Added non-destructive `MIGRATION_11_12` (`box3dArtUrl`, `spineArtUrl`), ES-DE `3dboxes/` and `spines/` detection, ScreenScraper `box-2D` / `box-3D` / `box-2D-side` splitting (with live credential-gated fetching and `MISSING_ONLY` backfill), optional RomM 3D box/spine extraction, and **Settings → Appearance → Box Art Style** (`3D Box Preferred` / `2D Flat`). Added a 55-system North American retail millimeter catalog (`ConsolePhysicalCatalog`) powering:
+  - **Auto-Sizing Console-Native Grids:** Single-console grids automatically reshape to each system's exact physical box ratio (wide `1.40:1` N64/SNES, tall `0.71:1` Xbox/PS2/GC/Wii DVD, slim `0.62:1` Switch, square `1:1` GB/GBC/GBA, jewel PS1/Dreamcast, longbox Saturn/Sega CD) with Smart Fit (`Crop` within `±15%`, else `Fit`) and **frameless floating transparent 3D boxes** with soft elliptical contact shadows and radial focus underglow.
+  - **3D 1:1 Physical Game Boxes in Cover Flow Carousel:** Renders real relative proportions (`0.68×..1.08×` vs `190mm` DVD height), crisp authentic corners (`3–5dp`), flat `2D` front covers (zero double-3D), extruded left spines (scraped `box-2D-side` or material-styled procedural spines with vertical title & console monogram), realistic right opening edges (DVD clasp groove / ribbed jewel edge / cardboard tuck flap), vertical top/bottom edges, and baseline-aligned glossy floor reflections.
+  ![3D physical-dimension retail game boxes with extruded spines and frameless floating 3D box Grid](docs/changelog/feature-3d-physical-boxes-auto-grid.webp)
+
+### Fixed
+- **Dual-Screen Calm Primary vs. Single-Screen Edge-to-Edge Background Art:** Removed cutout-clipped inner backdrops from Library and RomM stages so Dual-Screen Screen 1 stays calm with zero game/console background artwork (Screen 2 displays full art & video), while Single-Screen Game Library renders focused game art (`heroArt → screenshot → boxArt`) truly full-bleed edge-to-edge under a smooth dark readability vignette at `38%` visibility.
+
 ## [v0.1.0-alpha.68] - 2026-12-30
 
 ### Added

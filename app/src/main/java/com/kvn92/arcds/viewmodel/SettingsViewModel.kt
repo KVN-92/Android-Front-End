@@ -1054,6 +1054,7 @@ class SettingsViewModel(
         when (row) {
             SettingsRow.THEME_PACK -> cycleThemePack(forward)
             SettingsRow.ANIMATED_BACKGROUND -> cycleAnimatedBackground(forward)
+            SettingsRow.BOX_ART_STYLE -> togglePrefer3dBoxArt()
             SettingsRow.SCREEN_MODE -> cycleHardwareScreenMode(forward)
             SettingsRow.IMMERSIVE_MODE -> toggleImmersiveMode()
             SettingsRow.REFRESH_RATE_LOCK -> cycleRefreshRateLockMode(forward)
@@ -2107,6 +2108,7 @@ class SettingsViewModel(
             SettingsRow.THEME_PACK -> cycleThemePack(forward = true)
             SettingsRow.ANIMATED_BACKGROUND -> cycleAnimatedBackground(forward = true)
             SettingsRow.REDUCE_MOTION -> toggleReduceMotion()
+            SettingsRow.BOX_ART_STYLE -> togglePrefer3dBoxArt()
 
             // 2. Display
             SettingsRow.SCREEN_MODE -> cycleHardwareScreenMode(forward = true)
@@ -2746,6 +2748,25 @@ class SettingsViewModel(
         coordinator.postMessage("Game Library Density: ${next.label}.")
     }
 
+    fun cycleConsoleSortOrder(forward: Boolean = true) {
+        val options = com.kvn92.arcds.data.model.ConsoleSortOrder.userEntries
+        val current = _uiState.value.preferences.consoleSortOrder
+        val idx = options.indexOf(current).coerceAtLeast(0)
+        val next = if (forward) options[(idx + 1) % options.size] else options[(idx - 1 + options.size) % options.size]
+        viewModelScope.launch { preferencesDataSource.setConsoleSortOrder(next) }
+        haptics.tick()
+        coordinator.postMessage("Console Sort: ${next.label}.")
+    }
+
+    fun togglePrefer3dBoxArt() {
+        val next = !_uiState.value.preferences.prefer3dBoxArt
+        viewModelScope.launch { preferencesDataSource.setPrefer3dBoxArt(next) }
+        haptics.tick()
+        coordinator.postMessage(
+            if (next) "Box Art Style: 3D Box Preferred." else "Box Art Style: 2D Flat."
+        )
+    }
+
     fun cycleFloatingPromptMode(forward: Boolean = true) {
         val modes = FloatingPromptMode.entries
         val idx = modes.indexOf(_uiState.value.preferences.floatingPromptMode).coerceAtLeast(0)
@@ -3162,7 +3183,9 @@ class SettingsViewModel(
                         players = merged.players,
                         rating = merged.rating,
                         videoPreviewUrl = merged.videoPreviewUrl,
-                        metacriticScore = merged.metacriticScore
+                        metacriticScore = merged.metacriticScore,
+                        box3dArtUrl = merged.box3dArtUrl,
+                        spineArtUrl = merged.spineArtUrl
                     )
                 }
             )

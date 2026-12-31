@@ -23,6 +23,7 @@ import com.kvn92.arcds.data.model.ButtonGlyphStyle
 import com.kvn92.arcds.data.model.CarouselCustomizationConfig
 import com.kvn92.arcds.data.model.CompanionGameDimMode
 import com.kvn92.arcds.data.model.ConsoleLogoVariant
+import com.kvn92.arcds.data.model.ConsoleSortOrder
 import com.kvn92.arcds.data.model.ConsoleThemePack
 import com.kvn92.arcds.data.model.ControllerLayoutPreset
 import com.kvn92.arcds.data.model.FloatingPromptMode
@@ -105,6 +106,8 @@ data class LauncherPreferences(
     val consoleViewMode: LibraryViewMode = LibraryViewMode.CAROUSEL,
     val consoleGridDensity: LibraryDisplayDensity = LibraryDisplayDensity.MEDIUM,
     val consoleListDensity: LibraryDisplayDensity = LibraryDisplayDensity.MEDIUM,
+    val consoleSortOrder: ConsoleSortOrder = ConsoleSortOrder.ALPHABETICAL,
+    val prefer3dBoxArt: Boolean = true,
     val gamesViewMode: LibraryViewMode = LibraryViewMode.LIST,
     val gamesGridDensity: LibraryDisplayDensity = LibraryDisplayDensity.MEDIUM,
     val gamesListDensity: LibraryDisplayDensity = LibraryDisplayDensity.MEDIUM,
@@ -359,6 +362,8 @@ class LauncherPreferencesDataSource(context: Context) {
         val CONSOLE_VIEW_MODE = stringPreferencesKey("console_view_mode")
         val CONSOLE_GRID_DENSITY = stringPreferencesKey("console_grid_density")
         val CONSOLE_LIST_DENSITY = stringPreferencesKey("console_list_density")
+        val CONSOLE_SORT_ORDER = stringPreferencesKey("console_sort_order")
+        val PREFER_3D_BOX_ART = booleanPreferencesKey("prefer_3d_box_art")
         val GAMES_VIEW_MODE = stringPreferencesKey("games_view_mode")
         val GAMES_GRID_DENSITY = stringPreferencesKey("games_grid_density")
         val GAMES_LIST_DENSITY = stringPreferencesKey("games_list_density")
@@ -594,6 +599,8 @@ class LauncherPreferencesDataSource(context: Context) {
                 consoleViewMode = LibraryViewMode.fromStored(prefs[Keys.CONSOLE_VIEW_MODE], LibraryViewMode.CAROUSEL),
                 consoleGridDensity = LibraryDisplayDensity.fromStoredForGrid(prefs[Keys.CONSOLE_GRID_DENSITY]),
                 consoleListDensity = LibraryDisplayDensity.fromStoredForList(prefs[Keys.CONSOLE_LIST_DENSITY]),
+                consoleSortOrder = ConsoleSortOrder.fromStored(prefs[Keys.CONSOLE_SORT_ORDER]),
+                prefer3dBoxArt = prefs[Keys.PREFER_3D_BOX_ART] ?: true,
                 gamesViewMode = LibraryViewMode.fromStored(prefs[Keys.GAMES_VIEW_MODE], LibraryViewMode.LIST),
                 gamesGridDensity = LibraryDisplayDensity.fromStoredForGrid(prefs[Keys.GAMES_GRID_DENSITY]),
                 gamesListDensity = LibraryDisplayDensity.fromStoredForList(prefs[Keys.GAMES_LIST_DENSITY]),
@@ -707,6 +714,14 @@ class LauncherPreferencesDataSource(context: Context) {
 
     suspend fun setConsoleListDensity(density: LibraryDisplayDensity) {
         dataStore.edit { it[Keys.CONSOLE_LIST_DENSITY] = density.coerceForList().name }
+    }
+
+    suspend fun setConsoleSortOrder(order: ConsoleSortOrder) {
+        dataStore.edit { it[Keys.CONSOLE_SORT_ORDER] = order.name }
+    }
+
+    suspend fun setPrefer3dBoxArt(prefer3d: Boolean) {
+        dataStore.edit { it[Keys.PREFER_3D_BOX_ART] = prefer3d }
     }
 
     suspend fun setGamesViewMode(mode: LibraryViewMode) {

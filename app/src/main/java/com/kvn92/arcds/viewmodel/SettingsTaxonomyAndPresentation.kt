@@ -29,6 +29,7 @@ enum class SettingsRow(val title: String) {
     THEME_PACK("Console Theme Pack"),
     ANIMATED_BACKGROUND("Animated Background"),
     REDUCE_MOTION("Reduce Motion"),
+    BOX_ART_STYLE("Box Art Style"),
 
     // 2. Display (6–9 rows)
     SCREEN_MODE("Display Mode"),
@@ -130,7 +131,8 @@ enum class SettingsCategory(
                 rows = listOf(
                     SettingsRow.THEME_PACK,
                     SettingsRow.ANIMATED_BACKGROUND,
-                    SettingsRow.REDUCE_MOTION
+                    SettingsRow.REDUCE_MOTION,
+                    SettingsRow.BOX_ART_STYLE
                 )
             )
         )
@@ -549,6 +551,16 @@ object SettingsPresentationBuilder {
                 bottomDescription = "Simplify page transitions, stop ambient pulsing halos, and skip launch ignition animations.",
                 iconKey = SettingsRowIconKey.MOTION,
                 control = SettingsControlKind.Toggle(prefs.reduceMotion)
+            )
+            SettingsRow.BOX_ART_STYLE -> SettingsRowPresentation(
+                row = row,
+                title = row.title,
+                subtitle = "Grid, List & Details cover art style",
+                bottomDescription = "Prefer transparent 3D boxes in Grid, List, Cylinder List, and Details when available (falling back to flat 2D). The 3D Games Carousel always wraps flat 2D covers and real spines so boxes are never double-3D.",
+                iconKey = SettingsRowIconKey.VIEW_CAROUSEL,
+                control = SettingsControlKind.Stepper(
+                    if (prefs.prefer3dBoxArt) "3D Box Preferred" else "2D Flat"
+                )
             )
 
             // 2. DISPLAY

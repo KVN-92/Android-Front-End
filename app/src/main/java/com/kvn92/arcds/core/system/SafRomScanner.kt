@@ -582,9 +582,23 @@ class SafRomScanner(
                     esdeSystem = esdeSystem,
                     mediaTypes = listOf(
                         AppStorageLayout.ESDE_MEDIA_COVERS,
-                        AppStorageLayout.ESDE_MEDIA_3DBOXES,
-                        AppStorageLayout.ESDE_MEDIA_MIXIMAGES
+                        AppStorageLayout.ESDE_MEDIA_MIXIMAGES,
+                        AppStorageLayout.ESDE_MEDIA_3DBOXES
                     ),
+                    romStem = romStem,
+                    extraMediaRoots = siblingMediaRoots
+                )
+            val resolvedBox3dArt = previous?.box3dArtUrl
+                ?: artworkDiskCache.findExistingEsdeArtwork(
+                    esdeSystem = esdeSystem,
+                    mediaTypes = listOf(AppStorageLayout.ESDE_MEDIA_3DBOXES),
+                    romStem = romStem,
+                    extraMediaRoots = siblingMediaRoots
+                )
+            val resolvedSpineArt = previous?.spineArtUrl
+                ?: artworkDiskCache.findExistingEsdeArtwork(
+                    esdeSystem = esdeSystem,
+                    mediaTypes = listOf(AppStorageLayout.ESDE_MEDIA_SPINES),
                     romStem = romStem,
                     extraMediaRoots = siblingMediaRoots
                 )
@@ -647,6 +661,8 @@ class SafRomScanner(
                 notes = previous?.notes.orEmpty(),
                 clearLogoUrl = resolvedClearLogo,
                 screenshotUrl = resolvedScreenshot,
+                box3dArtUrl = resolvedBox3dArt,
+                spineArtUrl = resolvedSpineArt,
                 videoUriOverride = resolvedVideoOverride,
                 videoPreviewUrl = previous?.videoPreviewUrl,
                 storageSource = storageSource,

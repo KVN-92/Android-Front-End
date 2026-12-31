@@ -242,6 +242,11 @@ object RommDeckHelper {
                     .thenBy { AlphabetIndex.sortTitleKey(it.displayTitle) }
                     .thenBy { it.displayTitle.lowercase() }
             )
+            LibrarySortOption.CONSOLE -> byInstall.sortedWith(
+                compareBy<GameItem> { it.consoleId.lowercase().removePrefix("romm_") }
+                    .thenBy { AlphabetIndex.sortTitleKey(it.displayTitle) }
+                    .thenBy { it.displayTitle.lowercase() }
+            )
             else -> byInstall.sortedWith(
                 compareBy<GameItem> { AlphabetIndex.sortTitleKey(it.displayTitle) }
                     .thenBy { it.displayTitle.lowercase() }
@@ -298,10 +303,16 @@ data class RommUiState(
     val consoleScreenConfig: com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig =
         com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig.DefaultConsoleSingleScreen,
     val gamesScreenConfig: com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig =
-        com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig.DefaultGamesSingleScreen
+        com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig.DefaultGamesSingleScreen,
+    val consoleSortOrder: com.kvn92.arcds.data.model.ConsoleSortOrder =
+        com.kvn92.arcds.data.model.ConsoleSortOrder.ALPHABETICAL,
+    val prefer3dBoxArt: Boolean = true
 ) {
     val isInDetailView: Boolean
         get() = isViewingAllFolder || selectedConsole != null
+
+    val isMultiConsoleFolder: Boolean
+        get() = selectedConsole == null && isViewingAllFolder
 }
 
 class RommViewModel(
@@ -486,7 +497,8 @@ class RommViewModel(
                     isSingleScreen = isSingleMode,
                     viewMode = prefs.consoleViewMode,
                     gridDensity = prefs.consoleGridDensity,
-                    listDensity = prefs.consoleListDensity
+                    listDensity = prefs.consoleListDensity,
+                    consoleSortOrder = prefs.consoleSortOrder
                 ),
                 activeGamesConfig = com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig.forUserSelection(
                     scope = com.kvn92.arcds.data.model.LibraryScreenScope.GAMES_SCREEN,
@@ -494,7 +506,9 @@ class RommViewModel(
                     viewMode = prefs.gamesViewMode,
                     gridDensity = prefs.gamesGridDensity,
                     listDensity = prefs.gamesListDensity
-                )
+                ),
+                consoleSortOrder = prefs.consoleSortOrder,
+                prefer3dBoxArt = prefs.prefer3dBoxArt
             )
         }
 
@@ -568,7 +582,9 @@ class RommViewModel(
                 activeDownloadItem = activeDownloadItem,
                 previewCoverUrlsByDeckId = previewCoverUrls,
                 consoleScreenConfig = ext.activeConsoleConfig,
-                gamesScreenConfig = ext.activeGamesConfig
+                gamesScreenConfig = ext.activeGamesConfig,
+                consoleSortOrder = ext.consoleSortOrder,
+                prefer3dBoxArt = ext.prefer3dBoxArt
             )
         }.flowOn(Dispatchers.Default)
 
@@ -735,7 +751,9 @@ class RommViewModel(
                     alphabetBar = updatedAlphabetBar,
                     previewCoverUrlsByDeckId = catalog.previewCoverUrlsByDeckId,
                     consoleScreenConfig = catalog.consoleScreenConfig,
-                    gamesScreenConfig = catalog.gamesScreenConfig
+                    gamesScreenConfig = catalog.gamesScreenConfig,
+                    consoleSortOrder = catalog.consoleSortOrder,
+                    prefer3dBoxArt = catalog.prefer3dBoxArt
                 )
                 val trimmedServer = catalog.serverUrl.trim()
                 if (trimmedServer.isNotEmpty() && !trimmedServer.equals(lastAutoFetchedServerUrl, ignoreCase = true)) {
@@ -1167,11 +1185,16 @@ class RommViewModel(
         val consoleIdx = currentState.deckItems.indexOfFirst { it.id == "console:$consoleId" }
         val targetConsole = currentState.consoles.firstOrNull { it.id == consoleId }
         rommClient.setPriorityConsoleId(consoleId)
+        val effectiveSort = if (_queryControls.value.sortOption == LibrarySortOption.CONSOLE) {
+            LibrarySortOption.TITLE_ASC
+        } else {
+            _queryControls.value.sortOption
+        }
         val cached = RommDeckHelper.filterAndSortDetailGames(
             cloudGames = latestAllCloud,
             selectedConsoleId = consoleId,
             installFilter = _queryControls.value.installFilter,
-            sortOption = _queryControls.value.sortOption,
+            sortOption = effectiveSort,
             installedIds = latestInstalledIds
         )
         prioritizeVisibleCovers(
@@ -1184,6 +1207,7 @@ class RommViewModel(
                 selectedConsole = targetConsole ?: current.selectedConsole,
                 selectedConsoleId = consoleId,
                 isViewingAllFolder = false,
+                sortOption = effectiveSort,
                 cloudGames = cached,
                 focusedIndex = 0,
                 isLoadingConsole = cached.isEmpty(),
@@ -1195,6 +1219,7 @@ class RommViewModel(
             current.copy(
                 selectedConsoleId = consoleId,
                 isViewingAllFolder = false,
+                sortOption = effectiveSort,
                 isBatchMode = false,
                 selectedGameIds = emptySet(),
                 pendingFocusGameId = null,
@@ -1605,6 +1630,11 @@ class RommViewModel(
             it.copy(
                 selectedConsoleId = consoleId,
                 isViewingAllFolder = consoleId == null,
+                sortOption = if (consoleId != null && it.sortOption == LibrarySortOption.CONSOLE) {
+                    LibrarySortOption.TITLE_ASC
+                } else {
+                    it.sortOption
+                },
                 pendingFocusGameId = null,
                 detailTargetIndex = 0,
                 resetFocusToken = it.resetFocusToken + 1L
@@ -1612,11 +1642,13 @@ class RommViewModel(
         }
     }
 
-    fun cycleSort() {
-        val next = if (_uiState.value.sortOption == LibrarySortOption.TITLE_ASC) {
-            LibrarySortOption.RELEASE_YEAR
+    fun cycleSort(forward: Boolean = true) {
+        val values = LibrarySortOption.rommOptionsFor(_uiState.value.selectedConsoleId == null)
+        val currentIdx = values.indexOf(_uiState.value.sortOption).coerceAtLeast(0)
+        val next = if (forward) {
+            values[(currentIdx + 1) % values.size]
         } else {
-            LibrarySortOption.TITLE_ASC
+            values[(currentIdx - 1 + values.size) % values.size]
         }
         setSortOption(next)
     }
@@ -2005,7 +2037,7 @@ class RommViewModel(
                         isFavorite = game.isFavorite,
                         canLaunch = true,
                         launchTargetId = "game:${game.id}",
-                        artUrl = game.boxArtUrl ?: game.heroArtUrl,
+                        artUrl = game.preferredBoxArt(state.prefer3dBoxArt) ?: game.heroArtUrl,
                         isCloudOnlyRom = true,
                         gameId = game.id,
                         consoleId = game.consoleId,
@@ -2104,7 +2136,9 @@ class RommViewModel(
         val queueItems: List<DownloadQueueItem>,
         val serverPlatforms: List<RommPlatformRecord>,
         val activeConsoleConfig: com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig,
-        val activeGamesConfig: com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig
+        val activeGamesConfig: com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig,
+        val consoleSortOrder: com.kvn92.arcds.data.model.ConsoleSortOrder,
+        val prefer3dBoxArt: Boolean
     )
 
     private data class RommBaseCatalog(
@@ -2126,7 +2160,9 @@ class RommViewModel(
         val activeDownloadItem: DownloadQueueItem?,
         val previewCoverUrlsByDeckId: Map<String, List<String>>,
         val consoleScreenConfig: com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig,
-        val gamesScreenConfig: com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig
+        val gamesScreenConfig: com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig,
+        val consoleSortOrder: com.kvn92.arcds.data.model.ConsoleSortOrder,
+        val prefer3dBoxArt: Boolean
     )
 
     private data class ComputedRommState(

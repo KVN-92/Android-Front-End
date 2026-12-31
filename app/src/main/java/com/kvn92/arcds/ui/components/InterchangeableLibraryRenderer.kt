@@ -202,17 +202,6 @@ fun InterchangeableConsoleStage(
     ) {
         val isPortrait = maxHeight > maxWidth && maxWidth < 560.dp
 
-        // Optional Dynamic Color-Wash Backdrop for non-carousel layouts (Carousel stage has its own backdrop)
-        if (cleanConfig.viewEngine != LibraryViewEngine.CAROUSEL_3D && cleanConfig.showDynamicBackdrop) {
-            DynamicStageBackdrop(
-                artUrl = (activeItem as? LibraryDeckItem.ConsoleDeck)?.console?.photoUrl,
-                accent = resolvedAccent,
-                config = cleanConfig,
-                reduceMotion = reduceMotion,
-                modifier = Modifier.fillMaxSize()
-            )
-        }
-
         if (cleanConfig.viewEngine == LibraryViewEngine.CAROUSEL_3D) {
             ReelConsoleCarousel(
                 items = items,
@@ -603,7 +592,9 @@ data class GamesStageContext(
     val rommQueueByGameId: Map<String, DownloadQueueItem> = emptyMap(),
     val alphabetBar: AlphabetBarState = AlphabetBarState(),
     val onSelectAlphabetBucket: (Char) -> Unit = {},
-    val descriptionScrollEvents: SharedFlow<Int>? = null
+    val descriptionScrollEvents: SharedFlow<Int>? = null,
+    val singleConsoleId: String? = null,
+    val prefer3dBoxArt: Boolean = true
 )
 
 /**
@@ -664,17 +655,6 @@ fun InterchangeableGamesStage(
         val isPortrait = maxHeight > maxWidth && maxWidth < 560.dp
         val outerPad = if (cleanConfig.metadataPlacement == MetadataPlacement.OFF) 4.dp else 8.dp
 
-        // Dynamic focused-game art backdrop
-        if (cleanConfig.showDynamicBackdrop) {
-            DynamicStageBackdrop(
-                artUrl = focusedGame.heroArtUrl ?: focusedGame.screenshotUrl ?: focusedGame.boxArtUrl,
-                accent = resolvedAccent,
-                config = cleanConfig,
-                reduceMotion = reduceMotion,
-                modifier = Modifier.fillMaxSize()
-            )
-        }
-
         val browserStage: @Composable (Modifier) -> Unit = { stageMod ->
             Column(
                 modifier = stageMod,
@@ -719,13 +699,19 @@ fun InterchangeableGamesStage(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     val density = LocalDensity.current
-                                    val metrics = remember(maxWidth.value, maxHeight.value, cleanConfig.gridDensity, isSingleScreenMode) {
+                                    val gridBoxAspect = remember(stageContext.singleConsoleId) {
+                                        stageContext.singleConsoleId?.let {
+                                            com.kvn92.arcds.data.model.ConsolePhysicalCatalog.boxSpecFor(it).aspectRatio
+                                        } ?: 0.80f
+                                    }
+                                    val metrics = remember(maxWidth.value, maxHeight.value, cleanConfig.gridDensity, isSingleScreenMode, gridBoxAspect) {
                                         InterchangeableLibraryLayoutMath.computeExactGridMetrics(
                                             viewportWidthDp = maxWidth.value,
                                             viewportHeightDp = maxHeight.value,
                                             density = cleanConfig.gridDensity,
                                             isSingleScreen = isSingleScreenMode,
-                                            isGames = true
+                                            isGames = true,
+                                            boxAspectOverride = gridBoxAspect
                                         )
                                     }
                                     LaunchedEffect(metrics.columns) {
@@ -826,6 +812,7 @@ fun InterchangeableGamesStage(
                                         onGameFocus = onGameFocus,
                                         onGameClick = onGameClick,
                                         onGameLongPress = onGameLongPress,
+                                        prefer3dBoxArt = stageContext.prefer3dBoxArt,
                                         modifier = Modifier.fillMaxSize()
                                     )
                                 } else {
@@ -1034,6 +1021,7 @@ fun InterchangeableGamesStage(
                             raProgressLabel = raProgressByGameId[focusedGame.id],
                             reduceMotion = reduceMotion,
                             descriptionScrollEvents = stageContext.descriptionScrollEvents,
+                            prefer3dBoxArt = stageContext.prefer3dBoxArt,
                             modifier = Modifier.fillMaxWidth().weight(0.38f)
                         )
                         browserStage(Modifier.fillMaxWidth().weight(0.62f))
@@ -1050,6 +1038,7 @@ fun InterchangeableGamesStage(
                             raProgressLabel = raProgressByGameId[focusedGame.id],
                             reduceMotion = reduceMotion,
                             descriptionScrollEvents = stageContext.descriptionScrollEvents,
+                            prefer3dBoxArt = stageContext.prefer3dBoxArt,
                             modifier = paneMod.fillMaxHeight()
                         )
                     }
@@ -1086,10 +1075,14 @@ private fun resolveStageAccent(
     AccentColorSource.MONOCHROME_WHITE -> Color(0xFFE6ECF7)
 }
 
-private fun resolveGameTileArtUrl(game: GameItem, source: TileArtSource): String? = when (source) {
-    TileArtSource.PRIMARY_ART -> game.boxArtUrl ?: game.heroArtUrl ?: game.screenshotUrl
-    TileArtSource.SECONDARY_ART -> game.screenshotUrl ?: game.heroArtUrl ?: game.boxArtUrl
-    TileArtSource.HERO_BANNER -> game.heroArtUrl ?: game.screenshotUrl ?: game.boxArtUrl
+private fun resolveGameTileArtUrl(
+    game: GameItem,
+    source: TileArtSource,
+    prefer3dBoxArt: Boolean = true
+): String? = when (source) {
+    TileArtSource.PRIMARY_ART -> game.preferredBoxArt(prefer3dBoxArt) ?: game.heroArtUrl ?: game.screenshotUrl
+    TileArtSource.SECONDARY_ART -> game.screenshotUrl ?: game.heroArtUrl ?: game.preferredBoxArt(prefer3dBoxArt)
+    TileArtSource.HERO_BANNER -> game.heroArtUrl ?: game.screenshotUrl ?: game.preferredBoxArt(prefer3dBoxArt)
 }
 
 @Composable
@@ -1107,78 +1100,6 @@ private fun rememberFocusSweepPhase(enabled: Boolean, speed: Float): () -> Float
         label = "focus_border_sweep_rad"
     )
     return { phase }
-}
-
-@Composable
-private fun DynamicStageBackdrop(
-    artUrl: String?,
-    accent: Color,
-    config: LibraryScreenCustomizationConfig,
-    reduceMotion: Boolean,
-    modifier: Modifier = Modifier
-) {
-    val kenBurnsScale = if (!reduceMotion && config.backdropMotionMode == BackdropMotionMode.KEN_BURNS) {
-        val t = rememberInfiniteTransition(label = "backdrop_ken_burns")
-        t.animateFloat(
-            initialValue = 1.02f,
-            targetValue = 1.12f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 12000, easing = LinearEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "ken_burns_scale"
-        ).value
-    } else {
-        1.04f
-    }
-
-    val dimAlpha = (config.backdropDimPercent / 100f).coerceIn(0f, 0.94f)
-    val blurDp = config.backdropBlurDp.coerceIn(0f, 24f)
-
-    Box(modifier = modifier.clip(RoundedCornerShape(0.dp))) {
-        if (!artUrl.isNullOrBlank()) {
-            val blurMod = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurDp > 0f) {
-                Modifier.blur(blurDp.dp)
-            } else {
-                Modifier
-            }
-            AnimatedContent(
-                targetState = artUrl,
-                transitionSpec = { fadeIn(tween(340)) togetherWith fadeOut(tween(340)) },
-                label = "backdrop_art_crossfade",
-                modifier = Modifier.fillMaxSize()
-            ) { url ->
-                AsyncImage(
-                    model = ImageRequest.Builder(LocalContext.current)
-                        .data(url)
-                        .crossfade(true)
-                        .build(),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .then(blurMod)
-                        .graphicsLayer {
-                            scaleX = kenBurnsScale
-                            scaleY = kenBurnsScale
-                        }
-                )
-            }
-        }
-
-        // Platform Color-Wash + Dimming scrim
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.radialGradient(
-                        0.0f to accent.copy(alpha = 0.24f),
-                        0.65f to Color(0xFF070B12).copy(alpha = (dimAlpha * 0.85f).coerceIn(0.18f, 0.92f)),
-                        1.0f to Color(0xFF05080F).copy(alpha = dimAlpha.coerceIn(0.25f, 0.96f))
-                    )
-                )
-        )
-    }
 }
 
 @Composable
@@ -1894,8 +1815,15 @@ private fun GameCoverTileCard(
     val aspect = remember(config.boxArtAspect, game.consoleId) {
         InterchangeableLibraryLayoutMath.resolveBoxArtAspectRatio(config.boxArtAspect, game.consoleId)
     }
-    val artUrl = remember(game, config.tileArtSource) { resolveGameTileArtUrl(game, config.tileArtSource) }
-    val cornerDp = if (exactMetrics != null) 8f else config.cornerRadiusDp
+    val boxSpec = remember(game.consoleId) { com.kvn92.arcds.data.model.ConsolePhysicalCatalog.boxSpecFor(game.consoleId) }
+    val isFrameless3dBox = stageContext.prefer3dBoxArt &&
+        !game.box3dArtUrl.isNullOrBlank() &&
+        config.tileArtSource == TileArtSource.PRIMARY_ART
+    val artUrl = remember(game, config.tileArtSource, stageContext.prefer3dBoxArt) {
+        if (isFrameless3dBox) game.box3dArtUrl else resolveGameTileArtUrl(game, config.tileArtSource, stageContext.prefer3dBoxArt)
+    }
+    var loadedImageAspect by remember(artUrl) { mutableStateOf<Float?>(null) }
+    val cornerDp = if (exactMetrics != null) boxSpec.cornerRadiusDp else config.cornerRadiusDp
     val shape = RoundedCornerShape(cornerDp.dp)
     val shadowBaseDp = (config.cardDropShadowPercent / 100f * 14f).coerceIn(0f, 22f)
     val unfocusedFilter = remember(config.unfocusedMonochromeFade, isFocused) {
@@ -1959,7 +1887,39 @@ private fun GameCoverTileCard(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = if (exactMetrics != null) Arrangement.Top else Arrangement.spacedBy(5.dp)
     ) {
-        val artBoxModifier = if (exactMetrics != null) {
+        val artBoxModifier = if (isFrameless3dBox) {
+            Modifier
+                .fillMaxWidth()
+                .then(if (exactMetrics != null) Modifier.height(exactMetrics.artHeightDp.dp) else Modifier.aspectRatio(aspect))
+                .drawBehind {
+                    if (isPopped) {
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                0f to tileAccent.copy(alpha = 0.44f),
+                                1f to Color.Transparent
+                            ),
+                            center = androidx.compose.ui.geometry.Offset(size.width * 0.5f, size.height * 0.58f),
+                            radius = maxOf(size.width, size.height) * 0.72f
+                        )
+                    }
+                    // Soft grounded elliptical shelf contact shadow underneath transparent 3D box
+                    val shadowW = size.width * 0.76f
+                    val shadowH = (size.height * 0.12f).coerceAtLeast(8f)
+                    val shadowLeft = (size.width - shadowW) * 0.5f
+                    val shadowTop = size.height - shadowH * 0.85f
+                    drawOval(
+                        brush = Brush.radialGradient(
+                            0f to Color.Black.copy(alpha = if (isPopped) 0.58f else 0.44f),
+                            0.72f to Color.Black.copy(alpha = 0.18f),
+                            1f to Color.Transparent,
+                            center = androidx.compose.ui.geometry.Offset(size.width * 0.5f, shadowTop + shadowH * 0.5f),
+                            radius = shadowW * 0.55f
+                        ),
+                        topLeft = androidx.compose.ui.geometry.Offset(shadowLeft, shadowTop),
+                        size = androidx.compose.ui.geometry.Size(shadowW, shadowH)
+                    )
+                }
+        } else if (exactMetrics != null) {
             val borderColor = when {
                 isPopped -> tileAccent
                 isBatchSelected -> LauncherColors.StatusGreen
@@ -2028,6 +1988,21 @@ private fun GameCoverTileCard(
                 )
         }
 
+        val resolvedScale = when {
+            isFrameless3dBox -> ContentScale.Fit
+            exactMetrics != null && stageContext.singleConsoleId == null -> ContentScale.Fit
+            exactMetrics != null -> {
+                if (com.kvn92.arcds.data.model.ConsolePhysicalCatalog.shouldUseCropSmartFit(
+                        imageAspectRatio = loadedImageAspect,
+                        boxAspectRatio = boxSpec.aspectRatio,
+                        tolerance = 0.15f
+                    )
+                ) ContentScale.Crop else ContentScale.Fit
+            }
+            config.boxArtFitMode == BoxArtFitMode.FILL_CROP -> ContentScale.Crop
+            else -> ContentScale.Fit
+        }
+
         Box(
             modifier = artBoxModifier,
             contentAlignment = Alignment.Center
@@ -2036,13 +2011,15 @@ private fun GameCoverTileCard(
                 AsyncImage(
                     model = ImageRequest.Builder(LocalContext.current).data(artUrl).crossfade(true).build(),
                     contentDescription = game.displayTitle,
-                    contentScale = if (exactMetrics != null || config.boxArtFitMode == BoxArtFitMode.FILL_CROP) {
-                        ContentScale.Crop
-                    } else {
-                        ContentScale.Fit
+                    contentScale = resolvedScale,
+                    onSuccess = { state ->
+                        val sz = state.painter.intrinsicSize
+                        if (sz.width > 0f && sz.height > 0f) {
+                            loadedImageAspect = sz.width / sz.height
+                        }
                     },
                     colorFilter = unfocusedFilter,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = if (isFrameless3dBox) Modifier.fillMaxSize().padding(bottom = 4.dp) else Modifier.fillMaxSize()
                 )
             } else {
                 MissingArtPlaceholder(
@@ -2204,7 +2181,10 @@ private fun GameListRowItem(
     val rowHeight = (exactMetrics?.rowHeightDp ?: config.listRowDensity.rowHeightDp).dp
     val clampedRadius = if (exactMetrics != null) 8f else config.cornerRadiusDp.coerceAtMost(20f)
     val shape = RoundedCornerShape(clampedRadius.dp)
-    val artUrl = remember(game, config.tileArtSource) { resolveGameTileArtUrl(game, config.tileArtSource) }
+    val is3dThumb = stageContext.prefer3dBoxArt && !game.box3dArtUrl.isNullOrBlank() && config.tileArtSource == TileArtSource.PRIMARY_ART
+    val artUrl = remember(game, config.tileArtSource, stageContext.prefer3dBoxArt) {
+        resolveGameTileArtUrl(game, config.tileArtSource, stageContext.prefer3dBoxArt)
+    }
     val discCount = remember(game.discUrisJson) { MultiDiscGrouper.decodeDiscs(game.discUrisJson).size }
     val isBatchSelected = stageContext.isBatchMode && game.id in stageContext.selectedBatchGameIds
     val isRunning = game.id in stageContext.runningGameIds
@@ -2288,15 +2268,17 @@ private fun GameListRowItem(
                 Box(
                     modifier = Modifier
                         .size(width = thumbW, height = thumbH)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(rowAccent.copy(alpha = 0.18f)),
+                        .then(
+                            if (is3dThumb) Modifier
+                            else Modifier.clip(RoundedCornerShape(6.dp)).background(rowAccent.copy(alpha = 0.18f))
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     if (!artUrl.isNullOrBlank()) {
                         AsyncImage(
                             model = ImageRequest.Builder(LocalContext.current).data(artUrl).crossfade(true).build(),
                             contentDescription = null,
-                            contentScale = ContentScale.Crop,
+                            contentScale = if (is3dThumb) ContentScale.Fit else ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
                         )
                     } else {
@@ -2392,13 +2374,14 @@ private fun GameMetadataPane(
     raProgressLabel: String?,
     reduceMotion: Boolean,
     descriptionScrollEvents: SharedFlow<Int>? = null,
+    prefer3dBoxArt: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     // Optional idle art cycling between Box Art -> Screenshot -> Hero Art
     var showSecondaryShot by remember(game.id) { mutableStateOf(false) }
     LaunchedEffect(game.id, config.idleScreenshotCycle, reduceMotion) {
         showSecondaryShot = false
-        if (!reduceMotion && config.idleScreenshotCycle && !game.screenshotUrl.isNullOrBlank() && !game.boxArtUrl.isNullOrBlank()) {
+        if (!reduceMotion && config.idleScreenshotCycle && !game.screenshotUrl.isNullOrBlank() && !game.preferredBoxArt(prefer3dBoxArt).isNullOrBlank()) {
             while (true) {
                 delay(5000L)
                 showSecondaryShot = !showSecondaryShot
@@ -2420,7 +2403,7 @@ private fun GameMetadataPane(
     val displayedArtUrl = if (showSecondaryShot && !game.screenshotUrl.isNullOrBlank()) {
         game.screenshotUrl
     } else {
-        game.boxArtUrl ?: game.screenshotUrl ?: game.heroArtUrl
+        game.preferredBoxArt(prefer3dBoxArt) ?: game.screenshotUrl ?: game.heroArtUrl
     }
     val artRatio = config.artMetadataHeightSplit.coerceIn(0.35f, 0.70f)
     val infoRatio = (1f - artRatio).coerceAtLeast(0.30f)

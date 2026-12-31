@@ -109,6 +109,11 @@ object LibraryQueryEngine {
                 compareByDescending<GameItem> { it.releaseYear ?: -1 }
                     .thenBy { AlphabetIndex.sortTitleKey(it.displayTitle) }
             )
+            LibrarySortOption.CONSOLE -> filtered.sortedWith(
+                compareBy<GameItem> { it.consoleId.lowercase().removePrefix("romm_") }
+                    .thenBy { AlphabetIndex.sortTitleKey(it.displayTitle) }
+                    .thenBy { it.displayTitle.lowercase() }
+            )
         }
     }
 

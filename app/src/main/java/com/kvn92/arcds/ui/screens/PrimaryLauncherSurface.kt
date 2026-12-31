@@ -254,7 +254,11 @@ class PrimaryShellActions(
     val onShizukuAutoGrantAll: () -> Unit = {},
     val onCancelShizukuReturnClose: () -> Unit = {},
     val onOpenShizukuFromRebootReminder: () -> Unit = {},
-    val onDismissShizukuRebootReminder: () -> Unit = {}
+    val onDismissShizukuRebootReminder: () -> Unit = {},
+    val onStepQuickView: (Boolean) -> Unit = {},
+    val onStepQuickDensity: (Boolean) -> Unit = {},
+    val onStepQuickSort: (Boolean) -> Unit = {},
+    val onSyncQuickPanelContext: (com.kvn92.arcds.viewmodel.QuickPanelLibraryContext) -> Unit = {}
 )
 
 @Immutable
@@ -905,11 +909,11 @@ fun PrimaryLauncherSurface(
                     settingsUiState.showCreditsModal ||
                     settingsUiState.showScraperQueueModal ||
                     settingsUiState.showScreenRoutingModal
-                val backdropArtUrl = if (isInGameGridFolder) {
-                    null
-                } else {
-                    activeArtUrl
-                }
+                val isSingleScreenGameLibrary = isSingleScreenMode && (
+                    (activeHub == LauncherHub.LIBRARY && libraryUiState.isInDetailView) ||
+                        (activeHub == LauncherHub.ROMM && rommUiState.isInDetailView)
+                    )
+                val backdropArtUrl = if (isSingleScreenGameLibrary) activeArtUrl else null
                 AtmosphericBackdrop(
                     artUrl = backdropArtUrl,
                     platformStyle = activeStyle,
@@ -918,7 +922,9 @@ fun PrimaryLauncherSurface(
                     debounceMs = if (activeHub == LauncherHub.ROMM && rommUiState.isInDetailView) 200L else 120L,
                     lowResHint = activeHub == LauncherHub.ROMM,
                     pauseAnimation = isBackdropOccluded,
-                    backdropBrightnessPercent = com.kvn92.arcds.data.model.CarouselCustomizationConfig.Default.backdropBrightnessPercent
+                    backdropBrightnessPercent = com.kvn92.arcds.data.model.CarouselCustomizationConfig.Default.backdropBrightnessPercent,
+                    artAlphaOverride = if (isSingleScreenGameLibrary) 0.38f else null,
+                    addReadabilityVignette = isSingleScreenGameLibrary
                 )
 
                 AnimatedContent(
@@ -1397,11 +1403,52 @@ fun PrimaryLauncherSurface(
                 )
             }
 
+            val qsPrefs = settingsUiState.preferences
+            val qsIsLibraryOrRomm = activeHub == LauncherHub.LIBRARY || activeHub == LauncherHub.ROMM
+            val qsInDetail = when (activeHub) {
+                LauncherHub.LIBRARY -> libraryUiState.isInDetailView
+                LauncherHub.ROMM -> rommUiState.isInDetailView
+                else -> false
+            }
+            val qsViewMode = if (qsInDetail) qsPrefs.gamesViewMode else qsPrefs.consoleViewMode
+            val qsDensityLabel = when (qsViewMode) {
+                com.kvn92.arcds.data.model.LibraryViewMode.GRID ->
+                    (if (qsInDetail) qsPrefs.gamesGridDensity else qsPrefs.consoleGridDensity).coerceForGrid().label
+                com.kvn92.arcds.data.model.LibraryViewMode.LIST ->
+                    (if (qsInDetail) qsPrefs.gamesListDensity else qsPrefs.consoleListDensity).coerceForList().label
+                com.kvn92.arcds.data.model.LibraryViewMode.CAROUSEL -> null
+            }
+            val qsSortLabel = when {
+                !qsInDetail -> qsPrefs.consoleSortOrder.label
+                activeHub == LauncherHub.LIBRARY -> libraryUiState.sortOption.label
+                activeHub == LauncherHub.ROMM -> rommUiState.sortOption.label
+                else -> ""
+            }
+            val quickSettingsLibraryContext = com.kvn92.arcds.ui.components.QuickSettingsLibraryContext(
+                activeHub = activeHub,
+                isAvailable = qsIsLibraryOrRomm,
+                isInDetailView = qsInDetail,
+                viewLabel = qsViewMode.label,
+                densityLabel = qsDensityLabel,
+                sortLabel = qsSortLabel,
+                onStepView = shellActions.onStepQuickView,
+                onStepDensity = shellActions.onStepQuickDensity,
+                onStepSort = shellActions.onStepQuickSort
+            )
+            LaunchedEffect(
+                qsIsLibraryOrRomm,
+                qsInDetail,
+                qsDensityLabel != null,
+                activeHub
+            ) {
+                shellActions.onSyncQuickPanelContext(quickSettingsLibraryContext.toCoordinatorContext())
+            }
+
             RightQuickSettingsDrawer(
                 visible = isQuickPanelOpen,
                 focusedIndex = quickPanelFocusedIndex,
                 systemStatus = systemStatus,
-                hapticsEnabled = settingsUiState.preferences.hapticsEnabled,
+                hapticsEnabled = qsPrefs.hapticsEnabled,
                 onDismiss = shellActions.onDismissQuickPanel,
                 onOpenWifi = shellActions.onOpenWifi,
                 onOpenBluetooth = shellActions.onOpenBluetooth,
@@ -1412,6 +1459,7 @@ fun PrimaryLauncherSurface(
                 onRequestBrightnessPermission = shellActions.onRequestBrightnessPermission,
                 onVolumeChange = shellActions.onVolumeChange,
                 onOpenSystemSettings = shellActions.onOpenSystemSettings,
+                libraryContext = quickSettingsLibraryContext,
                 modifier = Modifier.zIndex(22f)
             )
 
@@ -1908,12 +1956,14 @@ private fun resolveActiveAtmosphere(
                 selected != null -> {
                     val game = libraryUiState.gamesInConsole.getOrNull(libraryUiState.focusedIndex)
                     val art = game?.heroArtUrl?.takeIf { it.isNotBlank() }
+                        ?: game?.screenshotUrl?.takeIf { it.isNotBlank() }
                         ?: game?.boxArtUrl?.takeIf { it.isNotBlank() }
                     art to ConsolePlatformPalette.forConsoleId(selected.id)
                 }
                 libraryUiState.isInDetailView -> {
                     val game = libraryUiState.gamesInConsole.getOrNull(libraryUiState.focusedIndex)
                     val art = game?.heroArtUrl?.takeIf { it.isNotBlank() }
+                        ?: game?.screenshotUrl?.takeIf { it.isNotBlank() }
                         ?: game?.boxArtUrl?.takeIf { it.isNotBlank() }
                     val style = game?.consoleId?.let(ConsolePlatformPalette::forConsoleId) ?: hubStyle
                     art to style
@@ -1937,12 +1987,14 @@ private fun resolveActiveAtmosphere(
                 selected != null -> {
                     val game = rommUiState.cloudGames.getOrNull(rommUiState.focusedIndex)
                     val art = game?.heroArtUrl?.takeIf { it.isNotBlank() }
+                        ?: game?.screenshotUrl?.takeIf { it.isNotBlank() }
                         ?: game?.boxArtUrl?.takeIf { it.isNotBlank() }
                     art to ConsolePlatformPalette.forConsoleId(selected.id)
                 }
                 rommUiState.isInDetailView -> {
                     val game = rommUiState.cloudGames.getOrNull(rommUiState.focusedIndex)
                     val art = game?.heroArtUrl?.takeIf { it.isNotBlank() }
+                        ?: game?.screenshotUrl?.takeIf { it.isNotBlank() }
                         ?: game?.boxArtUrl?.takeIf { it.isNotBlank() }
                     val style = game?.consoleId?.let(ConsolePlatformPalette::forConsoleId) ?: hubStyle
                     art to style

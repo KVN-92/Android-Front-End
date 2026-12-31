@@ -107,7 +107,9 @@ fun AtmosphericBackdrop(
     debounceMs: Long = 120L,
     lowResHint: Boolean = false,
     pauseAnimation: Boolean = false,
-    backdropBrightnessPercent: Int = CarouselCustomizationConfig.DEFAULT_BACKDROP_BRIGHTNESS_PERCENT
+    backdropBrightnessPercent: Int = CarouselCustomizationConfig.DEFAULT_BACKDROP_BRIGHTNESS_PERCENT,
+    artAlphaOverride: Float? = null,
+    addReadabilityVignette: Boolean = false
 ) {
     val context = LocalContext.current
     val theme = LocalConsoleTheme.current
@@ -241,7 +243,7 @@ fun AtmosphericBackdrop(
                     model = request,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    alpha = if (isOled) 0.22f else 0.46f,
+                    alpha = artAlphaOverride?.coerceIn(0f, 1f) ?: if (isOled) 0.22f else 0.46f,
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -309,19 +311,47 @@ fun AtmosphericBackdrop(
                 }
         )
 
-        // Layer 4: Balanced contrast frame vignette for ~30% medium-dark console color wash
+        // Layer 4: Balanced contrast frame vignette + optional Single-Screen readability scrim
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .drawWithCache {
-                    val vignette = Brush.verticalGradient(
-                        0.0f to theme.background.copy(alpha = if (isOled) 0.52f else 0.36f),
-                        0.20f to theme.background.copy(alpha = if (isOled) 0.12f else 0.14f),
-                        0.65f to theme.background.copy(alpha = if (isOled) 0.18f else 0.20f),
-                        1.0f to theme.background.copy(alpha = if (isOled) 0.68f else 0.48f)
-                    )
+                    val w = size.width
+                    val h = size.height
+                    val scrimBase = if (addReadabilityVignette && !debouncedArt.isNullOrBlank()) {
+                        Color(0xFF070A12)
+                    } else {
+                        theme.background
+                    }
+                    val vignette = if (addReadabilityVignette && !debouncedArt.isNullOrBlank()) {
+                        Brush.verticalGradient(
+                            0.0f to scrimBase.copy(alpha = 0.72f),
+                            0.25f to scrimBase.copy(alpha = 0.45f),
+                            0.72f to scrimBase.copy(alpha = 0.48f),
+                            1.0f to scrimBase.copy(alpha = 0.72f)
+                        )
+                    } else {
+                        Brush.verticalGradient(
+                            0.0f to theme.background.copy(alpha = if (isOled) 0.52f else 0.36f),
+                            0.20f to theme.background.copy(alpha = if (isOled) 0.12f else 0.14f),
+                            0.65f to theme.background.copy(alpha = if (isOled) 0.18f else 0.20f),
+                            1.0f to theme.background.copy(alpha = if (isOled) 0.68f else 0.48f)
+                        )
+                    }
+                    val radialScrim = if (addReadabilityVignette && !debouncedArt.isNullOrBlank() && w > 0f && h > 0f) {
+                        Brush.radialGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                scrimBase.copy(alpha = 0.36f),
+                                scrimBase.copy(alpha = 0.64f)
+                            ),
+                            center = Offset(w * 0.52f, h * 0.48f),
+                            radius = maxOf(w, h) * 0.75f
+                        )
+                    } else null
                     onDrawBehind {
                         drawRect(brush = vignette)
+                        if (radialScrim != null) drawRect(brush = radialScrim)
                     }
                 }
         )

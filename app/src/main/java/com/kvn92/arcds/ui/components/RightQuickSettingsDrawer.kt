@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -34,10 +33,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.BatteryChargingFull
@@ -46,9 +47,12 @@ import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.BrightnessMedium
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Vibration
+import androidx.compose.material.icons.rounded.ViewCarousel
 import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -56,18 +60,21 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -75,20 +82,44 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kvn92.arcds.core.system.SystemStatusSnapshot
 import com.kvn92.arcds.data.model.ConsoleThemePack
+import com.kvn92.arcds.data.model.LauncherHub
 import com.kvn92.arcds.ui.theme.CollectorDisplayFontFamily
 import com.kvn92.arcds.ui.theme.CollectorHudMonoFontFamily
 import com.kvn92.arcds.ui.theme.LauncherColors
 import com.kvn92.arcds.ui.theme.LocalConsoleTheme
 import com.kvn92.arcds.ui.theme.LocalPlatformStyle
 import com.kvn92.arcds.ui.theme.LocalReduceMotion
+import com.kvn92.arcds.viewmodel.QuickPanelLibraryContext
 import com.kvn92.arcds.viewmodel.QuickSettingControl
 import com.kvn92.arcds.viewmodel.QuickSettingsGridModel
 import kotlin.math.roundToInt
 
 /**
- * Floating Right-Side Quick Settings Drawer opened via START (Screen 1 only).
- * ~36% floating frosted glass card over a 45% tap-to-close dark scrim with
- * compact vitals strip, Brightness & Volume sliders, and 2x3 essential tiles.
+ * Bundled Library/RomM context passed to [RightQuickSettingsDrawer] so composable
+ * parameter counts remain compact (well below JVM slot limits).
+ */
+data class QuickSettingsLibraryContext(
+    val activeHub: LauncherHub = LauncherHub.LIBRARY,
+    val isAvailable: Boolean = false,
+    val isInDetailView: Boolean = false,
+    val viewLabel: String = "",
+    val densityLabel: String? = null,
+    val sortLabel: String = "",
+    val onStepView: (Boolean) -> Unit = {},
+    val onStepDensity: (Boolean) -> Unit = {},
+    val onStepSort: (Boolean) -> Unit = {}
+) {
+    fun toCoordinatorContext(): QuickPanelLibraryContext = QuickPanelLibraryContext(
+        isAvailable = isAvailable,
+        isInDetailView = isInDetailView,
+        showDensityRow = densityLabel != null
+    )
+}
+
+/**
+ * Flush full-height Right Quick Settings Drawer opened via START (Screen 1 only).
+ * Edge-to-edge top, right, and bottom with a crisp 1.dp left vertical divider over
+ * frosted obsidian glass — zero floating box margins or rounded outer card borders.
  */
 @Composable
 fun RightQuickSettingsDrawer(
@@ -106,25 +137,25 @@ fun RightQuickSettingsDrawer(
     onRequestBrightnessPermission: () -> Unit,
     onVolumeChange: (Float) -> Unit,
     onOpenSystemSettings: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    libraryContext: QuickSettingsLibraryContext = QuickSettingsLibraryContext()
 ) {
     val theme = LocalConsoleTheme.current
     val accent = LocalPlatformStyle.current.primaryAccent
     val reduceMotion = LocalReduceMotion.current
     val isOled = theme.pack == ConsoleThemePack.OLED_PITCH_BLACK
-    val animDuration = if (reduceMotion) 0 else 280
+    val animDuration = if (reduceMotion) 0 else 240
 
     Box(modifier = modifier.fillMaxSize()) {
-        // 45% soft dark tap-to-close scrim
         AnimatedVisibility(
             visible = visible,
             enter = fadeIn(tween(animDuration)),
-            exit = fadeOut(tween(if (reduceMotion) 0 else 220))
+            exit = fadeOut(tween(if (reduceMotion) 0 else 190))
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.45f))
+                    .background(Color.Black.copy(alpha = 0.46f))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -134,7 +165,6 @@ fun RightQuickSettingsDrawer(
             )
         }
 
-        // Right-edge floating frosted glass drawer
         AnimatedVisibility(
             visible = visible,
             enter = slideInHorizontally(
@@ -142,45 +172,35 @@ fun RightQuickSettingsDrawer(
                 initialOffsetX = { it }
             ) + fadeIn(tween(animDuration)),
             exit = slideOutHorizontally(
-                animationSpec = tween(if (reduceMotion) 0 else 230, easing = FastOutSlowInEasing),
+                animationSpec = tween(if (reduceMotion) 0 else 210, easing = FastOutSlowInEasing),
                 targetOffsetX = { it }
-            ) + fadeOut(tween(if (reduceMotion) 0 else 190)),
+            ) + fadeOut(tween(if (reduceMotion) 0 else 170)),
             modifier = Modifier.align(Alignment.CenterEnd)
         ) {
-            val safeInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+            // Insets applied INSIDE the edge-to-edge glass panel so backdrop fills under bars/cutouts.
+            val safeInnerInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
                 .only(WindowInsetsSides.Top + WindowInsetsSides.Bottom + WindowInsetsSides.End)
-            val cardShape = RoundedCornerShape(22.dp)
-            val cardBrush = Brush.verticalGradient(
+            val panelBrush = Brush.horizontalGradient(
                 colors = if (isOled) {
                     listOf(
-                        Color(0xFF060A12).copy(alpha = 0.96f),
-                        Color(0xFF0B1220).copy(alpha = 0.95f)
+                        Color(0xFF05080F).copy(alpha = 0.96f),
+                        Color(0xFF080D16).copy(alpha = 0.98f)
                     )
                 } else {
                     listOf(
-                        theme.glassSurfaceStrong.copy(alpha = 0.96f),
-                        theme.glassSurface.copy(alpha = 0.93f)
+                        Color(0xFF0B101A).copy(alpha = 0.94f),
+                        Color(0xFF0F1624).copy(alpha = 0.97f)
                     )
                 }
             )
             var dismissDragX by remember { mutableFloatStateOf(0f) }
 
-            Column(
+            Row(
                 modifier = Modifier
-                    .windowInsetsPadding(safeInsets)
-                    .padding(12.dp)
                     .fillMaxHeight()
-                    .fillMaxWidth(0.36f)
-                    .widthIn(min = 270.dp, max = 360.dp)
-                    .shadow(
-                        elevation = 24.dp,
-                        shape = cardShape,
-                        ambientColor = accent.copy(alpha = 0.25f),
-                        spotColor = Color.Black.copy(alpha = 0.72f)
-                    )
-                    .clip(cardShape)
-                    .background(cardBrush)
-                    .border(1.dp, accent.copy(alpha = 0.34f), cardShape)
+                    .fillMaxWidth(0.35f)
+                    .widthIn(min = 268.dp, max = 348.dp)
+                    .background(panelBrush)
                     .pointerInput(Unit) {
                         detectHorizontalDragGestures(
                             onDragStart = { dismissDragX = 0f },
@@ -193,30 +213,53 @@ fun RightQuickSettingsDrawer(
                             }
                         )
                     }
-                    .padding(horizontal = 14.dp, vertical = 12.dp)
                     .testTag("right_quick_settings_drawer")
             ) {
-                // Header: Compact vitals strip + Close button
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "QUICK SETTINGS",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = CollectorDisplayFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 1.4.sp
-                            ),
-                            color = accent
+                // Single crisp vertical divider edge on the left side only (no floating box border).
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .width(1.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    accent.copy(alpha = 0.16f),
+                                    accent.copy(alpha = 0.50f),
+                                    accent.copy(alpha = 0.16f)
+                                )
+                            )
                         )
-                        Spacer(modifier = Modifier.height(3.dp))
+                )
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .windowInsetsPadding(safeInnerInsets)
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                ) {
+                    // Compact vitals header
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(34.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
                         Row(
+                            verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            modifier = Modifier.weight(1f)
                         ) {
+                            Text(
+                                text = "QUICK",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = CollectorDisplayFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 1.4.sp
+                                ),
+                                color = accent
+                            )
                             Text(
                                 text = systemStatus.clockText,
                                 style = MaterialTheme.typography.labelMedium.copy(
@@ -225,18 +268,6 @@ fun RightQuickSettingsDrawer(
                                     fontFeatureSettings = "tnum"
                                 ),
                                 color = LauncherColors.TextPrimary
-                            )
-                            Icon(
-                                imageVector = Icons.Rounded.Wifi,
-                                contentDescription = if (systemStatus.isWifiConnected) "Wi-Fi connected" else "Wi-Fi disconnected",
-                                tint = if (systemStatus.isWifiConnected) accent else LauncherColors.TextMuted,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Icon(
-                                imageVector = Icons.Rounded.Bluetooth,
-                                contentDescription = if (systemStatus.isBluetoothEnabled) "Bluetooth on" else "Bluetooth off",
-                                tint = if (systemStatus.isBluetoothEnabled) accent else LauncherColors.TextMuted,
-                                modifier = Modifier.size(14.dp)
                             )
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -254,7 +285,7 @@ fun RightQuickSettingsDrawer(
                                         systemStatus.batteryPercent <= 15 -> Color(0xFFFB7185)
                                         else -> LauncherColors.TextSecondary
                                     },
-                                    modifier = Modifier.size(14.dp)
+                                    modifier = Modifier.size(13.dp)
                                 )
                                 Text(
                                     text = "${systemStatus.batteryPercent}%",
@@ -266,131 +297,238 @@ fun RightQuickSettingsDrawer(
                                 )
                             }
                         }
+
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier
+                                .size(30.dp)
+                                .testTag("right_quick_settings_close_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Close quick settings",
+                                tint = LauncherColors.TextSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
 
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.testTag("right_quick_settings_close_button")
+                    HorizontalDivider(
+                        color = Color.White.copy(alpha = 0.08f),
+                        modifier = Modifier.padding(vertical = 6.dp)
+                    )
+
+                    val rows = remember(
+                        libraryContext.activeHub,
+                        libraryContext.isAvailable,
+                        libraryContext.isInDetailView,
+                        libraryContext.densityLabel != null
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Close quick settings",
-                            tint = LauncherColors.TextSecondary,
-                            modifier = Modifier.size(20.dp)
+                        QuickSettingsGridModel.buildRows(
+                            activeHub = libraryContext.activeHub,
+                            libraryContext = libraryContext.toCoordinatorContext()
                         )
                     }
-                }
+                    val scrollState = rememberScrollState()
+                    val rowTopOffsets = remember { mutableStateMapOf<Int, Int>() }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                    LaunchedEffect(focusedIndex, rows.size) {
+                        val y = rowTopOffsets[focusedIndex] ?: return@LaunchedEffect
+                        val target = (y - 64).coerceIn(0, scrollState.maxValue)
+                        if (reduceMotion) scrollState.scrollTo(target) else scrollState.animateScrollTo(target)
+                    }
 
-                // Scrollable body: 2 Sliders + 2x3 Essential Tiles
-                val rows = remember { QuickSettingsGridModel.buildRows() }
-                val scrollState = rememberScrollState()
-                var flatIndex = 0
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .verticalScroll(scrollState),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        var flatIndex = 0
+                        var addedLibraryHeader = false
+                        var addedSystemDivider = false
 
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .verticalScroll(scrollState),
-                    verticalArrangement = Arrangement.spacedBy(9.dp)
-                ) {
-                    rows.forEach { rowControls ->
-                        if (rowControls.size == 1) {
+                        rows.forEach { rowControls ->
                             val control = rowControls.first()
-                            val isFocused = flatIndex == focusedIndex
-                            flatIndex += 1
-                            when (control) {
-                                QuickSettingControl.BRIGHTNESS_SLIDER -> {
-                                    val pct = (systemStatus.brightnessFraction * 100f).roundToInt().coerceIn(0, 100)
-                                    QuickDrawerSliderRow(
-                                        icon = Icons.Rounded.BrightnessMedium,
-                                        label = "Brightness",
-                                        valueText = if (!systemStatus.canWriteSystemSettings) "Tap A" else "$pct%",
-                                        value = ((systemStatus.brightnessFraction - 0.05f) / 0.95f).coerceIn(0f, 1f),
-                                        accent = LauncherColors.AccentAmber,
-                                        focused = isFocused,
-                                        onValueChange = { frac -> onBrightnessChange(0.05f + frac * 0.95f) },
-                                        onClick = {
-                                            if (!systemStatus.canWriteSystemSettings) {
-                                                onRequestBrightnessPermission()
-                                            }
-                                        },
-                                        testTag = "right_quick_brightness_slider"
-                                    )
-                                }
-                                QuickSettingControl.VOLUME_SLIDER -> {
-                                    val volPct = (systemStatus.mediaVolumeFraction * 100f).roundToInt().coerceIn(0, 100)
-                                    QuickDrawerSliderRow(
-                                        icon = if (systemStatus.isMediaMuted) {
-                                            Icons.AutoMirrored.Rounded.VolumeOff
-                                        } else {
-                                            Icons.AutoMirrored.Rounded.VolumeUp
-                                        },
-                                        label = "Volume",
-                                        valueText = if (systemStatus.isMediaMuted) "Muted" else "$volPct%",
-                                        value = systemStatus.mediaVolumeFraction.coerceIn(0f, 1f),
-                                        accent = if (systemStatus.isMediaMuted) LauncherColors.AccentAmber else accent,
-                                        focused = isFocused,
-                                        onValueChange = onVolumeChange,
-                                        onClick = onToggleMute,
-                                        testTag = "right_quick_volume_slider"
-                                    )
-                                }
-                                else -> Unit
+                            val isLibraryControl = control == QuickSettingControl.VIEW_MODE ||
+                                control == QuickSettingControl.VIEW_DENSITY ||
+                                control == QuickSettingControl.SORT_BY
+                            val isSystemControl = control == QuickSettingControl.WIFI ||
+                                control == QuickSettingControl.BLUETOOTH ||
+                                control == QuickSettingControl.MUTE_AUDIO ||
+                                control == QuickSettingControl.AUTO_BRIGHTNESS ||
+                                control == QuickSettingControl.HAPTICS ||
+                                control == QuickSettingControl.ANDROID_SETTINGS
+
+                            if (isLibraryControl && !addedLibraryHeader) {
+                                addedLibraryHeader = true
+                                HorizontalDivider(
+                                    color = Color.White.copy(alpha = 0.07f),
+                                    modifier = Modifier.padding(vertical = 4.dp)
+                                )
+                                Text(
+                                    text = if (libraryContext.isInDetailView) "GAME LIBRARY" else "CONSOLE MENU",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = CollectorDisplayFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.sp,
+                                        letterSpacing = 1.2.sp
+                                    ),
+                                    color = LauncherColors.TextMuted,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            } else if (isSystemControl && !addedSystemDivider) {
+                                addedSystemDivider = true
+                                HorizontalDivider(
+                                    color = Color.White.copy(alpha = 0.07f),
+                                    modifier = Modifier.padding(vertical = 4.dp)
+                                )
+                                Text(
+                                    text = "SYSTEM",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = CollectorDisplayFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.sp,
+                                        letterSpacing = 1.2.sp
+                                    ),
+                                    color = LauncherColors.TextMuted,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
                             }
-                        } else {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+
+                            val itemIdx = flatIndex
+                            val isFocused = itemIdx == focusedIndex
+                            flatIndex += 1
+
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .onGloballyPositioned { coords ->
+                                        rowTopOffsets[itemIdx] = coords.positionInParent().y.roundToInt()
+                                    }
                             ) {
-                                rowControls.forEach { control ->
-                                    val isFocused = flatIndex == focusedIndex
-                                    flatIndex += 1
-                                    QuickDrawerTile(
-                                        control = control,
-                                        focused = isFocused,
-                                        accent = accent,
-                                        systemStatus = systemStatus,
-                                        hapticsEnabled = hapticsEnabled,
-                                        onOpenWifi = onOpenWifi,
-                                        onOpenBluetooth = onOpenBluetooth,
-                                        onToggleMute = onToggleMute,
-                                        onToggleAutoBrightness = onToggleAutoBrightness,
-                                        onToggleHaptics = onToggleHaptics,
-                                        onOpenSystemSettings = onOpenSystemSettings,
-                                        modifier = Modifier.weight(1f)
-                                    )
+                                when (control) {
+                                    QuickSettingControl.BRIGHTNESS_SLIDER -> {
+                                        val pct = (systemStatus.brightnessFraction * 100f).roundToInt().coerceIn(0, 100)
+                                        QuickDrawerSliderRow(
+                                            icon = Icons.Rounded.BrightnessMedium,
+                                            label = "Brightness",
+                                            valueText = if (!systemStatus.canWriteSystemSettings) "Tap A" else "$pct%",
+                                            value = ((systemStatus.brightnessFraction - 0.05f) / 0.95f).coerceIn(0f, 1f),
+                                            accent = LauncherColors.AccentAmber,
+                                            focused = isFocused,
+                                            onValueChange = { frac -> onBrightnessChange(0.05f + frac * 0.95f) },
+                                            onClick = {
+                                                if (!systemStatus.canWriteSystemSettings) {
+                                                    onRequestBrightnessPermission()
+                                                }
+                                            },
+                                            testTag = "right_quick_brightness_slider"
+                                        )
+                                    }
+                                    QuickSettingControl.VOLUME_SLIDER -> {
+                                        val volPct = (systemStatus.mediaVolumeFraction * 100f).roundToInt().coerceIn(0, 100)
+                                        QuickDrawerSliderRow(
+                                            icon = if (systemStatus.isMediaMuted) {
+                                                Icons.AutoMirrored.Rounded.VolumeOff
+                                            } else {
+                                                Icons.AutoMirrored.Rounded.VolumeUp
+                                            },
+                                            label = "Volume",
+                                            valueText = if (systemStatus.isMediaMuted) "Muted" else "$volPct%",
+                                            value = systemStatus.mediaVolumeFraction.coerceIn(0f, 1f),
+                                            accent = if (systemStatus.isMediaMuted) LauncherColors.AccentAmber else accent,
+                                            focused = isFocused,
+                                            onValueChange = onVolumeChange,
+                                            onClick = onToggleMute,
+                                            testTag = "right_quick_volume_slider"
+                                        )
+                                    }
+                                    QuickSettingControl.VIEW_MODE -> {
+                                        QuickDrawerStepperRow(
+                                            icon = Icons.Rounded.ViewCarousel,
+                                            label = if (libraryContext.isInDetailView) "Game View" else "Console View",
+                                            valueText = libraryContext.viewLabel,
+                                            accent = accent,
+                                            focused = isFocused,
+                                            onStepBackward = { libraryContext.onStepView(false) },
+                                            onStepForward = { libraryContext.onStepView(true) },
+                                            testTag = "right_quick_view_mode"
+                                        )
+                                    }
+                                    QuickSettingControl.VIEW_DENSITY -> {
+                                        QuickDrawerStepperRow(
+                                            icon = Icons.Rounded.GridView,
+                                            label = "Density",
+                                            valueText = libraryContext.densityLabel.orEmpty(),
+                                            accent = accent,
+                                            focused = isFocused,
+                                            onStepBackward = { libraryContext.onStepDensity(false) },
+                                            onStepForward = { libraryContext.onStepDensity(true) },
+                                            testTag = "right_quick_view_density"
+                                        )
+                                    }
+                                    QuickSettingControl.SORT_BY -> {
+                                        QuickDrawerStepperRow(
+                                            icon = Icons.AutoMirrored.Rounded.Sort,
+                                            label = "Sort By",
+                                            valueText = libraryContext.sortLabel,
+                                            accent = accent,
+                                            focused = isFocused,
+                                            onStepBackward = { libraryContext.onStepSort(false) },
+                                            onStepForward = { libraryContext.onStepSort(true) },
+                                            testTag = "right_quick_sort_by"
+                                        )
+                                    }
+                                    QuickSettingControl.WIFI,
+                                    QuickSettingControl.BLUETOOTH,
+                                    QuickSettingControl.MUTE_AUDIO,
+                                    QuickSettingControl.AUTO_BRIGHTNESS,
+                                    QuickSettingControl.HAPTICS,
+                                    QuickSettingControl.ANDROID_SETTINGS -> {
+                                        QuickDrawerCompactActionRow(
+                                            control = control,
+                                            focused = isFocused,
+                                            accent = accent,
+                                            systemStatus = systemStatus,
+                                            hapticsEnabled = hapticsEnabled,
+                                            onOpenWifi = onOpenWifi,
+                                            onOpenBluetooth = onOpenBluetooth,
+                                            onToggleMute = onToggleMute,
+                                            onToggleAutoBrightness = onToggleAutoBrightness,
+                                            onToggleHaptics = onToggleHaptics,
+                                            onOpenSystemSettings = onOpenSystemSettings
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
-                }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                    HorizontalDivider(
+                        color = Color.White.copy(alpha = 0.08f),
+                        modifier = Modifier.padding(top = 6.dp, bottom = 5.dp)
+                    )
 
-                // Subtle controller legend footer
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color.White.copy(alpha = 0.04f))
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "R-Stick: Bright / Vol",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = LauncherColors.TextMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    ControllerGlyph(
-                        button = "B",
-                        actionLabel = "Close",
-                        tint = accent,
-                        scale = 0.80f
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "D-Pad / ◄► Step",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            color = LauncherColors.TextMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        ControllerGlyph(
+                            button = "B",
+                            actionLabel = "Close",
+                            tint = accent,
+                            scale = 0.78f
+                        )
+                    }
                 }
             }
         }
@@ -409,21 +547,19 @@ private fun QuickDrawerSliderRow(
     onClick: () -> Unit,
     testTag: String
 ) {
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(6.dp)
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(
-                if (focused) accent.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.05f)
-            )
+            .background(if (focused) accent.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.04f))
             .border(
-                width = if (focused) 1.5.dp else 1.dp,
-                color = if (focused) accent else Color.White.copy(alpha = 0.08f),
+                width = if (focused) 1.2.dp else 0.5.dp,
+                color = if (focused) accent else Color.White.copy(alpha = 0.06f),
                 shape = shape
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .padding(horizontal = 9.dp, vertical = 5.dp)
             .testTag(testTag)
     ) {
         Row(
@@ -433,23 +569,24 @@ private fun QuickDrawerSliderRow(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = label,
                     tint = if (focused) Color.White else accent,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(15.dp)
                 )
                 Text(
                     text = label,
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                    color = LauncherColors.TextPrimary
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = LauncherColors.TextPrimary,
+                    maxLines = 1
                 )
             }
             Text(
                 text = valueText,
-                style = MaterialTheme.typography.labelMedium.copy(
+                style = MaterialTheme.typography.labelSmall.copy(
                     fontFamily = CollectorHudMonoFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontFeatureSettings = "tnum"
@@ -462,7 +599,7 @@ private fun QuickDrawerSliderRow(
             onValueChange = onValueChange,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(34.dp),
+                .height(22.dp),
             colors = SliderDefaults.colors(
                 thumbColor = Color.White,
                 activeTrackColor = accent,
@@ -473,7 +610,92 @@ private fun QuickDrawerSliderRow(
 }
 
 @Composable
-private fun QuickDrawerTile(
+private fun QuickDrawerStepperRow(
+    icon: ImageVector,
+    label: String,
+    valueText: String,
+    accent: Color,
+    focused: Boolean,
+    onStepBackward: () -> Unit,
+    onStepForward: () -> Unit,
+    testTag: String
+) {
+    val shape = RoundedCornerShape(6.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(38.dp)
+            .clip(shape)
+            .background(if (focused) accent.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.03f))
+            .border(
+                width = if (focused) 1.2.dp else 0.5.dp,
+                color = if (focused) accent else Color.White.copy(alpha = 0.05f),
+                shape = shape
+            )
+            .clickable(onClick = onStepForward)
+            .padding(start = 9.dp, end = 4.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            modifier = Modifier.weight(1f)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = if (focused) Color.White else LauncherColors.TextSecondary,
+                modifier = Modifier.size(15.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                color = LauncherColors.TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(1.dp)
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                contentDescription = "Previous $label",
+                tint = if (focused) Color.White else LauncherColors.TextMuted,
+                modifier = Modifier
+                    .size(20.dp)
+                    .clip(ConsolePlateShapes.Badge)
+                    .clickable(onClick = onStepBackward)
+            )
+            Text(
+                text = valueText,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp
+                ),
+                color = if (focused) Color.White else accent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 94.dp)
+            )
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = "Next $label",
+                tint = if (focused) Color.White else LauncherColors.TextMuted,
+                modifier = Modifier
+                    .size(20.dp)
+                    .clip(ConsolePlateShapes.Badge)
+                    .clickable(onClick = onStepForward)
+            )
+        }
+    }
+}
+
+@Composable
+private fun QuickDrawerCompactActionRow(
     control: QuickSettingControl,
     focused: Boolean,
     accent: Color,
@@ -484,121 +706,129 @@ private fun QuickDrawerTile(
     onToggleMute: () -> Unit,
     onToggleAutoBrightness: () -> Unit,
     onToggleHaptics: () -> Unit,
-    onOpenSystemSettings: () -> Unit,
-    modifier: Modifier = Modifier
+    onOpenSystemSettings: () -> Unit
 ) {
-    val (icon, title, subtitle, isActive, onClick) = when (control) {
-        QuickSettingControl.WIFI -> QuickTileMeta(
+    val meta = when (control) {
+        QuickSettingControl.WIFI -> QuickActionMeta(
             icon = Icons.Rounded.Wifi,
             title = "Wi-Fi",
-            subtitle = if (systemStatus.isWifiConnected) "Connected" else "Off",
+            status = if (systemStatus.isWifiConnected) "ON" else "OFF",
             active = systemStatus.isWifiConnected,
             onClick = onOpenWifi
         )
-        QuickSettingControl.BLUETOOTH -> QuickTileMeta(
+        QuickSettingControl.BLUETOOTH -> QuickActionMeta(
             icon = Icons.Rounded.Bluetooth,
             title = "Bluetooth",
-            subtitle = if (systemStatus.isBluetoothEnabled) "On" else "Off",
+            status = if (systemStatus.isBluetoothEnabled) "ON" else "OFF",
             active = systemStatus.isBluetoothEnabled,
             onClick = onOpenBluetooth
         )
-        QuickSettingControl.MUTE_AUDIO -> QuickTileMeta(
+        QuickSettingControl.MUTE_AUDIO -> QuickActionMeta(
             icon = if (systemStatus.isMediaMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
             title = "Mute",
-            subtitle = if (systemStatus.isMediaMuted) "Muted" else "Active",
+            status = if (systemStatus.isMediaMuted) "MUTED" else "ACTIVE",
             active = systemStatus.isMediaMuted,
             onClick = onToggleMute
         )
-        QuickSettingControl.AUTO_BRIGHTNESS -> QuickTileMeta(
+        QuickSettingControl.AUTO_BRIGHTNESS -> QuickActionMeta(
             icon = Icons.Rounded.BrightnessAuto,
-            title = "Auto Bright",
-            subtitle = if (systemStatus.isAutoBrightnessEnabled) "Auto" else "Manual",
+            title = "Auto Brightness",
+            status = if (systemStatus.isAutoBrightnessEnabled) "AUTO" else "MANUAL",
             active = systemStatus.isAutoBrightnessEnabled,
             onClick = onToggleAutoBrightness
         )
-        QuickSettingControl.HAPTICS -> QuickTileMeta(
+        QuickSettingControl.HAPTICS -> QuickActionMeta(
             icon = Icons.Rounded.Vibration,
             title = "Haptics",
-            subtitle = if (hapticsEnabled) "On" else "Muted",
+            status = if (hapticsEnabled) "ON" else "OFF",
             active = hapticsEnabled,
             onClick = onToggleHaptics
         )
-        QuickSettingControl.ANDROID_SETTINGS -> QuickTileMeta(
+        QuickSettingControl.ANDROID_SETTINGS -> QuickActionMeta(
             icon = Icons.Rounded.Settings,
-            title = "Android",
-            subtitle = "System",
+            title = "Android Settings",
+            status = "OPEN",
             active = false,
             onClick = onOpenSystemSettings
         )
-        QuickSettingControl.BRIGHTNESS_SLIDER,
-        QuickSettingControl.VOLUME_SLIDER -> return
+        else -> return
     }
 
-    val shape = RoundedCornerShape(14.dp)
-    val bgColor = when {
-        focused -> accent.copy(alpha = 0.24f)
-        isActive -> accent.copy(alpha = 0.12f)
-        else -> Color.White.copy(alpha = 0.05f)
-    }
-    val borderColor = when {
-        focused -> accent
-        isActive -> accent.copy(alpha = 0.42f)
-        else -> Color.White.copy(alpha = 0.09f)
-    }
-
-    Column(
-        modifier = modifier
-            .heightIn(min = 66.dp)
+    val shape = RoundedCornerShape(6.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(35.dp)
             .clip(shape)
-            .background(bgColor)
-            .border(width = if (focused) 1.5.dp else 1.dp, color = borderColor, shape = shape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 9.dp)
+            .background(
+                when {
+                    focused -> accent.copy(alpha = 0.18f)
+                    meta.active -> accent.copy(alpha = 0.08f)
+                    else -> Color.White.copy(alpha = 0.02f)
+                }
+            )
+            .border(
+                width = if (focused) 1.2.dp else 0.5.dp,
+                color = if (focused) accent else Color.White.copy(alpha = 0.04f),
+                shape = shape
+            )
+            .clickable(onClick = meta.onClick)
+            .padding(horizontal = 9.dp)
             .testTag("right_quick_tile_${control.name.lowercase()}"),
-        verticalArrangement = Arrangement.SpaceBetween
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.weight(1f)
         ) {
             Icon(
-                imageVector = icon,
-                contentDescription = title,
-                tint = if (focused || isActive) Color.White else LauncherColors.TextSecondary,
-                modifier = Modifier.size(18.dp)
+                imageVector = meta.icon,
+                contentDescription = meta.title,
+                tint = if (focused || meta.active) Color.White else LauncherColors.TextSecondary,
+                modifier = Modifier.size(15.dp)
             )
-            if (isActive) {
-                Box(
-                    modifier = Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(accent)
-                )
-            }
+            Text(
+                text = meta.title,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Normal
+                ),
+                color = LauncherColors.TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = title,
-            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-            color = LauncherColors.TextPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Text(
-            text = subtitle,
-            style = MaterialTheme.typography.labelSmall,
-            color = if (isActive) accent else LauncherColors.TextMuted,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        Box(
+            modifier = Modifier
+                .clip(ConsolePlateShapes.Badge)
+                .background(
+                    when {
+                        meta.active -> accent.copy(alpha = 0.24f)
+                        focused -> Color.White.copy(alpha = 0.10f)
+                        else -> Color.White.copy(alpha = 0.05f)
+                    }
+                )
+                .padding(horizontal = 6.dp, vertical = 2.dp)
+        ) {
+            Text(
+                text = meta.status,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = CollectorHudMonoFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 9.sp,
+                    letterSpacing = 0.6.sp
+                ),
+                color = if (meta.active || focused) Color.White else LauncherColors.TextMuted
+            )
+        }
     }
 }
 
-private data class QuickTileMeta(
+private data class QuickActionMeta(
     val icon: ImageVector,
     val title: String,
-    val subtitle: String,
+    val status: String,
     val active: Boolean,
     val onClick: () -> Unit
 )

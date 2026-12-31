@@ -41,6 +41,8 @@ data class GameItem(
     val notes: String = "",
     val clearLogoUrl: String? = null,
     val screenshotUrl: String? = null,
+    val box3dArtUrl: String? = null,
+    val spineArtUrl: String? = null,
     val videoUriOverride: String? = null,
     val videoPreviewUrl: String? = null,
     val storageSource: String = GameStorageSource.INTERNAL,
@@ -59,4 +61,17 @@ data class GameItem(
 
     val playStatusEnum: GamePlayStatus
         get() = GamePlayStatus.fromStored(playStatus)
+
+    /**
+     * Returns the display box-art URL honoring the Box Art Style preference.
+     * Transparent 3D box art is preferred when enabled and available, falling back
+     * seamlessly to flat 2D box art. Never use this for the live 3D Games Carousel
+     * front face (which always wraps flat [boxArtUrl] + [spineArtUrl] to avoid double-3D).
+     */
+    fun preferredBoxArt(prefer3dBoxArt: Boolean): String? =
+        if (prefer3dBoxArt) {
+            box3dArtUrl?.takeIf { it.isNotBlank() } ?: boxArtUrl
+        } else {
+            boxArtUrl?.takeIf { it.isNotBlank() } ?: box3dArtUrl
+        }
 }

@@ -388,12 +388,21 @@ enum class DualScreenCompanionMode(val label: String) {
 }
 
 enum class ConsoleSortOrder(val label: String) {
-    ALPHABETICAL("A–Z Alphabetical"),
+    ALPHABETICAL("A–Z"),
     RELEASE_YEAR("Release Year"),
+    BRAND("Brand"),
+    CONSOLE_TYPE("Console Type"),
     MOST_GAMES("Most Games"),
     MOST_PLAYED("Most Played");
 
     companion object {
+        val userEntries: List<ConsoleSortOrder> = listOf(
+            ALPHABETICAL,
+            RELEASE_YEAR,
+            BRAND,
+            CONSOLE_TYPE
+        )
+
         fun fromStored(raw: String?): ConsoleSortOrder =
             entries.firstOrNull { it.name == raw } ?: ALPHABETICAL
     }
@@ -665,7 +674,6 @@ data class LibraryScreenCustomizationConfig(
         splitLeftPaneWeight = round2(splitLeftPaneWeight.coerceIn(MIN_SPLIT_PANE_WEIGHT, MAX_SPLIT_PANE_WEIGHT)),
         artMetadataHeightSplit = round2(artMetadataHeightSplit.coerceIn(MIN_ART_METADATA_SPLIT, MAX_ART_METADATA_SPLIT)),
         outerMarginDp = outerMarginDp.coerceIn(MIN_OUTER_MARGIN_DP, MAX_OUTER_MARGIN_DP).roundToInt().toFloat(),
-        consoleSortOrder = ConsoleSortOrder.ALPHABETICAL,
         gridColumns = gridColumns.coerceIn(MIN_GRID_COLUMNS, MAX_GRID_COLUMNS),
         cardScalePercent = cardScalePercent.coerceIn(MIN_CARD_SCALE_PERCENT, MAX_CARD_SCALE_PERCENT),
         tileSpacingDp = tileSpacingDp.coerceIn(MIN_TILE_SPACING_DP, MAX_TILE_SPACING_DP).roundToInt().toFloat(),
@@ -1010,13 +1018,15 @@ data class LibraryScreenCustomizationConfig(
             isSingleScreen: Boolean,
             viewMode: LibraryViewMode,
             gridDensity: LibraryDisplayDensity,
-            listDensity: LibraryDisplayDensity
+            listDensity: LibraryDisplayDensity,
+            consoleSortOrder: ConsoleSortOrder = ConsoleSortOrder.ALPHABETICAL
         ): LibraryScreenCustomizationConfig {
             val base = defaultFor(scope, isSingleScreen)
             val safeGridDensity = gridDensity.coerceForGrid()
             val safeListDensity = listDensity.coerceForList()
             return base.copy(
                 viewEngine = viewMode.toViewEngine(),
+                consoleSortOrder = consoleSortOrder,
                 metadataPlacement = if (isSingleScreen) MetadataPlacement.SIDE_SPLIT else MetadataPlacement.OFF,
                 metadataPaneSide = if (scope == LibraryScreenScope.CONSOLE_SCREEN) MetadataPaneSide.RIGHT else MetadataPaneSide.LEFT,
                 splitLeftPaneWeight = 0.50f,

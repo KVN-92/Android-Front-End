@@ -45,6 +45,7 @@ import com.kvn92.arcds.data.local.LauncherDatabase
 import com.kvn92.arcds.data.local.LauncherPreferencesDataSource
 import com.kvn92.arcds.data.local.entity.toModel
 import com.kvn92.arcds.data.model.DownloadQueueStatus
+import com.kvn92.arcds.data.model.LauncherHub
 import com.kvn92.arcds.data.remote.impl.BuiltInConsoleCatalog
 import com.kvn92.arcds.data.remote.impl.GitHubAppUpdater
 import com.kvn92.arcds.data.remote.impl.HttpRetroAchievementsClient
@@ -952,6 +953,60 @@ class AppContainer(context: Context) {
         appScope.launch {
             sessionCoordinator.toggleHapticsRequests.collect {
                 settingsViewModel.toggleHaptics()
+            }
+        }
+
+        appScope.launch {
+            sessionCoordinator.cycleQuickViewRequests.collect { forward ->
+                val hub = sessionCoordinator.activeHub.value
+                val inDetail = when (hub) {
+                    LauncherHub.LIBRARY -> libraryViewModel.uiState.value.isInDetailView
+                    LauncherHub.ROMM -> rommViewModel.uiState.value.isInDetailView
+                    else -> false
+                }
+                if (inDetail) {
+                    settingsViewModel.cycleGamesViewMode(forward)
+                } else {
+                    settingsViewModel.cycleConsoleViewMode(forward)
+                }
+            }
+        }
+
+        appScope.launch {
+            sessionCoordinator.cycleQuickDensityRequests.collect { forward ->
+                val hub = sessionCoordinator.activeHub.value
+                val inDetail = when (hub) {
+                    LauncherHub.LIBRARY -> libraryViewModel.uiState.value.isInDetailView
+                    LauncherHub.ROMM -> rommViewModel.uiState.value.isInDetailView
+                    else -> false
+                }
+                if (inDetail) {
+                    settingsViewModel.cycleGamesDensity(forward)
+                } else {
+                    settingsViewModel.cycleConsoleDensity(forward)
+                }
+            }
+        }
+
+        appScope.launch {
+            sessionCoordinator.cycleQuickSortRequests.collect { forward ->
+                when (sessionCoordinator.activeHub.value) {
+                    LauncherHub.LIBRARY -> {
+                        if (libraryViewModel.uiState.value.isInDetailView) {
+                            libraryViewModel.cycleSort(forward)
+                        } else {
+                            settingsViewModel.cycleConsoleSortOrder(forward)
+                        }
+                    }
+                    LauncherHub.ROMM -> {
+                        if (rommViewModel.uiState.value.isInDetailView) {
+                            rommViewModel.cycleSort(forward)
+                        } else {
+                            settingsViewModel.cycleConsoleSortOrder(forward)
+                        }
+                    }
+                    else -> Unit
+                }
             }
         }
 
