@@ -167,7 +167,11 @@ data class LibraryUiState(
     val previewCoverUrlsByDeckId: Map<String, List<String>> = emptyMap(),
     val runningEmulatorForMenuName: String? = null,
     val showQuickSortFilterDialog: Boolean = false,
-    val quickSortFilterFocusIndex: Int = 0
+    val quickSortFilterFocusIndex: Int = 0,
+    val consoleScreenConfig: com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig =
+        com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig.DefaultConsoleSingleScreen,
+    val gamesScreenConfig: com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig =
+        com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig.DefaultGamesSingleScreen
 ) {
     val isInDetailView: Boolean
         get() = selectedConsole != null || selectedSmartCollection != null || selectedCustomCollection != null
@@ -224,6 +228,24 @@ class LibraryViewModel(
     private var reportedConsoleGridColumns: Int? = null
     @Volatile
     private var reportedGamesGridColumns: Int? = null
+    @Volatile
+    private var latestConsoleViewMode: com.kvn92.arcds.data.model.LibraryViewMode =
+        com.kvn92.arcds.data.model.LibraryViewMode.CAROUSEL
+    @Volatile
+    private var latestConsoleGridDensity: com.kvn92.arcds.data.model.LibraryDisplayDensity =
+        com.kvn92.arcds.data.model.LibraryDisplayDensity.MEDIUM
+    @Volatile
+    private var latestConsoleListDensity: com.kvn92.arcds.data.model.LibraryDisplayDensity =
+        com.kvn92.arcds.data.model.LibraryDisplayDensity.MEDIUM
+    @Volatile
+    private var latestGamesViewMode: com.kvn92.arcds.data.model.LibraryViewMode =
+        com.kvn92.arcds.data.model.LibraryViewMode.LIST
+    @Volatile
+    private var latestGamesGridDensity: com.kvn92.arcds.data.model.LibraryDisplayDensity =
+        com.kvn92.arcds.data.model.LibraryDisplayDensity.MEDIUM
+    @Volatile
+    private var latestGamesListDensity: com.kvn92.arcds.data.model.LibraryDisplayDensity =
+        com.kvn92.arcds.data.model.LibraryDisplayDensity.MEDIUM
     @Volatile
     private var latestOptimizationMode: EmulatorOptimizationMode = EmulatorOptimizationMode.RETRO_ACHIEVEMENTS
     @Volatile
@@ -367,9 +389,19 @@ class LibraryViewModel(
                     showRecent = true,
                     showFavourites = true
                 )
-                val activeConsoleCfg = com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig.defaultFor(
-                    com.kvn92.arcds.data.model.LibraryScreenScope.CONSOLE_SCREEN,
-                    isSingleMode
+                val activeConsoleCfg = com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig.forUserSelection(
+                    scope = com.kvn92.arcds.data.model.LibraryScreenScope.CONSOLE_SCREEN,
+                    isSingleScreen = isSingleMode,
+                    viewMode = prefs.consoleViewMode,
+                    gridDensity = prefs.consoleGridDensity,
+                    listDensity = prefs.consoleListDensity
+                )
+                val activeGamesCfg = com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig.forUserSelection(
+                    scope = com.kvn92.arcds.data.model.LibraryScreenScope.GAMES_SCREEN,
+                    isSingleScreen = isSingleMode,
+                    viewMode = prefs.gamesViewMode,
+                    gridDensity = prefs.gamesGridDensity,
+                    listDensity = prefs.gamesListDensity
                 )
                 val deckItems = com.kvn92.arcds.ui.components.InterchangeableLibraryLayoutMath.sortAndOrderConsoleDeck(
                     items = rawDeckItems,
@@ -397,7 +429,9 @@ class LibraryViewModel(
                     previewCoverUrls = previewCoverUrls,
                     obtainiumByPackage = obtainiumByPackage,
                     skippedNonRaIds = skippedNonRaIds,
-                    effectiveRomFolderUri = effectiveRomFolderUri
+                    effectiveRomFolderUri = effectiveRomFolderUri,
+                    consoleScreenConfig = activeConsoleCfg,
+                    gamesScreenConfig = activeGamesCfg
                 )
             }
                 .flowOn(Dispatchers.Default)
@@ -405,6 +439,12 @@ class LibraryViewModel(
                     latestDefaultAppLaunchScreen = snap.prefs.defaultAppLaunchScreen
                     latestDefaultEmulatorLaunchScreen = snap.prefs.defaultEmulatorLaunchScreen
                     latestReduceMotion = snap.prefs.reduceMotion
+                    latestConsoleViewMode = snap.prefs.consoleViewMode
+                    latestConsoleGridDensity = snap.prefs.consoleGridDensity
+                    latestConsoleListDensity = snap.prefs.consoleListDensity
+                    latestGamesViewMode = snap.prefs.gamesViewMode
+                    latestGamesGridDensity = snap.prefs.gamesGridDensity
+                    latestGamesListDensity = snap.prefs.gamesListDensity
                     latestOptimizationMode = snap.prefs.emulatorOptimizationMode
                     latestSkippedNonRaWarningGameIds = snap.skippedNonRaIds
                     latestObtainiumByPackage = snap.obtainiumByPackage
@@ -523,7 +563,9 @@ class LibraryViewModel(
                         availableEmulatorOptionsForMenu = menuEmuOptions,
                         availableRetroArchCoresForMenu = menuCores,
                         alphabetBar = updatedAlphabetBar,
-                        previewCoverUrlsByDeckId = snap.previewCoverUrls
+                        previewCoverUrlsByDeckId = snap.previewCoverUrls,
+                        consoleScreenConfig = snap.consoleScreenConfig,
+                        gamesScreenConfig = snap.gamesScreenConfig
                     )
                     if (coordinator.activeHub.value == LauncherHub.LIBRARY) {
                         publishCurrentFocus()
@@ -862,14 +904,14 @@ class LibraryViewModel(
         pendingTouchScrollVisibleIndex = null
         val isSingleForDetail = dualScreenEngine.state.value.activeMode == ActiveScreenMode.SINGLE_LANDSCAPE
         val activeGamesCfg = resolveActiveGamesConfig(isSingleForDetail, state.selectedConsole?.id)
-        if (activeGamesCfg.viewEngine != com.kvn92.arcds.data.model.LibraryViewEngine.LIST && command != ControllerCommand.CONFIRM) {
+        if (state.collectionApps.isEmpty() && activeGamesCfg.viewEngine != com.kvn92.arcds.data.model.LibraryViewEngine.LIST && command != ControllerCommand.CONFIRM) {
             val nextTarget = com.kvn92.arcds.ui.components.InterchangeableLibraryLayoutMath.moveFocus(
                 currentIndex = idx,
                 totalCount = totalCount,
                 command = command,
                 config = activeGamesCfg,
                 isSingleScreen = isSingleForDetail,
-                effectiveColumnsOverride = reportedGamesGridColumns
+                effectiveColumnsOverride = reportedGamesGridColumns ?: activeGamesCfg.gridDensity.gridColumns(isSingleForDetail)
             )
             if (nextTarget != null) {
                 if (nextTarget == idx) haptics.boundaryThud() else moveTo(nextTarget, totalCount)
@@ -1254,9 +1296,12 @@ class LibraryViewModel(
     }
 
     private fun resolveActiveConsoleConfig(isSingleScreen: Boolean) =
-        com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig.defaultFor(
-            com.kvn92.arcds.data.model.LibraryScreenScope.CONSOLE_SCREEN,
-            isSingleScreen
+        com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig.forUserSelection(
+            scope = com.kvn92.arcds.data.model.LibraryScreenScope.CONSOLE_SCREEN,
+            isSingleScreen = isSingleScreen,
+            viewMode = latestConsoleViewMode,
+            gridDensity = latestConsoleGridDensity,
+            listDensity = latestConsoleListDensity
         )
 
     @Suppress("UNUSED_PARAMETER")
@@ -1264,9 +1309,12 @@ class LibraryViewModel(
         isSingleScreen: Boolean,
         consoleId: String?
     ): com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig =
-        com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig.defaultFor(
-            com.kvn92.arcds.data.model.LibraryScreenScope.GAMES_SCREEN,
-            isSingleScreen
+        com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig.forUserSelection(
+            scope = com.kvn92.arcds.data.model.LibraryScreenScope.GAMES_SCREEN,
+            isSingleScreen = isSingleScreen,
+            viewMode = latestGamesViewMode,
+            gridDensity = latestGamesGridDensity,
+            listDensity = latestGamesListDensity
         )
 
     private fun handleTopLevelInput(state: LibraryUiState, command: ControllerCommand) {
@@ -1288,7 +1336,7 @@ class LibraryViewModel(
             command = command,
             config = consoleConfig,
             isSingleScreen = isSingleScreen,
-            effectiveColumnsOverride = reportedConsoleGridColumns
+            effectiveColumnsOverride = reportedConsoleGridColumns ?: consoleConfig.gridDensity.gridColumns(isSingleScreen)
         )
         if (target != null) {
             if (count == 1 || target == idx) {
@@ -4038,7 +4086,9 @@ private data class LibraryCatalogSnapshot(
     val previewCoverUrls: Map<String, List<String>>,
     val obtainiumByPackage: Map<String, ObtainiumPackEntry>,
     val skippedNonRaIds: Set<String>,
-    val effectiveRomFolderUri: String?
+    val effectiveRomFolderUri: String?,
+    val consoleScreenConfig: com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig,
+    val gamesScreenConfig: com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig
 )
 
 internal object LibraryPreviewCoverHelper {

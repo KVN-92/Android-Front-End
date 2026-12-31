@@ -217,11 +217,25 @@ class MainActivity : ComponentActivity() {
         if (redirectToPrimaryDisplayIfNeeded()) return
 
         immersiveModeEnabled = true
-        ImmersiveModeController.prepareEdgeToEdge(window, true)
+        ImmersiveModeController.applyOnCreate(window, true)
         lastAppliedImmersiveMode = true
 
         container.dualScreenEngine.updateConfiguration(resources.configuration)
         applyOrientationPolicy()
+
+        lifecycleScope.launch {
+            container.preferencesDataSource.preferencesFlow
+                .map { it.immersiveModeEnabled }
+                .distinctUntilChanged()
+                .collect { enabled ->
+                    immersiveModeEnabled = enabled
+                    container.dualScreenEngine.setImmersiveModeEnabled(enabled)
+                    if (lastAppliedImmersiveMode != enabled) {
+                        lastAppliedImmersiveMode = enabled
+                        ImmersiveModeController.apply(window, enabled)
+                    }
+                }
+        }
 
         lifecycleScope.launch {
             container.preferencesDataSource.preferencesFlow

@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -234,6 +235,7 @@ data class CompanionGameShowcaseData(
     val videoUri: String?,
     val screenshotUrl: String?,
     val heroArtUrl: String?,
+    val boxArtUrl: String? = null,
     val consoleId: String?,
     val developer: String?,
     val publisher: String?,
@@ -252,8 +254,8 @@ data class CompanionGameShowcaseData(
 /**
  * Redesigned Screen 2 Game Showcase for Dual Screen mode:
  * - Top Half (~52%): Top-Left muted auto-play video preview (400ms settle, tap to unmute,
- *   fallback Video -> Screenshot -> Fan Art -> Console Emblem) + Top-Right Logo/Title,
- *   Developer, Release Year, Genre, and color-coded Metacritic / General rating badge.
+ *   fallback Video -> Screenshot -> Fan Art -> Box Art -> Console Emblem, plus Box Art card overlay) +
+ *   Top-Right Logo/Title, Developer, Release Year, Genre, and color-coded Metacritic / General rating badge.
  * - Bottom Half (~48%): Dedicated game description with slow automatic marquee scroll
  *   after a brief pause (manual touch scroll supported; pauses under Reduce Motion / Battery Saver).
  */
@@ -296,6 +298,7 @@ fun CompanionGameShowcasePane(
                 videoUri = data.videoUri,
                 screenshotUrl = data.screenshotUrl,
                 heroArtUrl = data.heroArtUrl,
+                boxArtUrl = data.boxArtUrl,
                 consoleId = data.consoleId,
                 accent = data.accent,
                 disableAutoPlay = reduceMotion || batterySaver,
@@ -341,6 +344,7 @@ private fun CompanionMediaPreviewFrame(
     videoUri: String?,
     screenshotUrl: String?,
     heroArtUrl: String?,
+    boxArtUrl: String? = null,
     consoleId: String?,
     accent: Color,
     disableAutoPlay: Boolean,
@@ -366,11 +370,14 @@ private fun CompanionMediaPreviewFrame(
 
     var screenshotFailed by remember(gameKey, screenshotUrl) { mutableStateOf(false) }
     var fanArtFailed by remember(gameKey, heroArtUrl) { mutableStateOf(false) }
+    var boxArtFailed by remember(gameKey, boxArtUrl) { mutableStateOf(false) }
     var videoFailed by remember(gameKey, videoUri) { mutableStateOf(false) }
     var videoSettled by remember(gameKey, videoUri, effectiveDisableAutoPlay) { mutableStateOf(false) }
     var isVideoRendering by remember(gameKey, videoUri) { mutableStateOf(false) }
     var isMuted by remember(gameKey, videoUri) { mutableStateOf(true) }
     var isLifecycleResumed by remember { mutableStateOf(true) }
+
+    val validBoxArtUrl = boxArtUrl?.trim()?.takeIf { it.isNotEmpty() && !boxArtFailed }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -461,53 +468,71 @@ private fun CompanionMediaPreviewFrame(
         contentAlignment = Alignment.Center
     ) {
         // Static poster / fallback layer (instant on scroll, seamless fallback on video error).
-        if (effectiveStaticArtUrl != null) {
-            AsyncImage(
-                model = ImageRequest.Builder(context)
-                    .data(effectiveStaticArtUrl)
-                    .crossfade(true)
-                    .build(),
-                contentDescription = "$title preview",
-                contentScale = ContentScale.Crop,
-                onError = {
-                    if (effectiveStaticArtUrl == screenshotUrl?.trim()) {
-                        screenshotFailed = true
-                    } else {
-                        fanArtFailed = true
+        when {
+            effectiveStaticArtUrl != null -> {
+                AsyncImage(
+                    model = ImageRequest.Builder(context)
+                        .data(effectiveStaticArtUrl)
+                        .crossfade(true)
+                        .build(),
+                    contentDescription = "$title preview",
+                    contentScale = ContentScale.Crop,
+                    onError = {
+                        if (effectiveStaticArtUrl == screenshotUrl?.trim()) {
+                            screenshotFailed = true
+                        } else {
+                            fanArtFailed = true
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("companion_media_poster_image")
+                )
+            }
+            validBoxArtUrl != null -> {
+                AsyncImage(
+                    model = ImageRequest.Builder(context)
+                        .data(validBoxArtUrl)
+                        .crossfade(true)
+                        .build(),
+                    contentDescription = "$title box art",
+                    contentScale = ContentScale.Fit,
+                    onError = { boxArtFailed = true },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(8.dp)
+                        .testTag("companion_media_box_art_primary")
+                )
+            }
+            else -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(16.dp)
+                        .testTag("companion_media_emblem_fallback"),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    if (!consoleId.isNullOrBlank()) {
+                        ConsoleHardwareEmblem(
+                            consoleId = consoleId,
+                            primaryAccent = accent,
+                            strokeAlpha = 0.88f,
+                            modifier = Modifier.size(64.dp)
+                        )
                     }
-                },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .testTag("companion_media_poster_image")
-            )
-        } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(16.dp)
-                    .testTag("companion_media_emblem_fallback"),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                if (!consoleId.isNullOrBlank()) {
-                    ConsoleHardwareEmblem(
-                        consoleId = consoleId,
-                        primaryAccent = accent,
-                        strokeAlpha = 0.88f,
-                        modifier = Modifier.size(64.dp)
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontFamily = CollectorDisplayFontFamily,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = LauncherColors.TextSecondary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontFamily = CollectorDisplayFontFamily,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = LauncherColors.TextSecondary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
             }
         }
 
@@ -519,6 +544,7 @@ private fun CompanionMediaPreviewFrame(
             val fallbackName = when {
                 !screenshotUrl.isNullOrBlank() && !screenshotFailed -> "SCREENSHOT"
                 !heroArtUrl.isNullOrBlank() && !fanArtFailed -> "FAN_ART"
+                !validBoxArtUrl.isNullOrBlank() -> "BOX_ART"
                 else -> "CONSOLE_EMBLEM"
             }
             CompanionTextureVideoPlayer(
@@ -539,7 +565,43 @@ private fun CompanionMediaPreviewFrame(
             )
         }
 
-        // Corner audio status pill whenever a video preview is active (tap frame to toggle sound).
+        // Crisp uncropped Box Art card overlaid bottom-left whenever video or screenshot/fan-art is active.
+        val hasPrimaryMediaLayer = effectiveStaticArtUrl != null ||
+            (activeVideoUri != null && videoSettled && isVideoRendering)
+        if (hasPrimaryMediaLayer && validBoxArtUrl != null) {
+            val boxCardShape = RoundedCornerShape(8.dp)
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(8.dp)
+                    .fillMaxHeight(0.62f)
+                    .aspectRatio(0.72f)
+                    .shadow(
+                        elevation = 10.dp,
+                        shape = boxCardShape,
+                        ambientColor = Color.Black.copy(alpha = 0.72f),
+                        spotColor = Color.Black.copy(alpha = 0.80f),
+                        clip = false
+                    )
+                    .clip(boxCardShape)
+                    .background(Color(0xFF0A0D14))
+                    .border(1.dp, Color.White.copy(alpha = 0.28f), boxCardShape)
+                    .testTag("companion_media_box_art_overlay")
+            ) {
+                AsyncImage(
+                    model = ImageRequest.Builder(context)
+                        .data(validBoxArtUrl)
+                        .crossfade(true)
+                        .build(),
+                    contentDescription = "$title box art",
+                    contentScale = ContentScale.Fit,
+                    onError = { boxArtFailed = true },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
+
+        // Corner audio status badge whenever a video preview is active (tap frame to toggle sound).
         if (activeVideoUri != null && videoSettled && isVideoRendering) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -547,12 +609,12 @@ private fun CompanionMediaPreviewFrame(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(8.dp)
-                    .clip(RoundedCornerShape(999.dp))
+                    .clip(ConsolePlateShapes.Badge)
                     .background(Color.Black.copy(alpha = 0.68f))
                     .border(
                         width = 1.dp,
                         color = if (isMuted) Color.White.copy(alpha = 0.24f) else accent.copy(alpha = 0.78f),
-                        shape = RoundedCornerShape(999.dp)
+                        shape = ConsolePlateShapes.Badge
                     )
                     .padding(horizontal = 8.dp, vertical = 4.dp)
                     .testTag("companion_video_mute_badge")

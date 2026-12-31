@@ -1055,7 +1055,12 @@ class SettingsViewModel(
             SettingsRow.THEME_PACK -> cycleThemePack(forward)
             SettingsRow.ANIMATED_BACKGROUND -> cycleAnimatedBackground(forward)
             SettingsRow.SCREEN_MODE -> cycleHardwareScreenMode(forward)
+            SettingsRow.IMMERSIVE_MODE -> toggleImmersiveMode()
             SettingsRow.REFRESH_RATE_LOCK -> cycleRefreshRateLockMode(forward)
+            SettingsRow.CONSOLE_VIEW_MODE -> cycleConsoleViewMode(forward)
+            SettingsRow.CONSOLE_DENSITY -> cycleConsoleDensity(forward)
+            SettingsRow.GAMES_VIEW_MODE -> cycleGamesViewMode(forward)
+            SettingsRow.GAMES_DENSITY -> cycleGamesDensity(forward)
             SettingsRow.COMPANION_GAME_DIM -> cycleCompanionGameDimMode(forward)
             SettingsRow.UI_SOUND_PACK -> cycleUiSoundPack(forward)
             SettingsRow.UI_SFX_VOLUME -> setUiSfxVolume(_uiState.value.preferences.uiSfxVolume + delta)
@@ -2105,7 +2110,12 @@ class SettingsViewModel(
 
             // 2. Display
             SettingsRow.SCREEN_MODE -> cycleHardwareScreenMode(forward = true)
+            SettingsRow.IMMERSIVE_MODE -> toggleImmersiveMode()
             SettingsRow.REFRESH_RATE_LOCK -> cycleRefreshRateLockMode(forward = true)
+            SettingsRow.CONSOLE_VIEW_MODE -> cycleConsoleViewMode(forward = true)
+            SettingsRow.CONSOLE_DENSITY -> cycleConsoleDensity(forward = true)
+            SettingsRow.GAMES_VIEW_MODE -> cycleGamesViewMode(forward = true)
+            SettingsRow.GAMES_DENSITY -> cycleGamesDensity(forward = true)
             SettingsRow.SCREEN_LAUNCH_ROUTING -> openScreenRoutingModal()
             SettingsRow.COMPANION_GAME_DIM -> cycleCompanionGameDimMode(forward = true)
 
@@ -2647,6 +2657,83 @@ class SettingsViewModel(
         coordinator.postMessage(
             if (next) "Reduce Motion enabled — animations simplified." else "Full console motion enabled."
         )
+    }
+
+    fun toggleImmersiveMode() {
+        val next = !_uiState.value.preferences.immersiveModeEnabled
+        viewModelScope.launch {
+            preferencesDataSource.setImmersiveModeEnabled(next)
+        }
+        haptics.tick()
+        coordinator.postMessage(
+            if (next) "Immersive Mode enabled — system bars hidden." else "Immersive Mode off — system bars visible."
+        )
+    }
+
+    fun cycleConsoleViewMode(forward: Boolean = true) {
+        val modes = com.kvn92.arcds.data.model.LibraryViewMode.entries
+        val idx = modes.indexOf(_uiState.value.preferences.consoleViewMode).coerceAtLeast(0)
+        val next = if (forward) modes[(idx + 1) % modes.size] else modes[(idx - 1 + modes.size) % modes.size]
+        viewModelScope.launch { preferencesDataSource.setConsoleViewMode(next) }
+        haptics.tick()
+        coordinator.postMessage("Console View: ${next.label}.")
+    }
+
+    fun cycleConsoleDensity(forward: Boolean = true) {
+        val prefs = _uiState.value.preferences
+        val densities = com.kvn92.arcds.data.model.LibraryDisplayDensity.entries
+        val active = if (prefs.consoleViewMode == com.kvn92.arcds.data.model.LibraryViewMode.LIST) {
+            prefs.consoleListDensity
+        } else {
+            prefs.consoleGridDensity
+        }
+        val idx = densities.indexOf(active).coerceAtLeast(0)
+        val next = if (forward) densities[(idx + 1) % densities.size] else densities[(idx - 1 + densities.size) % densities.size]
+        viewModelScope.launch {
+            when (prefs.consoleViewMode) {
+                com.kvn92.arcds.data.model.LibraryViewMode.GRID -> preferencesDataSource.setConsoleGridDensity(next)
+                com.kvn92.arcds.data.model.LibraryViewMode.LIST -> preferencesDataSource.setConsoleListDensity(next)
+                com.kvn92.arcds.data.model.LibraryViewMode.CAROUSEL -> {
+                    preferencesDataSource.setConsoleGridDensity(next)
+                    preferencesDataSource.setConsoleListDensity(next)
+                }
+            }
+        }
+        haptics.tick()
+        coordinator.postMessage("Console Density: ${next.label}.")
+    }
+
+    fun cycleGamesViewMode(forward: Boolean = true) {
+        val modes = com.kvn92.arcds.data.model.LibraryViewMode.entries
+        val idx = modes.indexOf(_uiState.value.preferences.gamesViewMode).coerceAtLeast(0)
+        val next = if (forward) modes[(idx + 1) % modes.size] else modes[(idx - 1 + modes.size) % modes.size]
+        viewModelScope.launch { preferencesDataSource.setGamesViewMode(next) }
+        haptics.tick()
+        coordinator.postMessage("Game Library View: ${next.label}.")
+    }
+
+    fun cycleGamesDensity(forward: Boolean = true) {
+        val prefs = _uiState.value.preferences
+        val densities = com.kvn92.arcds.data.model.LibraryDisplayDensity.entries
+        val active = if (prefs.gamesViewMode == com.kvn92.arcds.data.model.LibraryViewMode.LIST) {
+            prefs.gamesListDensity
+        } else {
+            prefs.gamesGridDensity
+        }
+        val idx = densities.indexOf(active).coerceAtLeast(0)
+        val next = if (forward) densities[(idx + 1) % densities.size] else densities[(idx - 1 + densities.size) % densities.size]
+        viewModelScope.launch {
+            when (prefs.gamesViewMode) {
+                com.kvn92.arcds.data.model.LibraryViewMode.GRID -> preferencesDataSource.setGamesGridDensity(next)
+                com.kvn92.arcds.data.model.LibraryViewMode.LIST -> preferencesDataSource.setGamesListDensity(next)
+                com.kvn92.arcds.data.model.LibraryViewMode.CAROUSEL -> {
+                    preferencesDataSource.setGamesGridDensity(next)
+                    preferencesDataSource.setGamesListDensity(next)
+                }
+            }
+        }
+        haptics.tick()
+        coordinator.postMessage("Game Library Density: ${next.label}.")
     }
 
     fun cycleFloatingPromptMode(forward: Boolean = true) {

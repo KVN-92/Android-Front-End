@@ -1,6 +1,7 @@
 package com.kvn92.arcds.core.display
 
 import android.os.Build
+import android.view.View
 import android.view.Window
 import android.view.WindowManager
 import androidx.core.view.ViewCompat
@@ -35,10 +36,45 @@ object ImmersiveModeController {
         }
     }
 
+    /**
+     * Applies edge-to-edge, fullscreen flag, and immediate system-bar hiding as soon as the
+     * window's decorView attaches so cold launch stays truly immersive without waiting for resume.
+     */
+    fun applyOnCreate(window: Window, enabled: Boolean) {
+        prepareEdgeToEdge(window, enabled)
+        applyFullscreenFlag(window, enabled)
+        val decor = window.decorView
+        if (decor.isAttachedToWindow) {
+            applySystemBarsVisibility(window, enabled)
+        } else {
+            decor.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: View) {
+                    v.removeOnAttachStateChangeListener(this)
+                    applySystemBarsVisibility(window, enabled)
+                }
+
+                override fun onViewDetachedFromWindow(v: View) = Unit
+            })
+        }
+    }
+
     fun apply(window: Window, enabled: Boolean) {
         prepareEdgeToEdge(window, enabled)
-        if (window.decorView.isAttachedToWindow) {
+        applyFullscreenFlag(window, enabled)
+        val decor = window.decorView
+        if (decor.isAttachedToWindow) {
             applySystemBarsVisibility(window, enabled)
+        } else {
+            decor.post { applySystemBarsVisibility(window, enabled) }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun applyFullscreenFlag(window: Window, enabled: Boolean) {
+        if (enabled) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
         }
     }
 

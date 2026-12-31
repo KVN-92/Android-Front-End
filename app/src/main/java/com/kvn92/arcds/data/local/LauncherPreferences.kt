@@ -27,8 +27,10 @@ import com.kvn92.arcds.data.model.ConsoleThemePack
 import com.kvn92.arcds.data.model.ControllerLayoutPreset
 import com.kvn92.arcds.data.model.FloatingPromptMode
 import com.kvn92.arcds.data.model.LayoutDensityPreset
+import com.kvn92.arcds.data.model.LibraryDisplayDensity
 import com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig
 import com.kvn92.arcds.data.model.LibraryScreenScope
+import com.kvn92.arcds.data.model.LibraryViewMode
 import com.kvn92.arcds.data.model.RomDownloadTarget
 import com.kvn92.arcds.data.model.RommAuthMode
 import com.kvn92.arcds.data.model.ScreenModePreference
@@ -100,6 +102,12 @@ data class LauncherPreferences(
     val customGamesSlot1: LibraryScreenCustomizationConfig? = null,
     val customGamesSlot2: LibraryScreenCustomizationConfig? = null,
     val customGamesSlot3: LibraryScreenCustomizationConfig? = null,
+    val consoleViewMode: LibraryViewMode = LibraryViewMode.CAROUSEL,
+    val consoleGridDensity: LibraryDisplayDensity = LibraryDisplayDensity.MEDIUM,
+    val consoleListDensity: LibraryDisplayDensity = LibraryDisplayDensity.MEDIUM,
+    val gamesViewMode: LibraryViewMode = LibraryViewMode.LIST,
+    val gamesGridDensity: LibraryDisplayDensity = LibraryDisplayDensity.MEDIUM,
+    val gamesListDensity: LibraryDisplayDensity = LibraryDisplayDensity.MEDIUM,
     val uiSoundPack: UiSoundPack = UiSoundPack.OBSIDIAN_TACTILE,
     val uiSfxEnabled: Boolean = true,
     val uiSfxVolume: Float = 0.80f,
@@ -348,6 +356,12 @@ class LauncherPreferencesDataSource(context: Context) {
         val CUSTOM_GAMES_SLOT_1_JSON = stringPreferencesKey("custom_games_slot_1_json")
         val CUSTOM_GAMES_SLOT_2_JSON = stringPreferencesKey("custom_games_slot_2_json")
         val CUSTOM_GAMES_SLOT_3_JSON = stringPreferencesKey("custom_games_slot_3_json")
+        val CONSOLE_VIEW_MODE = stringPreferencesKey("console_view_mode")
+        val CONSOLE_GRID_DENSITY = stringPreferencesKey("console_grid_density")
+        val CONSOLE_LIST_DENSITY = stringPreferencesKey("console_list_density")
+        val GAMES_VIEW_MODE = stringPreferencesKey("games_view_mode")
+        val GAMES_GRID_DENSITY = stringPreferencesKey("games_grid_density")
+        val GAMES_LIST_DENSITY = stringPreferencesKey("games_list_density")
         val UI_SOUND_PACK = stringPreferencesKey("ui_sound_pack")
         val UI_SFX_ENABLED = booleanPreferencesKey("ui_sfx_enabled")
         val UI_SFX_VOLUME = floatPreferencesKey("ui_sfx_volume")
@@ -577,6 +591,12 @@ class LauncherPreferencesDataSource(context: Context) {
                 customGamesSlot3 = prefs[Keys.CUSTOM_GAMES_SLOT_3_JSON]
                     ?.takeIf { it.isNotBlank() }
                     ?.let { LibraryScreenCustomizationConfig.fromJson(it, LibraryScreenCustomizationConfig.DefaultGamesSingleScreen) },
+                consoleViewMode = LibraryViewMode.fromStored(prefs[Keys.CONSOLE_VIEW_MODE], LibraryViewMode.CAROUSEL),
+                consoleGridDensity = LibraryDisplayDensity.fromStored(prefs[Keys.CONSOLE_GRID_DENSITY]),
+                consoleListDensity = LibraryDisplayDensity.fromStored(prefs[Keys.CONSOLE_LIST_DENSITY]),
+                gamesViewMode = LibraryViewMode.fromStored(prefs[Keys.GAMES_VIEW_MODE], LibraryViewMode.LIST),
+                gamesGridDensity = LibraryDisplayDensity.fromStored(prefs[Keys.GAMES_GRID_DENSITY]),
+                gamesListDensity = LibraryDisplayDensity.fromStored(prefs[Keys.GAMES_LIST_DENSITY]),
                 uiSoundPack = parsedSound,
                 uiSfxEnabled = prefs[Keys.UI_SFX_ENABLED] ?: true,
                 uiSfxVolume = (prefs[Keys.UI_SFX_VOLUME] ?: 0.80f).coerceIn(0f, 1f),
@@ -675,6 +695,30 @@ class LauncherPreferencesDataSource(context: Context) {
 
     suspend fun setImmersiveModeEnabled(enabled: Boolean) {
         dataStore.edit { it[Keys.IMMERSIVE_MODE_ENABLED] = enabled }
+    }
+
+    suspend fun setConsoleViewMode(mode: LibraryViewMode) {
+        dataStore.edit { it[Keys.CONSOLE_VIEW_MODE] = mode.name }
+    }
+
+    suspend fun setConsoleGridDensity(density: LibraryDisplayDensity) {
+        dataStore.edit { it[Keys.CONSOLE_GRID_DENSITY] = density.name }
+    }
+
+    suspend fun setConsoleListDensity(density: LibraryDisplayDensity) {
+        dataStore.edit { it[Keys.CONSOLE_LIST_DENSITY] = density.name }
+    }
+
+    suspend fun setGamesViewMode(mode: LibraryViewMode) {
+        dataStore.edit { it[Keys.GAMES_VIEW_MODE] = mode.name }
+    }
+
+    suspend fun setGamesGridDensity(density: LibraryDisplayDensity) {
+        dataStore.edit { it[Keys.GAMES_GRID_DENSITY] = density.name }
+    }
+
+    suspend fun setGamesListDensity(density: LibraryDisplayDensity) {
+        dataStore.edit { it[Keys.GAMES_LIST_DENSITY] = density.name }
     }
 
     suspend fun setDefaultAppLaunchScreen(screen: AppLaunchScreen) {

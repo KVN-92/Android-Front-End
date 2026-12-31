@@ -10,6 +10,8 @@ import com.kvn92.arcds.data.model.AppLaunchScreen
 import com.kvn92.arcds.data.model.DeveloperLogEntry
 import com.kvn92.arcds.data.model.FocusedItemPreview
 import com.kvn92.arcds.data.model.LauncherHub
+import com.kvn92.arcds.data.model.LibraryDisplayDensity
+import com.kvn92.arcds.data.model.LibraryViewMode
 import com.kvn92.arcds.data.model.PerformanceHealthStatus
 import com.kvn92.arcds.data.model.RomDownloadTarget
 import com.kvn92.arcds.data.model.RommAuthMode
@@ -28,9 +30,14 @@ enum class SettingsRow(val title: String) {
     ANIMATED_BACKGROUND("Animated Background"),
     REDUCE_MOTION("Reduce Motion"),
 
-    // 2. Display (1–4 rows)
+    // 2. Display (6–9 rows)
     SCREEN_MODE("Display Mode"),
+    IMMERSIVE_MODE("Immersive Mode"),
     REFRESH_RATE_LOCK("Screen Refresh Rate"),
+    CONSOLE_VIEW_MODE("Console View"),
+    CONSOLE_DENSITY("Console Density"),
+    GAMES_VIEW_MODE("Game Library View"),
+    GAMES_DENSITY("Game Library Density"),
     SCREEN_LAUNCH_ROUTING("Screen Launch Routing"),
     COMPANION_GAME_DIM("Bottom Screen During Games"),
 
@@ -86,6 +93,7 @@ enum class SettingsRow(val title: String) {
 enum class SettingsSubSectionId {
     THEME_AND_MOTION,
     SCREEN_AND_REFRESH,
+    LIBRARY_LAYOUT,
     DUAL_SCREEN_EXPERIENCE,
     SOUND_AND_MUSIC,
     GAMEPAD_AND_FEEDBACK,
@@ -135,7 +143,18 @@ enum class SettingsCategory(
                 title = "Screen & Refresh",
                 rows = listOf(
                     SettingsRow.SCREEN_MODE,
+                    SettingsRow.IMMERSIVE_MODE,
                     SettingsRow.REFRESH_RATE_LOCK
+                )
+            ),
+            SettingsSubSection(
+                id = SettingsSubSectionId.LIBRARY_LAYOUT,
+                title = "Library Layout",
+                rows = listOf(
+                    SettingsRow.CONSOLE_VIEW_MODE,
+                    SettingsRow.CONSOLE_DENSITY,
+                    SettingsRow.GAMES_VIEW_MODE,
+                    SettingsRow.GAMES_DENSITY
                 )
             ),
             SettingsSubSection(
@@ -378,7 +397,10 @@ enum class SettingsRowIconKey {
     AUTO_AWESOME,
     MOTION,
     DISPLAY,
+    FULLSCREEN,
     SPEED,
+    VIEW_CAROUSEL,
+    VIEW_DENSITY,
     ROUTING,
     BRIGHTNESS_DIM,
     VOLUME,
@@ -544,6 +566,18 @@ object SettingsPresentationBuilder {
                     control = SettingsControlKind.Stepper(label)
                 )
             }
+            SettingsRow.IMMERSIVE_MODE -> SettingsRowPresentation(
+                row = row,
+                title = row.title,
+                subtitle = if (prefs.immersiveModeEnabled) {
+                    "Hide Android status & navigation bars"
+                } else {
+                    "Show system status & navigation bars"
+                },
+                bottomDescription = "Keep both screens in edge-to-edge fullscreen with status and navigation bars hidden. Swipe from a screen edge to peek system bars temporarily.",
+                iconKey = SettingsRowIconKey.FULLSCREEN,
+                control = SettingsControlKind.Toggle(prefs.immersiveModeEnabled)
+            )
             SettingsRow.REFRESH_RATE_LOCK -> SettingsRowPresentation(
                 row = row,
                 title = row.title,
@@ -552,6 +586,68 @@ object SettingsPresentationBuilder {
                 iconKey = SettingsRowIconKey.SPEED,
                 control = SettingsControlKind.Stepper(prefs.refreshRateLockMode.shortLabel)
             )
+            SettingsRow.CONSOLE_VIEW_MODE -> SettingsRowPresentation(
+                row = row,
+                title = row.title,
+                subtitle = "Applies to Library & RomM consoles",
+                bottomDescription = "Switch Console Menu between the 11-card 3D Reel Carousel, exact-fit Grid, or flat List. Single-Screen splits 50/50 with art on the right; Dual-Screen uses the full primary display.",
+                iconKey = SettingsRowIconKey.VIEW_CAROUSEL,
+                control = SettingsControlKind.Stepper(prefs.consoleViewMode.label)
+            )
+            SettingsRow.CONSOLE_DENSITY -> {
+                val activeDensity = if (prefs.consoleViewMode == LibraryViewMode.LIST) {
+                    prefs.consoleListDensity
+                } else {
+                    prefs.consoleGridDensity
+                }
+                val subtitle = when (prefs.consoleViewMode) {
+                    LibraryViewMode.GRID ->
+                        "Grid • ${activeDensity.dualGridColumns}×${activeDensity.dualGridRows} Dual / ${activeDensity.singleGridColumns}×${activeDensity.singleGridRows} Split"
+                    LibraryViewMode.LIST ->
+                        "List • ${activeDensity.listVisibleRows} rows per screen"
+                    LibraryViewMode.CAROUSEL ->
+                        "Used when Console View is Grid or List"
+                }
+                SettingsRowPresentation(
+                    row = row,
+                    title = row.title,
+                    subtitle = subtitle,
+                    bottomDescription = "Choose XLarge, Large, Medium, Small, or XSmall exact-fit density for Console Grid or List with zero cutoff. Grid and List remember their own densities independently.",
+                    iconKey = SettingsRowIconKey.VIEW_DENSITY,
+                    control = SettingsControlKind.Stepper(activeDensity.label)
+                )
+            }
+            SettingsRow.GAMES_VIEW_MODE -> SettingsRowPresentation(
+                row = row,
+                title = row.title,
+                subtitle = "Applies to Library & RomM games",
+                bottomDescription = "Switch Game Library between the 11-card 3D Reel Carousel, exact-fit Grid, or flat List. Single-Screen splits 50/50 with box art & info on the left; Dual-Screen uses the full primary display.",
+                iconKey = SettingsRowIconKey.VIEW_CAROUSEL,
+                control = SettingsControlKind.Stepper(prefs.gamesViewMode.label)
+            )
+            SettingsRow.GAMES_DENSITY -> {
+                val activeDensity = if (prefs.gamesViewMode == LibraryViewMode.LIST) {
+                    prefs.gamesListDensity
+                } else {
+                    prefs.gamesGridDensity
+                }
+                val subtitle = when (prefs.gamesViewMode) {
+                    LibraryViewMode.GRID ->
+                        "Grid • ${activeDensity.dualGridColumns}×${activeDensity.dualGridRows} Dual / ${activeDensity.singleGridColumns}×${activeDensity.singleGridRows} Split"
+                    LibraryViewMode.LIST ->
+                        "List • ${activeDensity.listVisibleRows} rows per screen"
+                    LibraryViewMode.CAROUSEL ->
+                        "Used when Game Library View is Grid or List"
+                }
+                SettingsRowPresentation(
+                    row = row,
+                    title = row.title,
+                    subtitle = subtitle,
+                    bottomDescription = "Choose XLarge, Large, Medium, Small, or XSmall exact-fit density for Game Grid or List with zero cutoff. Grid and List remember their own densities independently.",
+                    iconKey = SettingsRowIconKey.VIEW_DENSITY,
+                    control = SettingsControlKind.Stepper(activeDensity.label)
+                )
+            }
             SettingsRow.SCREEN_LAUNCH_ROUTING -> SettingsRowPresentation(
                 row = row,
                 title = row.title,

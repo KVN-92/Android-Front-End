@@ -55,12 +55,12 @@ class UiPass4HubsAndSettingsTest {
         )
 
         val allSections = SettingsCategory.entries.flatMap { it.sections }
-        assertEquals(17, SettingsSubSectionId.entries.size)
+        assertEquals(18, SettingsSubSectionId.entries.size)
         assertEquals(SettingsSubSectionId.entries.size, allSections.size)
         assertTrue(allSections.all { it.rows.isNotEmpty() })
 
         val flattened = SettingsCategory.entries.flatMap { it.rows }
-        assertEquals(41, SettingsRow.entries.size)
+        assertEquals(46, SettingsRow.entries.size)
         assertEquals(SettingsRow.entries.size, flattened.size)
         assertEquals(flattened.size, flattened.toSet().size)
         assertEquals(SettingsRow.entries.toSet(), flattened.toSet())
@@ -86,7 +86,12 @@ class UiPass4HubsAndSettingsTest {
         assertEquals(
             listOf(
                 SettingsRow.SCREEN_MODE,
+                SettingsRow.IMMERSIVE_MODE,
                 SettingsRow.REFRESH_RATE_LOCK,
+                SettingsRow.CONSOLE_VIEW_MODE,
+                SettingsRow.CONSOLE_DENSITY,
+                SettingsRow.GAMES_VIEW_MODE,
+                SettingsRow.GAMES_DENSITY,
                 SettingsRow.SCREEN_LAUNCH_ROUTING,
                 SettingsRow.COMPANION_GAME_DIM
             ),
@@ -177,7 +182,17 @@ class UiPass4HubsAndSettingsTest {
             hasDualScreen = false,
             hasSecondaryDisplayHardware = false
         )
-        assertEquals(listOf(SettingsRow.REFRESH_RATE_LOCK), singleScreenDisplayRows)
+        assertEquals(
+            listOf(
+                SettingsRow.IMMERSIVE_MODE,
+                SettingsRow.REFRESH_RATE_LOCK,
+                SettingsRow.CONSOLE_VIEW_MODE,
+                SettingsRow.CONSOLE_DENSITY,
+                SettingsRow.GAMES_VIEW_MODE,
+                SettingsRow.GAMES_DENSITY
+            ),
+            singleScreenDisplayRows
+        )
 
         // Muted sound pack automatically hides UI_SFX_VOLUME
         val mutedAudioRows = SettingsCategory.AUDIO.visibleRows(

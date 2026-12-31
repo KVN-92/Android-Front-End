@@ -46,7 +46,14 @@ class DualScreenEngine(
 
     private var activePresentation: CompanionPresentation? = null
     private var presentationDisplayId: Int? = null
+    private var immersiveModeEnabled: Boolean = true
     private var companionActivityDisplayId: Int? = null
+
+    fun setImmersiveModeEnabled(enabled: Boolean) {
+        if (immersiveModeEnabled == enabled) return
+        immersiveModeEnabled = enabled
+        activePresentation?.updateImmersiveMode(enabled)
+    }
     @Volatile
     private var companionActivityResumedDisplayId: Int? = null
     private var externalAppOnSecondaryPackage: String? = null
@@ -404,6 +411,7 @@ class DualScreenEngine(
                 hostActivity = hostActivity,
                 display = secondaryDisplay,
                 useOverlayWindowType = false,
+                immersiveModeEnabled = immersiveModeEnabled,
                 content = fallbackContent
             )
             presentation.show()
@@ -416,6 +424,7 @@ class DualScreenEngine(
                 hostActivity = hostActivity,
                 display = secondaryDisplay,
                 useOverlayWindowType = true,
+                immersiveModeEnabled = immersiveModeEnabled,
                 content = fallbackContent
             )
             overlayPresentation.show()

@@ -294,7 +294,11 @@ data class RommUiState(
     val showQuickSortFilterDialog: Boolean = false,
     val quickSortFilterFocusIndex: Int = 0,
     val actionMenuGame: GameItem? = null,
-    val actionMenuFocusedIndex: Int = 0
+    val actionMenuFocusedIndex: Int = 0,
+    val consoleScreenConfig: com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig =
+        com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig.DefaultConsoleSingleScreen,
+    val gamesScreenConfig: com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig =
+        com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig.DefaultGamesSingleScreen
 ) {
     val isInDetailView: Boolean
         get() = isViewingAllFolder || selectedConsole != null
@@ -335,6 +339,24 @@ class RommViewModel(
     private var reportedConsoleGridColumns: Int? = null
     @Volatile
     private var reportedGamesGridColumns: Int? = null
+    @Volatile
+    private var latestConsoleViewMode: com.kvn92.arcds.data.model.LibraryViewMode =
+        com.kvn92.arcds.data.model.LibraryViewMode.CAROUSEL
+    @Volatile
+    private var latestConsoleGridDensity: com.kvn92.arcds.data.model.LibraryDisplayDensity =
+        com.kvn92.arcds.data.model.LibraryDisplayDensity.MEDIUM
+    @Volatile
+    private var latestConsoleListDensity: com.kvn92.arcds.data.model.LibraryDisplayDensity =
+        com.kvn92.arcds.data.model.LibraryDisplayDensity.MEDIUM
+    @Volatile
+    private var latestGamesViewMode: com.kvn92.arcds.data.model.LibraryViewMode =
+        com.kvn92.arcds.data.model.LibraryViewMode.LIST
+    @Volatile
+    private var latestGamesGridDensity: com.kvn92.arcds.data.model.LibraryDisplayDensity =
+        com.kvn92.arcds.data.model.LibraryDisplayDensity.MEDIUM
+    @Volatile
+    private var latestGamesListDensity: com.kvn92.arcds.data.model.LibraryDisplayDensity =
+        com.kvn92.arcds.data.model.LibraryDisplayDensity.MEDIUM
     private var pendingTouchScrollVisibleIndex: Int? = null
     @Volatile
     private var latestAllCloud: List<GameItem> = emptyList()
@@ -441,6 +463,12 @@ class RommViewModel(
             activeDisplayModeFlow
         ) { prefs, _, dbSnap, activeMode ->
             val isSingleMode = activeMode == ActiveScreenMode.SINGLE_LANDSCAPE
+            latestConsoleViewMode = prefs.consoleViewMode
+            latestConsoleGridDensity = prefs.consoleGridDensity
+            latestConsoleListDensity = prefs.consoleListDensity
+            latestGamesViewMode = prefs.gamesViewMode
+            latestGamesGridDensity = prefs.gamesGridDensity
+            latestGamesListDensity = prefs.gamesListDensity
             ExternalRommSnapshot(
                 serverUrl = prefs.rommBaseUrl,
                 username = prefs.rommUsername,
@@ -453,9 +481,19 @@ class RommViewModel(
                 localGames = dbSnap.localGames,
                 queueItems = dbSnap.queueItems,
                 serverPlatforms = dbSnap.serverPlatforms,
-                activeConsoleConfig = com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig.defaultFor(
-                    com.kvn92.arcds.data.model.LibraryScreenScope.CONSOLE_SCREEN,
-                    isSingleMode
+                activeConsoleConfig = com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig.forUserSelection(
+                    scope = com.kvn92.arcds.data.model.LibraryScreenScope.CONSOLE_SCREEN,
+                    isSingleScreen = isSingleMode,
+                    viewMode = prefs.consoleViewMode,
+                    gridDensity = prefs.consoleGridDensity,
+                    listDensity = prefs.consoleListDensity
+                ),
+                activeGamesConfig = com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig.forUserSelection(
+                    scope = com.kvn92.arcds.data.model.LibraryScreenScope.GAMES_SCREEN,
+                    isSingleScreen = isSingleMode,
+                    viewMode = prefs.gamesViewMode,
+                    gridDensity = prefs.gamesGridDensity,
+                    listDensity = prefs.gamesListDensity
                 )
             )
         }
@@ -528,7 +566,9 @@ class RommViewModel(
                 queueByGame = queueByGame,
                 activeQueueCount = activeQueueCount,
                 activeDownloadItem = activeDownloadItem,
-                previewCoverUrlsByDeckId = previewCoverUrls
+                previewCoverUrlsByDeckId = previewCoverUrls,
+                consoleScreenConfig = ext.activeConsoleConfig,
+                gamesScreenConfig = ext.activeGamesConfig
             )
         }.flowOn(Dispatchers.Default)
 
@@ -693,7 +733,9 @@ class RommViewModel(
                     downloadState = computed.downloadState,
                     focusedIndex = safeIndex,
                     alphabetBar = updatedAlphabetBar,
-                    previewCoverUrlsByDeckId = catalog.previewCoverUrlsByDeckId
+                    previewCoverUrlsByDeckId = catalog.previewCoverUrlsByDeckId,
+                    consoleScreenConfig = catalog.consoleScreenConfig,
+                    gamesScreenConfig = catalog.gamesScreenConfig
                 )
                 val trimmedServer = catalog.serverUrl.trim()
                 if (trimmedServer.isNotEmpty() && !trimmedServer.equals(lastAutoFetchedServerUrl, ignoreCase = true)) {
@@ -931,7 +973,7 @@ class RommViewModel(
                 command = command,
                 config = activeGamesCfg,
                 isSingleScreen = isSingleForDetail,
-                effectiveColumnsOverride = reportedGamesGridColumns
+                effectiveColumnsOverride = reportedGamesGridColumns ?: activeGamesCfg.gridDensity.gridColumns(isSingleForDetail)
             )
             if (nextTarget != null) {
                 if (count == 0 || nextTarget == idx) haptics.boundaryThud() else updateFocusIndex(nextTarget)
@@ -986,9 +1028,12 @@ class RommViewModel(
     }
 
     private fun resolveActiveConsoleConfig(isSingleScreen: Boolean) =
-        com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig.defaultFor(
-            com.kvn92.arcds.data.model.LibraryScreenScope.CONSOLE_SCREEN,
-            isSingleScreen
+        com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig.forUserSelection(
+            scope = com.kvn92.arcds.data.model.LibraryScreenScope.CONSOLE_SCREEN,
+            isSingleScreen = isSingleScreen,
+            viewMode = latestConsoleViewMode,
+            gridDensity = latestConsoleGridDensity,
+            listDensity = latestConsoleListDensity
         )
 
     @Suppress("UNUSED_PARAMETER")
@@ -996,9 +1041,12 @@ class RommViewModel(
         isSingleScreen: Boolean,
         consoleId: String?
     ): com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig =
-        com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig.defaultFor(
-            com.kvn92.arcds.data.model.LibraryScreenScope.GAMES_SCREEN,
-            isSingleScreen
+        com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig.forUserSelection(
+            scope = com.kvn92.arcds.data.model.LibraryScreenScope.GAMES_SCREEN,
+            isSingleScreen = isSingleScreen,
+            viewMode = latestGamesViewMode,
+            gridDensity = latestGamesGridDensity,
+            listDensity = latestGamesListDensity
         )
 
     private fun handleLandingInput(state: RommUiState, command: ControllerCommand) {
@@ -1025,7 +1073,7 @@ class RommViewModel(
             command = command,
             config = consoleConfig,
             isSingleScreen = isSingleScreen,
-            effectiveColumnsOverride = reportedConsoleGridColumns
+            effectiveColumnsOverride = reportedConsoleGridColumns ?: consoleConfig.gridDensity.gridColumns(isSingleScreen)
         )
         if (target != null) {
             if (count == 1 || target == idx) {
@@ -2055,7 +2103,8 @@ class RommViewModel(
         val localGames: List<GameItem>,
         val queueItems: List<DownloadQueueItem>,
         val serverPlatforms: List<RommPlatformRecord>,
-        val activeConsoleConfig: com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig
+        val activeConsoleConfig: com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig,
+        val activeGamesConfig: com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig
     )
 
     private data class RommBaseCatalog(
@@ -2075,7 +2124,9 @@ class RommViewModel(
         val queueByGame: Map<String, DownloadQueueItem>,
         val activeQueueCount: Int,
         val activeDownloadItem: DownloadQueueItem?,
-        val previewCoverUrlsByDeckId: Map<String, List<String>>
+        val previewCoverUrlsByDeckId: Map<String, List<String>>,
+        val consoleScreenConfig: com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig,
+        val gamesScreenConfig: com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig
     )
 
     private data class ComputedRommState(

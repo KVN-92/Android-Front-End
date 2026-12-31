@@ -38,11 +38,16 @@ class CompanionActivity : ComponentActivity() {
     private var hasCommittedFirstFrame: Boolean = false
     @Volatile
     private var activeRefreshRateLockMode: RefreshRateLockMode = RefreshRateLockMode.AUTO_60_PLUS
+    @Volatile
+    private var immersiveModeEnabled: Boolean = true
+    private var lastAppliedImmersiveMode: Boolean = true
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        ImmersiveModeController.prepareEdgeToEdge(window, true)
+        immersiveModeEnabled = true
+        ImmersiveModeController.applyOnCreate(window, true)
+        lastAppliedImmersiveMode = true
 
         val currentDisplayId = resolveCurrentDisplayId()
         if (currentDisplayId == Display.DEFAULT_DISPLAY) {
@@ -50,6 +55,19 @@ class CompanionActivity : ComponentActivity() {
             return
         }
         container.dualScreenEngine.onCompanionActivityStarted(currentDisplayId)
+
+        lifecycleScope.launch {
+            container.preferencesDataSource.preferencesFlow
+                .map { it.immersiveModeEnabled }
+                .distinctUntilChanged()
+                .collect { enabled ->
+                    immersiveModeEnabled = enabled
+                    if (lastAppliedImmersiveMode != enabled) {
+                        lastAppliedImmersiveMode = enabled
+                        ImmersiveModeController.apply(window, enabled)
+                    }
+                }
+        }
 
         lifecycleScope.launch {
             container.preferencesDataSource.preferencesFlow
@@ -155,7 +173,7 @@ class CompanionActivity : ComponentActivity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        ImmersiveModeController.reapplySystemBarsIfNeeded(window, true)
+        ImmersiveModeController.reapplySystemBarsIfNeeded(window, immersiveModeEnabled)
         container.dualScreenEngine.onCompanionActivityResumed(resolveCurrentDisplayId())
         val isHome = intent.hasCategory(android.content.Intent.CATEGORY_SECONDARY_HOME) ||
             intent.hasCategory(android.content.Intent.CATEGORY_HOME)
@@ -179,14 +197,14 @@ class CompanionActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         if (hasCommittedFirstFrame) {
-            ImmersiveModeController.reapplySystemBarsIfNeeded(window, true)
+            ImmersiveModeController.reapplySystemBarsIfNeeded(window, immersiveModeEnabled)
             applyPreferredRefreshRate(activeRefreshRateLockMode)
         } else {
             Choreographer.getInstance().postFrameCallback {
                 window.decorView.post {
                     if (!isFinishing && !isDestroyed && !hasCommittedFirstFrame) {
                         hasCommittedFirstFrame = true
-                        ImmersiveModeController.reapplySystemBarsIfNeeded(window, true)
+                        ImmersiveModeController.reapplySystemBarsIfNeeded(window, immersiveModeEnabled)
                         applyPreferredRefreshRate(activeRefreshRateLockMode)
                     }
                 }
@@ -217,7 +235,7 @@ class CompanionActivity : ComponentActivity() {
             activeModeName = container.dualScreenEngine.state.value.activeMode.name
         )
         if (hasFocus && hasCommittedFirstFrame) {
-            ImmersiveModeController.reapplySystemBarsIfNeeded(window, true)
+            ImmersiveModeController.reapplySystemBarsIfNeeded(window, immersiveModeEnabled)
             applyPreferredRefreshRate(activeRefreshRateLockMode)
         }
     }

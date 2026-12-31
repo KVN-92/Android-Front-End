@@ -89,6 +89,7 @@ import com.kvn92.arcds.ui.components.GAME_THUMB_TARGET_HEIGHT
 import com.kvn92.arcds.ui.components.GAME_THUMB_TARGET_WIDTH
 import com.kvn92.arcds.ui.components.GameBoxArtCard
 import com.kvn92.arcds.core.artwork.ArtworkPrefetchCoordinator
+import com.kvn92.arcds.ui.components.GamesStageContext
 import com.kvn92.arcds.ui.components.InterchangeableConsoleStage
 import com.kvn92.arcds.ui.components.InterchangeableGamesStage
 import com.kvn92.arcds.ui.components.InterchangeableLibraryLayoutMath
@@ -166,18 +167,8 @@ fun LibraryScreen(
     onGamesGridColumnsChange: (Int) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val consoleScreenConfig = remember(isSingleScreenMode) {
-        LibraryScreenCustomizationConfig.defaultFor(
-            LibraryScreenScope.CONSOLE_SCREEN,
-            isSingleScreenMode
-        )
-    }
-    val gamesScreenConfig = remember(isSingleScreenMode) {
-        LibraryScreenCustomizationConfig.defaultFor(
-            LibraryScreenScope.GAMES_SCREEN,
-            isSingleScreenMode
-        )
-    }
+    val consoleScreenConfig = uiState.consoleScreenConfig
+    val gamesScreenConfig = uiState.gamesScreenConfig
     var visualDeckIndex by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(uiState.focusedIndex, uiState.isInDetailView, uiState.deckItems.size) {
         visualDeckIndex = null
@@ -595,16 +586,8 @@ private fun LibraryDetailContent(
                 }
             }
 
-            val defaultGamesConfig = remember(isSingleScreenMode) {
-                LibraryScreenCustomizationConfig.defaultFor(LibraryScreenScope.GAMES_SCREEN, isSingleScreenMode)
-            }
-            val useInterchangeableGamesStage = !uiState.isBatchMode &&
-                uiState.collectionApps.isEmpty() &&
-                uiState.gamesInConsole.isNotEmpty() &&
-                (gamesScreenConfig.viewEngine != LibraryViewEngine.LIST ||
-                    gamesScreenConfig.metadataPlacement != MetadataPlacement.SIDE_SPLIT ||
-                    gamesScreenConfig.metadataPaneSide != MetadataPaneSide.LEFT ||
-                    gamesScreenConfig.sanitized() != defaultGamesConfig.sanitized())
+            val useInterchangeableGamesStage = uiState.collectionApps.isEmpty() &&
+                uiState.gamesInConsole.isNotEmpty()
 
             Box(
                 modifier = Modifier
@@ -629,6 +612,15 @@ private fun LibraryDetailContent(
                         onBackClick = onBackToConsoles,
                         onOpenSortFilter = onOpenQuickSortFilter,
                         onEffectiveGridColumnsChange = onGamesGridColumnsChange,
+                        stageContext = GamesStageContext(
+                            isBatchMode = uiState.isBatchMode,
+                            selectedBatchGameIds = uiState.selectedBatchGameIds,
+                            runningGameIds = uiState.runningGameIds,
+                            raTrackedGameIds = uiState.raTrackedGameIds,
+                            alphabetBar = uiState.alphabetBar,
+                            onSelectAlphabetBucket = onSelectAlphabetBucket,
+                            descriptionScrollEvents = descriptionScrollEvents
+                        ),
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {

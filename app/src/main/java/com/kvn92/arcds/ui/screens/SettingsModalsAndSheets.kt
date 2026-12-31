@@ -39,6 +39,8 @@ import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.DisplaySettings
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.FolderSpecial
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Memory
@@ -59,6 +61,7 @@ import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Vibration
+import androidx.compose.material.icons.rounded.ViewCarousel
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.Icon
@@ -135,6 +138,7 @@ internal fun resolveSettingsCategoryIcon(category: SettingsCategory): ImageVecto
 internal fun resolveSettingsSubSectionIcon(sectionId: SettingsSubSectionId): ImageVector = when (sectionId) {
     SettingsSubSectionId.THEME_AND_MOTION -> Icons.Rounded.Palette
     SettingsSubSectionId.SCREEN_AND_REFRESH -> Icons.Rounded.DisplaySettings
+    SettingsSubSectionId.LIBRARY_LAYOUT -> Icons.Rounded.ViewCarousel
     SettingsSubSectionId.DUAL_SCREEN_EXPERIENCE -> Icons.Rounded.PhonelinkSetup
     SettingsSubSectionId.SOUND_AND_MUSIC -> Icons.AutoMirrored.Rounded.VolumeUp
     SettingsSubSectionId.GAMEPAD_AND_FEEDBACK -> Icons.Rounded.SportsEsports
@@ -157,7 +161,10 @@ internal fun resolveSettingsRowIcon(key: SettingsRowIconKey): ImageVector = when
     SettingsRowIconKey.AUTO_AWESOME -> Icons.Rounded.AutoAwesome
     SettingsRowIconKey.MOTION -> Icons.Rounded.Animation
     SettingsRowIconKey.DISPLAY -> Icons.Rounded.DisplaySettings
+    SettingsRowIconKey.FULLSCREEN -> Icons.Rounded.Fullscreen
     SettingsRowIconKey.SPEED -> Icons.Rounded.Speed
+    SettingsRowIconKey.VIEW_CAROUSEL -> Icons.Rounded.ViewCarousel
+    SettingsRowIconKey.VIEW_DENSITY -> Icons.Rounded.GridView
     SettingsRowIconKey.ROUTING -> Icons.Rounded.PhonelinkSetup
     SettingsRowIconKey.BRIGHTNESS_DIM -> Icons.Rounded.BrightnessLow
     SettingsRowIconKey.VOLUME -> Icons.AutoMirrored.Rounded.VolumeUp

@@ -33,8 +33,10 @@ import com.kvn92.arcds.data.model.RomDownloadTarget
 import com.kvn92.arcds.data.model.RommAuthMode
 import com.kvn92.arcds.data.model.ScreenModePreference
 import com.kvn92.arcds.data.model.CarouselCustomizationConfig
+import com.kvn92.arcds.data.model.LibraryDisplayDensity
 import com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig
 import com.kvn92.arcds.data.model.LibraryScreenScope
+import com.kvn92.arcds.data.model.LibraryViewMode
 import com.kvn92.arcds.data.model.UiSoundPack
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -94,7 +96,13 @@ data class BackupPreferencesSnapshot(
     val customConsoleSlot3Json: String? = null,
     val customGamesSlot1Json: String? = null,
     val customGamesSlot2Json: String? = null,
-    val customGamesSlot3Json: String? = null
+    val customGamesSlot3Json: String? = null,
+    val consoleViewMode: String? = null,
+    val consoleGridDensity: String? = null,
+    val consoleListDensity: String? = null,
+    val gamesViewMode: String? = null,
+    val gamesGridDensity: String? = null,
+    val gamesListDensity: String? = null
 )
 
 data class BackupGameMetadata(
@@ -245,7 +253,13 @@ object LauncherBackupCodec {
                 "customConsoleSlot3Json" to payload.preferences.customConsoleSlot3Json,
                 "customGamesSlot1Json" to payload.preferences.customGamesSlot1Json,
                 "customGamesSlot2Json" to payload.preferences.customGamesSlot2Json,
-                "customGamesSlot3Json" to payload.preferences.customGamesSlot3Json
+                "customGamesSlot3Json" to payload.preferences.customGamesSlot3Json,
+                "consoleViewMode" to payload.preferences.consoleViewMode,
+                "consoleGridDensity" to payload.preferences.consoleGridDensity,
+                "consoleListDensity" to payload.preferences.consoleListDensity,
+                "gamesViewMode" to payload.preferences.gamesViewMode,
+                "gamesGridDensity" to payload.preferences.gamesGridDensity,
+                "gamesListDensity" to payload.preferences.gamesListDensity
             ),
             "emulatorDefaults" to payload.emulatorDefaults,
             "games" to payload.games.map { game ->
@@ -386,7 +400,13 @@ object LauncherBackupCodec {
             customConsoleSlot3Json = prefsObj.str("customConsoleSlot3Json"),
             customGamesSlot1Json = prefsObj.str("customGamesSlot1Json"),
             customGamesSlot2Json = prefsObj.str("customGamesSlot2Json"),
-            customGamesSlot3Json = prefsObj.str("customGamesSlot3Json")
+            customGamesSlot3Json = prefsObj.str("customGamesSlot3Json"),
+            consoleViewMode = prefsObj.str("consoleViewMode"),
+            consoleGridDensity = prefsObj.str("consoleGridDensity"),
+            consoleListDensity = prefsObj.str("consoleListDensity"),
+            gamesViewMode = prefsObj.str("gamesViewMode"),
+            gamesGridDensity = prefsObj.str("gamesGridDensity"),
+            gamesListDensity = prefsObj.str("gamesListDensity")
         )
 
         val emulatorDefaults = root.obj("emulatorDefaults")
@@ -650,6 +670,30 @@ class LauncherBackupManager(
                     slot3 = payload.preferences.customGamesSlot3Json?.takeIf { it.isNotBlank() }
                         ?.let { LibraryScreenCustomizationConfig.fromJson(it, LibraryScreenCustomizationConfig.DefaultGamesSingleScreen) }
                         ?: existingPrefs.customGamesSlot3
+                )
+                preferencesDataSource.setConsoleViewMode(
+                    payload.preferences.consoleViewMode?.let { LibraryViewMode.fromStored(it, existingPrefs.consoleViewMode) }
+                        ?: existingPrefs.consoleViewMode
+                )
+                preferencesDataSource.setConsoleGridDensity(
+                    payload.preferences.consoleGridDensity?.let { LibraryDisplayDensity.fromStored(it) }
+                        ?: existingPrefs.consoleGridDensity
+                )
+                preferencesDataSource.setConsoleListDensity(
+                    payload.preferences.consoleListDensity?.let { LibraryDisplayDensity.fromStored(it) }
+                        ?: existingPrefs.consoleListDensity
+                )
+                preferencesDataSource.setGamesViewMode(
+                    payload.preferences.gamesViewMode?.let { LibraryViewMode.fromStored(it, existingPrefs.gamesViewMode) }
+                        ?: existingPrefs.gamesViewMode
+                )
+                preferencesDataSource.setGamesGridDensity(
+                    payload.preferences.gamesGridDensity?.let { LibraryDisplayDensity.fromStored(it) }
+                        ?: existingPrefs.gamesGridDensity
+                )
+                preferencesDataSource.setGamesListDensity(
+                    payload.preferences.gamesListDensity?.let { LibraryDisplayDensity.fromStored(it) }
+                        ?: existingPrefs.gamesListDensity
                 )
                 preferencesDataSource.setUiSoundPack(restoredSound)
                 preferencesDataSource.setUiSfxVolume(payload.preferences.uiSfxVolume)
@@ -937,7 +981,13 @@ class LauncherBackupManager(
                 customConsoleSlot3Json = prefs.customConsoleSlot3?.toJson(),
                 customGamesSlot1Json = prefs.customGamesSlot1?.toJson(),
                 customGamesSlot2Json = prefs.customGamesSlot2?.toJson(),
-                customGamesSlot3Json = prefs.customGamesSlot3?.toJson()
+                customGamesSlot3Json = prefs.customGamesSlot3?.toJson(),
+                consoleViewMode = prefs.consoleViewMode.name,
+                consoleGridDensity = prefs.consoleGridDensity.name,
+                consoleListDensity = prefs.consoleListDensity.name,
+                gamesViewMode = prefs.gamesViewMode.name,
+                gamesGridDensity = prefs.gamesGridDensity.name,
+                gamesListDensity = prefs.gamesListDensity.name
             ),
             emulatorDefaults = emulatorDefaults,
             games = games.map { game ->

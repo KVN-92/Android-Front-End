@@ -950,7 +950,7 @@ fun PrimaryLauncherSurface(
                     val isFullBleedSurface =
                         (hub == LauncherHub.LIBRARY && !libraryUiState.isInDetailView) ||
                             (hub == LauncherHub.ROMM && rommUiState.isConfigured && !rommUiState.isInDetailView)
-                    val hubContainerModifier = if (isFullBleedSurface) {
+                    val hubContainerModifier = if (isFullBleedSurface || settingsUiState.preferences.immersiveModeEnabled) {
                         Modifier.fillMaxSize()
                     } else {
                         Modifier

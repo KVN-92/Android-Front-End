@@ -45,11 +45,18 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.CheckBox
+import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudQueue
+import androidx.compose.material.icons.rounded.Downloading
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Gamepad
@@ -63,6 +70,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -92,19 +100,24 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.kvn92.arcds.core.system.MultiDiscGrouper
 import com.kvn92.arcds.data.model.AccentColorSource
+import com.kvn92.arcds.data.model.AlphabetBarState
 import com.kvn92.arcds.data.model.BackdropMotionMode
 import com.kvn92.arcds.data.model.BadgeCornerPlacement
 import com.kvn92.arcds.data.model.BadgeVisibilityMode
 import com.kvn92.arcds.data.model.BoxArtFitMode
 import com.kvn92.arcds.data.model.CarouselCardFinish
+import com.kvn92.arcds.data.model.DownloadQueueItem
+import com.kvn92.arcds.data.model.DownloadQueueStatus
 import com.kvn92.arcds.data.model.FocusBorderStyle
 import com.kvn92.arcds.data.model.GameItem
 import com.kvn92.arcds.data.model.GamePlayStatus
 import com.kvn92.arcds.data.model.LibraryDeckItem
+import com.kvn92.arcds.data.model.LibraryDisplayDensity
 import com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig
 import com.kvn92.arcds.data.model.LibraryFocusAnimation
 import com.kvn92.arcds.data.model.LibraryViewEngine
@@ -123,6 +136,7 @@ import com.kvn92.arcds.ui.theme.LauncherColors
 import com.kvn92.arcds.ui.theme.ConsolePlatformPalette
 import com.kvn92.arcds.ui.theme.LocalConsoleTheme
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.SharedFlow
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -193,42 +207,20 @@ fun InterchangeableConsoleStage(
         }
 
         if (cleanConfig.viewEngine == LibraryViewEngine.CAROUSEL_3D) {
-            val effectiveCarouselPlacement = if (isSingleScreenMode) {
-                cleanConfig.metadataPlacement
-            } else {
-                // On Dual-Screen, allow user to explicitly enable Bottom/Side details on Screen 1 if chosen,
-                // while default Dual-Screen Console config ships with MetadataPlacement.OFF.
-                cleanConfig.metadataPlacement
-            }
-            VerticalConsoleCarousel(
+            ReelConsoleCarousel(
                 items = items,
                 focusedIndex = safeIndex,
-                reduceMotion = reduceMotion,
                 isSingleScreenMode = isSingleScreenMode,
+                reduceMotion = reduceMotion,
                 isCloudRomm = isCloudRomm,
-                showFloatingPrompts = showFloatingPrompts && cleanConfig.showControllerHints,
-                carouselConfig = cleanConfig.carouselConfig,
-                showDetailsInSingleScreen = effectiveCarouselPlacement != MetadataPlacement.OFF,
-                metadataPlacement = effectiveCarouselPlacement,
-                metadataPaneSide = cleanConfig.metadataPaneSide,
-                recentGamesByConsoleId = recentGamesByConsoleId,
-                continuePlayingGames = continuePlayingGames,
                 onDeckItemFocus = onDeckItemFocus,
                 onDeckItemClick = onDeckItemClick,
                 onDeckItemLongPress = onDeckItemLongPress,
                 onVisualCenterIndexChange = onVisualCenterIndexChange,
-                onSpinFeedback = onSpinFeedback,
-                onRecentGameClick = onRecentGameClick,
                 modifier = Modifier.fillMaxSize()
             )
         } else {
-            val outerPad = cleanConfig.outerMarginDp.dp
-            val effectiveCols = InterchangeableLibraryLayoutMath.effectiveGridColumns(cleanConfig, isPortrait)
-            LaunchedEffect(effectiveCols, cleanConfig.viewEngine) {
-                if (cleanConfig.viewEngine == LibraryViewEngine.GRID) {
-                    onEffectiveGridColumnsChange(effectiveCols)
-                }
-            }
+            val outerPad = if (cleanConfig.metadataPlacement == MetadataPlacement.OFF) 4.dp else 8.dp
             val sweepPhase = rememberFocusSweepPhase(
                 enabled = !reduceMotion && cleanConfig.animatedBorderLightSweep,
                 speed = 1.0f
@@ -251,75 +243,120 @@ fun InterchangeableConsoleStage(
                     Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                         when (cleanConfig.viewEngine) {
                             LibraryViewEngine.GRID -> {
-                                val gridState = rememberLazyGridState()
-                                KeepStageGridItemVisible(
-                                    state = gridState,
-                                    focusedIndex = safeIndex,
-                                    centerFocused = cleanConfig.scrollAnchorMode == ScrollAnchorMode.ALWAYS_CENTERED
-                                )
-                                LazyVerticalGrid(
-                                    columns = GridCells.Fixed(effectiveCols),
-                                    state = gridState,
-                                    contentPadding = PaddingValues(4.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(cleanConfig.tileSpacingDp.dp),
-                                    verticalArrangement = Arrangement.spacedBy(cleanConfig.tileSpacingDp.dp),
-                                    modifier = Modifier.fillMaxSize().testTag("console_grid_view")
-                                ) {
-                                    itemsIndexed(items, key = { _, it -> it.id }) { idx, deckItem ->
-                                        ConsoleTileCard(
-                                            item = deckItem,
-                                            isFocused = idx == safeIndex,
-                                            config = cleanConfig,
-                                            accentOverride = resolvedAccent,
-                                            sweepPhaseProvider = sweepPhase,
-                                            reduceMotion = reduceMotion,
-                                            isCloudRomm = isCloudRomm,
-                                            onClick = {
-                                                if (idx == safeIndex || cleanConfig.tileTapBehavior == TileTapBehavior.INSTANT_LAUNCH) {
-                                                    onDeckItemFocus(idx)
-                                                    onDeckItemClick(idx)
-                                                } else {
-                                                    onDeckItemFocus(idx)
-                                                }
-                                            },
-                                            onLongClick = { onDeckItemLongPress(idx) }
+                                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                                    val metrics = remember(maxWidth.value, maxHeight.value, cleanConfig.gridDensity, isSingleScreenMode) {
+                                        InterchangeableLibraryLayoutMath.computeExactGridMetrics(
+                                            viewportWidthDp = maxWidth.value,
+                                            viewportHeightDp = maxHeight.value,
+                                            density = cleanConfig.gridDensity,
+                                            isSingleScreen = isSingleScreenMode
                                         )
+                                    }
+                                    LaunchedEffect(metrics.columns) {
+                                        onEffectiveGridColumnsChange(metrics.columns)
+                                    }
+                                    val gridState = rememberLazyGridState()
+                                    LaunchedEffect(safeIndex, metrics.columns, metrics.visibleRows, items.size, reduceMotion) {
+                                        val targetFirst = InterchangeableLibraryLayoutMath.targetRowAlignedFirstVisibleIndex(
+                                            focusedIndex = safeIndex,
+                                            firstVisibleIndex = gridState.firstVisibleItemIndex,
+                                            columns = metrics.columns,
+                                            visibleRows = metrics.visibleRows,
+                                            totalCount = items.size
+                                        )
+                                        if (targetFirst != null) {
+                                            if (reduceMotion) {
+                                                gridState.scrollToItem(targetFirst, 0)
+                                            } else {
+                                                gridState.animateScrollToItem(targetFirst, 0)
+                                            }
+                                        }
+                                    }
+                                    LazyVerticalGrid(
+                                        columns = GridCells.Fixed(metrics.columns),
+                                        state = gridState,
+                                        contentPadding = PaddingValues(metrics.outerPaddingDp.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(metrics.spacingDp.dp),
+                                        verticalArrangement = Arrangement.spacedBy(metrics.spacingDp.dp),
+                                        modifier = Modifier.fillMaxSize().testTag("console_grid_view")
+                                    ) {
+                                        itemsIndexed(items, key = { _, it -> it.id }) { idx, deckItem ->
+                                            ConsoleTileCard(
+                                                item = deckItem,
+                                                isFocused = idx == safeIndex,
+                                                config = cleanConfig,
+                                                accentOverride = resolvedAccent,
+                                                sweepPhaseProvider = sweepPhase,
+                                                reduceMotion = reduceMotion,
+                                                isCloudRomm = isCloudRomm,
+                                                exactMetrics = metrics,
+                                                onClick = {
+                                                    if (idx == safeIndex || cleanConfig.tileTapBehavior == TileTapBehavior.INSTANT_LAUNCH) {
+                                                        onDeckItemFocus(idx)
+                                                        onDeckItemClick(idx)
+                                                    } else {
+                                                        onDeckItemFocus(idx)
+                                                    }
+                                                },
+                                                onLongClick = { onDeckItemLongPress(idx) }
+                                            )
+                                        }
                                     }
                                 }
                             }
 
                             LibraryViewEngine.LIST -> {
-                                val listState = rememberLazyListState()
-                                KeepStageListItemVisible(
-                                    state = listState,
-                                    focusedIndex = safeIndex,
-                                    centerFocused = cleanConfig.scrollAnchorMode == ScrollAnchorMode.ALWAYS_CENTERED
-                                )
-                                LazyColumn(
-                                    state = listState,
-                                    contentPadding = PaddingValues(vertical = 4.dp),
-                                    verticalArrangement = Arrangement.spacedBy((cleanConfig.tileSpacingDp * 0.55f).dp.coerceAtLeast(4.dp)),
-                                    modifier = Modifier.fillMaxSize().testTag("console_list_view")
-                                ) {
-                                    itemsIndexed(items, key = { _, it -> it.id }) { idx, deckItem ->
-                                        ConsoleListRowItem(
-                                            item = deckItem,
-                                            index = idx,
-                                            isFocused = idx == safeIndex,
-                                            config = cleanConfig,
-                                            accentOverride = resolvedAccent,
-                                            sweepPhaseProvider = sweepPhase,
-                                            reduceMotion = reduceMotion,
-                                            onClick = {
-                                                if (idx == safeIndex || cleanConfig.tileTapBehavior == TileTapBehavior.INSTANT_LAUNCH) {
-                                                    onDeckItemFocus(idx)
-                                                    onDeckItemClick(idx)
-                                                } else {
-                                                    onDeckItemFocus(idx)
-                                                }
-                                            },
-                                            onLongClick = { onDeckItemLongPress(idx) }
+                                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                                    val metrics = remember(maxHeight.value, cleanConfig.listDisplayDensity) {
+                                        InterchangeableLibraryLayoutMath.computeExactListMetrics(
+                                            viewportHeightDp = maxHeight.value,
+                                            density = cleanConfig.listDisplayDensity
                                         )
+                                    }
+                                    val listState = rememberLazyListState()
+                                    LaunchedEffect(safeIndex, metrics.visibleRows, items.size, reduceMotion) {
+                                        val targetFirst = InterchangeableLibraryLayoutMath.targetRowAlignedFirstVisibleIndex(
+                                            focusedIndex = safeIndex,
+                                            firstVisibleIndex = listState.firstVisibleItemIndex,
+                                            columns = 1,
+                                            visibleRows = metrics.visibleRows,
+                                            totalCount = items.size
+                                        )
+                                        if (targetFirst != null) {
+                                            if (reduceMotion) {
+                                                listState.scrollToItem(targetFirst, 0)
+                                            } else {
+                                                listState.animateScrollToItem(targetFirst, 0)
+                                            }
+                                        }
+                                    }
+                                    LazyColumn(
+                                        state = listState,
+                                        contentPadding = PaddingValues(vertical = metrics.outerPaddingDp.dp, horizontal = 4.dp),
+                                        verticalArrangement = Arrangement.spacedBy(metrics.spacingDp.dp),
+                                        modifier = Modifier.fillMaxSize().testTag("console_list_view")
+                                    ) {
+                                        itemsIndexed(items, key = { _, it -> it.id }) { idx, deckItem ->
+                                            ConsoleListRowItem(
+                                                item = deckItem,
+                                                index = idx,
+                                                isFocused = idx == safeIndex,
+                                                config = cleanConfig,
+                                                accentOverride = resolvedAccent,
+                                                sweepPhaseProvider = sweepPhase,
+                                                reduceMotion = reduceMotion,
+                                                exactMetrics = metrics,
+                                                onClick = {
+                                                    if (idx == safeIndex || cleanConfig.tileTapBehavior == TileTapBehavior.INSTANT_LAUNCH) {
+                                                        onDeckItemFocus(idx)
+                                                        onDeckItemClick(idx)
+                                                    } else {
+                                                        onDeckItemFocus(idx)
+                                                    }
+                                                },
+                                                onLongClick = { onDeckItemLongPress(idx) }
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -439,7 +476,7 @@ fun InterchangeableConsoleStage(
                         }
                         Row(
                             modifier = Modifier.fillMaxSize().padding(outerPad),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             if (cleanConfig.metadataPaneSide == MetadataPaneSide.LEFT) {
@@ -460,6 +497,19 @@ fun InterchangeableConsoleStage(
 // ─────────────────────────────────────────────────────────────────────────────
 // INTERCHANGEABLE GAMES SCREEN STAGE
 // ─────────────────────────────────────────────────────────────────────────────
+
+@Immutable
+data class GamesStageContext(
+    val isBatchMode: Boolean = false,
+    val selectedBatchGameIds: Set<String> = emptySet(),
+    val runningGameIds: Set<String> = emptySet(),
+    val raTrackedGameIds: Set<String> = emptySet(),
+    val rommInstalledIds: Set<String> = emptySet(),
+    val rommQueueByGameId: Map<String, DownloadQueueItem> = emptyMap(),
+    val alphabetBar: AlphabetBarState = AlphabetBarState(),
+    val onSelectAlphabetBucket: (Char) -> Unit = {},
+    val descriptionScrollEvents: SharedFlow<Int>? = null
+)
 
 /**
  * Fully interchangeable Games Screen stage supporting:
@@ -489,6 +539,7 @@ fun InterchangeableGamesStage(
     onBackClick: (() -> Unit)? = null,
     onOpenSortFilter: (() -> Unit)? = null,
     onEffectiveGridColumnsChange: (Int) -> Unit = {},
+    stageContext: GamesStageContext = GamesStageContext(),
     modifier: Modifier = Modifier
 ) {
     if (games.isEmpty()) return
@@ -516,13 +567,7 @@ fun InterchangeableGamesStage(
             .testTag("interchangeable_games_stage_${cleanConfig.viewEngine.name.lowercase()}")
     ) {
         val isPortrait = maxHeight > maxWidth && maxWidth < 560.dp
-        val outerPad = cleanConfig.outerMarginDp.dp
-        val effectiveCols = InterchangeableLibraryLayoutMath.effectiveGridColumns(cleanConfig, isPortrait)
-        LaunchedEffect(effectiveCols, cleanConfig.viewEngine) {
-            if (cleanConfig.viewEngine == LibraryViewEngine.GRID) {
-                onEffectiveGridColumnsChange(effectiveCols)
-            }
-        }
+        val outerPad = if (cleanConfig.metadataPlacement == MetadataPlacement.OFF) 4.dp else 8.dp
 
         // Dynamic focused-game art backdrop
         if (cleanConfig.showDynamicBackdrop) {
@@ -560,120 +605,140 @@ fun InterchangeableGamesStage(
                     Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
                         when (cleanConfig.viewEngine) {
                             LibraryViewEngine.CAROUSEL_3D -> {
-                                val cardContents = remember(games, cleanConfig.tileArtSource, cleanConfig.boxArtFitMode) {
-                                    games.map { game ->
-                                        val artUrl = resolveGameTileArtUrl(game, cleanConfig.tileArtSource)
-                                        val pStyle = ConsolePlatformPalette.forConsoleId(game.consoleId)
-                                        val badgeText = when {
-                                            cleanConfig.showRatingYearPill && game.rating != null ->
-                                                "★ ${"%.1f".format(game.rating)}"
-                                            cleanConfig.showRatingYearPill && game.releaseYear != null ->
-                                                game.releaseYear.toString()
-                                            else -> null
-                                        }
-                                        VerticalCardContent(
-                                            id = game.id,
-                                            title = game.displayTitle,
-                                            shortName = game.consoleId.uppercase(),
-                                            gameCount = -1,
-                                            photoUrl = artUrl,
-                                            consoleId = game.consoleId,
-                                            folderArtKey = null,
-                                            silhouette = null,
-                                            style = pStyle,
-                                            customBadgeText = badgeText,
-                                            clearLogoUrl = game.clearLogoUrl,
-                                            fitCoverToFrame = cleanConfig.boxArtFitMode == BoxArtFitMode.FILL_CROP
-                                        )
-                                    }
-                                }
-                                Generic3DCarouselWheel(
-                                    contents = cardContents,
+                                ReelGamesCarousel(
+                                    games = games,
                                     focusedIndex = safeIndex,
-                                    carouselConfig = cleanConfig.carouselConfig,
-                                    isSingleScreenMode = isSingleScreenMode,
+                                    isHorizontal = !isSingleScreenMode,
                                     reduceMotion = reduceMotion,
-                                    onItemFocus = onGameFocus,
-                                    onItemClick = onGameClick,
-                                    onItemLongPress = onGameLongPress,
+                                    isCloudRomm = isCloudRomm,
+                                    onGameFocus = onGameFocus,
+                                    onGameClick = onGameClick,
+                                    onGameLongPress = onGameLongPress,
                                     modifier = Modifier.fillMaxSize().testTag("games_3d_carousel_view")
                                 )
                             }
 
                             LibraryViewEngine.GRID -> {
-                                val gridState = rememberLazyGridState()
-                                KeepStageGridItemVisible(
-                                    state = gridState,
-                                    focusedIndex = safeIndex,
-                                    centerFocused = cleanConfig.scrollAnchorMode == ScrollAnchorMode.ALWAYS_CENTERED
-                                )
-                                LazyVerticalGrid(
-                                    columns = GridCells.Fixed(effectiveCols),
-                                    state = gridState,
-                                    contentPadding = PaddingValues(4.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(cleanConfig.tileSpacingDp.dp),
-                                    verticalArrangement = Arrangement.spacedBy(cleanConfig.tileSpacingDp.dp),
-                                    modifier = Modifier.fillMaxSize().testTag("games_grid_view")
-                                ) {
-                                    itemsIndexed(games, key = { _, g -> g.id }) { idx, game ->
-                                        GameCoverTileCard(
-                                            game = game,
-                                            isFocused = idx == safeIndex,
-                                            config = cleanConfig,
-                                            accentOverride = resolvedAccent,
-                                            raProgressLabel = raProgressByGameId[game.id],
-                                            isCloudRomm = isCloudRomm,
-                                            sweepPhaseProvider = sweepPhase,
-                                            reduceMotion = reduceMotion,
-                                            onClick = {
-                                                if (idx == safeIndex || cleanConfig.tileTapBehavior == TileTapBehavior.INSTANT_LAUNCH) {
-                                                    onGameFocus(idx)
-                                                    onGameClick(idx)
-                                                } else {
-                                                    onGameFocus(idx)
-                                                }
-                                            },
-                                            onLongClick = { onGameLongPress(idx) }
+                                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                                    val metrics = remember(maxWidth.value, maxHeight.value, cleanConfig.gridDensity, isSingleScreenMode) {
+                                        InterchangeableLibraryLayoutMath.computeExactGridMetrics(
+                                            viewportWidthDp = maxWidth.value,
+                                            viewportHeightDp = maxHeight.value,
+                                            density = cleanConfig.gridDensity,
+                                            isSingleScreen = isSingleScreenMode
                                         )
+                                    }
+                                    LaunchedEffect(metrics.columns) {
+                                        onEffectiveGridColumnsChange(metrics.columns)
+                                    }
+                                    val gridState = rememberLazyGridState()
+                                    LaunchedEffect(safeIndex, metrics.columns, metrics.visibleRows, games.size, reduceMotion) {
+                                        val targetFirst = InterchangeableLibraryLayoutMath.targetRowAlignedFirstVisibleIndex(
+                                            focusedIndex = safeIndex,
+                                            firstVisibleIndex = gridState.firstVisibleItemIndex,
+                                            columns = metrics.columns,
+                                            visibleRows = metrics.visibleRows,
+                                            totalCount = games.size
+                                        )
+                                        if (targetFirst != null) {
+                                            if (reduceMotion) {
+                                                gridState.scrollToItem(targetFirst, 0)
+                                            } else {
+                                                gridState.animateScrollToItem(targetFirst, 0)
+                                            }
+                                        }
+                                    }
+                                    LazyVerticalGrid(
+                                        columns = GridCells.Fixed(metrics.columns),
+                                        state = gridState,
+                                        contentPadding = PaddingValues(metrics.outerPaddingDp.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(metrics.spacingDp.dp),
+                                        verticalArrangement = Arrangement.spacedBy(metrics.spacingDp.dp),
+                                        modifier = Modifier.fillMaxSize().testTag("games_grid_view")
+                                    ) {
+                                        itemsIndexed(games, key = { _, g -> g.id }) { idx, game ->
+                                            GameCoverTileCard(
+                                                game = game,
+                                                isFocused = idx == safeIndex,
+                                                config = cleanConfig,
+                                                accentOverride = resolvedAccent,
+                                                raProgressLabel = raProgressByGameId[game.id],
+                                                isCloudRomm = isCloudRomm,
+                                                sweepPhaseProvider = sweepPhase,
+                                                reduceMotion = reduceMotion,
+                                                exactMetrics = metrics,
+                                                stageContext = stageContext,
+                                                onClick = {
+                                                    if (idx == safeIndex || cleanConfig.tileTapBehavior == TileTapBehavior.INSTANT_LAUNCH) {
+                                                        onGameFocus(idx)
+                                                        onGameClick(idx)
+                                                    } else {
+                                                        onGameFocus(idx)
+                                                    }
+                                                },
+                                                onLongClick = { onGameLongPress(idx) }
+                                            )
+                                        }
                                     }
                                 }
                             }
 
                             LibraryViewEngine.LIST -> {
-                                val listState = rememberLazyListState()
-                                KeepStageListItemVisible(
-                                    state = listState,
-                                    focusedIndex = safeIndex,
-                                    centerFocused = cleanConfig.scrollAnchorMode == ScrollAnchorMode.ALWAYS_CENTERED
-                                )
-                                LazyColumn(
-                                    state = listState,
-                                    contentPadding = PaddingValues(vertical = 4.dp),
-                                    verticalArrangement = Arrangement.spacedBy((cleanConfig.tileSpacingDp * 0.55f).dp.coerceAtLeast(4.dp)),
-                                    modifier = Modifier.fillMaxSize().testTag("games_list_view")
-                                ) {
-                                    itemsIndexed(games, key = { _, g -> g.id }) { idx, game ->
-                                        GameListRowItem(
-                                            game = game,
-                                            index = idx,
-                                            isFocused = idx == safeIndex,
-                                            config = cleanConfig,
-                                            accentOverride = resolvedAccent,
-                                            raProgressLabel = raProgressByGameId[game.id],
-                                            activeEmulatorLabel = if (idx == safeIndex) activeEmulatorLabel else null,
-                                            isCloudRomm = isCloudRomm,
-                                            sweepPhaseProvider = sweepPhase,
-                                            reduceMotion = reduceMotion,
-                                            onClick = {
-                                                if (idx == safeIndex || cleanConfig.tileTapBehavior == TileTapBehavior.INSTANT_LAUNCH) {
-                                                    onGameFocus(idx)
-                                                    onGameClick(idx)
-                                                } else {
-                                                    onGameFocus(idx)
-                                                }
-                                            },
-                                            onLongClick = { onGameLongPress(idx) }
+                                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                                    val metrics = remember(maxHeight.value, cleanConfig.listDisplayDensity) {
+                                        InterchangeableLibraryLayoutMath.computeExactListMetrics(
+                                            viewportHeightDp = maxHeight.value,
+                                            density = cleanConfig.listDisplayDensity
                                         )
+                                    }
+                                    val listState = rememberLazyListState()
+                                    LaunchedEffect(safeIndex, metrics.visibleRows, games.size, reduceMotion) {
+                                        val targetFirst = InterchangeableLibraryLayoutMath.targetRowAlignedFirstVisibleIndex(
+                                            focusedIndex = safeIndex,
+                                            firstVisibleIndex = listState.firstVisibleItemIndex,
+                                            columns = 1,
+                                            visibleRows = metrics.visibleRows,
+                                            totalCount = games.size
+                                        )
+                                        if (targetFirst != null) {
+                                            if (reduceMotion) {
+                                                listState.scrollToItem(targetFirst, 0)
+                                            } else {
+                                                listState.animateScrollToItem(targetFirst, 0)
+                                            }
+                                        }
+                                    }
+                                    LazyColumn(
+                                        state = listState,
+                                        contentPadding = PaddingValues(vertical = metrics.outerPaddingDp.dp, horizontal = 4.dp),
+                                        verticalArrangement = Arrangement.spacedBy(metrics.spacingDp.dp),
+                                        modifier = Modifier.fillMaxSize().testTag("games_list_view")
+                                    ) {
+                                        itemsIndexed(games, key = { _, g -> g.id }) { idx, game ->
+                                            GameListRowItem(
+                                                game = game,
+                                                index = idx,
+                                                isFocused = idx == safeIndex,
+                                                config = cleanConfig,
+                                                accentOverride = resolvedAccent,
+                                                raProgressLabel = raProgressByGameId[game.id],
+                                                activeEmulatorLabel = if (idx == safeIndex) activeEmulatorLabel else null,
+                                                isCloudRomm = isCloudRomm,
+                                                sweepPhaseProvider = sweepPhase,
+                                                reduceMotion = reduceMotion,
+                                                exactMetrics = metrics,
+                                                stageContext = stageContext,
+                                                onClick = {
+                                                    if (idx == safeIndex || cleanConfig.tileTapBehavior == TileTapBehavior.INSTANT_LAUNCH) {
+                                                        onGameFocus(idx)
+                                                        onGameClick(idx)
+                                                    } else {
+                                                        onGameFocus(idx)
+                                                    }
+                                                },
+                                                onLongClick = { onGameLongPress(idx) }
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -722,8 +787,21 @@ fun InterchangeableGamesStage(
                         }
                     }
 
-                    // Optional A-Z Alphabet Quick-Jump Rail
-                    if (cleanConfig.showAlphabetRail && alphabetMap.size > 1 && cleanConfig.viewEngine != LibraryViewEngine.COVER_STRIP) {
+                    // A–Z fast-scroll rail for List and Grid views
+                    if (stageContext.alphabetBar.visible &&
+                        (cleanConfig.viewEngine == LibraryViewEngine.LIST || cleanConfig.viewEngine == LibraryViewEngine.GRID)
+                    ) {
+                        AlphabetFastScrollBar(
+                            state = stageContext.alphabetBar,
+                            accentColor = resolvedAccent,
+                            onSelectBucket = stageContext.onSelectAlphabetBucket
+                        )
+                    } else if (!stageContext.alphabetBar.visible &&
+                        cleanConfig.showAlphabetRail &&
+                        alphabetMap.size > 1 &&
+                        cleanConfig.viewEngine != LibraryViewEngine.CAROUSEL_3D &&
+                        cleanConfig.viewEngine != LibraryViewEngine.COVER_STRIP
+                    ) {
                         AlphabetQuickJumpRail(
                             buckets = alphabetMap,
                             activeLetter = focusedGame.displayTitle.trim().firstOrNull()?.uppercaseChar()
@@ -772,6 +850,7 @@ fun InterchangeableGamesStage(
                             emulatorLabel = activeEmulatorLabel,
                             raProgressLabel = raProgressByGameId[focusedGame.id],
                             reduceMotion = reduceMotion,
+                            descriptionScrollEvents = stageContext.descriptionScrollEvents,
                             modifier = Modifier.fillMaxWidth().weight(0.38f)
                         )
                         browserStage(Modifier.fillMaxWidth().weight(0.62f))
@@ -787,12 +866,13 @@ fun InterchangeableGamesStage(
                             emulatorLabel = activeEmulatorLabel,
                             raProgressLabel = raProgressByGameId[focusedGame.id],
                             reduceMotion = reduceMotion,
+                            descriptionScrollEvents = stageContext.descriptionScrollEvents,
                             modifier = paneMod.fillMaxHeight()
                         )
                     }
                     Row(
                         modifier = Modifier.fillMaxSize().padding(outerPad),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (cleanConfig.metadataPaneSide == MetadataPaneSide.LEFT) {
@@ -946,9 +1026,9 @@ private fun ConsoleStageHeaderBar(
             )
             if (!countLabel.isNullOrBlank()) {
                 Surface(
-                    shape = RoundedCornerShape(999.dp),
+                    shape = ConsolePlateShapes.Badge,
                     color = accent.copy(alpha = 0.18f),
-                    modifier = Modifier.border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
+                    modifier = Modifier.border(1.dp, accent.copy(alpha = 0.45f), ConsolePlateShapes.Badge)
                 ) {
                     Text(
                         text = countLabel,
@@ -1016,9 +1096,9 @@ private fun GameFolderHeaderBar(
             )
             if (showCount) {
                 Surface(
-                    shape = RoundedCornerShape(999.dp),
+                    shape = ConsolePlateShapes.Badge,
                     color = accent.copy(alpha = 0.18f),
-                    modifier = Modifier.border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
+                    modifier = Modifier.border(1.dp, accent.copy(alpha = 0.45f), ConsolePlateShapes.Badge)
                 ) {
                     Text(
                         text = if (gameCount == 1) "1 Game" else "$gameCount Games",
@@ -1043,12 +1123,12 @@ private fun GameFolderHeaderBar(
             }
             if (!sortFilterChip.isNullOrBlank()) {
                 Surface(
-                    shape = RoundedCornerShape(999.dp),
+                    shape = ConsolePlateShapes.Badge,
                     color = LocalConsoleTheme.current.cardSurfaceStrong,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(999.dp))
-                        .clip(RoundedCornerShape(999.dp))
+                        .border(1.dp, Color.White.copy(alpha = 0.22f), ConsolePlateShapes.Badge)
+                        .clip(ConsolePlateShapes.Badge)
                         .clickable(enabled = onSortFilterClick != null) { onSortFilterClick?.invoke() }
                         .testTag("folder_header_sort_filter_chip")
                 ) {
@@ -1087,6 +1167,7 @@ private fun ConsoleTileCard(
     sweepPhaseProvider: () -> Float,
     reduceMotion: Boolean,
     isCloudRomm: Boolean,
+    exactMetrics: InterchangeableLibraryLayoutMath.ExactGridMetrics? = null,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -1101,17 +1182,17 @@ private fun ConsoleTileCard(
     val tileAccent = if (config.accentColorSource == AccentColorSource.PLATFORM_AUTO) style.primaryAccent else accentOverride
     val animSpec = remember(config.focusAnimation) { focusSpringFor(config.focusAnimation) }
     val scale by animateFloatAsState(
-        targetValue = if (isFocused && !reduceMotion) config.focusZoomScale else 1f,
+        targetValue = if (exactMetrics == null && isFocused && !reduceMotion) config.focusZoomScale else 1f,
         animationSpec = animSpec,
         label = "console_tile_scale"
     )
     val tiltDeg by animateFloatAsState(
-        targetValue = if (isFocused && config.subtle3DTiltOnFocus && !reduceMotion) 6f else 0f,
+        targetValue = if (exactMetrics == null && isFocused && config.subtle3DTiltOnFocus && !reduceMotion) 6f else 0f,
         animationSpec = animSpec,
         label = "console_tile_tilt"
     )
-    val cornerDp = config.cornerRadiusDp.dp
-    val shape = RoundedCornerShape(cornerDp)
+    val cornerDp = if (exactMetrics != null) 8f else config.cornerRadiusDp
+    val shape = RoundedCornerShape(cornerDp.dp)
     val shadowBaseDp = (config.cardDropShadowPercent / 100f * 14f).coerceIn(0f, 22f)
     val unfocusedFilter = remember(config.unfocusedMonochromeFade, isFocused) {
         if (config.unfocusedMonochromeFade && !isFocused) {
@@ -1122,9 +1203,30 @@ private fun ConsoleTileCard(
         com.kvn92.arcds.data.model.BoxArtAspectMode.AUTO -> 4f / 3f
         else -> config.boxArtAspect.fixedRatio ?: (4f / 3f)
     }
+    val bundledArtRes = remember(item) {
+        when (item) {
+            is LibraryDeckItem.ConsoleDeck -> ConsoleBundledArtwork.hardwareArtRes(item.console.id)
+            is LibraryDeckItem.BuiltInFolder -> ConsoleBundledArtwork.folderArtRes(item.kind.paletteKey)
+            is LibraryDeckItem.CustomCollectionFolder -> ConsoleBundledArtwork.folderArtRes("folder_collection")
+        }
+    }
+    val exactTitleSp = when (config.gridDensity) {
+        LibraryDisplayDensity.XLARGE -> 12f
+        LibraryDisplayDensity.LARGE -> 11f
+        LibraryDisplayDensity.MEDIUM -> 10f
+        LibraryDisplayDensity.SMALL -> 9.5f
+        LibraryDisplayDensity.XSMALL -> 8.5f
+    }
 
-    Column(
-        modifier = modifier
+    val colModifier = if (exactMetrics != null) {
+        modifier
+            .fillMaxWidth()
+            .height(exactMetrics.tileHeightDp.dp)
+            .zIndex(if (isFocused) 2f else 0f)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .testTag("console_tile_${item.id}")
+    } else {
+        modifier
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -1132,12 +1234,31 @@ private fun ConsoleTileCard(
                 cameraDistance = 14f * density
             }
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .testTag("console_tile_${item.id}"),
+            .testTag("console_tile_${item.id}")
+    }
+
+    Column(
+        modifier = colModifier,
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(5.dp)
+        verticalArrangement = if (exactMetrics != null) Arrangement.Top else Arrangement.spacedBy(5.dp)
     ) {
-        Box(
-            modifier = Modifier
+        val artBoxModifier = if (exactMetrics != null) {
+            Modifier
+                .fillMaxWidth()
+                .height(exactMetrics.artHeightDp.dp)
+                .clip(shape)
+                .background(tileFinishBrush(config.cardFinish, tileAccent, style.secondaryAccent, LocalConsoleTheme.current))
+                .then(
+                    if (isFocused) {
+                        Modifier
+                            .background(tileAccent.copy(alpha = 0.14f))
+                            .border(2.dp, tileAccent, shape)
+                    } else {
+                        Modifier.border(1.dp, Color.White.copy(alpha = 0.12f), shape)
+                    }
+                )
+        } else {
+            Modifier
                 .fillMaxWidth()
                 .aspectRatio(aspect)
                 .then(
@@ -1165,12 +1286,16 @@ private fun ConsoleTileCard(
                     isFocused = isFocused,
                     borderStyle = config.focusBorderStyle,
                     thicknessDp = config.borderThicknessDp,
-                    cornerRadiusDp = config.cornerRadiusDp,
+                    cornerRadiusDp = cornerDp,
                     accent = tileAccent,
                     secondaryAccent = style.secondaryAccent,
                     lightSweepEnabled = !reduceMotion && config.animatedBorderLightSweep,
                     sweepPhaseProvider = sweepPhaseProvider
-                ),
+                )
+        }
+
+        Box(
+            modifier = artBoxModifier,
             contentAlignment = Alignment.Center
         ) {
             val photoUrl = (item as? LibraryDeckItem.ConsoleDeck)?.console?.photoUrl
@@ -1185,6 +1310,15 @@ private fun ConsoleTileCard(
                         contentScale = if (config.boxArtFitMode == BoxArtFitMode.FILL_CROP) ContentScale.Crop else ContentScale.Fit,
                         colorFilter = unfocusedFilter,
                         modifier = Modifier.fillMaxSize().padding(if (config.boxArtFitMode == BoxArtFitMode.FIT_WHOLE) 8.dp else 0.dp)
+                    )
+                }
+                bundledArtRes != null -> {
+                    AsyncImage(
+                        model = ImageRequest.Builder(LocalContext.current).data(bundledArtRes).crossfade(true).build(),
+                        contentDescription = item.title,
+                        contentScale = ContentScale.Fit,
+                        colorFilter = unfocusedFilter,
+                        modifier = Modifier.fillMaxSize().padding(6.dp)
                     )
                 }
                 consoleId != null -> {
@@ -1225,27 +1359,35 @@ private fun ConsoleTileCard(
             }
 
             // Game count badge
-            if (config.showGameCountBadges && shouldShowBadge(config.badgeVisibilityMode, isFocused)) {
+            if (config.showGameCountBadges &&
+                (exactMetrics == null || exactMetrics.tileWidthDp >= 78f) &&
+                shouldShowBadge(config.badgeVisibilityMode, isFocused)
+            ) {
                 Surface(
-                    shape = RoundedCornerShape(999.dp),
+                    shape = ConsolePlateShapes.Badge,
                     color = LocalConsoleTheme.current.cardSurfaceStrong,
                     modifier = Modifier
                         .align(cornerAlignment(config.badgeCornerPlacement))
-                        .padding(6.dp)
-                        .border(1.dp, tileAccent.copy(alpha = 0.55f), RoundedCornerShape(999.dp))
+                        .padding(if (exactMetrics != null) 4.dp else 6.dp)
+                        .border(1.dp, tileAccent.copy(alpha = 0.55f), ConsolePlateShapes.Badge)
                 ) {
                     Text(
-                        text = if (isCloudRomm) "${item.gameCount} Cloud" else "${item.gameCount}",
-                        style = MaterialTheme.typography.labelSmall,
+                        text = if (isCloudRomm && exactMetrics == null) "${item.gameCount} Cloud" else "${item.gameCount}",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = if (exactMetrics != null) 9.sp else 11.sp
+                        ),
                         fontWeight = FontWeight.Bold,
                         color = Color.White,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        modifier = Modifier.padding(
+                            horizontal = if (exactMetrics != null) 5.dp else 7.dp,
+                            vertical = if (exactMetrics != null) 1.dp else 2.dp
+                        )
                     )
                 }
             }
 
-            // Overlay title if configured
-            if (config.titleDisplayMode == TitleDisplayMode.OVERLAY_GRADIENT) {
+            // Overlay title if configured (legacy non-exact tiles)
+            if (exactMetrics == null && config.titleDisplayMode == TitleDisplayMode.OVERLAY_GRADIENT) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -1268,15 +1410,35 @@ private fun ConsoleTileCard(
             }
         }
 
-        val showBelowTitle = config.titleDisplayMode == TitleDisplayMode.BELOW_TILE ||
-            (config.titleDisplayMode == TitleDisplayMode.FOCUSED_ONLY && isFocused)
-        if (showBelowTitle) {
-            StyledTileTitle(
-                text = item.title,
-                isFocused = isFocused,
-                config = config,
-                textAlign = TextAlign.Center
-            )
+        if (exactMetrics != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(exactMetrics.titleAreaHeightDp.dp)
+                    .padding(horizontal = 4.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = item.title,
+                    fontSize = exactTitleSp.sp,
+                    fontWeight = if (isFocused) FontWeight.Bold else FontWeight.Medium,
+                    color = if (isFocused) Color.White else Color.White.copy(alpha = 0.80f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center
+                )
+            }
+        } else {
+            val showBelowTitle = config.titleDisplayMode == TitleDisplayMode.BELOW_TILE ||
+                (config.titleDisplayMode == TitleDisplayMode.FOCUSED_ONLY && isFocused)
+            if (showBelowTitle) {
+                StyledTileTitle(
+                    text = item.title,
+                    isFocused = isFocused,
+                    config = config,
+                    textAlign = TextAlign.Center
+                )
+            }
         }
     }
 }
@@ -1291,6 +1453,7 @@ private fun ConsoleListRowItem(
     accentOverride: Color,
     sweepPhaseProvider: () -> Float,
     reduceMotion: Boolean,
+    exactMetrics: InterchangeableLibraryLayoutMath.ExactListMetrics? = null,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
@@ -1302,15 +1465,48 @@ private fun ConsoleListRowItem(
         }
     }
     val rowAccent = if (config.accentColorSource == AccentColorSource.PLATFORM_AUTO) style.primaryAccent else accentOverride
-    val rowHeight = config.listRowDensity.rowHeightDp.dp
-    val clampedRadius = config.cornerRadiusDp.coerceAtMost(20f)
+    val rowHeight = (exactMetrics?.rowHeightDp ?: config.listRowDensity.rowHeightDp).dp
+    val clampedRadius = if (exactMetrics != null) 8f else config.cornerRadiusDp.coerceAtMost(20f)
     val shape = RoundedCornerShape(clampedRadius.dp)
     val theme = LocalConsoleTheme.current
-    val bgColor = when (config.listRowStyle) {
-        ListRowStyle.GLASS_PILLS -> if (isFocused) rowAccent.copy(alpha = 0.24f) else theme.glassSurface.copy(alpha = 0.56f)
-        ListRowStyle.MINIMAL_CLEAN -> if (isFocused) rowAccent.copy(alpha = 0.16f) else Color.Transparent
-        ListRowStyle.ART_BANNERS -> if (isFocused) rowAccent.copy(alpha = 0.30f) else theme.cardSurface
-        ListRowStyle.STRIPED -> if (isFocused) rowAccent.copy(alpha = 0.26f) else if (index % 2 == 0) theme.surface.copy(alpha = 0.42f) else theme.backgroundElevated.copy(alpha = 0.24f)
+    val bgColor = if (exactMetrics != null) {
+        if (isFocused) rowAccent.copy(alpha = 0.22f) else theme.glassSurface.copy(alpha = 0.44f)
+    } else {
+        when (config.listRowStyle) {
+            ListRowStyle.GLASS_PILLS -> if (isFocused) rowAccent.copy(alpha = 0.24f) else theme.glassSurface.copy(alpha = 0.56f)
+            ListRowStyle.MINIMAL_CLEAN -> if (isFocused) rowAccent.copy(alpha = 0.16f) else Color.Transparent
+            ListRowStyle.ART_BANNERS -> if (isFocused) rowAccent.copy(alpha = 0.30f) else theme.cardSurface
+            ListRowStyle.STRIPED -> if (isFocused) rowAccent.copy(alpha = 0.26f) else if (index % 2 == 0) theme.surface.copy(alpha = 0.42f) else theme.backgroundElevated.copy(alpha = 0.24f)
+        }
+    }
+    val bundledArtRes = remember(item) {
+        when (item) {
+            is LibraryDeckItem.ConsoleDeck -> ConsoleBundledArtwork.hardwareArtRes(item.console.id)
+            is LibraryDeckItem.BuiltInFolder -> ConsoleBundledArtwork.folderArtRes(item.kind.paletteKey)
+            is LibraryDeckItem.CustomCollectionFolder -> ConsoleBundledArtwork.folderArtRes("folder_collection")
+        }
+    }
+    val photoUrl = (item as? LibraryDeckItem.ConsoleDeck)?.console?.photoUrl
+    val consoleId = (item as? LibraryDeckItem.ConsoleDeck)?.console?.id
+    val silhouette = (item as? LibraryDeckItem.BuiltInFolder)?.kind?.silhouette
+
+    val rowBorderMod = if (exactMetrics != null) {
+        Modifier.border(
+            width = if (isFocused) 1.5.dp else 1.dp,
+            color = if (isFocused) rowAccent else Color.White.copy(alpha = 0.09f),
+            shape = shape
+        )
+    } else {
+        Modifier.focusBorderOverlay(
+            isFocused = isFocused,
+            borderStyle = config.focusBorderStyle,
+            thicknessDp = config.borderThicknessDp,
+            cornerRadiusDp = clampedRadius,
+            accent = rowAccent,
+            secondaryAccent = style.secondaryAccent,
+            lightSweepEnabled = !reduceMotion && config.animatedBorderLightSweep,
+            sweepPhaseProvider = sweepPhaseProvider
+        )
     }
 
     Row(
@@ -1319,56 +1515,93 @@ private fun ConsoleListRowItem(
             .height(rowHeight)
             .clip(shape)
             .background(bgColor)
-            .focusBorderOverlay(
-                isFocused = isFocused,
-                borderStyle = config.focusBorderStyle,
-                thicknessDp = config.borderThicknessDp,
-                cornerRadiusDp = clampedRadius,
-                accent = rowAccent,
-                secondaryAccent = style.secondaryAccent,
-                lightSweepEnabled = !reduceMotion && config.animatedBorderLightSweep,
-                sweepPhaseProvider = sweepPhaseProvider
-            )
+            .then(rowBorderMod)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = 12.dp)
+            .padding(horizontal = if (exactMetrics != null && exactMetrics.rowHeightDp < 36f) 8.dp else 12.dp)
             .testTag("console_list_row_${item.id}"),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        horizontalArrangement = Arrangement.spacedBy(if (exactMetrics != null && exactMetrics.rowHeightDp < 36f) 8.dp else 12.dp)
     ) {
         if (config.showListThumbnails) {
+            val thumbSize = (exactMetrics?.thumbSizeDp ?: (config.listRowDensity.rowHeightDp - 14f)).dp
             Box(
                 modifier = Modifier
-                    .size(rowHeight - 14.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(rowAccent.copy(alpha = 0.18f)),
+                    .size(thumbSize)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(rowAccent.copy(alpha = 0.16f)),
                 contentAlignment = Alignment.Center
             ) {
-                val consoleId = (item as? LibraryDeckItem.ConsoleDeck)?.console?.id
-                if (consoleId != null) {
-                    ConsoleHardwareEmblem(
-                        consoleId = consoleId,
-                        primaryAccent = Color.White,
-                        secondaryAccent = rowAccent,
-                        strokeAlpha = 0.9f,
-                        modifier = Modifier.fillMaxSize(0.75f)
-                    )
-                } else {
-                    Icon(Icons.Rounded.Gamepad, contentDescription = null, tint = rowAccent, modifier = Modifier.size(22.dp))
+                when {
+                    !photoUrl.isNullOrBlank() -> {
+                        AsyncImage(
+                            model = ImageRequest.Builder(LocalContext.current).data(photoUrl).crossfade(true).build(),
+                            contentDescription = null,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize().padding(2.dp)
+                        )
+                    }
+                    bundledArtRes != null -> {
+                        AsyncImage(
+                            model = ImageRequest.Builder(LocalContext.current).data(bundledArtRes).crossfade(true).build(),
+                            contentDescription = null,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize().padding(2.dp)
+                        )
+                    }
+                    consoleId != null -> {
+                        ConsoleHardwareEmblem(
+                            consoleId = consoleId,
+                            primaryAccent = Color.White,
+                            secondaryAccent = rowAccent,
+                            strokeAlpha = 0.9f,
+                            modifier = Modifier.fillMaxSize(0.75f)
+                        )
+                    }
+                    silhouette != null -> {
+                        ConsoleSilhouetteEmblem(
+                            silhouette = silhouette,
+                            primaryAccent = Color.White,
+                            secondaryAccent = rowAccent,
+                            strokeAlpha = 0.9f,
+                            modifier = Modifier.fillMaxSize(0.68f)
+                        )
+                    }
+                    else -> {
+                        Icon(Icons.Rounded.Gamepad, contentDescription = null, tint = rowAccent, modifier = Modifier.size(18.dp))
+                    }
                 }
             }
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
-            StyledTileTitle(
-                text = item.title,
-                isFocused = isFocused,
-                config = config,
-                textAlign = TextAlign.Start
-            )
+            if (exactMetrics != null) {
+                Text(
+                    text = item.title,
+                    fontSize = exactMetrics.titleFontSp.sp,
+                    fontWeight = if (isFocused) FontWeight.Bold else FontWeight.Medium,
+                    color = if (isFocused) Color.White else Color.White.copy(alpha = 0.86f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            } else {
+                StyledTileTitle(
+                    text = item.title,
+                    isFocused = isFocused,
+                    config = config,
+                    textAlign = TextAlign.Start
+                )
+            }
             val console = (item as? LibraryDeckItem.ConsoleDeck)?.console
-            if (config.showConsoleSpecsAndYear && console != null) {
+            val showSub = if (exactMetrics != null) {
+                exactMetrics.showMetaSubline && console != null
+            } else {
+                config.showConsoleSpecsAndYear && console != null
+            }
+            if (showSub && console != null) {
                 Text(
                     text = "${console.manufacturer} • ${console.releaseYear}",
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = (exactMetrics?.metaFontSp ?: 10.5f).sp
+                    ),
                     color = Color.White.copy(alpha = 0.62f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -1376,16 +1609,26 @@ private fun ConsoleListRowItem(
             }
         }
         if (config.showGameCountBadges) {
+            val compactCount = exactMetrics != null && exactMetrics.rowHeightDp < 36f
             Surface(
-                shape = RoundedCornerShape(999.dp),
+                shape = ConsolePlateShapes.Badge,
                 color = if (isFocused) rowAccent.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.08f)
             ) {
                 Text(
-                    text = if (item.gameCount == 1) "1 Game" else "${item.gameCount} Games",
-                    style = MaterialTheme.typography.labelSmall,
+                    text = when {
+                        compactCount -> "${item.gameCount}"
+                        item.gameCount == 1 -> "1 Game"
+                        else -> "${item.gameCount} Games"
+                    },
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = if (compactCount) 9.sp else 10.5.sp
+                    ),
                     fontWeight = FontWeight.Bold,
                     color = Color.White,
-                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                    modifier = Modifier.padding(
+                        horizontal = if (compactCount) 6.dp else 9.dp,
+                        vertical = if (compactCount) 1.dp else 3.dp
+                    )
                 )
             }
         }
@@ -1403,6 +1646,8 @@ private fun GameCoverTileCard(
     isCloudRomm: Boolean,
     sweepPhaseProvider: () -> Float,
     reduceMotion: Boolean,
+    exactMetrics: InterchangeableLibraryLayoutMath.ExactGridMetrics? = null,
+    stageContext: GamesStageContext = GamesStageContext(),
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -1411,12 +1656,12 @@ private fun GameCoverTileCard(
     val tileAccent = if (config.accentColorSource == AccentColorSource.PLATFORM_AUTO) style.primaryAccent else accentOverride
     val animSpec = remember(config.focusAnimation) { focusSpringFor(config.focusAnimation) }
     val scale by animateFloatAsState(
-        targetValue = if (isFocused && !reduceMotion) config.focusZoomScale else 1f,
+        targetValue = if (exactMetrics == null && isFocused && !reduceMotion) config.focusZoomScale else 1f,
         animationSpec = animSpec,
         label = "game_tile_scale"
     )
     val tiltDeg by animateFloatAsState(
-        targetValue = if (isFocused && config.subtle3DTiltOnFocus && !reduceMotion) 6f else 0f,
+        targetValue = if (exactMetrics == null && isFocused && config.subtle3DTiltOnFocus && !reduceMotion) 6f else 0f,
         animationSpec = animSpec,
         label = "game_tile_tilt"
     )
@@ -1424,7 +1669,8 @@ private fun GameCoverTileCard(
         InterchangeableLibraryLayoutMath.resolveBoxArtAspectRatio(config.boxArtAspect, game.consoleId)
     }
     val artUrl = remember(game, config.tileArtSource) { resolveGameTileArtUrl(game, config.tileArtSource) }
-    val shape = RoundedCornerShape(config.cornerRadiusDp.dp)
+    val cornerDp = if (exactMetrics != null) 8f else config.cornerRadiusDp
+    val shape = RoundedCornerShape(cornerDp.dp)
     val shadowBaseDp = (config.cardDropShadowPercent / 100f * 14f).coerceIn(0f, 22f)
     val unfocusedFilter = remember(config.unfocusedMonochromeFade, isFocused) {
         if (config.unfocusedMonochromeFade && !isFocused) {
@@ -1432,9 +1678,28 @@ private fun GameCoverTileCard(
         } else null
     }
     val discCount = remember(game.discUrisJson) { MultiDiscGrouper.decodeDiscs(game.discUrisJson).size }
+    val isBatchSelected = stageContext.isBatchMode && game.id in stageContext.selectedBatchGameIds
+    val isRunning = game.id in stageContext.runningGameIds
+    val isRaTracked = game.id in stageContext.raTrackedGameIds || !game.raGameIdOverride.isNullOrBlank()
+    val isInstalled = isCloudRomm && game.id in stageContext.rommInstalledIds
+    val queueStatus = stageContext.rommQueueByGameId[game.id]?.status
+    val exactTitleSp = when (config.gridDensity) {
+        LibraryDisplayDensity.XLARGE -> 12f
+        LibraryDisplayDensity.LARGE -> 11f
+        LibraryDisplayDensity.MEDIUM -> 10f
+        LibraryDisplayDensity.SMALL -> 9.5f
+        LibraryDisplayDensity.XSMALL -> 8.5f
+    }
 
-    Column(
-        modifier = modifier
+    val colModifier = if (exactMetrics != null) {
+        modifier
+            .fillMaxWidth()
+            .height(exactMetrics.tileHeightDp.dp)
+            .zIndex(if (isFocused) 2f else 0f)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .testTag("game_tile_${game.id}")
+    } else {
+        modifier
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -1442,12 +1707,29 @@ private fun GameCoverTileCard(
                 cameraDistance = 14f * density
             }
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .testTag("game_tile_${game.id}"),
+            .testTag("game_tile_${game.id}")
+    }
+
+    Column(
+        modifier = colModifier,
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(5.dp)
+        verticalArrangement = if (exactMetrics != null) Arrangement.Top else Arrangement.spacedBy(5.dp)
     ) {
-        Box(
-            modifier = Modifier
+        val artBoxModifier = if (exactMetrics != null) {
+            val borderColor = when {
+                isFocused -> tileAccent
+                isBatchSelected -> LauncherColors.StatusGreen
+                else -> Color.White.copy(alpha = 0.12f)
+            }
+            Modifier
+                .fillMaxWidth()
+                .height(exactMetrics.artHeightDp.dp)
+                .clip(shape)
+                .background(tileFinishBrush(config.cardFinish, tileAccent, style.secondaryAccent, LocalConsoleTheme.current))
+                .then(if (isFocused) Modifier.background(tileAccent.copy(alpha = 0.10f)) else Modifier)
+                .border(if (isFocused || isBatchSelected) 2.dp else 1.dp, borderColor, shape)
+        } else {
+            Modifier
                 .fillMaxWidth()
                 .aspectRatio(aspect)
                 .then(
@@ -1475,19 +1757,27 @@ private fun GameCoverTileCard(
                     isFocused = isFocused,
                     borderStyle = config.focusBorderStyle,
                     thicknessDp = config.borderThicknessDp,
-                    cornerRadiusDp = config.cornerRadiusDp,
+                    cornerRadiusDp = cornerDp,
                     accent = tileAccent,
                     secondaryAccent = style.secondaryAccent,
                     lightSweepEnabled = !reduceMotion && config.animatedBorderLightSweep,
                     sweepPhaseProvider = sweepPhaseProvider
-                ),
+                )
+        }
+
+        Box(
+            modifier = artBoxModifier,
             contentAlignment = Alignment.Center
         ) {
             if (!artUrl.isNullOrBlank()) {
                 AsyncImage(
                     model = ImageRequest.Builder(LocalContext.current).data(artUrl).crossfade(true).build(),
                     contentDescription = game.displayTitle,
-                    contentScale = if (config.boxArtFitMode == BoxArtFitMode.FILL_CROP) ContentScale.Crop else ContentScale.Fit,
+                    contentScale = if (exactMetrics != null || config.boxArtFitMode == BoxArtFitMode.FILL_CROP) {
+                        ContentScale.Crop
+                    } else {
+                        ContentScale.Fit
+                    },
                     colorFilter = unfocusedFilter,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -1499,8 +1789,8 @@ private fun GameCoverTileCard(
                 )
             }
 
-            // Optional Clear Logo overlay on tile
-            if (config.showClearLogoOverlayOnTiles && !game.clearLogoUrl.isNullOrBlank()) {
+            // Optional Clear Logo overlay on non-exact tiles
+            if (exactMetrics == null && config.showClearLogoOverlayOnTiles && !game.clearLogoUrl.isNullOrBlank()) {
                 AsyncImage(
                     model = ImageRequest.Builder(LocalContext.current).data(game.clearLogoUrl).crossfade(true).build(),
                     contentDescription = null,
@@ -1522,35 +1812,67 @@ private fun GameCoverTileCard(
                 )
             }
 
-            // Status / Rating / RA / Multi-Disc Badges
-            if (shouldShowBadge(config.badgeVisibilityMode, isFocused)) {
+            // Batch mode corner selector
+            if (stageContext.isBatchMode) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(4.dp)
+                        .clip(ConsolePlateShapes.Badge)
+                        .background(Color.Black.copy(alpha = 0.72f))
+                        .padding(2.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isBatchSelected) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
+                        contentDescription = if (isBatchSelected) "Selected" else "Not selected",
+                        tint = if (isBatchSelected) LauncherColors.StatusGreen else Color.White.copy(alpha = 0.85f),
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+
+            // Status / Rating / RA / Multi-Disc / Cloud Badges
+            val showBadges = shouldShowBadge(config.badgeVisibilityMode, isFocused) &&
+                (exactMetrics == null || exactMetrics.tileWidthDp >= 74f)
+            if (showBadges) {
                 Row(
                     modifier = Modifier
                         .align(cornerAlignment(config.badgeCornerPlacement))
-                        .padding(5.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        .padding(if (exactMetrics != null) 4.dp else 5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
+                    if (isRunning) {
+                        MiniBadgePill(text = "LIVE", accent = LauncherColors.StatusGreen)
+                    }
                     if (config.showStatusBadges && game.isFavorite) {
                         MiniBadgePill(text = "★", accent = Color(0xFFFFC107))
                     }
-                    if (config.showStatusBadges && isCloudRomm) {
+                    if (queueStatus == DownloadQueueStatus.DOWNLOADING || queueStatus == DownloadQueueStatus.QUEUED) {
+                        MiniBadgePill(text = "DL", accent = Color(0xFF38BDF8))
+                    } else if (isInstalled) {
+                        MiniBadgePill(text = "LOCAL", accent = LauncherColors.StatusGreen)
+                    } else if (config.showStatusBadges && isCloudRomm && exactMetrics == null) {
                         MiniBadgePill(text = "CLOUD", accent = Color(0xFF38BDF8))
-                    }
-                    if (config.showRatingYearPill && game.rating != null) {
-                        MiniBadgePill(text = "%.1f".format(game.rating), accent = tileAccent)
-                    } else if (config.showRatingYearPill && game.releaseYear != null) {
-                        MiniBadgePill(text = game.releaseYear.toString(), accent = tileAccent)
-                    }
-                    if (config.showMultiDiscBadge && discCount > 1) {
-                        MiniBadgePill(text = "${discCount}D", accent = Color(0xFFA78BFA))
                     }
                     if (config.showRaProgressBadge && !raProgressLabel.isNullOrBlank()) {
                         MiniBadgePill(text = raProgressLabel, accent = Color(0xFFF59E0B))
+                    } else if (config.showRaProgressBadge && isRaTracked && (exactMetrics == null || exactMetrics.tileWidthDp >= 100f)) {
+                        MiniBadgePill(text = "RA", accent = Color(0xFFF59E0B))
+                    }
+                    if (exactMetrics == null) {
+                        if (config.showRatingYearPill && game.rating != null) {
+                            MiniBadgePill(text = "%.1f".format(game.rating), accent = tileAccent)
+                        } else if (config.showRatingYearPill && game.releaseYear != null) {
+                            MiniBadgePill(text = game.releaseYear.toString(), accent = tileAccent)
+                        }
+                        if (config.showMultiDiscBadge && discCount > 1) {
+                            MiniBadgePill(text = "${discCount}D", accent = Color(0xFFA78BFA))
+                        }
                     }
                 }
             }
 
-            if (config.titleDisplayMode == TitleDisplayMode.OVERLAY_GRADIENT) {
+            if (exactMetrics == null && config.titleDisplayMode == TitleDisplayMode.OVERLAY_GRADIENT) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -1563,15 +1885,35 @@ private fun GameCoverTileCard(
             }
         }
 
-        val showBelow = config.titleDisplayMode == TitleDisplayMode.BELOW_TILE ||
-            (config.titleDisplayMode == TitleDisplayMode.FOCUSED_ONLY && isFocused)
-        if (showBelow) {
-            StyledTileTitle(
-                text = game.displayTitle,
-                isFocused = isFocused,
-                config = config,
-                textAlign = TextAlign.Center
-            )
+        if (exactMetrics != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(exactMetrics.titleAreaHeightDp.dp)
+                    .padding(horizontal = 4.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = game.displayTitle,
+                    fontSize = exactTitleSp.sp,
+                    fontWeight = if (isFocused) FontWeight.Bold else FontWeight.Medium,
+                    color = if (isFocused) Color.White else Color.White.copy(alpha = 0.80f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center
+                )
+            }
+        } else {
+            val showBelow = config.titleDisplayMode == TitleDisplayMode.BELOW_TILE ||
+                (config.titleDisplayMode == TitleDisplayMode.FOCUSED_ONLY && isFocused)
+            if (showBelow) {
+                StyledTileTitle(
+                    text = game.displayTitle,
+                    isFocused = isFocused,
+                    config = config,
+                    textAlign = TextAlign.Center
+                )
+            }
         }
     }
 }
@@ -1589,23 +1931,57 @@ private fun GameListRowItem(
     isCloudRomm: Boolean,
     sweepPhaseProvider: () -> Float,
     reduceMotion: Boolean,
+    exactMetrics: InterchangeableLibraryLayoutMath.ExactListMetrics? = null,
+    stageContext: GamesStageContext = GamesStageContext(),
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
     val style = remember(game.consoleId) { ConsolePlatformPalette.forConsoleId(game.consoleId) }
     val rowAccent = if (config.accentColorSource == AccentColorSource.PLATFORM_AUTO) style.primaryAccent else accentOverride
-    val rowHeight = config.listRowDensity.rowHeightDp.dp
-    val clampedRadius = config.cornerRadiusDp.coerceAtMost(20f)
+    val rowHeight = (exactMetrics?.rowHeightDp ?: config.listRowDensity.rowHeightDp).dp
+    val clampedRadius = if (exactMetrics != null) 8f else config.cornerRadiusDp.coerceAtMost(20f)
     val shape = RoundedCornerShape(clampedRadius.dp)
     val artUrl = remember(game, config.tileArtSource) { resolveGameTileArtUrl(game, config.tileArtSource) }
     val discCount = remember(game.discUrisJson) { MultiDiscGrouper.decodeDiscs(game.discUrisJson).size }
+    val isBatchSelected = stageContext.isBatchMode && game.id in stageContext.selectedBatchGameIds
+    val isRunning = game.id in stageContext.runningGameIds
+    val isRaTracked = game.id in stageContext.raTrackedGameIds || !game.raGameIdOverride.isNullOrBlank()
+    val isInstalled = isCloudRomm && game.id in stageContext.rommInstalledIds
+    val queueStatus = stageContext.rommQueueByGameId[game.id]?.status
 
     val theme = LocalConsoleTheme.current
-    val bgColor = when (config.listRowStyle) {
-        ListRowStyle.GLASS_PILLS -> if (isFocused) rowAccent.copy(alpha = 0.24f) else theme.glassSurface.copy(alpha = 0.56f)
-        ListRowStyle.MINIMAL_CLEAN -> if (isFocused) rowAccent.copy(alpha = 0.16f) else Color.Transparent
-        ListRowStyle.ART_BANNERS -> if (isFocused) rowAccent.copy(alpha = 0.28f) else theme.cardSurface
-        ListRowStyle.STRIPED -> if (isFocused) rowAccent.copy(alpha = 0.26f) else if (index % 2 == 0) theme.surface.copy(alpha = 0.42f) else theme.backgroundElevated.copy(alpha = 0.24f)
+    val bgColor = if (exactMetrics != null) {
+        if (isFocused) rowAccent.copy(alpha = 0.22f) else theme.glassSurface.copy(alpha = 0.44f)
+    } else {
+        when (config.listRowStyle) {
+            ListRowStyle.GLASS_PILLS -> if (isFocused) rowAccent.copy(alpha = 0.24f) else theme.glassSurface.copy(alpha = 0.56f)
+            ListRowStyle.MINIMAL_CLEAN -> if (isFocused) rowAccent.copy(alpha = 0.16f) else Color.Transparent
+            ListRowStyle.ART_BANNERS -> if (isFocused) rowAccent.copy(alpha = 0.28f) else theme.cardSurface
+            ListRowStyle.STRIPED -> if (isFocused) rowAccent.copy(alpha = 0.26f) else if (index % 2 == 0) theme.surface.copy(alpha = 0.42f) else theme.backgroundElevated.copy(alpha = 0.24f)
+        }
+    }
+
+    val rowBorderMod = if (exactMetrics != null) {
+        Modifier.border(
+            width = if (isFocused || isBatchSelected) 1.5.dp else 1.dp,
+            color = when {
+                isFocused -> rowAccent
+                isBatchSelected -> LauncherColors.StatusGreen
+                else -> Color.White.copy(alpha = 0.09f)
+            },
+            shape = shape
+        )
+    } else {
+        Modifier.focusBorderOverlay(
+            isFocused = isFocused,
+            borderStyle = config.focusBorderStyle,
+            thicknessDp = config.borderThicknessDp,
+            cornerRadiusDp = clampedRadius,
+            accent = rowAccent,
+            secondaryAccent = style.secondaryAccent,
+            lightSweepEnabled = !reduceMotion && config.animatedBorderLightSweep,
+            sweepPhaseProvider = sweepPhaseProvider
+        )
     }
 
     Box(
@@ -1614,21 +1990,12 @@ private fun GameListRowItem(
             .height(rowHeight)
             .clip(shape)
             .background(bgColor)
-            .focusBorderOverlay(
-                isFocused = isFocused,
-                borderStyle = config.focusBorderStyle,
-                thicknessDp = config.borderThicknessDp,
-                cornerRadiusDp = clampedRadius,
-                accent = rowAccent,
-                secondaryAccent = style.secondaryAccent,
-                lightSweepEnabled = !reduceMotion && config.animatedBorderLightSweep,
-                sweepPhaseProvider = sweepPhaseProvider
-            )
+            .then(rowBorderMod)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .testTag("game_list_row_${game.id}")
     ) {
         // Optional subtle background banner art when ListRowStyle == ART_BANNERS
-        if (config.listRowStyle == ListRowStyle.ART_BANNERS && !artUrl.isNullOrBlank()) {
+        if (exactMetrics == null && config.listRowStyle == ListRowStyle.ART_BANNERS && !artUrl.isNullOrBlank()) {
             AsyncImage(
                 model = ImageRequest.Builder(LocalContext.current).data(artUrl).crossfade(true).build(),
                 contentDescription = null,
@@ -1637,16 +2004,28 @@ private fun GameListRowItem(
             )
         }
 
+        val compactRow = exactMetrics != null && exactMetrics.rowHeightDp < 36f
         Row(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+            modifier = Modifier.fillMaxSize().padding(horizontal = if (compactRow) 8.dp else 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(if (compactRow) 7.dp else 10.dp)
         ) {
+            if (stageContext.isBatchMode) {
+                Icon(
+                    imageVector = if (isBatchSelected) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
+                    contentDescription = if (isBatchSelected) "Selected" else "Not selected",
+                    tint = if (isBatchSelected) LauncherColors.StatusGreen else Color.White.copy(alpha = 0.65f),
+                    modifier = Modifier.size(if (compactRow) 15.dp else 18.dp)
+                )
+            }
+
             if (config.showListThumbnails) {
+                val thumbH = (exactMetrics?.thumbSizeDp ?: (config.listRowDensity.rowHeightDp - 14f)).dp
+                val thumbW = (thumbH.value * 0.78f).dp
                 Box(
                     modifier = Modifier
-                        .size(width = (rowHeight - 14.dp) * 0.85f, height = rowHeight - 14.dp)
-                        .clip(RoundedCornerShape(7.dp))
+                        .size(width = thumbW, height = thumbH)
+                        .clip(RoundedCornerShape(6.dp))
                         .background(rowAccent.copy(alpha = 0.18f)),
                     contentAlignment = Alignment.Center
                 ) {
@@ -1658,52 +2037,83 @@ private fun GameListRowItem(
                             modifier = Modifier.fillMaxSize()
                         )
                     } else {
-                        Icon(Icons.Rounded.Gamepad, contentDescription = null, tint = rowAccent, modifier = Modifier.size(18.dp))
+                        Icon(
+                            Icons.Rounded.Gamepad,
+                            contentDescription = null,
+                            tint = rowAccent,
+                            modifier = Modifier.size(if (compactRow) 13.dp else 18.dp)
+                        )
                     }
                 }
             }
 
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
-                StyledTileTitle(
-                    text = game.displayTitle,
-                    isFocused = isFocused,
-                    config = config,
-                    textAlign = TextAlign.Start
-                )
-                val metaBits = buildList {
-                    if (config.showRatingYearPill && game.releaseYear != null) add(game.releaseYear.toString())
-                    game.genre?.takeIf { it.isNotBlank() }?.let { add(it) }
-                    if (config.showPlaytimeAndRaStats && game.playTimeMinutes > 0) add(formatPlayTimeShort(game.playTimeMinutes))
-                }
-                if (metaBits.isNotEmpty()) {
+                if (exactMetrics != null) {
                     Text(
-                        text = metaBits.joinToString(" • "),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.65f),
+                        text = game.displayTitle,
+                        fontSize = exactMetrics.titleFontSp.sp,
+                        fontWeight = if (isFocused) FontWeight.Bold else FontWeight.Medium,
+                        color = if (isFocused) Color.White else Color.White.copy(alpha = 0.86f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                } else {
+                    StyledTileTitle(
+                        text = game.displayTitle,
+                        isFocused = isFocused,
+                        config = config,
+                        textAlign = TextAlign.Start
+                    )
+                }
+                val showMeta = exactMetrics?.showMetaSubline ?: true
+                if (showMeta) {
+                    val metaBits = buildList {
+                        if (config.showRatingYearPill && game.releaseYear != null) add(game.releaseYear.toString())
+                        game.genre?.takeIf { it.isNotBlank() }?.let { add(it) }
+                        if (config.showPlaytimeAndRaStats && game.playTimeMinutes > 0) add(formatPlayTimeShort(game.playTimeMinutes))
+                    }
+                    if (metaBits.isNotEmpty()) {
+                        Text(
+                            text = metaBits.joinToString(" • "),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = (exactMetrics?.metaFontSp ?: 10.5f).sp
+                            ),
+                            color = Color.White.copy(alpha = 0.65f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (config.showEmulatorPill && !activeEmulatorLabel.isNullOrBlank()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(if (compactRow) 3.dp else 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                val iconSize = if (compactRow) 13.dp else 16.dp
+                if (isRunning) {
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = "Running", tint = LauncherColors.StatusGreen, modifier = Modifier.size(iconSize))
+                }
+                if (config.showEmulatorPill && !activeEmulatorLabel.isNullOrBlank() && !compactRow) {
                     MiniBadgePill(text = activeEmulatorLabel, accent = rowAccent)
                 }
-                if (config.showMultiDiscBadge && discCount > 1) {
-                    MiniBadgePill(text = "${discCount} Discs", accent = Color(0xFFA78BFA))
+                if (config.showMultiDiscBadge && discCount > 1 && !compactRow) {
+                    MiniBadgePill(text = "${discCount}D", accent = Color(0xFFA78BFA))
                 }
-                if (config.showRaProgressBadge && !raProgressLabel.isNullOrBlank()) {
+                if (config.showRaProgressBadge && !raProgressLabel.isNullOrBlank() && !compactRow) {
                     MiniBadgePill(text = raProgressLabel, accent = Color(0xFFF59E0B))
+                } else if (isRaTracked) {
+                    Icon(Icons.Rounded.EmojiEvents, contentDescription = "RetroAchievements", tint = Color(0xFFF59E0B), modifier = Modifier.size(iconSize))
                 }
-                if (config.showStatusBadges && game.playStatusEnum != GamePlayStatus.NONE) {
+                if (queueStatus == DownloadQueueStatus.DOWNLOADING || queueStatus == DownloadQueueStatus.QUEUED) {
+                    Icon(Icons.Rounded.Downloading, contentDescription = "Downloading", tint = Color(0xFF38BDF8), modifier = Modifier.size(iconSize))
+                } else if (isInstalled) {
+                    Icon(Icons.Rounded.CloudDone, contentDescription = "Installed", tint = LauncherColors.StatusGreen, modifier = Modifier.size(iconSize))
+                } else if (config.showStatusBadges && isCloudRomm) {
+                    Icon(Icons.Rounded.CloudQueue, contentDescription = "Cloud ROM", tint = Color(0xFF38BDF8), modifier = Modifier.size(iconSize))
+                }
+                if (config.showStatusBadges && game.playStatusEnum != GamePlayStatus.NONE && !compactRow) {
                     MiniBadgePill(text = game.playStatusEnum.badgeText.orEmpty(), accent = rowAccent)
                 }
-                if (config.showStatusBadges && isCloudRomm) {
-                    Icon(Icons.Rounded.CloudQueue, contentDescription = "Cloud ROM", tint = Color(0xFF38BDF8), modifier = Modifier.size(16.dp))
-                }
                 if (config.showStatusBadges && game.isFavorite) {
-                    Icon(Icons.Rounded.Favorite, contentDescription = "Favorite", tint = Color(0xFFFF6B8B), modifier = Modifier.size(16.dp))
+                    Icon(Icons.Rounded.Favorite, contentDescription = "Favorite", tint = Color(0xFFFF6B8B), modifier = Modifier.size(iconSize))
                 }
             }
         }
@@ -1718,6 +2128,7 @@ private fun GameMetadataPane(
     emulatorLabel: String?,
     raProgressLabel: String?,
     reduceMotion: Boolean,
+    descriptionScrollEvents: SharedFlow<Int>? = null,
     modifier: Modifier = Modifier
 ) {
     // Optional idle art cycling between Box Art -> Screenshot -> Hero Art
@@ -1729,6 +2140,17 @@ private fun GameMetadataPane(
                 delay(5000L)
                 showSecondaryShot = !showSecondaryShot
             }
+        }
+    }
+
+    val synopsisScrollState = rememberScrollState()
+    LaunchedEffect(game.id) {
+        synopsisScrollState.scrollTo(0)
+    }
+    LaunchedEffect(game.id, descriptionScrollEvents) {
+        descriptionScrollEvents?.collect { delta ->
+            val target = (synopsisScrollState.value + delta * 72).coerceIn(0, synopsisScrollState.maxValue)
+            synopsisScrollState.animateScrollTo(target)
         }
     }
 
@@ -1823,13 +2245,18 @@ private fun GameMetadataPane(
                 }
 
                 if (config.showSynopsisInPane && game.description.isNotBlank()) {
-                    Text(
-                        text = game.description,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.78f),
-                        maxLines = 5,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .verticalScroll(synopsisScrollState)
+                    ) {
+                        Text(
+                            text = game.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.78f)
+                        )
+                    }
                 }
             }
         }
@@ -2098,9 +2525,9 @@ private fun MiniBadgePill(
 ) {
     if (text.isBlank()) return
     Surface(
-        shape = RoundedCornerShape(999.dp),
+        shape = ConsolePlateShapes.Badge,
         color = LocalConsoleTheme.current.cardSurfaceStrong,
-        modifier = Modifier.border(1.dp, accent.copy(alpha = 0.65f), RoundedCornerShape(999.dp))
+        modifier = Modifier.border(1.dp, accent.copy(alpha = 0.65f), ConsolePlateShapes.Badge)
     ) {
         Text(
             text = text,

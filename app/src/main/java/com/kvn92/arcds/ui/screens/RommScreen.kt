@@ -87,6 +87,7 @@ import com.kvn92.arcds.ui.components.GAME_THUMB_TARGET_HEIGHT
 import com.kvn92.arcds.ui.components.GAME_THUMB_TARGET_WIDTH
 import com.kvn92.arcds.ui.components.GameBoxArtCard
 import com.kvn92.arcds.core.artwork.ArtworkPrefetchCoordinator
+import com.kvn92.arcds.ui.components.GamesStageContext
 import com.kvn92.arcds.ui.components.InterchangeableConsoleStage
 import com.kvn92.arcds.ui.components.InterchangeableGamesStage
 import com.kvn92.arcds.ui.components.InterchangeableLibraryLayoutMath
@@ -185,18 +186,8 @@ fun RommScreen(
         return
     }
 
-    val consoleScreenConfig = remember(isSingleScreenMode) {
-        LibraryScreenCustomizationConfig.defaultFor(
-            LibraryScreenScope.CONSOLE_SCREEN,
-            isSingleScreenMode
-        )
-    }
-    val gamesScreenConfig = remember(isSingleScreenMode) {
-        LibraryScreenCustomizationConfig.defaultFor(
-            LibraryScreenScope.GAMES_SCREEN,
-            isSingleScreenMode
-        )
-    }
+    val consoleScreenConfig = uiState.consoleScreenConfig
+    val gamesScreenConfig = uiState.gamesScreenConfig
     var visualDeckIndex by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(uiState.deckFocusedIndex, uiState.isInDetailView, uiState.deckItems.size) {
         visualDeckIndex = null
@@ -661,71 +652,39 @@ private fun RommDetailContent(
                 }
             }
 
-            val defaultGamesConfig = remember(isSingleScreenMode) {
-                LibraryScreenCustomizationConfig.defaultFor(LibraryScreenScope.GAMES_SCREEN, isSingleScreenMode)
-            }
-            val useInterchangeableGamesStage = !uiState.isBatchMode &&
-                uiState.cloudGames.isNotEmpty() &&
-                (gamesScreenConfig.viewEngine != LibraryViewEngine.LIST ||
-                    gamesScreenConfig.metadataPlacement != MetadataPlacement.SIDE_SPLIT ||
-                    gamesScreenConfig.metadataPaneSide != MetadataPaneSide.LEFT ||
-                    gamesScreenConfig.sanitized() != defaultGamesConfig.sanitized())
-
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
                     .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
             ) {
-                if (useInterchangeableGamesStage) {
-                    InterchangeableGamesStage(
-                        games = uiState.cloudGames,
-                        focusedIndex = uiState.focusedIndex,
-                        folderTitle = headerTitle,
-                        config = gamesScreenConfig,
-                        isSingleScreenMode = isSingleScreenMode,
-                        reduceMotion = reduceMotion,
-                        sortLabel = uiState.sortOption.label,
-                        filterLabel = uiState.installFilter.label,
-                        isCloudRomm = true,
-                        onGameFocus = onSelectDetailIndex,
-                        onGameClick = onActivateDetailIndex,
-                        onGameLongPress = onDetailItemLongPress,
-                        onBackClick = onBackToConsoles,
-                        onOpenSortFilter = onOpenQuickSortFilter,
-                        onEffectiveGridColumnsChange = onGamesGridColumnsChange,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    SingleScreenSplitGameList(
-                        games = uiState.cloudGames,
-                        focusedIndex = uiState.focusedIndex,
-                        accentColor = activeAccent,
-                        isTouchOnlyMode = isTouchOnlyMode,
-                        isRommMode = true,
-                        isMultiConsoleFolder = selectedConsole == null,
-                        sortFilterChipLabel = sortFilterChipLabel,
-                        onSortFilterChipClick = onOpenQuickSortFilter,
+                InterchangeableGamesStage(
+                    games = uiState.cloudGames,
+                    focusedIndex = uiState.focusedIndex,
+                    folderTitle = headerTitle,
+                    config = gamesScreenConfig,
+                    isSingleScreenMode = isSingleScreenMode,
+                    reduceMotion = reduceMotion,
+                    sortLabel = uiState.sortOption.label,
+                    filterLabel = uiState.installFilter.label,
+                    isCloudRomm = true,
+                    onGameFocus = onSelectDetailIndex,
+                    onGameClick = onActivateDetailIndex,
+                    onGameLongPress = onDetailItemLongPress,
+                    onBackClick = onBackToConsoles,
+                    onOpenSortFilter = onOpenQuickSortFilter,
+                    onEffectiveGridColumnsChange = onGamesGridColumnsChange,
+                    stageContext = GamesStageContext(
                         isBatchMode = uiState.isBatchMode,
                         selectedBatchGameIds = uiState.selectedGameIds,
                         rommInstalledIds = uiState.locallyInstalledGameIds,
                         rommQueueByGameId = uiState.queueStatusesByGameId,
                         alphabetBar = uiState.alphabetBar,
-                        onSelectIndex = onSelectDetailIndex,
-                        onActivateIndex = onActivateDetailIndex,
-                        onLongPressIndex = onDetailItemLongPress,
                         onSelectAlphabetBucket = onSelectAlphabetBucket,
-                        onTouchScrollVisibleIndexChanged = onTouchScrollVisibleIndexChanged,
-                        onListScrollActivity = wakeTopBar,
-                        onLeftPaneTap = wakeTopBar,
-                        onPrioritizeVisibleCovers = onPrioritizeVisibleCovers,
-                        leftPaneMode = leftPaneMode,
-                        topContentPaddingDp = if (isTouchOnlyMode && topBarVisible) 58 else 10,
-                        bottomContentPaddingDp = if (!isTouchOnlyMode && showFloatingPrompts) 52 else 12,
-                        descriptionScrollEvents = descriptionScrollEvents,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
+                        descriptionScrollEvents = descriptionScrollEvents
+                    ),
+                    modifier = Modifier.fillMaxSize()
+                )
 
                 if (isTouchOnlyMode) {
                     TouchOnlyDetailTopBarOverlay(

@@ -23,6 +23,26 @@ object SettingsSearchEngine {
     )
 
     private val ALIASES_BY_ROW: Map<SettingsRow, AliasEntry> = mapOf(
+        SettingsRow.IMMERSIVE_MODE to AliasEntry(
+            keywords = listOf("immersive", "fullscreen", "full screen", "status bar", "navigation bar", "hide bars"),
+            hint = "Hide Android Status & Navigation Bars"
+        ),
+        SettingsRow.CONSOLE_VIEW_MODE to AliasEntry(
+            keywords = listOf("console view", "carousel", "reel carousel", "grid", "list", "console layout"),
+            hint = "Switch Consoles between Carousel, Grid & List"
+        ),
+        SettingsRow.CONSOLE_DENSITY to AliasEntry(
+            keywords = listOf("console density", "grid density", "list density", "xlarge", "large", "medium", "small", "xsmall", "columns", "rows"),
+            hint = "5 Exact-Fit Densities (XLarge to XSmall)"
+        ),
+        SettingsRow.GAMES_VIEW_MODE to AliasEntry(
+            keywords = listOf("game view", "game library view", "carousel", "grid", "list", "rom view"),
+            hint = "Switch Games between Carousel, Grid & List"
+        ),
+        SettingsRow.GAMES_DENSITY to AliasEntry(
+            keywords = listOf("game density", "grid density", "list density", "xlarge", "large", "medium", "small", "xsmall", "columns", "rows"),
+            hint = "5 Exact-Fit Densities (XLarge to XSmall)"
+        ),
         SettingsRow.SCREEN_LAUNCH_ROUTING to AliasEntry(
             keywords = listOf("default app screen", "default game screen", "default emulator screen", "top screen", "bottom screen", "dual screen routing"),
             hint = "Includes Default App & Game Launch Screen"

@@ -35,6 +35,59 @@ enum class LibraryViewEngine(
 }
 
 /**
+ * Simplified 3-view presentation mode shared by Console Menu and Game Library (local & RomM).
+ */
+enum class LibraryViewMode(val label: String) {
+    CAROUSEL("Carousel"),
+    GRID("Grid"),
+    LIST("List");
+
+    fun toViewEngine(): LibraryViewEngine = when (this) {
+        CAROUSEL -> LibraryViewEngine.CAROUSEL_3D
+        GRID -> LibraryViewEngine.GRID
+        LIST -> LibraryViewEngine.LIST
+    }
+
+    companion object {
+        fun fromStored(raw: String?, default: LibraryViewMode = CAROUSEL): LibraryViewMode = when (raw) {
+            "CAROUSEL", "CAROUSEL_3D", "COVER_STRIP" -> CAROUSEL
+            "GRID" -> GRID
+            "LIST" -> LIST
+            else -> default
+        }
+    }
+}
+
+/**
+ * Five exact-fit viewport densities for Grid and List views across Dual-Screen (100%) and Single-Screen (50/50).
+ */
+enum class LibraryDisplayDensity(
+    val label: String,
+    val dualGridColumns: Int,
+    val dualGridRows: Int,
+    val singleGridColumns: Int,
+    val singleGridRows: Int,
+    val listVisibleRows: Int
+) {
+    XLARGE("XLarge", 3, 2, 2, 2, 4),
+    LARGE("Large", 4, 2, 2, 3, 6),
+    MEDIUM("Medium", 5, 3, 3, 3, 8),
+    SMALL("Small", 6, 3, 3, 4, 10),
+    XSMALL("XSmall", 8, 4, 4, 5, 13);
+
+    fun gridColumns(isSingleScreen: Boolean): Int =
+        if (isSingleScreen) singleGridColumns else dualGridColumns
+
+    fun gridRows(isSingleScreen: Boolean): Int =
+        if (isSingleScreen) singleGridRows else dualGridRows
+
+    companion object {
+        fun fromStored(raw: String?): LibraryDisplayDensity =
+            entries.firstOrNull { it.name == raw } ?: MEDIUM
+    }
+}
+
+/**
  * Independent metadata / details pane placement usable with ANY [LibraryViewEngine].
  */
 enum class MetadataPlacement(
@@ -527,6 +580,8 @@ data class LibraryScreenCustomizationConfig(
     val tileSpacingDp: Float = DEFAULT_TILE_SPACING_DP,
     val listRowStyle: ListRowStyle = ListRowStyle.GLASS_PILLS,
     val listRowDensity: ListRowDensity = ListRowDensity.COMFORTABLE,
+    val gridDensity: LibraryDisplayDensity = LibraryDisplayDensity.MEDIUM,
+    val listDisplayDensity: LibraryDisplayDensity = LibraryDisplayDensity.MEDIUM,
     val tileArtSource: TileArtSource = TileArtSource.PRIMARY_ART,
     val boxArtFitMode: BoxArtFitMode = BoxArtFitMode.FILL_CROP,
     val missingArtFallback: MissingArtFallbackStyle = MissingArtFallbackStyle.JEWEL_PLATE,
@@ -624,6 +679,8 @@ data class LibraryScreenCustomizationConfig(
             abs(a.tileSpacingDp - b.tileSpacingDp) < 0.5f &&
             a.listRowStyle == b.listRowStyle &&
             a.listRowDensity == b.listRowDensity &&
+            a.gridDensity == b.gridDensity &&
+            a.listDisplayDensity == b.listDisplayDensity &&
             a.tileArtSource == b.tileArtSource &&
             a.boxArtFitMode == b.boxArtFitMode &&
             a.missingArtFallback == b.missingArtFallback &&
@@ -724,6 +781,8 @@ data class LibraryScreenCustomizationConfig(
             append("\"tileSpacingDp\":"); append(c.tileSpacingDp); append(',')
             append("\"listRowStyle\":\""); append(c.listRowStyle.name); append("\",")
             append("\"listRowDensity\":\""); append(c.listRowDensity.name); append("\",")
+            append("\"gridDensity\":\""); append(c.gridDensity.name); append("\",")
+            append("\"listDisplayDensity\":\""); append(c.listDisplayDensity.name); append("\",")
             append("\"tileArtSource\":\""); append(c.tileArtSource.name); append("\",")
             append("\"boxArtFitMode\":\""); append(c.boxArtFitMode.name); append("\",")
             append("\"missingArtFallback\":\""); append(c.missingArtFallback.name); append("\",")
@@ -850,8 +909,15 @@ data class LibraryScreenCustomizationConfig(
             metadataPaneSide = MetadataPaneSide.RIGHT,
             splitLeftPaneWeight = 0.50f,
             gridColumns = 3,
+            gridDensity = LibraryDisplayDensity.MEDIUM,
+            listDisplayDensity = LibraryDisplayDensity.MEDIUM,
             boxArtAspect = BoxArtAspectMode.CLASSIC_4_3,
-            carouselConfig = CarouselCustomizationConfig.Default
+            showFolderHeaderBar = false,
+            showRecentlyPlayedShelf = false,
+            carouselConfig = CarouselCustomizationConfig.Default.copy(
+                orientationMode = CarouselOrientationMode.AUTO,
+                cardAspect = CarouselCardAspect.CLASSIC_4_3
+            )
         )
 
         val DefaultConsoleDualScreen: LibraryScreenCustomizationConfig = LibraryScreenCustomizationConfig(
@@ -859,20 +925,31 @@ data class LibraryScreenCustomizationConfig(
             metadataPlacement = MetadataPlacement.OFF,
             metadataPaneSide = MetadataPaneSide.RIGHT,
             splitLeftPaneWeight = 0.50f,
-            gridColumns = 4,
+            gridColumns = 5,
+            gridDensity = LibraryDisplayDensity.MEDIUM,
+            listDisplayDensity = LibraryDisplayDensity.MEDIUM,
             boxArtAspect = BoxArtAspectMode.CLASSIC_4_3,
-            carouselConfig = CarouselCustomizationConfig.Default
+            showFolderHeaderBar = false,
+            showRecentlyPlayedShelf = false,
+            carouselConfig = CarouselCustomizationConfig.Default.copy(
+                orientationMode = CarouselOrientationMode.AUTO,
+                cardAspect = CarouselCardAspect.CLASSIC_4_3
+            )
         )
 
         val DefaultGamesSingleScreen: LibraryScreenCustomizationConfig = LibraryScreenCustomizationConfig(
             viewEngine = LibraryViewEngine.LIST,
             metadataPlacement = MetadataPlacement.SIDE_SPLIT,
             metadataPaneSide = MetadataPaneSide.LEFT,
-            splitLeftPaneWeight = 0.45f,
-            gridColumns = 4,
+            splitLeftPaneWeight = 0.50f,
+            gridColumns = 3,
+            gridDensity = LibraryDisplayDensity.MEDIUM,
+            listDisplayDensity = LibraryDisplayDensity.MEDIUM,
             boxArtAspect = BoxArtAspectMode.AUTO,
+            showFolderHeaderBar = false,
+            showRecentlyPlayedShelf = false,
             carouselConfig = CarouselCustomizationConfig.Default.copy(
-                orientationMode = CarouselOrientationMode.HORIZONTAL,
+                orientationMode = CarouselOrientationMode.AUTO,
                 cardAspect = CarouselCardAspect.TALL_3_4,
                 showHeroConsoleTitle = true
             )
@@ -880,13 +957,17 @@ data class LibraryScreenCustomizationConfig(
 
         val DefaultGamesDualScreen: LibraryScreenCustomizationConfig = LibraryScreenCustomizationConfig(
             viewEngine = LibraryViewEngine.LIST,
-            metadataPlacement = MetadataPlacement.SIDE_SPLIT,
+            metadataPlacement = MetadataPlacement.OFF,
             metadataPaneSide = MetadataPaneSide.LEFT,
-            splitLeftPaneWeight = 0.45f,
+            splitLeftPaneWeight = 0.50f,
             gridColumns = 5,
+            gridDensity = LibraryDisplayDensity.MEDIUM,
+            listDisplayDensity = LibraryDisplayDensity.MEDIUM,
             boxArtAspect = BoxArtAspectMode.AUTO,
+            showFolderHeaderBar = false,
+            showRecentlyPlayedShelf = false,
             carouselConfig = CarouselCustomizationConfig.Default.copy(
-                orientationMode = CarouselOrientationMode.HORIZONTAL,
+                orientationMode = CarouselOrientationMode.AUTO,
                 cardAspect = CarouselCardAspect.TALL_3_4,
                 showHeroConsoleTitle = true
             )
@@ -898,6 +979,35 @@ data class LibraryScreenCustomizationConfig(
         ): LibraryScreenCustomizationConfig = when (scope) {
             LibraryScreenScope.CONSOLE_SCREEN -> if (isSingleScreen) DefaultConsoleSingleScreen else DefaultConsoleDualScreen
             LibraryScreenScope.GAMES_SCREEN -> if (isSingleScreen) DefaultGamesSingleScreen else DefaultGamesDualScreen
+        }
+
+        fun forUserSelection(
+            scope: LibraryScreenScope,
+            isSingleScreen: Boolean,
+            viewMode: LibraryViewMode,
+            gridDensity: LibraryDisplayDensity,
+            listDensity: LibraryDisplayDensity
+        ): LibraryScreenCustomizationConfig {
+            val base = defaultFor(scope, isSingleScreen)
+            return base.copy(
+                viewEngine = viewMode.toViewEngine(),
+                metadataPlacement = if (isSingleScreen) MetadataPlacement.SIDE_SPLIT else MetadataPlacement.OFF,
+                metadataPaneSide = if (scope == LibraryScreenScope.CONSOLE_SCREEN) MetadataPaneSide.RIGHT else MetadataPaneSide.LEFT,
+                splitLeftPaneWeight = 0.50f,
+                gridDensity = gridDensity,
+                listDisplayDensity = listDensity,
+                gridColumns = gridDensity.gridColumns(isSingleScreen),
+                showFolderHeaderBar = false,
+                showRecentlyPlayedShelf = false,
+                carouselConfig = base.carouselConfig.copy(
+                    orientationMode = CarouselOrientationMode.AUTO,
+                    cardAspect = if (scope == LibraryScreenScope.CONSOLE_SCREEN) {
+                        CarouselCardAspect.CLASSIC_4_3
+                    } else {
+                        CarouselCardAspect.TALL_3_4
+                    }
+                )
+            ).sanitized()
         }
 
         fun forStarterPreset(
@@ -1093,6 +1203,8 @@ data class LibraryScreenCustomizationConfig(
                 tileSpacingDp = values["tileSpacingDp"]?.toFloatOrNull() ?: fallback.tileSpacingDp,
                 listRowStyle = values["listRowStyle"]?.let { ListRowStyle.fromStored(it) } ?: fallback.listRowStyle,
                 listRowDensity = values["listRowDensity"]?.let { ListRowDensity.fromStored(it) } ?: fallback.listRowDensity,
+                gridDensity = values["gridDensity"]?.let { LibraryDisplayDensity.fromStored(it) } ?: fallback.gridDensity,
+                listDisplayDensity = values["listDisplayDensity"]?.let { LibraryDisplayDensity.fromStored(it) } ?: fallback.listDisplayDensity,
                 tileArtSource = values["tileArtSource"]?.let { TileArtSource.fromStored(it) } ?: fallback.tileArtSource,
                 boxArtFitMode = values["boxArtFitMode"]?.let { BoxArtFitMode.fromStored(it) } ?: fallback.boxArtFitMode,
                 missingArtFallback = values["missingArtFallback"]?.let { MissingArtFallbackStyle.fromStored(it) }

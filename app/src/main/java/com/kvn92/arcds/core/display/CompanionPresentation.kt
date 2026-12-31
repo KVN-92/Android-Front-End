@@ -22,6 +22,7 @@ class CompanionPresentation(
     private val hostActivity: ComponentActivity,
     display: Display,
     private val useOverlayWindowType: Boolean,
+    private var immersiveModeEnabled: Boolean = true,
     private val content: @Composable () -> Unit
 ) : Presentation(hostActivity, display) {
 
@@ -32,6 +33,7 @@ class CompanionPresentation(
             window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
         }
         window?.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN)
+        window?.let { ImmersiveModeController.applyOnCreate(it, immersiveModeEnabled) }
 
         val decorView = window?.decorView
         decorView?.setViewTreeLifecycleOwner(hostActivity)
@@ -45,5 +47,10 @@ class CompanionPresentation(
             setContent(content)
         }
         setContentView(composeView)
+    }
+
+    fun updateImmersiveMode(enabled: Boolean) {
+        immersiveModeEnabled = enabled
+        window?.let { ImmersiveModeController.apply(it, enabled) }
     }
 }
