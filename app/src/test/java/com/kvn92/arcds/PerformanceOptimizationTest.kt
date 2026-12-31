@@ -106,6 +106,9 @@ class PerformanceOptimizationTest {
         assertEquals(60, BackgroundFramePacing.smartTargetFps(AnimatedBackgroundStyle.HORIZON_GRID, 60, isIdleAtRest = false))
         assertEquals(0, BackgroundFramePacing.smartTargetFps(AnimatedBackgroundStyle.OBSIDIAN_MIST, 60, isIdleAtRest = true))
         assertEquals(0, BackgroundFramePacing.smartTargetFps(AnimatedBackgroundStyle.OFF, 60, isIdleAtRest = false))
+        assertEquals(0, BackgroundFramePacing.smartTargetFps(AnimatedBackgroundStyle.MONOLITH_TOWERS, 60, isIdleAtRest = false, motionMode = com.kvn92.arcds.data.model.BackgroundMotionMode.STATIC))
+        assertEquals(20, BackgroundFramePacing.smartTargetFps(AnimatedBackgroundStyle.LIQUID_MESH, 60, isIdleAtRest = false))
+        assertEquals(20, BackgroundFramePacing.smartTargetFps(AnimatedBackgroundStyle.TOPOGRAPHIC_CONTOURS, 60, isIdleAtRest = false))
 
         assertEquals(15_000L, BackgroundFramePacing.IDLE_REST_TIMEOUT_MS)
         assertFalse(BackgroundFramePacing.isIdleAtRest(nowElapsedMs = 24_999L, lastInteractionElapsedMs = 10_000L, isStressRunning = false))

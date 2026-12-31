@@ -481,7 +481,7 @@ fun WhatsNewDialog(
                     Row(
                         modifier = Modifier
                             .clip(ConsolePlateShapes.Control)
-                            .background(Color(0xFF0A0F18))
+                            .background(theme.cardSurfaceStrong)
                             .border(1.dp, theme.glassBorder, ConsolePlateShapes.Control)
                             .consoleClickable(onClick = onDismiss)
                             .padding(horizontal = 8.dp, vertical = 4.dp)
@@ -496,7 +496,7 @@ fun WhatsNewDialog(
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold
                             ),
-                            color = Color.White,
+                            color = theme.textStrong,
                             maxLines = 1
                         )
                     }
@@ -579,7 +579,7 @@ fun WhatsNewDialog(
                                             fontWeight = FontWeight.SemiBold,
                                             fontSize = 11.5.sp
                                         ),
-                                        color = Color.White
+                                        color = theme.textStrong
                                     )
                                     Row(
                                         horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -741,8 +741,9 @@ private fun ChangelogEntryListCard(
 ) {
     val context = LocalContext.current
     val shot = entry.screenshot
-    val formattedDetail = remember(entry.detail, accent) {
-        formatChangelogInlineMarkdown(entry.detail, accent)
+    val entryTheme = LocalConsoleTheme.current
+    val formattedDetail = remember(entry.detail, accent, entryTheme.textStrong, entryTheme.textSecondary) {
+        formatChangelogInlineMarkdown(entry.detail, accent, entryTheme.textStrong, entryTheme.textSecondary)
     }
     val shape = RoundedCornerShape(9.dp)
     val bgBrush = if (focused) {
@@ -1181,7 +1182,7 @@ private fun ScreenshotLightboxOverlay(
                     Row(
                         modifier = Modifier
                             .clip(ConsolePlateShapes.Control)
-                            .background(Color(0xFF0A0F18))
+                            .background(LocalConsoleTheme.current.cardSurfaceStrong)
                             .border(1.dp, borderColor, ConsolePlateShapes.Control)
                             .consoleClickable(onClick = onPrev)
                             .padding(horizontal = 12.dp, vertical = 7.dp),
@@ -1194,7 +1195,7 @@ private fun ScreenshotLightboxOverlay(
                     Row(
                         modifier = Modifier
                             .clip(ConsolePlateShapes.Control)
-                            .background(Color(0xFF0A0F18))
+                            .background(LocalConsoleTheme.current.cardSurfaceStrong)
                             .border(1.dp, borderColor, ConsolePlateShapes.Control)
                             .consoleClickable(onClick = onNext)
                             .padding(horizontal = 12.dp, vertical = 7.dp),
@@ -1228,7 +1229,12 @@ private fun categoryIcon(category: ChangelogCategory): ImageVector = when (categ
 
 private val INLINE_MARKDOWN_REGEX = Regex("""\*\*([^*]+)\*\*|`([^`]+)`|\*([^*]+)\*""")
 
-private fun formatChangelogInlineMarkdown(text: String, accentColor: Color): AnnotatedString = buildAnnotatedString {
+private fun formatChangelogInlineMarkdown(
+    text: String,
+    accentColor: Color,
+    boldColor: Color,
+    italicColor: Color
+): AnnotatedString = buildAnnotatedString {
     var cursor = 0
     for (match in INLINE_MARKDOWN_REGEX.findAll(text)) {
         if (match.range.first > cursor) {
@@ -1239,7 +1245,7 @@ private fun formatChangelogInlineMarkdown(text: String, accentColor: Color): Ann
         val italicText = match.groups[3]?.value
         when {
             boldText != null -> {
-                pushStyle(SpanStyle(fontWeight = FontWeight.Bold, color = Color.White))
+                pushStyle(SpanStyle(fontWeight = FontWeight.Bold, color = boldColor))
                 append(boldText)
                 pop()
             }
@@ -1255,7 +1261,7 @@ private fun formatChangelogInlineMarkdown(text: String, accentColor: Color): Ann
                 pop()
             }
             italicText != null -> {
-                pushStyle(SpanStyle(fontStyle = FontStyle.Italic, color = LauncherColors.TextSecondary))
+                pushStyle(SpanStyle(fontStyle = FontStyle.Italic, color = italicColor))
                 append(italicText)
                 pop()
             }

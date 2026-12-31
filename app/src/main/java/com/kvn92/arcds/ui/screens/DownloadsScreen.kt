@@ -324,13 +324,13 @@ fun DownloadsScreen(
                                                 Icon(
                                                     imageVector = downloadsCategoryIcon(category),
                                                     contentDescription = category.label,
-                                                    tint = if (highlighted) Color.White else LauncherColors.TextSecondary.copy(alpha = 0.68f),
+                                                    tint = if (highlighted) LocalConsoleTheme.current.textStrong else LauncherColors.TextSecondary.copy(alpha = 0.68f),
                                                     modifier = Modifier.size(iconSize)
                                                 )
                                                 Text(
                                                     text = category.label,
                                                     style = LauncherMenuTypography.labelStyle(focusProgress = expandedPopProgress, highlighted = highlighted),
-                                                    color = if (highlighted) Color.White else LauncherColors.TextSecondary.copy(alpha = 0.70f),
+                                                    color = if (highlighted) LocalConsoleTheme.current.textStrong else LauncherColors.TextSecondary.copy(alpha = 0.70f),
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
                                                     modifier = Modifier.weight(1f, fill = false)
@@ -1119,7 +1119,7 @@ private fun FlushQueueItemRow(
                                 fontSize = if (focused) 14.sp else 13.5.sp,
                                 fontWeight = if (focused) FontWeight.Bold else FontWeight.SemiBold
                             ),
-                            color = if (focused) Color.White else LauncherColors.TextPrimary.copy(alpha = 0.90f),
+                            color = if (focused) LocalConsoleTheme.current.textStrong else LauncherColors.TextPrimary.copy(alpha = 0.90f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -1243,7 +1243,7 @@ private fun FlushActionRow(
                         fontSize = if (focused) 14.5.sp else 13.5.sp,
                         fontWeight = if (focused) FontWeight.Bold else FontWeight.SemiBold
                     ),
-                    color = if (focused) Color.White else LauncherColors.TextPrimary.copy(alpha = 0.88f),
+                    color = if (focused) LocalConsoleTheme.current.textStrong else LauncherColors.TextPrimary.copy(alpha = 0.88f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

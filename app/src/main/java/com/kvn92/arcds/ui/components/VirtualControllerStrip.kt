@@ -57,6 +57,7 @@ import androidx.compose.ui.zIndex
 import com.kvn92.arcds.core.input.ControllerCommand
 import com.kvn92.arcds.ui.theme.LauncherColors
 import com.kvn92.arcds.ui.theme.LauncherControllerPalette
+import com.kvn92.arcds.ui.theme.LocalConsoleTheme
 import com.kvn92.arcds.ui.theme.LocalSwapFaceButtons
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -84,15 +85,17 @@ fun VirtualControllerStrip(
     modifier: Modifier = Modifier,
     swapFaceButtons: Boolean = LocalSwapFaceButtons.current
 ) {
-    val chassisSurface = LauncherControllerPalette.PadShellBottom
-    val bezelLine = LauncherControllerPalette.PadBezelLine
+    val isLight = LocalConsoleTheme.current.isLight
+    val chassisTop = if (isLight) LauncherControllerPalette.PadShellTopLight else LauncherControllerPalette.PadShellTop
+    val chassisSurface = if (isLight) LauncherControllerPalette.PadShellBottomLight else LauncherControllerPalette.PadShellBottom
+    val bezelLine = if (isLight) LauncherControllerPalette.PadButtonBorderLight else LauncherControllerPalette.PadBezelLine
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(LauncherControllerPalette.PadShellTop, chassisSurface)
+                    colors = listOf(chassisTop, chassisSurface)
                 )
             )
             .border(width = 1.dp, color = bezelLine)
@@ -419,10 +422,10 @@ private fun StickClickPill(
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
-            .background(if (pressed) LauncherColors.FocusCyanSoft else LauncherControllerPalette.PadButtonFill)
+            .background(if (pressed) LauncherColors.FocusCyanSoft else if (LocalConsoleTheme.current.isLight) LauncherControllerPalette.PadButtonFillLight else LauncherControllerPalette.PadButtonFill)
             .border(
                 width = 1.dp,
-                color = if (pressed) LauncherColors.FocusCyan else LauncherControllerPalette.PadButtonBorder,
+                color = if (pressed) LauncherColors.FocusCyan else if (LocalConsoleTheme.current.isLight) LauncherControllerPalette.PadButtonBorderLight else LauncherControllerPalette.PadButtonBorder,
                 shape = RoundedCornerShape(10.dp)
             )
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
@@ -745,10 +748,10 @@ private fun DpadArm(
         modifier = modifier
             .size(armSize)
             .clip(RoundedCornerShape(8.dp))
-            .background(if (pressed) LauncherColors.FocusCyanSoft else LauncherControllerPalette.PadButtonFillAlt)
+            .background(if (pressed) LauncherColors.FocusCyanSoft else if (LocalConsoleTheme.current.isLight) LauncherControllerPalette.PadButtonFillLight else LauncherControllerPalette.PadButtonFillAlt)
             .border(
                 width = 1.2.dp,
-                color = if (pressed) LauncherColors.FocusCyan else LauncherControllerPalette.PadButtonBorder,
+                color = if (pressed) LauncherColors.FocusCyan else if (LocalConsoleTheme.current.isLight) LauncherControllerPalette.PadButtonBorderLight else LauncherControllerPalette.PadButtonBorder,
                 shape = RoundedCornerShape(8.dp)
             )
             .pointerInput(Unit) {

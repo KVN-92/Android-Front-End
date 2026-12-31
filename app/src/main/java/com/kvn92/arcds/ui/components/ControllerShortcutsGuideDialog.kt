@@ -73,7 +73,7 @@ fun ControllerShortcutsGuideDialog(
 
     val theme = LocalConsoleTheme.current
     val accent = LocalPlatformStyle.current.primaryAccent
-    val isOled = theme.pack == ConsoleThemePack.OLED_PITCH_BLACK
+    val isOled = theme.isOled
     val rows = remember(shortcutL3, shortcutR3) {
         listOf(
             ShortcutGuideRow(

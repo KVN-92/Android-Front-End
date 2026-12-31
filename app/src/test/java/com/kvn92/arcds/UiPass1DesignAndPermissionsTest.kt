@@ -134,12 +134,15 @@ class UiPass1DesignAndPermissionsTest {
             assertTrue("${pack.name} scrim alpha", tokens.scrim.alpha > 0f)
         }
 
-        val oled = ConsoleThemeCatalog.forPack(ConsoleThemePack.OLED_PITCH_BLACK)
+        val oled = ConsoleThemeCatalog.forPack(ConsoleThemePack.OLED)
         assertEquals(Color.Black, oled.background)
         assertEquals(Color.Black, oled.glassSurfaceStrong)
         assertFalse(oled.showSilkWaves)
         assertFalse(oled.showBokehMotes)
         assertFalse(oled.showScanlines)
+        val light = ConsoleThemeCatalog.forPack(ConsoleThemePack.LIGHT)
+        assertTrue(light.isLight)
+        assertTrue(light.textPrimary != Color.White)
     }
 
     @Test

@@ -94,6 +94,12 @@ object ImmersiveModeController {
         applySystemBarsVisibility(window, enabled = true)
     }
 
+    fun applySystemBarAppearance(window: Window, lightBars: Boolean) {
+        val controller = WindowInsetsControllerCompat(window, window.decorView)
+        controller.isAppearanceLightStatusBars = lightBars
+        controller.isAppearanceLightNavigationBars = lightBars
+    }
+
     private fun applySystemBarsVisibility(window: Window, enabled: Boolean) {
         val controller = WindowInsetsControllerCompat(window, window.decorView)
         if (enabled) {

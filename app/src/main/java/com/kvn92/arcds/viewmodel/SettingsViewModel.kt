@@ -57,6 +57,7 @@ import com.kvn92.arcds.data.local.entity.EmulatorProfileEntity
 import com.kvn92.arcds.data.local.entity.toModel
 import com.kvn92.arcds.data.model.ActiveScreenMode
 import com.kvn92.arcds.data.model.AnimatedBackgroundStyle
+import com.kvn92.arcds.data.model.BackgroundMotionMode
 import com.kvn92.arcds.data.model.AppLaunchScreen
 import com.kvn92.arcds.data.model.AppStorageState
 import com.kvn92.arcds.data.model.BulkScrapeQueueState
@@ -1054,6 +1055,7 @@ class SettingsViewModel(
         when (row) {
             SettingsRow.THEME_PACK -> cycleThemePack(forward)
             SettingsRow.ANIMATED_BACKGROUND -> cycleAnimatedBackground(forward)
+            SettingsRow.BACKGROUND_MOTION -> cycleBackgroundMotion(forward)
             SettingsRow.BOX_ART_STYLE -> togglePrefer3dBoxArt()
             SettingsRow.SCREEN_MODE -> cycleHardwareScreenMode(forward)
             SettingsRow.IMMERSIVE_MODE -> toggleImmersiveMode()
@@ -2107,6 +2109,7 @@ class SettingsViewModel(
             // 1. Appearance
             SettingsRow.THEME_PACK -> cycleThemePack(forward = true)
             SettingsRow.ANIMATED_BACKGROUND -> cycleAnimatedBackground(forward = true)
+            SettingsRow.BACKGROUND_MOTION -> cycleBackgroundMotion(forward = true)
             SettingsRow.REDUCE_MOTION -> toggleReduceMotion()
             SettingsRow.BOX_ART_STYLE -> togglePrefer3dBoxArt()
 
@@ -3236,7 +3239,7 @@ class SettingsViewModel(
         haptics.tick()
     }
 
-    private fun cycleThemePack(forward: Boolean) {
+    fun cycleThemePack(forward: Boolean = true) {
         val values = ConsoleThemePack.entries
         val idx = values.indexOf(_uiState.value.preferences.themePack).coerceAtLeast(0)
         val next = if (forward) (idx + 1) % values.size else (idx - 1 + values.size) % values.size
@@ -3254,6 +3257,19 @@ class SettingsViewModel(
         val idx = values.indexOf(_uiState.value.preferences.animatedBackground).coerceAtLeast(0)
         val next = if (forward) (idx + 1) % values.size else (idx - 1 + values.size) % values.size
         setAnimatedBackground(values[next])
+    }
+
+    fun setBackgroundMotionMode(mode: BackgroundMotionMode) {
+        viewModelScope.launch { preferencesDataSource.setBackgroundMotionMode(mode) }
+        haptics.tick()
+        coordinator.postMessage("Background motion: ${mode.displayName}.")
+    }
+
+    fun cycleBackgroundMotion(forward: Boolean = true) {
+        val values = BackgroundMotionMode.entries
+        val idx = values.indexOf(_uiState.value.preferences.backgroundMotionMode).coerceAtLeast(0)
+        val next = if (forward) (idx + 1) % values.size else (idx - 1 + values.size) % values.size
+        setBackgroundMotionMode(values[next])
     }
 
     fun setRefreshRateLockMode(mode: RefreshRateLockMode) {

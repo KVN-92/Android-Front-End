@@ -989,6 +989,12 @@ class AppContainer(context: Context) {
         }
 
         appScope.launch {
+            sessionCoordinator.cycleQuickThemeRequests.collect { forward ->
+                settingsViewModel.cycleThemePack(forward)
+            }
+        }
+
+        appScope.launch {
             sessionCoordinator.cycleQuickSortRequests.collect { forward ->
                 when (sessionCoordinator.activeHub.value) {
                     LauncherHub.LIBRARY -> {

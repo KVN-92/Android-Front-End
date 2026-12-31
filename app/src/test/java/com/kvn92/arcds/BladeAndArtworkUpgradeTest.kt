@@ -44,12 +44,13 @@ class BladeAndArtworkUpgradeTest {
         for (hub in hubs) {
             for (hasDual in dualModes) {
                 val baseRows = QuickSettingsGridModel.buildRows(activeHub = hub, hasDualScreen = hasDual)
-                assertEquals(8, baseRows.size)
+                assertEquals(9, baseRows.size)
                 assertTrue(baseRows.all { it.size == 1 })
                 assertEquals(
                     listOf(
                         QuickSettingControl.BRIGHTNESS_SLIDER,
                         QuickSettingControl.VOLUME_SLIDER,
+                        QuickSettingControl.THEME_MODE,
                         QuickSettingControl.WIFI,
                         QuickSettingControl.BLUETOOTH,
                         QuickSettingControl.MUTE_AUDIO,
@@ -71,7 +72,7 @@ class BladeAndArtworkUpgradeTest {
                 showDensityRow = false
             )
         )
-        assertEquals(10, libNoDensity.size)
+        assertEquals(11, libNoDensity.size)
         assertTrue(QuickSettingControl.VIEW_MODE in libNoDensity.flatten())
         assertTrue(QuickSettingControl.SORT_BY in libNoDensity.flatten())
         assertFalse(QuickSettingControl.VIEW_DENSITY in libNoDensity.flatten())
@@ -85,7 +86,7 @@ class BladeAndArtworkUpgradeTest {
                 showDensityRow = true
             )
         )
-        assertEquals(11, rommWithDensity.size)
+        assertEquals(12, rommWithDensity.size)
         assertTrue(QuickSettingControl.VIEW_DENSITY in rommWithDensity.flatten())
     }
 

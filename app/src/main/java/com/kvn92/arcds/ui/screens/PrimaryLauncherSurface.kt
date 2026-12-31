@@ -257,6 +257,7 @@ class PrimaryShellActions(
     val onDismissShizukuRebootReminder: () -> Unit = {},
     val onStepQuickView: (Boolean) -> Unit = {},
     val onStepQuickDensity: (Boolean) -> Unit = {},
+    val onStepQuickTheme: (Boolean) -> Unit = {},
     val onStepQuickSort: (Boolean) -> Unit = {},
     val onSyncQuickPanelContext: (com.kvn92.arcds.viewmodel.QuickPanelLibraryContext) -> Unit = {}
 )
@@ -919,6 +920,7 @@ fun PrimaryLauncherSurface(
                     platformStyle = activeStyle,
                     wallpaperUrl = null,
                     animatedBackground = settingsUiState.preferences.animatedBackground,
+                    backgroundMotion = settingsUiState.preferences.backgroundMotionMode,
                     debounceMs = if (activeHub == LauncherHub.ROMM && rommUiState.isInDetailView) 200L else 120L,
                     lowResHint = activeHub == LauncherHub.ROMM,
                     pauseAnimation = isBackdropOccluded,
@@ -1433,7 +1435,9 @@ fun PrimaryLauncherSurface(
                 sortLabel = qsSortLabel,
                 onStepView = shellActions.onStepQuickView,
                 onStepDensity = shellActions.onStepQuickDensity,
-                onStepSort = shellActions.onStepQuickSort
+                onStepSort = shellActions.onStepQuickSort,
+                themeLabel = qsPrefs.themePack.displayName,
+                onStepTheme = shellActions.onStepQuickTheme
             )
             LaunchedEffect(
                 qsIsLibraryOrRomm,

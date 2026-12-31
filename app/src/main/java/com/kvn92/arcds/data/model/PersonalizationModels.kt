@@ -6,11 +6,18 @@ import com.kvn92.arcds.core.input.ControllerCommand
  * Built-in console visual theme packs applied strictly inside `ui/theme/`.
  */
 enum class ConsoleThemePack(val displayName: String, val tagline: String) {
-    OBSIDIAN_GLASS("Obsidian Glass", "Deep obsidian glass & subtle blue-violet silk waves"),
-    XMB_SILK_WAVE("XMB Silk Wave", "Flowing luminous ribbons over deep twilight sapphire"),
-    HANDHELD_MINIMAL("Handheld Minimal", "Clean matte slate with crisp focus contrast"),
-    RETRO_CRT_GLOW("Retro CRT Glow", "Phosphor accents with subtle scanline texture"),
-    OLED_PITCH_BLACK("OLED Pitch Black", "True #000000 canvas for OLED battery & contrast")
+    OLED("OLED", "True #000000 pitch-black canvas for OLED contrast & battery"),
+    DARK("Dark", "Matte obsidian-slate glass with soft console-accent ambience"),
+    LIGHT("Light", "Warm satin alabaster daylight canvas with crisp dark-slate ink");
+
+    companion object {
+        fun fromStored(raw: String?): ConsoleThemePack = when (raw?.trim()?.uppercase()) {
+            "OLED", "OLED_PITCH_BLACK" -> OLED
+            "LIGHT" -> LIGHT
+            "DARK", "OBSIDIAN_GLASS", "XMB_SILK_WAVE", "HANDHELD_MINIMAL", "RETRO_CRT_GLOW" -> DARK
+            else -> DARK
+        }
+    }
 }
 
 /**
@@ -104,12 +111,27 @@ enum class ControllerLayoutPreset(
 }
 
 /**
- * Independent procedural animated background layer selectable under Appearance & Audio.
+ * Paired motion preference for every procedural background style.
+ */
+enum class BackgroundMotionMode(val displayName: String, val description: String) {
+    ANIMATED("Animated", "Smooth frame-paced living motion that rests automatically when idle"),
+    STATIC("Static", "Crisp 0-FPS frozen keyframe composition of your selected background");
+
+    companion object {
+        fun fromStored(raw: String?): BackgroundMotionMode = when (raw?.trim()?.uppercase()) {
+            "STATIC" -> STATIC
+            else -> ANIMATED
+        }
+    }
+}
+
+/**
+ * Independent procedural background layer selectable under Settings -> Appearance.
+ * Every visual style renders in both Animated and 0-FPS Static compositions tuned to OLED, Dark, and Light.
  */
 enum class AnimatedBackgroundStyle(val displayName: String, val description: String) {
-    THEME_DEFAULT("Theme Default", "Follows the active theme pack's default backdrop"),
-    OBSIDIAN_MIST("Soft Obsidian Mist", "Calm slow-breathing single-hue obsidian mist over OLED black"),
-    OFF("Off (Static)", "Static dark canvas with zero background animation"),
+    OBSIDIAN_MIST("Soft Mist", "Calm slow-breathing console mist adapted to your active theme"),
+    OFF("Plain Canvas", "Clean theme canvas with zero procedural pattern"),
     SILK_WAVES("Silk Waves", "Flowing PS3/PSP XMB-style luminous ribbons"),
     AMBIENT_ORBS("Ambient Orbs", "Slow drifting PS5-style soft glowing light blobs"),
     STARFIELD_BOKEH("Starfield & Bokeh", "Gentle parallax stars and floating dust sparks"),
@@ -118,7 +140,21 @@ enum class AnimatedBackgroundStyle(val displayName: String, val description: Str
     FLOATING_GEOMETRY("Floating Geometry", "Subtle translucent rings, diamonds, and squares drifting in depth"),
     FLOATING_CONTROLLERS("Floating Controllers", "Detailed vector PlayStation, Xbox, Nintendo, and Sega controllers drifting in depth"),
     CIRCUIT_PULSE("Circuit Pulse", "Faint motherboard trace lines with soft glowing light pulses"),
-    GENTLE_EMBERS("Gentle Embers", "Soft slow-falling light streaks and rising embers")
+    GENTLE_EMBERS("Gentle Embers", "Soft slow-falling light streaks and rising embers"),
+    MONOLITH_TOWERS("Monolith Towers", "PS2-inspired translucent 3D glass pillars breathing gently in depth"),
+    LIQUID_MESH("Liquid Mesh", "Silky multi-hue organic plasma ribbons and smooth gradient swells"),
+    SONIC_RIPPLE_RINGS("Sonic Ripple Rings", "Concentric harmonic pulse rings expanding softly across the stage"),
+    PRISM_CUBES("Prism Cubes", "GameCube-inspired slow-tumbling translucent 3D wireframe & glass cubes"),
+    RETRO_PIXEL_CASCADE("Retro Pixel Cascade", "Subtle 8-bit/16-bit drifting pixel tiles and arcade glints"),
+    TOPOGRAPHIC_CONTOURS("Topographic Contours", "Sleek handheld cyber-deck shifting elevation contour lines");
+
+    companion object {
+        fun fromStored(raw: String?): AnimatedBackgroundStyle {
+            val normalized = raw?.trim()?.uppercase()
+            if (normalized.isNullOrEmpty() || normalized == "THEME_DEFAULT") return OBSIDIAN_MIST
+            return entries.firstOrNull { it.name.equals(normalized, ignoreCase = true) } ?: OBSIDIAN_MIST
+        }
+    }
 }
 
 /**

@@ -30,24 +30,37 @@ import kotlin.math.abs
 class Pass4BFeaturesTest {
 
     @Test
-    fun themeCatalogCoversAllFivePacksWithDistinctVisuals() {
-        assertEquals(5, ConsoleThemePack.entries.size)
+    fun themeCatalogCoversThreeThemesWithLegacyMigration() {
+        assertEquals(3, ConsoleThemePack.entries.size)
         ConsoleThemePack.entries.forEach { pack ->
             val tokens = ConsoleThemeCatalog.forPack(pack)
             assertEquals(pack, tokens.pack)
             assertTrue(tokens.primaryAccent.alpha > 0f)
         }
 
-        val oled = ConsoleThemeCatalog.forPack(ConsoleThemePack.OLED_PITCH_BLACK)
+        val oled = ConsoleThemeCatalog.forPack(ConsoleThemePack.OLED)
         assertEquals(Color(0xFF000000), oled.background)
-        assertFalse(oled.showSilkWaves)
+        assertTrue(oled.isOled)
+        assertFalse(oled.isLight)
 
-        val xmb = ConsoleThemeCatalog.forPack(ConsoleThemePack.XMB_SILK_WAVE)
-        assertTrue(xmb.showSilkWaves)
-        assertEquals(5, xmb.waveCount)
+        val dark = ConsoleThemeCatalog.forPack(ConsoleThemePack.DARK)
+        assertEquals(Color(0xFF070A10), dark.background)
+        assertFalse(dark.isOled)
+        assertFalse(dark.isLight)
 
-        val crt = ConsoleThemeCatalog.forPack(ConsoleThemePack.RETRO_CRT_GLOW)
-        assertTrue(crt.showScanlines)
+        val light = ConsoleThemeCatalog.forPack(ConsoleThemePack.LIGHT)
+        assertEquals(Color(0xFFF2F5F9), light.background)
+        assertTrue(light.isLight)
+        assertEquals(Color(0xFF0F172A), light.textPrimary)
+
+        assertEquals(ConsoleThemePack.OLED, ConsoleThemePack.fromStored("OLED_PITCH_BLACK"))
+        assertEquals(ConsoleThemePack.OLED, ConsoleThemePack.fromStored("OLED"))
+        assertEquals(ConsoleThemePack.LIGHT, ConsoleThemePack.fromStored("LIGHT"))
+        assertEquals(ConsoleThemePack.DARK, ConsoleThemePack.fromStored("OBSIDIAN_GLASS"))
+        assertEquals(ConsoleThemePack.DARK, ConsoleThemePack.fromStored("XMB_SILK_WAVE"))
+        assertEquals(ConsoleThemePack.DARK, ConsoleThemePack.fromStored("HANDHELD_MINIMAL"))
+        assertEquals(ConsoleThemePack.DARK, ConsoleThemePack.fromStored("RETRO_CRT_GLOW"))
+        assertEquals(ConsoleThemePack.DARK, ConsoleThemePack.fromStored(null))
     }
 
     @Test

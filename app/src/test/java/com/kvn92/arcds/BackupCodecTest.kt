@@ -28,7 +28,7 @@ class BackupCodecTest {
                 includePrereleases = true,
                 rommBaseUrl = "https://romm.example.com",
                 raUsername = "PlayerOne",
-                themePack = "OLED_PITCH_BLACK",
+                themePack = "OLED",
                 uiSoundPack = "GLASS_CHIME",
                 uiSfxVolume = 0.65f,
                 ambientBgmEnabled = true,
@@ -137,7 +137,7 @@ class BackupCodecTest {
         assertEquals(1, decoded.schemaVersion)
         assertEquals("Super Metroid", decoded.games.single().title)
         assertEquals("", decoded.games.single().notes)
-        assertEquals("OBSIDIAN_GLASS", decoded.preferences.themePack)
+        assertEquals("DARK", decoded.preferences.themePack)
         assertFalse(decoded.preferences.ambientBgmEnabled)
         assertEquals("BALANCED", decoded.preferences.layoutDensity)
         assertEquals("FULL", decoded.preferences.heroStageMode)
@@ -172,7 +172,7 @@ class BackupCodecTest {
 
         val decoded = LauncherBackupCodec.decode(alpha8Json).getOrThrow()
         assertEquals(2, decoded.schemaVersion)
-        assertEquals("OBSIDIAN_GLASS", decoded.preferences.themePack)
+        assertEquals("DARK", decoded.preferences.themePack)
         assertEquals("OBSIDIAN_TACTILE", decoded.preferences.uiSoundPack)
         assertEquals(0.80f, decoded.preferences.uiSfxVolume, 0.001f)
         assertFalse(decoded.preferences.ambientBgmEnabled)

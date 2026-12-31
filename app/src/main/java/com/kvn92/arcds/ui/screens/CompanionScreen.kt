@@ -37,6 +37,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kvn92.arcds.data.model.AnimatedBackgroundStyle
+import com.kvn92.arcds.data.model.BackgroundMotionMode
+import com.kvn92.arcds.data.model.ConsoleThemePack
+import com.kvn92.arcds.ui.theme.ConsoleThemeCatalog
+import com.kvn92.arcds.ui.theme.LocalConsoleTheme
 import com.kvn92.arcds.data.model.CompanionSurfaceMode
 import com.kvn92.arcds.data.model.LauncherHub
 import com.kvn92.arcds.data.model.LeftPagesMenuState
@@ -96,6 +100,7 @@ data class CompanionAppDrawerActions(
 fun CompanionScreen(
     uiState: CompanionUiState,
     animatedBackground: AnimatedBackgroundStyle = AnimatedBackgroundStyle.OFF,
+    backgroundMotion: BackgroundMotionMode = BackgroundMotionMode.ANIMATED,
     leftPagesMenuState: LeftPagesMenuState = LeftPagesMenuState(),
     browsingContext: CompanionBrowsingContext = CompanionBrowsingContext(),
     browsingActions: CompanionBrowsingActions = CompanionBrowsingActions(),
@@ -174,16 +179,19 @@ fun CompanionScreen(
         else -> Unit
     }
 
+    val isAppDrawerOpen = uiState.surfaceMode == CompanionSurfaceMode.APP_DRAWER
+    val showActiveGameBase = uiState.surfaceMode == CompanionSurfaceMode.ACTIVE_GAME_COMPANION ||
+        (isAppDrawerOpen && uiState.activeGameTitle != null)
+    val activeTheme = LocalConsoleTheme.current
+
+    val useDarkVitals = showActiveGameBase && activeTheme.isLight
+    val vitalsTextColor = if (useDarkVitals) Color(0xFFF8FAFC) else LauncherColors.TextPrimary
     val batteryColor = when {
         status.isCharging -> LauncherColors.StatusGreen
         status.batteryPercent <= 15 -> LauncherColors.StatusRed
         status.batteryPercent <= 30 -> LauncherColors.AccentAmber
-        else -> LauncherColors.TextPrimary.copy(alpha = 0.85f)
+        else -> vitalsTextColor.copy(alpha = 0.85f)
     }
-
-    val isAppDrawerOpen = uiState.surfaceMode == CompanionSurfaceMode.APP_DRAWER
-    val showActiveGameBase = uiState.surfaceMode == CompanionSurfaceMode.ACTIVE_GAME_COMPANION ||
-        (isAppDrawerOpen && uiState.activeGameTitle != null)
 
     val canLiveBlurCompanion = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
         !uiState.reduceMotion &&
@@ -236,27 +244,45 @@ fun CompanionScreen(
         ) {
             val companionBackdropBrightness =
                 LibraryScreenCustomizationConfig.DefaultConsoleDualScreen.carouselConfig.backdropBrightnessPercent
-            AtmosphericBackdrop(
-                artUrl = companionGameArtUrl,
-                platformStyle = platformStyle,
-                wallpaperUrl = null,
-                animatedBackground = animatedBackground,
-                pauseAnimation = uiState.reduceMotion || uiState.surfaceMode == CompanionSurfaceMode.APP_DRAWER,
-                backdropBrightnessPercent = companionBackdropBrightness,
-                modifier = Modifier.fillMaxSize()
-            )
-
             if (showActiveGameBase) {
-                CompanionActiveGameSurface(
-                    uiState = uiState,
-                    accent = accent,
-                    actions = activeGameActions.copy(
-                        onCloseRunningEmulator = onCloseRunningEmulator,
-                        onSleepCompanion = onSleepCompanion
-                    ),
+                // Keep Screen 2 low-glare dark during active emulator gameplay even when Light theme is selected.
+                val gameScreenTheme = if (activeTheme.isLight) {
+                    ConsoleThemeCatalog.forPack(ConsoleThemePack.OLED)
+                } else {
+                    activeTheme
+                }
+                androidx.compose.runtime.CompositionLocalProvider(LocalConsoleTheme provides gameScreenTheme) {
+                    AtmosphericBackdrop(
+                        artUrl = companionGameArtUrl,
+                        platformStyle = platformStyle,
+                        wallpaperUrl = null,
+                        animatedBackground = animatedBackground,
+                        backgroundMotion = backgroundMotion,
+                        pauseAnimation = uiState.reduceMotion || uiState.surfaceMode == CompanionSurfaceMode.APP_DRAWER,
+                        backdropBrightnessPercent = companionBackdropBrightness,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    CompanionActiveGameSurface(
+                        uiState = uiState,
+                        accent = accent,
+                        actions = activeGameActions.copy(
+                            onCloseRunningEmulator = onCloseRunningEmulator,
+                            onSleepCompanion = onSleepCompanion
+                        ),
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            } else {
+                AtmosphericBackdrop(
+                    artUrl = companionGameArtUrl,
+                    platformStyle = platformStyle,
+                    wallpaperUrl = null,
+                    animatedBackground = animatedBackground,
+                    backgroundMotion = backgroundMotion,
+                    pauseAnimation = uiState.reduceMotion || uiState.surfaceMode == CompanionSurfaceMode.APP_DRAWER,
+                    backdropBrightnessPercent = companionBackdropBrightness,
                     modifier = Modifier.fillMaxSize()
                 )
-            } else {
                 CompanionBrowsingSurface(
                     activeHub = uiState.activeHub,
                     context = browsingContext.copy(
@@ -276,7 +302,7 @@ fun CompanionScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0xFF060A12).copy(alpha = baseFrostAlpha))
+                    .background((if (activeTheme.isLight) Color(0xFFE8EEF6) else Color(0xFF060A12)).copy(alpha = baseFrostAlpha))
                     .background(
                         Brush.radialGradient(
                             colors = listOf(
@@ -343,7 +369,7 @@ fun CompanionScreen(
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.SemiBold
                         ),
-                        color = LauncherColors.TextPrimary.copy(alpha = 0.90f),
+                        color = vitalsTextColor.copy(alpha = 0.90f),
                         maxLines = 1
                     )
                 }

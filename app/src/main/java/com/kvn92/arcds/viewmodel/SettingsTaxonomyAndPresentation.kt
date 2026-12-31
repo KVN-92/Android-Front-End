@@ -25,9 +25,10 @@ import kotlin.math.roundToInt
  * Pruned 8+1 Settings taxonomy (24 everyday rows + 7 condensed Developer rows).
  */
 enum class SettingsRow(val title: String) {
-    // 1. Appearance (3 rows)
-    THEME_PACK("Console Theme Pack"),
-    ANIMATED_BACKGROUND("Animated Background"),
+    // 1. Appearance (5 rows)
+    THEME_PACK("Theme"),
+    ANIMATED_BACKGROUND("Background Style"),
+    BACKGROUND_MOTION("Background Motion"),
     REDUCE_MOTION("Reduce Motion"),
     BOX_ART_STYLE("Box Art Style"),
 
@@ -131,6 +132,7 @@ enum class SettingsCategory(
                 rows = listOf(
                     SettingsRow.THEME_PACK,
                     SettingsRow.ANIMATED_BACKGROUND,
+                    SettingsRow.BACKGROUND_MOTION,
                     SettingsRow.REDUCE_MOTION,
                     SettingsRow.BOX_ART_STYLE
                 )
@@ -532,17 +534,33 @@ object SettingsPresentationBuilder {
                 row = row,
                 title = row.title,
                 subtitle = prefs.themePack.tagline,
-                bottomDescription = "${prefs.themePack.displayName} — ${prefs.themePack.tagline}. Switch glass tint, contrast, or true OLED pitch black.",
+                bottomDescription = "${prefs.themePack.displayName} — ${prefs.themePack.tagline}. Switch seamlessly between OLED, Dark, and Light across all screens and menus.",
                 iconKey = SettingsRowIconKey.PALETTE,
                 control = SettingsControlKind.Stepper(prefs.themePack.displayName)
             )
-            SettingsRow.ANIMATED_BACKGROUND -> SettingsRowPresentation(
+            SettingsRow.ANIMATED_BACKGROUND -> {
+                val bgSub = when {
+                    prefs.animatedBackground == com.kvn92.arcds.data.model.AnimatedBackgroundStyle.OFF -> "Solid theme canvas"
+                    prefs.backgroundMotionMode == com.kvn92.arcds.data.model.BackgroundMotionMode.STATIC -> "Static 0 FPS composition"
+                    prefs.reduceMotion -> "Paused (Reduce Motion)"
+                    else -> "${state.effectiveOptimizationConfig.targetBackdropFps} FPS animated"
+                }
+                SettingsRowPresentation(
+                    row = row,
+                    title = row.title,
+                    subtitle = bgSub,
+                    bottomDescription = "${prefs.animatedBackground.displayName} — ${prefs.animatedBackground.description}. Dynamically tints to the active console across OLED, Dark, and Light.",
+                    iconKey = SettingsRowIconKey.AUTO_AWESOME,
+                    control = SettingsControlKind.Stepper(prefs.animatedBackground.displayName)
+                )
+            }
+            SettingsRow.BACKGROUND_MOTION -> SettingsRowPresentation(
                 row = row,
                 title = row.title,
-                subtitle = "${state.effectiveOptimizationConfig.targetBackdropFps} FPS budget",
-                bottomDescription = "${prefs.animatedBackground.displayName} — ${prefs.animatedBackground.description}. Automatically adapts to Performance Mode.",
-                iconKey = SettingsRowIconKey.AUTO_AWESOME,
-                control = SettingsControlKind.Stepper(prefs.animatedBackground.displayName)
+                subtitle = prefs.backgroundMotionMode.description,
+                bottomDescription = "${prefs.backgroundMotionMode.displayName} — Choose Animated motion or a crisp 0-FPS Static keyframe of any background design (even in Lite Performance Mode).",
+                iconKey = SettingsRowIconKey.MOTION,
+                control = SettingsControlKind.Stepper(prefs.backgroundMotionMode.displayName)
             )
             SettingsRow.REDUCE_MOTION -> SettingsRowPresentation(
                 row = row,

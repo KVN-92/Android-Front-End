@@ -30,14 +30,14 @@ val CollectorHudMonoFontFamily = FontFamily(
     Font(resId = R.font.jetbrains_mono_bold, weight = FontWeight.ExtraBold)
 )
 
-val LauncherTypography = Typography(
+fun launcherTypographyFor(tokens: ConsoleThemeTokens): Typography = Typography(
     headlineLarge = TextStyle(
         fontFamily = CollectorDisplayFontFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 26.sp,
         lineHeight = 30.sp,
         letterSpacing = (-0.5).sp,
-        color = LauncherColors.TextPrimary
+        color = tokens.textPrimary
     ),
     headlineMedium = TextStyle(
         fontFamily = CollectorDisplayFontFamily,
@@ -45,7 +45,7 @@ val LauncherTypography = Typography(
         fontSize = 21.sp,
         lineHeight = 25.sp,
         letterSpacing = (-0.3).sp,
-        color = LauncherColors.TextPrimary
+        color = tokens.textPrimary
     ),
     titleLarge = TextStyle(
         fontFamily = CollectorDisplayFontFamily,
@@ -53,7 +53,7 @@ val LauncherTypography = Typography(
         fontSize = 17.sp,
         lineHeight = 22.sp,
         letterSpacing = (-0.15).sp,
-        color = LauncherColors.TextPrimary
+        color = tokens.textPrimary
     ),
     titleMedium = TextStyle(
         fontFamily = CollectorDisplayFontFamily,
@@ -61,28 +61,28 @@ val LauncherTypography = Typography(
         fontSize = 14.5.sp,
         lineHeight = 19.sp,
         letterSpacing = (-0.05).sp,
-        color = LauncherColors.TextPrimary
+        color = tokens.textPrimary
     ),
     titleSmall = TextStyle(
         fontFamily = CollectorDisplayFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 13.sp,
         lineHeight = 17.sp,
-        color = LauncherColors.TextPrimary
+        color = tokens.textPrimary
     ),
     bodyMedium = TextStyle(
         fontFamily = CollectorDisplayFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 12.5.sp,
         lineHeight = 17.sp,
-        color = LauncherColors.TextSecondary
+        color = tokens.textSecondary
     ),
     bodySmall = TextStyle(
         fontFamily = CollectorDisplayFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 11.5.sp,
         lineHeight = 15.sp,
-        color = LauncherColors.TextSecondary
+        color = tokens.textSecondary
     ),
     labelLarge = TextStyle(
         fontFamily = CollectorHudMonoFontFamily,
@@ -91,7 +91,7 @@ val LauncherTypography = Typography(
         lineHeight = 15.sp,
         fontFeatureSettings = "tnum",
         letterSpacing = 0.25.sp,
-        color = LauncherColors.TextPrimary
+        color = tokens.textPrimary
     ),
     labelMedium = TextStyle(
         fontFamily = CollectorHudMonoFontFamily,
@@ -100,7 +100,7 @@ val LauncherTypography = Typography(
         lineHeight = 14.sp,
         fontFeatureSettings = "tnum",
         letterSpacing = 0.35.sp,
-        color = LauncherColors.TextSecondary
+        color = tokens.textSecondary
     ),
     labelSmall = TextStyle(
         fontFamily = CollectorHudMonoFontFamily,
@@ -109,8 +109,12 @@ val LauncherTypography = Typography(
         lineHeight = 13.5.sp,
         fontFeatureSettings = "tnum",
         letterSpacing = 0.45.sp,
-        color = LauncherColors.TextMuted
+        color = tokens.textMuted
     )
+)
+
+val LauncherTypography: Typography = launcherTypographyFor(
+    ConsoleThemeCatalog.forPack(com.kvn92.arcds.data.model.ConsoleThemePack.DARK)
 )
 
 /**

@@ -64,7 +64,7 @@ fun PermissionsSetupOverlay(
 
     val accent = LocalPlatformStyle.current.primaryAccent
     val theme = LocalConsoleTheme.current
-    val isOled = theme.pack == ConsoleThemePack.OLED_PITCH_BLACK
+    val isOled = theme.isOled
     val pageBg = if (isOled) Color(0xFF000000) else theme.background.copy(alpha = 0.98f)
     val listState = rememberLazyListState()
     val essentialItems = snapshot.items.filter { it.tier == PermissionTier.ESSENTIAL }

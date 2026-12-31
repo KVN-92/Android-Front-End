@@ -38,15 +38,23 @@ object BackgroundFramePacing {
     fun smartTargetFps(
         style: AnimatedBackgroundStyle,
         configuredFps: Int,
-        isIdleAtRest: Boolean
+        isIdleAtRest: Boolean,
+        motionMode: com.kvn92.arcds.data.model.BackgroundMotionMode =
+            com.kvn92.arcds.data.model.BackgroundMotionMode.ANIMATED
     ): Int {
-        if (configuredFps <= 0 || isIdleAtRest || style == AnimatedBackgroundStyle.OFF) {
+        if (motionMode == com.kvn92.arcds.data.model.BackgroundMotionMode.STATIC ||
+            configuredFps <= 0 ||
+            isIdleAtRest ||
+            style == AnimatedBackgroundStyle.OFF
+        ) {
             return 0
         }
         return when (style) {
             AnimatedBackgroundStyle.OBSIDIAN_MIST -> minOf(configuredFps, 18)
             AnimatedBackgroundStyle.AURORA_CURTAINS,
-            AnimatedBackgroundStyle.AMBIENT_ORBS -> minOf(configuredFps, 20)
+            AnimatedBackgroundStyle.AMBIENT_ORBS,
+            AnimatedBackgroundStyle.LIQUID_MESH,
+            AnimatedBackgroundStyle.TOPOGRAPHIC_CONTOURS -> minOf(configuredFps, 20)
             else -> configuredFps
         }
     }

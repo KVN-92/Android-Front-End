@@ -533,14 +533,15 @@ fun CylinderGameList(
             key(item.id) {
                 val isCentered = abs(idx.toFloat() - positionAnim.value) < 0.35f
                 val focusWeight = transform.focusWeight
+                val cylTheme = com.kvn92.arcds.ui.theme.LocalConsoleTheme.current
                 val borderColor = if (focusWeight > 0.08f) {
                     androidx.compose.ui.graphics.lerp(
-                        Color.White.copy(alpha = 0.10f),
-                        item.accentColor,
+                        cylTheme.hairlineBorder,
+                        cylTheme.readableAccent(item.accentColor),
                         focusWeight
                     )
                 } else {
-                    Color.White.copy(alpha = 0.10f)
+                    cylTheme.hairlineBorder
                 }
                 val borderWidth = (1f + 1.25f * focusWeight).dp
 
@@ -577,8 +578,11 @@ fun CylinderGameList(
                         .clip(rowShape)
                         .background(
                             Brush.verticalGradient(
-                                0.0f to Color(0xEC1A2232),
-                                1.0f to Color(0xF20B0F17)
+                                when {
+                                    cylTheme.isOled -> listOf(Color(0xF0090D14), Color(0xF504060A))
+                                    cylTheme.isLight -> listOf(Color(0xFAFFFFFF), Color(0xF2E9EFF7))
+                                    else -> listOf(Color(0xEC1A2232), Color(0xF20B0F17))
+                                }
                             )
                         )
                         .then(
@@ -620,14 +624,14 @@ fun CylinderGameList(
                                 )
                                 .clip(thumbShape)
                                 .background(
-                                    item.solidThumbBg ?: item.accentColor.copy(alpha = 0.22f)
+                                    if (cylTheme.isLight && item.consoleId != null && item.silhouette == null && item.bundledArtRes == null) Color(0xFFE2E8F0) else (item.solidThumbBg ?: item.accentColor.copy(alpha = 0.22f))
                                 )
                                 .border(
                                     width = 1.dp,
                                     color = if (focusWeight > 0.25f) {
-                                        item.accentColor.copy(alpha = 0.65f)
+                                        cylTheme.readableAccent(item.accentColor).copy(alpha = 0.65f)
                                     } else {
-                                        Color.White.copy(alpha = 0.14f)
+                                        cylTheme.hairlineBorder
                                     },
                                     shape = thumbShape
                                 ),
@@ -642,7 +646,7 @@ fun CylinderGameList(
                             fontFamily = CollectorDisplayFontFamily,
                             fontSize = (18f + 2f * focusWeight).sp,
                             fontWeight = if (focusWeight > 0.45f) FontWeight.Bold else FontWeight.Medium,
-                            color = if (focusWeight > 0.45f) Color(0xFFF7F5F1) else Color(0xFFD6DAE2),
+                            color = if (focusWeight > 0.45f) cylTheme.textStrong else cylTheme.textSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Center,
@@ -655,12 +659,14 @@ fun CylinderGameList(
                         Spacer(modifier = Modifier.width(CylinderListMath.THUMB_WIDTH_DP.dp))
                     }
 
-                    // Dynamic distance-based black dimming overlay scrim
+                    // Dynamic distance-based dimming overlay scrim (mist in Light theme)
                     if (transform.dimOverlayAlpha > 0.005f) {
+                        val dimBase = if (cylTheme.isLight) Color(0xFFDCE3EE) else Color.Black
+                        val dimAlpha = if (cylTheme.isLight) transform.dimOverlayAlpha * 0.68f else transform.dimOverlayAlpha
                         Box(
                             modifier = Modifier
                                 .matchParentSize()
-                                .background(Color.Black.copy(alpha = transform.dimOverlayAlpha))
+                                .background(dimBase.copy(alpha = dimAlpha))
                         )
                     }
                 }

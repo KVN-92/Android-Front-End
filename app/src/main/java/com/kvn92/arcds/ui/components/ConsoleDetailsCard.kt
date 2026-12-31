@@ -536,15 +536,17 @@ internal fun resolveConsoleLogoTransformation(
     isFolderWordmark: Boolean,
     hasCustomLogo: Boolean,
     accent: Color,
-    consoleId: String?
+    consoleId: String?,
+    onLightSurface: Boolean = false
 ): Pair<Transformation, ColorFilter?> {
-    if (variant == ConsoleLogoVariant.BLACK) {
+    if (variant == ConsoleLogoVariant.BLACK || (onLightSurface && variant == ConsoleLogoVariant.WHITE)) {
         val filter = ConsoleBundledArtwork.resolveLogoColorFilter(
             variant = variant,
             isFolderWordmark = isFolderWordmark,
             hasCustomLogo = hasCustomLogo,
             accent = accent,
-            consoleId = consoleId
+            consoleId = consoleId,
+            onLightSurface = onLightSurface
         )
         return AlphaTrimTransformation to filter
     }
@@ -554,7 +556,8 @@ internal fun resolveConsoleLogoTransformation(
         variant == ConsoleLogoVariant.COLORED && isFolderWordmark -> accent.toArgb()
         else -> null
     }
-    val darkInkLift = !hasCustomLogo &&
+    val darkInkLift = !onLightSurface &&
+        !hasCustomLogo &&
         variant == ConsoleLogoVariant.COLORED &&
         !isFolderWordmark &&
         ConsoleBundledArtwork.needsDarkInkPixelLift(consoleId, variant)
@@ -846,19 +849,23 @@ fun ConsoleDetailsCard(
             var loadedAspectRatio by remember(aspectCacheKey) {
                 mutableStateOf(ConsoleLogoAspectCache.get(aspectCacheKey))
             }
+            val theme = com.kvn92.arcds.ui.theme.LocalConsoleTheme.current
+            val readableAccent = theme.readableAccent(active.accent)
             val (logoTransformation, logoColorFilter) = remember(
                 logoVariant,
                 isFolderWordmark,
                 customLogoUrl,
-                active.accent,
-                active.consoleId
+                readableAccent,
+                active.consoleId,
+                theme.isLight
             ) {
                 resolveConsoleLogoTransformation(
                     variant = logoVariant,
                     isFolderWordmark = isFolderWordmark,
                     hasCustomLogo = customLogoUrl != null,
-                    accent = active.accent,
-                    consoleId = active.consoleId
+                    accent = readableAccent,
+                    consoleId = active.consoleId,
+                    onLightSurface = theme.isLight
                 )
             }
             val activeLogoReq = remember(customLogoUrl, bundledLogoRes, logoTransformation, context) {
@@ -885,7 +892,10 @@ fun ConsoleDetailsCard(
             val logoWidth: Dp = boxW.dp
             val logoHeight: Dp = boxH.dp
 
-            val metadataAnnotated = remember(active.manufacturer, active.releaseYear, active.gameCountLabel, active.accent) {
+            val metaTextColor = theme.textPrimary.copy(alpha = 0.94f)
+            val metaSepColor = theme.textMuted.copy(alpha = 0.78f)
+            val dividerEdgeColor = theme.hairlineBorder
+            val metadataAnnotated = remember(active.manufacturer, active.releaseYear, active.gameCountLabel, readableAccent, metaTextColor, metaSepColor) {
                 val leadingParts = listOfNotNull(
                     active.manufacturer?.takeIf { it.isNotBlank() },
                     active.releaseYear?.takeIf { it > 0 }?.toString()
@@ -893,13 +903,13 @@ fun ConsoleDetailsCard(
                 buildAnnotatedString {
                     leadingParts.forEachIndexed { idx, part ->
                         if (idx > 0) {
-                            withStyle(SpanStyle(color = LauncherColors.TextMuted.copy(alpha = 0.78f))) {
+                            withStyle(SpanStyle(color = metaSepColor)) {
                                 append(DetailsLogoSizing.METADATA_SEPARATOR)
                             }
                         }
                         withStyle(
                             SpanStyle(
-                                color = LauncherColors.TextPrimary.copy(alpha = 0.94f),
+                                color = metaTextColor,
                                 fontWeight = FontWeight.SemiBold
                             )
                         ) {
@@ -907,13 +917,13 @@ fun ConsoleDetailsCard(
                         }
                     }
                     if (leadingParts.isNotEmpty()) {
-                        withStyle(SpanStyle(color = LauncherColors.TextMuted.copy(alpha = 0.78f))) {
+                        withStyle(SpanStyle(color = metaSepColor)) {
                             append(DetailsLogoSizing.METADATA_SEPARATOR)
                         }
                     }
                     withStyle(
                         SpanStyle(
-                            color = active.accent,
+                            color = readableAccent,
                             fontWeight = FontWeight.ExtraBold
                         )
                     ) {
@@ -922,12 +932,12 @@ fun ConsoleDetailsCard(
                 }
             }
 
-            val accentDividerBrush = remember(active.accent) {
+            val accentDividerBrush = remember(readableAccent, dividerEdgeColor) {
                 Brush.horizontalGradient(
                     0.0f to Color.Transparent,
-                    0.22f to Color.White.copy(alpha = 0.14f),
-                    0.50f to active.accent.copy(alpha = 0.50f),
-                    0.78f to Color.White.copy(alpha = 0.14f),
+                    0.22f to dividerEdgeColor,
+                    0.50f to readableAccent.copy(alpha = 0.52f),
+                    0.78f to dividerEdgeColor,
                     1.0f to Color.Transparent
                 )
             }

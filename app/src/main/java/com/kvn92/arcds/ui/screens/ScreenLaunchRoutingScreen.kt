@@ -846,6 +846,7 @@ fun screenRoutingBadgeLabel(
     PreferredAppScreen.BOTTOM_SECONDARY -> "Bottom Screen"
 }
 
+@Composable
 private fun screenRoutingBadgeColor(
     preferred: PreferredAppScreen,
     accent: Color

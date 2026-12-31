@@ -429,7 +429,7 @@ fun SettingsScreen(
                                                     Icon(
                                                         imageVector = resolveSettingsCategoryIcon(category),
                                                         contentDescription = category.label,
-                                                        tint = if (highlighted) Color.White else LauncherColors.TextSecondary.copy(alpha = 0.70f),
+                                                        tint = if (highlighted) theme.textStrong else LauncherColors.TextSecondary.copy(alpha = 0.70f),
                                                         modifier = Modifier.size(iconSize)
                                                     )
                                                     Text(
@@ -438,7 +438,7 @@ fun SettingsScreen(
                                                             focusProgress = expandedPopProgress,
                                                             highlighted = highlighted
                                                         ),
-                                                        color = if (highlighted) Color.White else LauncherColors.TextSecondary.copy(alpha = 0.72f),
+                                                        color = if (highlighted) theme.textStrong else LauncherColors.TextSecondary.copy(alpha = 0.72f),
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis,
                                                         modifier = Modifier.weight(1f, fill = false)
@@ -1075,7 +1075,7 @@ private fun SettingsGlassOptionRow(
             Icon(
                 imageVector = resolveSettingsRowIcon(presentation.iconKey),
                 contentDescription = null,
-                tint = if (focused) Color.White else accent,
+                tint = if (focused) LocalConsoleTheme.current.textStrong else accent,
                 modifier = Modifier.size(17.dp)
             )
         }
@@ -1092,7 +1092,7 @@ private fun SettingsGlassOptionRow(
                     fontSize = 13.8.sp,
                     fontWeight = if (focused) FontWeight.ExtraBold else FontWeight.SemiBold
                 ),
-                color = if (focused) Color.White else LauncherColors.TextPrimary.copy(alpha = 0.92f),
+                color = if (focused) LocalConsoleTheme.current.textStrong else LauncherColors.TextPrimary.copy(alpha = 0.92f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -1218,7 +1218,7 @@ private fun SettingsGlassOptionRow(
                             fontSize = 11.2.sp,
                             fontWeight = if (focused) FontWeight.ExtraBold else FontWeight.SemiBold
                         ),
-                        color = if (focused) Color.White else LauncherColors.TextSecondary,
+                        color = if (focused) LocalConsoleTheme.current.textStrong else LauncherColors.TextSecondary,
                         textAlign = TextAlign.Center,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1270,7 +1270,7 @@ private fun SettingsGlassOptionRow(
                             fontSize = 11.2.sp,
                             fontWeight = if (focused || control.isHighlighted) FontWeight.Bold else FontWeight.SemiBold
                         ),
-                        color = if (focused) Color.White else badgeTint.copy(alpha = 0.90f),
+                        color = if (focused) LocalConsoleTheme.current.textStrong else badgeTint.copy(alpha = 0.90f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
@@ -1487,7 +1487,7 @@ private fun EmulatorsReadinessBannerCard(
                                 fontFamily = CollectorHudMonoFontFamily,
                                 fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium
                             ),
-                            color = if (selected) Color.White else LauncherColors.TextSecondary
+                            color = if (selected) LocalConsoleTheme.current.textStrong else LauncherColors.TextSecondary
                         )
                     }
                 }

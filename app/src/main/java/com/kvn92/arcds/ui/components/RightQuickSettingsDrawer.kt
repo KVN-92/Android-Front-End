@@ -48,6 +48,7 @@ import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.BrightnessMedium
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.ViewCarousel
@@ -107,7 +108,9 @@ data class QuickSettingsLibraryContext(
     val sortLabel: String = "",
     val onStepView: (Boolean) -> Unit = {},
     val onStepDensity: (Boolean) -> Unit = {},
-    val onStepSort: (Boolean) -> Unit = {}
+    val onStepSort: (Boolean) -> Unit = {},
+    val themeLabel: String = "Dark",
+    val onStepTheme: (Boolean) -> Unit = {}
 ) {
     fun toCoordinatorContext(): QuickPanelLibraryContext = QuickPanelLibraryContext(
         isAvailable = isAvailable,
@@ -143,7 +146,7 @@ fun RightQuickSettingsDrawer(
     val theme = LocalConsoleTheme.current
     val accent = LocalPlatformStyle.current.primaryAccent
     val reduceMotion = LocalReduceMotion.current
-    val isOled = theme.pack == ConsoleThemePack.OLED_PITCH_BLACK
+    val isOled = theme.isOled
     val animDuration = if (reduceMotion) 0 else 240
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -155,7 +158,7 @@ fun RightQuickSettingsDrawer(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.46f))
+                    .background(theme.scrim)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -181,17 +184,7 @@ fun RightQuickSettingsDrawer(
             val safeInnerInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
                 .only(WindowInsetsSides.Top + WindowInsetsSides.Bottom + WindowInsetsSides.End)
             val panelBrush = Brush.horizontalGradient(
-                colors = if (isOled) {
-                    listOf(
-                        Color(0xFF05080F).copy(alpha = 0.96f),
-                        Color(0xFF080D16).copy(alpha = 0.98f)
-                    )
-                } else {
-                    listOf(
-                        Color(0xFF0B101A).copy(alpha = 0.94f),
-                        Color(0xFF0F1624).copy(alpha = 0.97f)
-                    )
-                }
+                colors = listOf(theme.drawerPanelStart, theme.drawerPanelEnd)
             )
             var dismissDragX by remember { mutableFloatStateOf(0f) }
 
@@ -314,7 +307,7 @@ fun RightQuickSettingsDrawer(
                     }
 
                     HorizontalDivider(
-                        color = Color.White.copy(alpha = 0.08f),
+                        color = theme.hairlineBorder,
                         modifier = Modifier.padding(vertical = 6.dp)
                     )
 
@@ -353,7 +346,8 @@ fun RightQuickSettingsDrawer(
                             val isLibraryControl = control == QuickSettingControl.VIEW_MODE ||
                                 control == QuickSettingControl.VIEW_DENSITY ||
                                 control == QuickSettingControl.SORT_BY
-                            val isSystemControl = control == QuickSettingControl.WIFI ||
+                            val isSystemControl = control == QuickSettingControl.THEME_MODE ||
+                                control == QuickSettingControl.WIFI ||
                                 control == QuickSettingControl.BLUETOOTH ||
                                 control == QuickSettingControl.MUTE_AUDIO ||
                                 control == QuickSettingControl.AUTO_BRIGHTNESS ||
@@ -363,7 +357,7 @@ fun RightQuickSettingsDrawer(
                             if (isLibraryControl && !addedLibraryHeader) {
                                 addedLibraryHeader = true
                                 HorizontalDivider(
-                                    color = Color.White.copy(alpha = 0.07f),
+                                    color = theme.hairlineBorder,
                                     modifier = Modifier.padding(vertical = 4.dp)
                                 )
                                 Text(
@@ -380,7 +374,7 @@ fun RightQuickSettingsDrawer(
                             } else if (isSystemControl && !addedSystemDivider) {
                                 addedSystemDivider = true
                                 HorizontalDivider(
-                                    color = Color.White.copy(alpha = 0.07f),
+                                    color = theme.hairlineBorder,
                                     modifier = Modifier.padding(vertical = 4.dp)
                                 )
                                 Text(
@@ -480,6 +474,18 @@ fun RightQuickSettingsDrawer(
                                             testTag = "right_quick_sort_by"
                                         )
                                     }
+                                    QuickSettingControl.THEME_MODE -> {
+                                        QuickDrawerStepperRow(
+                                            icon = Icons.Rounded.Palette,
+                                            label = "Theme",
+                                            valueText = libraryContext.themeLabel,
+                                            accent = accent,
+                                            focused = isFocused,
+                                            onStepBackward = { libraryContext.onStepTheme(false) },
+                                            onStepForward = { libraryContext.onStepTheme(true) },
+                                            testTag = "quick_setting_stepper_theme"
+                                        )
+                                    }
                                     QuickSettingControl.WIFI,
                                     QuickSettingControl.BLUETOOTH,
                                     QuickSettingControl.MUTE_AUDIO,
@@ -552,10 +558,10 @@ private fun QuickDrawerSliderRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(if (focused) accent.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.04f))
+            .background(if (focused) accent.copy(alpha = 0.16f) else LocalConsoleTheme.current.subtleFillColor())
             .border(
                 width = if (focused) 1.2.dp else 0.5.dp,
-                color = if (focused) accent else Color.White.copy(alpha = 0.06f),
+                color = if (focused) accent else LocalConsoleTheme.current.hairlineBorder,
                 shape = shape
             )
             .clickable(onClick = onClick)
@@ -574,7 +580,7 @@ private fun QuickDrawerSliderRow(
                 Icon(
                     imageVector = icon,
                     contentDescription = label,
-                    tint = if (focused) Color.White else accent,
+                    tint = if (focused) LocalConsoleTheme.current.textStrong else accent,
                     modifier = Modifier.size(15.dp)
                 )
                 Text(
@@ -591,7 +597,7 @@ private fun QuickDrawerSliderRow(
                     fontWeight = FontWeight.Bold,
                     fontFeatureSettings = "tnum"
                 ),
-                color = if (focused) Color.White else accent
+                color = if (focused) LocalConsoleTheme.current.textStrong else accent
             )
         }
         Slider(
@@ -601,9 +607,9 @@ private fun QuickDrawerSliderRow(
                 .fillMaxWidth()
                 .height(22.dp),
             colors = SliderDefaults.colors(
-                thumbColor = Color.White,
+                thumbColor = if (LocalConsoleTheme.current.isLight) accent else Color.White,
                 activeTrackColor = accent,
-                inactiveTrackColor = Color.White.copy(alpha = 0.16f)
+                inactiveTrackColor = LocalConsoleTheme.current.hairlineBorder
             )
         )
     }
@@ -626,10 +632,10 @@ private fun QuickDrawerStepperRow(
             .fillMaxWidth()
             .height(38.dp)
             .clip(shape)
-            .background(if (focused) accent.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.03f))
+            .background(if (focused) accent.copy(alpha = 0.18f) else LocalConsoleTheme.current.subtleFillColor())
             .border(
                 width = if (focused) 1.2.dp else 0.5.dp,
-                color = if (focused) accent else Color.White.copy(alpha = 0.05f),
+                color = if (focused) accent else LocalConsoleTheme.current.hairlineBorder,
                 shape = shape
             )
             .clickable(onClick = onStepForward)
@@ -646,7 +652,7 @@ private fun QuickDrawerStepperRow(
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = if (focused) Color.White else LauncherColors.TextSecondary,
+                tint = if (focused) LocalConsoleTheme.current.textStrong else LauncherColors.TextSecondary,
                 modifier = Modifier.size(15.dp)
             )
             Text(
@@ -664,7 +670,7 @@ private fun QuickDrawerStepperRow(
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
                 contentDescription = "Previous $label",
-                tint = if (focused) Color.White else LauncherColors.TextMuted,
+                tint = if (focused) LocalConsoleTheme.current.textStrong else LauncherColors.TextMuted,
                 modifier = Modifier
                     .size(20.dp)
                     .clip(ConsolePlateShapes.Badge)
@@ -676,7 +682,7 @@ private fun QuickDrawerStepperRow(
                     fontWeight = FontWeight.Bold,
                     fontSize = 11.sp
                 ),
-                color = if (focused) Color.White else accent,
+                color = if (focused) LocalConsoleTheme.current.textStrong else accent,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.widthIn(max = 94.dp)
@@ -684,7 +690,7 @@ private fun QuickDrawerStepperRow(
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                 contentDescription = "Next $label",
-                tint = if (focused) Color.White else LauncherColors.TextMuted,
+                tint = if (focused) LocalConsoleTheme.current.textStrong else LauncherColors.TextMuted,
                 modifier = Modifier
                     .size(20.dp)
                     .clip(ConsolePlateShapes.Badge)
@@ -764,12 +770,12 @@ private fun QuickDrawerCompactActionRow(
                 when {
                     focused -> accent.copy(alpha = 0.18f)
                     meta.active -> accent.copy(alpha = 0.08f)
-                    else -> Color.White.copy(alpha = 0.02f)
+                    else -> LocalConsoleTheme.current.subtleFillColor()
                 }
             )
             .border(
                 width = if (focused) 1.2.dp else 0.5.dp,
-                color = if (focused) accent else Color.White.copy(alpha = 0.04f),
+                color = if (focused) accent else LocalConsoleTheme.current.hairlineBorder,
                 shape = shape
             )
             .clickable(onClick = meta.onClick)
@@ -786,7 +792,7 @@ private fun QuickDrawerCompactActionRow(
             Icon(
                 imageVector = meta.icon,
                 contentDescription = meta.title,
-                tint = if (focused || meta.active) Color.White else LauncherColors.TextSecondary,
+                tint = if (focused || meta.active) LocalConsoleTheme.current.textStrong else LauncherColors.TextSecondary,
                 modifier = Modifier.size(15.dp)
             )
             Text(
@@ -805,8 +811,8 @@ private fun QuickDrawerCompactActionRow(
                 .background(
                     when {
                         meta.active -> accent.copy(alpha = 0.24f)
-                        focused -> Color.White.copy(alpha = 0.10f)
-                        else -> Color.White.copy(alpha = 0.05f)
+                        focused -> LocalConsoleTheme.current.hairlineBorder
+                        else -> LocalConsoleTheme.current.subtleFillColor()
                     }
                 )
                 .padding(horizontal = 6.dp, vertical = 2.dp)
@@ -819,7 +825,7 @@ private fun QuickDrawerCompactActionRow(
                     fontSize = 9.sp,
                     letterSpacing = 0.6.sp
                 ),
-                color = if (meta.active || focused) Color.White else LauncherColors.TextMuted
+                color = if (meta.active || focused) LocalConsoleTheme.current.textStrong else LauncherColors.TextMuted
             )
         }
     }

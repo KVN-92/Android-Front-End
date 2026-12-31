@@ -90,7 +90,7 @@ fun SingleScreenAppDrawerOverlay(
 ) {
     val theme = LocalConsoleTheme.current
     val reduceMotion = LocalReduceMotion.current
-    val isOled = theme.pack == ConsoleThemePack.OLED_PITCH_BLACK
+    val isOled = theme.isOled
     val enterDuration = if (reduceMotion) 0 else 300
     val exitDuration = if (reduceMotion) 0 else 260
 
@@ -227,7 +227,7 @@ fun SingleScreenAppDrawerOverlay(
                             .width(44.dp)
                             .height(4.dp)
                             .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.34f))
+                            .background(theme.textMuted.copy(alpha = 0.45f))
                     )
                 }
 
@@ -279,7 +279,7 @@ fun CompanionAppDrawerSurface(
     modifier: Modifier = Modifier
 ) {
     val theme = LocalConsoleTheme.current
-    val isOled = theme.pack == ConsoleThemePack.OLED_PITCH_BLACK
+    val isOled = theme.isOled
     val density = LocalDensity.current
     val dismissThresholdPx = with(density) { 74.dp.toPx() }
     val coroutineScope = rememberCoroutineScope()

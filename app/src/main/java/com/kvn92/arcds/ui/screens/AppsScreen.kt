@@ -408,7 +408,7 @@ fun AppsScreen(
                                                 Icon(
                                                     imageVector = appsCategoryIcon(category),
                                                     contentDescription = category.label,
-                                                    tint = if (highlighted) Color.White else LauncherColors.TextSecondary.copy(alpha = 0.68f),
+                                                    tint = if (highlighted) LocalConsoleTheme.current.textStrong else LauncherColors.TextSecondary.copy(alpha = 0.68f),
                                                     modifier = Modifier.size(iconSize)
                                                 )
                                                 Text(
@@ -418,7 +418,7 @@ fun AppsScreen(
                                                         fontSize = labelFontSize,
                                                         fontWeight = if (highlighted) FontWeight.ExtraBold else FontWeight.Medium
                                                     ),
-                                                    color = if (highlighted) Color.White else LauncherColors.TextSecondary.copy(alpha = 0.70f),
+                                                    color = if (highlighted) LocalConsoleTheme.current.textStrong else LauncherColors.TextSecondary.copy(alpha = 0.70f),
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
                                                     modifier = Modifier.weight(1f, fill = false)

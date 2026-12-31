@@ -147,6 +147,12 @@ class CompanionActivity : ComponentActivity() {
                     .distinctUntilChanged()
             }
             val themePrefs by themePrefsFlow.collectAsStateWithLifecycle(initialValue = RootThemePreferences())
+            androidx.compose.runtime.LaunchedEffect(themePrefs.themePack) {
+                ImmersiveModeController.applySystemBarAppearance(
+                    window = window,
+                    lightBars = themePrefs.themePack == com.kvn92.arcds.data.model.ConsoleThemePack.LIGHT
+                )
+            }
             ArcDsTheme(
                 themePack = themePrefs.themePack,
                 swapFaceButtons = themePrefs.swapFaceButtons,

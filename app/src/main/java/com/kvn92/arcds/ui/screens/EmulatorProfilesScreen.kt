@@ -600,7 +600,7 @@ private fun EmulatorBrandRailRow(
                         fontWeight = FontWeight.ExtraBold,
                         letterSpacing = 0.6.sp
                     ),
-                    color = if (containsSelection) Color.White else LauncherColors.TextSecondary.copy(alpha = 0.7f),
+                    color = if (containsSelection) LocalConsoleTheme.current.textStrong else LauncherColors.TextSecondary.copy(alpha = 0.7f),
                     maxLines = 1
                 )
             }
@@ -615,7 +615,7 @@ private fun EmulatorBrandRailRow(
                 Icon(
                     imageVector = if (entry.isExpanded) Icons.Rounded.ExpandMore else Icons.Rounded.ChevronRight,
                     contentDescription = if (entry.isExpanded) "Collapse ${entry.brand.label}" else "Expand ${entry.brand.label}",
-                    tint = if (focused) Color.White else LauncherColors.TextSecondary.copy(alpha = 0.72f),
+                    tint = if (focused) LocalConsoleTheme.current.textStrong else LauncherColors.TextSecondary.copy(alpha = 0.72f),
                     modifier = Modifier.size(18.dp)
                 )
                 ConsoleHardwareEmblem(
@@ -630,7 +630,7 @@ private fun EmulatorBrandRailRow(
                         fontSize = if (focused) 15.sp else 14.sp,
                         fontWeight = if (focused || entry.isExpanded) FontWeight.ExtraBold else FontWeight.SemiBold
                     ),
-                    color = if (focused || entry.isExpanded) Color.White else LauncherColors.TextPrimary.copy(alpha = 0.84f),
+                    color = if (focused || entry.isExpanded) LocalConsoleTheme.current.textStrong else LauncherColors.TextPrimary.copy(alpha = 0.84f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
@@ -719,7 +719,7 @@ private fun EmulatorConsoleRailRow(
                             fontSize = 13.sp,
                             fontWeight = if (focused || selected) FontWeight.Bold else FontWeight.SemiBold
                         ),
-                        color = if (focused || selected) Color.White else LauncherColors.TextPrimary.copy(alpha = 0.84f),
+                        color = if (focused || selected) LocalConsoleTheme.current.textStrong else LauncherColors.TextPrimary.copy(alpha = 0.84f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -775,7 +775,7 @@ private fun EmulatorHeaderActionButton(
             .background(if (focused) accent.copy(alpha = 0.22f) else darkBoxFill)
             .border(
                 width = if (focused) 2.dp else 1.dp,
-                color = if (focused) Color.White else accent.copy(alpha = 0.42f),
+                color = if (focused) LocalConsoleTheme.current.textStrong else accent.copy(alpha = 0.42f),
                 shape = shape
             )
             .consoleClickable(enabled = enabled, onClick = onClick)
@@ -1177,7 +1177,7 @@ private fun EmulatorOptionCard(
                         .background(LauncherColors.StatusRed.copy(alpha = 0.14f))
                         .border(
                             width = ringWidth(EmulatorCardSubAction.REMOVE),
-                            color = if (focused && focusedSubAction == EmulatorCardSubAction.REMOVE) Color.White else LauncherColors.StatusRed.copy(alpha = 0.72f),
+                            color = if (focused && focusedSubAction == EmulatorCardSubAction.REMOVE) LocalConsoleTheme.current.textStrong else LauncherColors.StatusRed.copy(alpha = 0.72f),
                             shape = RoundedCornerShape(8.dp)
                         )
                         .consoleClickable(onClick = onRemove)
@@ -1211,7 +1211,7 @@ private fun EmulatorOptionCard(
                         .background(LauncherColors.FocusCyan.copy(alpha = 0.16f))
                         .border(
                             width = ringWidth(EmulatorCardSubAction.GET),
-                            color = if (focused && focusedSubAction == EmulatorCardSubAction.GET) Color.White else LauncherColors.FocusCyan.copy(alpha = 0.72f),
+                            color = if (focused && focusedSubAction == EmulatorCardSubAction.GET) LocalConsoleTheme.current.textStrong else LauncherColors.FocusCyan.copy(alpha = 0.72f),
                             shape = RoundedCornerShape(8.dp)
                         )
                         .consoleClickable(onClick = onGet)
@@ -1246,7 +1246,7 @@ private fun EmulatorOptionCard(
                         .background(LauncherColors.AccentAmber.copy(alpha = 0.16f))
                         .border(
                             width = if (raFocused) 2.dp else 1.dp,
-                            color = if (raFocused) Color.White else LauncherColors.AccentAmber.copy(alpha = 0.72f),
+                            color = if (raFocused) LocalConsoleTheme.current.textStrong else LauncherColors.AccentAmber.copy(alpha = 0.72f),
                             shape = RoundedCornerShape(8.dp)
                         )
                         .consoleClickable(onClick = onGet)

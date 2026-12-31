@@ -42,6 +42,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.size.Precision
 import com.kvn92.arcds.data.model.AnimatedBackgroundStyle
+import com.kvn92.arcds.data.model.BackgroundMotionMode
 import com.kvn92.arcds.data.model.CarouselCustomizationConfig
 import com.kvn92.arcds.data.model.ConsoleThemePack
 import com.kvn92.arcds.ui.theme.LocalBatterySaver
@@ -67,18 +68,31 @@ val LocalBackdropIdleAtRest = compositionLocalOf { false }
  */
 object BackdropLayerPolicy {
     fun resolveStyle(
-        style: AnimatedBackgroundStyle,
-        themePack: ConsoleThemePack,
-        showSilkWaves: Boolean,
-        showBokehMotes: Boolean
-    ): AnimatedBackgroundStyle? = when (style) {
-        AnimatedBackgroundStyle.OFF -> null
-        AnimatedBackgroundStyle.THEME_DEFAULT -> when {
-            themePack == ConsoleThemePack.OLED_PITCH_BLACK -> AnimatedBackgroundStyle.OBSIDIAN_MIST
-            showSilkWaves || showBokehMotes -> AnimatedBackgroundStyle.SILK_WAVES
-            else -> null
-        }
-        else -> style
+        style: AnimatedBackgroundStyle
+    ): AnimatedBackgroundStyle? = if (style == AnimatedBackgroundStyle.OFF) null else style
+
+    /**
+     * Balanced composed keyframe phase (0..1) rendered at 0 FPS whenever Static mode,
+     * Reduce Motion, Battery Saver, or idle rest pauses animation.
+     */
+    fun staticKeyframePhaseFor(style: AnimatedBackgroundStyle): Float = when (style) {
+        AnimatedBackgroundStyle.OBSIDIAN_MIST -> 0.22f
+        AnimatedBackgroundStyle.OFF -> 0f
+        AnimatedBackgroundStyle.SILK_WAVES -> 0.36f
+        AnimatedBackgroundStyle.AMBIENT_ORBS -> 0.42f
+        AnimatedBackgroundStyle.STARFIELD_BOKEH -> 0.31f
+        AnimatedBackgroundStyle.AURORA_CURTAINS -> 0.28f
+        AnimatedBackgroundStyle.HORIZON_GRID -> 0.35f
+        AnimatedBackgroundStyle.FLOATING_GEOMETRY -> 0.24f
+        AnimatedBackgroundStyle.FLOATING_CONTROLLERS -> 0.0f
+        AnimatedBackgroundStyle.CIRCUIT_PULSE -> 0.38f
+        AnimatedBackgroundStyle.GENTLE_EMBERS -> 0.44f
+        AnimatedBackgroundStyle.MONOLITH_TOWERS -> 0.30f
+        AnimatedBackgroundStyle.LIQUID_MESH -> 0.27f
+        AnimatedBackgroundStyle.SONIC_RIPPLE_RINGS -> 0.33f
+        AnimatedBackgroundStyle.PRISM_CUBES -> 0.19f
+        AnimatedBackgroundStyle.RETRO_PIXEL_CASCADE -> 0.41f
+        AnimatedBackgroundStyle.TOPOGRAPHIC_CONTOURS -> 0.26f
     }
 
     /**
@@ -104,6 +118,7 @@ fun AtmosphericBackdrop(
     modifier: Modifier = Modifier,
     wallpaperUrl: String? = null,
     animatedBackground: AnimatedBackgroundStyle = AnimatedBackgroundStyle.OBSIDIAN_MIST,
+    backgroundMotion: BackgroundMotionMode = BackgroundMotionMode.ANIMATED,
     debounceMs: Long = 120L,
     lowResHint: Boolean = false,
     pauseAnimation: Boolean = false,
@@ -117,7 +132,7 @@ fun AtmosphericBackdrop(
     val batterySaver = LocalBatterySaver.current
     val perfConfig = LocalPerformanceConfig.current
     val isBackdropIdleAtRest = LocalBackdropIdleAtRest.current
-    val staticBackdrop = reduceMotion || batterySaver || isBackdropIdleAtRest || perfConfig.targetBackdropFps <= 0
+    val staticBackdrop = backgroundMotion == BackgroundMotionMode.STATIC || reduceMotion || batterySaver || isBackdropIdleAtRest || perfConfig.targetBackdropFps <= 0
     val effectiveLowRes = lowResHint || perfConfig.backdropLowResDecode
     val resolvedArt = artUrl?.takeIf { it.isNotBlank() } ?: wallpaperUrl?.takeIf { it.isNotBlank() }
 
@@ -152,7 +167,11 @@ fun AtmosphericBackdrop(
         ).value
     }
 
-    val isOled = theme.pack == ConsoleThemePack.OLED_PITCH_BLACK
+    val isOled = theme.isOled
+    val isLight = theme.isLight
+    val backdropPalette = remember(theme.pack, primaryColor, secondaryColor) {
+        BackdropThemePalette.resolve(theme.pack, primaryColor, secondaryColor)
+    }
     val showAnimatedBg = BackdropLayerPolicy.shouldShowAnimatedBackground(debouncedArt)
     val animatedBgAlpha by animateFloatAsState(
         targetValue = if (showAnimatedBg) 1f else 0f,
@@ -170,20 +189,20 @@ fun AtmosphericBackdrop(
             .fillMaxSize()
             .background(theme.background)
     ) {
-        // Layer 0 (Non-OLED themes): Tunable console color wash (default 30%, tunable 0%..60%)
-        if (!isOled && brightnessScale > 0.005f) {
+        // Layer 0 (Dark & Light themes): Tunable console color wash (0% on OLED for pure #000000)
+        if (backdropPalette.washMultiplier > 0f && brightnessScale > 0.005f) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .drawWithCache {
                         val w = size.width
                         val h = size.height
-                        val washScale = theme.bloomAlphaMultiplier.coerceIn(0.65f, 1.25f) * brightnessScale
+                        val washScale = theme.bloomAlphaMultiplier.coerceIn(0.45f, 1.25f) * backdropPalette.washMultiplier * brightnessScale
                         val baseWash = Brush.linearGradient(
                             colors = listOf(
-                                primaryColor.copy(alpha = (0.28f * washScale).coerceAtMost(0.62f)),
-                                primaryColor.copy(alpha = (0.18f * washScale).coerceAtMost(0.46f)),
-                                secondaryColor.copy(alpha = (0.24f * washScale).coerceAtMost(0.56f))
+                                backdropPalette.primaryDrawColor.copy(alpha = (0.28f * washScale).coerceAtMost(0.62f)),
+                                backdropPalette.primaryDrawColor.copy(alpha = (0.18f * washScale).coerceAtMost(0.46f)),
+                                backdropPalette.secondaryDrawColor.copy(alpha = (0.24f * washScale).coerceAtMost(0.56f))
                             ),
                             start = Offset(0f, 0f),
                             end = Offset(w, h)
@@ -216,7 +235,8 @@ fun AtmosphericBackdrop(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer { alpha = animatedBgAlpha },
-                intensityScale = if (isOled) 1.0f else 1.05f,
+                backgroundMotion = backgroundMotion,
+                intensityScale = backdropPalette.elementIntensity,
                 pauseAnimation = pauseAnimation || !showAnimatedBg
             )
         }
@@ -243,7 +263,13 @@ fun AtmosphericBackdrop(
                     model = request,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    alpha = artAlphaOverride?.coerceIn(0f, 1f) ?: if (isOled) 0.22f else 0.46f,
+                    alpha = artAlphaOverride?.let { raw ->
+                        (if (isLight) raw * 0.84f else raw).coerceIn(0f, 1f)
+                    } ?: when {
+                        isOled -> 0.22f
+                        isLight -> 0.30f
+                        else -> 0.46f
+                    },
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -319,31 +345,40 @@ fun AtmosphericBackdrop(
                     val w = size.width
                     val h = size.height
                     val scrimBase = if (addReadabilityVignette && !debouncedArt.isNullOrBlank()) {
-                        Color(0xFF070A12)
+                        if (isLight) Color(0xFFF2F5F9) else Color(0xFF070A12)
                     } else {
                         theme.background
                     }
                     val vignette = if (addReadabilityVignette && !debouncedArt.isNullOrBlank()) {
-                        Brush.verticalGradient(
-                            0.0f to scrimBase.copy(alpha = 0.72f),
-                            0.25f to scrimBase.copy(alpha = 0.45f),
-                            0.72f to scrimBase.copy(alpha = 0.48f),
-                            1.0f to scrimBase.copy(alpha = 0.72f)
-                        )
+                        if (isLight) {
+                            Brush.verticalGradient(
+                                0.0f to scrimBase.copy(alpha = 0.86f),
+                                0.28f to scrimBase.copy(alpha = 0.58f),
+                                0.72f to scrimBase.copy(alpha = 0.60f),
+                                1.0f to scrimBase.copy(alpha = 0.88f)
+                            )
+                        } else {
+                            Brush.verticalGradient(
+                                0.0f to scrimBase.copy(alpha = 0.72f),
+                                0.25f to scrimBase.copy(alpha = 0.45f),
+                                0.72f to scrimBase.copy(alpha = 0.48f),
+                                1.0f to scrimBase.copy(alpha = 0.72f)
+                            )
+                        }
                     } else {
                         Brush.verticalGradient(
-                            0.0f to theme.background.copy(alpha = if (isOled) 0.52f else 0.36f),
-                            0.20f to theme.background.copy(alpha = if (isOled) 0.12f else 0.14f),
-                            0.65f to theme.background.copy(alpha = if (isOled) 0.18f else 0.20f),
-                            1.0f to theme.background.copy(alpha = if (isOled) 0.68f else 0.48f)
+                            0.0f to theme.background.copy(alpha = when { isOled -> 0.52f; isLight -> 0.34f; else -> 0.36f }),
+                            0.20f to theme.background.copy(alpha = 0.12f),
+                            0.65f to theme.background.copy(alpha = 0.18f),
+                            1.0f to theme.background.copy(alpha = when { isOled -> 0.68f; isLight -> 0.42f; else -> 0.48f })
                         )
                     }
                     val radialScrim = if (addReadabilityVignette && !debouncedArt.isNullOrBlank() && w > 0f && h > 0f) {
                         Brush.radialGradient(
                             colors = listOf(
                                 Color.Transparent,
-                                scrimBase.copy(alpha = 0.36f),
-                                scrimBase.copy(alpha = 0.64f)
+                                scrimBase.copy(alpha = if (isLight) 0.46f else 0.36f),
+                                scrimBase.copy(alpha = if (isLight) 0.76f else 0.64f)
                             ),
                             center = Offset(w * 0.52f, h * 0.48f),
                             radius = maxOf(w, h) * 0.75f
@@ -368,6 +403,7 @@ fun AnimatedBackgroundLayer(
     primaryColor: Color,
     secondaryColor: Color,
     modifier: Modifier = Modifier,
+    backgroundMotion: BackgroundMotionMode = BackgroundMotionMode.ANIMATED,
     intensityScale: Float = 1.0f,
     pauseAnimation: Boolean = false
 ) {
@@ -376,29 +412,36 @@ fun AnimatedBackgroundLayer(
     val batterySaver = LocalBatterySaver.current
     val perfConfig = LocalPerformanceConfig.current
     val isBackdropIdleAtRest = LocalBackdropIdleAtRest.current
+    val isLight = theme.isLight
+    val palette = remember(theme.pack, primaryColor, secondaryColor) {
+        BackdropThemePalette.resolve(theme.pack, primaryColor, secondaryColor)
+    }
+    val drawPrimary = palette.primaryDrawColor
+    val drawSecondary = palette.secondaryDrawColor
+    val highlightColor = palette.highlightColor
 
-    val selectivelyScaledStyle = perfConfig.resolveEffectiveAnimatedBackground(style)
-    val resolvedStyle = BackdropLayerPolicy.resolveStyle(
-        style = selectivelyScaledStyle,
-        themePack = theme.pack,
-        showSilkWaves = theme.showSilkWaves,
-        showBokehMotes = theme.showBokehMotes
-    ) ?: return
+    val selectivelyScaledStyle = perfConfig.resolveEffectiveAnimatedBackground(style, backgroundMotion)
+    val resolvedStyle = BackdropLayerPolicy.resolveStyle(selectivelyScaledStyle) ?: return
 
     val safeScale = intensityScale.coerceIn(0.15f, 1.4f)
     val particleScale = perfConfig.particleDensityScale.coerceIn(0.25f, 1.0f)
     val effectiveTargetFps = BackgroundFramePacing.smartTargetFps(
         style = resolvedStyle,
         configuredFps = perfConfig.targetBackdropFps,
-        isIdleAtRest = isBackdropIdleAtRest
+        isIdleAtRest = isBackdropIdleAtRest,
+        motionMode = backgroundMotion
     )
     val targetFrameIntervalNs = BackgroundFramePacing.frameIntervalNsForFps(effectiveTargetFps)
-    val shouldAnimate = !reduceMotion && !batterySaver && !pauseAnimation && !isBackdropIdleAtRest && effectiveTargetFps > 0
+    val shouldAnimate = backgroundMotion == BackgroundMotionMode.ANIMATED &&
+        !reduceMotion && !batterySaver && !pauseAnimation && !isBackdropIdleAtRest && effectiveTargetFps > 0
     val isPhysicsControllers = resolvedStyle == AnimatedBackgroundStyle.FLOATING_CONTROLLERS
     val density = LocalDensity.current.density
 
-    // Single paced draw-phase clock respecting smart FPS budget and resting cleanly at 0 FPS when idle.
-    val phaseState = remember { mutableFloatStateOf(0.35f) }
+    val staticPhase = BackdropLayerPolicy.staticKeyframePhaseFor(resolvedStyle)
+    val phaseState = remember(resolvedStyle) { mutableFloatStateOf(staticPhase) }
+    LaunchedEffect(shouldAnimate, resolvedStyle, staticPhase) {
+        if (!shouldAnimate) phaseState.floatValue = staticPhase
+    }
     LaunchedEffect(shouldAnimate, isPhysicsControllers, effectiveTargetFps, targetFrameIntervalNs) {
         if (!shouldAnimate || isPhysicsControllers) return@LaunchedEffect
         if (effectiveTargetFps <= 24) {
@@ -463,11 +506,12 @@ fun AnimatedBackgroundLayer(
     }
 
     val reusablePath = remember { Path() }
-    val primaryTintFilter = remember(primaryColor) {
-        ColorFilter.tint(primaryColor.copy(alpha = 1f), BlendMode.Modulate)
+    val cubeScratch = remember { PrismCubeScratch() }
+    val primaryTintFilter = remember(drawPrimary) {
+        ColorFilter.tint(drawPrimary.copy(alpha = 1f), BlendMode.Modulate)
     }
-    val secondaryTintFilter = remember(secondaryColor) {
-        ColorFilter.tint(secondaryColor.copy(alpha = 1f), BlendMode.Modulate)
+    val secondaryTintFilter = remember(drawSecondary) {
+        ColorFilter.tint(drawSecondary.copy(alpha = 1f), BlendMode.Modulate)
     }
     // Cached normalized unit radial brushes positioned/scaled with canvas transforms so
     // slow backdrops perform zero per-frame Brush or color-stop array allocations.
@@ -482,45 +526,44 @@ fun AnimatedBackgroundLayer(
             radius = 1f
         )
     }
-    val primaryMistUnitBrush = remember(primaryColor) {
+    val primaryMistUnitBrush = remember(drawPrimary) {
         Brush.radialGradient(
             colorStops = arrayOf(
-                0.0f to primaryColor.copy(alpha = 1f),
-                0.45f to primaryColor.copy(alpha = 0.42f),
-                0.80f to primaryColor.copy(alpha = 0.08f),
+                0.0f to drawPrimary.copy(alpha = 1f),
+                0.45f to drawPrimary.copy(alpha = 0.42f),
+                0.80f to drawPrimary.copy(alpha = 0.08f),
                 1.0f to Color.Transparent
             ),
             center = Offset.Zero,
             radius = 1f
         )
     }
-    val primaryVeilUnitBrush = remember(primaryColor) {
+    val primaryVeilUnitBrush = remember(drawPrimary) {
         Brush.radialGradient(
             colorStops = arrayOf(
-                0.0f to primaryColor.copy(alpha = 1f),
-                0.55f to primaryColor.copy(alpha = 0.28f),
+                0.0f to drawPrimary.copy(alpha = 1f),
+                0.55f to drawPrimary.copy(alpha = 0.28f),
                 1.0f to Color.Transparent
             ),
             center = Offset.Zero,
             radius = 1f
         )
     }
-    val orbPrimaryUnitBrush = remember(primaryColor) {
+    val orbPrimaryUnitBrush = remember(drawPrimary) {
         Brush.radialGradient(
-            colors = listOf(primaryColor.copy(alpha = 1f), Color.Transparent),
+            colors = listOf(drawPrimary.copy(alpha = 1f), Color.Transparent),
             center = Offset.Zero,
             radius = 1f
         )
     }
-    val orbSecondaryUnitBrush = remember(secondaryColor) {
+    val orbSecondaryUnitBrush = remember(drawSecondary) {
         Brush.radialGradient(
-            colors = listOf(secondaryColor.copy(alpha = 1f), Color.Transparent),
+            colors = listOf(drawSecondary.copy(alpha = 1f), Color.Transparent),
             center = Offset.Zero,
             radius = 1f
         )
     }
     val twoPi = (2.0 * PI).toFloat()
-    val useThemeWaveIntensity = style == AnimatedBackgroundStyle.THEME_DEFAULT
 
     Canvas(modifier = modifier) {
         val w = size.width
@@ -537,7 +580,7 @@ fun AnimatedBackgroundLayer(
                 val driftY = sin(phase * twoPi * 0.75f) * 0.032f
                 val maxDim = maxOf(w, h)
 
-                val isOledMist = theme.pack == ConsoleThemePack.OLED_PITCH_BLACK
+                val isOledMist = theme.isOled
                 if (isOledMist) {
                     val coreRadius = maxDim * 0.78f
                     withTransform({
@@ -553,10 +596,10 @@ fun AnimatedBackgroundLayer(
                 }
 
                 // Luminous console mist bloom in standard themes; whisper-quiet in optional OLED Pitch Black
-                val primaryMistAlpha = if (isOledMist) {
-                    ((0.088f + 0.030f * breath) * safeScale).coerceIn(0.03f, 0.14f)
-                } else {
-                    ((0.22f + 0.07f * breath) * safeScale).coerceIn(0.14f, 0.36f)
+                val primaryMistAlpha = when {
+                    isOledMist -> ((0.088f + 0.030f * breath) * safeScale).coerceIn(0.03f, 0.14f)
+                    isLight -> ((0.16f + 0.05f * breath) * safeScale).coerceIn(0.10f, 0.26f)
+                    else -> ((0.22f + 0.07f * breath) * safeScale).coerceIn(0.14f, 0.36f)
                 }
                 val mistRadius = maxDim * (0.68f + 0.05f * breath)
                 withTransform({
@@ -591,8 +634,8 @@ fun AnimatedBackgroundLayer(
             }
 
             AnimatedBackgroundStyle.SILK_WAVES -> {
-                val waveCount = if (useThemeWaveIntensity) theme.waveCount.coerceAtLeast(2) else 4
-                val waveStrength = (if (useThemeWaveIntensity) theme.waveIntensity else 1.15f) * safeScale
+                val waveCount = 4
+                val waveStrength = 1.15f * safeScale
                 val startY = if (waveCount >= 5) 0.22f else 0.30f
                 val stepY = if (waveCount >= 5) 0.12f else 0.15f
                 for (wave in 0 until waveCount) {
@@ -609,7 +652,7 @@ fun AnimatedBackgroundLayer(
                             cos(xFrac * twoPi * 0.65f - shift * 0.7f) * (amp * 0.45f)
                         if (step == 0) reusablePath.moveTo(x, y) else reusablePath.lineTo(x, y)
                     }
-                    val waveColor = if (wave % 2 == 0) primaryColor else secondaryColor
+                    val waveColor = if (wave % 2 == 0) drawPrimary else drawSecondary
                     val alpha = ((0.12f - wave * 0.012f) * waveStrength).coerceIn(0.02f, 0.28f)
                     drawPath(
                         path = reusablePath,
@@ -617,14 +660,14 @@ fun AnimatedBackgroundLayer(
                         style = Stroke(width = (3.6f - wave * 0.35f).coerceAtLeast(1.3f).dp.toPx(), cap = StrokeCap.Round)
                     )
                 }
-                if (!useThemeWaveIntensity || theme.showBokehMotes) {
+                if (true) {
                     for (i in 0 until 8) {
                         val seed = (i + 1) * 0.173f
                         val x = ((seed * 3.7f + phase * (0.14f + (i % 3) * 0.05f)) % 1f) * w
                         val yBase = (seed * 5.3f) % 1f
                         val y = ((yBase + sin(phase * twoPi + i) * 0.03f + 1f) % 1f) * h
                         val radius = (1.6f + (i % 3) * 1.1f).dp.toPx()
-                        val moteTint = if (i % 2 == 0) primaryColor else Color.White
+                        val moteTint = if (i % 2 == 0) drawPrimary else highlightColor
                         drawCircle(
                             color = moteTint.copy(alpha = ((0.09f + (i % 3) * 0.025f) * safeScale).coerceAtMost(0.24f)),
                             radius = radius,
@@ -669,9 +712,9 @@ fun AnimatedBackgroundLayer(
                     val twinkle = 0.45f + 0.55f * (0.5f + 0.5f * sin(phase * twoPi * (2f + layer) + i * 1.7f))
                     val radius = (1.1f + layer * 0.85f).dp.toPx()
                     val color = when {
-                        i % 5 == 0 -> primaryColor
-                        i % 7 == 0 -> secondaryColor
-                        else -> Color.White
+                        i % 5 == 0 -> drawPrimary
+                        i % 7 == 0 -> drawSecondary
+                        else -> highlightColor
                     }
                     drawCircle(
                         color = color.copy(alpha = (0.24f * twinkle * safeScale).coerceAtMost(0.34f)),
@@ -684,7 +727,7 @@ fun AnimatedBackgroundLayer(
                     val x = ((seed * 2.9f - phase * 0.05f + 1f) % 1f) * w
                     val y = ((seed * 3.8f + sin(phase * twoPi + b) * 0.04f + 1f) % 1f) * h
                     val r = (28f + (b % 3) * 16f).dp.toPx()
-                    val tint = if (b % 2 == 0) primaryColor else secondaryColor
+                    val tint = if (b % 2 == 0) drawPrimary else drawSecondary
                     drawCircle(
                         color = tint.copy(alpha = (0.055f * safeScale).coerceAtMost(0.11f)),
                         radius = r,
@@ -711,7 +754,7 @@ fun AnimatedBackgroundLayer(
                     }
                     reusablePath.lineTo(w, baseY + curtainH)
                     reusablePath.close()
-                    val c = if (i % 2 == 0) primaryColor else secondaryColor
+                    val c = if (i % 2 == 0) drawPrimary else drawSecondary
                     drawPath(
                         path = reusablePath,
                         brush = Brush.verticalGradient(
@@ -731,7 +774,7 @@ fun AnimatedBackgroundLayer(
                 drawRect(
                     brush = Brush.verticalGradient(
                         0.0f to Color.Transparent,
-                        0.5f to primaryColor.copy(alpha = (0.16f * safeScale).coerceAtMost(0.24f)),
+                        0.5f to drawPrimary.copy(alpha = (0.16f * safeScale).coerceAtMost(0.24f)),
                         1.0f to Color.Transparent,
                         startY = horizonY - h * 0.14f,
                         endY = horizonY + h * 0.18f
@@ -746,7 +789,7 @@ fun AnimatedBackgroundLayer(
                     val t = ((r + scroll) / rows).pow(1.9f)
                     val y = horizonY + t * (h - horizonY)
                     drawLine(
-                        color = primaryColor.copy(alpha = gridAlpha * (0.25f + t * 0.75f)),
+                        color = drawPrimary.copy(alpha = gridAlpha * (0.25f + t * 0.75f)),
                         start = Offset(0f, y),
                         end = Offset(w, y),
                         strokeWidth = stroke
@@ -759,7 +802,7 @@ fun AnimatedBackgroundLayer(
                     val frac = c.toFloat() / cols
                     val bottomX = w * (-0.35f + frac * 1.7f)
                     drawLine(
-                        color = secondaryColor.copy(alpha = gridAlpha * 0.72f),
+                        color = drawSecondary.copy(alpha = gridAlpha * 0.72f),
                         start = vanish,
                         end = Offset(bottomX, h),
                         strokeWidth = stroke
@@ -775,8 +818,8 @@ fun AnimatedBackgroundLayer(
                     val cy = ((seed * 4.7f - phase * (0.08f + (i % 3) * 0.03f) + 2f) % 1f) * h
                     val r = (18f + (i % 4) * 14f).dp.toPx()
                     val angleDeg = (phase * 360f * (if (i % 2 == 0) 1f else -1f) + i * 33f) % 360f
-                    val color = if (i % 2 == 0) primaryColor else secondaryColor
-                    val alpha = (0.14f * safeScale).coerceAtMost(0.22f)
+                    val color = if (i % 2 == 0) drawPrimary else drawSecondary
+                    val alpha = (0.16f * safeScale).coerceAtMost(0.26f)
                     rotate(degrees = angleDeg, pivot = Offset(cx, cy)) {
                         when (i % 3) {
                             0 -> drawCircle(
@@ -860,7 +903,7 @@ fun AnimatedBackgroundLayer(
                     reusablePath.lineTo(xBreak1, y0)
                     reusablePath.lineTo(xBreak2, y1)
                     reusablePath.lineTo(w, y1)
-                    val color = if (i % 2 == 0) primaryColor else secondaryColor
+                    val color = if (i % 2 == 0) drawPrimary else drawSecondary
                     drawPath(path = reusablePath, color = color.copy(alpha = baseAlpha), style = Stroke(width = stroke))
                     // Moving pulse dot along the horizontal segment
                     val pFrac = (phase * (1.4f + (i % 3) * 0.45f) + i * 0.21f) % 1f
@@ -893,7 +936,7 @@ fun AnimatedBackgroundLayer(
                     val x = ((seed * 5.7f + sin(phase * twoPi * 1.5f + i) * 0.025f + 1f) % 1f) * w
                     val fade = sin(drift * PI.toFloat()).coerceIn(0f, 1f)
                     val radius = (1.5f + (i % 3) * 1.2f).dp.toPx()
-                    val color = if (i % 2 == 0) secondaryColor else primaryColor
+                    val color = if (i % 2 == 0) drawSecondary else drawPrimary
                     drawCircle(
                         color = color.copy(alpha = (0.30f * fade * safeScale).coerceAtMost(0.42f)),
                         radius = radius,
@@ -909,7 +952,7 @@ fun AnimatedBackgroundLayer(
                     drawLine(
                         brush = Brush.verticalGradient(
                             0.0f to Color.Transparent,
-                            1.0f to primaryColor.copy(alpha = (0.14f * safeScale).coerceAtMost(0.24f)),
+                            1.0f to drawPrimary.copy(alpha = (0.14f * safeScale).coerceAtMost(0.24f)),
                             startY = yHead - len,
                             endY = yHead
                         ),
@@ -921,7 +964,64 @@ fun AnimatedBackgroundLayer(
                 }
             }
 
-            AnimatedBackgroundStyle.THEME_DEFAULT, AnimatedBackgroundStyle.OFF -> Unit
+            AnimatedBackgroundStyle.MONOLITH_TOWERS -> drawMonolithTowers(
+                phase = phase,
+                primaryColor = drawPrimary,
+                secondaryColor = drawSecondary,
+                highlightColor = highlightColor,
+                isLight = isLight,
+                safeScale = safeScale,
+                reusablePath = reusablePath
+            )
+
+            AnimatedBackgroundStyle.LIQUID_MESH -> drawLiquidMesh(
+                phase = phase,
+                primaryColor = drawPrimary,
+                secondaryColor = drawSecondary,
+                orbPrimaryUnitBrush = orbPrimaryUnitBrush,
+                orbSecondaryUnitBrush = orbSecondaryUnitBrush,
+                isLight = isLight,
+                safeScale = safeScale,
+                reusablePath = reusablePath
+            )
+
+            AnimatedBackgroundStyle.SONIC_RIPPLE_RINGS -> drawSonicRippleRings(
+                phase = phase,
+                primaryColor = drawPrimary,
+                secondaryColor = drawSecondary,
+                highlightColor = highlightColor,
+                safeScale = safeScale
+            )
+
+            AnimatedBackgroundStyle.PRISM_CUBES -> drawPrismCubes(
+                phase = phase,
+                primaryColor = drawPrimary,
+                secondaryColor = drawSecondary,
+                highlightColor = highlightColor,
+                particleScale = particleScale,
+                safeScale = safeScale,
+                reusablePath = reusablePath,
+                scratch = cubeScratch
+            )
+
+            AnimatedBackgroundStyle.RETRO_PIXEL_CASCADE -> drawRetroPixelCascade(
+                phase = phase,
+                primaryColor = drawPrimary,
+                secondaryColor = drawSecondary,
+                highlightColor = highlightColor,
+                particleScale = particleScale,
+                safeScale = safeScale
+            )
+
+            AnimatedBackgroundStyle.TOPOGRAPHIC_CONTOURS -> drawTopographicContours(
+                phase = phase,
+                primaryColor = drawPrimary,
+                secondaryColor = drawSecondary,
+                safeScale = safeScale,
+                reusablePath = reusablePath
+            )
+
+            AnimatedBackgroundStyle.OFF -> Unit
         }
     }
 }

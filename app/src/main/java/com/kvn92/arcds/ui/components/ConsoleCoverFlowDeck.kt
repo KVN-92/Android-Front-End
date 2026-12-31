@@ -933,7 +933,7 @@ private fun CoverFlowDeckCard(
     val context = LocalContext.current
     val theme = LocalConsoleTheme.current
     val style = content.style
-    val opaqueBaseColor = if (theme.pack == ConsoleThemePack.OLED_PITCH_BLACK) {
+    val opaqueBaseColor = if (theme.isOled) {
         Color(0xFF0E131F)
     } else {
         Color(0xFF161E30)

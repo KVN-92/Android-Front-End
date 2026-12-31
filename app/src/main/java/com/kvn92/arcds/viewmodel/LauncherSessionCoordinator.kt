@@ -72,6 +72,7 @@ enum class QuickSettingControl {
     VIEW_MODE,
     VIEW_DENSITY,
     SORT_BY,
+    THEME_MODE,
     WIFI,
     BLUETOOTH,
     MUTE_AUDIO,
@@ -98,6 +99,7 @@ object QuickSettingsGridModel {
             }
             add(listOf(QuickSettingControl.SORT_BY))
         }
+        add(listOf(QuickSettingControl.THEME_MODE))
         add(listOf(QuickSettingControl.WIFI))
         add(listOf(QuickSettingControl.BLUETOOTH))
         add(listOf(QuickSettingControl.MUTE_AUDIO))
@@ -332,6 +334,9 @@ class LauncherSessionCoordinator(
 
     private val _cycleQuickSortRequests = MutableSharedFlow<Boolean>(extraBufferCapacity = 4)
     val cycleQuickSortRequests: SharedFlow<Boolean> = _cycleQuickSortRequests.asSharedFlow()
+
+    private val _cycleQuickThemeRequests = MutableSharedFlow<Boolean>(extraBufferCapacity = 4)
+    val cycleQuickThemeRequests: SharedFlow<Boolean> = _cycleQuickThemeRequests.asSharedFlow()
 
     private val _toggleMenuSoundsRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
     val toggleMenuSoundsRequests: SharedFlow<Unit> = _toggleMenuSoundsRequests.asSharedFlow()
@@ -1542,6 +1547,10 @@ class LauncherSessionCoordinator(
                         _cycleQuickSortRequests.tryEmit(false)
                         haptics.tick()
                     }
+                    QuickSettingControl.THEME_MODE -> {
+                        _cycleQuickThemeRequests.tryEmit(false)
+                        haptics.tick()
+                    }
                     else -> {
                         val (next, nextCol) = QuickSettingsGridModel.moveFocus(
                             rows = rows,
@@ -1575,6 +1584,10 @@ class LauncherSessionCoordinator(
                     }
                     QuickSettingControl.SORT_BY -> {
                         _cycleQuickSortRequests.tryEmit(true)
+                        haptics.tick()
+                    }
+                    QuickSettingControl.THEME_MODE -> {
+                        _cycleQuickThemeRequests.tryEmit(true)
                         haptics.tick()
                     }
                     else -> {
@@ -1640,6 +1653,7 @@ class LauncherSessionCoordinator(
                     QuickSettingControl.VIEW_MODE -> _cycleQuickViewRequests.tryEmit(true)
                     QuickSettingControl.VIEW_DENSITY -> _cycleQuickDensityRequests.tryEmit(true)
                     QuickSettingControl.SORT_BY -> _cycleQuickSortRequests.tryEmit(true)
+                    QuickSettingControl.THEME_MODE -> _cycleQuickThemeRequests.tryEmit(true)
                     QuickSettingControl.WIFI -> systemBridge.openWifiPanel()
                     QuickSettingControl.BLUETOOTH -> {
                         if (!systemBridge.systemStatus.value.hasBluetoothPermission) {

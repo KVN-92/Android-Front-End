@@ -226,14 +226,21 @@ data class EffectiveOptimizationConfig(
      * shaders (physics controllers, aurora curtains, starfield bokeh, retro horizon grid,
      * circuit pulse, embers) with ultra-lightweight Obsidian Mist while keeping smooth UI motion.
      */
-    fun resolveEffectiveAnimatedBackground(requested: AnimatedBackgroundStyle): AnimatedBackgroundStyle {
-        if (targetBackdropFps <= 0) return AnimatedBackgroundStyle.OFF
+    fun resolveEffectiveAnimatedBackground(
+        requested: AnimatedBackgroundStyle,
+        motionMode: com.kvn92.arcds.data.model.BackgroundMotionMode =
+            com.kvn92.arcds.data.model.BackgroundMotionMode.ANIMATED
+    ): AnimatedBackgroundStyle {
+        if (requested == AnimatedBackgroundStyle.OFF) return AnimatedBackgroundStyle.OFF
+        // Static mode or static-only wallpaper budget renders the exact chosen composition at 0 FPS.
+        if (motionMode == com.kvn92.arcds.data.model.BackgroundMotionMode.STATIC || targetBackdropFps <= 0) {
+            return requested
+        }
         if (heavyAnimatedAssetsAllowed) return requested
         return when (requested) {
             AnimatedBackgroundStyle.OFF -> AnimatedBackgroundStyle.OFF
             AnimatedBackgroundStyle.OBSIDIAN_MIST -> AnimatedBackgroundStyle.OBSIDIAN_MIST
-            AnimatedBackgroundStyle.THEME_DEFAULT -> AnimatedBackgroundStyle.OBSIDIAN_MIST
-            // Heavy multi-pass procedural shaders selectively downgraded on budget chipsets
+            // Heavy multi-pass procedural shaders selectively downgraded on budget chipsets while animating
             AnimatedBackgroundStyle.FLOATING_CONTROLLERS,
             AnimatedBackgroundStyle.AURORA_CURTAINS,
             AnimatedBackgroundStyle.STARFIELD_BOKEH,
@@ -242,7 +249,13 @@ data class EffectiveOptimizationConfig(
             AnimatedBackgroundStyle.CIRCUIT_PULSE,
             AnimatedBackgroundStyle.GENTLE_EMBERS,
             AnimatedBackgroundStyle.SILK_WAVES,
-            AnimatedBackgroundStyle.AMBIENT_ORBS -> AnimatedBackgroundStyle.OBSIDIAN_MIST
+            AnimatedBackgroundStyle.AMBIENT_ORBS,
+            AnimatedBackgroundStyle.MONOLITH_TOWERS,
+            AnimatedBackgroundStyle.LIQUID_MESH,
+            AnimatedBackgroundStyle.SONIC_RIPPLE_RINGS,
+            AnimatedBackgroundStyle.PRISM_CUBES,
+            AnimatedBackgroundStyle.RETRO_PIXEL_CASCADE,
+            AnimatedBackgroundStyle.TOPOGRAPHIC_CONTOURS -> AnimatedBackgroundStyle.OBSIDIAN_MIST
         }
     }
 

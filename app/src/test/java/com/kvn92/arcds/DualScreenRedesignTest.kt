@@ -46,11 +46,11 @@ class DualScreenRedesignTest {
 
         // Flush single-column QuickSettingsGridModel has 8 base rows (+ View/Density/Sort on Library/RomM)
         for (hub in LauncherHub.entries) {
-            assertEquals(8, QuickSettingsGridModel.buildRows(hub, false).flatten().size)
-            assertEquals(8, QuickSettingsGridModel.buildRows(hub, true).flatten().size)
+            assertEquals(9, QuickSettingsGridModel.buildRows(hub, false).flatten().size)
+            assertEquals(9, QuickSettingsGridModel.buildRows(hub, true).flatten().size)
         }
         assertEquals(
-            11,
+            12,
             QuickSettingsGridModel.buildRows(
                 activeHub = LauncherHub.LIBRARY,
                 hasDualScreen = true,

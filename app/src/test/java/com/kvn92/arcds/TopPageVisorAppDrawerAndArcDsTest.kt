@@ -408,7 +408,7 @@ class TopPageVisorAppDrawerAndArcDsTest {
         val quickDrawer = buildGameQuickDrawerRows(discCount = 1, hasRetroArchCores = false, collectionIds = emptyList())
         assertEquals(GameQuickDrawerRow.Favorite, quickDrawer.first())
 
-        assertEquals(8, QuickSettingsGridModel.flattened(LauncherHub.LIBRARY, hasDualScreen = false).size)
+        assertEquals(9, QuickSettingsGridModel.flattened(LauncherHub.LIBRARY, hasDualScreen = false).size)
         val withLibContext = QuickSettingsGridModel.flattened(
             activeHub = LauncherHub.LIBRARY,
             hasDualScreen = false,
@@ -418,7 +418,7 @@ class TopPageVisorAppDrawerAndArcDsTest {
                 showDensityRow = true
             )
         )
-        assertEquals(11, withLibContext.size)
+        assertEquals(12, withLibContext.size)
         assertTrue(QuickSettingControl.VIEW_MODE in withLibContext)
         assertTrue(QuickSettingControl.SORT_BY in withLibContext)
         assertTrue(QuickSettingControl.AUTO_BRIGHTNESS in QuickSettingsGridModel.flattened(LauncherHub.LIBRARY, false))

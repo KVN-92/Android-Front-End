@@ -111,22 +111,35 @@ object ConsoleBundledArtwork {
 
     /**
      * Resolves the Compose [ColorFilter] for the active [ConsoleLogoVariant]:
+     * - On light surfaces ([onLightSurface] == true): monochrome `WHITE` and `BLACK` logos tint to
+     *   crisp dark-slate ink (`#0F172A`) so they never vanish, and `COLORED` logos skip the OLED
+     *   pixel lift to preserve authentic contrast.
      * - [ConsoleLogoVariant.BLACK]: tints the monochrome logo in stealth dark graphite
-     *   ([STEALTH_GRAPHITE_LOGO_TINT]) so it stays legible on pitch-black OLED with zero halo.
+     *   ([STEALTH_GRAPHITE_LOGO_TINT]) on dark/OLED surfaces with zero halo.
      * - [ConsoleLogoVariant.WHITE]: tints the monochrome logo crisp pure white (`ColorFilter.tint(Color.White)`).
      * - [ConsoleLogoVariant.COLORED]: applies [DARK_INK_PIXEL_LIFT_FILTER] to dark-ink colored
-     *   wordmarks (such as Game Boy, Game Boy Color, 3DO, C64, SNES, and Switch), tints monochrome
-     *   folder wordmarks (`ALL GAMES`, `FAVOURITES`, `RECENT`) with [accent], and leaves bright
-     *   multi-color logos untouched (`null`).
+     *   wordmarks on dark/OLED, tints monochrome folder wordmarks (`ALL GAMES`, `FAVOURITES`, `RECENT`)
+     *   with [accent], and leaves bright multi-color logos untouched (`null`).
      */
     fun resolveLogoColorFilter(
         variant: ConsoleLogoVariant,
         isFolderWordmark: Boolean,
         hasCustomLogo: Boolean,
         accent: Color,
-        consoleId: String? = null
+        consoleId: String? = null,
+        onLightSurface: Boolean = false
     ): ColorFilter? {
         if (hasCustomLogo) return null
+        if (onLightSurface) {
+            return when (variant) {
+                ConsoleLogoVariant.WHITE,
+                ConsoleLogoVariant.BLACK -> ColorFilter.tint(Color(0xFF0F172A))
+                ConsoleLogoVariant.COLORED -> when {
+                    isFolderWordmark -> ColorFilter.tint(accent, BlendMode.SrcIn)
+                    else -> null
+                }
+            }
+        }
         return when (variant) {
             ConsoleLogoVariant.BLACK -> ColorFilter.tint(STEALTH_GRAPHITE_LOGO_TINT)
             ConsoleLogoVariant.WHITE -> ColorFilter.tint(Color.White)

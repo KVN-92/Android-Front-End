@@ -127,7 +127,7 @@ fun ConsoleSegmentedBar(
     modifier: Modifier = Modifier,
     segments: Int = 14,
     height: Dp = 7.dp,
-    trackColor: Color = Color.White.copy(alpha = 0.08f)
+    trackColor: Color = LocalConsoleTheme.current.subtleFillColor()
 ) {
     val safeSegments = segments.coerceAtLeast(4)
     val clamped = progress.coerceIn(0f, 1f)
@@ -159,7 +159,7 @@ fun ConsoleSegmentedBar(
                         color = when {
                             isLeading -> Color.White.copy(alpha = 0.65f)
                             isLit -> accentColor.copy(alpha = 0.5f)
-                            else -> Color.White.copy(alpha = 0.06f)
+                            else -> LocalConsoleTheme.current.hairlineBorder
                         },
                         shape = RoundedCornerShape(1.5.dp)
                     )
@@ -1006,7 +1006,7 @@ fun ConsoleDarkTextField(
 
     val wellBg = when {
         controllerFocused && !isEditingThisField -> accentColor.copy(alpha = 0.10f)
-        theme.pack == ConsoleThemePack.OLED_PITCH_BLACK -> Color(0xFF07090D)
+        theme.isOled -> Color(0xFF07090D)
         else -> theme.backgroundElevated.copy(alpha = 0.92f)
     }
 

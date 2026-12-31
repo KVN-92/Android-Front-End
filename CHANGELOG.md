@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [v0.1.0-alpha.70] - 2026-12-31
+
+### Added
+- **Simplified 3-Theme System (`OLED`, `Dark`, `Light`) & Quick Settings Theme Stepper:** Streamlined ArcDS theming to **OLED** (true `#000000` pitch-black canvas with minimal pixel area lit), **Dark** *(default matte obsidian-slate glass `#070A10`)*, and **Light** (warm satin alabaster `#F2F5F9` daylight canvas with crisp dark-slate ink `#0F172A`), automatically migrating legacy themes non-destructively (`OLED_PITCH_BLACK → OLED`; legacy dark packs → `Dark`). Added a compact **Theme** stepper directly inside the **Right Quick Settings Drawer** (`SELECT`) for instant switching anywhere, adapted system bars, hubs, metadata panes, 3D Cylinder List rows, Cover Flow captions, Top Medallion Bar, App Drawer, dialogs, and On-Screen Controller Keyboard to Light mode — while keeping Console Cards in their signature brand colors, Box Art untouched, White console logos auto-contrasted on Light metadata surfaces, Single-Screen game-art backdrops frosted in warm alabaster, and Dual-Screen Screen 2 low-glare dark during active gameplay.
+  ![Simplified OLED, Dark, and Light themes with Quick Settings Theme stepper](docs/changelog/feature-oled-dark-light-themes.webp)
+- **Paired Background Motion (`Animated` / `Static` 0 FPS) & 6 New Console-Inspired Backgrounds:** Retired `Theme Default` in favor of independent **Background Style** (`16` visual designs + `Plain Canvas`, defaulting to **Soft Mist**) and **Background Motion** (`Animated` / `Static`, defaulting to **Animated**) controls in **Settings → Appearance → Theme & Motion**. Selecting **Static** (or enabling **Reduce Motion** / **Battery Saver**) renders a balanced `0 FPS` keyframe composition of the exact chosen design (even on Lite Performance Mode). Added 6 new dynamically console-tinted, zero-allocation procedural backgrounds tuned for `OLED`, `Dark`, and `Light`: **Monolith Towers**, **Liquid Mesh**, **Sonic Ripple Rings**, **Prism Cubes**, **Retro Pixel Cascade**, and **Topographic Contours**.
+  ![Six new console-inspired procedural backgrounds with Animated and Static 0-FPS modes](docs/changelog/feature-animated-static-backgrounds.webp)
+
 ## [v0.1.0-alpha.69] - 2026-12-31
 
 ### Added

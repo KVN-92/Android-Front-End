@@ -167,8 +167,22 @@ class PerformanceOptimizationSuiteTest {
         assertEquals(0, staticCfg.targetBackdropFps)
         assertFalse(staticCfg.videoAutoPlayAllowed)
         assertEquals(
-            AnimatedBackgroundStyle.OFF,
+            AnimatedBackgroundStyle.AURORA_CURTAINS,
             staticCfg.resolveEffectiveAnimatedBackground(AnimatedBackgroundStyle.AURORA_CURTAINS)
+        )
+        assertEquals(
+            AnimatedBackgroundStyle.MONOLITH_TOWERS,
+            liteCfg.resolveEffectiveAnimatedBackground(
+                AnimatedBackgroundStyle.MONOLITH_TOWERS,
+                motionMode = com.kvn92.arcds.data.model.BackgroundMotionMode.STATIC
+            )
+        )
+        assertEquals(
+            AnimatedBackgroundStyle.OBSIDIAN_MIST,
+            liteCfg.resolveEffectiveAnimatedBackground(
+                AnimatedBackgroundStyle.MONOLITH_TOWERS,
+                motionMode = com.kvn92.arcds.data.model.BackgroundMotionMode.ANIMATED
+            )
         )
     }
 

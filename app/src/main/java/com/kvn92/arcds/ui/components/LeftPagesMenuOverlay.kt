@@ -198,15 +198,16 @@ fun FloatingCornerHud(
                 secondaryGlow = ArcDsBrandColors.CobaltGlow
             )
             Spacer(modifier = Modifier.width(14.dp))
+            val hudTheme = LocalConsoleTheme.current
             Text(
                 text = appName,
                 style = TextStyle(
-                    color = Color.White,
+                    color = hudTheme.textStrong,
                     fontFamily = CollectorDisplayFontFamily,
                     fontSize = 29.sp,
                     fontWeight = FontWeight.ExtraBold,
                     letterSpacing = 2.4.sp,
-                    shadow = Shadow(
+                    shadow = if (hudTheme.isLight) null else Shadow(
                         color = Color.Black.copy(alpha = 0.80f),
                         offset = Offset(0f, 2f),
                         blurRadius = 10f
@@ -233,9 +234,9 @@ fun FloatingCornerHud(
                     else -> "Wi-Fi off"
                 },
                 tint = when {
-                    systemStatus.isWifiConnected -> Color.White.copy(alpha = 0.95f)
-                    systemStatus.isWifiEnabled -> Color.White.copy(alpha = 0.58f)
-                    else -> Color.White.copy(alpha = 0.36f)
+                    systemStatus.isWifiConnected -> LocalConsoleTheme.current.textStrong.copy(alpha = 0.95f)
+                    systemStatus.isWifiEnabled -> LocalConsoleTheme.current.textPrimary.copy(alpha = 0.58f)
+                    else -> LocalConsoleTheme.current.textMuted.copy(alpha = 0.50f)
                 },
                 modifier = Modifier.size(29.dp)
             )
@@ -248,9 +249,9 @@ fun FloatingCornerHud(
                     "Bluetooth off"
                 },
                 tint = if (systemStatus.isBluetoothEnabled) {
-                    Color.White.copy(alpha = 0.95f)
+                    LocalConsoleTheme.current.textStrong.copy(alpha = 0.95f)
                 } else {
-                    Color.White.copy(alpha = 0.36f)
+                    LocalConsoleTheme.current.textMuted.copy(alpha = 0.50f)
                 },
                 modifier = Modifier.size(29.dp)
             )
@@ -276,12 +277,12 @@ fun FloatingCornerHud(
                 Text(
                     text = "${systemStatus.batteryPercent}%",
                     style = TextStyle(
-                        color = Color.White.copy(alpha = 0.95f),
+                        color = LocalConsoleTheme.current.textStrong.copy(alpha = 0.95f),
                         fontFamily = CollectorHudMonoFontFamily,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.SemiBold,
                         fontFeatureSettings = "tnum",
-                        shadow = Shadow(
+                        shadow = if (LocalConsoleTheme.current.isLight) null else Shadow(
                             color = Color.Black.copy(alpha = 0.80f),
                             offset = Offset(0f, 1.5f),
                             blurRadius = 7f
@@ -293,12 +294,12 @@ fun FloatingCornerHud(
             Text(
                 text = systemStatus.clockText,
                 style = TextStyle(
-                    color = Color.White,
+                    color = LocalConsoleTheme.current.textStrong,
                     fontFamily = CollectorHudMonoFontFamily,
                     fontSize = 23.sp,
                     fontWeight = FontWeight.Bold,
                     fontFeatureSettings = "tnum",
-                    shadow = Shadow(
+                    shadow = if (LocalConsoleTheme.current.isLight) null else Shadow(
                         color = Color.Black.copy(alpha = 0.82f),
                         offset = Offset(0f, 1.5f),
                         blurRadius = 7f
@@ -336,7 +337,7 @@ fun LeftPagesMenuOverlay(
 ) {
     val theme = LocalConsoleTheme.current
     val reduceMotion = LocalReduceMotion.current
-    val isOled = theme.pack == ConsoleThemePack.OLED_PITCH_BLACK
+    val isOled = theme.isOled
     val density = LocalDensity.current
 
     if (state.isPresenting) {
@@ -491,7 +492,7 @@ fun LeftPagesMenuOverlay(
                             .background(
                                 Brush.horizontalGradient(
                                     listOf(
-                                        if (isOled) Color.Black.copy(alpha = 0.88f) else Color(0xFF0C121D).copy(alpha = 0.86f),
+                                        when { isOled -> Color.Black.copy(alpha = 0.88f); theme.isLight -> Color(0xEBF8FAFC); else -> Color(0xFF0C121D).copy(alpha = 0.86f) },
                                         activeConsoleAccent.copy(alpha = 0.24f)
                                     )
                                 )
@@ -518,7 +519,7 @@ fun LeftPagesMenuOverlay(
                         Icon(
                             imageVector = Icons.Rounded.Menu,
                             contentDescription = null,
-                            tint = Color.White.copy(alpha = 0.92f),
+                            tint = theme.textPrimary.copy(alpha = 0.92f),
                             modifier = Modifier
                                 .padding(start = 2.dp)
                                 .size(16.dp)
@@ -543,7 +544,7 @@ fun LeftPagesMenuOverlay(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color(0xFF060A12).copy(alpha = baseTintAlpha))
+                        .background((if (theme.isLight) Color(0xFFE8EEF6) else Color(0xFF060A12)).copy(alpha = baseTintAlpha))
                         .background(
                             Brush.radialGradient(
                                 colors = listOf(
@@ -617,6 +618,7 @@ fun LeftPagesMenuOverlay(
                             isPulsingActivity = isPulsingActivity,
                             activityPulseAlpha = activityPulseAlpha,
                             isOled = isOled,
+                            isLight = theme.isLight,
                             reduceMotion = reduceMotion,
                             onHover = { onHoverHubTouch(hub) },
                             onClick = { onSelectHubTouch(hub) }
@@ -642,6 +644,7 @@ private fun LeftEdgePageCard(
     isPulsingActivity: Boolean,
     activityPulseAlpha: Float,
     isOled: Boolean,
+    isLight: Boolean,
     reduceMotion: Boolean,
     onHover: () -> Unit,
     onClick: () -> Unit
@@ -782,16 +785,16 @@ private fun LeftEdgePageCard(
     val effectiveScale = baseScale + if (reduceMotion) 0f else (0.048f * flashIntensity)
 
     val cardShape = rememberSquaredPageBarShape()
-    val restingSurface = if (isOled) {
-        Color(0xFF0A0F18).copy(alpha = 0.86f)
-    } else {
-        Color(0xFF141B28).copy(alpha = 0.78f)
+    val restingSurface = when {
+        isOled -> Color(0xFF0A0F18).copy(alpha = 0.86f)
+        isLight -> Color(0xF0FFFFFF)
+        else -> Color(0xFF141B28).copy(alpha = 0.78f)
     }
 
     val backgroundBrush = if (isActive || isConfirmingPulse) {
         val leadColor = lerp(accent.copy(alpha = 0.46f), Color.White.copy(alpha = 0.94f), flashIntensity * 0.68f)
         val tailColor = lerp(
-            Color(0xFF0E1420).copy(alpha = 0.94f),
+            (if (isLight) Color(0xF5E2E8F0) else Color(0xFF0E1420).copy(alpha = 0.94f)),
             accent.copy(alpha = 0.82f),
             flashIntensity * 0.74f
         )
@@ -800,7 +803,7 @@ private fun LeftEdgePageCard(
         Brush.horizontalGradient(
             colors = listOf(
                 restingSurface,
-                if (isOled) Color(0xFF060910).copy(alpha = 0.80f) else Color(0xFF0E141F).copy(alpha = 0.68f)
+                when { isOled -> Color(0xFF060910).copy(alpha = 0.80f); isLight -> Color(0xE8F1F5F9); else -> Color(0xFF0E141F).copy(alpha = 0.68f) }
             )
         )
     }
@@ -828,8 +831,8 @@ private fun LeftEdgePageCard(
         )
         else -> Brush.horizontalGradient(
             colors = listOf(
-                Color.White.copy(alpha = 0.08f),
-                Color.White.copy(alpha = 0.20f)
+                if (isLight) Color(0x180F172A) else Color.White.copy(alpha = 0.08f),
+                if (isLight) Color(0x300F172A) else Color.White.copy(alpha = 0.20f)
             )
         )
     }
@@ -1058,9 +1061,9 @@ private fun LeftEdgePageCard(
                     contentDescription = null,
                     tint = when {
                         isConfirmingPulse -> Color.White
-                        isActive -> Color.White
+                        isActive -> if (isLight) Color(0xFF0F172A) else Color.White
                         isCurrentActiveHub -> accent.copy(alpha = 0.94f)
-                        else -> Color.White.copy(alpha = 0.72f)
+                        else -> if (isLight) Color(0xFF334155) else Color.White.copy(alpha = 0.72f)
                     },
                     modifier = Modifier.size(if (isActive || isConfirmingPulse) 22.dp else 19.dp)
                 )
@@ -1073,9 +1076,9 @@ private fun LeftEdgePageCard(
                     overflow = TextOverflow.Ellipsis,
                     style = TextStyle(
                         color = if (isActive || isConfirmingPulse) {
-                            Color.White
+                            if (isLight && !isConfirmingPulse) Color(0xFF0F172A) else Color.White
                         } else {
-                            Color.White.copy(alpha = if (isCurrentActiveHub) 0.92f else 0.78f)
+                            if (isLight) Color(0xFF1E293B).copy(alpha = if (isCurrentActiveHub) 0.95f else 0.80f) else Color.White.copy(alpha = if (isCurrentActiveHub) 0.92f else 0.78f)
                         },
                         fontFamily = CollectorDisplayFontFamily,
                         fontSize = if (isActive || isConfirmingPulse) 14.5.sp else 12.5.sp,

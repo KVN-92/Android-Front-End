@@ -132,29 +132,73 @@ class RommAuthAndNewSettingsTest {
         assertEquals(5, ButtonGlyphStyle.entries.size)
         assertEquals(ButtonGlyphStyle.AYN, ButtonGlyphStyle.entries.first())
 
-        assertEquals(12, AnimatedBackgroundStyle.entries.size)
-        assertEquals(AnimatedBackgroundStyle.THEME_DEFAULT, AnimatedBackgroundStyle.entries.first())
-        assertTrue(AnimatedBackgroundStyle.OBSIDIAN_MIST in AnimatedBackgroundStyle.entries)
-        assertTrue(AnimatedBackgroundStyle.FLOATING_CONTROLLERS in AnimatedBackgroundStyle.entries)
+        assertEquals(17, AnimatedBackgroundStyle.entries.size)
+        assertEquals(AnimatedBackgroundStyle.OBSIDIAN_MIST, AnimatedBackgroundStyle.entries.first())
+        assertTrue(AnimatedBackgroundStyle.MONOLITH_TOWERS in AnimatedBackgroundStyle.entries)
+        assertTrue(AnimatedBackgroundStyle.LIQUID_MESH in AnimatedBackgroundStyle.entries)
+        assertTrue(AnimatedBackgroundStyle.SONIC_RIPPLE_RINGS in AnimatedBackgroundStyle.entries)
+        assertTrue(AnimatedBackgroundStyle.PRISM_CUBES in AnimatedBackgroundStyle.entries)
+        assertTrue(AnimatedBackgroundStyle.RETRO_PIXEL_CASCADE in AnimatedBackgroundStyle.entries)
+        assertTrue(AnimatedBackgroundStyle.TOPOGRAPHIC_CONTOURS in AnimatedBackgroundStyle.entries)
+        assertEquals(2, com.kvn92.arcds.data.model.BackgroundMotionMode.entries.size)
+        assertEquals(AnimatedBackgroundStyle.OBSIDIAN_MIST, AnimatedBackgroundStyle.fromStored("THEME_DEFAULT"))
 
         assertEquals(3, com.kvn92.arcds.data.model.ConsoleLogoVariant.entries.size)
 
         val defaults = com.kvn92.arcds.data.local.LauncherPreferences()
-        assertEquals(com.kvn92.arcds.data.model.ConsoleThemePack.OBSIDIAN_GLASS, defaults.themePack)
+        assertEquals(com.kvn92.arcds.data.model.ConsoleThemePack.DARK, defaults.themePack)
         assertEquals(AnimatedBackgroundStyle.OBSIDIAN_MIST, defaults.animatedBackground)
+        assertEquals(com.kvn92.arcds.data.model.BackgroundMotionMode.ANIMATED, defaults.backgroundMotionMode)
         assertEquals(
             com.kvn92.arcds.data.model.ConsoleLogoVariant.COLORED,
             defaults.consoleLogoVariant
         )
 
-        // BackdropLayerPolicy resolves OLED THEME_DEFAULT to OBSIDIAN_MIST and strictly suppresses animated backgrounds over game art
+        // BackdropLayerPolicy resolves OFF to null, keeps every visual style intact, and strictly suppresses animated backgrounds over game art
         assertEquals(
-            AnimatedBackgroundStyle.OBSIDIAN_MIST,
-            com.kvn92.arcds.ui.components.BackdropLayerPolicy.resolveStyle(
-                style = AnimatedBackgroundStyle.THEME_DEFAULT,
-                themePack = com.kvn92.arcds.data.model.ConsoleThemePack.OLED_PITCH_BLACK,
-                showSilkWaves = false,
-                showBokehMotes = false
+            null,
+            com.kvn92.arcds.ui.components.BackdropLayerPolicy.resolveStyle(AnimatedBackgroundStyle.OFF)
+        )
+        assertEquals(
+            AnimatedBackgroundStyle.MONOLITH_TOWERS,
+            com.kvn92.arcds.ui.components.BackdropLayerPolicy.resolveStyle(AnimatedBackgroundStyle.MONOLITH_TOWERS)
+        )
+        AnimatedBackgroundStyle.entries.filter { it != AnimatedBackgroundStyle.OFF }.forEach { style ->
+            val phase = com.kvn92.arcds.ui.components.BackdropLayerPolicy.staticKeyframePhaseFor(style)
+            assertTrue("Static phase for $style should be in 0..1", phase in 0f..1f)
+        }
+        val oledPal = com.kvn92.arcds.ui.components.BackdropThemePalette.resolve(
+            com.kvn92.arcds.data.model.ConsoleThemePack.OLED,
+            androidx.compose.ui.graphics.Color(0xFF38BDF8),
+            androidx.compose.ui.graphics.Color(0xFFF59E0B)
+        )
+        assertEquals(0f, oledPal.washMultiplier, 0.001f)
+        val lightPal = com.kvn92.arcds.ui.components.BackdropThemePalette.resolve(
+            com.kvn92.arcds.data.model.ConsoleThemePack.LIGHT,
+            androidx.compose.ui.graphics.Color(0xFF38BDF8),
+            androidx.compose.ui.graphics.Color(0xFFF59E0B)
+        )
+        assertTrue(lightPal.isLight)
+        assertTrue(lightPal.washMultiplier in 0.1f..0.9f)
+        assertTrue(lightPal.highlightColor != androidx.compose.ui.graphics.Color.White)
+        assertTrue(
+            com.kvn92.arcds.ui.components.ConsoleBundledArtwork.resolveLogoColorFilter(
+                variant = com.kvn92.arcds.data.model.ConsoleLogoVariant.WHITE,
+                isFolderWordmark = false,
+                hasCustomLogo = false,
+                accent = androidx.compose.ui.graphics.Color(0xFF38BDF8),
+                onLightSurface = true
+            ) != null
+        )
+        assertEquals(
+            null,
+            com.kvn92.arcds.ui.components.ConsoleBundledArtwork.resolveLogoColorFilter(
+                variant = com.kvn92.arcds.data.model.ConsoleLogoVariant.COLORED,
+                isFolderWordmark = false,
+                hasCustomLogo = false,
+                accent = androidx.compose.ui.graphics.Color(0xFF38BDF8),
+                consoleId = "snes",
+                onLightSurface = true
             )
         )
         assertTrue(com.kvn92.arcds.ui.components.BackdropLayerPolicy.shouldShowAnimatedBackground(null))
@@ -181,7 +225,9 @@ class RommAuthAndNewSettingsTest {
             rommUsername = "playerOne",
             rommAuthMode = RommAuthMode.API_TOKEN.name,
             raUsername = "raUser",
+            themePack = com.kvn92.arcds.data.model.ConsoleThemePack.LIGHT.name,
             animatedBackground = AnimatedBackgroundStyle.AURORA_CURTAINS.name,
+            backgroundMotionMode = com.kvn92.arcds.data.model.BackgroundMotionMode.STATIC.name,
             consoleLogoVariant = com.kvn92.arcds.data.model.ConsoleLogoVariant.BLACK.name,
             buttonGlyphStyle = ButtonGlyphStyle.PLAYSTATION.name,
             keyboardDualThumbMode = true
@@ -199,7 +245,9 @@ class RommAuthAndNewSettingsTest {
         assertFalse("API token must never be exported", encoded.contains("rommApiToken", ignoreCase = true))
 
         val decoded = LauncherBackupCodec.decode(encoded).getOrThrow()
+        assertEquals(com.kvn92.arcds.data.model.ConsoleThemePack.LIGHT.name, decoded.preferences.themePack)
         assertEquals(AnimatedBackgroundStyle.AURORA_CURTAINS.name, decoded.preferences.animatedBackground)
+        assertEquals(com.kvn92.arcds.data.model.BackgroundMotionMode.STATIC.name, decoded.preferences.backgroundMotionMode)
         assertEquals(
             com.kvn92.arcds.data.model.ConsoleLogoVariant.BLACK.name,
             decoded.preferences.consoleLogoVariant

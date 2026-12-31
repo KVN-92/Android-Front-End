@@ -972,7 +972,7 @@ fun Reel3DCarouselStage(
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 16.sp,
                 letterSpacing = (-0.15).sp,
-                color = Color(0xFFF7F5F1),
+                color = com.kvn92.arcds.ui.theme.LocalConsoleTheme.current.textStrong,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,

@@ -23,6 +23,18 @@ object SettingsSearchEngine {
     )
 
     private val ALIASES_BY_ROW: Map<SettingsRow, AliasEntry> = mapOf(
+        SettingsRow.THEME_PACK to AliasEntry(
+            keywords = listOf("theme", "oled", "dark", "light", "day mode", "night mode", "alabaster", "pitch black", "appearance"),
+            hint = "Switch between OLED, Dark, and Light themes"
+        ),
+        SettingsRow.ANIMATED_BACKGROUND to AliasEntry(
+            keywords = listOf("background", "wallpaper", "monolith", "liquid mesh", "sonic ripple", "prism cubes", "pixel cascade", "topographic", "silk waves", "aurora", "starfield", "plain canvas"),
+            hint = "16 console-inspired backgrounds + Plain Canvas"
+        ),
+        SettingsRow.BACKGROUND_MOTION to AliasEntry(
+            keywords = listOf("static background", "animated background", "freeze background", "motion", "0 fps", "still"),
+            hint = "Switch any background between Animated and 0-FPS Static"
+        ),
         SettingsRow.BOX_ART_STYLE to AliasEntry(
             keywords = listOf("3d box", "2d", "box art", "cover style", "flat", "3dboxes", "spine", "box style"),
             hint = "Prefer Transparent 3D Boxes or Flat 2D Covers"

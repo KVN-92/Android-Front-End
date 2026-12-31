@@ -19,6 +19,7 @@ import com.kvn92.arcds.core.system.RefreshRateLockMode
 import com.kvn92.arcds.core.system.WallpaperPerformanceMode
 import com.kvn92.arcds.data.model.AnimatedBackgroundStyle
 import com.kvn92.arcds.data.model.AppLaunchScreen
+import com.kvn92.arcds.data.model.BackgroundMotionMode
 import com.kvn92.arcds.data.model.ButtonGlyphStyle
 import com.kvn92.arcds.data.model.CarouselCustomizationConfig
 import com.kvn92.arcds.data.model.CompanionGameDimMode
@@ -84,8 +85,9 @@ data class LauncherPreferences(
     val raUsername: String = "",
     val raApiKey: String = "",
     val lastRaSyncEpochMs: Long = 0L,
-    val themePack: ConsoleThemePack = ConsoleThemePack.OBSIDIAN_GLASS,
+    val themePack: ConsoleThemePack = ConsoleThemePack.DARK,
     val animatedBackground: AnimatedBackgroundStyle = AnimatedBackgroundStyle.OBSIDIAN_MIST,
+    val backgroundMotionMode: BackgroundMotionMode = BackgroundMotionMode.ANIMATED,
     val consoleLogoVariant: ConsoleLogoVariant = ConsoleLogoVariant.COLORED,
     val singleScreenCarouselConfig: CarouselCustomizationConfig = CarouselCustomizationConfig.Default,
     val dualScreenCarouselConfig: CarouselCustomizationConfig = CarouselCustomizationConfig.Default,
@@ -342,6 +344,7 @@ class LauncherPreferencesDataSource(context: Context) {
         val LAST_RA_SYNC_EPOCH_MS = longPreferencesKey("last_ra_sync_epoch_ms")
         val THEME_PACK = stringPreferencesKey("theme_pack")
         val ANIMATED_BACKGROUND = stringPreferencesKey("animated_background")
+        val BACKGROUND_MOTION_MODE = stringPreferencesKey("background_motion_mode")
         val CONSOLE_LOGO_VARIANT = stringPreferencesKey("console_logo_variant")
         val SINGLE_SCREEN_CAROUSEL_CONFIG_JSON = stringPreferencesKey("single_screen_carousel_config_json")
         val DUAL_SCREEN_CAROUSEL_CONFIG_JSON = stringPreferencesKey("dual_screen_carousel_config_json")
@@ -445,12 +448,9 @@ class LauncherPreferencesDataSource(context: Context) {
             val modeName = prefs[Keys.SCREEN_MODE]
             val parsedMode = ScreenModePreference.entries.firstOrNull { it.name == modeName }
                 ?: ScreenModePreference.AUTO
-            val themeName = prefs[Keys.THEME_PACK]
-            val parsedTheme = ConsoleThemePack.entries.firstOrNull { it.name == themeName }
-                ?: ConsoleThemePack.OBSIDIAN_GLASS
-            val bgName = prefs[Keys.ANIMATED_BACKGROUND]
-            val parsedBg = AnimatedBackgroundStyle.entries.firstOrNull { it.name == bgName }
-                ?: AnimatedBackgroundStyle.OBSIDIAN_MIST
+            val parsedTheme = ConsoleThemePack.fromStored(prefs[Keys.THEME_PACK])
+            val parsedBg = AnimatedBackgroundStyle.fromStored(prefs[Keys.ANIMATED_BACKGROUND])
+            val parsedMotion = BackgroundMotionMode.fromStored(prefs[Keys.BACKGROUND_MOTION_MODE])
             val logoVariantName = prefs[Keys.CONSOLE_LOGO_VARIANT]
             val parsedLogoVariant = ConsoleLogoVariant.entries.firstOrNull { it.name == logoVariantName }
                 ?: ConsoleLogoVariant.COLORED
@@ -561,6 +561,7 @@ class LauncherPreferencesDataSource(context: Context) {
                 lastRaSyncEpochMs = prefs[Keys.LAST_RA_SYNC_EPOCH_MS] ?: 0L,
                 themePack = parsedTheme,
                 animatedBackground = parsedBg,
+                backgroundMotionMode = parsedMotion,
                 consoleLogoVariant = parsedLogoVariant,
                 singleScreenCarouselConfig = parsedSingleConsoleConfig.carouselConfig,
                 dualScreenCarouselConfig = parsedDualConsoleConfig.carouselConfig,
@@ -805,6 +806,10 @@ class LauncherPreferencesDataSource(context: Context) {
 
     suspend fun setAnimatedBackground(style: AnimatedBackgroundStyle) {
         dataStore.edit { it[Keys.ANIMATED_BACKGROUND] = style.name }
+    }
+
+    suspend fun setBackgroundMotionMode(mode: BackgroundMotionMode) {
+        dataStore.edit { it[Keys.BACKGROUND_MOTION_MODE] = mode.name }
     }
 
     suspend fun setConsoleLogoVariant(variant: ConsoleLogoVariant) {
@@ -1325,7 +1330,7 @@ class LauncherPreferencesDataSource(context: Context) {
     suspend fun applyOledControllersDefaultIfNeeded() {
         dataStore.edit { prefs ->
             if (prefs[Keys.OLED_CONTROLLERS_DEFAULT_MIGRATED] != true) {
-                prefs[Keys.THEME_PACK] = ConsoleThemePack.OBSIDIAN_GLASS.name
+                prefs[Keys.THEME_PACK] = ConsoleThemePack.DARK.name
                 prefs[Keys.ANIMATED_BACKGROUND] = AnimatedBackgroundStyle.OBSIDIAN_MIST.name
                 prefs[Keys.OLED_CONTROLLERS_DEFAULT_MIGRATED] = true
                 prefs[Keys.CALM_MIST_DEFAULT_MIGRATED] = true
@@ -1339,10 +1344,11 @@ class LauncherPreferencesDataSource(context: Context) {
                     prefs[Keys.CALM_MIST_DEFAULT_MIGRATED] = true
                 }
                 if (prefs[Keys.BRIGHT_CONSOLE_WASH_DEFAULT_MIGRATED] != true) {
-                    if (prefs[Keys.THEME_PACK] == ConsoleThemePack.OLED_PITCH_BLACK.name ||
-                        prefs[Keys.THEME_PACK] == null
-                    ) {
-                        prefs[Keys.THEME_PACK] = ConsoleThemePack.OBSIDIAN_GLASS.name
+                    val migratedTheme = prefs[Keys.THEME_PACK]
+                    if (migratedTheme == "OLED_PITCH_BLACK" || migratedTheme == null) {
+                        prefs[Keys.THEME_PACK] = ConsoleThemePack.DARK.name
+                    } else {
+                        prefs[Keys.THEME_PACK] = ConsoleThemePack.fromStored(migratedTheme).name
                     }
                     prefs[Keys.BRIGHT_CONSOLE_WASH_DEFAULT_MIGRATED] = true
                 }

@@ -1363,6 +1363,7 @@ private fun ConsoleTileCard(
             .testTag("console_tile_${item.id}")
     }
 
+    val theme = LocalConsoleTheme.current
     Column(
         modifier = colModifier,
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1397,7 +1398,7 @@ private fun ConsoleTileCard(
                     if (isPopped) {
                         Modifier.border(2.dp, tileAccent, shape)
                     } else {
-                        Modifier.border(1.dp, Color.White.copy(alpha = 0.12f), shape)
+                        Modifier.border(1.dp, theme.hairlineBorder, shape)
                     }
                 )
         } else {
@@ -1565,7 +1566,7 @@ private fun ConsoleTileCard(
                     text = item.title,
                     fontSize = exactTitleSp.sp,
                     fontWeight = if (isFocused) FontWeight.Bold else FontWeight.Medium,
-                    color = if (isFocused) Color.White else Color.White.copy(alpha = 0.80f),
+                    color = if (isFocused) theme.textStrong else theme.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center
@@ -1636,7 +1637,7 @@ private fun ConsoleListRowItem(
     val rowBorderMod = if (exactMetrics != null) {
         Modifier.border(
             width = if (isFocused) 1.5.dp else 1.dp,
-            color = if (isFocused) rowAccent else Color.White.copy(alpha = 0.09f),
+            color = if (isFocused) rowAccent else theme.hairlineBorder,
             shape = shape
         )
     } else {
@@ -1722,7 +1723,7 @@ private fun ConsoleListRowItem(
                     text = item.title,
                     fontSize = exactMetrics.titleFontSp.sp,
                     fontWeight = if (isFocused) FontWeight.Bold else FontWeight.Medium,
-                    color = if (isFocused) Color.White else Color.White.copy(alpha = 0.86f),
+                    color = if (isFocused) LocalConsoleTheme.current.textStrong else LocalConsoleTheme.current.textPrimary.copy(alpha = 0.88f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1882,6 +1883,7 @@ private fun GameCoverTileCard(
             .testTag("game_tile_${game.id}")
     }
 
+    val tileTheme = LocalConsoleTheme.current
     Column(
         modifier = colModifier,
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1909,8 +1911,8 @@ private fun GameCoverTileCard(
                     val shadowTop = size.height - shadowH * 0.85f
                     drawOval(
                         brush = Brush.radialGradient(
-                            0f to Color.Black.copy(alpha = if (isPopped) 0.58f else 0.44f),
-                            0.72f to Color.Black.copy(alpha = 0.18f),
+                            0f to Color.Black.copy(alpha = if (tileTheme.isLight) (if (isPopped) 0.30f else 0.20f) else (if (isPopped) 0.58f else 0.44f)),
+                            0.72f to Color.Black.copy(alpha = if (tileTheme.isLight) 0.08f else 0.18f),
                             1f to Color.Transparent,
                             center = androidx.compose.ui.geometry.Offset(size.width * 0.5f, shadowTop + shadowH * 0.5f),
                             radius = shadowW * 0.55f
@@ -1923,7 +1925,7 @@ private fun GameCoverTileCard(
             val borderColor = when {
                 isPopped -> tileAccent
                 isBatchSelected -> LauncherColors.StatusGreen
-                else -> Color.White.copy(alpha = 0.12f)
+                else -> tileTheme.hairlineBorder
             }
             Modifier
                 .fillMaxWidth()
@@ -2137,7 +2139,7 @@ private fun GameCoverTileCard(
                     text = game.displayTitle,
                     fontSize = exactTitleSp.sp,
                     fontWeight = if (isFocused) FontWeight.Bold else FontWeight.Medium,
-                    color = if (isFocused) Color.White else Color.White.copy(alpha = 0.80f),
+                    color = if (isFocused) tileTheme.textStrong else tileTheme.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center
@@ -2210,7 +2212,7 @@ private fun GameListRowItem(
             color = when {
                 isFocused -> rowAccent
                 isBatchSelected -> LauncherColors.StatusGreen
-                else -> Color.White.copy(alpha = 0.09f)
+                else -> theme.hairlineBorder
             },
             shape = shape
         )
@@ -2257,7 +2259,7 @@ private fun GameListRowItem(
                 Icon(
                     imageVector = if (isBatchSelected) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
                     contentDescription = if (isBatchSelected) "Selected" else "Not selected",
-                    tint = if (isBatchSelected) LauncherColors.StatusGreen else Color.White.copy(alpha = 0.65f),
+                    tint = if (isBatchSelected) LauncherColors.StatusGreen else theme.textSecondary,
                     modifier = Modifier.size(if (compactRow) 15.dp else 18.dp)
                 )
             }
@@ -2298,7 +2300,7 @@ private fun GameListRowItem(
                         text = game.displayTitle,
                         fontSize = exactMetrics.titleFontSp.sp,
                         fontWeight = if (isFocused) FontWeight.Bold else FontWeight.Medium,
-                        color = if (isFocused) Color.White else Color.White.copy(alpha = 0.86f),
+                        color = if (isFocused) theme.textStrong else theme.textPrimary.copy(alpha = 0.88f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -2323,7 +2325,7 @@ private fun GameListRowItem(
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = (exactMetrics?.metaFontSp ?: 10.5f).sp
                             ),
-                            color = Color.White.copy(alpha = 0.65f),
+                            color = theme.textSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -2466,7 +2468,7 @@ private fun GameMetadataPane(
                         text = game.displayTitle,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White,
+                        color = theme.textStrong,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -2500,7 +2502,7 @@ private fun GameMetadataPane(
                         Text(
                             text = game.description,
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.78f)
+                            color = theme.textSecondary
                         )
                     }
                 }
@@ -2535,7 +2537,7 @@ private fun GameBottomInfoBar(
                     text = game.displayTitle,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White,
+                    color = LocalConsoleTheme.current.textStrong,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -2550,7 +2552,7 @@ private fun GameBottomInfoBar(
                         Text(
                             text = subtitle,
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.70f),
+                            color = LocalConsoleTheme.current.textSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -2577,7 +2579,7 @@ private fun RecentlyPlayedMiniShelf(
         color = LocalConsoleTheme.current.cardSurface,
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
+            .border(1.dp, LocalConsoleTheme.current.hairlineBorder, RoundedCornerShape(14.dp))
             .testTag("recently_played_mini_shelf")
     ) {
         Row(
@@ -2590,7 +2592,7 @@ private fun RecentlyPlayedMiniShelf(
                 text = "Continue",
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
-                color = Color.White
+                color = LocalConsoleTheme.current.textStrong
             )
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
