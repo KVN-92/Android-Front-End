@@ -2,6 +2,8 @@ package com.kvn92.arcds.ui.components
 
 import android.os.Build
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -86,17 +88,24 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -105,6 +114,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -146,6 +156,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharedFlow
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -172,6 +183,7 @@ fun InterchangeableConsoleStage(
     showFloatingPrompts: Boolean = false,
     recentGamesByConsoleId: Map<String, List<GameItem>> = emptyMap(),
     continuePlayingGames: List<GameItem> = emptyList(),
+    bestGamesByConsoleId: Map<String, List<ConsoleBestGameShowcase>> = emptyMap(),
     onDeckItemFocus: (Int) -> Unit,
     onDeckItemClick: (Int) -> Unit,
     onDeckItemLongPress: (Int) -> Unit = {},
@@ -185,8 +197,12 @@ fun InterchangeableConsoleStage(
     val cleanConfig = remember(config) { config.sanitized() }
     val safeIndex = focusedIndex.coerceIn(0, items.lastIndex)
     val activeItem = items[safeIndex]
-    val activeDetails = remember(activeItem, isCloudRomm) {
-        ConsoleDetailsCardData.fromDeckItem(activeItem, isCloudCollection = isCloudRomm)
+    val activeDetails = remember(activeItem, isCloudRomm, bestGamesByConsoleId) {
+        val base = ConsoleDetailsCardData.fromDeckItem(activeItem, isCloudCollection = isCloudRomm)
+        val matchedBest = base.consoleId?.let { cid ->
+            bestGamesByConsoleId[cid] ?: bestGamesByConsoleId[cid.removePrefix("romm_")]
+        }.orEmpty()
+        base.copy(bestGames = matchedBest)
     }
     val consoleTheme = LocalConsoleTheme.current
     val resolvedAccent = resolveStageAccent(
@@ -209,6 +225,8 @@ fun InterchangeableConsoleStage(
                 isSingleScreenMode = isSingleScreenMode,
                 reduceMotion = reduceMotion,
                 isCloudRomm = isCloudRomm,
+                bestGamesByConsoleId = bestGamesByConsoleId,
+                onBestGameClick = onRecentGameClick,
                 onDeckItemFocus = onDeckItemFocus,
                 onDeckItemClick = onDeckItemClick,
                 onDeckItemLongPress = onDeckItemLongPress,
@@ -216,7 +234,7 @@ fun InterchangeableConsoleStage(
                 modifier = Modifier.fillMaxSize()
             )
         } else {
-            val outerPad = if (cleanConfig.metadataPlacement == MetadataPlacement.OFF) 4.dp else 8.dp
+            val outerPad = if (cleanConfig.viewEngine == LibraryViewEngine.GRID || cleanConfig.metadataPlacement == MetadataPlacement.OFF) 4.dp else 8.dp
             val sweepPhase = rememberFocusSweepPhase(
                 enabled = !reduceMotion && cleanConfig.animatedBorderLightSweep,
                 speed = 1.0f
@@ -250,6 +268,7 @@ fun InterchangeableConsoleStage(
                                             viewportHeightDp = maxHeight.value,
                                             density = cleanConfig.gridDensity,
                                             isSingleScreen = isSingleScreenMode,
+                                            outerPaddingDp = 0f,
                                             isGames = false
                                         )
                                     }
@@ -310,7 +329,7 @@ fun InterchangeableConsoleStage(
                                         horizontalArrangement = Arrangement.spacedBy(metrics.spacingDp.dp),
                                         verticalArrangement = Arrangement.spacedBy(metrics.spacingDp.dp),
                                         modifier = Modifier
-                                            .size(width = metrics.lockedWidthDp.dp, height = metrics.lockedHeightDp.dp)
+                                            .fillMaxSize()
                                             .clipToBounds()
                                             .testTag("console_grid_view")
                                     ) {
@@ -540,6 +559,7 @@ fun InterchangeableConsoleStage(
                                 transitionAxis = ConsoleDetailsTransitionAxis.VERTICAL,
                                 transitionDirection = 1,
                                 debounceRapidChanges = true,
+                                onBestGameClick = onRecentGameClick,
                                 modifier = Modifier.fillMaxWidth().weight(0.38f)
                             )
                             browserContent(Modifier.fillMaxWidth().weight(0.62f))
@@ -555,6 +575,7 @@ fun InterchangeableConsoleStage(
                                 transitionAxis = ConsoleDetailsTransitionAxis.VERTICAL,
                                 transitionDirection = 1,
                                 debounceRapidChanges = true,
+                                onBestGameClick = onRecentGameClick,
                                 modifier = paneMod.fillMaxHeight()
                             )
                         }
@@ -653,7 +674,7 @@ fun InterchangeableGamesStage(
             .testTag("interchangeable_games_stage_${cleanConfig.viewEngine.name.lowercase()}")
     ) {
         val isPortrait = maxHeight > maxWidth && maxWidth < 560.dp
-        val outerPad = if (cleanConfig.metadataPlacement == MetadataPlacement.OFF) 4.dp else 8.dp
+        val outerPad = if (cleanConfig.viewEngine == LibraryViewEngine.GRID || cleanConfig.metadataPlacement == MetadataPlacement.OFF) 4.dp else 8.dp
         val isEdgeToEdgeCarousel = cleanConfig.viewEngine == LibraryViewEngine.CAROUSEL_3D && !cleanConfig.showFolderHeaderBar
 
         val browserStage: @Composable (Modifier) -> Unit = { stageMod ->
@@ -711,6 +732,7 @@ fun InterchangeableGamesStage(
                                             viewportHeightDp = maxHeight.value,
                                             density = cleanConfig.gridDensity,
                                             isSingleScreen = isSingleScreenMode,
+                                            outerPaddingDp = 0f,
                                             isGames = true,
                                             boxAspectOverride = gridBoxAspect
                                         )
@@ -772,7 +794,7 @@ fun InterchangeableGamesStage(
                                         horizontalArrangement = Arrangement.spacedBy(metrics.spacingDp.dp),
                                         verticalArrangement = Arrangement.spacedBy(metrics.spacingDp.dp),
                                         modifier = Modifier
-                                            .size(width = metrics.lockedWidthDp.dp, height = metrics.lockedHeightDp.dp)
+                                            .fillMaxSize()
                                             .clipToBounds()
                                             .testTag("games_grid_view")
                                     ) {
@@ -1289,19 +1311,44 @@ private fun ConsoleTileCard(
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
     val isPopped = isFocused || isHovered
+    val theme = LocalConsoleTheme.current
+    val density = LocalDensity.current
     val animSpec = remember(config.focusAnimation) { focusSpringFor(config.focusAnimation) }
     val popScale by animateFloatAsState(
         targetValue = if (isPopped && !reduceMotion) (exactMetrics?.focusPopScale ?: config.focusZoomScale) else 1f,
         animationSpec = spring(dampingRatio = 0.65f, stiffness = 420f),
         label = "console_tile_pop_scale"
     )
+    val focusProgress by animateFloatAsState(
+        targetValue = if (isPopped) 1f else 0f,
+        animationSpec = if (reduceMotion) tween(0) else tween(140, easing = FastOutSlowInEasing),
+        label = "console_tile_focus_progress"
+    )
+    val restSpotlightAnim = remember { Animatable(if (isPopped) 1f else 0f) }
+    LaunchedEffect(isPopped, reduceMotion) {
+        if (reduceMotion) {
+            restSpotlightAnim.snapTo(if (isPopped) 1f else 0f)
+        } else if (isPopped) {
+            restSpotlightAnim.snapTo(0.65f)
+            delay(120L)
+            restSpotlightAnim.animateTo(1f, animationSpec = tween(180, easing = FastOutSlowInEasing))
+        } else {
+            restSpotlightAnim.animateTo(0f, animationSpec = tween(90))
+        }
+    }
     val tiltDeg by animateFloatAsState(
         targetValue = if (exactMetrics == null && isPopped && config.subtle3DTiltOnFocus && !reduceMotion) 6f else 0f,
         animationSpec = animSpec,
         label = "console_tile_tilt"
     )
     val cornerDp = if (exactMetrics != null) 8f else config.cornerRadiusDp
+    val cornerPx = with(density) { cornerDp.dp.toPx() }
     val shape = RoundedCornerShape(cornerDp.dp)
+    val lightingRenderer = rememberCardSurfaceLightingRenderer(
+        accent = tileAccent,
+        isLightTheme = theme.isLight
+    )
+    val gridReflectionLayer = if (exactMetrics != null && focusProgress > 0.02f) rememberGraphicsLayer() else null
     val shadowBaseDp = (config.cardDropShadowPercent / 100f * 14f).coerceIn(0f, 22f)
     val unfocusedFilter = remember(config.unfocusedMonochromeFade, isFocused) {
         if (config.unfocusedMonochromeFade && !isFocused) {
@@ -1352,7 +1399,7 @@ private fun ConsoleTileCard(
                 scaleX = popScale
                 scaleY = popScale
                 rotationY = tiltDeg
-                cameraDistance = 14f * density
+                cameraDistance = 14f * this.density
             }
             .hoverable(interactionSource)
             .combinedClickable(
@@ -1364,7 +1411,6 @@ private fun ConsoleTileCard(
             .testTag("console_tile_${item.id}")
     }
 
-    val theme = LocalConsoleTheme.current
     Column(
         modifier = colModifier,
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1374,26 +1420,36 @@ private fun ConsoleTileCard(
             Modifier
                 .fillMaxWidth()
                 .height(exactMetrics.artHeightDp.dp)
-                .then(
-                    if (isPopped) {
-                        Modifier.drawBehind {
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    0f to tileAccent.copy(alpha = 0.42f),
-                                    1f to Color.Transparent
-                                ),
-                                radius = maxOf(size.width, size.height) * 0.78f
+                .drawBehind {
+                    lightingRenderer.drawGridStageHaloAndShadow(
+                        scope = this,
+                        focusProgress = focusProgress,
+                        restBoost = restSpotlightAnim.value,
+                        cornerRadiusPx = cornerPx,
+                        isFrameless3dBox = false
+                    )
+                }
+                .clip(shape)
+                .drawWithContent {
+                    if (gridReflectionLayer != null) {
+                        val layerSize = IntSize(
+                            width = size.width.roundToInt().coerceAtLeast(1),
+                            height = size.height.roundToInt().coerceAtLeast(1)
+                        )
+                        gridReflectionLayer.record(layerSize) {
+                            this@drawWithContent.drawContent()
+                            lightingRenderer.drawGridCardFaceSheenAndRim(
+                                scope = this,
+                                focusProgress = focusProgress,
+                                restBoost = restSpotlightAnim.value,
+                                cornerRadiusPx = cornerPx
                             )
                         }
-                    } else Modifier
-                )
-                .shadow(
-                    elevation = if (isPopped) 14.dp else 2.dp,
-                    shape = shape,
-                    ambientColor = tileAccent.copy(alpha = 0.55f),
-                    spotColor = tileAccent.copy(alpha = 0.55f)
-                )
-                .clip(shape)
+                        drawLayer(gridReflectionLayer)
+                    } else {
+                        drawContent()
+                    }
+                }
                 .background(solidConsoleBg)
                 .then(
                     if (isPopped) {
@@ -1494,12 +1550,18 @@ private fun ConsoleTileCard(
                 }
             }
 
-            // Unfocused dimming scrim
-            if (!isFocused && config.unfocusedDimPercent > 0) {
+            // Stage unfocused dimming scrim (smoothly lifts to 0% as cursor lands)
+            val baseDim = if (exactMetrics != null) {
+                maxOf(if (theme.isLight) 0.14f else 0.28f, (config.unfocusedDimPercent / 100f * 0.72f).coerceIn(0f, 0.72f))
+            } else {
+                (config.unfocusedDimPercent / 100f * 0.72f).coerceIn(0f, 0.72f)
+            }
+            val dimAlpha = (baseDim * (1f - focusProgress)).coerceIn(0f, 0.72f)
+            if (dimAlpha > 0.005f) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color.Black.copy(alpha = (config.unfocusedDimPercent / 100f * 0.72f).coerceIn(0f, 0.72f)))
+                        .background(Color.Black.copy(alpha = dimAlpha))
                 )
             }
 
@@ -1556,6 +1618,42 @@ private fun ConsoleTileCard(
         }
 
         if (exactMetrics != null) {
+            val artHeightPx = with(density) { exactMetrics.artHeightDp.dp.toPx() }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(10.dp)
+                    .padding(top = 2.dp)
+            ) {
+                if (gridReflectionLayer != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                clip = true
+                                compositingStrategy = CompositingStrategy.Offscreen
+                                alpha = (focusProgress * (0.55f + 0.45f * restSpotlightAnim.value)).coerceIn(0f, 1f)
+                            }
+                            .drawWithCache {
+                                val mask = Brush.verticalGradient(
+                                    0.00f to Color.Black.copy(alpha = 0.34f),
+                                    0.35f to Color.Black.copy(alpha = 0.12f),
+                                    0.72f to Color.Black.copy(alpha = 0.02f),
+                                    1.00f to Color.Transparent
+                                )
+                                onDrawBehind {
+                                    withTransform({
+                                        translate(top = artHeightPx)
+                                        scale(scaleX = 1f, scaleY = -1f, pivot = Offset.Zero)
+                                    }) {
+                                        drawLayer(gridReflectionLayer)
+                                    }
+                                    drawRect(brush = mask, blendMode = BlendMode.DstIn)
+                                }
+                            }
+                    )
+                }
+            }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1803,12 +1901,31 @@ private fun GameCoverTileCard(
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
     val isPopped = isFocused || isHovered
+    val tileTheme = LocalConsoleTheme.current
+    val density = LocalDensity.current
     val animSpec = remember(config.focusAnimation) { focusSpringFor(config.focusAnimation) }
     val popScale by animateFloatAsState(
         targetValue = if (isPopped && !reduceMotion) (exactMetrics?.focusPopScale ?: config.focusZoomScale) else 1f,
         animationSpec = spring(dampingRatio = 0.65f, stiffness = 420f),
         label = "game_tile_pop_scale"
     )
+    val focusProgress by animateFloatAsState(
+        targetValue = if (isPopped) 1f else 0f,
+        animationSpec = if (reduceMotion) tween(0) else tween(140, easing = FastOutSlowInEasing),
+        label = "game_tile_focus_progress"
+    )
+    val restSpotlightAnim = remember { Animatable(if (isPopped) 1f else 0f) }
+    LaunchedEffect(isPopped, reduceMotion) {
+        if (reduceMotion) {
+            restSpotlightAnim.snapTo(if (isPopped) 1f else 0f)
+        } else if (isPopped) {
+            restSpotlightAnim.snapTo(0.65f)
+            delay(120L)
+            restSpotlightAnim.animateTo(1f, animationSpec = tween(180, easing = FastOutSlowInEasing))
+        } else {
+            restSpotlightAnim.animateTo(0f, animationSpec = tween(90))
+        }
+    }
     val tiltDeg by animateFloatAsState(
         targetValue = if (exactMetrics == null && isPopped && config.subtle3DTiltOnFocus && !reduceMotion) 6f else 0f,
         animationSpec = animSpec,
@@ -1826,12 +1943,41 @@ private fun GameCoverTileCard(
     }
     var loadedImageAspect by remember(artUrl) { mutableStateOf<Float?>(null) }
     val cornerDp = if (exactMetrics != null) boxSpec.cornerRadiusDp else config.cornerRadiusDp
+    val cornerPx = with(density) { cornerDp.dp.toPx() }
     val shape = RoundedCornerShape(cornerDp.dp)
+    val lightingRenderer = rememberCardSurfaceLightingRenderer(
+        accent = tileAccent,
+        isLightTheme = tileTheme.isLight
+    )
+    val gridReflectionLayer = if (exactMetrics != null && focusProgress > 0.02f) rememberGraphicsLayer() else null
     val shadowBaseDp = (config.cardDropShadowPercent / 100f * 14f).coerceIn(0f, 22f)
-    val unfocusedFilter = remember(config.unfocusedMonochromeFade, isFocused) {
-        if (config.unfocusedMonochromeFade && !isFocused) {
-            ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0.12f) })
-        } else null
+    val baseDim = if (exactMetrics != null) {
+        maxOf(if (tileTheme.isLight) 0.14f else 0.28f, (config.unfocusedDimPercent / 100f * 0.72f).coerceIn(0f, 0.72f))
+    } else {
+        (config.unfocusedDimPercent / 100f * 0.72f).coerceIn(0f, 0.72f)
+    }
+    val dimAlpha = (baseDim * (1f - focusProgress)).coerceIn(0f, 0.72f)
+    val dimBucket = (dimAlpha * 16f).roundToInt().coerceIn(0, 16)
+    val unfocusedFilter = remember(config.unfocusedMonochromeFade, isFocused, isFrameless3dBox, exactMetrics != null, dimBucket) {
+        val quantDim = dimBucket / 16f
+        when {
+            isFrameless3dBox && exactMetrics != null && quantDim > 0.01f -> {
+                val sat = if (config.unfocusedMonochromeFade && !isFocused) 0.12f else 1f
+                val bright = (1f - quantDim * 0.82f).coerceIn(0.36f, 1f)
+                ColorFilter.colorMatrix(
+                    ColorMatrix().apply {
+                        setToSaturation(sat)
+                        for (i in 0 until 15) {
+                            values[i] *= bright
+                        }
+                    }
+                )
+            }
+            config.unfocusedMonochromeFade && !isFocused -> {
+                ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0.12f) })
+            }
+            else -> null
+        }
     }
     val discCount = remember(game.discUrisJson) { MultiDiscGrouper.decodeDiscs(game.discUrisJson).size }
     val isBatchSelected = stageContext.isBatchMode && game.id in stageContext.selectedBatchGameIds
@@ -1872,7 +2018,7 @@ private fun GameCoverTileCard(
                 scaleX = popScale
                 scaleY = popScale
                 rotationY = tiltDeg
-                cameraDistance = 14f * density
+                cameraDistance = 14f * this.density
             }
             .hoverable(interactionSource)
             .combinedClickable(
@@ -1884,7 +2030,6 @@ private fun GameCoverTileCard(
             .testTag("game_tile_${game.id}")
     }
 
-    val tileTheme = LocalConsoleTheme.current
     Column(
         modifier = colModifier,
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1895,32 +2040,55 @@ private fun GameCoverTileCard(
                 .fillMaxWidth()
                 .then(if (exactMetrics != null) Modifier.height(exactMetrics.artHeightDp.dp) else Modifier.aspectRatio(aspect))
                 .drawBehind {
-                    if (isPopped) {
-                        drawCircle(
+                    if (exactMetrics != null) {
+                        lightingRenderer.drawGridStageHaloAndShadow(
+                            scope = this,
+                            focusProgress = focusProgress,
+                            restBoost = restSpotlightAnim.value,
+                            cornerRadiusPx = cornerPx,
+                            isFrameless3dBox = true
+                        )
+                    } else {
+                        if (isPopped) {
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    0f to tileAccent.copy(alpha = 0.44f),
+                                    1f to Color.Transparent
+                                ),
+                                center = androidx.compose.ui.geometry.Offset(size.width * 0.5f, size.height * 0.58f),
+                                radius = maxOf(size.width, size.height) * 0.72f
+                            )
+                        }
+                        val shadowW = size.width * 0.76f
+                        val shadowH = (size.height * 0.12f).coerceAtLeast(8f)
+                        val shadowLeft = (size.width - shadowW) * 0.5f
+                        val shadowTop = size.height - shadowH * 0.85f
+                        drawOval(
                             brush = Brush.radialGradient(
-                                0f to tileAccent.copy(alpha = 0.44f),
-                                1f to Color.Transparent
+                                0f to Color.Black.copy(alpha = if (tileTheme.isLight) (if (isPopped) 0.30f else 0.20f) else (if (isPopped) 0.58f else 0.44f)),
+                                0.72f to Color.Black.copy(alpha = if (tileTheme.isLight) 0.08f else 0.18f),
+                                1f to Color.Transparent,
+                                center = androidx.compose.ui.geometry.Offset(size.width * 0.5f, shadowTop + shadowH * 0.5f),
+                                radius = shadowW * 0.55f
                             ),
-                            center = androidx.compose.ui.geometry.Offset(size.width * 0.5f, size.height * 0.58f),
-                            radius = maxOf(size.width, size.height) * 0.72f
+                            topLeft = androidx.compose.ui.geometry.Offset(shadowLeft, shadowTop),
+                            size = androidx.compose.ui.geometry.Size(shadowW, shadowH)
                         )
                     }
-                    // Soft grounded elliptical shelf contact shadow underneath transparent 3D box
-                    val shadowW = size.width * 0.76f
-                    val shadowH = (size.height * 0.12f).coerceAtLeast(8f)
-                    val shadowLeft = (size.width - shadowW) * 0.5f
-                    val shadowTop = size.height - shadowH * 0.85f
-                    drawOval(
-                        brush = Brush.radialGradient(
-                            0f to Color.Black.copy(alpha = if (tileTheme.isLight) (if (isPopped) 0.30f else 0.20f) else (if (isPopped) 0.58f else 0.44f)),
-                            0.72f to Color.Black.copy(alpha = if (tileTheme.isLight) 0.08f else 0.18f),
-                            1f to Color.Transparent,
-                            center = androidx.compose.ui.geometry.Offset(size.width * 0.5f, shadowTop + shadowH * 0.5f),
-                            radius = shadowW * 0.55f
-                        ),
-                        topLeft = androidx.compose.ui.geometry.Offset(shadowLeft, shadowTop),
-                        size = androidx.compose.ui.geometry.Size(shadowW, shadowH)
-                    )
+                }
+                .drawWithContent {
+                    if (gridReflectionLayer != null) {
+                        val layerSize = IntSize(
+                            width = size.width.roundToInt().coerceAtLeast(1),
+                            height = size.height.roundToInt().coerceAtLeast(1)
+                        )
+                        gridReflectionLayer.record(layerSize) {
+                            this@drawWithContent.drawContent()
+                        }
+                        drawLayer(gridReflectionLayer)
+                    } else {
+                        drawContent()
+                    }
                 }
         } else if (exactMetrics != null) {
             val borderColor = when {
@@ -1931,27 +2099,37 @@ private fun GameCoverTileCard(
             Modifier
                 .fillMaxWidth()
                 .height(exactMetrics.artHeightDp.dp)
-                .then(
-                    if (isPopped) {
-                        Modifier.drawBehind {
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    0f to tileAccent.copy(alpha = 0.42f),
-                                    1f to Color.Transparent
-                                ),
-                                radius = maxOf(size.width, size.height) * 0.78f
+                .drawBehind {
+                    lightingRenderer.drawGridStageHaloAndShadow(
+                        scope = this,
+                        focusProgress = focusProgress,
+                        restBoost = restSpotlightAnim.value,
+                        cornerRadiusPx = cornerPx,
+                        isFrameless3dBox = false
+                    )
+                }
+                .clip(shape)
+                .drawWithContent {
+                    if (gridReflectionLayer != null) {
+                        val layerSize = IntSize(
+                            width = size.width.roundToInt().coerceAtLeast(1),
+                            height = size.height.roundToInt().coerceAtLeast(1)
+                        )
+                        gridReflectionLayer.record(layerSize) {
+                            this@drawWithContent.drawContent()
+                            lightingRenderer.drawGridCardFaceSheenAndRim(
+                                scope = this,
+                                focusProgress = focusProgress,
+                                restBoost = restSpotlightAnim.value,
+                                cornerRadiusPx = cornerPx
                             )
                         }
-                    } else Modifier
-                )
-                .shadow(
-                    elevation = if (isPopped) 14.dp else 2.dp,
-                    shape = shape,
-                    ambientColor = tileAccent.copy(alpha = 0.55f),
-                    spotColor = tileAccent.copy(alpha = 0.55f)
-                )
-                .clip(shape)
-                .background(tileFinishBrush(config.cardFinish, tileAccent, style.secondaryAccent, LocalConsoleTheme.current))
+                        drawLayer(gridReflectionLayer)
+                    } else {
+                        drawContent()
+                    }
+                }
+                .background(tileFinishBrush(config.cardFinish, tileAccent, style.secondaryAccent, tileTheme))
                 .then(if (isPopped) Modifier.background(tileAccent.copy(alpha = 0.10f)) else Modifier)
                 .border(if (isPopped || isBatchSelected) 2.dp else 1.dp, borderColor, shape)
         } else {
@@ -1978,7 +2156,7 @@ private fun GameCoverTileCard(
                     spotColor = tileAccent.copy(alpha = 0.56f)
                 )
                 .clip(shape)
-                .background(tileFinishBrush(config.cardFinish, tileAccent, style.secondaryAccent, LocalConsoleTheme.current))
+                .background(tileFinishBrush(config.cardFinish, tileAccent, style.secondaryAccent, tileTheme))
                 .focusBorderOverlay(
                     isFocused = isPopped,
                     borderStyle = config.focusBorderStyle,
@@ -2046,12 +2224,12 @@ private fun GameCoverTileCard(
                 )
             }
 
-            // Unfocused dimming scrim
-            if (!isFocused && config.unfocusedDimPercent > 0) {
+            // Unfocused dimming scrim on framed cards only (frameless 3D PNGs dim via RGB ColorMatrix)
+            if (!isFrameless3dBox && dimAlpha > 0.005f) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color.Black.copy(alpha = (config.unfocusedDimPercent / 100f * 0.72f).coerceIn(0f, 0.72f)))
+                        .background(Color.Black.copy(alpha = dimAlpha))
                 )
             }
 
@@ -2129,6 +2307,42 @@ private fun GameCoverTileCard(
         }
 
         if (exactMetrics != null) {
+            val artHeightPx = with(density) { exactMetrics.artHeightDp.dp.toPx() }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(10.dp)
+                    .padding(top = 2.dp)
+            ) {
+                if (gridReflectionLayer != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                clip = true
+                                compositingStrategy = CompositingStrategy.Offscreen
+                                alpha = (focusProgress * (0.55f + 0.45f * restSpotlightAnim.value)).coerceIn(0f, 1f)
+                            }
+                            .drawWithCache {
+                                val mask = Brush.verticalGradient(
+                                    0.00f to Color.Black.copy(alpha = 0.34f),
+                                    0.35f to Color.Black.copy(alpha = 0.12f),
+                                    0.72f to Color.Black.copy(alpha = 0.02f),
+                                    1.00f to Color.Transparent
+                                )
+                                onDrawBehind {
+                                    withTransform({
+                                        translate(top = artHeightPx)
+                                        scale(scaleX = 1f, scaleY = -1f, pivot = Offset.Zero)
+                                    }) {
+                                        drawLayer(gridReflectionLayer)
+                                    }
+                                    drawRect(brush = mask, blendMode = BlendMode.DstIn)
+                                }
+                            }
+                    )
+                }
+            }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()

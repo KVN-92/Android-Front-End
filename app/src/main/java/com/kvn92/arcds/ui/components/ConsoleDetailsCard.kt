@@ -23,11 +23,14 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -35,6 +38,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CollectionsBookmark
@@ -42,6 +47,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -52,6 +58,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -80,6 +87,7 @@ import coil.transform.Transformation
 import com.kvn92.arcds.data.model.BuiltInLibraryFolderKind
 import com.kvn92.arcds.data.model.ConsoleLogoVariant
 import com.kvn92.arcds.data.model.FocusedItemPreview
+import com.kvn92.arcds.data.model.GameItem
 import com.kvn92.arcds.data.model.LibraryDeckItem
 import com.kvn92.arcds.data.remote.impl.BuiltInConsoleCatalog
 import com.kvn92.arcds.ui.theme.CollectorDisplayFontFamily
@@ -98,7 +106,82 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * Immutable showcase model shared between Single Screen Mode (Right 45% Vertically Centered Pane)
+ * Curated iconic game showcase entry displayed below a real console's bio,
+ * automatically enriched with scraped box art and quick-launch link when owned.
+ */
+@Immutable
+data class ConsoleBestGameShowcase(
+    val title: String,
+    val releaseYear: Int,
+    val genre: String,
+    val boxArtUrl: String? = null,
+    val ownedGame: GameItem? = null
+)
+
+/**
+ * Pure-Kotlin resolver matching curated iconic games for a real console against owned library ROMs.
+ */
+object ConsoleBestGamesResolver {
+    private val PAREN_BRACKET_REGEX = Regex("\\s*[(\\[][^)\\]]*[)\\]]")
+    private val NON_ALNUM_REGEX = Regex("[^a-z0-9\\s]")
+    private val MULTI_SPACE_REGEX = Regex("\\s+")
+    private val STOP_WORDS = setOf("the", "of", "and", "in", "to", "a", "an", "for", "on")
+
+    fun normalizeTitle(raw: String): String = raw
+        .lowercase()
+        .replace(PAREN_BRACKET_REGEX, " ")
+        .replace(NON_ALNUM_REGEX, " ")
+        .replace(MULTI_SPACE_REGEX, " ")
+        .trim()
+        .removePrefix("the ")
+        .trim()
+
+    fun resolveForConsole(
+        consoleId: String?,
+        ownedGamesInConsole: List<GameItem> = emptyList(),
+        prefer3dBoxArt: Boolean = true
+    ): List<ConsoleBestGameShowcase> {
+        if (consoleId.isNullOrBlank()) return emptyList()
+        val curated = BuiltInConsoleCatalog.bestGamesFor(consoleId)
+        if (curated.isEmpty()) return emptyList()
+        val normalizedOwned = if (ownedGamesInConsole.isEmpty()) {
+            emptyList()
+        } else {
+            ownedGamesInConsole.map { game ->
+                val norm = normalizeTitle(game.displayTitle)
+                Triple(game, norm, significantTokens(norm))
+            }
+        }
+        return curated.map { entry ->
+            val targetNorm = normalizeTitle(entry.title)
+            val targetTokens = significantTokens(targetNorm)
+            val match = normalizedOwned.firstOrNull { (_, ownedNorm, ownedTokens) ->
+                when {
+                    ownedNorm.isEmpty() || targetNorm.isEmpty() -> false
+                    ownedNorm == targetNorm -> true
+                    ownedNorm.contains(targetNorm) || (targetNorm.length >= 6 && targetNorm.contains(ownedNorm)) -> true
+                    targetTokens.size >= 2 && ownedTokens.containsAll(targetTokens) -> true
+                    else -> false
+                }
+            }?.first
+            ConsoleBestGameShowcase(
+                title = entry.title,
+                releaseYear = entry.releaseYear,
+                genre = entry.genre,
+                boxArtUrl = match?.preferredBoxArt(prefer3dBoxArt)?.takeIf { it.isNotBlank() },
+                ownedGame = match
+            )
+        }
+    }
+
+    private fun significantTokens(normalized: String): Set<String> =
+        normalized.split(' ')
+            .filter { it.length >= 2 && it !in STOP_WORDS }
+            .toSet()
+}
+
+/**
+ * Immutable showcase model shared between Single Screen Mode (Right 50% Vertically Centered Pane)
  * and Dual Screen Mode (Screen 2 Full-Screen Console Showcase) for both Library and RomM decks.
  */
 data class ConsoleDetailsCardData(
@@ -116,7 +199,8 @@ data class ConsoleDetailsCardData(
     val defaultEmulatorLabel: String? = null,
     val totalPlayTimeMinutes: Int = 0,
     val serverHostLabel: String? = null,
-    val installedCount: Int? = null
+    val installedCount: Int? = null,
+    val bestGames: List<ConsoleBestGameShowcase> = emptyList()
 ) {
     val gameCountLabel: String
         get() = when {
@@ -138,7 +222,7 @@ data class ConsoleDetailsCardData(
 
     /**
      * Secondary contextual console stats line displayed on Screen 2's full-screen showcase
-     * (Library: default emulator + total playtime; RomM Server: host + on-device count + emulator).
+     * (Library: total playtime; RomM Server: host + on-device count). Emulator name removed.
      */
     val statsLineText: String?
         get() {
@@ -148,9 +232,7 @@ data class ConsoleDetailsCardData(
                     installedCount?.takeIf { it > 0 }?.let { count ->
                         add(if (count == 1) "1 On Device" else "$count On Device")
                     }
-                    defaultEmulatorLabel?.takeIf { it.isNotBlank() }?.let { add("Emulator: $it") }
                 } else {
-                    defaultEmulatorLabel?.takeIf { it.isNotBlank() }?.let { add("Emulator: $it") }
                     if (totalPlayTimeMinutes > 0) {
                         val h = totalPlayTimeMinutes / 60
                         val m = totalPlayTimeMinutes % 60
@@ -190,7 +272,8 @@ data class ConsoleDetailsCardData(
                     consoleId = console.id,
                     folderArtKey = null,
                     logoUrl = console.logoUrl,
-                    accent = style.primaryAccent
+                    accent = style.primaryAccent,
+                    bestGames = ConsoleBestGamesResolver.resolveForConsole(console.id)
                 )
             }
             is LibraryDeckItem.BuiltInFolder -> {
@@ -709,6 +792,7 @@ fun ConsoleDetailsCard(
     transitionDirection: Int = 1,
     debounceRapidChanges: Boolean = true,
     onSettledDataChange: ((ConsoleDetailsCardData) -> Unit)? = null,
+    onBestGameClick: ((GameItem) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -1079,6 +1163,170 @@ fun ConsoleDetailsCard(
                                 .testTag("console_details_synopsis")
                         )
                     }
+
+                    if (active.consoleId != null && active.bestGames.isNotEmpty()) {
+                        ConsoleBestGamesRow(
+                            bestGames = active.bestGames.take(3),
+                            accent = readableAccent,
+                            isFullScreenShowcase = isFullScreenShowcase,
+                            isCompactHeight = isCompactHeight,
+                            onBestGameClick = onBestGameClick
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConsoleBestGamesRow(
+    bestGames: List<ConsoleBestGameShowcase>,
+    accent: Color,
+    isFullScreenShowcase: Boolean,
+    isCompactHeight: Boolean,
+    onBestGameClick: ((GameItem) -> Unit)?
+) {
+    val theme = com.kvn92.arcds.ui.theme.LocalConsoleTheme.current
+    val context = LocalContext.current
+    val cardShape = RoundedCornerShape(if (isFullScreenShowcase) 10.dp else 8.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = if (isFullScreenShowcase) 6.dp else 4.dp)
+            .testTag("console_details_best_games"),
+        verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 5.dp else 7.dp)
+    ) {
+        Text(
+            text = "ESSENTIAL GAMES",
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = CollectorHudMonoFontFamily,
+                fontSize = if (isFullScreenShowcase) 11.5.sp else 10.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.2.sp
+            ),
+            color = accent.copy(alpha = 0.92f),
+            maxLines = 1
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(if (isFullScreenShowcase) 10.dp else 6.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            bestGames.forEachIndexed { idx, entry ->
+                val owned = entry.ownedGame
+                val clickableMod = if (owned != null && onBestGameClick != null) {
+                    Modifier.clickable { onBestGameClick(owned) }
+                } else {
+                    Modifier
+                }
+                val hasBoxArt = !entry.boxArtUrl.isNullOrBlank()
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(cardShape)
+                        .background(
+                            if (theme.isLight) Color(0xFFE7EDF5).copy(alpha = 0.72f)
+                            else Color(0xFF0E131D).copy(alpha = 0.78f)
+                        )
+                        .border(
+                            width = 1.dp,
+                            color = if (owned != null) accent.copy(alpha = 0.56f) else theme.hairlineBorder,
+                            shape = cardShape
+                        )
+                        .then(clickableMod)
+                        .padding(if (isFullScreenShowcase && !isCompactHeight) 9.dp else 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (hasBoxArt) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(if (isFullScreenShowcase) 1.0f else 0.92f)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(Color.Black.copy(alpha = 0.25f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            AsyncImage(
+                                model = ImageRequest.Builder(context)
+                                    .data(entry.boxArtUrl)
+                                    .size(200, 200)
+                                    .crossfade(true)
+                                    .build(),
+                                contentDescription = entry.title,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.fillMaxSize().padding(2.dp)
+                            )
+                            if (owned != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(4.dp)
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(accent)
+                                )
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "#${idx + 1}",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = CollectorHudMonoFontFamily,
+                                    fontSize = if (isFullScreenShowcase) 10.5.sp else 9.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                ),
+                                color = accent,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(accent.copy(alpha = 0.16f))
+                                    .padding(horizontal = 5.dp, vertical = 1.dp)
+                            )
+                            if (owned != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(accent)
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = entry.title,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = CollectorDisplayFontFamily,
+                            fontSize = when {
+                                isFullScreenShowcase && !isCompactHeight -> 12.sp
+                                isFullScreenShowcase -> 10.5.sp
+                                else -> 9.5.sp
+                            },
+                            lineHeight = when {
+                                isFullScreenShowcase && !isCompactHeight -> 14.5.sp
+                                isFullScreenShowcase -> 13.sp
+                                else -> 11.5.sp
+                            },
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = theme.textStrong,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = if (hasBoxArt) entry.releaseYear.toString() else "${entry.releaseYear} • ${entry.genre}",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = CollectorHudMonoFontFamily,
+                            fontSize = if (isFullScreenShowcase) 9.5.sp else 8.5.sp
+                        ),
+                        color = theme.textMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }

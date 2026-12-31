@@ -44,7 +44,7 @@ object BackgroundFramePacing {
     ): Int {
         if (motionMode == com.kvn92.arcds.data.model.BackgroundMotionMode.STATIC ||
             configuredFps <= 0 ||
-            isIdleAtRest ||
+            (isIdleAtRest && style != AnimatedBackgroundStyle.DUAL_SPOTLIGHTS) ||
             style == AnimatedBackgroundStyle.OFF
         ) {
             return 0

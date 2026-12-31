@@ -328,6 +328,7 @@ private fun LibraryLandingContent(
                 showFloatingPrompts = showFloatingPrompts,
                 recentGamesByConsoleId = uiState.recentGamesByConsoleId,
                 continuePlayingGames = uiState.continuePlayingGames,
+                bestGamesByConsoleId = uiState.bestGamesByConsoleId,
                 onDeckItemFocus = onDeckItemFocus,
                 onDeckItemClick = onDeckItemClick,
                 onDeckItemLongPress = onDeckItemLongPress,

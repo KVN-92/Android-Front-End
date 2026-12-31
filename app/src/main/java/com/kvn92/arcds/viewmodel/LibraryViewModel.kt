@@ -165,6 +165,7 @@ data class LibraryUiState(
     val runningEmulatorSwitchPrompt: RunningEmulatorSwitchPromptState? = null,
     val runningGameIds: Set<String> = emptySet(),
     val previewCoverUrlsByDeckId: Map<String, List<String>> = emptyMap(),
+    val bestGamesByConsoleId: Map<String, List<com.kvn92.arcds.ui.components.ConsoleBestGameShowcase>> = emptyMap(),
     val runningEmulatorForMenuName: String? = null,
     val showQuickSortFilterDialog: Boolean = false,
     val quickSortFilterFocusIndex: Int = 0,
@@ -415,6 +416,14 @@ class LibraryViewModel(
                     config = activeConsoleCfg
                 )
                 val previewCoverUrls = LibraryPreviewCoverHelper.buildPreviewCoverUrls(deckItems, games)
+                val gamesByConsole = games.groupBy { it.consoleId }
+                val bestGamesByConsoleId = consoles.associate { console ->
+                    console.id to com.kvn92.arcds.ui.components.ConsoleBestGamesResolver.resolveForConsole(
+                        consoleId = console.id,
+                        ownedGamesInConsole = gamesByConsole[console.id].orEmpty(),
+                        prefer3dBoxArt = prefs.prefer3dBoxArt
+                    )
+                }
                 val skippedNonRaIds = prefs.skippedNonRaWarningGameIds()
                 val obtainiumByPackage = ObtainiumPackParser
                     .parsePackJson(prefs.obtainiumPackSnapshotJson)
@@ -434,6 +443,7 @@ class LibraryViewModel(
                     smartCounts = smartCounts,
                     deckItems = deckItems,
                     previewCoverUrls = previewCoverUrls,
+                    bestGamesByConsoleId = bestGamesByConsoleId,
                     obtainiumByPackage = obtainiumByPackage,
                     skippedNonRaIds = skippedNonRaIds,
                     effectiveRomFolderUri = effectiveRomFolderUri,
@@ -571,6 +581,7 @@ class LibraryViewModel(
                         availableRetroArchCoresForMenu = menuCores,
                         alphabetBar = updatedAlphabetBar,
                         previewCoverUrlsByDeckId = snap.previewCoverUrls,
+                        bestGamesByConsoleId = snap.bestGamesByConsoleId,
                         consoleScreenConfig = snap.consoleScreenConfig,
                         gamesScreenConfig = snap.gamesScreenConfig,
                         consoleSortOrder = snap.prefs.consoleSortOrder,
@@ -4108,6 +4119,7 @@ private data class LibraryCatalogSnapshot(
     val smartCounts: Map<SmartCollectionType, Int>,
     val deckItems: List<LibraryDeckItem>,
     val previewCoverUrls: Map<String, List<String>>,
+    val bestGamesByConsoleId: Map<String, List<com.kvn92.arcds.ui.components.ConsoleBestGameShowcase>>,
     val obtainiumByPackage: Map<String, ObtainiumPackEntry>,
     val skippedNonRaIds: Set<String>,
     val effectiveRomFolderUri: String?,

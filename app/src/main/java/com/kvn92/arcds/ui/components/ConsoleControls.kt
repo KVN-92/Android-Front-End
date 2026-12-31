@@ -65,9 +65,11 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -472,8 +474,8 @@ fun ConsolePulsingLoader(
 
 /**
  * Borderless standalone theme-accented controller glyphs anchored in the far bottom-left
- * and far bottom-right corners over a tall, seamlessly feathered ease-in bottom scrim (no harsh
- * top edge). Honors LocalSwapFaceButtons via ControllerGlyph.
+ * and far bottom-right corners over localized corner-only feathered gradients (100% clear middle).
+ * Honors LocalSwapFaceButtons via ControllerGlyph.
  */
 @Composable
 fun ConsoleFloatingPromptBar(
@@ -483,43 +485,16 @@ fun ConsoleFloatingPromptBar(
     modifier: Modifier = Modifier,
     onPromptClick: ((String) -> Unit)? = null
 ) {
-    val hasPrompts = leftPrompts.isNotEmpty() || rightPrompts.isNotEmpty()
     Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .then(
-                if (hasPrompts) {
-                    Modifier.drawWithCache {
-                        val h = size.height.coerceAtLeast(1f)
-                        val featheredScrim = Brush.verticalGradient(
-                            0.00f to Color.Transparent,
-                            0.16f to Color.Black.copy(alpha = 0.015f),
-                            0.32f to Color.Black.copy(alpha = 0.055f),
-                            0.48f to Color.Black.copy(alpha = 0.14f),
-                            0.64f to Color.Black.copy(alpha = 0.28f),
-                            0.78f to Color.Black.copy(alpha = 0.46f),
-                            0.90f to Color.Black.copy(alpha = 0.65f),
-                            1.00f to Color.Black.copy(alpha = 0.80f),
-                            startY = 0f,
-                            endY = h
-                        )
-                        onDrawBehind {
-                            if (size.width <= 1f || size.height <= 1f) return@onDrawBehind
-                            drawRect(brush = featheredScrim)
-                        }
-                    }
-                } else {
-                    Modifier
-                }
-            )
+        modifier = modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
                 .padding(
-                    top = 56.dp,
-                    bottom = 10.dp
+                    top = 20.dp,
+                    bottom = 8.dp
                 ),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.Bottom
@@ -553,12 +528,42 @@ private fun StandalonePromptGroup(
     alignLeft: Boolean,
     onPromptClick: ((String) -> Unit)? = null
 ) {
+    val theme = LocalConsoleTheme.current
+    val scrimColor = if (theme.isLight) theme.background else Color.Black
+    val baseAlpha = if (theme.isLight) 0.68f else 0.76f
     Row(
-        modifier = Modifier.padding(
-            start = if (alignLeft) 16.dp else 12.dp,
-            end = if (alignLeft) 12.dp else 16.dp
-        ),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier
+            .drawWithCache {
+                val cornerBrush = Brush.radialGradient(
+                    0.00f to scrimColor.copy(alpha = baseAlpha),
+                    0.42f to scrimColor.copy(alpha = baseAlpha * 0.58f),
+                    0.72f to scrimColor.copy(alpha = baseAlpha * 0.18f),
+                    1.00f to Color.Transparent,
+                    center = Offset.Zero,
+                    radius = 1f
+                )
+                onDrawBehind {
+                    if (size.width <= 1f || size.height <= 1f) return@onDrawBehind
+                    val anchorX = if (alignLeft) 0f else size.width
+                    val rx = (size.width * 1.24f).coerceAtLeast(1f)
+                    val ry = (size.height * 2.15f).coerceAtLeast(1f)
+                    withTransform({
+                        translate(left = anchorX, top = size.height)
+                        scale(scaleX = rx, scaleY = ry, pivot = Offset.Zero)
+                    }) {
+                        drawCircle(
+                            brush = cornerBrush,
+                            radius = 1f,
+                            center = Offset.Zero
+                        )
+                    }
+                }
+            }
+            .padding(
+                start = if (alignLeft) 14.dp else 10.dp,
+                end = if (alignLeft) 10.dp else 14.dp
+            ),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         prompts.forEach { (button, label) ->
@@ -574,7 +579,8 @@ private fun StandalonePromptGroup(
                     actionLabel = label,
                     tint = accentColor,
                     uniformThemeAccent = false,
-                    dropShadow = true
+                    dropShadow = true,
+                    scale = 0.82f
                 )
             }
         }

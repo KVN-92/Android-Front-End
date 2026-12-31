@@ -1114,7 +1114,16 @@ fun PrimaryLauncherSurface(
                     }
                 }
 
-                if (isInGameGridFolder && topHudAlpha > 0.005f) {
+                val isGamesCarouselActive = (
+                    activeHub == LauncherHub.LIBRARY &&
+                        libraryUiState.isInDetailView &&
+                        libraryUiState.gamesScreenConfig.viewEngine == com.kvn92.arcds.data.model.LibraryViewEngine.CAROUSEL_3D
+                    ) || (
+                    activeHub == LauncherHub.ROMM &&
+                        rommUiState.isInDetailView &&
+                        rommUiState.gamesScreenConfig.viewEngine == com.kvn92.arcds.data.model.LibraryViewEngine.CAROUSEL_3D
+                    )
+                if (isInGameGridFolder && !isGamesCarouselActive && topHudAlpha > 0.005f) {
                     val focusedGame = when (activeHub) {
                         LauncherHub.LIBRARY -> libraryUiState.gamesInConsole.getOrNull(libraryUiState.focusedIndex)
                         LauncherHub.ROMM -> rommUiState.cloudGames.getOrNull(rommUiState.focusedIndex)

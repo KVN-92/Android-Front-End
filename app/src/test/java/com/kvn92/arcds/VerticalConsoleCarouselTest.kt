@@ -350,7 +350,7 @@ class VerticalConsoleCarouselTest {
         )
         assertEquals("Super Nintendo", localData.title)
         assertEquals("Nintendo • 1990 • 42 Games", localData.metadataLineText)
-        assertEquals("Emulator: RetroArch (Snes9x)  •  2h 15m Played", localData.statsLineText)
+        assertEquals("2h 15m Played", localData.statsLineText)
         assertEquals(BuiltInConsoleCatalog.catalogSynopsisFor("snes"), localData.synopsis)
 
         val verboseCachedNds = ConsoleInfo(

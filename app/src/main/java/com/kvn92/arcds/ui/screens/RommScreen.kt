@@ -381,6 +381,7 @@ private fun RommLandingContent(
                 reduceMotion = reduceMotion,
                 isCloudRomm = true,
                 showFloatingPrompts = showFloatingPrompts,
+                bestGamesByConsoleId = uiState.bestGamesByConsoleId,
                 onDeckItemFocus = onDeckItemFocus,
                 onDeckItemClick = onDeckItemClick,
                 onVisualCenterIndexChange = onVisualDeckIndexChange,

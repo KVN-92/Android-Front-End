@@ -495,7 +495,7 @@ data class DualSpotlightPositions(
  * the 3D carousel's live directional shadow lean so both stay synchronized at 60/120 FPS.
  */
 object DualSpotlightTrajectory {
-    const val CYCLE_DURATION_MS = 28_000L
+    const val CYCLE_DURATION_MS = 10_000L
     const val STATIC_PHASE = 0.24f
 
     fun phaseForUptimeMs(uptimeMs: Long): Float =
@@ -504,10 +504,10 @@ object DualSpotlightTrajectory {
     fun sample(phase: Float): DualSpotlightPositions {
         val p = ((phase % 1f) + 1f) % 1f
         val twoPi = (2.0 * PI).toFloat()
-        val x1 = (0.24f + 0.13f * cos(twoPi * p) + 0.03f * sin(twoPi * 2f * p)).coerceIn(0.06f, 0.42f)
-        val y1 = (0.40f + 0.20f * sin(twoPi * p + 0.6f)).coerceIn(0.16f, 0.66f)
-        val x2 = (0.76f + 0.13f * cos(twoPi * p + PI.toFloat()) - 0.03f * sin(twoPi * 2f * p)).coerceIn(0.58f, 0.94f)
-        val y2 = (0.58f + 0.20f * cos(twoPi * p + 0.4f)).coerceIn(0.32f, 0.84f)
+        val x1 = (0.21f + 0.13f * cos(twoPi * p) + 0.025f * sin(twoPi * 2f * p)).coerceIn(0.05f, 0.37f)
+        val y1 = (0.42f + 0.25f * sin(twoPi * p + 0.6f)).coerceIn(0.12f, 0.74f)
+        val x2 = (0.79f + 0.13f * cos(twoPi * p + PI.toFloat()) - 0.025f * sin(twoPi * 2f * p)).coerceIn(0.63f, 0.95f)
+        val y2 = (0.58f + 0.25f * cos(twoPi * p + 0.4f)).coerceIn(0.26f, 0.88f)
         return DualSpotlightPositions(x1 = x1, y1 = y1, x2 = x2, y2 = y2)
     }
 }

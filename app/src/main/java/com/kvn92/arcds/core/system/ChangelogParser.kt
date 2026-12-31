@@ -330,7 +330,7 @@ object ChangelogParser {
             removedCount = removedCount,
             highlights = highlights,
             allEntries = allEntries,
-            historySections = candidates.take(10),
+            historySections = candidates.drop(startIdx).take(10),
             screenshots = digestScreenshots
         )
     }

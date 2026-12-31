@@ -43,29 +43,29 @@ class ReelCarouselAndLibraryViewsTest {
     }
 
     @Test
-    fun coverFlowShowsNineteenVisibleSlotsWithNinePerSideAndWrapsCircularly() {
-        assertEquals(9, ReelCarouselMath.FLANKS_PER_SIDE)
-        assertEquals(11, ReelCarouselMath.MAX_RENDER_OFFSET)
+    fun coverFlowShowsNineVisibleSlotsWithFourPerSideAndWrapsCircularly() {
+        assertEquals(4, ReelCarouselMath.FLANKS_PER_SIDE)
+        assertEquals(6, ReelCarouselMath.MAX_RENDER_OFFSET)
         assertEquals(65f, ReelCarouselMath.MAX_TILT_DEG, 0.0001f)
         assertEquals(0.80f, ReelCarouselMath.GAME_CARD_ASPECT, 0.0001f)
         assertEquals(0.68f, ReelCarouselMath.COVER_FLOW_SPRING_DAMPING, 0.0001f)
 
         val slots = ReelCarouselMath.visibleSlots(visualPosition = 0f, count = 30, infiniteLoop = true)
-        assertEquals(23, slots.size)
-        val visibleAtRest = slots.filter { abs(it.offset) <= 9.01f }
-        assertEquals(19, visibleAtRest.size)
+        assertEquals(13, slots.size)
+        val visibleAtRest = slots.filter { abs(it.offset) <= 4.01f }
+        assertEquals(9, visibleAtRest.size)
         val indices = slots.map { it.index }
         assertEquals(indices.size, indices.toSet().size)
         assertTrue(0 in indices)
-        assertTrue(21 in indices && 29 in indices)
-        assertTrue(1 in indices && 9 in indices)
-        assertTrue(19 in indices && 11 in indices)
+        assertTrue(26 in indices && 29 in indices)
+        assertTrue(1 in indices && 4 in indices)
+        assertTrue(24 in indices && 6 in indices)
 
         val midScroll = ReelCarouselMath.visibleSlots(visualPosition = 3.5f, count = 30, infiniteLoop = true)
-        assertTrue(midScroll.size >= 22)
+        assertTrue(midScroll.size >= 12)
         assertEquals(midScroll.size, midScroll.map { it.index }.toSet().size)
 
-        for (count in 1..20) {
+        for (count in 1..12) {
             val small = ReelCarouselMath.visibleSlots(visualPosition = 0f, count = count, infiniteLoop = count > 2)
             assertEquals("count=$count", count, small.size)
             assertEquals("count=$count unique", count, small.map { it.index }.toSet().size)
@@ -76,34 +76,37 @@ class ReelCarouselAndLibraryViewsTest {
     fun coverFlowPerspectiveScaleTiltShadeDesaturationAndEdgeToEdgeHold() {
         assertEquals(1f, ReelCarouselMath.scaleFor(0f), 0.0001f)
         var prevScale = ReelCarouselMath.scaleFor(0f)
-        for (step in 1..9) {
+        for (step in 1..4) {
             val s = ReelCarouselMath.scaleFor(step.toFloat())
             assertTrue("scale at $step should be < $prevScale, got $s", s < prevScale)
-            assertTrue("scale at $step should be >= 0.50, got $s", s >= 0.50f)
+            assertTrue("scale at $step should be >= 0.55, got $s", s >= 0.55f)
             prevScale = s
         }
-        assertTrue("scale at wing 9 should be ~0.52, got ${ReelCarouselMath.scaleFor(9f)}", ReelCarouselMath.scaleFor(9f) in 0.50f..0.54f)
+        assertTrue("scale at wing 4 should be ~0.60, got ${ReelCarouselMath.scaleFor(4f)}", ReelCarouselMath.scaleFor(4f) in 0.57f..0.63f)
 
         // Uniform steeper +-65 deg wing tilt
         assertEquals(65f, ReelCarouselMath.tiltAngleDegrees(-1f, isHorizontal = true), 0.0001f)
         assertEquals(-65f, ReelCarouselMath.tiltAngleDegrees(+1f, isHorizontal = true), 0.0001f)
-        assertEquals(-65f, ReelCarouselMath.tiltAngleDegrees(+8f, isHorizontal = true), 0.0001f)
+        assertEquals(-65f, ReelCarouselMath.tiltAngleDegrees(+4f, isHorizontal = true), 0.0001f)
         assertEquals(-65f, ReelCarouselMath.tiltAngleDegrees(-1f, isHorizontal = false), 0.0001f)
         assertEquals(65f, ReelCarouselMath.tiltAngleDegrees(+3f, isHorizontal = false), 0.0001f)
         assertEquals(0f, ReelCarouselMath.tiltAngleDegrees(3f, isHorizontal = true, reduceMotion = true), 0.0001f)
 
-        // Gentler progressive darkening & desaturation falloffs
+        // Stage darkening & scroll dimming falloffs
         assertEquals(0f, ReelCarouselMath.shadeAlphaFor(0f), 0.0001f)
-        assertEquals(0.36f, ReelCarouselMath.shadeAlphaFor(1f), 0.0001f)
-        assertEquals(0.80f, ReelCarouselMath.shadeAlphaFor(9f), 0.001f)
+        assertEquals(0.52f, ReelCarouselMath.shadeAlphaFor(1f), 0.0001f)
+        assertEquals(0.82f, ReelCarouselMath.shadeAlphaFor(4f), 0.001f)
+        assertEquals(0.32f, ReelCarouselMath.stageShadeAlphaFor(0f, 0f), 0.001f)
+        assertEquals(0f, ReelCarouselMath.stageShadeAlphaFor(0f, 1f), 0.0001f)
+        assertTrue(ReelCarouselMath.stageShadeAlphaFor(2f, 0f) > ReelCarouselMath.stageShadeAlphaFor(2f, 1f))
         assertEquals(0f, ReelCarouselMath.desaturationFor(0f), 0.0001f)
         assertEquals(0.35f, ReelCarouselMath.desaturationFor(1f), 0.0001f)
-        assertEquals(0.35f, ReelCarouselMath.desaturationFor(9f), 0.0001f)
+        assertEquals(0.35f, ReelCarouselMath.desaturationFor(4f), 0.0001f)
 
-        // Edge opacity stays solid through buffer 10 and feathers to 0 strictly off-screen by VISIBLE_CUTOFF
+        // Edge opacity stays solid through buffer 5 and feathers to 0 strictly off-screen by VISIBLE_CUTOFF
         assertEquals(1f, ReelCarouselMath.alphaFor(0f), 0.0001f)
-        assertEquals(1f, ReelCarouselMath.alphaFor(9f), 0.0001f)
-        assertEquals(1f, ReelCarouselMath.alphaFor(10f), 0.0001f)
+        assertEquals(1f, ReelCarouselMath.alphaFor(4f), 0.0001f)
+        assertEquals(1f, ReelCarouselMath.alphaFor(5f), 0.0001f)
         assertEquals(0f, ReelCarouselMath.alphaFor(ReelCarouselMath.VISIBLE_CUTOFF), 0.0001f)
 
         val viewports = listOf(
@@ -116,24 +119,26 @@ class ReelCarouselAndLibraryViewsTest {
         for ((w, h) in viewports) {
             for (isHoriz in listOf(true, false)) {
                 for (aspect in listOf(ReelCarouselMath.CONSOLE_CARD_ASPECT, ReelCarouselMath.GAME_CARD_ASPECT)) {
-                    val (heroW, heroH) = ReelCarouselMath.solveHeroCardSizePx(w, h, aspect, isHoriz)
-                    val heroPrimary = if (isHoriz) heroW else heroH
-                    val viewportPrimary = if (isHoriz) w else h
-                    val wing8 = abs(ReelCarouselMath.translationPxFor(8f, heroPrimary, viewportPrimary))
-                    val wing9 = abs(ReelCarouselMath.translationPxFor(9f, heroPrimary, viewportPrimary))
-                    val buffer11 = abs(ReelCarouselMath.translationPxFor(11f, heroPrimary, viewportPrimary))
-                    assertTrue(
-                        "wing8=$wing8 must fit inside half viewport ${viewportPrimary * 0.5f} for ${w}x$h horiz=$isHoriz aspect=$aspect",
-                        wing8 < viewportPrimary * 0.5f
-                    )
-                    assertTrue(
-                        "wing9=$wing9 must reach viewport edge (>= ${viewportPrimary * 0.49f}) for ${w}x$h horiz=$isHoriz aspect=$aspect",
-                        wing9 >= viewportPrimary * 0.49f
-                    )
-                    assertTrue(
-                        "buffer11=$buffer11 must stay off-screen (> ${viewportPrimary * 0.5f}) for ${w}x$h horiz=$isHoriz aspect=$aspect",
-                        buffer11 > viewportPrimary * 0.5f
-                    )
+                    for (reserveLogo in listOf(false, true)) {
+                        val (heroW, heroH) = ReelCarouselMath.solveHeroCardSizePx(w, h, aspect, isHoriz, reserveTopLogo = reserveLogo)
+                        val heroPrimary = if (isHoriz) heroW else heroH
+                        val viewportPrimary = if (isHoriz) w else h
+                        val wing3 = abs(ReelCarouselMath.translationPxFor(3f, heroPrimary, viewportPrimary))
+                        val wing4 = abs(ReelCarouselMath.translationPxFor(4f, heroPrimary, viewportPrimary))
+                        val buffer6 = abs(ReelCarouselMath.translationPxFor(6f, heroPrimary, viewportPrimary))
+                        assertTrue(
+                            "wing3=$wing3 must fit inside half viewport ${viewportPrimary * 0.5f} for ${w}x$h horiz=$isHoriz aspect=$aspect logo=$reserveLogo",
+                            wing3 < viewportPrimary * 0.5f
+                        )
+                        assertTrue(
+                            "wing4=$wing4 must reach viewport edge (>= ${viewportPrimary * 0.49f}) for ${w}x$h horiz=$isHoriz aspect=$aspect logo=$reserveLogo",
+                            wing4 >= viewportPrimary * 0.49f
+                        )
+                        assertTrue(
+                            "buffer6=$buffer6 must stay off-screen (> ${viewportPrimary * 0.5f}) for ${w}x$h horiz=$isHoriz aspect=$aspect logo=$reserveLogo",
+                            buffer6 > viewportPrimary * 0.5f
+                        )
+                    }
                 }
             }
         }
@@ -193,21 +198,35 @@ class ReelCarouselAndLibraryViewsTest {
 
         for ((vpW, vpH) in viewports) {
             val isSingle = vpW < 500f
-            for (density in LibraryDisplayDensity.gridEntries) {
-                for (isGames in listOf(false, true)) {
-                    val m = InterchangeableLibraryLayoutMath.computeExactGridMetrics(
+            for (isGames in listOf(false, true)) {
+                val perDensity = LibraryDisplayDensity.gridEntries.map { density ->
+                    InterchangeableLibraryLayoutMath.computeExactGridMetrics(
                         viewportWidthDp = vpW,
                         viewportHeightDp = vpH,
                         density = density,
                         isSingleScreen = isSingle,
                         isGames = isGames
                     )
+                }
+                for (i in perDensity.indices) {
+                    val m = perDensity[i]
+                    val density = LibraryDisplayDensity.gridEntries[i]
                     assertTrue("lockedW <= vpW (${m.lockedWidthDp} <= $vpW) for $density ${vpW}x$vpH", m.lockedWidthDp <= vpW)
                     assertTrue("lockedH <= vpH (${m.lockedHeightDp} <= $vpH) for $density ${vpW}x$vpH", m.lockedHeightDp <= vpH)
                     assertTrue("popPadding < spacing (${m.popPaddingDp} < ${m.spacingDp})", m.popPaddingDp < m.spacingDp)
-                    assertTrue("focusPopScale > 1.05 (${m.focusPopScale})", m.focusPopScale > 1.05f)
+                    assertTrue("focusPopScale >= 1.04 (${m.focusPopScale})", m.focusPopScale >= 1.04f)
                     assertTrue("columns >= 2", m.columns >= 2)
                     assertTrue("visibleRows >= 1", m.visibleRows >= 1)
+                }
+                for (i in 0 until perDensity.lastIndex) {
+                    assertTrue(
+                        "cols strictly increase for ${vpW}x$vpH isGames=$isGames: ${perDensity[i].columns} vs ${perDensity[i + 1].columns}",
+                        perDensity[i].columns < perDensity[i + 1].columns
+                    )
+                    assertTrue(
+                        "tileWidth strictly decreases for ${vpW}x$vpH isGames=$isGames: ${perDensity[i].tileWidthDp} vs ${perDensity[i + 1].tileWidthDp}",
+                        perDensity[i].tileWidthDp > perDensity[i + 1].tileWidthDp
+                    )
                 }
             }
 
@@ -412,9 +431,9 @@ class ReelCarouselAndLibraryViewsTest {
             focusSpotlightIntensity = 1f
         )
 
-        // Overhead spotlight illuminates strictly the centered focused card and shuts off completely while spinning
-        assertEquals(0.30f, centerDark.spotlightAlpha, 0.001f)
-        assertEquals(0.21f, centerLight.spotlightAlpha, 0.001f)
+        // Overhead spotlight acts strictly as a subtle grazing top-edge catchlight (zero white hotspot) on the focused card
+        assertEquals(0.065f, centerDark.spotlightAlpha, 0.001f)
+        assertEquals(0.045f, centerLight.spotlightAlpha, 0.001f)
         assertEquals(0f, centerSpinning.spotlightAlpha, 0.0001f)
         assertEquals(0f, leftWing.spotlightAlpha, 0.0001f)
         assertEquals(0f, rightWing.spotlightAlpha, 0.0001f)
@@ -429,15 +448,15 @@ class ReelCarouselAndLibraryViewsTest {
         assertTrue(rightWing.spotlightCenterX < centerDark.spotlightCenterX)
         assertTrue(vertTop.spotlightCenterY > centerDark.spotlightCenterY)
 
-        // Reduce motion locks spotlight center calmly
+        // Reduce motion locks spotlight center calmly near the top edge
         assertEquals(0.50f, reduced.spotlightCenterX, 0.001f)
-        assertEquals(0.26f, reduced.spotlightCenterY, 0.001f)
+        assertEquals(0.12f, reduced.spotlightCenterY, 0.001f)
 
         // Specular sheen responds to tilt angle and rim/crease bounds are strictly respected
         assertTrue(leftWing.sheenAlpha > centerDark.sheenAlpha)
         for (sample in listOf(centerDark, centerSpinning, centerLight, leftWing, rightWing, vertTop, reduced)) {
-            assertTrue(sample.spotlightAlpha in 0f..0.32f)
-            assertTrue(sample.sheenAlpha in 0f..0.24f)
+            assertTrue(sample.spotlightAlpha in 0f..0.08f)
+            assertTrue(sample.sheenAlpha in 0f..0.18f)
             assertTrue(sample.rimEdgeAlpha in 0f..0.36f)
             assertTrue(
                 "creaseShadeAlpha ${sample.creaseShadeAlpha} exceeded cap",
@@ -452,6 +471,7 @@ class ReelCarouselAndLibraryViewsTest {
     @Test
     fun dualSpotlightTrajectoryAndDirectionalShadowsRespondToSpinStopAndLightPosition() {
         val cycleMs = com.kvn92.arcds.ui.components.DualSpotlightTrajectory.CYCLE_DURATION_MS
+        assertEquals(10_000L, cycleMs)
         assertEquals(0f, com.kvn92.arcds.ui.components.DualSpotlightTrajectory.phaseForUptimeMs(0L), 0.0001f)
         assertEquals(0f, com.kvn92.arcds.ui.components.DualSpotlightTrajectory.phaseForUptimeMs(cycleMs), 0.0001f)
         assertEquals(0.5f, com.kvn92.arcds.ui.components.DualSpotlightTrajectory.phaseForUptimeMs(cycleMs / 2L), 0.001f)
@@ -560,7 +580,7 @@ class ReelCarouselAndLibraryViewsTest {
             }
             assertEquals(window.size, window.toSet().size)
         }
-        for (count in 1..20) {
+        for (count in 1..13) {
             val window = com.kvn92.arcds.ui.components.CardSurfaceLightingMath.visibleWindowIndices(
                 centerIndex = 0,
                 count = count,
@@ -763,5 +783,62 @@ class ReelCarouselAndLibraryViewsTest {
                 assertTrue(m.visibleRows >= 1)
             }
         }
+    }
+
+    @Test
+    fun cylinderHeroPopOutAndNeighborPartingWork() {
+        assertEquals(1.34f, CylinderListMath.CENTER_SCALE, 0.0001f)
+        assertEquals(56f, CylinderListMath.CENTER_POP_Z_DP, 0.0001f)
+        val radiusPx = 960f
+        val popZPx = 168f
+        val center = CylinderListMath.computeRowTransform(3, 3f, radiusPx, popZPx)!!
+        val next = CylinderListMath.computeRowTransform(4, 3f, radiusPx, popZPx)!!
+        val prev = CylinderListMath.computeRowTransform(2, 3f, radiusPx, popZPx)!!
+        assertTrue("center scale ${center.scale} should exceed 1.34", center.scale > 1.34f)
+        val rawSinY = radiusPx * kotlin.math.sin(Math.toRadians(CylinderListMath.ANGULAR_STEP_DEG.toDouble())).toFloat()
+        assertTrue("neighbor +1 should part vertically past raw sinY ($rawSinY), got ${next.translationYPx}", next.translationYPx > rawSinY)
+        assertTrue("neighbor -1 should part vertically past -raw sinY (-$rawSinY), got ${prev.translationYPx}", prev.translationYPx < -rawSinY)
+    }
+
+    @Test
+    fun allFiftyFiveConsolesHaveCuratedBestGamesAndResolverMatchesOwnedRoms() {
+        val allSpecs = com.kvn92.arcds.data.remote.impl.BuiltInConsoleCatalog().allSpecs()
+        assertEquals(55, allSpecs.size)
+        for (spec in allSpecs) {
+            val games = com.kvn92.arcds.data.remote.impl.BuiltInConsoleCatalog.bestGamesFor(spec.info.id)
+            assertEquals("console ${spec.info.id} must have 3 curated best games", 3, games.size)
+            for (g in games) {
+                assertTrue("blank title for ${spec.info.id}", g.title.isNotBlank())
+                assertTrue("invalid year for ${spec.info.id} ${g.title}", g.releaseYear >= 1970)
+                assertTrue("blank genre for ${spec.info.id} ${g.title}", g.genre.isNotBlank())
+            }
+        }
+        assertTrue(com.kvn92.arcds.ui.components.ConsoleBestGamesResolver.resolveForConsole(null).isEmpty())
+        assertTrue(com.kvn92.arcds.ui.components.ConsoleBestGamesResolver.resolveForConsole("  ").isEmpty())
+
+        val snesTop = com.kvn92.arcds.data.remote.impl.BuiltInConsoleCatalog.bestGamesFor("snes").first()
+        val owned = com.kvn92.arcds.data.model.GameItem(
+            id = "owned-1",
+            consoleId = "snes",
+            title = "${snesTop.title} (USA) [!]",
+            boxArtUrl = "2d_snes.png",
+            box3dArtUrl = "3d_snes.png"
+        )
+        val resolved3d = com.kvn92.arcds.ui.components.ConsoleBestGamesResolver.resolveForConsole(
+            consoleId = "snes",
+            ownedGamesInConsole = listOf(owned),
+            prefer3dBoxArt = true
+        )
+        assertEquals(3, resolved3d.size)
+        assertEquals("3d_snes.png", resolved3d.first().boxArtUrl)
+        assertEquals(owned, resolved3d.first().ownedGame)
+        assertNull(resolved3d[1].ownedGame)
+
+        val resolved2d = com.kvn92.arcds.ui.components.ConsoleBestGamesResolver.resolveForConsole(
+            consoleId = "snes",
+            ownedGamesInConsole = listOf(owned),
+            prefer3dBoxArt = false
+        )
+        assertEquals("2d_snes.png", resolved2d.first().boxArtUrl)
     }
 }

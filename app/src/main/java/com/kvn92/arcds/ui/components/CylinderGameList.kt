@@ -92,16 +92,16 @@ object CylinderListMath {
     const val DEFAULT_RADIUS_DP = 320f
     const val CULL_ANGLE_DEG = 82f
 
-    const val CENTER_SCALE = 1.09f
-    const val CENTER_POP_Z_DP = 36f
+    const val CENTER_SCALE = 1.34f
+    const val CENTER_POP_Z_DP = 56f
 
     const val SPRING_DAMPING_RATIO = 0.64f
     const val SPRING_STIFFNESS = 460f
 
     const val ROW_HEIGHT_DP = 74f
     const val ROW_CORNER_RADIUS_DP = 14f
-    const val ROW_WIDTH_FRACTION = 0.76f
-    const val COMPACT_SPLIT_ROW_WIDTH_FRACTION = 0.92f
+    const val ROW_WIDTH_FRACTION = 0.68f
+    const val COMPACT_SPLIT_ROW_WIDTH_FRACTION = 0.72f
 
     const val THUMB_WIDTH_DP = 44f
     const val THUMB_HEIGHT_DP = 56f
@@ -143,7 +143,7 @@ object CylinderListMath {
      *
      * Because Compose's `GraphicsLayerScope` has no perspective-projecting `translationZ` property,
      * positive `translationZ` pop-out is accurately mapped into pinhole perspective scale (`P / (P - z)`)
-     * paired with elevated `shadowElevation` and `zIndex`.
+     * paired with elevated `shadowElevation`, `zIndex`, and gentle vertical parting of adjacent `±1` rows.
      */
     fun computeRowTransform(
         index: Int,
@@ -158,7 +158,15 @@ object CylinderListMath {
 
         val angleRad = angleDeg * (PI.toFloat() / 180f)
         val rotationXDeg = if (reduceMotion) 0f else -angleDeg
-        val translationYPx = radiusPx * sin(angleRad)
+        val partingSign = when {
+            delta > 0.001f -> 1f
+            delta < -0.001f -> -1f
+            else -> 0f
+        }
+        val neighborProximity = kotlin.math.exp(-((abs(delta) - 1f) * (abs(delta) - 1f)) * 1.4f) *
+            (abs(delta) / 0.65f).coerceIn(0f, 1f)
+        val partingPx = partingSign * (radiusPx * 0.055f) * neighborProximity
+        val translationYPx = radiusPx * sin(angleRad) + partingPx
 
         val focusWeight = (1f - abs(delta)).coerceIn(0f, 1f)
         val smoothFocus = focusWeight * focusWeight * (3f - 2f * focusWeight)
@@ -170,16 +178,16 @@ object CylinderListMath {
         val perspFactor = if (reduceMotion) {
             1f
         } else {
-            (perspP / (perspP - translationZPx)).coerceIn(0.84f, 1.045f)
+            (perspP / (perspP - translationZPx)).coerceIn(0.84f, 1.06f)
         }
-        val distScale = 0.80f + 0.20f * cos(angleRad).coerceAtLeast(0f)
+        val distScale = 0.74f + 0.26f * cos(angleRad).coerceAtLeast(0f)
         val baseScale = distScale * (1f + (CENTER_SCALE - 1f) * smoothFocus)
         val finalScale = baseScale * perspFactor
 
         val normalizedAngle = (abs(angleDeg) / CULL_ANGLE_DEG).coerceIn(0f, 1f)
-        val dimOverlayAlpha = ((1f - smoothFocus) * 0.22f + normalizedAngle * 0.56f).coerceIn(0f, 0.76f)
+        val dimOverlayAlpha = ((1f - smoothFocus) * 0.24f + normalizedAngle * 0.56f).coerceIn(0f, 0.78f)
         val alpha = (1f - normalizedAngle * 0.64f).coerceIn(0.18f, 1f)
-        val shadowElevationDp = 4f + 22f * smoothFocus
+        val shadowElevationDp = 4f + 28f * smoothFocus
         val zIndex = 1000f - abs(delta) * 10f + smoothFocus * 50f
 
         return CylinderRowTransform(

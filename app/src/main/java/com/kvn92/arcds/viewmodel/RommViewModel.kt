@@ -292,6 +292,7 @@ data class RommUiState(
     val loginActivatedSlot: ServiceLoginFocusSlot? = null,
     val isLoadingConsole: Boolean = false,
     val previewCoverUrlsByDeckId: Map<String, List<String>> = emptyMap(),
+    val bestGamesByConsoleId: Map<String, List<com.kvn92.arcds.ui.components.ConsoleBestGameShowcase>> = emptyMap(),
     val rommLoginAuthMode: RommAuthMode = RommAuthMode.ACCOUNT,
     val rommLoginSlot: RommLoginSlot = RommLoginSlot.SERVER_URL,
     val rommLoginActivationPulse: Long = 0L,
@@ -541,6 +542,14 @@ class RommViewModel(
             val activeDownloadItem = ext.queueItems.firstOrNull { it.status == DownloadQueueStatus.DOWNLOADING }
 
             val cloudByConsole = allCloud.groupBy { it.consoleId }
+            val bestGamesByConsoleId = rommConsoles.associate { console ->
+                val canonicalId = console.id.removePrefix("romm_")
+                console.id to com.kvn92.arcds.ui.components.ConsoleBestGamesResolver.resolveForConsole(
+                    consoleId = canonicalId,
+                    ownedGamesInConsole = cloudByConsole[console.id].orEmpty(),
+                    prefer3dBoxArt = ext.prefer3dBoxArt
+                )
+            }
             val previewCoverUrls = buildMap<String, List<String>> {
                 val allPreviews = allCloud.asSequence()
                     .mapNotNull { it.boxArtUrl?.takeIf(String::isNotBlank) }
@@ -581,6 +590,7 @@ class RommViewModel(
                 activeQueueCount = activeQueueCount,
                 activeDownloadItem = activeDownloadItem,
                 previewCoverUrlsByDeckId = previewCoverUrls,
+                bestGamesByConsoleId = bestGamesByConsoleId,
                 consoleScreenConfig = ext.activeConsoleConfig,
                 gamesScreenConfig = ext.activeGamesConfig,
                 consoleSortOrder = ext.consoleSortOrder,
@@ -750,6 +760,7 @@ class RommViewModel(
                     focusedIndex = safeIndex,
                     alphabetBar = updatedAlphabetBar,
                     previewCoverUrlsByDeckId = catalog.previewCoverUrlsByDeckId,
+                    bestGamesByConsoleId = catalog.bestGamesByConsoleId,
                     consoleScreenConfig = catalog.consoleScreenConfig,
                     gamesScreenConfig = catalog.gamesScreenConfig,
                     consoleSortOrder = catalog.consoleSortOrder,
@@ -2159,6 +2170,7 @@ class RommViewModel(
         val activeQueueCount: Int,
         val activeDownloadItem: DownloadQueueItem?,
         val previewCoverUrlsByDeckId: Map<String, List<String>>,
+        val bestGamesByConsoleId: Map<String, List<com.kvn92.arcds.ui.components.ConsoleBestGameShowcase>>,
         val consoleScreenConfig: com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig,
         val gamesScreenConfig: com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig,
         val consoleSortOrder: com.kvn92.arcds.data.model.ConsoleSortOrder,

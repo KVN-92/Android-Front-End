@@ -434,8 +434,10 @@ fun AnimatedBackgroundLayer(
         motionMode = backgroundMotion
     )
     val targetFrameIntervalNs = BackgroundFramePacing.frameIntervalNsForFps(effectiveTargetFps)
+    val ignoreIdleRest = resolvedStyle == AnimatedBackgroundStyle.DUAL_SPOTLIGHTS
     val shouldAnimate = backgroundMotion == BackgroundMotionMode.ANIMATED &&
-        !reduceMotion && !batterySaver && !pauseAnimation && !isBackdropIdleAtRest && effectiveTargetFps > 0
+        !reduceMotion && !batterySaver && !pauseAnimation &&
+        (!isBackdropIdleAtRest || ignoreIdleRest) && effectiveTargetFps > 0
     val isPhysicsControllers = resolvedStyle == AnimatedBackgroundStyle.FLOATING_CONTROLLERS
     val density = LocalDensity.current.density
 

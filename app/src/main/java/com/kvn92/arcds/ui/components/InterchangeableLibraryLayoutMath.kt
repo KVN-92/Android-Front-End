@@ -310,7 +310,7 @@ object InterchangeableLibraryLayoutMath {
         viewportHeightDp: Float,
         density: com.kvn92.arcds.data.model.LibraryDisplayDensity,
         isSingleScreen: Boolean,
-        outerPaddingDp: Float = 6f,
+        outerPaddingDp: Float = 4f,
         isGames: Boolean = false,
         boxAspectOverride: Float? = null
     ): ExactGridMetrics {
@@ -321,66 +321,57 @@ object InterchangeableLibraryLayoutMath {
             com.kvn92.arcds.data.model.LibraryDisplayDensity.MEDIUM -> 10f
             else -> 8f
         }
-        val popPaddingDp = (spacingDp * 0.5f).coerceIn(4f, 6f)
+        val popPaddingDp = (spacingDp * 0.55f).coerceIn(5f, 8f)
         val titleH = when (safeDensity) {
             com.kvn92.arcds.data.model.LibraryDisplayDensity.XLARGE -> 24f
             com.kvn92.arcds.data.model.LibraryDisplayDensity.LARGE -> 22f
             com.kvn92.arcds.data.model.LibraryDisplayDensity.MEDIUM -> 20f
             else -> 18f
         }
+        val reflectionStripHeightDp = 10f
         val baseAspect = if (isGames) 3f / 4f else 4f / 3f
         val aspect = boxAspectOverride?.coerceIn(0.55f, 1.65f) ?: baseAspect
-        val baseTargetW = if (isGames) {
-            when (safeDensity) {
-                com.kvn92.arcds.data.model.LibraryDisplayDensity.XLARGE -> 150f
-                com.kvn92.arcds.data.model.LibraryDisplayDensity.LARGE -> 120f
-                com.kvn92.arcds.data.model.LibraryDisplayDensity.MEDIUM -> 96f
-                else -> 78f
+        val isCompactSplit = isSingleScreen || viewportWidthDp < 560f
+        val cols = when {
+            isCompactSplit -> when (safeDensity) {
+                com.kvn92.arcds.data.model.LibraryDisplayDensity.XLARGE -> 2
+                com.kvn92.arcds.data.model.LibraryDisplayDensity.LARGE -> 3
+                com.kvn92.arcds.data.model.LibraryDisplayDensity.MEDIUM -> 4
+                else -> 5
             }
-        } else {
-            when (safeDensity) {
-                com.kvn92.arcds.data.model.LibraryDisplayDensity.XLARGE -> 236f
-                com.kvn92.arcds.data.model.LibraryDisplayDensity.LARGE -> 176f
-                com.kvn92.arcds.data.model.LibraryDisplayDensity.MEDIUM -> 136f
-                else -> 106f
+            !isGames || aspect > 1.15f -> when (safeDensity) {
+                com.kvn92.arcds.data.model.LibraryDisplayDensity.XLARGE -> 2
+                com.kvn92.arcds.data.model.LibraryDisplayDensity.LARGE -> 3
+                com.kvn92.arcds.data.model.LibraryDisplayDensity.MEDIUM -> 4
+                else -> 6
             }
-        }
-        val targetW = if (isGames && boxAspectOverride != null) {
-            baseTargetW * kotlin.math.sqrt(aspect / 0.75f)
-        } else {
-            baseTargetW
+            else -> when (safeDensity) {
+                com.kvn92.arcds.data.model.LibraryDisplayDensity.XLARGE -> 3
+                com.kvn92.arcds.data.model.LibraryDisplayDensity.LARGE -> 4
+                com.kvn92.arcds.data.model.LibraryDisplayDensity.MEDIUM -> 6
+                else -> 8
+            }
         }
         val safePad = outerPaddingDp.coerceAtLeast(0f)
         val innerW = (viewportWidthDp - safePad * 2f - popPaddingDp * 2f).coerceAtLeast(80f)
         val innerH = (viewportHeightDp - safePad * 2f - popPaddingDp * 2f).coerceAtLeast(80f)
-        val maxCols = if (isGames) 9 else 7
-        val cols = kotlin.math.round((innerW + spacingDp) / (targetW + spacingDp))
-            .toInt()
-            .coerceIn(2, maxCols)
 
-        var tileWidthDp = kotlin.math.floor((innerW - spacingDp * (cols - 1)) / cols).coerceAtLeast(44f)
+        val tileWidthDp = kotlin.math.floor((innerW - spacingDp * (cols - 1)) / cols).coerceAtLeast(44f)
         var artHeightDp = kotlin.math.floor(tileWidthDp / aspect).coerceAtLeast(44f)
-        var tileHeightDp = artHeightDp + titleH
-        var visibleRows = kotlin.math.floor((innerH + spacingDp) / (tileHeightDp + spacingDp)).toInt()
-
-        if (visibleRows < 2 && innerH >= 280f) {
-            visibleRows = 2
-            val maxTileH = kotlin.math.floor((innerH - spacingDp) / 2f).coerceAtLeast(64f)
-            artHeightDp = (maxTileH - titleH).coerceAtLeast(44f)
-            tileHeightDp = artHeightDp + titleH
-            tileWidthDp = minOf(
-                tileWidthDp,
-                kotlin.math.floor(artHeightDp * aspect).coerceAtLeast(44f)
-            )
+        var tileHeightDp = artHeightDp + reflectionStripHeightDp + titleH
+        val maxSingleCardHeight = (innerH * 0.90f).coerceAtLeast(64f + reflectionStripHeightDp + titleH)
+        if (tileHeightDp > maxSingleCardHeight) {
+            artHeightDp = (maxSingleCardHeight - reflectionStripHeightDp - titleH).coerceAtLeast(44f)
+            tileHeightDp = artHeightDp + reflectionStripHeightDp + titleH
         }
-        visibleRows = visibleRows.coerceAtLeast(1)
+        val visibleRows = kotlin.math.floor((innerH + spacingDp) / (tileHeightDp + spacingDp))
+            .toInt()
+            .coerceAtLeast(1)
 
-        val lockedWidthDp = (cols * tileWidthDp + (cols - 1) * spacingDp + popPaddingDp * 2f)
-            .coerceAtMost(viewportWidthDp.coerceAtLeast(80f))
-        val lockedHeightDp = (visibleRows * tileHeightDp + (visibleRows - 1) * spacingDp + popPaddingDp * 2f)
-            .coerceAtMost(viewportHeightDp.coerceAtLeast(80f))
+        val lockedWidthDp = viewportWidthDp.coerceAtLeast(80f)
+        val lockedHeightDp = viewportHeightDp.coerceAtLeast(80f)
         val focusPopScale = (1f + (2f * (popPaddingDp - 0.5f) / maxOf(tileWidthDp, tileHeightDp)))
-            .coerceIn(1.055f, 1.08f)
+            .coerceIn(1.045f, 1.075f)
 
         return ExactGridMetrics(
             columns = cols,

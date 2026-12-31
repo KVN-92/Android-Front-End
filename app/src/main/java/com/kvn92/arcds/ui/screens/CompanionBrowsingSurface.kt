@@ -221,21 +221,6 @@ fun CompanionBrowsingSurface(
     }
 }
 
-private fun resolveDefaultEmulatorName(
-    consoleId: String?,
-    settingsState: SettingsUiState
-): String? {
-    val normalized = com.kvn92.arcds.ui.components.ConsoleBundledArtwork
-        .normalizeConsoleId(consoleId)
-        .takeIf { it.isNotBlank() } ?: return null
-    return settingsState.consoleEmulatorRows
-        .firstOrNull {
-            com.kvn92.arcds.ui.components.ConsoleBundledArtwork.normalizeConsoleId(it.consoleId) == normalized
-        }
-        ?.selectedEmulatorName
-        ?.takeIf { it.isNotBlank() }
-}
-
 private fun formatCleanServerHost(serverUrl: String): String? {
     val trimmed = serverUrl.trim()
     if (trimmed.isBlank()) return null
@@ -305,17 +290,21 @@ private fun CompanionLibraryExpansion(
         } else {
             libraryState.continuePlayingGames.take(6)
         }
-        val detailsData = remember(baseData, settingsState.consoleEmulatorRows, recents) {
-            val defaultEmu = resolveDefaultEmulatorName(consoleId, settingsState)
+        val detailsData = remember(baseData, recents, libraryState.bestGamesByConsoleId, consoleId) {
             val playMins = recents.sumOf { it.playTimeMinutes.coerceAtLeast(0) }
+            val matchedBest = consoleId?.let { cid ->
+                libraryState.bestGamesByConsoleId[cid] ?: libraryState.bestGamesByConsoleId[cid.removePrefix("romm_")]
+            }.orEmpty()
             baseData.copy(
-                defaultEmulatorLabel = defaultEmu,
-                totalPlayTimeMinutes = playMins
+                defaultEmulatorLabel = null,
+                totalPlayTimeMinutes = playMins,
+                bestGames = matchedBest
             )
         }
         CompanionCoverFlowExpansion(
             data = detailsData,
-            travelDirection = travelDirection
+            travelDirection = travelDirection,
+            onBestGameClick = onLaunchRecentGame
         )
         return
     }
@@ -413,24 +402,28 @@ private fun CompanionRommExpansion(
             baseData,
             rommState.serverUrl,
             rommState.locallyInstalledGameIds.size,
-            settingsState.consoleEmulatorRows
+            rommState.bestGamesByConsoleId
         ) {
             val host = formatCleanServerHost(rommState.serverUrl)
-            val defaultEmu = resolveDefaultEmulatorName(baseData.consoleId, settingsState)
             val installedCount = if (baseData.consoleId == null) {
                 rommState.locallyInstalledGameIds.size.takeIf { it > 0 }
             } else {
                 null
             }
+            val matchedBest = baseData.consoleId?.let { cid ->
+                rommState.bestGamesByConsoleId[cid] ?: rommState.bestGamesByConsoleId[cid.removePrefix("romm_")]
+            }.orEmpty()
             baseData.copy(
-                defaultEmulatorLabel = defaultEmu,
+                defaultEmulatorLabel = null,
                 serverHostLabel = host,
-                installedCount = installedCount
+                installedCount = installedCount,
+                bestGames = matchedBest
             )
         }
         CompanionCoverFlowExpansion(
             data = detailsData,
-            travelDirection = travelDirection
+            travelDirection = travelDirection,
+            onBestGameClick = onLaunchRecentGame
         )
         return
     }
@@ -470,7 +463,8 @@ private fun CompanionRommExpansion(
 @Composable
 private fun CompanionCoverFlowExpansion(
     data: ConsoleDetailsCardData,
-    travelDirection: Int
+    travelDirection: Int,
+    onBestGameClick: ((GameItem) -> Unit)? = null
 ) {
     val reduceMotion = LocalReduceMotion.current
     Box(
@@ -487,6 +481,7 @@ private fun CompanionCoverFlowExpansion(
             transitionAxis = ConsoleDetailsTransitionAxis.HORIZONTAL,
             transitionDirection = travelDirection,
             debounceRapidChanges = true,
+            onBestGameClick = onBestGameClick,
             modifier = Modifier.fillMaxSize()
         )
     }
